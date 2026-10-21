@@ -26,7 +26,7 @@ Swagger: `http://127.0.0.1:5030/swagger/v0/swagger.json` (requires `X-API-Key`)
 | Offline peer, enqueue | `POST /api/v0/transfers/downloads/batches` returns HTTP 404, body `"User <name> appears to be offline"`. The app's `SlskdError` message includes that body text. |
 | Offline probe leftovers | None. The probe batch id returned 404 on `GET /api/v0/transfers/downloads/batches/{id}`. |
 | Link probe | `GET /api/v0/server` returns `isConnected`, `isLoggedIn`, `state` (for example `Connected, LoggedIn`). Use it on every poll tick. |
-| Cancel after a start | **Not yet verified live.** Needs a real peer that accepts a download. Only the fake covers it. |
+| Cancel after a start | **Not verified live.** Attempt 1 (2026-10-21) picked a 2-byte `.yateblob` that finished in 5 s, so the transfer never showed `InProgress`. It is removed. Cancel of a finished transfer returned HTTP 204, and a second cancel also returned 204. A finished transfer does not return 404. The app must treat a cancel of a finished transfer as a success and keep the file, not as "already gone". |
 
 The probe used a made-up username, so it never reached a real peer.
 
