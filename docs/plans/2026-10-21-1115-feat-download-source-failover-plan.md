@@ -135,7 +135,7 @@ KTD3. **Reconnect is the app's link to slskd coming back.** Every poll tick (3 s
 
 KTD4. **A hedge is a second download row with `hedge_of` set to the primary.** `downloads` gets `hedge_of INTEGER REFERENCES downloads(id)`. `DOWNLOAD_STATE` gets `superseded`. A primary has at most one hedge row. The hedge row is created by a path that does not change `candidates.is_chosen` and does not touch the release's other rows.
 - Winner: the first row observed as `downloading` or `completed` wins. When both are observed in the same poll, the primary wins.
-- Loser: cancel in slskd first. Mark `superseded` only after the cancel is confirmed: a 2xx (including 204 for a transfer that already finished) or a 404 (gone). A loser that had already finished keeps its file for the both-finished rule in U6 step 3. If the cancel fails, the row stays as it is and the next poll retries.
+- Loser: cancel in slskd first. Mark `superseded` only after the cancel is confirmed: a 2xx (including 204 for a transfer that already finished) or a 404 (gone). A loser that had already finished keeps its file for the both-finished rule in U6 step 3. A loser cancelled while InProgress leaves a partial file in `incomplete/<user>/`, so the app deletes that partial after the cancel is confirmed. If the cancel fails, the row stays as it is and the next poll retries.
 - Failure: a failed row whose track has a `completed` or live sibling is marked `superseded`, since the file is covered. Otherwise failover runs as today.
 
 KTD5. **Telemetry and clocks move to Redis.** Redis hash `download:<id>` holds `bytes_transferred`, `percent_complete`, `speed_bps`, `progress_sampled_at`, `slskd_state`, and `progress_changed_at` (the stall and queue clock). It expires after seven days. Each poll writes all rows in one pipeline and checks each command's result, since `exec()` does not reject on per-command errors. The release read path merges the hashes by download id. A missing hash yields nulls, and a missing `progress_changed_at` starts the clock on the next poll. While Redis is down, the poll still updates row states from slskd, but skips telemetry writes and stall and queue expiry, and logs the pause once. On retry or resend, the hash is deleted so the clock and telemetry start fresh.
@@ -187,7 +187,7 @@ Each 3-second poll, in order: probe slskd (KTD3), read batch state and write tel
 
 **Approach:**
 - Done on 2026-10-21 with the user's approval, live: the offline 404 text, and the link probe `GET /api/v0/server` (`isConnected`, `isLoggedIn`). Recorded in `docs/plans/slskd-api-notes.md`.
-- Still open: cancelling a transfer after it reached InProgress. The first live attempt (2026-10-21) did not reach InProgress. Cancel of a finished transfer returns HTTP 204, not 404, so KTD4's "a 404 counts as confirmed" is not the whole rule. Until a live cancel of an InProgress transfer succeeds, the fake is the only check, and U6 cannot ship default-on without it.
+- Done on 2026-10-21 with the user's approval, live: cancel of an InProgress transfer. DELETE returned 204, and the transfer then read `Completed, Cancelled`. The partial file stayed in `incomplete/<user>/...`, so the app must remove it. Cancel of a finished transfer also returns 204, not 404. Recorded in `docs/plans/slskd-api-notes.md`.
 - Extend the fake: an offline peer (404 with the confirmed text), a delayed start (queued for N seconds, then InProgress), the link-probe endpoint, and cancel of an InProgress transfer.
 
 **Patterns to follow:** existing `startFakeSlskd` route handling in `tests/helpers/fake-slskd.ts`.
@@ -195,7 +195,7 @@ Each 3-second poll, in order: probe slskd (KTD3), read batch state and write tel
 **Test scenarios:**
 - Happy path: the fake's delayed start reports Queued, then InProgress after N seconds.
 - Error path: enqueue to an offline peer returns the offline 404. `SlskdError` carries status 404 and the text.
-- Edge case: cancel of a transfer already InProgress returns the transfer as cancelled, and a second cancel returns 404.
+- Edge case: cancel of a transfer already InProgress returns 204 and the transfer reads `Completed, Cancelled`. A second cancel returns 204 too (live, 2026-10-21 and the earlier finished-transfer probe). The fake must match this, not return 404.
 
 **Verification:** `slskd-api-notes.md` lists the confirmed strings and endpoints. The fake covers the three cases above.
 

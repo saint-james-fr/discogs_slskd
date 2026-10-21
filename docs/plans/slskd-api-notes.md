@@ -26,7 +26,9 @@ Swagger: `http://127.0.0.1:5030/swagger/v0/swagger.json` (requires `X-API-Key`)
 | Offline peer, enqueue | `POST /api/v0/transfers/downloads/batches` returns HTTP 404, body `"User <name> appears to be offline"`. The app's `SlskdError` message includes that body text. |
 | Offline probe leftovers | None. The probe batch id returned 404 on `GET /api/v0/transfers/downloads/batches/{id}`. |
 | Link probe | `GET /api/v0/server` returns `isConnected`, `isLoggedIn`, `state` (for example `Connected, LoggedIn`). Use it on every poll tick. |
-| Cancel after a start | **Not verified live.** Attempt 1 (2026-10-21) picked a 2-byte `.yateblob` that finished in 5 s, so the transfer never showed `InProgress`. It is removed. Cancel of a finished transfer returned HTTP 204, and a second cancel also returned 204. A finished transfer does not return 404. The app must treat a cancel of a finished transfer as a success and keep the file, not as "already gone". |
+| Cancel after a start | **Verified live (2026-10-21, one 31.8 MB FLAC).** The transfer reached `InProgress` with 14.6 MB received. `DELETE /api/v0/transfers/downloads/{username}/{id}` returned 204. The transfer then read `Completed, Cancelled`. The partial file stayed in `incomplete/<user>/...` and was removed by hand. |
+| Cancel of a finished transfer | Returns 204, not 404 (checked twice on a finished 2-byte file, 2026-10-21). Treat any 2xx as confirmed. A 404 means slskd no longer knows the transfer. |
+| Earlier attempt | The first probe picked a 2-byte file that finished in 5 s, so it never showed `InProgress`. Its search and folder were removed. |
 
 The probe used a made-up username, so it never reached a real peer.
 
