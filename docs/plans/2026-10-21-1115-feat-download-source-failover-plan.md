@@ -100,6 +100,7 @@ Decided by the user:
 - No 15-minute cap. The brainstorm's undefined "15-minute cap" is dropped. A file waits on the 5-minute queue limit or the hedge, and nothing else.
 
 Still open (does not block implementation):
+- Cancel after a start, live: needs a real peer that accepts a download. The fake covers it until then. Blocks turning the hedge on, not building it.
 - The peer-demotion threshold (two expiries within seven days) and the 60-minute, 45-second and 5-minute numbers are first guesses. Check them against the activity log after one week.
 
 ### Sources & Research
@@ -128,9 +129,9 @@ Still open (does not block implementation):
 
 KTD1. **Offline clock accrues on a tick, and pauses while Redis is down.** A stored absolute deadline would keep running while the app is down, so the clock accrues only while the app ticks. The app ticks every 5 seconds. The tick time starts at process start, so downtime is never counted. Each tick adds `min(now − last tick, 10 s)` to each skipped peer's `accruedMs` with `HINCRBY`. A tick that cannot reach Redis adds nothing, so the clock pauses during an outage (R2). A peer is skipped while `accruedMs < windowMs`. Redis keys: hash `peer-skip:<username>` with `accruedMs` and `windowMs`, and set `peer-skips`. Ceiling: a skip lasts longer in wall time by the length of any Redis outage (`ponytail: pause, not buffer; buffer ticks in memory if long outages matter`).
 
-KTD2. **Offline is classified from slskd's status and message.** A file is offline when slskd returns HTTP 404 and the message contains "appears to be offline". The check runs in two places: the per-file rejection in `recordBatchResponse`, and the catch in `submitFiles` for a batch-level 404. The exact text is confirmed in U1. The classifier reads `SlskdError.message`, which holds the first 200 characters of the body, so a long body could hide the text. An offline file's `error_message` begins with a fixed prefix so the rest of the code can read it.
+KTD2. **Offline is classified from slskd's status and message.** A file is offline when slskd returns HTTP 404 and the message contains "appears to be offline". The check runs in two places: the per-file rejection in `recordBatchResponse`, and the catch in `submitFiles` for a batch-level 404. Confirmed on the live container on 2026-10-21: the 404 body is `"User <name> appears to be offline"` (see `docs/plans/slskd-api-notes.md`). The classifier reads `SlskdError.message`, which holds the first 200 characters of the body, so a long body could hide the text. An offline file's `error_message` begins with a fixed prefix so the rest of the code can read it.
 
-KTD3. **Reconnect is the app's link to slskd coming back.** Every poll tick (3 s) makes one cheap slskd call, the link probe, whether or not rows are pending. The probe endpoint is confirmed in U1; if slskd reports the Soulseek server connection on an endpoint, the probe uses it. A network error or 5xx is unreachable. A success is reachable. A transition from unreachable to reachable clears all skips. Startup is not a transition, so skips survive a restart.
+KTD3. **Reconnect is the app's link to slskd coming back.** Every poll tick (3 s) makes one cheap slskd call, the link probe `GET /api/v0/server`, whether or not rows are pending. A network error or 5xx is unreachable. A success with `isConnected` and `isLoggedIn` true is reachable. A success with either false counts as unreachable, so a dropped Soulseek login also clears skips. A transition from unreachable to reachable clears all skips. Startup is not a transition, so skips survive a restart.
 
 KTD4. **A hedge is a second download row with `hedge_of` set to the primary.** `downloads` gets `hedge_of INTEGER REFERENCES downloads(id)`. `DOWNLOAD_STATE` gets `superseded`. A primary has at most one hedge row. The hedge row is created by a path that does not change `candidates.is_chosen` and does not touch the release's other rows.
 - Winner: the first row observed as `downloading` or `completed` wins. When both are observed in the same poll, the primary wins.
@@ -185,9 +186,8 @@ Each 3-second poll, in order: probe slskd (KTD3), read batch state and write tel
 - Modify: `tests/slskd-client.test.ts`
 
 **Approach:**
-- Record the exact offline response: the batch request's status and body, and the per-file rejection text when a peer is offline. Use the fake first. Probe the running slskd container only with the user's explicit approval.
-- Find a cheap endpoint that reports the Soulseek server connection, for the link probe (KTD3). Candidate: `GET /api/v0/server`. Record the answer, or record that the link probe must use a plain call.
-- Confirm that cancelling a transfer after it reached InProgress stops it, and what status the cancel returns.
+- Done on 2026-10-21 with the user's approval, live: the offline 404 text, and the link probe `GET /api/v0/server` (`isConnected`, `isLoggedIn`). Recorded in `docs/plans/slskd-api-notes.md`.
+- Still open: cancelling a transfer after it reached InProgress. It needs a real peer that accepts a download. Until then, the fake is the only check, and U6 cannot ship default-on without it.
 - Extend the fake: an offline peer (404 with the confirmed text), a delayed start (queued for N seconds, then InProgress), the link-probe endpoint, and cancel of an InProgress transfer.
 
 **Patterns to follow:** existing `startFakeSlskd` route handling in `tests/helpers/fake-slskd.ts`.

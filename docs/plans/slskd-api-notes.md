@@ -19,6 +19,17 @@ Swagger: `http://127.0.0.1:5030/swagger/v0/swagger.json` (requires `X-API-Key`)
 | Transfer state | `GET /api/v{version}/transfers/downloads/{username}/{id}` |
 | Downloads folder listing | `GET /api/v{version}/files/downloads/directories` |
 
+## Failover facts (checked 2026-10-21, live container, approved probes)
+
+| Fact | Result |
+| --- | --- |
+| Offline peer, enqueue | `POST /api/v0/transfers/downloads/batches` returns HTTP 404, body `"User <name> appears to be offline"`. The app's `SlskdError` message includes that body text. |
+| Offline probe leftovers | None. The probe batch id returned 404 on `GET /api/v0/transfers/downloads/batches/{id}`. |
+| Link probe | `GET /api/v0/server` returns `isConnected`, `isLoggedIn`, `state` (for example `Connected, LoggedIn`). Use it on every poll tick. |
+| Cancel after a start | **Not yet verified live.** Needs a real peer that accepts a download. Only the fake covers it. |
+
+The probe used a made-up username, so it never reached a real peer.
+
 ## Request and response fields
 
 - `SearchRequest`: `id` (client GUID), `searchText`, `searchTimeout` (seconds, minimum 5, idle window reset by each response), `responseLimit`, `fileLimit`, `filterResponses`, `maximumPeerQueueLength`, `minimumPeerUploadSpeed`, `minimumResponseFileCount`.
