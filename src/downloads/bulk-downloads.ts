@@ -1,0 +1,123 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { BatchRunner, SkippedRelease } from "../batches/batch-runner.ts";
+import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
+import { latestCompletedSearchId } from "../search/latest-search.ts";
+import { rankedCandidateRows } from "../search/ranked-candidates.ts";
+import type { DownloadService } from "./download-service.ts";
+import { sleep } from "./sleep.ts";
+
+// Pause between releases sent in a bulk action. slskd answers enqueue slowly while searches run, so one send at a time, spaced out.
+const BULK_PACE_MS = 1000;
+
+export type BulkQueueResult = {
+  // Releases whose best candidate was sent to slskd in full.
+  queued: number;
+  skipped: SkippedRelease[];
+};
+
+export type RetryResult = {
+  // Download errors sent through retry: their failed files re-queued, or their library move tried again.
+  redownloading: number;
+  // Releases searched again: search errors and no good match releases.
+  searching: number;
+  skipped: SkippedRelease[];
+};
+
+type RetryRow = { status: ReleaseStatus; is_download_error: number };
+
+const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : "Unknown error");
+
+const releaseIdsWithStatus = (db: DatabaseSync, status: ReleaseStatus): number[] =>
+  (
+    db.prepare("SELECT release_id FROM releases WHERE status = ? ORDER BY release_id").all(status) as {
+      release_id: number;
+    }[]
+  ).map((row) => row.release_id);
+
+// Downloads the rank-1 candidate of the latest search for each release waiting with candidates: every such release,
+// or only the given ones. Whole folders, one release after another.
+export const queueBestCandidates = async (
+  db: DatabaseSync,
+  downloads: DownloadService,
+  releaseIds?: number[],
+): Promise<BulkQueueResult> => {
+  const result: BulkQueueResult = { queued: 0, skipped: [] };
+  const waiting = new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
+  const targets = releaseIds ?? [...waiting];
+  for (const [index, releaseId] of targets.entries()) {
+    if (!waiting.has(releaseId)) {
+      result.skipped.push({ releaseId, reason: "Not waiting with candidates." });
+      continue;
+    }
+    if (index > 0) await sleep(BULK_PACE_MS);
+    const searchId = latestCompletedSearchId(db, releaseId);
+    const [best] = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
+    if (best === undefined) {
+      result.skipped.push({ releaseId, reason: "No candidates in the latest search." });
+      continue;
+    }
+    try {
+      const sent = await downloads.queue(releaseId, { candidateId: best.id });
+      if (sent.failed > 0) {
+        result.skipped.push({ releaseId, reason: `${sent.failed} files not accepted by slskd.` });
+      } else {
+        result.queued += 1;
+      }
+    } catch (error) {
+      result.skipped.push({ releaseId, reason: errorMessageOf(error) });
+    }
+  }
+  return result;
+};
+
+// Retries the releases picked in the Failed view. Each one gets the retry for its own error: a download error
+// re-queues its failed files, and a search error or no good match is searched again with its default query.
+export const retryReleases = async (
+  db: DatabaseSync,
+  downloads: DownloadService,
+  runner: BatchRunner,
+  releaseIds: number[],
+): Promise<RetryResult> => {
+  const result: RetryResult = { redownloading: 0, searching: 0, skipped: [] };
+  const searchAgain: number[] = [];
+  for (const releaseId of new Set(releaseIds)) {
+    const row = db
+      .prepare(`SELECT status, ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error FROM releases WHERE release_id = ?`)
+      .get(releaseId) as RetryRow | undefined;
+    if (row === undefined) {
+      result.skipped.push({ releaseId, reason: "not in the collection" });
+      continue;
+    }
+    if (row.status === RELEASE_STATUS.no_good_match) {
+      searchAgain.push(releaseId);
+      continue;
+    }
+    if (row.status !== RELEASE_STATUS.failed) {
+      result.skipped.push({ releaseId, reason: `status is ${row.status}` });
+      continue;
+    }
+    if (row.is_download_error === 0) {
+      searchAgain.push(releaseId);
+      continue;
+    }
+    try {
+      const retried = await downloads.retry(releaseId);
+      if (retried.failed > 0) {
+        result.skipped.push({ releaseId, reason: `${retried.failed} files not accepted by slskd.` });
+      } else {
+        result.redownloading += 1;
+      }
+    } catch (error) {
+      result.skipped.push({ releaseId, reason: errorMessageOf(error) });
+    }
+    await sleep(BULK_PACE_MS);
+  }
+  if (searchAgain.length > 0) {
+    const started = runner.start(searchAgain);
+    result.skipped.push(...started.skipped);
+    if (started.kind === "started") result.searching = started.accepted.length;
+  }
+  return result;
+};

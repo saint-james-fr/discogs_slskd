@@ -1,0 +1,250 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { buildApp } from "../src/app.ts";
+import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner.ts";
+import type { AppConfig } from "../src/config.ts";
+import { createSchema } from "../src/db/schema.ts";
+import { queueBestCandidates, retryReleases } from "../src/downloads/bulk-downloads.ts";
+import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
+import { importCollection } from "../src/import/upsert-releases.ts";
+import { getReleaseDetail } from "../src/releases/release-detail.ts";
+import { createSlskdClient } from "../src/slskd/client.ts";
+import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+
+const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const config: AppConfig = {
+  host: "127.0.0.1",
+  port: 0,
+  dbPath: ":memory:",
+  batchSize: 25,
+  searchConcurrency: 2,
+  searchTimeoutMs: 1000,
+  slskd: null,
+  downloadsDir: "",
+  libraryDir: "",
+};
+
+describe("bulk download actions", () => {
+  let tmp: string;
+  let downloadsDir: string;
+  let libraryDir: string;
+  let db: DatabaseSync;
+  let fake: FakeSlskd;
+  let runner: BatchRunner;
+  let service: DownloadService;
+
+  beforeEach(async () => {
+    tmp = mkdtempSync(join(tmpdir(), "bulk-test-"));
+    downloadsDir = join(tmp, "downloads");
+    libraryDir = join(tmp, "library");
+    mkdirSync(downloadsDir);
+
+    db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    createSchema(db);
+    importCollection(db, { filename: "collection.csv", text: fixtureText, importedAt: "2026-10-20T20:00:00.000Z" });
+
+    fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
+    const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
+    service = createDownloadService({ db, client, downloadsDir, libraryDir });
+    runner = createBatchRunner({
+      db,
+      batchSize: 25,
+      concurrency: 2,
+      search: { client, searchTimeoutMs: 1000, responseLimit: 100, fileLimit: 1000, pollIntervalMs: 5 },
+    });
+  });
+
+  afterEach(async () => {
+    await fake.close();
+    db.close();
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const releaseIdsInOrder = (count: number): number[] =>
+    (
+      db.prepare("SELECT release_id FROM releases ORDER BY release_id LIMIT ?").all(count) as { release_id: number }[]
+    ).map((row) => row.release_id);
+
+  const releaseStatus = (releaseId: number): string =>
+    (db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string }).status;
+
+  const candidatesOf = (releaseId: number) => getReleaseDetail(db, releaseId)?.candidates ?? [];
+
+  // Waits until the release has left the search and the batch has written its own completion, so no write lands after the test closes the database.
+  const waitForSearch = async (releaseId: number): Promise<void> => {
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      const status = releaseStatus(releaseId);
+      const queue = runner.summary();
+      if (status !== "search_queued" && status !== "searching" && queue.running === null && queue.queued === 0) return;
+      await sleep(10);
+    }
+    throw new Error("search did not finish");
+  };
+
+  // Runs a search and waits for it to finish, so the release ends with candidates or a failed status.
+  const searchRelease = async (releaseId: number): Promise<void> => {
+    const started = runner.start([releaseId]);
+    if (started.kind !== "started") throw new Error("search did not start");
+    await waitForSearch(releaseId);
+  };
+
+  it("download best sends the rank-1 candidate of each release that has candidates, and nothing else", async () => {
+    fake.peers.push("peer-b");
+    const [withCandidates = 0, alsoWithCandidates = 0, untouched = 0] = releaseIdsInOrder(3);
+    await searchRelease(withCandidates);
+    await searchRelease(alsoWithCandidates);
+
+    // Give peer-b the higher match score on the first release, so it ranks first there.
+    db.prepare("UPDATE candidates SET score = 9 WHERE release_id = ? AND peer_username = 'peer-b'").run(withCandidates);
+    const expectedSecond = candidatesOf(alsoWithCandidates)[0]?.username;
+
+    const result = await queueBestCandidates(db, service);
+
+    expect(result).toEqual({ queued: 2, skipped: [] });
+    expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-b", expectedSecond]);
+    expect(fake.enqueued.every((batch) => batch.files.length === 3)).toBe(true);
+    expect(releaseStatus(withCandidates)).toBe("queued");
+    expect(releaseStatus(alsoWithCandidates)).toBe("queued");
+    expect(releaseStatus(untouched)).toBe("not_searched");
+  });
+
+  it("download best with release ids sends only those releases, and skips one not waiting with candidates", async () => {
+    const [withCandidates = 0, alsoWithCandidates = 0] = releaseIdsInOrder(2);
+    await searchRelease(withCandidates);
+    await searchRelease(alsoWithCandidates);
+
+    const result = await queueBestCandidates(db, service, [withCandidates, 999999]);
+
+    expect(result.queued).toBe(1);
+    expect(result.skipped).toEqual([{ releaseId: 999999, reason: "Not waiting with candidates." }]);
+    expect(fake.enqueued).toHaveLength(1);
+    expect(releaseStatus(withCandidates)).toBe("queued");
+    expect(releaseStatus(alsoWithCandidates)).toBe("candidates_found");
+  });
+
+  it("download best reports a release with no candidates in its latest search as skipped", async () => {
+    const [release = 0] = releaseIdsInOrder(1);
+    db.prepare("UPDATE releases SET status = 'candidates_found' WHERE release_id = ?").run(release);
+
+    const result = await queueBestCandidates(db, service);
+
+    expect(result.queued).toBe(0);
+    expect(result.skipped).toEqual([{ releaseId: release, reason: "No candidates in the latest search." }]);
+    expect(fake.enqueued).toEqual([]);
+  });
+
+  it("retry re-queues only the failed files of a download error, and searches again the search errors and no good match releases", async () => {
+    const [downloadFailed = 0, searchFailed = 0, noGoodMatch = 0] = releaseIdsInOrder(5).slice(2);
+    await searchRelease(downloadFailed);
+    const [candidate] = candidatesOf(downloadFailed);
+    const [, second] = candidate?.files ?? [];
+    fake.failingFiles.add(second?.remoteFilename ?? "");
+    await service.queue(downloadFailed, { candidateId: candidate?.id ?? 0 });
+    await service.pollOnce();
+    expect(releaseStatus(downloadFailed)).toBe("failed");
+    fake.failingFiles.clear();
+
+    db.prepare(
+      "UPDATE releases SET status = 'failed', status_message = 'The search stopped unexpectedly.' WHERE release_id = ?",
+    ).run(searchFailed);
+    db.prepare("UPDATE releases SET status = 'no_good_match' WHERE release_id = ?").run(noGoodMatch);
+
+    const result = await retryReleases(db, service, runner, [downloadFailed, searchFailed, noGoodMatch]);
+
+    expect(result).toEqual({ redownloading: 1, searching: 2, skipped: [] });
+    expect(fake.enqueued[fake.enqueued.length - 1]?.files).toEqual([second?.remoteFilename]);
+    // slskd may already report the transfer as downloading, so either active status is correct.
+    expect(["queued", "downloading"]).toContain(releaseStatus(downloadFailed));
+
+    await waitForSearch(searchFailed);
+    await waitForSearch(noGoodMatch);
+    expect(releaseStatus(searchFailed)).toBe("candidates_found");
+    expect(releaseStatus(noGoodMatch)).toBe("candidates_found");
+  });
+
+  it("retry sends a failed move back through retry instead of searching again", async () => {
+    const [release = 0] = releaseIdsInOrder(1);
+    await searchRelease(release);
+    const [candidate] = candidatesOf(release);
+    const [file] = candidate?.files ?? [];
+    // Every file finished, but the release was marked failed when moving them into the library.
+    db.prepare(
+      "INSERT INTO downloads (release_id, candidate_file_id, state, updated_at) VALUES (?, ?, 'completed', '2026-10-20T00:00:00.000Z')",
+    ).run(release, file?.id ?? 0);
+    db.prepare(
+      "UPDATE releases SET status = 'failed', status_message = 'Could not move files to the library' WHERE release_id = ?",
+    ).run(release);
+
+    const result = await retryReleases(db, service, runner, [release]);
+
+    expect(result).toEqual({ redownloading: 1, searching: 0, skipped: [] });
+  });
+
+  it("a search error on a release downloaded before is searched again, not retried as a download", async () => {
+    const [release = 0] = releaseIdsInOrder(1);
+    await searchRelease(release);
+    const [candidate] = candidatesOf(release);
+    const [file] = candidate?.files ?? [];
+    // An earlier download left its file rows behind. The newest search then errored.
+    db.prepare(
+      "INSERT INTO downloads (release_id, candidate_file_id, state, updated_at) VALUES (?, ?, 'completed', '2026-10-20T00:00:00.000Z')",
+    ).run(release, file?.id ?? 0);
+    db.prepare(
+      "INSERT INTO searches (release_id, slskd_search_id, query, state, started_at) VALUES (?, 'errored-search', 'x', 'errored', '2026-10-21T00:00:00.000Z')",
+    ).run(release);
+    db.prepare("UPDATE releases SET status = 'failed', status_message = 'slskd reported an error for this search' WHERE release_id = ?").run(release);
+
+    const result = await retryReleases(db, service, runner, [release]);
+
+    expect(result).toEqual({ redownloading: 0, searching: 1, skipped: [] });
+    await waitForSearch(release);
+  });
+
+  it("retry skips a release that is not failed or no good match, and says why", async () => {
+    const [release = 0] = releaseIdsInOrder(1);
+    db.prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = ?").run(release);
+
+    const result = await retryReleases(db, service, runner, [release, 999999]);
+
+    expect(result).toEqual({
+      redownloading: 0,
+      searching: 0,
+      skipped: [
+        { releaseId: release, reason: "status is downloaded" },
+        { releaseId: 999999, reason: "not in the collection" },
+      ],
+    });
+  });
+
+  it("answers both bulk routes with 503 when slskd is not configured", async () => {
+    const app = buildApp(db, { config, batchRunner: null, downloadService: null });
+    await app.ready();
+    const best = await app.inject({ method: "POST", url: "/api/downloads/best" });
+    const retry = await app.inject({ method: "POST", url: "/api/retry", payload: { releaseIds: [1] } });
+    expect(best.statusCode).toBe(503);
+    expect(retry.statusCode).toBe(503);
+    await app.close();
+  });
+
+  it("the download best route queues through the same path", async () => {
+    const [release = 0] = releaseIdsInOrder(1);
+    await searchRelease(release);
+    const app = buildApp(db, { config, batchRunner: runner, downloadService: service });
+    await app.ready();
+
+    const response = await app.inject({ method: "POST", url: "/api/downloads/best" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ queued: 1, skipped: [] });
+    expect(releaseStatus(release)).toBe("queued");
+    await app.close();
+  });
+});

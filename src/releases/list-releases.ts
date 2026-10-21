@@ -1,0 +1,277 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { etaSecondsOf } from "../downloads/transfer-progress.ts";
+import { FAILURE_KIND, IS_DOWNLOAD_ERROR_SQL, type FailureKind } from "./failure-kind.ts";
+
+// A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
+export type DecadeFilter = number | "unknown";
+
+// Download progress across all files of a release, from the latest poll of slskd.
+export type ReleaseProgress = {
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  speedBps: number;
+  // Seconds until the queued and downloading files are done. Null while no speed is measured.
+  etaSeconds: number | null;
+};
+
+export type ReleaseListItem = {
+  releaseId: number;
+  catalogNumber: string;
+  artist: string;
+  artistNormalized: string;
+  title: string;
+  label: string | null;
+  format: string | null;
+  releasedYear: number | null;
+  rating: number | null;
+  status: ReleaseStatus;
+  statusMessage: string | null;
+  libraryPath: string | null;
+  // The query text of the most recent search for this release, or null if it was never searched.
+  lastSearchQuery: string | null;
+  // True when the newest completed search found candidates. Review is only useful then.
+  hasCandidates: boolean;
+  // Null when the release has no download rows.
+  progress: ReleaseProgress | null;
+  // Set only for failed releases: a download error or a search error. Null for every other status.
+  failureKind: FailureKind | null;
+};
+
+export type ListReleasesQuery = {
+  status?: ReleaseStatus;
+  // Several statuses at once (the Downloads view). Wins over status when both are set.
+  statuses?: ReleaseStatus[];
+  q?: string;
+  decades?: DecadeFilter[];
+  // "A" to "Z", or "#" for artists that do not start with a letter.
+  letter?: string;
+  limit: number;
+  offset: number;
+};
+
+export type ListReleasesResult = {
+  items: ReleaseListItem[];
+  // Matches all filters, for paging.
+  total: number;
+  // Counts per status across the whole collection, ignoring all filters.
+  counts: Record<ReleaseStatus, number>;
+  // Counts per decade ("1980", "unknown") for the status and search filters, ignoring the decade filter.
+  decadeCounts: Record<string, number>;
+  collectionTotal: number;
+};
+
+type ReleaseRow = {
+  release_id: number;
+  catalog_number: string;
+  artist: string;
+  artist_normalized: string;
+  title: string;
+  label: string | null;
+  format: string | null;
+  released_year: number | null;
+  rating: number | null;
+  status: ReleaseStatus;
+  status_message: string | null;
+  library_path: string | null;
+  last_search_query: string | null;
+  has_candidates: number;
+  is_download_error: number;
+};
+
+type Clause = { sql: string; params: (string | number)[] };
+
+const DECADE_BUCKET_SQL =
+  "CASE WHEN released_year IS NULL THEN 'unknown' ELSE CAST(released_year / 10 * 10 AS TEXT) END";
+
+const escapeLike = (value: string): string => value.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+const emptyStatusCounts = (): Record<ReleaseStatus, number> =>
+  Object.fromEntries(
+    Object.values(RELEASE_STATUS).map((status) => [status, 0]),
+  ) as Record<ReleaseStatus, number>;
+
+const statusClause = (query: Pick<ListReleasesQuery, "status" | "statuses">): Clause[] => {
+  if (query.statuses !== undefined && query.statuses.length > 0) {
+    const marks = query.statuses.map(() => "?").join(", ");
+    return [{ sql: `status IN (${marks})`, params: [...query.statuses] }];
+  }
+  return query.status === undefined ? [] : [{ sql: "status = ?", params: [query.status] }];
+};
+
+const searchClause = (q: string | undefined): Clause[] => {
+  const search = q?.trim() ?? "";
+  if (search === "") return [];
+  const pattern = `%${escapeLike(search)}%`;
+  return [
+    {
+      sql: "(artist LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR catalog_number LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\')",
+      params: [pattern, pattern, pattern, pattern],
+    },
+  ];
+};
+
+// Matches the first character of the artist, the same text the list is sorted by.
+const letterClause = (letter: string | undefined): Clause[] => {
+  if (letter === undefined) return [];
+  if (letter === "#") return [{ sql: "UPPER(SUBSTR(artist_normalized, 1, 1)) NOT BETWEEN 'A' AND 'Z'", params: [] }];
+  return [{ sql: "UPPER(SUBSTR(artist_normalized, 1, 1)) = ?", params: [letter] }];
+};
+
+const decadeClause = (decades: DecadeFilter[] | undefined): Clause[] => {
+  if (decades === undefined || decades.length === 0) return [];
+  const parts = decades.map((decade): Clause => {
+    if (decade === "unknown") return { sql: "released_year IS NULL", params: [] };
+    return { sql: "(released_year >= ? AND released_year < ?)", params: [decade, decade + 10] };
+  });
+  return [
+    {
+      sql: `(${parts.map((part) => part.sql).join(" OR ")})`,
+      params: parts.flatMap((part) => part.params),
+    },
+  ];
+};
+
+const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[] } => {
+  if (clauses.length === 0) return { where: "", params: [] };
+  return {
+    where: `WHERE ${clauses.map((clause) => clause.sql).join(" AND ")}`,
+    params: clauses.flatMap((clause) => clause.params),
+  };
+};
+
+type ProgressRow = {
+  release_id: number;
+  files_total: number;
+  files_done: number;
+  bytes_done: number;
+  bytes_total: number;
+  bytes_remaining: number;
+  speed_bps: number;
+};
+
+// One query for the releases on the page. Only queued and downloading files count toward the remaining bytes.
+const progressFor = (db: DatabaseSync, releaseIds: number[]): Map<number, ReleaseProgress> => {
+  if (releaseIds.length === 0) return new Map();
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT d.release_id,
+              COUNT(*) AS files_total,
+              SUM(CASE WHEN d.state = 'completed' THEN 1 ELSE 0 END) AS files_done,
+              SUM(COALESCE(d.bytes_transferred, 0)) AS bytes_done,
+              SUM(cf.size) AS bytes_total,
+              SUM(CASE WHEN d.state IN ('queued', 'downloading') THEN cf.size - COALESCE(d.bytes_transferred, 0) ELSE 0 END)
+                AS bytes_remaining,
+              SUM(CASE WHEN d.state = 'downloading' THEN COALESCE(d.speed_bps, 0) ELSE 0 END) AS speed_bps
+       FROM downloads d
+       JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       WHERE d.release_id IN (${marks})
+       GROUP BY d.release_id`,
+    )
+    .all(...releaseIds) as ProgressRow[];
+
+  return new Map(
+    rows.map((row) => [
+      row.release_id,
+      {
+        filesDone: row.files_done,
+        filesTotal: row.files_total,
+        bytesDone: row.bytes_done,
+        bytesTotal: row.bytes_total,
+        speedBps: row.speed_bps,
+        // etaSecondsOf(size, bytes, speed) is (size - bytes) / speed, so the remaining bytes go in as the size.
+        etaSeconds: etaSecondsOf(row.bytes_remaining, 0, row.speed_bps > 0 ? row.speed_bps : null),
+      },
+    ]),
+  );
+};
+
+const toItem = (row: ReleaseRow, progress: ReleaseProgress | null): ReleaseListItem => ({
+  releaseId: row.release_id,
+  catalogNumber: row.catalog_number,
+  artist: row.artist,
+  artistNormalized: row.artist_normalized,
+  title: row.title,
+  label: row.label,
+  format: row.format,
+  releasedYear: row.released_year,
+  rating: row.rating,
+  status: row.status,
+  statusMessage: row.status_message,
+  libraryPath: row.library_path,
+  lastSearchQuery: row.last_search_query,
+  hasCandidates: row.has_candidates === 1,
+  progress,
+  failureKind:
+    row.status === RELEASE_STATUS.failed
+      ? row.is_download_error === 1
+        ? FAILURE_KIND.download
+        : FAILURE_KIND.search
+      : null,
+});
+
+export const listReleases = (db: DatabaseSync, query: ListReleasesQuery): ListReleasesResult => {
+  const baseClauses = [...statusClause(query), ...searchClause(query.q), ...letterClause(query.letter)];
+  const base = whereOf(baseClauses);
+  const filtered = whereOf([...baseClauses, ...decadeClause(query.decades)]);
+
+  const total = (
+    db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as {
+      n: number;
+    }
+  ).n;
+
+  const rows = db
+    .prepare(
+      `SELECT release_id, catalog_number, artist, artist_normalized, title, label, format,
+              released_year, rating, status, status_message, library_path,
+              (SELECT s.query FROM searches s WHERE s.release_id = releases.release_id ORDER BY s.id DESC LIMIT 1)
+                AS last_search_query,
+              EXISTS (
+                SELECT 1 FROM candidates c
+                WHERE c.search_id = (
+                  SELECT s.id FROM searches s
+                  WHERE s.release_id = releases.release_id AND s.state = 'completed'
+                  ORDER BY s.id DESC LIMIT 1
+                )
+              ) AS has_candidates,
+              ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error
+       FROM releases ${filtered.where}
+       ORDER BY artist_normalized COLLATE NOCASE, title COLLATE NOCASE, release_id
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...filtered.params, query.limit, query.offset) as ReleaseRow[];
+  const progress = progressFor(db, rows.map((row) => row.release_id));
+
+  const counts = emptyStatusCounts();
+  const statusRows = db
+    .prepare("SELECT status, COUNT(*) AS n FROM releases GROUP BY status")
+    .all() as { status: ReleaseStatus; n: number }[];
+  for (const row of statusRows) {
+    counts[row.status] = row.n;
+  }
+
+  const decadeRows = db
+    .prepare(
+      `SELECT ${DECADE_BUCKET_SQL} AS decade, COUNT(*) AS n
+       FROM releases ${base.where}
+       GROUP BY decade`,
+    )
+    .all(...base.params) as { decade: string; n: number }[];
+  const decadeCounts: Record<string, number> = {};
+  for (const row of decadeRows) {
+    decadeCounts[row.decade] = row.n;
+  }
+
+  return {
+    items: rows.map((row) => toItem(row, progress.get(row.release_id) ?? null)),
+    total,
+    counts,
+    decadeCounts,
+    collectionTotal: Object.values(counts).reduce((sum, n) => sum + n, 0),
+  };
+};

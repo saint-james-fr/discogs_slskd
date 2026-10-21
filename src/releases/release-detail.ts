@@ -1,0 +1,262 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { DOWNLOAD_STATE, type DownloadState, type ReleaseStatus } from "../db/schema.ts";
+import { etaSecondsOf, isStalled } from "../downloads/transfer-progress.ts";
+import { latestCompletedSearchId } from "../search/latest-search.ts";
+import { rankedCandidateRows } from "../search/ranked-candidates.ts";
+import { checkFile, toCheckVerdict, type CandidateCheck, type FileVerdict } from "../search/transcode-check.ts";
+
+export type CandidateFileView = {
+  id: number;
+  name: string;
+  remoteFilename: string;
+  size: number;
+  extension: string;
+  bitRate: number | null;
+  bitDepth: number | null;
+  sampleRate: number | null;
+  length: number | null;
+  check: FileVerdict;
+};
+
+export type CandidateView = {
+  // 1 is the best candidate for this release. Same order as the search.
+  rank: number;
+  id: number;
+  username: string;
+  folder: string;
+  folderName: string;
+  fileCount: number;
+  totalBytes: number;
+  tier: string;
+  uploadSpeed: number;
+  hasFreeUploadSlot: boolean;
+  queueLength: number;
+  score: number;
+  matchStrength: string;
+  isChosen: boolean;
+  check: CandidateCheck;
+  files: CandidateFileView[];
+};
+
+export type DownloadView = {
+  id: number;
+  candidateFileId: number;
+  name: string;
+  size: number;
+  state: DownloadState;
+  errorMessage: string | null;
+  localPath: string | null;
+  // From the latest poll of slskd. Null until slskd reports the transfer.
+  bytesTransferred: number | null;
+  percentComplete: number | null;
+  speedBps: number | null;
+  // Seconds left at the current speed. Null unless the file is downloading and its speed is known.
+  etaSeconds: number | null;
+  // Downloading, but the byte count has not moved for a while. See STALL_AFTER_MS.
+  stalled: boolean;
+};
+
+export type ReleaseDetail = {
+  release: {
+    releaseId: number;
+    artist: string;
+    title: string;
+    catalogNumber: string;
+    label: string | null;
+    format: string | null;
+    releasedYear: number | null;
+    status: ReleaseStatus;
+    statusMessage: string | null;
+    libraryPath: string | null;
+  };
+  latestSearch: {
+    id: number;
+    state: string;
+    responseCount: number;
+    startedAt: string;
+    finishedAt: string | null;
+  } | null;
+  candidates: CandidateView[];
+  downloads: DownloadView[];
+  // Files this app holds in the library for the release, from any source.
+  libraryFileCount: number;
+};
+
+const lastSegment = (path: string): string => path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
+
+type ReleaseRow = {
+  release_id: number;
+  artist: string;
+  title: string;
+  catalog_number: string;
+  label: string | null;
+  format: string | null;
+  released_year: number | null;
+  status: ReleaseStatus;
+  status_message: string | null;
+  library_path: string | null;
+};
+
+type FileRow = {
+  id: number;
+  candidate_id: number;
+  remote_filename: string;
+  size: number;
+  extension: string;
+  bit_rate: number | null;
+  bit_depth: number | null;
+  sample_rate: number | null;
+  length: number | null;
+};
+
+type DownloadRow = {
+  id: number;
+  candidate_file_id: number;
+  remote_filename: string;
+  size: number;
+  state: DownloadState;
+  error_message: string | null;
+  local_path: string | null;
+  bytes_transferred: number | null;
+  percent_complete: number | null;
+  speed_bps: number | null;
+  progress_changed_at: string | null;
+};
+
+// Everything the review panel needs for one release. Candidates come from the latest completed search only.
+export const getReleaseDetail = (db: DatabaseSync, releaseId: number): ReleaseDetail | null => {
+  const release = db
+    .prepare(
+      `SELECT release_id, artist, title, catalog_number, label, format, released_year, status, status_message, library_path
+       FROM releases WHERE release_id = ?`,
+    )
+    .get(releaseId) as ReleaseRow | undefined;
+  if (release === undefined) return null;
+
+  const searchId = latestCompletedSearchId(db, releaseId);
+
+  const latestSearchRow = db
+    .prepare(
+      "SELECT id, state, response_count, started_at, finished_at FROM searches WHERE release_id = ? ORDER BY id DESC LIMIT 1",
+    )
+    .get(releaseId) as
+    | { id: number; state: string; response_count: number; started_at: string; finished_at: string | null }
+    | undefined;
+
+  const candidateRows = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
+
+  const fileRows = db
+    .prepare(
+      `SELECT cf.id, cf.candidate_id, cf.remote_filename, cf.size, cf.extension, cf.bit_rate, cf.bit_depth, cf.sample_rate, cf.length
+       FROM candidate_files cf
+       JOIN candidates c ON c.id = cf.candidate_id
+       WHERE c.release_id = ? AND c.search_id = ?
+       ORDER BY cf.id`,
+    )
+    .all(releaseId, searchId ?? -1) as FileRow[];
+
+  const filesByCandidate = new Map<number, CandidateFileView[]>();
+  for (const row of fileRows) {
+    const files = filesByCandidate.get(row.candidate_id) ?? [];
+    files.push({
+      id: row.id,
+      name: lastSegment(row.remote_filename),
+      remoteFilename: row.remote_filename,
+      size: row.size,
+      extension: row.extension,
+      bitRate: row.bit_rate,
+      bitDepth: row.bit_depth,
+      sampleRate: row.sample_rate,
+      length: row.length,
+      check: checkFile({
+        extension: row.extension,
+        size: row.size,
+        length: row.length,
+        bitRate: row.bit_rate,
+        bitDepth: row.bit_depth,
+        sampleRate: row.sample_rate,
+      }),
+    });
+    filesByCandidate.set(row.candidate_id, files);
+  }
+
+  const downloadRows = db
+    .prepare(
+      `SELECT d.id, d.candidate_file_id, cf.remote_filename, cf.size, d.state, d.error_message, d.local_path,
+              d.bytes_transferred, d.percent_complete, d.speed_bps, d.progress_changed_at
+       FROM downloads d
+       JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       WHERE d.release_id = ?
+       ORDER BY d.id`,
+    )
+    .all(releaseId) as DownloadRow[];
+
+  const libraryFileCount = (
+    db.prepare("SELECT COUNT(*) AS n FROM library_files WHERE release_id = ?").get(releaseId) as { n: number }
+  ).n;
+
+  return {
+    release: {
+      releaseId: release.release_id,
+      artist: release.artist,
+      title: release.title,
+      catalogNumber: release.catalog_number,
+      label: release.label,
+      format: release.format,
+      releasedYear: release.released_year,
+      status: release.status,
+      statusMessage: release.status_message,
+      libraryPath: release.library_path,
+    },
+    latestSearch: latestSearchRow
+      ? {
+          id: latestSearchRow.id,
+          state: latestSearchRow.state,
+          responseCount: latestSearchRow.response_count,
+          startedAt: latestSearchRow.started_at,
+          finishedAt: latestSearchRow.finished_at,
+        }
+      : null,
+    candidates: candidateRows.map((row, index) => ({
+      rank: index + 1,
+      id: row.id,
+      username: row.peer_username,
+      folder: row.directory,
+      folderName: lastSegment(row.directory),
+      fileCount: row.file_count,
+      totalBytes: row.total_bytes,
+      tier: row.quality_tier,
+      uploadSpeed: row.upload_speed ?? 0,
+      hasFreeUploadSlot: row.free_upload_slots === 1,
+      queueLength: row.queue_length ?? 0,
+      score: row.score,
+      matchStrength: row.match_strength,
+      isChosen: row.is_chosen === 1,
+      check: {
+        verdict: toCheckVerdict(row.check_verdict),
+        checkedFiles: row.check_checked_files ?? 0,
+        suspectFiles: row.check_suspect_files ?? 0,
+      },
+      files: filesByCandidate.get(row.id) ?? [],
+    })),
+    downloads: downloadRows.map((row) => ({
+      id: row.id,
+      candidateFileId: row.candidate_file_id,
+      name: lastSegment(row.remote_filename),
+      size: row.size,
+      state: row.state,
+      errorMessage: row.error_message,
+      localPath: row.local_path,
+      bytesTransferred: row.bytes_transferred,
+      percentComplete: row.percent_complete,
+      speedBps: row.speed_bps,
+      etaSeconds:
+        row.state === DOWNLOAD_STATE.downloading
+          ? etaSecondsOf(row.size, row.bytes_transferred ?? 0, row.speed_bps)
+          : null,
+      stalled: isStalled(row.state, row.progress_changed_at, new Date()),
+    })),
+    libraryFileCount,
+  };
+};

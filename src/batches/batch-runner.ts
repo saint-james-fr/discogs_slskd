@@ -1,0 +1,464 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { withTransaction } from "../db/transaction.ts";
+import { emitChange } from "../live/events.ts";
+import { logActivity } from "../monitor/activity-log.ts";
+import { removeFromSearch } from "../search/remove-from-search.ts";
+import { loadMatchSettings, type MatchSettings } from "../settings/match-settings.ts";
+import {
+  searchRelease,
+  type SearchDeps,
+  type SearchableRelease,
+} from "../search/run-release-search.ts";
+
+// Releases that are already queued or searching are not listed here, so a second request skips them.
+export const SEARCHABLE_STATUSES: readonly ReleaseStatus[] = [
+  RELEASE_STATUS.not_searched,
+  RELEASE_STATUS.candidates_found,
+  RELEASE_STATUS.no_good_match,
+  RELEASE_STATUS.failed,
+];
+
+export type BatchState = "queued" | "running" | "completed" | "failed" | "interrupted" | "cancelled";
+
+export type BatchRecord = {
+  id: string;
+  state: BatchState;
+  total: number;
+  completed: number;
+  failed: number;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+// Batches being searched, and batches still waiting for their first search slot. Both oldest first.
+export type QueueDescription = {
+  running: BatchRecord[];
+  queued: BatchRecord[];
+};
+
+export type SearchQueueSummary = {
+  // The oldest batch being searched now, or null when nothing runs.
+  running: BatchRecord | null;
+  // Batches waiting for their first search slot.
+  queued: number;
+  // Releases waiting for their search to start.
+  waitingReleases: number;
+};
+
+export type SkippedRelease = {
+  releaseId: number;
+  reason: string;
+};
+
+export type StartBatchResult =
+  | { kind: "started"; batchId: string; accepted: number[]; skipped: SkippedRelease[]; batchesAhead: number }
+  | { kind: "nothing_eligible"; skipped: SkippedRelease[] };
+
+export type CancelBatchResult =
+  | { kind: "cancelled"; removed: number }
+  | { kind: "not_queued"; state: BatchState }
+  | { kind: "not_found" };
+
+export type BatchRunnerDeps = {
+  db: DatabaseSync;
+  search: Omit<SearchDeps, "db">;
+  batchSize: number;
+  concurrency: number;
+};
+
+type ReleaseRow = {
+  release_id: number;
+  artist_normalized: string;
+  title: string;
+  catalog_number: string;
+  status: ReleaseStatus;
+};
+
+type Job = {
+  batchId: string;
+  releaseIds: number[];
+  overrides: ReadonlyMap<number, string>;
+};
+
+const nowIso = (): string => new Date().toISOString();
+
+// Batch ids are UUIDs. The first 8 characters are enough to tell them apart in the log.
+const shortBatch = (batchId: string): string => batchId.slice(0, 8);
+
+const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : "Unknown error");
+
+const chunk = <T>(items: T[], size: number): T[][] => {
+  const waves: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    waves.push(items.slice(index, index + size));
+  }
+  return waves;
+};
+
+// Runs worker over items with at most `concurrency` in flight at once.
+const runPool = async <T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> => {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    for (;;) {
+      const item = items[next];
+      if (item === undefined) return;
+      next += 1;
+      await worker(item);
+    }
+  });
+  await Promise.all(lanes);
+};
+
+// Caps the searches in flight across every batch. Waiting searches get a slot in arrival order.
+const createSearchSlots = (size: number) => {
+  let free = size;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (free > 0) {
+      free -= 1;
+    } else {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
+};
+
+// Batches run at once. Their searches share SEARCH_CONCURRENCY slots, and the releases that wait for one stay search_queued.
+export const createBatchRunner = (deps: BatchRunnerDeps) => {
+  const { db } = deps;
+  const runInSlot = createSearchSlots(deps.concurrency);
+  // Batches that have not finished yet, oldest first.
+  const jobs = new Map<string, Job>();
+  // Batches cancelled while queued. Their waiting releases must not start a search.
+  const cancelled = new Set<string>();
+
+  const findRelease = (releaseId: number): ReleaseRow | undefined =>
+    db
+      .prepare("SELECT release_id, artist_normalized, title, catalog_number, status FROM releases WHERE release_id = ?")
+      .get(releaseId) as ReleaseRow | undefined;
+
+  const getBatch = (batchId: string): BatchRecord | undefined => {
+    const row = db
+      .prepare("SELECT id, state, total, completed, failed, created_at, finished_at FROM batches WHERE id = ?")
+      .get(batchId) as
+      | {
+          id: string;
+          state: BatchState;
+          total: number;
+          completed: number;
+          failed: number;
+          created_at: string;
+          finished_at: string | null;
+        }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      id: row.id,
+      state: row.state,
+      total: row.total,
+      completed: row.completed,
+      failed: row.failed,
+      createdAt: row.created_at,
+      finishedAt: row.finished_at,
+    };
+  };
+
+  const partition = (releaseIds: number[]) => {
+    const accepted: number[] = [];
+    const skipped: SkippedRelease[] = [];
+    const seen = new Set<number>();
+    for (const releaseId of releaseIds) {
+      if (seen.has(releaseId)) continue;
+      seen.add(releaseId);
+      const release = findRelease(releaseId);
+      if (release === undefined) {
+        skipped.push({ releaseId, reason: "not in the collection" });
+      } else if (!SEARCHABLE_STATUSES.includes(release.status)) {
+        skipped.push({ releaseId, reason: `status is ${release.status}` });
+      } else {
+        accepted.push(releaseId);
+      }
+    }
+    return { accepted, skipped };
+  };
+
+  const processRelease = async (
+    batchId: string,
+    releaseId: number,
+    settings: MatchSettings,
+    overrideText: string | undefined,
+  ): Promise<void> => {
+    const row = findRelease(releaseId);
+    if (row === undefined) {
+      db.prepare("UPDATE batches SET completed = completed + 1, failed = failed + 1 WHERE id = ?").run(batchId);
+      emitChange({ kind: "batch", batchId });
+      return;
+    }
+    // Removed from the search while it waited in the queue. It is back in the collection, so skip it.
+    if (row.status !== RELEASE_STATUS.search_queued) {
+      db.prepare("UPDATE batches SET completed = completed + 1 WHERE id = ?").run(batchId);
+      emitChange({ kind: "batch", batchId });
+      return;
+    }
+    const release: SearchableRelease = {
+      releaseId: row.release_id,
+      artistNormalized: row.artist_normalized,
+      title: row.title,
+      catalogNumber: row.catalog_number,
+    };
+    const outcome = await searchRelease({ db, ...deps.search }, release, batchId, settings, overrideText);
+    const failedDelta = outcome.status === RELEASE_STATUS.failed ? 1 : 0;
+    db.prepare("UPDATE batches SET completed = completed + 1, failed = failed + ? WHERE id = ?").run(
+      failedDelta,
+      batchId,
+    );
+    emitChange({ kind: "batch", batchId });
+  };
+
+  const run = async (job: Job): Promise<void> => {
+    const label = `Batch ${shortBatch(job.batchId)}`;
+    // The first search that gets a slot marks the batch running. Until then it is queued.
+    let started = false;
+    const markRunning = (): void => {
+      if (started) return;
+      started = true;
+      db.prepare("UPDATE batches SET state = 'running' WHERE id = ?").run(job.batchId);
+      emitChange({ kind: "batch", batchId: job.batchId });
+      logActivity(db, {
+        level: "info",
+        scope: "search",
+        releaseId: null,
+        message: `${label} started: ${job.releaseIds.length} releases in waves of ${deps.batchSize}`,
+      });
+    };
+    try {
+      const settings = loadMatchSettings(db);
+      for (const wave of chunk(job.releaseIds, deps.batchSize)) {
+        await runPool(wave, deps.concurrency, (releaseId) =>
+          runInSlot(async () => {
+            if (cancelled.has(job.batchId)) return;
+            markRunning();
+            await processRelease(job.batchId, releaseId, settings, job.overrides.get(releaseId));
+          }),
+        );
+      }
+      if (cancelled.has(job.batchId)) return;
+      db.prepare("UPDATE batches SET state = 'completed', finished_at = ? WHERE id = ?").run(nowIso(), job.batchId);
+      emitChange({ kind: "batch", batchId: job.batchId });
+      const finished = getBatch(job.batchId);
+      logActivity(db, {
+        level: finished !== undefined && finished.failed > 0 ? "warn" : "info",
+        scope: "search",
+        releaseId: null,
+        message: `${label} finished: ${finished?.completed ?? 0} searched, ${finished?.failed ?? 0} failed`,
+      });
+    } catch (error) {
+      console.error("Batch failed", job.batchId, error);
+      logActivity(db, {
+        level: "error",
+        scope: "search",
+        releaseId: null,
+        message: `${label} stopped unexpectedly: ${errorMessageOf(error)}`,
+      });
+      // Releases this batch never reached must not stay queued forever.
+      const stop = db.prepare(
+        "UPDATE releases SET status = ?, status_message = ?, updated_at = ? WHERE release_id = ? AND status = ?",
+      );
+      for (const releaseId of job.releaseIds) {
+        stop.run(RELEASE_STATUS.failed, "The search stopped unexpectedly. Search again.", nowIso(), releaseId, RELEASE_STATUS.search_queued);
+        emitChange({ kind: "release", releaseId });
+      }
+      db.prepare("UPDATE batches SET state = 'failed', finished_at = ? WHERE id = ?").run(nowIso(), job.batchId);
+      emitChange({ kind: "batch", batchId: job.batchId });
+    } finally {
+      jobs.delete(job.batchId);
+      cancelled.delete(job.batchId);
+    }
+  };
+
+  const enqueue = (accepted: number[], skipped: SkippedRelease[], overrides: ReadonlyMap<number, string>): StartBatchResult => {
+    const batchId = randomUUID();
+    const batchesAhead = jobs.size;
+    const now = nowIso();
+    withTransaction(db, () => {
+      db.prepare(
+        "INSERT INTO batches (id, state, total, completed, failed, created_at) VALUES (?, 'queued', ?, 0, 0, ?)",
+      ).run(batchId, accepted.length, now);
+      const mark = db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?");
+      const addRelease = db.prepare("INSERT INTO batch_releases (batch_id, release_id, query) VALUES (?, ?, ?)");
+      for (const releaseId of accepted) {
+        mark.run(RELEASE_STATUS.search_queued, now, releaseId);
+        addRelease.run(batchId, releaseId, overrides.get(releaseId) ?? null);
+      }
+    });
+    emitChange({ kind: "batch", batchId });
+    for (const releaseId of accepted) emitChange({ kind: "release", releaseId });
+    const sharing =
+      batchesAhead === 0 ? "" : `, sharing search slots with ${batchesAhead} unfinished ${batchesAhead === 1 ? "batch" : "batches"}`;
+    const skippedNote = skipped.length > 0 ? `, ${skipped.length} skipped` : "";
+    logActivity(db, {
+      level: "info",
+      scope: "search",
+      releaseId: null,
+      message: `Batch ${shortBatch(batchId)} queued: ${accepted.length} releases${sharing}${skippedNote}`,
+    });
+    const job: Job = { batchId, releaseIds: accepted, overrides };
+    jobs.set(batchId, job);
+    void run(job);
+    return { kind: "started", batchId, accepted, skipped, batchesAhead };
+  };
+
+  // Takes a queued batch out of the search queue. Its releases go back to the collection. A batch that has
+  // started searching is not cancelled here, because some of its searches are already running.
+  const cancelBatch = (batchId: string): CancelBatchResult => {
+    const batch = getBatch(batchId);
+    const job = jobs.get(batchId);
+    if (batch === undefined) return { kind: "not_found" };
+    if (job === undefined || batch.state !== "queued") return { kind: "not_queued", state: batch.state };
+
+    cancelled.add(batchId);
+    // A release that another open batch also lists was queued again after this one. It belongs to that batch.
+    const claimedElsewhere = new Set(
+      [...jobs.values()].filter((other) => other.batchId !== batchId).flatMap((other) => other.releaseIds),
+    );
+    const { removed } = removeFromSearch(
+      db,
+      job.releaseIds.filter((releaseId) => !claimedElsewhere.has(releaseId)),
+    );
+    db.prepare("UPDATE batches SET state = 'cancelled', finished_at = ? WHERE id = ?").run(nowIso(), batchId);
+    emitChange({ kind: "batch", batchId });
+    logActivity(db, {
+      level: "info",
+      scope: "search",
+      releaseId: null,
+      message: `Batch ${shortBatch(batchId)} cancelled: ${removed.length} releases back in the collection`,
+    });
+    return { kind: "cancelled", removed: removed.length };
+  };
+
+  const describeQueue = (): QueueDescription => {
+    const open = [...jobs.keys()].flatMap((batchId) => getBatch(batchId) ?? []);
+    return {
+      running: open.filter((batch) => batch.state === "running"),
+      queued: open.filter((batch) => batch.state === "queued"),
+    };
+  };
+
+  return {
+    start: (releaseIds: number[]): StartBatchResult => {
+      const { accepted, skipped } = partition(releaseIds);
+      if (accepted.length === 0) {
+        return { kind: "nothing_eligible", skipped };
+      }
+      return enqueue(accepted, skipped, new Map());
+    },
+
+    // One release, searched with the exact text the user typed instead of "artist title".
+    startManual: (releaseId: number, query: string): StartBatchResult => {
+      const { accepted, skipped } = partition([releaseId]);
+      if (accepted.length === 0) {
+        return { kind: "nothing_eligible", skipped };
+      }
+      return enqueue(accepted, skipped, new Map([[releaseId, query]]));
+    },
+
+    getBatch,
+
+    cancelBatch,
+
+    // Re-queues what open batches still owe, oldest batch first. Call once at startup, after recoverInterruptedWork.
+    resume: (): number => {
+      const open = db
+        .prepare("SELECT id FROM batches WHERE state IN ('queued', 'running') ORDER BY created_at")
+        .all() as { id: string }[];
+      const pending = db.prepare(
+        `SELECT br.release_id, br.query FROM batch_releases br
+         JOIN releases r ON r.release_id = br.release_id
+         WHERE br.batch_id = ? AND r.status = ? ORDER BY br.rowid`,
+      );
+      let resumed = 0;
+      for (const { id: batchId } of open) {
+        const rows = pending.all(batchId, RELEASE_STATUS.search_queued) as { release_id: number; query: string | null }[];
+        if (rows.length === 0) {
+          db.prepare("UPDATE batches SET state = 'completed', finished_at = ? WHERE id = ?").run(nowIso(), batchId);
+          emitChange({ kind: "batch", batchId });
+          continue;
+        }
+        const overrides = new Map<number, string>();
+        for (const row of rows) {
+          if (row.query !== null) overrides.set(row.release_id, row.query);
+        }
+        const job: Job = { batchId, releaseIds: rows.map((row) => row.release_id), overrides };
+        jobs.set(batchId, job);
+        void run(job);
+        resumed += 1;
+      }
+      if (resumed > 0) {
+        logActivity(db, {
+          level: "info",
+          scope: "search",
+          releaseId: null,
+          message: `Restart: resumed ${resumed} ${resumed === 1 ? "batch" : "batches"} of searches`,
+        });
+      }
+      return resumed;
+    },
+
+    describeQueue,
+
+    summary: (): SearchQueueSummary => {
+      const waiting = db.prepare("SELECT COUNT(*) AS n FROM releases WHERE status = ?").get(RELEASE_STATUS.search_queued) as {
+        n: number;
+      };
+      const { running, queued } = describeQueue();
+      return {
+        running: running[0] ?? null,
+        queued: queued.length,
+        waitingReleases: waiting.n,
+      };
+    },
+  };
+};
+
+export type BatchRunner = ReturnType<typeof createBatchRunner>;
+
+// Run at startup before resume(). A search that was in flight starts over, since its slskd search is gone.
+// Waiting releases stay queued when an open batch can resume them. Any others are marked failed so the user can search again.
+export const recoverInterruptedWork = (db: DatabaseSync): void => {
+  const now = nowIso();
+  db.prepare("UPDATE searches SET state = 'interrupted', finished_at = ? WHERE state = 'running'").run(now);
+  db.prepare("UPDATE releases SET status = ?, updated_at = ? WHERE status = ?").run(
+    RELEASE_STATUS.search_queued,
+    now,
+    RELEASE_STATUS.searching,
+  );
+  const orphans = db
+    .prepare(
+      `UPDATE releases SET status = 'failed', status_message = ?, updated_at = ?
+       WHERE status = ? AND release_id NOT IN (
+         SELECT br.release_id FROM batch_releases br JOIN batches b ON b.id = br.batch_id
+         WHERE b.state IN ('queued', 'running'))`,
+    )
+    .run("Interrupted by a restart. Search again.", now, RELEASE_STATUS.search_queued);
+  if (Number(orphans.changes) > 0) {
+    logActivity(db, {
+      level: "warn",
+      scope: "search",
+      releaseId: null,
+      message: `Restart: ${Number(orphans.changes)} releases had no batch to resume and were marked failed. Search again.`,
+    });
+  }
+};

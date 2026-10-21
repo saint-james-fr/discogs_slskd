@@ -1,0 +1,237 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import { withTransaction } from "../db/transaction.ts";
+import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { emitChange } from "../live/events.ts";
+import { logActivity } from "../monitor/activity-log.ts";
+import type { SlskdClient } from "../slskd/client.ts";
+import type { MatchSettings } from "../settings/match-settings.ts";
+import { buildCandidates } from "./group-candidates.ts";
+import { buildSearchText } from "./build-query.ts";
+import { evaluateCandidates, type ReleaseForMatch } from "./match.ts";
+
+export type SearchableRelease = ReleaseForMatch & {
+  releaseId: number;
+  title: string;
+};
+
+export type SearchDeps = {
+  db: DatabaseSync;
+  client: SlskdClient;
+  searchTimeoutMs: number;
+  responseLimit: number;
+  fileLimit: number;
+  // How often to ask slskd whether a search has finished.
+  pollIntervalMs: number;
+};
+
+export type SearchOutcome = {
+  releaseId: number;
+  status: ReleaseStatus;
+  candidateCount: number;
+  message: string | null;
+};
+
+// slskd keeps a search open a little past its own timeout. This margin covers that.
+const COMPLETION_MARGIN_MS = 10_000;
+// slskd queues a search for 5 to 15 s before its window starts, so the deadline allows one window of queue time.
+// Past the deadline the search is stopped, and the responses it already has are kept.
+const deadlineMs = (searchTimeoutMs: number): number => searchTimeoutMs * 2 + COMPLETION_MARGIN_MS;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const waitForCompletion = async (
+  deps: SearchDeps,
+  searchId: string,
+  isCancelled: () => boolean,
+): Promise<{ state: string; isComplete: boolean }> => {
+  const deadline = Date.now() + deadlineMs(deps.searchTimeoutMs);
+  for (;;) {
+    if (isCancelled()) return { state: "cancelled", isComplete: false };
+    const state = await deps.client.getSearch(searchId);
+    if (state.isComplete || Date.now() >= deadline) {
+      return { state: state.state, isComplete: state.isComplete };
+    }
+    await sleep(deps.pollIntervalMs);
+  }
+};
+
+// After a stop, slskd finishes the search a moment later. Its responses are only complete then.
+const STOP_SETTLE_MS = 5_000;
+const waitUntilSettled = async (deps: SearchDeps, searchId: string): Promise<void> => {
+  const deadline = Date.now() + STOP_SETTLE_MS;
+  while (Date.now() < deadline) {
+    const state = await deps.client.getSearch(searchId).catch(() => null);
+    if (state === null || state.isComplete) return;
+    await sleep(deps.pollIntervalMs);
+  }
+};
+
+const nowIso = (): string => new Date().toISOString();
+
+// Runs one search for one release, persists the candidates, and returns the new release status.
+// overrideText replaces the default "artist title" query for a manual search. Matching still uses the release.
+export const searchRelease = async (
+  deps: SearchDeps,
+  release: SearchableRelease,
+  batchId: string,
+  settings: MatchSettings,
+  overrideText?: string,
+): Promise<SearchOutcome> => {
+  const { db, client } = deps;
+  const searchId = randomUUID();
+  const searchText = overrideText ?? buildSearchText(release);
+  const startedAt = nowIso();
+
+  const insertSearch = db.prepare(`
+    INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at, batch_id)
+    VALUES (?, ?, ?, 'running', 0, ?, ?)
+  `);
+  const searchRow = insertSearch.run(release.releaseId, searchId, searchText, startedAt, batchId);
+  emitChange({ kind: "release", releaseId: release.releaseId });
+  const localSearchId = Number(searchRow.lastInsertRowid);
+  // The user removed this search from the list. Its outcome is dropped and the release stays out of the search.
+  const isRemoved = (): boolean =>
+    (db.prepare("SELECT state FROM searches WHERE id = ?").get(localSearchId) as { state: string }).state === "removed";
+  const removedOutcome: SearchOutcome = {
+    releaseId: release.releaseId,
+    status: RELEASE_STATUS.not_searched,
+    candidateCount: 0,
+    message: null,
+  };
+
+  db.prepare(
+    "UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?",
+  ).run(RELEASE_STATUS.searching, startedAt, release.releaseId);
+  emitChange({ kind: "release", releaseId: release.releaseId });
+
+  try {
+    await client.startSearch({
+      id: searchId,
+      searchText,
+      searchTimeoutMs: deps.searchTimeoutMs,
+      responseLimit: deps.responseLimit,
+      fileLimit: deps.fileLimit,
+    });
+
+    const finished = await waitForCompletion(deps, searchId, isRemoved);
+    if (isRemoved()) return removedOutcome;
+    if (finished.state.includes("Errored")) {
+      throw new Error("slskd reported an error for this search");
+    }
+    // slskd returns no responses while a search is still running. Stop it first, so the results it has are readable.
+    if (!finished.isComplete) {
+      await client.stopSearch(searchId).catch(() => undefined);
+      await waitUntilSettled(deps, searchId);
+    }
+
+    const responses = await client.getResponses(searchId);
+    const candidates = evaluateCandidates(buildCandidates(responses), release, settings);
+    const status: ReleaseStatus =
+      candidates.length > 0 ? RELEASE_STATUS.candidates_found : RELEASE_STATUS.no_good_match;
+    const finishedAt = nowIso();
+
+    withTransaction(db, () => {
+      db.prepare(
+        "UPDATE searches SET state = 'completed', response_count = ?, finished_at = ? WHERE id = ?",
+      ).run(responses.length, finishedAt, localSearchId);
+
+      const insertCandidate = db.prepare(`
+        INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count,
+          total_bytes, quality_tier, upload_speed, free_upload_slots, queue_length, score, match_strength, is_chosen,
+          check_verdict, check_checked_files, check_suspect_files)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+      `);
+      const insertFile = db.prepare(`
+        INSERT INTO candidate_files (candidate_id, remote_filename, size, extension, bit_rate, bit_depth, sample_rate, length, is_locked)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+      `);
+
+      for (const candidate of candidates) {
+        const { draft } = candidate;
+        const row = insertCandidate.run(
+          localSearchId,
+          release.releaseId,
+          draft.username,
+          draft.directory,
+          draft.fileCount,
+          draft.totalBytes,
+          draft.tier,
+          draft.uploadSpeed,
+          draft.hasFreeUploadSlot ? 1 : 0,
+          draft.queueLength,
+          candidate.score,
+          candidate.matchStrength,
+          draft.check.verdict,
+          draft.check.checkedFiles,
+          draft.check.suspectFiles,
+        );
+        const candidateId = Number(row.lastInsertRowid);
+        for (const file of draft.files) {
+          insertFile.run(
+            candidateId,
+            file.remoteFilename,
+            file.size,
+            file.extension,
+            file.bitRate,
+            file.bitDepth,
+            file.sampleRate,
+            file.length,
+          );
+        }
+      }
+
+      db.prepare(
+        "UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?",
+      ).run(status, finishedAt, release.releaseId);
+    });
+    emitChange({ kind: "release", releaseId: release.releaseId });
+
+    logActivity(db, {
+      level: "info",
+      scope: "search",
+      releaseId: release.releaseId,
+      message:
+        status === RELEASE_STATUS.candidates_found
+          ? `Search "${searchText}": ${candidates.length} candidates from ${responses.length} responses`
+          : `Search "${searchText}": no candidate passed matching (${responses.length} responses)`,
+    });
+
+    return {
+      releaseId: release.releaseId,
+      status,
+      candidateCount: candidates.length,
+      message: null,
+    };
+  } catch (error) {
+    if (isRemoved()) return removedOutcome;
+    const message = error instanceof Error ? error.message : "Unknown error";
+    const failedAt = nowIso();
+    withTransaction(db, () => {
+      db.prepare("UPDATE searches SET state = 'errored', finished_at = ? WHERE id = ?").run(
+        failedAt,
+        localSearchId,
+      );
+      db.prepare(
+        "UPDATE releases SET status = ?, status_message = ?, updated_at = ? WHERE release_id = ?",
+      ).run(RELEASE_STATUS.failed, message, failedAt, release.releaseId);
+    });
+    emitChange({ kind: "release", releaseId: release.releaseId });
+    logActivity(db, {
+      level: "error",
+      scope: "search",
+      releaseId: release.releaseId,
+      message: `Search "${searchText}" failed: ${message}`,
+    });
+    return {
+      releaseId: release.releaseId,
+      status: RELEASE_STATUS.failed,
+      candidateCount: 0,
+      message,
+    };
+  } finally {
+    // Cleanup only. A failed delete must not change the outcome.
+    await client.deleteSearch(searchId).catch(() => undefined);
+  }
+};

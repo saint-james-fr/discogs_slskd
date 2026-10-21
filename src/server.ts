@@ -1,0 +1,93 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { buildApp } from "./app.ts";
+import { createBatchRunner, recoverInterruptedWork } from "./batches/batch-runner.ts";
+import { loadConfig, requireRedisUrl } from "./config.ts";
+import { openDatabase } from "./db/database.ts";
+import { createDownloadService, startDownloadPolling } from "./downloads/download-service.ts";
+import { setChangePublisher } from "./live/events.ts";
+import { registerLiveSocket } from "./live/socket.ts";
+import {
+  createRedis,
+  createStreamPublisher,
+  READER_TIMEOUT_MS,
+  resyncOnFailure,
+  startStreamReader,
+} from "./live/stream.ts";
+import { createSlskdClient } from "./slskd/client.ts";
+
+const DOWNLOAD_POLL_MS = 3_000;
+
+if (existsSync(".env")) {
+  process.loadEnvFile(".env");
+}
+
+const config = loadConfig(process.env);
+const redisUrl = requireRedisUrl(process.env);
+// Writes and replays share one connection. The reader blocks on its own connection.
+const redis = createRedis(redisUrl);
+const streamReader = createRedis(redisUrl, READER_TIMEOUT_MS);
+void redis.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error));
+void streamReader.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error));
+// The socket starts later, so resync is bound then. Until then a failed publish has no browser to tell.
+let resyncBrowsers = (): void => {};
+setChangePublisher(resyncOnFailure(createStreamPublisher(redis), () => resyncBrowsers()));
+
+const db = openDatabase(config.dbPath);
+recoverInterruptedWork(db);
+
+const slskdClient = config.slskd
+  ? createSlskdClient({ baseUrl: config.slskd.baseUrl, apiKey: config.slskd.apiKey })
+  : null;
+
+const batchRunner = slskdClient
+  ? createBatchRunner({
+      db,
+      batchSize: config.batchSize,
+      concurrency: config.searchConcurrency,
+      search: {
+        client: slskdClient,
+        searchTimeoutMs: config.searchTimeoutMs,
+        responseLimit: 100,
+        fileLimit: 10_000,
+        pollIntervalMs: 1_000,
+      },
+    })
+  : null;
+batchRunner?.resume();
+
+const downloadService = slskdClient
+  ? createDownloadService({
+      db,
+      client: slskdClient,
+      downloadsDir: config.downloadsDir,
+      libraryDir: config.libraryDir,
+    })
+  : null;
+
+if (downloadService) {
+  const interrupted = downloadService.recover();
+  if (interrupted > 0) {
+    console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+  }
+  startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
+    console.error("Download poll failed", error);
+  });
+}
+
+const webDistDir = fileURLToPath(new URL("../dist/web", import.meta.url));
+const app = buildApp(db, { config, webDistDir, batchRunner, downloadService });
+const live = await registerLiveSocket(app, redis);
+resyncBrowsers = live.resyncAll;
+startStreamReader({
+  redis: streamReader,
+  onChange: live.broadcast,
+  onRecovered: live.resyncAll,
+});
+
+await app.listen({ host: config.host, port: config.port });
+console.log(`Listening on http://${config.host}:${config.port} (db: ${config.dbPath})`);
+if (!config.slskd) {
+  console.log("slskd is not configured (SLSKD_API_KEY is empty). Search and download are disabled.");
+}

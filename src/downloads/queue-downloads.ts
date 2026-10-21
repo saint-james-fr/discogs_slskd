@@ -1,0 +1,383 @@
+import { randomUUID } from "node:crypto";
+
+import { DOWNLOAD_STATE, RELEASE_STATUS } from "../db/schema.ts";
+import { withTransaction } from "../db/transaction.ts";
+import { emitChange } from "../live/events.ts";
+import { logActivity } from "../monitor/activity-log.ts";
+import { latestCompletedSearchId } from "../search/latest-search.ts";
+import { SlskdError } from "../slskd/client.ts";
+import type { EnqueueBatchRequest, EnqueueBatchResponse, SlskdBatch } from "../slskd/types.ts";
+import type { DownloadDeps } from "./deps.ts";
+import { settleRelease } from "./settle-release.ts";
+import { sleep } from "./sleep.ts";
+import { mapTransferState } from "./transfer-state.ts";
+
+// An error with an HTTP status, so the API layer can map it directly.
+export class DownloadError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export type QueueInput = {
+  candidateId: number;
+  // Omit to queue the whole folder. Give file ids to queue individual tracks.
+  fileIds?: number[];
+};
+
+export type QueueResult = {
+  queued: number;
+  failed: number;
+};
+
+type FileToSubmit = {
+  id: number;
+  remoteFilename: string;
+  size: number;
+};
+
+const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
+
+type FailedRow = { id: number; remote_filename: string; size: number; peer_username: string; staging_dir: string | null };
+
+const toFileToSubmit = (row: FailedRow): FileToSubmit => ({ id: row.id, remoteFilename: row.remote_filename, size: row.size });
+
+// A finished release can take another source. Its files stay in the library and the new files are added next to them.
+const QUEUEABLE_STATUSES: readonly string[] = [RELEASE_STATUS.candidates_found, RELEASE_STATUS.downloaded];
+
+// Each submitted batch writes to its own staging folder, so the file names of different batches never collide.
+const stagingDirFor = (releaseId: number, batchId: string): string => `release-${releaseId}/${batchId}`;
+
+export const requireReleaseStatus = (deps: DownloadDeps, releaseId: number): { status: string } => {
+  const row = deps.db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
+    | { status: string }
+    | undefined;
+  if (row === undefined) {
+    throw new DownloadError("Release not found.", 404);
+  }
+  return row;
+};
+
+// slskd answers a request it is busy with after its own 5 s wait, so an enqueue can fail even when slskd took it.
+// A failed request is retried only after checking that slskd does not already hold the batch.
+const ENQUEUE_ATTEMPTS = 3;
+const ENQUEUE_BACKOFF_MS = 500;
+
+const isRetryableEnqueueError = (error: unknown): boolean =>
+  !(error instanceof SlskdError) || error.status === null || error.status >= 500 || error.status === 429;
+
+// The batch slskd holds under this id, or null when slskd does not have it or cannot be asked.
+const findAcceptedBatch = async (deps: DownloadDeps, batchId: string): Promise<SlskdBatch | null> => {
+  try {
+    return await deps.client.getBatch(batchId);
+  } catch {
+    return null;
+  }
+};
+
+const enqueueWithRecovery = async (deps: DownloadDeps, request: EnqueueBatchRequest): Promise<EnqueueBatchResponse> => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await deps.client.enqueueBatch(request);
+    } catch (error) {
+      const accepted = await findAcceptedBatch(deps, request.id);
+      if (accepted !== null) return { batch: accepted, failures: null };
+      if (!isRetryableEnqueueError(error) || attempt >= ENQUEUE_ATTEMPTS) throw error;
+      await sleep(ENQUEUE_BACKOFF_MS * attempt);
+    }
+  }
+};
+
+// Records what slskd did with each file of a batch. A file slskd did not take, or rejected, is marked failed with the reason.
+const recordBatchResponse = (
+  deps: DownloadDeps,
+  releaseId: number,
+  username: string,
+  files: FileToSubmit[],
+  batchId: string,
+  response: Pick<EnqueueBatchResponse, "batch" | "failures">,
+): void => {
+  const { db } = deps;
+  const now = new Date().toISOString();
+  const transfers = new Map(response.batch.transfers.map((transfer) => [transfer.filename, transfer]));
+  const rejections = new Map(
+    (response.failures ?? []).map((failure) => [failure.filename ?? "", failure.message ?? "rejected by slskd"]),
+  );
+
+  let accepted = 0;
+  for (const file of files) {
+    const transfer = transfers.get(file.remoteFilename);
+    const rejection = rejections.get(file.remoteFilename);
+    if (transfer !== undefined && rejection === undefined) {
+      accepted += 1;
+      db.prepare(
+        "UPDATE downloads SET state = 'queued', transfer_id = ?, slskd_batch_id = ?, slskd_state = ?, error_message = NULL, updated_at = ? WHERE id = ?",
+      ).run(transfer.id, batchId, transfer.state, now, file.id);
+    } else {
+      const reason = rejection ?? `slskd did not accept ${baseNameOf(file.remoteFilename)}`;
+      db.prepare(
+        "UPDATE downloads SET state = 'failed', slskd_batch_id = ?, error_message = ?, updated_at = ? WHERE id = ?",
+      ).run(batchId, reason, now, file.id);
+      logActivity(db, {
+        level: "warn",
+        scope: "download",
+        releaseId,
+        message: `Not accepted by slskd: ${baseNameOf(file.remoteFilename)} (${reason})`,
+      });
+    }
+  }
+  emitChange({ kind: "release", releaseId });
+  logActivity(db, {
+    level: accepted === files.length ? "info" : "warn",
+    scope: "download",
+    releaseId,
+    message: `Sent ${accepted} of ${files.length} files to ${username}`,
+  });
+};
+
+// Sends the files to slskd as one batch and records the result on each row. A file slskd rejects is
+// marked failed with its reason. The release status is then settled from the rows.
+const submitFiles = async (
+  deps: DownloadDeps,
+  releaseId: number,
+  username: string,
+  files: FileToSubmit[],
+  batchId: string,
+  stagingDir: string,
+): Promise<void> => {
+  const { db } = deps;
+
+  try {
+    const response = await enqueueWithRecovery(deps, {
+      id: batchId,
+      username,
+      files: files.map((file) => ({ filename: file.remoteFilename, size: file.size })),
+      options: { destination: stagingDir, externalId: `release-${releaseId}` },
+    });
+    recordBatchResponse(deps, releaseId, username, files, batchId, response);
+  } catch (error) {
+    const now = new Date().toISOString();
+    const message = error instanceof Error ? error.message : "Unknown error";
+    for (const file of files) {
+      db.prepare("UPDATE downloads SET state = 'failed', error_message = ?, updated_at = ? WHERE id = ?").run(
+        `slskd unreachable: ${message}`,
+        now,
+        file.id,
+      );
+    }
+    logActivity(db, {
+      level: "error",
+      scope: "download",
+      releaseId,
+      message: `slskd unreachable, ${files.length} files not sent: ${message}`,
+    });
+  }
+
+  emitChange({ kind: "release", releaseId });
+  settleRelease(deps, releaseId);
+};
+
+// Queues a candidate from the release's latest search: the whole folder, or the chosen files.
+export const queueCandidate = async (
+  deps: DownloadDeps,
+  releaseId: number,
+  input: QueueInput,
+): Promise<QueueResult> => {
+  const { db } = deps;
+  const release = requireReleaseStatus(deps, releaseId);
+  if (!QUEUEABLE_STATUSES.includes(release.status)) {
+    throw new DownloadError(
+      `This release is ${release.status}. Only releases with candidates or a finished download can be queued.`,
+      409,
+    );
+  }
+
+  const searchId = latestCompletedSearchId(db, releaseId);
+  const candidate = db
+    .prepare("SELECT id, peer_username FROM candidates WHERE id = ? AND release_id = ? AND search_id = ?")
+    .get(input.candidateId, releaseId, searchId ?? -1) as { id: number; peer_username: string } | undefined;
+  if (candidate === undefined) {
+    throw new DownloadError("That candidate is not from the latest search for this release.", 400);
+  }
+
+  const allFiles = db
+    .prepare("SELECT id, remote_filename, size FROM candidate_files WHERE candidate_id = ? ORDER BY id")
+    .all(candidate.id) as { id: number; remote_filename: string; size: number }[];
+
+  let chosen = allFiles;
+  if (input.fileIds !== undefined) {
+    const wanted = new Set(input.fileIds);
+    chosen = allFiles.filter((file) => wanted.has(file.id));
+    if (wanted.size === 0 || chosen.length !== wanted.size) {
+      throw new DownloadError("fileIds must be files of this candidate.", 400);
+    }
+  }
+  if (chosen.length === 0) {
+    throw new DownloadError("This candidate has no files to queue.", 400);
+  }
+
+  return startDownload(deps, releaseId, candidate, chosen, "all");
+};
+
+// Makes the given files of one candidate downloads of this release, and sends them to slskd as one batch.
+// "all" replaces every download row of the release, for a new choice of source. A list of download ids replaces
+// only those rows, so files already completed from another source stay.
+export const startDownload = async (
+  deps: DownloadDeps,
+  releaseId: number,
+  candidate: { id: number; peer_username: string },
+  files: { id: number; remote_filename: string; size: number }[],
+  supersedes: "all" | number[],
+): Promise<QueueResult> => {
+  const { db } = deps;
+  const batchId = randomUUID();
+  const stagingDir = stagingDirFor(releaseId, batchId);
+  const now = new Date().toISOString();
+
+  const rows = withTransaction(db, () => {
+    if (supersedes === "all") {
+      // Files from an earlier finished download are not tracked yet if it predates library_files. Record them
+      // now, before their download rows go, so the library still counts them.
+      db.prepare(
+        "INSERT OR IGNORE INTO library_files (path, release_id) SELECT local_path, release_id FROM downloads WHERE release_id = ? AND local_path IS NOT NULL",
+      ).run(releaseId);
+      // Only the download rows are cleared. The files of an earlier download stay in library_files.
+      db.prepare("DELETE FROM downloads WHERE release_id = ?").run(releaseId);
+    } else if (supersedes.length > 0) {
+      const marks = supersedes.map(() => "?").join(", ");
+      db.prepare(`DELETE FROM downloads WHERE id IN (${marks})`).run(...supersedes);
+    }
+    db.prepare("UPDATE candidates SET is_chosen = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE release_id = ?").run(
+      candidate.id,
+      releaseId,
+    );
+
+    const insert = db.prepare(
+      "INSERT INTO downloads (release_id, candidate_file_id, state, staging_dir, updated_at) VALUES (?, ?, 'queued', ?, ?)",
+    );
+    const inserted: FileToSubmit[] = [];
+    for (const file of files) {
+      const result = insert.run(releaseId, file.id, stagingDir, now);
+      inserted.push({ id: Number(result.lastInsertRowid), remoteFilename: file.remote_filename, size: file.size });
+    }
+
+    db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?").run(
+      RELEASE_STATUS.queued,
+      now,
+      releaseId,
+    );
+    return inserted;
+  });
+
+  emitChange({ kind: "release", releaseId });
+  await submitFiles(deps, releaseId, candidate.peer_username, rows, batchId, stagingDir);
+  return summarize(deps, releaseId);
+};
+
+// The batch id is the last part of a staging dir, which is release-<id>/<batchId>.
+const batchIdOf = (stagingDir: string | null): string | null => stagingDir?.split("/").pop() ?? null;
+
+const failedRowsOf = (deps: DownloadDeps, releaseId: number): FailedRow[] =>
+  deps.db
+    .prepare(
+      `SELECT d.id, cf.remote_filename, cf.size, c.peer_username, d.staging_dir
+       FROM downloads d
+       JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       JOIN candidates c ON c.id = cf.candidate_id
+       WHERE d.release_id = ? AND d.state = 'failed'
+       ORDER BY d.id`,
+    )
+    .all(releaseId) as FailedRow[];
+
+// Retry, first step. A failed file whose batch slskd still holds was accepted after our request timed out, so it is
+// adopted, not sent again. Only a file slskd still holds, or finished, is adopted. A transfer slskd reports as failed stays failed.
+export const adoptFailedDownloads = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
+  const release = requireReleaseStatus(deps, releaseId);
+  if (release.status !== RELEASE_STATUS.failed) {
+    throw new DownloadError(`This release is ${release.status}. Only failed releases can be retried.`, 409);
+  }
+
+  const failed = failedRowsOf(deps, releaseId);
+  const byBatch = new Map<string, FailedRow[]>();
+  for (const row of failed) {
+    const batchId = batchIdOf(row.staging_dir);
+    if (batchId === null) continue;
+    const rows = byBatch.get(batchId) ?? [];
+    rows.push(row);
+    byBatch.set(batchId, rows);
+  }
+
+  let adopted = 0;
+  for (const [batchId, rows] of byBatch) {
+    const peer = rows[0]?.peer_username;
+    const accepted = await findAcceptedBatch(deps, batchId);
+    if (accepted === null || peer === undefined) continue;
+    const usable = new Set(
+      accepted.transfers
+        .filter((transfer) => mapTransferState(transfer).state !== DOWNLOAD_STATE.failed)
+        .map((transfer) => transfer.filename),
+    );
+    const adoptable = rows.filter((row) => usable.has(row.remote_filename));
+    if (adoptable.length > 0) {
+      recordBatchResponse(deps, releaseId, peer, adoptable.map(toFileToSubmit), batchId, { batch: accepted, failures: null });
+      adopted += adoptable.length;
+    }
+  }
+  if (adopted > 0 && adopted === failed.length) settleRelease(deps, releaseId);
+};
+
+// Retry, last step. Sends the files still failed back to the source they failed on. Used only when no other
+// source took them, so a retry never gives up on the only source there is.
+export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
+  const failed = failedRowsOf(deps, releaseId);
+  if (failed.length === 0) {
+    // Nothing to re-queue. Settling finalizes the release if every file already completed.
+    settleRelease(deps, releaseId);
+    return;
+  }
+
+  // One candidate per release, so the failed files share one peer. Group anyway in case that changes.
+  const byPeer = new Map<string, FailedRow[]>();
+  for (const row of failed) {
+    const rows = byPeer.get(row.peer_username) ?? [];
+    rows.push(row);
+    byPeer.set(row.peer_username, rows);
+  }
+
+  for (const [username, rows] of byPeer) {
+    const batchId = randomUUID();
+    const stagingDir = stagingDirFor(releaseId, batchId);
+    const now = new Date().toISOString();
+    const submitted = withTransaction(deps.db, () => {
+      deps.db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?").run(
+        RELEASE_STATUS.queued,
+        now,
+        releaseId,
+      );
+      for (const row of rows) {
+        deps.db
+          .prepare(
+            `UPDATE downloads SET state = 'queued', transfer_id = NULL, staging_dir = ?, error_message = NULL,
+                    bytes_transferred = NULL, percent_complete = NULL, speed_bps = NULL, progress_sampled_at = NULL,
+                    progress_changed_at = NULL, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(stagingDir, now, row.id);
+      }
+      return rows.map(toFileToSubmit);
+    });
+    emitChange({ kind: "release", releaseId });
+    await submitFiles(deps, releaseId, username, submitted, batchId, stagingDir);
+  }
+};
+
+export const summarize = (deps: DownloadDeps, releaseId: number): QueueResult => {
+  const rows = deps.db
+    .prepare("SELECT state, COUNT(*) AS n FROM downloads WHERE release_id = ? GROUP BY state")
+    .all(releaseId) as { state: string; n: number }[];
+  const count = (state: string): number => rows.find((row) => row.state === state)?.n ?? 0;
+  return { queued: count("queued") + count("downloading") + count("completed"), failed: count("failed") };
+};

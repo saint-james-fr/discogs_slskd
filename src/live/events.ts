@@ -1,0 +1,30 @@
+// Change events for the browser. A write calls emitChange after its transaction commits. The event carries
+// ids only, and the browser refetches the rows it shows. See .cursor/rules/live-updates-events.mdc.
+
+export type LiveChange =
+  // Any change to a release, including its downloads, searches, candidates and library files.
+  | { kind: "release"; releaseId: number }
+  | { kind: "batch"; batchId: string }
+  // A CSV import changed the collection. One event for the whole import, since it can touch thousands of rows.
+  | { kind: "collection" }
+  // A new line in the activity log. Monitor reads it through the socket.
+  | { kind: "activity"; activityId: number; releaseId: number | null };
+
+export type LiveChangeKind = LiveChange["kind"];
+
+export type ChangePublisher = (change: LiveChange) => Promise<void>;
+
+// Until the server installs a publisher, changes are dropped. The server installs one at startup, and tests install a recorder.
+let publisher: ChangePublisher = async () => {};
+
+export const setChangePublisher = (next: ChangePublisher): void => {
+  publisher = next;
+};
+
+// Never throws. A failed publish is logged and the write it describes stays committed.
+export const emitChange = (change: LiveChange): void => {
+  const publish = async (): Promise<void> => publisher(change);
+  publish().catch((error: unknown) => {
+    console.error(`Live update not published (${change.kind})`, error);
+  });
+};

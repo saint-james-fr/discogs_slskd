@@ -1,0 +1,531 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { onClickOutside, useDebounceFn } from "@vueuse/core";
+
+import type {
+  ReleaseDetail,
+  CandidateView,
+  CandidateFileView,
+  DownloadView,
+} from "../../../src/releases/release-detail.ts";
+import { fetchReleaseDetail, queueDownload, retryDownloads } from "../api.ts";
+import { DOWNLOAD_STATE_STATUS } from "../status-labels.ts";
+import { CHECK_LABELS, TIER_LABELS, formatBytes, formatDuration, formatSpeed } from "../format.ts";
+import { useLiveSubscription } from "../live/use-live.ts";
+import AppIcon from "./AppIcon.vue";
+import StatusPill from "./StatusPill.vue";
+
+const props = defineProps<{
+  releaseId: number;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  changed: [];
+}>();
+
+const panelRef = ref<HTMLElement | null>(null);
+// Clicks on a review trigger are left to the trigger, which opens or closes the panel itself.
+onClickOutside(panelRef, () => emit("close"), { ignore: ["[data-review-trigger]"] });
+
+const detail = ref<ReleaseDetail | null>(null);
+const loadError = ref<string | null>(null);
+const actionError = ref<string | null>(null);
+const isBusy = ref(false);
+// The candidate whose track list is open, and the tracks ticked in it.
+const openCandidateId = ref<number | null>(null);
+const chosenFileIds = ref<Set<number>>(new Set());
+
+const status = computed(() => detail.value?.release.status ?? "not_searched");
+// A finished release can take another source. Its files are added next to the ones already in the library.
+const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded"];
+const canQueue = computed(() => QUEUEABLE_STATUSES.includes(status.value) && !isBusy.value);
+const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
+const hasFailedDownloads = computed(() => detail.value?.downloads.some((row) => row.state === "failed") ?? false);
+const candidates = computed<CandidateView[]>(() => detail.value?.candidates ?? []);
+
+const releaseHeading = computed(() => {
+  const release = detail.value?.release;
+  return release ? `${release.artist} — ${release.title}` : "Loading…";
+});
+
+const releaseMeta = computed(() => {
+  const release = detail.value?.release;
+  if (!release) return "";
+  return [release.catalogNumber, release.label, release.format, release.releasedYear]
+    .filter((part) => part !== null && part !== "")
+    .join(" · ");
+});
+
+const searchSummary = computed(() => {
+  const search = detail.value?.latestSearch;
+  if (!search) return "Not searched yet.";
+  const when = new Date(search.startedAt).toLocaleString();
+  return `Last search ${search.state} at ${when}, ${search.responseCount} peer responses.`;
+});
+
+const loadDetail = async (): Promise<void> => {
+  try {
+    const next = await fetchReleaseDetail(props.releaseId);
+    const previous = detail.value?.release.status;
+    detail.value = next;
+    loadError.value = null;
+    if (previous !== undefined && previous !== next.release.status) {
+      emit("changed");
+    }
+  } catch (error) {
+    loadError.value = error instanceof Error ? error.message : "Unknown error";
+  }
+};
+
+// The panel re-reads its release when the server reports a change to it. Other releases are ignored.
+const reloadSoon = useDebounceFn(loadDetail, 150, { maxWait: 500 });
+useLiveSubscription(
+  ["release"],
+  (change) => {
+    if (change.kind === "release" && change.releaseId === props.releaseId) void reloadSoon();
+  },
+  () => void reloadSoon(),
+);
+
+watch(
+  () => props.releaseId,
+  () => {
+    detail.value = null;
+    openCandidateId.value = null;
+    chosenFileIds.value = new Set();
+    void loadDetail();
+  },
+  { immediate: true },
+);
+
+const runAction = async (action: () => Promise<unknown>): Promise<void> => {
+  isBusy.value = true;
+  actionError.value = null;
+  try {
+    await action();
+    await loadDetail();
+    emit("changed");
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : "Unknown error";
+    await loadDetail();
+  } finally {
+    isBusy.value = false;
+  }
+};
+
+const queueFolder = (candidate: CandidateView): Promise<void> =>
+  runAction(() => queueDownload(props.releaseId, { candidateId: candidate.id }));
+
+const queueTracks = (candidate: CandidateView): Promise<void> =>
+  runAction(async () => {
+    await queueDownload(props.releaseId, {
+      candidateId: candidate.id,
+      fileIds: [...chosenFileIds.value],
+    });
+    openCandidateId.value = null;
+    chosenFileIds.value = new Set();
+  });
+
+const retry = (): Promise<void> => runAction(() => retryDownloads(props.releaseId));
+
+const toggleTracks = (candidate: CandidateView): void => {
+  if (openCandidateId.value === candidate.id) {
+    openCandidateId.value = null;
+    return;
+  }
+  openCandidateId.value = candidate.id;
+  chosenFileIds.value = new Set();
+};
+
+const toggleFile = (fileId: number): void => {
+  const next = new Set(chosenFileIds.value);
+  if (next.has(fileId)) {
+    next.delete(fileId);
+  } else {
+    next.add(fileId);
+  }
+  chosenFileIds.value = next;
+};
+
+const selectAllTracks = (candidate: CandidateView): void => {
+  chosenFileIds.value = new Set(candidate.files.map((file) => file.id));
+};
+
+// "3.2 MB / 8.0 MB · 40%". Empty until slskd has reported bytes for the file.
+const progressText = (row: DownloadView): string => {
+  if (row.bytesTransferred === null || row.percentComplete === null) return "";
+  return `${formatBytes(row.bytesTransferred)} / ${formatBytes(row.size)} · ${Math.floor(row.percentComplete)}%`;
+};
+
+// "1.2 MB/s · about 2 min left". The speed is measured between polls, so the first poll shows only "Starting…".
+const speedText = (row: DownloadView): string => {
+  if (row.speedBps === null) return "Starting…";
+  const speed = formatSpeed(row.speedBps);
+  return row.etaSeconds === null ? speed : `${speed} · about ${formatDuration(row.etaSeconds)} left`;
+};
+
+// Same order as the search: possible transcodes last, then quality tier, size check, match score, speed, free slot, queue.
+const RANKING_NOTE =
+  "Possible transcodes go last. Otherwise ranked by quality (FLAC, WAV, ALAC, MP3 320, Low MP3, other), then size check, match score, upload speed, free slot, and shorter queue. #1 is the best.";
+
+// Says what the size check found, and how much of the folder it could check. Lossless files that look small are not suspect; they only add a note.
+const checkNote = (candidate: CandidateView): string => {
+  const { verdict, checkedFiles, suspectFiles } = candidate.check;
+  if (verdict === "suspect") {
+    return `${suspectFiles} of ${checkedFiles} checked files are too small for their claimed quality. Size is evidence, not proof.`;
+  }
+  if (verdict === "clean") {
+    return `Size fits the claimed quality in ${checkedFiles} of ${candidate.fileCount} files.`;
+  }
+  if (suspectFiles > 0) {
+    return `${suspectFiles} of ${checkedFiles} checked lossless files are small for their format. Quiet music compresses well too, so this is not conclusive.`;
+  }
+  return "Not enough data to check the size: a file has no duration, or no bitrate.";
+};
+
+// Only a lossy file whose size contradicts its bitrate is called out as a mismatch. A small lossless file is a softer note.
+const fileCheckNote = (file: CandidateFileView): string | null => {
+  if (file.check === "contradicted") return "size too small for its bitrate";
+  if (file.check === "inferred") return "small for lossless";
+  return null;
+};
+</script>
+
+<template>
+  <aside ref="panelRef" class="panel" role="dialog" aria-label="Release candidates">
+    <header class="panel-header">
+      <div>
+        <h2>{{ releaseHeading }}</h2>
+        <p class="muted">{{ releaseMeta }}</p>
+      </div>
+      <button type="button" class="close" @click="emit('close')">
+        <AppIcon name="x" />
+        Close
+      </button>
+    </header>
+
+    <p class="state">
+      <StatusPill :status="status" />
+      <span v-if="detail?.release.statusMessage" class="message"> {{ detail.release.statusMessage }}</span>
+    </p>
+    <p v-if="detail?.release.libraryPath" class="muted path">In library: {{ detail.release.libraryPath }}</p>
+    <p v-if="libraryFileCount > 0" class="warning" role="note">
+      {{ libraryFileCount }} file(s) from an earlier download are in the library. New downloads are added next to
+      them.
+    </p>
+    <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
+    <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+
+    <div v-if="status === 'failed' && hasFailedDownloads" class="actions">
+      <button type="button" :disabled="isBusy" @click="retry">
+        <AppIcon name="refresh" />
+        Retry failed files
+      </button>
+    </div>
+
+    <section v-if="detail && detail.downloads.length > 0">
+      <h3>Downloads</h3>
+      <ul class="downloads">
+        <li v-for="row in detail.downloads" :key="row.id" :data-state="row.state">
+          <span class="name">{{ row.name }}</span>
+          <StatusPill :status="DOWNLOAD_STATE_STATUS[row.state]" />
+          <div v-if="row.state === 'downloading' && row.percentComplete !== null" class="progress">
+            <progress class="bar" :value="row.percentComplete" max="100" />
+            <span class="small muted">{{ progressText(row) }}</span>
+            <span class="small muted">{{ speedText(row) }}</span>
+          </div>
+          <span v-if="row.stalled" class="warning small">Stalled: no new data for a while.</span>
+          <span v-if="row.errorMessage" class="error small">{{ row.errorMessage }}</span>
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>Candidates</h3>
+      <p class="muted small">{{ searchSummary }}</p>
+      <p v-if="candidates.length > 0" class="muted small">{{ RANKING_NOTE }}</p>
+      <p v-if="detail && candidates.length === 0" class="muted">
+        No candidates from the latest search. Search this release again from the list.
+      </p>
+
+      <article
+        v-for="candidate in candidates"
+        :key="candidate.id"
+        class="candidate"
+        :class="{ chosen: candidate.isChosen }"
+        @click="toggleTracks(candidate)"
+      >
+        <div class="candidate-head">
+          <button
+            type="button"
+            class="candidate-toggle"
+            :aria-expanded="openCandidateId === candidate.id"
+            :aria-controls="`tracks-${candidate.id}`"
+            :title="openCandidateId === candidate.id ? 'Hide tracks' : 'Show tracks'"
+          >
+            <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
+            <strong class="folder" :title="candidate.folder">{{ candidate.folderName }}</strong>
+            <span class="badge tier">{{ TIER_LABELS[candidate.tier] ?? candidate.tier }}</span>
+            <span class="badge" :class="`check-${candidate.check.verdict}`" :title="checkNote(candidate)">
+              {{ CHECK_LABELS[candidate.check.verdict] }}
+            </span>
+          </button>
+          <div class="head-actions" @click.stop>
+            <button
+              type="button"
+              class="icon-button"
+              aria-label="Queue whole folder"
+              title="Queue whole folder"
+              :disabled="!canQueue"
+              @click="queueFolder(candidate)"
+            >
+              <AppIcon name="download" />
+            </button>
+          </div>
+        </div>
+        <p class="meta">
+          {{ candidate.username }} · {{ candidate.fileCount }} files · {{ formatBytes(candidate.totalBytes) }} ·
+          {{ formatSpeed(candidate.uploadSpeed) }} ·
+          {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }} · queue {{ candidate.queueLength }}
+        </p>
+
+        <div v-if="openCandidateId === candidate.id" :id="`tracks-${candidate.id}`" class="tracks" @click.stop>
+          <div class="actions">
+            <button type="button" class="link" :disabled="!canQueue" @click="selectAllTracks(candidate)">
+              Select all
+            </button>
+          </div>
+          <label v-for="file in candidate.files" :key="file.id" class="track">
+            <input
+              type="checkbox"
+              :checked="chosenFileIds.has(file.id)"
+              :disabled="!canQueue"
+              @change="toggleFile(file.id)"
+            />
+            <span class="name">{{ file.name }}</span>
+            <span class="meta">
+              {{ formatBytes(file.size) }}
+              <span v-if="file.bitRate !== null">· {{ file.bitRate }} kbps</span>
+              <span v-if="fileCheckNote(file)" :class="file.check === 'contradicted' ? 'suspect-text' : 'warning-text'">
+                · {{ fileCheckNote(file) }}
+              </span>
+            </span>
+          </label>
+          <button
+            type="button"
+            class="primary"
+            :disabled="!canQueue || chosenFileIds.size === 0"
+            @click="queueTracks(candidate)"
+          >
+            <AppIcon name="download" />
+            Queue {{ chosenFileIds.size }} selected {{ chosenFileIds.size === 1 ? "track" : "tracks" }}
+          </button>
+        </div>
+      </article>
+    </section>
+  </aside>
+</template>
+
+<style scoped>
+.panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(560px, 100%);
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: -8px 0 24px rgba(31, 35, 40, 0.08);
+  padding: 20px 18px 96px;
+  box-sizing: border-box;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  z-index: 10;
+}
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+h3 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0;
+}
+.small {
+  font-size: 12px;
+}
+.state {
+  margin: 12px 0 2px;
+}
+.path {
+  word-break: break-all;
+}
+.warning {
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.candidate {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  cursor: pointer;
+}
+.candidate .tracks {
+  cursor: default;
+}
+.candidate.chosen {
+  border-color: var(--success-border);
+  background: #fbfefc;
+}
+.candidate-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.folder {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rank {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f2f3f5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 16px;
+}
+/* The whole rank row toggles the track list. Reset the button look so it reads as a row. */
+.candidate-toggle {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.candidate-toggle:hover {
+  background: none;
+}
+.candidate-toggle:hover .folder {
+  text-decoration: underline;
+}
+.meta {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+.badge {
+  font-size: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.badge.tier {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+.badge.check-clean {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+.badge.check-unverified {
+  color: var(--muted);
+}
+.badge.check-suspect {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+.suspect-text {
+  color: var(--danger);
+}
+.warning-text {
+  color: var(--warning);
+}
+.tracks {
+  margin-top: 8px;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+.track {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.downloads {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.downloads li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.progress {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 2px;
+}
+</style>

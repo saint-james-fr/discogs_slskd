@@ -1,0 +1,63 @@
+export type SlskdConnection = {
+  baseUrl: string;
+  apiKey: string;
+};
+
+export type AppConfig = {
+  host: string;
+  port: number;
+  dbPath: string;
+  batchSize: number;
+  searchConcurrency: number;
+  searchTimeoutMs: number;
+  // Null when SLSKD_API_KEY is not set. Search and download endpoints then respond 503.
+  slskd: SlskdConnection | null;
+  // Where slskd writes finished files on this machine (SLSKD_DOWNLOADS_HOST_DIR).
+  downloadsDir: string;
+  // Finished albums are moved to libraryDir/"Artist - Title".
+  libraryDir: string;
+};
+
+const readPositiveInt = (value: string | undefined, fallback: number, name: string): number => {
+  if (value === undefined || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive integer, got "${value}"`);
+  }
+  return parsed;
+};
+
+const requireEnv = (env: NodeJS.ProcessEnv, name: string): string => {
+  const value = env[name]?.trim() ?? "";
+  if (value === "") {
+    throw new Error(`${name} is required when SLSKD_API_KEY is set`);
+  }
+  return value;
+};
+
+// The live-update event stream lives in Redis. The server refuses to start without it.
+export const requireRedisUrl = (env: NodeJS.ProcessEnv): string => {
+  const value = env["REDIS_URL"]?.trim() ?? "";
+  if (value === "") {
+    throw new Error("REDIS_URL is required. Start Redis with `docker compose up -d redis` and set REDIS_URL (see .env.example)");
+  }
+  return value;
+};
+
+export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
+  const apiKey = env["SLSKD_API_KEY"]?.trim() ?? "";
+  const slskdEnabled = apiKey !== "";
+  return {
+    host: env["APP_HOST"] ?? "127.0.0.1",
+    port: readPositiveInt(env["APP_PORT"], 3000, "APP_PORT"),
+    dbPath: env["DB_PATH"] ?? "./data/app.db",
+    batchSize: readPositiveInt(env["BATCH_SIZE"], 25, "BATCH_SIZE"),
+    searchConcurrency: readPositiveInt(env["SEARCH_CONCURRENCY"], 2, "SEARCH_CONCURRENCY"),
+    // Idle window sent to slskd, in ms (it ends a search after this long with no new responses). The app's
+    // hard deadline for a search is twice this plus 10 s, to allow for the queue before the window starts.
+    searchTimeoutMs: readPositiveInt(env["SEARCH_TIMEOUT_MS"], 15_000, "SEARCH_TIMEOUT_MS"),
+    slskd: slskdEnabled ? { baseUrl: env["SLSKD_URL"] ?? "http://127.0.0.1:5030", apiKey } : null,
+    downloadsDir: slskdEnabled ? requireEnv(env, "SLSKD_DOWNLOADS_HOST_DIR") : (env["SLSKD_DOWNLOADS_HOST_DIR"] ?? ""),
+    libraryDir: slskdEnabled ? requireEnv(env, "LIBRARY_DIR") : (env["LIBRARY_DIR"] ?? "./library"),
+  };
+};

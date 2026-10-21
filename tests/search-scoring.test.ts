@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+
+import { classifyAudio, extensionOf } from "../src/search/audio.ts";
+import { buildCandidates, type CandidateDraft } from "../src/search/group-candidates.ts";
+import {
+  compareCandidates,
+  evaluateCandidates,
+  matchCandidate,
+  type ReleaseForMatch,
+} from "../src/search/match.ts";
+import { buildSearchText } from "../src/search/build-query.ts";
+import type { MatchSettings } from "../src/settings/match-settings.ts";
+import type { SlskdFile, SlskdSearchResponse } from "../src/slskd/types.ts";
+
+const STRICT: MatchSettings = { mode: "strict", catalogSignal: true };
+const LOOSE: MatchSettings = { mode: "loose", catalogSignal: true };
+
+const file = (overrides: Partial<SlskdFile> & { filename: string }): SlskdFile => ({
+  size: 1000,
+  extension: "",
+  bitRate: null,
+  bitDepth: null,
+  sampleRate: null,
+  length: null,
+  isLocked: false,
+  ...overrides,
+});
+
+const release: ReleaseForMatch = {
+  artistNormalized: "Daft Punk",
+  title: "Discovery",
+  catalogNumber: "VIRGIN 1234",
+};
+
+const draftWith = (overrides: Partial<CandidateDraft>): CandidateDraft => ({
+  username: "peer",
+  directory: "Music\\Daft Punk\\Discovery",
+  files: [],
+  fileCount: 1,
+  totalBytes: 1000,
+  tier: "flac",
+  check: { verdict: "clean", checkedFiles: 1, suspectFiles: 0 },
+  uploadSpeed: 100,
+  hasFreeUploadSlot: true,
+  queueLength: 0,
+  folderText: "music daft punk discovery 01 one more time",
+  ...overrides,
+});
+
+describe("classifyAudio", () => {
+  it("ranks flac, wav and mp3 by quality", () => {
+    expect(classifyAudio(file({ filename: "a\\01.flac", extension: "flac" }))).toBe("flac");
+    expect(classifyAudio(file({ filename: "a\\01.wav", extension: "wav" }))).toBe("wav");
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 320 }))).toBe("mp3_320");
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 192 }))).toBe("mp3_low");
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: null }))).toBe("other");
+  });
+
+  it("returns null for non-audio files", () => {
+    expect(classifyAudio(file({ filename: "a\\cover.jpg", extension: "jpg" }))).toBeNull();
+    expect(classifyAudio(file({ filename: "a\\album.log", extension: "log" }))).toBeNull();
+  });
+
+  it("derives the extension from the filename when slskd leaves it empty", () => {
+    expect(extensionOf(file({ filename: "a\\01 Track.FLAC", extension: "" }))).toBe("flac");
+    expect(classifyAudio(file({ filename: "a\\01 Track.flac", extension: "" }))).toBe("flac");
+  });
+});
+
+describe("buildCandidates", () => {
+  const response = (files: SlskdFile[]): SlskdSearchResponse => ({
+    username: "peer-a",
+    token: 1,
+    files,
+    lockedFiles: [],
+    hasFreeUploadSlot: true,
+    queueLength: 0,
+    uploadSpeed: 500,
+  });
+
+  it("groups audio files by folder and uses the dominant tier", () => {
+    const drafts = buildCandidates([
+      response([
+        file({ filename: "Music\\Daft Punk\\Discovery\\01.flac", extension: "flac" }),
+        file({ filename: "Music\\Daft Punk\\Discovery\\02.flac", extension: "flac" }),
+        file({ filename: "Music\\Daft Punk\\Discovery\\cover.jpg", extension: "jpg" }),
+        file({ filename: "Music\\Daft Punk\\Discovery\\03.mp3", extension: "mp3", bitRate: 320 }),
+      ]),
+    ]);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.directory).toBe("Music\\Daft Punk\\Discovery");
+    expect(drafts[0]?.fileCount).toBe(3);
+    expect(drafts[0]?.tier).toBe("flac");
+  });
+
+  it("matches on the folder path, not on file names", () => {
+    const [draft] = buildCandidates([
+      response([file({ filename: "Music\\Kraftwerk - Minimum Maximum\\Trans Europe Express.flac", extension: "flac" })]),
+    ]);
+    expect(draft).toBeDefined();
+    expect(draft?.folderText).toBe("music kraftwerk minimum maximum");
+    const result = matchCandidate(
+      draftWith({ folderText: draft?.folderText ?? "" }),
+      { artistNormalized: "Kraftwerk", title: "Trans Europe Express", catalogNumber: "" },
+      STRICT,
+    );
+    expect(result.passes).toBe(false);
+  });
+
+  it("stores the extension derived from the file name when slskd sends none", () => {
+    const [draft] = buildCandidates([
+      response([file({ filename: "Music\\X\\01 Track.MP3", extension: "", bitRate: 320 })]),
+    ]);
+    expect(draft?.files[0]?.extension).toBe("mp3");
+  });
+
+  it("never uses locked files", () => {
+    const drafts = buildCandidates([
+      response([file({ filename: "Music\\X\\01.flac", extension: "flac", isLocked: true })]),
+    ]);
+    expect(drafts).toHaveLength(0);
+  });
+});
+
+describe("matchCandidate", () => {
+  it("strict needs both the artist and the title as whole words", () => {
+    expect(matchCandidate(draftWith({}), release, STRICT).passes).toBe(true);
+    expect(
+      matchCandidate(draftWith({ folderText: "music discovery only" }), release, STRICT).passes,
+    ).toBe(false);
+    expect(
+      matchCandidate(draftWith({ folderText: "music daft punk unrelated" }), release, STRICT).passes,
+    ).toBe(false);
+  });
+
+  it("does not match a title inside a longer word", () => {
+    const result = matchCandidate(draftWith({ folderText: "daft punk rediscovery" }), release, STRICT);
+    expect(result.passes).toBe(false);
+  });
+
+  it("loose accepts most of the words", () => {
+    const result = matchCandidate(draftWith({ folderText: "daft punk discovery remastered" }), release, LOOSE);
+    expect(result.passes).toBe(true);
+    const miss = matchCandidate(draftWith({ folderText: "daft unrelated" }), release, LOOSE);
+    expect(miss.passes).toBe(false);
+  });
+
+  it("adds a bonus when the catalog number is in the names, and marks it", () => {
+    const withCatalog = matchCandidate(draftWith({ folderText: "daft punk discovery virgin 1234" }), release, STRICT);
+    const without = matchCandidate(draftWith({}), release, STRICT);
+    expect(withCatalog.score).toBeGreaterThan(without.score);
+    expect(withCatalog.matchStrength).toBe("strict+catalog");
+  });
+
+  it("ignores the catalog bonus when the setting is off", () => {
+    const result = matchCandidate(
+      draftWith({ folderText: "daft punk discovery virgin 1234" }),
+      release,
+      { mode: "strict", catalogSignal: false },
+    );
+    expect(result.matchStrength).toBe("strict");
+  });
+
+  it("matches a Various compilation by title only", () => {
+    const compilation: ReleaseForMatch = { artistNormalized: "Various", title: "Fabric 01", catalogNumber: "" };
+    const result = matchCandidate(draftWith({ folderText: "fabric 01 mixed" }), compilation, STRICT);
+    expect(result.passes).toBe(true);
+  });
+});
+
+describe("ranking", () => {
+  it("puts a flac candidate above a faster mp3 candidate", () => {
+    const flac = { draft: draftWith({ tier: "flac", uploadSpeed: 10 }), score: 1, matchStrength: "strict" };
+    const mp3 = { draft: draftWith({ tier: "mp3_320", uploadSpeed: 9999 }), score: 1, matchStrength: "strict" };
+    expect([mp3, flac].sort(compareCandidates)[0]).toBe(flac);
+  });
+
+  it("breaks ties on speed, then free slots, then queue", () => {
+    const slow = { draft: draftWith({ uploadSpeed: 10 }), score: 1, matchStrength: "strict" };
+    const fast = { draft: draftWith({ uploadSpeed: 500 }), score: 1, matchStrength: "strict" };
+    expect([slow, fast].sort(compareCandidates)[0]).toBe(fast);
+  });
+
+  it("drops non-matching candidates and caps the list", () => {
+    const drafts = [
+      draftWith({ username: "good" }),
+      draftWith({ username: "bad", folderText: "unrelated folder" }),
+    ];
+    const ranked = evaluateCandidates(drafts, release, STRICT);
+    expect(ranked.map((entry) => entry.draft.username)).toEqual(["good"]);
+  });
+});
+
+describe("buildSearchText", () => {
+  it("uses artist and title, and title only for Various", () => {
+    expect(buildSearchText({ artistNormalized: "Daft Punk", title: "Discovery" })).toBe("daft punk discovery");
+    expect(buildSearchText({ artistNormalized: "Various", title: "Fabric 01" })).toBe("fabric 01");
+  });
+});

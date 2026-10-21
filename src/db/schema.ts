@@ -1,0 +1,228 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { checkCandidate } from "../search/transcode-check.ts";
+import { withTransaction } from "./transaction.ts";
+
+export const RELEASE_STATUS = {
+  not_searched: "not_searched",
+  search_queued: "search_queued",
+  searching: "searching",
+  candidates_found: "candidates_found",
+  queued: "queued",
+  downloading: "downloading",
+  downloaded: "downloaded",
+  no_good_match: "no_good_match",
+  failed: "failed",
+} as const;
+
+export type ReleaseStatus = (typeof RELEASE_STATUS)[keyof typeof RELEASE_STATUS];
+
+export const DOWNLOAD_STATE = {
+  queued: "queued",
+  downloading: "downloading",
+  completed: "completed",
+  failed: "failed",
+} as const;
+
+export type DownloadState = (typeof DOWNLOAD_STATE)[keyof typeof DOWNLOAD_STATE];
+
+// Adds a column to an existing table. SQLite has no ADD COLUMN IF NOT EXISTS.
+const addColumnIfMissing = (db: DatabaseSync, table: string, column: string, definition: string): void => {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!columns.some((existing) => existing.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+};
+
+export const createSchema = (db: DatabaseSync): void => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS imports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      filename TEXT NOT NULL,
+      file_sha256 TEXT NOT NULL,
+      imported_at TEXT NOT NULL,
+      records_total INTEGER NOT NULL,
+      duplicate_rows INTEGER NOT NULL,
+      records_new INTEGER NOT NULL,
+      records_updated INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS releases (
+      release_id INTEGER PRIMARY KEY,
+      catalog_number TEXT NOT NULL,
+      artist TEXT NOT NULL,
+      artist_normalized TEXT NOT NULL,
+      title TEXT NOT NULL,
+      label TEXT,
+      format TEXT,
+      released_year INTEGER,
+      rating INTEGER,
+      collection_folder TEXT,
+      date_added TEXT,
+      media_condition TEXT,
+      sleeve_condition TEXT,
+      collection_notes TEXT,
+      status TEXT NOT NULL,
+      status_message TEXT,
+      library_path TEXT,
+      last_seen_import_id INTEGER REFERENCES imports(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS releases_status_idx ON releases(status);
+
+    -- Files this app moved into a library folder. A release can hold files from more than one source.
+    CREATE TABLE IF NOT EXISTS library_files (
+      path TEXT PRIMARY KEY,
+      release_id INTEGER NOT NULL REFERENCES releases(release_id)
+    );
+    CREATE INDEX IF NOT EXISTS library_files_release_idx ON library_files(release_id);
+
+    CREATE TABLE IF NOT EXISTS searches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      release_id INTEGER NOT NULL REFERENCES releases(release_id),
+      slskd_search_id TEXT NOT NULL,
+      query TEXT NOT NULL,
+      state TEXT NOT NULL,
+      response_count INTEGER NOT NULL DEFAULT 0,
+      started_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS searches_release_idx ON searches(release_id);
+
+    CREATE TABLE IF NOT EXISTS candidates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      search_id INTEGER NOT NULL REFERENCES searches(id),
+      release_id INTEGER NOT NULL REFERENCES releases(release_id),
+      peer_username TEXT NOT NULL,
+      directory TEXT NOT NULL,
+      file_count INTEGER NOT NULL,
+      total_bytes INTEGER NOT NULL,
+      quality_tier TEXT NOT NULL,
+      upload_speed INTEGER,
+      free_upload_slots INTEGER,
+      queue_length INTEGER,
+      score REAL NOT NULL,
+      match_strength TEXT NOT NULL,
+      is_chosen INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS candidates_release_idx ON candidates(release_id);
+
+    CREATE TABLE IF NOT EXISTS candidate_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      candidate_id INTEGER NOT NULL REFERENCES candidates(id),
+      remote_filename TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      extension TEXT NOT NULL,
+      bit_rate INTEGER,
+      bit_depth INTEGER,
+      sample_rate INTEGER,
+      length INTEGER,
+      is_locked INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS downloads (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      release_id INTEGER NOT NULL REFERENCES releases(release_id),
+      candidate_file_id INTEGER NOT NULL REFERENCES candidate_files(id),
+      transfer_id TEXT,
+      state TEXT NOT NULL,
+      local_path TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS downloads_release_idx ON downloads(release_id);
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS batches (
+      id TEXT PRIMARY KEY,
+      state TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      failed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+
+    -- The releases each batch was given, with the query typed for a manual search. A restart resumes them from here.
+    CREATE TABLE IF NOT EXISTS batch_releases (
+      batch_id TEXT NOT NULL REFERENCES batches(id),
+      release_id INTEGER NOT NULL REFERENCES releases(release_id),
+      query TEXT,
+      PRIMARY KEY (batch_id, release_id)
+    );
+
+    -- What the app did and why: searches, queueing, downloads, library moves. Read by the Monitor view.
+    CREATE TABLE IF NOT EXISTS activity_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      level TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      release_id INTEGER,
+      message TEXT NOT NULL
+    );
+  `);
+
+  // Columns added after the first schema. Older databases get them here.
+  addColumnIfMissing(db, "searches", "batch_id", "TEXT");
+  addColumnIfMissing(db, "downloads", "slskd_batch_id", "TEXT");
+  addColumnIfMissing(db, "downloads", "staging_dir", "TEXT");
+  addColumnIfMissing(db, "downloads", "error_message", "TEXT");
+  // Progress from the latest poll of slskd. speed_bps is smoothed over polls.
+  addColumnIfMissing(db, "downloads", "bytes_transferred", "INTEGER");
+  addColumnIfMissing(db, "downloads", "percent_complete", "REAL");
+  addColumnIfMissing(db, "downloads", "speed_bps", "REAL");
+  addColumnIfMissing(db, "downloads", "progress_sampled_at", "TEXT");
+  // slskd's own state for the transfer, for example "Queued, Remotely". Explains why a file waits.
+  addColumnIfMissing(db, "downloads", "slskd_state", "TEXT");
+  // Set when a download from this candidate failed for any reason. The release never uses that peer again.
+  addColumnIfMissing(db, "candidates", "rejected_at", "TEXT");
+  // Size against claimed quality, from the search. Null on candidates found before the check existed.
+  addColumnIfMissing(db, "candidates", "check_verdict", "TEXT");
+  addColumnIfMissing(db, "candidates", "check_checked_files", "INTEGER");
+  addColumnIfMissing(db, "candidates", "check_suspect_files", "INTEGER");
+  // When the byte count last moved while the file was downloading. A file that stops moving is stalled.
+  addColumnIfMissing(db, "downloads", "progress_changed_at", "TEXT");
+  refreshCandidateChecks(db);
+};
+
+type CheckFileRow = {
+  extension: string;
+  size: number;
+  length: number | null;
+  bit_rate: number | null;
+  bit_depth: number | null;
+  sample_rate: number | null;
+};
+
+// A verdict is derived from stored file fields only. Recomputing all of them at startup means a change to the rules reaches
+// candidates found earlier, without a new search. Candidates found before the check existed get their first verdict here.
+const refreshCandidateChecks = (db: DatabaseSync): void => {
+  const candidates = db.prepare("SELECT id FROM candidates").all() as { id: number }[];
+  if (candidates.length === 0) return;
+
+  const filesOf = db.prepare(
+    "SELECT extension, size, length, bit_rate, bit_depth, sample_rate FROM candidate_files WHERE candidate_id = ?",
+  );
+  const update = db.prepare(
+    "UPDATE candidates SET check_verdict = ?, check_checked_files = ?, check_suspect_files = ? WHERE id = ?",
+  );
+  withTransaction(db, () => {
+    for (const { id } of candidates) {
+      const files = (filesOf.all(id) as CheckFileRow[]).map((row) => ({
+        extension: row.extension,
+        size: row.size,
+        length: row.length,
+        bitRate: row.bit_rate,
+        bitDepth: row.bit_depth,
+        sampleRate: row.sample_rate,
+      }));
+      const check = checkCandidate(files);
+      update.run(check.verdict, check.checkedFiles, check.suspectFiles, id);
+    }
+  });
+};

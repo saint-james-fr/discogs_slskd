@@ -1,0 +1,161 @@
+import type { SearchQueueSummary } from "../../src/batches/batch-runner.ts";
+import type { ReleaseStatus } from "../../src/db/schema.ts";
+import type { DecadeFilter, ListReleasesResult } from "../../src/releases/list-releases.ts";
+import type { MonitorSnapshot } from "../../src/monitor/monitor-snapshot.ts";
+import type { ReleaseDetail } from "../../src/releases/release-detail.ts";
+import type { SettingsResponse } from "../../src/app.ts";
+import type { CancelResult } from "../../src/downloads/cancel-downloads.ts";
+import type { BulkQueueResult, RetryResult } from "../../src/downloads/bulk-downloads.ts";
+import type { RemoveFromSearchResult } from "../../src/search/remove-from-search.ts";
+import type { MatchSettings } from "../../src/settings/match-settings.ts";
+import type { PageSize } from "../../src/settings/page-size.ts";
+
+export type AppConfigResponse = {
+  batchSize: number;
+  searchConcurrency: number;
+  pageSize: PageSize;
+};
+
+export type ReleasesQuery = {
+  status?: ReleaseStatus;
+  statuses?: ReleaseStatus[];
+  q?: string;
+  decades?: DecadeFilter[];
+  letter?: string;
+  limit: number;
+  offset: number;
+};
+
+const toQueryString = (query: ReleasesQuery): string => {
+  const params = new URLSearchParams();
+  if (query.status !== undefined) params.set("status", query.status);
+  if (query.statuses !== undefined && query.statuses.length > 0) params.set("statuses", query.statuses.join(","));
+  if (query.q !== undefined) params.set("q", query.q);
+  if (query.decades !== undefined && query.decades.length > 0) {
+    params.set("decades", query.decades.join(","));
+  }
+  if (query.letter !== undefined) params.set("letter", query.letter);
+  params.set("limit", String(query.limit));
+  params.set("offset", String(query.offset));
+  return params.toString();
+};
+
+const getJson = async <T>(url: string): Promise<T> => {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Request to ${url} failed with ${response.status}`);
+  }
+  return (await response.json()) as T;
+};
+
+export type { SearchQueueSummary };
+
+export type StartBatchResponse = {
+  batchId: string;
+  accepted: number;
+  skipped: { releaseId: number; reason: string }[];
+  // Batches that run before this one. 0 means it starts right away.
+  batchesAhead: number;
+};
+
+export const fetchConfig = (): Promise<AppConfigResponse> => getJson("/api/config");
+
+const postStart = async (url: string, payload: unknown): Promise<StartBatchResponse> => {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = (await response.json()) as { error?: string } & Partial<StartBatchResponse>;
+  if (!response.ok) {
+    throw new Error(body.error ?? `Request failed with ${response.status}`);
+  }
+  return body as StartBatchResponse;
+};
+
+export const startBatch = (releaseIds: number[]): Promise<StartBatchResponse> =>
+  postStart("/api/batches", { releaseIds });
+
+// Searches one release with the terms the user typed.
+export const startReleaseSearch = (releaseId: number, query: string): Promise<StartBatchResponse> =>
+  postStart(`/api/releases/${releaseId}/search`, { query });
+
+export const fetchSearchQueue = (): Promise<SearchQueueSummary> => getJson("/api/search-queue");
+
+export const fetchMonitor = (): Promise<MonitorSnapshot> => getJson("/api/monitor");
+
+export const fetchReleases = (query: ReleasesQuery): Promise<ListReleasesResult> =>
+  getJson(`/api/releases?${toQueryString(query)}`);
+
+export type QueueResponse = {
+  queued: number;
+  failed: number;
+};
+
+export type CancelBatchResponse = { removed: number };
+
+export type QueueRequest = {
+  candidateId: number;
+  // Omit to queue the whole folder.
+  fileIds?: number[];
+};
+
+const postJson = async <T>(url: string, body?: unknown): Promise<T> => {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? `Request to ${url} failed with ${response.status}`);
+  }
+  return data;
+};
+
+export const fetchReleaseDetail = (releaseId: number): Promise<ReleaseDetail> =>
+  getJson(`/api/releases/${releaseId}`);
+
+export const queueDownload = (releaseId: number, request: QueueRequest): Promise<QueueResponse> =>
+  postJson(`/api/releases/${releaseId}/queue`, request);
+
+export const retryDownloads = (releaseId: number): Promise<QueueResponse> =>
+  postJson(`/api/releases/${releaseId}/retry`);
+
+export const cancelDownloads = (releaseId: number): Promise<CancelResult> =>
+  postJson(`/api/releases/${releaseId}/cancel`);
+
+export const cancelBatch = (batchId: string): Promise<CancelBatchResponse> =>
+  postJson(`/api/batches/${batchId}/cancel`);
+
+export const removeFromSearch = (releaseIds: number[]): Promise<RemoveFromSearchResult> =>
+  postJson("/api/search/remove", { releaseIds });
+
+export const fetchSettings = (): Promise<SettingsResponse> => getJson("/api/settings");
+
+export const saveSettings = async (
+  patch: Partial<MatchSettings> & { pageSize?: PageSize },
+): Promise<SettingsResponse> => {
+  const response = await fetch("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const data = (await response.json()) as SettingsResponse & { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? `Request failed with ${response.status}`);
+  }
+  return data;
+};
+
+export const openLibraryFolder = (): Promise<{ ok: true }> => postJson("/api/library/open");
+
+export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
+  postJson(`/api/releases/${releaseId}/open`);
+
+// Sends the top-ranked candidate of the given releases, or of every release waiting with candidates when no ids are given.
+export const queueBestCandidates = (releaseIds?: number[]): Promise<BulkQueueResult> =>
+  postJson("/api/downloads/best", releaseIds === undefined ? undefined : { releaseIds });
+
+// Retries each release by its own error: a download error re-queues its failed files, a search error is searched again.
+export const retryReleases = (releaseIds: number[]): Promise<RetryResult> => postJson("/api/retry", { releaseIds });

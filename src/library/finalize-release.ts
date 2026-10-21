@@ -1,0 +1,120 @@
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import type { DownloadDeps } from "../downloads/deps.ts";
+import { pickAlbumFolder, uniqueFilePath } from "./library-path.ts";
+
+type ReleaseRow = {
+  artist_normalized: string;
+  title: string;
+  library_path: string | null;
+};
+
+type MoveRow = {
+  id: number;
+  remote_filename: string;
+  staging_dir: string | null;
+  local_path: string | null;
+};
+
+export type FinalizeResult = {
+  libraryPath: string;
+  moved: number;
+};
+
+const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
+
+// Rename is a move on one volume. Across volumes it falls back to copy and delete.
+const moveFile = (source: string, target: string): void => {
+  try {
+    renameSync(source, target);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EXDEV") {
+      copyFileSync(source, target);
+      unlinkSync(source);
+      return;
+    }
+    throw error;
+  }
+};
+
+const removeIfEmpty = (path: string): void => {
+  if (existsSync(path) && readdirSync(path).length === 0) {
+    rmdirSync(path);
+  }
+};
+
+// Moves every completed file of a release into its library folder. Files already moved by an
+// earlier attempt are skipped, so a failed move can be retried. The caller sets the release status.
+export const finalizeRelease = (deps: DownloadDeps, releaseId: number): FinalizeResult => {
+  const { db } = deps;
+  const release = db
+    .prepare("SELECT artist_normalized, title, library_path FROM releases WHERE release_id = ?")
+    .get(releaseId) as ReleaseRow | undefined;
+  if (release === undefined) {
+    throw new Error(`Release ${releaseId} not found`);
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT d.id, cf.remote_filename, d.staging_dir, d.local_path
+       FROM downloads d
+       JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       WHERE d.release_id = ? AND d.state = 'completed'
+       ORDER BY d.id`,
+    )
+    .all(releaseId) as MoveRow[];
+  if (rows.length === 0) {
+    throw new Error("No completed files to move");
+  }
+
+  const folder = pickAlbumFolder(
+    deps.libraryDir,
+    release.artist_normalized,
+    release.title,
+    releaseId,
+    release.library_path,
+  );
+  mkdirSync(folder, { recursive: true });
+  db.prepare("UPDATE releases SET library_path = ? WHERE release_id = ?").run(folder, releaseId);
+
+  // Check every file that still has to move before the library is touched, so a missing file cannot
+  // cost the earlier download.
+  const pending: { row: MoveRow; source: string }[] = [];
+  for (const row of rows) {
+    if (row.local_path !== null && existsSync(row.local_path)) continue;
+    if (row.staging_dir === null) {
+      throw new Error(`Download ${row.id} has no staging folder`);
+    }
+
+    const source = join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename));
+    if (!existsSync(source)) {
+      throw new Error(`Downloaded file not found on disk: ${baseNameOf(row.remote_filename)}`);
+    }
+    pending.push({ row, source });
+  }
+
+  // Files from an earlier source stay in the folder. A name already taken gets " (2)" from uniqueFilePath.
+  let moved = 0;
+  for (const { row, source } of pending) {
+    const target = uniqueFilePath(folder, baseNameOf(row.remote_filename));
+    moveFile(source, target);
+    db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(
+      target,
+      new Date().toISOString(),
+      row.id,
+    );
+    db.prepare("INSERT OR REPLACE INTO library_files (path, release_id) VALUES (?, ?)").run(target, releaseId);
+    moved += 1;
+  }
+
+  // Remove the now-empty staging folders: <downloads>/release-<id>/<batch>, then release-<id>.
+  const stagingDirs = new Set(rows.map((row) => row.staging_dir).filter((dir): dir is string => dir !== null));
+  for (const stagingDir of stagingDirs) {
+    const staging = join(deps.downloadsDir, stagingDir);
+    removeIfEmpty(staging);
+    removeIfEmpty(dirname(staging));
+  }
+
+  return { libraryPath: folder, moved };
+};

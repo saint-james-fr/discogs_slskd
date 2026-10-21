@@ -1,0 +1,74 @@
+import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { emitChange } from "../live/events.ts";
+import { finalizeRelease } from "../library/finalize-release.ts";
+import { logActivity } from "../monitor/activity-log.ts";
+import type { DownloadDeps } from "./deps.ts";
+
+type StateCounts = {
+  queued: number;
+  downloading: number;
+  completed: number;
+  failed: number;
+  total: number;
+};
+
+const countStates = (deps: DownloadDeps, releaseId: number): StateCounts => {
+  const rows = deps.db
+    .prepare("SELECT state, COUNT(*) AS n FROM downloads WHERE release_id = ? GROUP BY state")
+    .all(releaseId) as { state: string; n: number }[];
+  const counts: StateCounts = { queued: 0, downloading: 0, completed: 0, failed: 0, total: 0 };
+  for (const row of rows) {
+    if (row.state === "queued") counts.queued = row.n;
+    if (row.state === "downloading") counts.downloading = row.n;
+    if (row.state === "completed") counts.completed = row.n;
+    if (row.state === "failed") counts.failed = row.n;
+    counts.total += row.n;
+  }
+  return counts;
+};
+
+const setStatus = (deps: DownloadDeps, releaseId: number, status: ReleaseStatus, message: string | null): void => {
+  deps.db
+    .prepare("UPDATE releases SET status = ?, status_message = ?, updated_at = ? WHERE release_id = ?")
+    .run(status, message, new Date().toISOString(), releaseId);
+  emitChange({ kind: "release", releaseId });
+};
+
+// Sets a release's status from its file rows. A release is downloaded only when every file is
+// completed and moved into the library. Any failed file leaves it failed until it is retried.
+export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
+  const counts = countStates(deps, releaseId);
+  if (counts.total === 0) return;
+
+  if (counts.queued + counts.downloading > 0) {
+    const started = counts.downloading > 0 || counts.completed > 0;
+    setStatus(deps, releaseId, started ? RELEASE_STATUS.downloading : RELEASE_STATUS.queued, null);
+    return;
+  }
+
+  if (counts.failed > 0) {
+    const firstError = deps.db
+      .prepare("SELECT error_message FROM downloads WHERE release_id = ? AND state = 'failed' AND error_message IS NOT NULL ORDER BY id LIMIT 1")
+      .get(releaseId) as { error_message: string } | undefined;
+    const reason = firstError ? `: ${firstError.error_message}` : "";
+    const message = `${counts.failed} of ${counts.total} files failed${reason}. Retry to re-queue them.`;
+    setStatus(deps, releaseId, RELEASE_STATUS.failed, message);
+    logActivity(deps.db, { level: "error", scope: "download", releaseId, message });
+    return;
+  }
+
+  try {
+    const result = finalizeRelease(deps, releaseId);
+    setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null);
+    logActivity(deps.db, {
+      level: "info",
+      scope: "library",
+      releaseId,
+      message: `All ${counts.total} files done, moved to ${result.libraryPath}`,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    setStatus(deps, releaseId, RELEASE_STATUS.failed, `Could not move files to the library: ${message}`);
+    logActivity(deps.db, { level: "error", scope: "library", releaseId, message: `Could not move files to the library: ${message}` });
+  }
+};

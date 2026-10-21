@@ -1,0 +1,30 @@
+# Redis holds the live-update event stream. slskd runs here too, with the settings the old `docker run` used.
+# Its state stays in ./data/slskd, and its downloads in the folders from .env.
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+  slskd:
+    image: slskd/slskd:latest
+    container_name: slskd
+    env_file: .env
+    environment:
+      SLSKD_SWAGGER: "true"
+    ports:
+      - "127.0.0.1:5030:5030"
+      - "127.0.0.1:5031:5031"
+      - "50300:50300"
+    volumes:
+      - ./data/slskd:/app
+      - "${SLSKD_DOWNLOADS_HOST_DIR}:/app/downloads"
+      - "${SLSKD_INCOMPLETE_HOST_DIR}:/app/incomplete"
+    restart: unless-stopped
+
+volumes:
+  redis-data:

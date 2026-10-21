@@ -1,0 +1,179 @@
+/* Shared look for every view. Colors are pale tints. Components reference these variables. */
+:root {
+  color-scheme: light;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --border: #e8ebf0;
+  --border-strong: #d5dbe4;
+  --surface: #ffffff;
+  --page-bg: #f7f9fc;
+  --hover: #f1f5fb;
+  --accent-text: #2a5ea8;
+  --accent-bg: #eaf2fd;
+  --accent-border: #bcd4f3;
+  --link: #2f63b8;
+  --success: #23734a;
+  --success-bg: #e8f5ed;
+  --success-border: #bfe2cc;
+  --warning: #8a5a00;
+  --warning-bg: #fff5e1;
+  --warning-border: #f2d9a6;
+  --danger: #b13a2e;
+  --danger-bg: #fdeeec;
+  --danger-border: #f3c6c0;
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+button:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--accent-border);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--link);
+}
+/* Button variants. Use these instead of restyling buttons in a component. */
+button.compact {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+button.primary {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+button.primary:not(:disabled):hover {
+  background: #dbe9fb;
+}
+button.danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+  font-weight: 600;
+  white-space: nowrap;
+}
+button.danger:not(:disabled):hover {
+  background: #fbe0dc;
+}
+
+/* Thin transfer bar. Used for every download progress readout. */
+progress.bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+input[type="checkbox"],
+input[type="radio"],
+progress {
+  accent-color: var(--accent-text);
+}
+
+.count {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f2f3f5;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.tone-neutral {
+  background: #f2f3f5;
+  color: #5f6672;
+}
+.tone-waiting {
+  background: #eef2f8;
+  color: #4f6283;
+}
+.tone-active {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.tone-candidates {
+  background: #f2eefc;
+  color: #6446b0;
+}
+.tone-done {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.tone-attention {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.tone-failed {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.error,
+.notice {
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.error {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.notice {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+}
+.notice.success {
+  color: var(--success);
+  background: var(--success-bg);
+}

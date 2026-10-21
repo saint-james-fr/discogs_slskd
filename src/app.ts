@@ -1,0 +1,507 @@
+import { existsSync, mkdirSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+
+import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
+import type { AppConfig } from "./config.ts";
+import { RELEASE_STATUS, type ReleaseStatus } from "./db/schema.ts";
+import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
+import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
+import type { DownloadService } from "./downloads/download-service.ts";
+import { CollectionCsvError } from "./import/parse-collection-csv.ts";
+import { importCollection } from "./import/upsert-releases.ts";
+import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
+import { listReleases, type DecadeFilter } from "./releases/list-releases.ts";
+import { getReleaseDetail } from "./releases/release-detail.ts";
+import { removeFromSearch } from "./search/remove-from-search.ts";
+import { loadMatchSettings, saveMatchSettings, type MatchSettings } from "./settings/match-settings.ts";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES, isPageSize, loadPageSize, savePageSize, type PageSize } from "./settings/page-size.ts";
+import { openFolder } from "./system/open-folder.ts";
+
+const MAX_CSV_BYTES = 20 * 1024 * 1024;
+const MAX_PAGE_SIZE = 500;
+const MAX_SEARCH_LENGTH = 200;
+
+export type BuildAppOptions = {
+  config: AppConfig;
+  webDistDir?: string;
+  // Null when slskd is not configured. Batch endpoints then respond 503.
+  batchRunner?: BatchRunner | null;
+  // Null when slskd is not configured. Queue and retry then respond 503.
+  downloadService?: DownloadService | null;
+  // Replaceable so tests do not open a real file manager.
+  openFolder?: (path: string) => void;
+};
+
+export type SettingsResponse = MatchSettings & {
+  pageSize: PageSize;
+  batchSize: number;
+  searchConcurrency: number;
+  libraryDir: string;
+  slskdConfigured: boolean;
+};
+
+const MAX_BATCH_REQUEST = 2000;
+
+const isPositiveInt = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value > 0;
+
+const parsePositiveIntParam = (value: unknown): number | null => {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return isPositiveInt(parsed) ? parsed : null;
+};
+
+const isReleaseStatus = (value: string): value is ReleaseStatus =>
+  (Object.values(RELEASE_STATUS) as string[]).includes(value);
+
+const DECADE_TOKEN = /^(19|20)\d0$/;
+
+// Accepts "1980,1990,unknown" or repeated decades=1980&decades=1990.
+const parseDecades = (value: unknown): DecadeFilter[] | null => {
+  if (value === undefined || value === "") return [];
+  const raw = Array.isArray(value) ? value.join(",") : value;
+  if (typeof raw !== "string") return null;
+  const tokens = raw.split(",").map((token) => token.trim()).filter((token) => token !== "");
+  const decades: DecadeFilter[] = [];
+  for (const token of tokens) {
+    if (token === "unknown") {
+      decades.push("unknown");
+    } else if (DECADE_TOKEN.test(token)) {
+      decades.push(Number(token));
+    } else {
+      return null;
+    }
+  }
+  return decades;
+};
+
+const parseIntParam = (value: unknown, fallback: number, min: number, max: number): number | null => {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const parsed = Number(value);
+  return parsed >= min && parsed <= max ? parsed : null;
+};
+
+export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyInstance => {
+  const app = Fastify({ logger: false });
+
+  const readSettings = (): SettingsResponse => ({
+    ...loadMatchSettings(db),
+    pageSize: loadPageSize(db),
+    batchSize: options.config.batchSize,
+    searchConcurrency: options.config.searchConcurrency,
+    libraryDir: options.config.libraryDir,
+    slskdConfigured: options.config.slskd !== null,
+  });
+
+  // The import endpoint takes the raw CSV as the request body.
+  app.addContentTypeParser(
+    ["text/csv", "text/plain"],
+    { parseAs: "string", bodyLimit: MAX_CSV_BYTES },
+    (_request, body, done) => done(null, body),
+  );
+
+  app.get("/api/health", async () => ({ ok: true }));
+
+  // Shared by batch and single-release search so both answer the same way.
+  const sendStartResult = (reply: FastifyReply, result: StartBatchResult) => {
+    switch (result.kind) {
+      case "started":
+        return reply.code(202).send({
+          batchId: result.batchId,
+          accepted: result.accepted.length,
+          skipped: result.skipped,
+          // How many batches run before this one. 0 means it starts right away.
+          batchesAhead: result.batchesAhead,
+        });
+      case "nothing_eligible":
+        return reply.code(400).send({
+          error: "None of the selected releases can be searched right now.",
+          skipped: result.skipped,
+        });
+      default: {
+        const unhandled: never = result;
+        throw new Error(`Unhandled batch result: ${JSON.stringify(unhandled)}`);
+      }
+    }
+  };
+
+  // Searches one release with the query the user typed. Without a query, uses the default "artist title".
+  app.post("/api/releases/:id/search", async (request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const body = (request.body ?? {}) as { query?: unknown };
+    if (body.query === undefined) {
+      return sendStartResult(reply, runner.start([releaseId]));
+    }
+    if (typeof body.query !== "string") {
+      return reply.code(400).send({ error: "query must be text." });
+    }
+    const query = body.query.trim();
+    if (query === "" || query.length > MAX_SEARCH_LENGTH) {
+      return reply.code(400).send({ error: `Search terms must be 1-${MAX_SEARCH_LENGTH} characters.` });
+    }
+    return sendStartResult(reply, runner.startManual(releaseId, query));
+  });
+
+  app.post("/api/batches", async (request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const body = (request.body ?? {}) as { releaseIds?: unknown };
+    const releaseIds = body.releaseIds;
+    if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
+      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+    }
+    if (releaseIds.length > MAX_BATCH_REQUEST) {
+      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
+    }
+
+    return sendStartResult(reply, runner.start(releaseIds));
+  });
+
+  // Takes releases out of the search. Their candidates are hidden and they go back to the collection.
+  app.post("/api/search/remove", async (request, reply) => {
+    const body = (request.body ?? {}) as { releaseIds?: unknown };
+    const releaseIds = body.releaseIds;
+    if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
+      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+    }
+    if (releaseIds.length > MAX_BATCH_REQUEST) {
+      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
+    }
+    return removeFromSearch(db, releaseIds);
+  });
+
+  // What is searching now and what is waiting. The Collection and Downloads views poll this while a search runs.
+  app.get("/api/search-queue", async (_request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: "slskd is not configured." });
+    }
+    return runner.summary();
+  });
+
+  // Everything the Monitor view shows: searches and their queue, downloads with reasons, and the log.
+  app.get("/api/monitor", async () =>
+    buildMonitorSnapshot(db, options.batchRunner?.describeQueue() ?? null),
+  );
+
+  app.get("/api/batches/:id", async (request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: "slskd is not configured." });
+    }
+    const { id } = request.params as { id: string };
+    const batch = runner.getBatch(id);
+    if (batch === undefined) {
+      return reply.code(404).send({ error: "Batch not found." });
+    }
+    return batch;
+  });
+
+  // Takes a queued batch out of the search queue. A batch that already started searching cannot be cancelled.
+  app.post("/api/batches/:id/cancel", async (request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: "slskd is not configured." });
+    }
+    const { id } = request.params as { id: string };
+    const result = runner.cancelBatch(id);
+    switch (result.kind) {
+      case "cancelled":
+        return { removed: result.removed };
+      case "not_found":
+        return reply.code(404).send({ error: "Batch not found." });
+      case "not_queued":
+        return reply.code(409).send({ error: `This batch is ${result.state}. Only queued batches can be cancelled.` });
+      default: {
+        const unhandled: never = result;
+        throw new Error(`Unhandled cancel result: ${JSON.stringify(unhandled)}`);
+      }
+    }
+  });
+
+  app.get("/api/releases/:id", async (request, reply) => {
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const detail = getReleaseDetail(db, releaseId);
+    if (detail === null) {
+      return reply.code(404).send({ error: "Release not found." });
+    }
+    return detail;
+  });
+
+  app.post("/api/releases/:id/queue", async (request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const body = (request.body ?? {}) as { candidateId?: unknown; fileIds?: unknown };
+    if (!isPositiveInt(body.candidateId)) {
+      return reply.code(400).send({ error: "candidateId must be a positive integer." });
+    }
+    if (body.fileIds !== undefined && (!Array.isArray(body.fileIds) || !body.fileIds.every(isPositiveInt))) {
+      return reply.code(400).send({ error: "fileIds must be a list of positive integers." });
+    }
+    const input: QueueInput = {
+      candidateId: body.candidateId,
+      ...(body.fileIds !== undefined ? { fileIds: body.fileIds } : {}),
+    };
+    try {
+      return reply.code(202).send(await downloads.queue(releaseId, input));
+    } catch (error) {
+      if (error instanceof DownloadError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.post("/api/releases/:id/retry", async (request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    try {
+      return reply.code(202).send(await downloads.retry(releaseId));
+    } catch (error) {
+      if (error instanceof DownloadError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Cancels the files still waiting or transferring for one release. Finished files stay.
+  app.post("/api/releases/:id/cancel", async (request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    try {
+      return await downloads.cancel(releaseId);
+    } catch (error) {
+      if (error instanceof DownloadError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Downloads the top-ranked candidate of every release that is waiting with candidates, or of the releaseIds given.
+  app.post("/api/downloads/best", async (request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const body = (request.body ?? {}) as { releaseIds?: unknown };
+    const releaseIds = body.releaseIds;
+    if (releaseIds === undefined) return queueBestCandidates(db, downloads);
+    if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
+      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+    }
+    if (releaseIds.length > MAX_BATCH_REQUEST) {
+      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
+    }
+    return queueBestCandidates(db, downloads, releaseIds);
+  });
+
+  // Retries the releases picked in the Failed view. Each one gets the retry for its own error.
+  app.post("/api/retry", async (request, reply) => {
+    const downloads = options.downloadService;
+    const runner = options.batchRunner;
+    if (!downloads || !runner) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const body = (request.body ?? {}) as { releaseIds?: unknown };
+    const releaseIds = body.releaseIds;
+    if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
+      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+    }
+    if (releaseIds.length > MAX_BATCH_REQUEST) {
+      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
+    }
+    return retryReleases(db, downloads, runner, releaseIds);
+  });
+
+  app.get("/api/settings", async () => readSettings());
+
+  app.put("/api/settings", async (request, reply) => {
+    const body = (request.body ?? {}) as { mode?: unknown; catalogSignal?: unknown; pageSize?: unknown };
+    const patch: Partial<MatchSettings> = {};
+    let pageSize: PageSize | undefined;
+    if (body.mode !== undefined) {
+      if (body.mode !== "strict" && body.mode !== "loose") {
+        return reply.code(400).send({ error: "mode must be 'strict' or 'loose'." });
+      }
+      patch.mode = body.mode;
+    }
+    if (body.catalogSignal !== undefined) {
+      if (typeof body.catalogSignal !== "boolean") {
+        return reply.code(400).send({ error: "catalogSignal must be true or false." });
+      }
+      patch.catalogSignal = body.catalogSignal;
+    }
+    if (body.pageSize !== undefined) {
+      if (!isPageSize(body.pageSize)) {
+        return reply.code(400).send({ error: `pageSize must be one of ${PAGE_SIZES.join(", ")}.` });
+      }
+      pageSize = body.pageSize;
+    }
+    saveMatchSettings(db, patch);
+    if (pageSize !== undefined) savePageSize(db, pageSize);
+    return readSettings();
+  });
+
+  // Opens the folder where finished albums end up (LIBRARY_DIR) in the file manager.
+  app.post("/api/library/open", async (_request, reply) => {
+    const libraryDir = options.config.libraryDir;
+    if (libraryDir.trim() === "") {
+      return reply.code(400).send({ error: "LIBRARY_DIR is not set." });
+    }
+    mkdirSync(libraryDir, { recursive: true });
+    (options.openFolder ?? openFolder)(libraryDir);
+    return { ok: true };
+  });
+
+  // Opens the folder one downloaded release was moved into.
+  app.post("/api/releases/:id/open", async (request, reply) => {
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const row = db.prepare("SELECT library_path FROM releases WHERE release_id = ?").get(releaseId) as
+      | { library_path: string | null }
+      | undefined;
+    if (row === undefined) {
+      return reply.code(404).send({ error: "Release not found." });
+    }
+    if (row.library_path === null || !existsSync(row.library_path)) {
+      return reply.code(404).send({ error: "Folder not found on disk." });
+    }
+    (options.openFolder ?? openFolder)(row.library_path);
+    return { ok: true };
+  });
+
+  app.get("/api/config", async () => ({
+    batchSize: options.config.batchSize,
+    searchConcurrency: options.config.searchConcurrency,
+    pageSize: loadPageSize(db),
+  }));
+
+  app.get("/api/releases", async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+
+    const statusParam = query["status"];
+    let status: ReleaseStatus | undefined;
+    if (statusParam !== undefined && statusParam !== "") {
+      if (typeof statusParam !== "string" || !isReleaseStatus(statusParam)) {
+        return reply.code(400).send({ error: "Unknown status filter." });
+      }
+      status = statusParam;
+    }
+
+    const searchParam = query["q"];
+    if (searchParam !== undefined && (typeof searchParam !== "string" || searchParam.length > MAX_SEARCH_LENGTH)) {
+      return reply.code(400).send({ error: `Search must be a string of at most ${MAX_SEARCH_LENGTH} characters.` });
+    }
+
+    const decades = parseDecades(query["decades"]);
+    if (decades === null) {
+      return reply.code(400).send({ error: "decades must be a list of decade starts (1960-2020) or 'unknown'." });
+    }
+
+    const letterParam = query["letter"];
+    let letter: string | undefined;
+    if (letterParam !== undefined && letterParam !== "") {
+      if (typeof letterParam !== "string" || !/^[A-Za-z#]$/.test(letterParam)) {
+        return reply.code(400).send({ error: "letter must be A-Z or #." });
+      }
+      letter = letterParam.toUpperCase();
+    }
+
+    const statusesParam = query["statuses"];
+    let statuses: ReleaseStatus[] | undefined;
+    if (statusesParam !== undefined && statusesParam !== "") {
+      const tokens = typeof statusesParam === "string" ? statusesParam.split(",") : [];
+      if (tokens.length === 0 || !tokens.every((token) => isReleaseStatus(token))) {
+        return reply.code(400).send({ error: "Unknown status in statuses filter." });
+      }
+      statuses = tokens as ReleaseStatus[];
+    }
+
+    const limit = parseIntParam(query["limit"], DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
+    const offset = parseIntParam(query["offset"], 0, 0, Number.MAX_SAFE_INTEGER);
+    if (limit === null || offset === null) {
+      return reply.code(400).send({ error: `limit must be 1-${MAX_PAGE_SIZE}, offset must be 0 or more.` });
+    }
+
+    return listReleases(db, {
+      ...(status !== undefined ? { status } : {}),
+      ...(statuses !== undefined ? { statuses } : {}),
+      ...(typeof searchParam === "string" ? { q: searchParam } : {}),
+      ...(letter !== undefined ? { letter } : {}),
+      decades,
+      limit,
+      offset,
+    });
+  });
+
+  app.post("/api/imports", async (request, reply) => {
+    const text = typeof request.body === "string" ? request.body : "";
+    if (text.trim() === "") {
+      return reply.code(400).send({ error: "Empty body. Send the CSV as text/csv." });
+    }
+    const filename = String(request.headers["x-filename"] ?? "upload.csv");
+    try {
+      return importCollection(db, {
+        filename,
+        text,
+        importedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      if (error instanceof CollectionCsvError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  if (options.webDistDir !== undefined && existsSync(options.webDistDir)) {
+    app.register(fastifyStatic, { root: options.webDistDir, prefix: "/" });
+    // Single-page app: unknown non-API paths serve index.html.
+    app.setNotFoundHandler(async (request, reply) => {
+      if (request.method === "GET" && !request.url.startsWith("/api/")) {
+        return reply.sendFile("index.html");
+      }
+      return reply.code(404).send({ error: "Not found" });
+    });
+  }
+
+  return app;
+};

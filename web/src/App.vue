@@ -1,0 +1,978 @@
+<script setup lang="ts">
+import { computed, onMounted, provide, ref, watch } from "vue";
+import { useDebounceFn, useDocumentVisibility } from "@vueuse/core";
+
+import type { ReleaseStatus } from "../../src/db/schema.ts";
+import type { SettingsResponse } from "../../src/app.ts";
+import type { SkippedRelease } from "../../src/batches/batch-runner.ts";
+import type {
+  DecadeFilter,
+  ListReleasesResult,
+  ReleaseListItem,
+} from "../../src/releases/list-releases.ts";
+import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from "../../src/settings/page-size.ts";
+import {
+  cancelDownloads,
+  fetchConfig,
+  fetchReleases,
+  fetchSearchQueue,
+  openLibraryFolder,
+  openReleaseFolder,
+  queueBestCandidates,
+  removeFromSearch,
+  retryReleases,
+  startBatch,
+  startReleaseSearch,
+  type ReleasesQuery,
+  type SearchQueueSummary,
+  type StartBatchResponse,
+} from "./api.ts";
+import { STATUS_ICONS, STATUS_LABELS, STATUS_ORDER } from "./status-labels.ts";
+import { liveKey, useLive } from "./live/use-live.ts";
+import ReleasePanel from "./components/ReleasePanel.vue";
+import FailedView from "./components/FailedView.vue";
+import LiveStatus from "./components/LiveStatus.vue";
+import MonitorView from "./components/MonitorView.vue";
+import AppIcon from "./components/AppIcon.vue";
+import ReleaseRow from "./components/ReleaseRow.vue";
+import SettingsPanel from "./components/SettingsPanel.vue";
+import WaitingView from "./components/WaitingView.vue";
+
+// Decades present in the collection, oldest first. "unknown" covers releases without a year.
+const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020, "unknown"];
+// First-letter filter. "#" is artists that do not start with a letter, so it comes first.
+const LETTER_OPTIONS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+// Statuses in the Transfers list of the Downloads view. Failed releases have their own view.
+const TRANSFER_STATUSES: ReleaseStatus[] = ["queued", "downloading", "downloaded"];
+// The Collection lists every release except no good match, which lives in the Failed view.
+const COLLECTION_STATUSES: ReleaseStatus[] = STATUS_ORDER.filter((status) => status !== "no_good_match");
+// The Waiting view: queued for search, being searched, or searched and waiting for a candidate to be picked.
+const WAITING_STATUSES: ReleaseStatus[] = ["search_queued", "searching", "candidates_found"];
+const WAITING_LIMIT = 500;
+
+type AppView = "collection" | "waiting" | "downloads" | "failed" | "monitor" | "settings";
+const VIEW_TITLES: Record<AppView, string> = {
+  collection: "Collection",
+  waiting: "Waiting for download",
+  downloads: "Downloads",
+  failed: "Failed",
+  monitor: "Monitor",
+  settings: "Settings",
+};
+
+const view = ref<AppView>("collection");
+const batchSize = ref(25);
+const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
+const page = ref(1);
+const statusFilter = ref<ReleaseStatus | "all">("all");
+const searchText = ref("");
+const decadeFilter = ref<DecadeFilter[]>([]);
+// "all", or one entry of LETTER_OPTIONS.
+const letterFilter = ref("all");
+
+const items = ref<ReleaseListItem[]>([]);
+const total = ref(0);
+const waitingItems = ref<ReleaseListItem[]>([]);
+const waitingTotal = ref(0);
+const counts = ref<ListReleasesResult["counts"] | null>(null);
+const decadeCounts = ref<Record<string, number>>({});
+const collectionTotal = ref(0);
+
+const loading = ref(false);
+const errorMessage = ref<string | null>(null);
+// Selection has no cap. Searches run in waves of batchSize.
+const selected = ref<Set<number>>(new Set());
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
+const selectedCount = computed(() => selected.value.size);
+
+// What is searching now and what waits behind it. New searches join the queue, so buttons stay usable.
+const queue = ref<SearchQueueSummary>({ running: null, queued: 0, waitingReleases: 0 });
+const batchNotice = ref<string | null>(null);
+const isQueueBusy = computed(() => queue.value.running !== null || queue.value.queued > 0);
+// True only while a start request is in flight, so a double click cannot start two requests.
+const isStartingBatch = ref(false);
+
+// The release whose candidates panel is open.
+const reviewReleaseId = ref<number | null>(null);
+
+const headerNotice = ref<string | null>(null);
+const isDownloadsView = computed(() => view.value === "downloads");
+const isCollectionView = computed(() => view.value === "collection");
+const isWaitingView = computed(() => view.value === "waiting");
+const isFailedView = computed(() => view.value === "failed");
+
+// Opening the release that is already open closes its panel.
+const openReview = (releaseId: number): void => {
+  reviewReleaseId.value = reviewReleaseId.value === releaseId ? null : releaseId;
+};
+
+// What the search queue is doing: the batch running, and how many more are waiting behind it.
+const queueLabel = computed(() => {
+  const running = queue.value.running;
+  if (running) {
+    const waiting = queue.value.queued > 0 ? ` · ${queue.value.queued} more waiting in the queue` : "";
+    return `Searching ${running.completed} of ${running.total}${waiting}`;
+  }
+  if (queue.value.queued > 0) return "Starting the next search…";
+  return "No search is running.";
+});
+
+const selectionLabel = computed(() => (isQueueBusy.value ? queueLabel.value : `${selectedCount.value} selected`));
+
+const decadeLabel = (decade: DecadeFilter): string =>
+  decade === "unknown" ? "Unknown year" : `${decade}s`;
+
+const decadeKey = (decade: DecadeFilter): string => String(decade);
+
+const visibleDecades = computed(() =>
+  DECADE_OPTIONS.map((decade) => ({
+    value: decade,
+    label: decadeLabel(decade),
+    count: decadeCounts.value[decadeKey(decade)] ?? 0,
+    active: decadeFilter.value.includes(decade),
+  })).filter((option) => option.count > 0 || option.active),
+);
+
+const buildQuery = (): ReleasesQuery => {
+  const query: ReleasesQuery = {
+    limit: pageSize.value,
+    offset: (page.value - 1) * pageSize.value,
+  };
+  if (statusFilter.value !== "all") {
+    query.status = statusFilter.value;
+  } else if (isDownloadsView.value) {
+    query.statuses = TRANSFER_STATUSES;
+  } else {
+    query.statuses = COLLECTION_STATUSES;
+  }
+  const q = searchText.value.trim();
+  if (q !== "") query.q = q;
+  if (decadeFilter.value.length > 0) query.decades = decadeFilter.value;
+  if (letterFilter.value !== "all") query.letter = letterFilter.value;
+  return query;
+};
+
+// Not filtered by the toolbar or decades: this is the list of releases still to act on.
+const loadWaiting = async (): Promise<void> => {
+  try {
+    const result = await fetchReleases({ statuses: WAITING_STATUSES, limit: WAITING_LIMIT, offset: 0 });
+    waitingItems.value = result.items;
+    waitingTotal.value = result.total;
+    counts.value = result.counts;
+    collectionTotal.value = result.collectionTotal;
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : "Unknown error";
+  }
+};
+
+// Only the newest request may write the list, so a slow earlier page cannot overwrite a newer filter.
+let latestRequest = 0;
+
+// Loads the current page of the list.
+const load = async (): Promise<void> => {
+  const requestId = ++latestRequest;
+  loading.value = true;
+  errorMessage.value = null;
+  try {
+    const result = await fetchReleases(buildQuery());
+    if (requestId !== latestRequest) return;
+    items.value = result.items;
+    total.value = result.total;
+    counts.value = result.counts;
+    decadeCounts.value = result.decadeCounts;
+    collectionTotal.value = result.collectionTotal;
+    // A status change can shrink the list past the current page. Jump to the last page instead.
+    if (result.items.length === 0 && page.value > totalPages.value) {
+      page.value = totalPages.value;
+      await load();
+    }
+  } catch (error) {
+    if (requestId === latestRequest) errorMessage.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    if (requestId === latestRequest) loading.value = false;
+  }
+};
+
+const goToPage = (next: number): void => {
+  page.value = next;
+  window.scrollTo({ top: 0 });
+  void load();
+};
+
+// Any change to what is listed starts again from the first page.
+const resetToFirstPage = (): void => {
+  page.value = 1;
+  void load();
+};
+
+const debouncedReset = useDebounceFn(resetToFirstPage, 250);
+
+watch([statusFilter, decadeFilter, letterFilter, pageSize], resetToFirstPage);
+watch(searchText, () => debouncedReset());
+
+const toggleDecade = (decade: DecadeFilter): void => {
+  decadeFilter.value = decadeFilter.value.includes(decade)
+    ? decadeFilter.value.filter((value) => value !== decade)
+    : [...decadeFilter.value, decade];
+};
+
+const clearDecades = (): void => {
+  decadeFilter.value = [];
+};
+
+const pickLetter = (letter: string): void => {
+  letterFilter.value = letter;
+};
+
+const toggleSelect = (releaseId: number): void => {
+  const next = new Set(selected.value);
+  if (next.has(releaseId)) {
+    next.delete(releaseId);
+  } else {
+    next.add(releaseId);
+  }
+  selected.value = next;
+};
+
+const selectAll = (releaseIds: number[]): void => {
+  selected.value = new Set([...selected.value, ...releaseIds]);
+};
+
+const clearSelection = (): void => {
+  selected.value = new Set();
+};
+
+const countFor = (status: ReleaseStatus): number => counts.value?.[status] ?? 0;
+
+const downloadsTotal = computed(() => TRANSFER_STATUSES.reduce((sum, status) => sum + countFor(status), 0));
+// Failed and no good match share one view, so both count toward its badge.
+const failedViewTotal = computed(() => countFor("failed") + countFor("no_good_match"));
+
+// Bumped whenever statuses may have changed, so views that keep their own list reload.
+const refreshToken = ref(0);
+
+// Reloads both lists and the counts. Used after actions that change statuses.
+const refreshAll = async (): Promise<void> => {
+  refreshToken.value += 1;
+  await Promise.all([load(), loadWaiting()]);
+};
+const viewTitle = computed(() => VIEW_TITLES[view.value]);
+const viewSubtitle = computed(() => {
+  if (view.value === "waiting") {
+    return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
+  }
+  if (view.value === "downloads") return `${downloadsTotal.value} queued, downloading or downloaded`;
+  if (view.value === "failed") {
+    return `${countFor("failed")} failed, ${countFor("no_good_match")} with no good match. Retry sends the failed files of a download error to other sources, or searches again. Select releases to retry them together.`;
+  }
+  if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
+  if (view.value === "settings") return "Page size, matching rules, folders and limits.";
+  return `${collectionTotal.value - countFor("no_good_match")} releases`;
+});
+
+// Reads the queue. When the queue drains, the lists reload so the new statuses show.
+const refreshQueue = async (): Promise<void> => {
+  const wasBusy = isQueueBusy.value;
+  try {
+    queue.value = await fetchSearchQueue();
+  } catch (error) {
+    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    return;
+  }
+  if (wasBusy && !isQueueBusy.value) await refreshAll();
+};
+
+const followQueue = (): void => {
+  void refreshQueue();
+};
+
+// Shared by every way of starting a search. Returns true when the request was accepted.
+const runStart = async (start: () => Promise<StartBatchResponse>): Promise<boolean> => {
+  if (isStartingBatch.value) return false;
+
+  isStartingBatch.value = true;
+  batchNotice.value = null;
+  try {
+    const started = await start();
+    const notes: string[] = [];
+    if (started.skipped.length > 0) {
+      notes.push(`${started.skipped.length} skipped (not searchable right now, for example already queued or downloaded).`);
+    }
+    if (started.batchesAhead > 0) {
+      notes.push(`Queued behind ${started.batchesAhead} ${started.batchesAhead === 1 ? "batch" : "batches"}.`);
+    }
+    batchNotice.value = notes.length > 0 ? notes.join(" ") : null;
+    followQueue();
+    // The accepted releases now read "Queued for search", so show that without waiting for the next tick.
+    await refreshAll();
+    return true;
+  } catch (error) {
+    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    return false;
+  } finally {
+    isStartingBatch.value = false;
+  }
+};
+
+const searchReleases = (releaseIds: number[]): Promise<boolean> =>
+  releaseIds.length === 0 ? Promise.resolve(false) : runStart(() => startBatch(releaseIds));
+
+// Searches one release with the terms the user typed. Used from the Failed view and No good match rows.
+const searchManually = async (releaseId: number, query: string): Promise<void> => {
+  if (await runStart(() => startReleaseSearch(releaseId, query))) {
+    // Searched on its own, so it no longer belongs to the bulk selection.
+    const next = new Set(selected.value);
+    next.delete(releaseId);
+    selected.value = next;
+  }
+};
+
+const searchSelected = async (): Promise<void> => {
+  if (await searchReleases([...selected.value])) {
+    selected.value = new Set();
+  }
+};
+
+// The Failed view runs the same bulk search, but its releases are already searched once, so the label says so.
+const searchSelectedLabel = computed(() => {
+  if (isFailedView.value) return "Retry selected";
+  return isQueueBusy.value ? "Add to queue" : "Search selected";
+});
+
+const searchRow = (releaseId: number): Promise<boolean> => searchReleases([releaseId]);
+
+// Takes releases out of the search. They go back to the collection, and the waiting list reloads.
+const isRemoving = ref(false);
+const removeFromSearchAction = async (releaseIds: number[]): Promise<void> => {
+  if (isRemoving.value || releaseIds.length === 0) return;
+  isRemoving.value = true;
+  batchNotice.value = null;
+  try {
+    const result = await removeFromSearch(releaseIds);
+    const notes: string[] = [];
+    if (result.removed.length > 0) notes.push(`${result.removed.length} back in the collection.`);
+    if (result.skipped.length > 0) {
+      notes.push(`${result.skipped.length} skipped, their status changed first.`);
+    }
+    batchNotice.value = notes.length > 0 ? notes.join(" ") : null;
+  } catch (error) {
+    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    isRemoving.value = false;
+    await refreshAll();
+  }
+};
+
+// The bulk actions run on the server, one release at a time. One flag stops a second click from starting another.
+const isBulkRunning = ref(false);
+const runBulk = async (run: () => Promise<void>): Promise<void> => {
+  if (isBulkRunning.value) return;
+  isBulkRunning.value = true;
+  batchNotice.value = null;
+  try {
+    await run();
+  } catch (error) {
+    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    isBulkRunning.value = false;
+    await refreshAll();
+  }
+};
+
+const skippedNote = (skipped: SkippedRelease[]): string => {
+  const [first] = skipped;
+  return first === undefined ? "" : ` ${skipped.length} skipped. First: ${first.reason}`;
+};
+
+const downloadBest = (): Promise<void> =>
+  runBulk(async () => {
+    const result = await queueBestCandidates();
+    const plural = result.queued === 1 ? "release" : "releases";
+    batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${skippedNote(result.skipped)}`;
+  });
+
+const downloadBestRelease = (releaseId: number): Promise<void> =>
+  runBulk(async () => {
+    const result = await queueBestCandidates([releaseId]);
+    const sent = result.queued > 0 ? "Sent the best candidate." : "Nothing sent.";
+    batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
+  });
+
+// Retries the picked releases, each by its own error. Releases that were retried leave the selection.
+const retryReleasesAction = (releaseIds: number[]): Promise<void> =>
+  releaseIds.length === 0
+    ? Promise.resolve()
+    : runBulk(async () => {
+        const result = await retryReleases(releaseIds);
+        const parts: string[] = [];
+        if (result.redownloading > 0) {
+          parts.push(`Re-queued ${result.redownloading} failed ${result.redownloading === 1 ? "download" : "downloads"}.`);
+        }
+        if (result.searching > 0) parts.push(`Searching again: ${result.searching}.`);
+        batchNotice.value = (parts.join(" ") || "Nothing to retry.") + skippedNote(result.skipped);
+        if (result.searching > 0) followQueue();
+        const skippedIds = new Set(result.skipped.map((release) => release.releaseId));
+        selected.value = new Set([...selected.value].filter((id) => !releaseIds.includes(id) || skippedIds.has(id)));
+      });
+
+const retryRow = (releaseId: number): Promise<void> => retryReleasesAction([releaseId]);
+
+// The Failed view retries its selection. Every other view searches it.
+const runSelected = (): Promise<void> =>
+  isFailedView.value ? retryReleasesAction([...selected.value]) : searchSelected();
+
+// Cancels the files still waiting or transferring for one release. Files already downloaded stay.
+const isCancelling = ref(false);
+const cancelDownloadAction = async (releaseId: number): Promise<void> => {
+  if (isCancelling.value) return;
+  isCancelling.value = true;
+  batchNotice.value = null;
+  try {
+    const result = await cancelDownloads(releaseId);
+    batchNotice.value = `Cancelled ${result.cancelled} ${result.cancelled === 1 ? "file" : "files"}.`;
+  } catch (error) {
+    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    isCancelling.value = false;
+    await refreshAll();
+  }
+};
+
+const pickStatus = (status: ReleaseStatus | "all"): void => {
+  statusFilter.value = status;
+};
+
+// Switching views resets the status tab and the selection. Checkboxes only exist in the Collection view.
+const showView = (next: AppView): void => {
+  if (next === view.value) return;
+  view.value = next;
+  clearSelection();
+  statusFilter.value = "all";
+  page.value = 1;
+  if (next !== "settings" && next !== "monitor") void refreshAll();
+};
+
+// Settings can change the page size. The watch above reloads the list from the first page.
+const applyPageSize = (next: SettingsResponse): void => {
+  pageSize.value = next.pageSize;
+};
+
+// Live updates: the server says what changed, and the page re-reads what it shows. Bursts are coalesced,
+// and a change that arrives during a reload triggers one more reload, so nothing is left stale.
+let liveRefreshing = false;
+let liveAgain = false;
+const refreshLive = async (): Promise<void> => {
+  if (liveRefreshing) {
+    liveAgain = true;
+    return;
+  }
+  liveRefreshing = true;
+  try {
+    do {
+      liveAgain = false;
+      const previousCounts = JSON.stringify(counts.value);
+      await Promise.all([load(), loadWaiting()]);
+      // A status change can move a release into or out of another view, so the Failed view reloads too.
+      if (JSON.stringify(counts.value) !== previousCounts) refreshToken.value += 1;
+    } while (liveAgain);
+  } finally {
+    liveRefreshing = false;
+  }
+};
+
+const refreshQueueSoon = useDebounceFn(refreshQueue, 150, { maxWait: 500 });
+const refreshLiveSoon = useDebounceFn(refreshLive, 150, { maxWait: 500 });
+const refreshOnChange = (): void => {
+  void refreshQueueSoon();
+  void refreshLiveSoon();
+};
+
+const live = useLive();
+provide(liveKey, live);
+live.subscribe({
+  kinds: ["release", "batch", "collection"],
+  onChange: refreshOnChange,
+  onResync: refreshOnChange,
+});
+
+// A hidden tab may have missed events while it was throttled. Catch up once when it is shown again.
+const visibility = useDocumentVisibility();
+watch(visibility, (state) => {
+  if (state === "visible") refreshOnChange();
+});
+
+const openDownloadFolder = async (): Promise<void> => {
+  headerNotice.value = null;
+  try {
+    await openLibraryFolder();
+  } catch (error) {
+    headerNotice.value = error instanceof Error ? error.message : "Could not open the folder.";
+  }
+};
+
+const openFolderOfRelease = async (releaseId: number): Promise<void> => {
+  headerNotice.value = null;
+  try {
+    await openReleaseFolder(releaseId);
+  } catch (error) {
+    headerNotice.value = error instanceof Error ? error.message : "Could not open the folder.";
+  }
+};
+
+onMounted(async () => {
+  try {
+    const config = await fetchConfig();
+    batchSize.value = config.batchSize;
+    // An older server may not send pageSize. Keep the default rather than sending undefined to the API.
+    if (isPageSize(config.pageSize)) pageSize.value = config.pageSize;
+  } catch {
+    // Keep the default batch and page sizes if the config endpoint is unreachable.
+  }
+  await load();
+  // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
+  await refreshQueue();
+});
+</script>
+
+<template>
+  <main class="page">
+    <header class="topbar">
+      <nav class="views" aria-label="Views">
+        <button
+          type="button"
+          :class="{ active: view === 'collection' }"
+          :aria-current="view === 'collection' ? 'page' : undefined"
+          @click="showView('collection')"
+        >
+          <AppIcon name="library" />
+          Collection
+        </button>
+        <button
+          type="button"
+          :class="{ active: view === 'waiting' }"
+          :aria-current="view === 'waiting' ? 'page' : undefined"
+          @click="showView('waiting')"
+        >
+          <AppIcon name="clock" />
+          Waiting <span class="count">{{ waitingTotal }}</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: view === 'downloads' }"
+          :aria-current="view === 'downloads' ? 'page' : undefined"
+          @click="showView('downloads')"
+        >
+          <AppIcon name="download" />
+          Downloads <span class="count">{{ downloadsTotal }}</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: view === 'failed' }"
+          :aria-current="view === 'failed' ? 'page' : undefined"
+          @click="showView('failed')"
+        >
+          <AppIcon name="alert" />
+          Failed <span class="count">{{ failedViewTotal }}</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: view === 'monitor' }"
+          :aria-current="view === 'monitor' ? 'page' : undefined"
+          @click="showView('monitor')"
+        >
+          <AppIcon name="activity" />
+          Monitor
+        </button>
+        <button
+          type="button"
+          :class="{ active: view === 'settings' }"
+          :aria-current="view === 'settings' ? 'page' : undefined"
+          @click="showView('settings')"
+        >
+          <AppIcon name="sliders" />
+          Settings
+        </button>
+      </nav>
+      <button type="button" class="folder-button" @click="openDownloadFolder">
+        <AppIcon name="folder" />
+        Go to download folder
+      </button>
+    </header>
+    <p v-if="headerNotice" class="error" role="alert">{{ headerNotice }}</p>
+
+    <header class="page-header">
+      <h1>{{ viewTitle }}</h1>
+      <p class="muted">
+        {{ viewSubtitle }}
+        <LiveStatus />
+      </p>
+    </header>
+
+    <SettingsPanel v-if="view === 'settings'" @saved="applyPageSize" />
+    <FailedView
+      v-else-if="view === 'failed'"
+      :busy="isStartingBatch"
+      :refresh-token="refreshToken"
+      :selected="selected"
+      :bulk-busy="isBulkRunning"
+      :notice="batchNotice"
+      @search="searchManually"
+      @retry="retryRow"
+      @review="openReview"
+      @toggle="toggleSelect"
+      @select-all="selectAll"
+    />
+    <WaitingView
+      v-else-if="view === 'waiting'"
+      :items="waitingItems"
+      :total="waitingTotal"
+      :queue-label="queueLabel"
+      :notice="batchNotice"
+      :bulk-busy="isBulkRunning"
+      @review="openReview"
+      @remove="removeFromSearchAction"
+      @download-best="downloadBest"
+      @download-best-release="downloadBestRelease"
+    />
+    <MonitorView v-else-if="view === 'monitor'" />
+
+    <template v-else>
+      <h2 v-if="isDownloadsView" class="section-title">Transfers</h2>
+      <nav v-if="isDownloadsView" class="tabs" aria-label="Filter by status">
+        <button
+          type="button"
+          :class="{ active: statusFilter === 'all' }"
+          @click="pickStatus('all')"
+        >
+          All <span class="count">{{ downloadsTotal }}</span>
+        </button>
+        <button
+          v-for="status in TRANSFER_STATUSES"
+          :key="status"
+          type="button"
+          :class="{ active: statusFilter === status }"
+          @click="pickStatus(status)"
+        >
+          <AppIcon :name="STATUS_ICONS[status]" />
+          {{ STATUS_LABELS[status] }} <span class="count">{{ countFor(status) }}</span>
+        </button>
+      </nav>
+
+      <nav class="decades" aria-label="Filter by decade">
+        <button
+          v-for="option in visibleDecades"
+          :key="String(option.value)"
+          type="button"
+          :class="{ active: option.active }"
+          :aria-pressed="option.active"
+          @click="toggleDecade(option.value)"
+        >
+          {{ option.label }} <span class="count">{{ option.count }}</span>
+        </button>
+        <button
+          v-if="decadeFilter.length > 0"
+          type="button"
+          class="clear"
+          @click="clearDecades"
+        >
+          <AppIcon name="x" />
+          Clear decades
+        </button>
+      </nav>
+
+      <nav class="letters" aria-label="Filter by first letter">
+        <button
+          type="button"
+          :class="{ active: letterFilter === 'all' }"
+          :aria-pressed="letterFilter === 'all'"
+          @click="pickLetter('all')"
+        >
+          All
+        </button>
+        <button
+          v-for="letter in LETTER_OPTIONS"
+          :key="letter"
+          type="button"
+          :class="{ active: letterFilter === letter }"
+          :aria-pressed="letterFilter === letter"
+          @click="pickLetter(letter)"
+        >
+          {{ letter }}
+        </button>
+      </nav>
+
+      <div class="toolbar">
+        <label class="search-field">
+          <AppIcon name="search" />
+          <input
+            v-model="searchText"
+            type="search"
+            placeholder="Search artist, title, label, catalog #"
+            aria-label="Search releases"
+          />
+        </label>
+        <span class="muted">{{ total }} shown</span>
+      </div>
+
+      <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+      <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
+
+      <ul class="releases">
+        <ReleaseRow
+          v-for="item in items"
+          :key="item.releaseId"
+          :item="item"
+          :selectable="isCollectionView"
+          :selected="selected.has(item.releaseId)"
+          :search-busy="isStartingBatch"
+          :cancelable="isDownloadsView"
+          @toggle="toggleSelect(item.releaseId)"
+          @cancel-download="cancelDownloadAction(item.releaseId)"
+          @search="searchRow(item.releaseId)"
+          @manual-search="(query) => searchManually(item.releaseId, query)"
+          @review="openReview(item.releaseId)"
+          @open-folder="openFolderOfRelease(item.releaseId)"
+        />
+      </ul>
+
+      <p v-if="!loading && items.length === 0" class="muted">Nothing matches this filter.</p>
+
+      <nav v-if="totalPages > 1" class="footer" aria-label="Pages">
+        <button type="button" :disabled="loading || page <= 1" @click="goToPage(page - 1)">
+          <AppIcon name="chevron-left" />
+          Previous
+        </button>
+        <span class="muted">Page {{ page }} of {{ totalPages }}</span>
+        <button type="button" :disabled="loading || page >= totalPages" @click="goToPage(page + 1)">
+          Next
+          <AppIcon name="chevron-right" />
+        </button>
+      </nav>
+
+    </template>
+
+    <Transition name="release-panel">
+      <ReleasePanel
+        v-if="reviewReleaseId !== null"
+        :release-id="reviewReleaseId"
+        @close="reviewReleaseId = null"
+        @changed="refreshAll()"
+      />
+    </Transition>
+
+    <div
+      v-if="!isWaitingView && (isCollectionView || isFailedView || isQueueBusy)"
+      class="selection-bar"
+      :class="{ active: selectedCount > 0 || isQueueBusy }"
+    >
+      <span>{{ selectionLabel }}</span>
+      <span class="muted">searches run in waves of {{ batchSize }}</span>
+      <button type="button" :disabled="selectedCount === 0 || isStartingBatch" @click="clearSelection">
+        <AppIcon name="x" />
+        Clear
+      </button>
+      <button
+        type="button"
+        class="primary"
+        :disabled="selectedCount === 0 || isStartingBatch || isBulkRunning"
+        @click="runSelected"
+      >
+        <AppIcon :name="isFailedView ? 'refresh' : isQueueBusy ? 'plus' : 'search'" />
+        {{ searchSelectedLabel }}
+      </button>
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 16px 96px;
+  font-family: system-ui, sans-serif;
+  color: var(--text);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.views {
+  display: flex;
+  gap: 4px;
+}
+.views button {
+  border: none;
+  background: none;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.views button.active {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+  font-weight: 600;
+}
+.folder-button {
+  padding: 6px 12px;
+}
+.page-header {
+  margin: 16px 0 0;
+}
+.page-header h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+.tabs,
+.decades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+.decades {
+  margin-bottom: 12px;
+}
+.tabs button,
+.decades button {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tabs button.active,
+.decades button.active {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+.decades button.clear {
+  border-style: dashed;
+  color: var(--muted);
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.search-field {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+.search-field svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+.toolbar input {
+  flex: 1;
+  padding: 6px 10px 6px 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+.releases {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.section-title {
+  margin: 20px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.letters button {
+  min-width: 28px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.letters button.active {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+.footer button,
+.selection-bar button {
+  padding: 6px 12px;
+}
+.footer button:disabled,
+.selection-bar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.selection-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -6px 18px rgba(31, 35, 40, 0.05);
+  font-size: 14px;
+  transform: translateY(100%);
+  transition: transform 0.15s ease;
+}
+.selection-bar.active {
+  transform: translateY(0);
+}
+.release-panel-enter-active,
+.release-panel-leave-active {
+  transition: transform 0.18s ease;
+}
+.release-panel-enter-from,
+.release-panel-leave-to {
+  transform: translateX(100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .release-panel-enter-active,
+  .release-panel-leave-active {
+    transition: none;
+  }
+}
+</style>
