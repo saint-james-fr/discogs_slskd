@@ -29,6 +29,8 @@ Swagger: `http://127.0.0.1:5030/swagger/v0/swagger.json` (requires `X-API-Key`)
 | Cancel after a start | **Verified live (2026-10-21, one 31.8 MB FLAC).** The transfer reached `InProgress` with 14.6 MB received. `DELETE /api/v0/transfers/downloads/{username}/{id}` returned 204. The transfer then read `Completed, Cancelled`. The partial file stayed in `incomplete/<user>/...` and was removed by hand. |
 | Cancel of a finished transfer | Returns 204, not 404 (checked twice on a finished 2-byte file, 2026-10-21). Treat any 2xx as confirmed. A 404 means slskd no longer knows the transfer. |
 | Earlier attempt | The first probe picked a 2-byte file that finished in 5 s, so it never showed `InProgress`. Its search and folder were removed. |
+| Partial file location | Used by the hedge loser clean-up. The app removes a cancelled transfer's partial by file name under `SLSKD_INCOMPLETE_HOST_DIR/<username>/`, the host side of `/app/incomplete`. The layout above was seen after a cancel of an in-progress file. **Not yet confirmed:** the same layout for a hedge cancelled in the same way. Check after the first real cancel. |
+| Cancel of a queued transfer | The hedge loser may be cancelled while still queued at its peer (no partial file). The app treats any 2xx as confirmed, the same as the finished case. **Not yet confirmed live.** |
 
 The probe used a made-up username, so it never reached a real peer.
 

@@ -22,6 +22,8 @@ export const DOWNLOAD_STATE = {
   downloading: "downloading",
   completed: "completed",
   failed: "failed",
+  // Replaced by another source for the same track (a hedge that lost, or a failure a live sibling covers). Not a failure.
+  superseded: "superseded",
 } as const;
 
 export type DownloadState = (typeof DOWNLOAD_STATE)[keyof typeof DOWNLOAD_STATE];
@@ -138,6 +140,18 @@ export const createSchema = (db: DatabaseSync): void => {
       value TEXT NOT NULL
     );
 
+    -- A queued file given up for its queue wait. Stalls are not recorded. Peers with recent expiries rank lower.
+    -- Plain ids, not foreign keys: this is history the app keeps even when the release or download row goes.
+    CREATE TABLE IF NOT EXISTS peer_queue_expiries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL,
+      release_id INTEGER NOT NULL,
+      download_id INTEGER NOT NULL,
+      expired_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS peer_queue_expiries_user_idx ON peer_queue_expiries(username, expired_at);
+
     CREATE TABLE IF NOT EXISTS batches (
       id TEXT PRIMARY KEY,
       state TEXT NOT NULL,
@@ -172,12 +186,13 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "downloads", "slskd_batch_id", "TEXT");
   addColumnIfMissing(db, "downloads", "staging_dir", "TEXT");
   addColumnIfMissing(db, "downloads", "error_message", "TEXT");
-  // Progress from the latest poll of slskd. speed_bps is smoothed over polls.
+  // Progress used to be written here by each poll. It now lives in Redis (download:<id>, see telemetry-store.ts).
+  // These columns stay so existing databases keep their columns; nothing writes them anymore.
   addColumnIfMissing(db, "downloads", "bytes_transferred", "INTEGER");
   addColumnIfMissing(db, "downloads", "percent_complete", "REAL");
   addColumnIfMissing(db, "downloads", "speed_bps", "REAL");
   addColumnIfMissing(db, "downloads", "progress_sampled_at", "TEXT");
-  // slskd's own state for the transfer, for example "Queued, Remotely". Explains why a file waits.
+  // Legacy, like the progress columns above: slskd's state is kept in Redis now.
   addColumnIfMissing(db, "downloads", "slskd_state", "TEXT");
   // Set when a download from this candidate failed for any reason. The release never uses that peer again.
   addColumnIfMissing(db, "candidates", "rejected_at", "TEXT");
@@ -185,8 +200,10 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "candidates", "check_verdict", "TEXT");
   addColumnIfMissing(db, "candidates", "check_checked_files", "INTEGER");
   addColumnIfMissing(db, "candidates", "check_suspect_files", "INTEGER");
-  // When the byte count last moved while the file was downloading. A file that stops moving is stalled.
+  // Legacy: the stall clock lives in Redis now.
   addColumnIfMissing(db, "downloads", "progress_changed_at", "TEXT");
+  // The primary download a hedge row is racing. Null on ordinary rows. Deleting the primary keeps the hedge row.
+  addColumnIfMissing(db, "downloads", "hedge_of", "INTEGER REFERENCES downloads(id) ON DELETE SET NULL");
   refreshCandidateChecks(db);
 };
 

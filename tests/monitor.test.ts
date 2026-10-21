@@ -11,6 +11,7 @@ import type { MonitorSnapshot } from "../src/monitor/monitor-snapshot.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import { FAKE_API_KEY, flacFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -24,6 +25,7 @@ const config: AppConfig = {
   searchTimeoutMs: 1000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir: "",
 };
 
@@ -60,11 +62,13 @@ describe("activity log", () => {
 
 describe("monitor snapshot", () => {
   let db: DatabaseSync;
+  let telemetry: MemoryTelemetry;
 
   beforeEach(() => {
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
     createSchema(db);
+    telemetry = createMemoryTelemetry();
     importCollection(db, { filename: "collection.csv", text: fixtureText, importedAt: "2026-10-20T20:00:00.000Z" });
   });
 
@@ -92,16 +96,26 @@ describe("monitor snapshot", () => {
     const file = db
       .prepare("INSERT INTO candidate_files (candidate_id, remote_filename, size, extension, is_locked) VALUES (?, 'a.flac', 100, 'flac', 0)")
       .run(Number(candidate.lastInsertRowid));
-    db.prepare(
-      "INSERT INTO downloads (release_id, candidate_file_id, state, slskd_state, updated_at) VALUES (?, ?, 'queued', ?, ?)",
-    ).run(releaseId, Number(file.lastInsertRowid), slskdState, "2026-10-21T10:00:00.000Z");
+    const download = db
+      .prepare("INSERT INTO downloads (release_id, candidate_file_id, state, slskd_batch_id, updated_at) VALUES (?, ?, 'queued', 'batch-seed', ?)")
+      .run(releaseId, Number(file.lastInsertRowid), "2026-10-21T10:00:00.000Z");
+    // slskd's own state comes from the telemetry sample a poll writes.
+    telemetry.samples.set(Number(download.lastInsertRowid), {
+      batchId: "batch-seed",
+      bytesTransferred: null,
+      percentComplete: null,
+      speedBps: null,
+      progressSampledAt: null,
+      slskdState,
+      progressChangedAt: null,
+    });
     db.prepare("UPDATE releases SET status = 'queued' WHERE release_id = ?").run(releaseId);
   };
 
   it("explains a waiting download with the peer's queue and slskd's state", async () => {
     const [releaseId = 0] = pickReleaseIds(1);
     seedQueuedDownload(releaseId, "Queued, Remotely");
-    const app = buildApp(db, { config, batchRunner: null });
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
     await app.ready();
 
     const response = await app.inject({ method: "GET", url: "/api/monitor" });
@@ -125,13 +139,31 @@ describe("monitor snapshot", () => {
   it("explains a waiting download that slskd holds for a free local slot", async () => {
     const [releaseId = 0] = pickReleaseIds(1);
     seedQueuedDownload(releaseId, "Queued, Locally");
-    const app = buildApp(db, { config, batchRunner: null });
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
     await app.ready();
 
     const body = (await app.inject({ method: "GET", url: "/api/monitor" })).json<MonitorSnapshot>();
     await app.close();
 
     expect(body.downloads[0]?.reason).toBe("Waiting for a free download slot in slskd");
+  });
+
+  it("does not count a superseded file in the release's file total", async () => {
+    const [releaseId = 0] = pickReleaseIds(1);
+    seedQueuedDownload(releaseId, "Queued, Remotely");
+    const file = db.prepare("SELECT id FROM candidate_files ORDER BY id DESC LIMIT 1").get() as { id: number };
+    db.prepare("INSERT INTO downloads (release_id, candidate_file_id, state, updated_at) VALUES (?, ?, 'superseded', ?)").run(
+      releaseId,
+      file.id,
+      "2026-10-21T10:00:00.000Z",
+    );
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
+    await app.ready();
+
+    const body = (await app.inject({ method: "GET", url: "/api/monitor" })).json<MonitorSnapshot>();
+    await app.close();
+
+    expect(body.downloads[0]).toMatchObject({ filesTotal: 1, filesDone: 0 });
   });
 });
 
@@ -188,7 +220,7 @@ describe("monitor against a fake slskd", () => {
     const queued = runner.start([second]);
     if (started.kind !== "started" || queued.kind !== "started") throw new Error("expected both batches to start");
 
-    const app = buildApp(db, { config, batchRunner: runner });
+    const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
     await app.ready();
     const body = (await app.inject({ method: "GET", url: "/api/monitor" })).json<MonitorSnapshot>();
 

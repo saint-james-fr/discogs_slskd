@@ -8,10 +8,14 @@ import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner
 import { createSchema } from "../src/db/schema.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
 import type { TransferTimeouts } from "../src/downloads/transfer-progress.ts";
+import { recordQueueExpiry } from "../src/downloads/peer-memory.ts";
 import { trackKeyOf } from "../src/downloads/switch-candidate.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
+import { rankedCandidateRows } from "../src/search/ranked-candidates.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryClock, type MemoryClock } from "./helpers/memory-clock.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -39,6 +43,8 @@ describe("moving failed downloads to another source", () => {
   let fake: FakeSlskd;
   let runner: BatchRunner;
   let downloads: DownloadService;
+  let clock: MemoryClock;
+  let telemetry: MemoryTelemetry;
   // What peer-b shares for the search text. Tests change it to make peer-b lack the track.
   let peerBFiles: (searchText: string) => ReturnType<typeof albumFor>;
 
@@ -48,6 +54,8 @@ describe("moving failed downloads to another source", () => {
     libraryDir = join(tmp, "library");
     mkdirSync(downloadsDir);
     peerBFiles = albumFor;
+    clock = createMemoryClock();
+    telemetry = createMemoryTelemetry();
 
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
@@ -64,9 +72,9 @@ describe("moving failed downloads to another source", () => {
       db,
       batchSize: 25,
       concurrency: 2,
-      search: { client, searchTimeoutMs: 1000, responseLimit: 100, fileLimit: 1000, pollIntervalMs: 5 },
+      search: { client, searchTimeoutMs: 1000, responseLimit: 100, fileLimit: 1000, pollIntervalMs: 5, clock },
     });
-    downloads = createDownloadService({ db, client, downloadsDir, libraryDir });
+    downloads = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir, clock });
   });
 
   afterEach(async () => {
@@ -199,12 +207,130 @@ describe("moving failed downloads to another source", () => {
     expect(sentTo()).toEqual(["peer-a", "peer-b", "peer-b"]);
   });
 
+  describe("offline peers", () => {
+    const secondRelease = (): number =>
+      (db.prepare("SELECT release_id FROM releases ORDER BY release_id LIMIT 1 OFFSET 1").get() as { release_id: number })
+        .release_id;
+
+    const activityMessages = (): string[] =>
+      (db.prepare("SELECT message FROM activity_log ORDER BY id").all() as { message: string }[]).map((row) => row.message);
+
+    const HOUR_MS = 60 * 60_000;
+
+    // peer-a answers offline for the first release, so its files move to peer-b.
+    const moveFirstReleaseOffPeerA = async (): Promise<number> => {
+      const release = firstRelease();
+      await searchRelease(release);
+      fake.offlinePeers.add("peer-a");
+      await downloads.queue(release, { candidateId: candidateIdOf(release, "peer-a") });
+      return release;
+    };
+
+    it("an offline peer's files move to the next source at once, and the peer is skipped rather than refused", async () => {
+      const release = firstRelease();
+      await searchRelease(release);
+      fake.offlinePeers.add("peer-a");
+      const peerA = candidateIdOf(release, "peer-a");
+      await downloads.queue(release, { candidateId: peerA });
+
+      expect(fake.offlineAttempts).toEqual(["peer-a"]);
+      expect(sentTo()).toEqual(["peer-b"]);
+      const refused = db.prepare("SELECT rejected_at FROM candidates WHERE id = ?").get(peerA) as {
+        rejected_at: string | null;
+      };
+      expect(refused.rejected_at).toBeNull();
+      expect(await clock.isSkipped("peer-a")).toBe(true);
+      const messages = activityMessages();
+      expect(messages.some((message) => message.includes("peer-a appears to be offline"))).toBe(true);
+      expect(messages.some((message) => message.includes("slskd unreachable"))).toBe(false);
+
+      await downloads.pollOnce();
+      await downloads.pollOnce();
+      expect(releaseStatus(release)).toBe("downloaded");
+    });
+
+    it("a peer skipped for one release is not asked for another while the window lasts", async () => {
+      await moveFirstReleaseOffPeerA();
+      // peer-b now refuses, so the second release has no source left except peer-a, which is skipped.
+      fake.bannedPeers.add("peer-b");
+      const second = secondRelease();
+      await searchRelease(second);
+      await downloads.queue(second, { candidateId: candidateIdOf(second, "peer-b") });
+      await downloads.pollOnce();
+      await downloads.pollOnce();
+
+      expect(fake.offlineAttempts).toEqual(["peer-a"]);
+      expect(releaseStatus(second)).toBe("failed");
+      expect(
+        activityMessages().some((message) => message.includes("1 peer is skipped as offline") && message.includes("min")),
+      ).toBe(true);
+    });
+
+    it("once the window has passed, the peer is asked again", async () => {
+      await moveFirstReleaseOffPeerA();
+      clock.advance(HOUR_MS);
+      fake.bannedPeers.add("peer-b");
+      const second = secondRelease();
+      await searchRelease(second);
+      await downloads.queue(second, { candidateId: candidateIdOf(second, "peer-b") });
+      await downloads.pollOnce();
+      await downloads.pollOnce();
+
+      expect(fake.offlineAttempts).toEqual(["peer-a", "peer-a"]);
+    });
+
+    it("a search response from the peer ends its skip", async () => {
+      await moveFirstReleaseOffPeerA();
+      expect(await clock.isSkipped("peer-a")).toBe(true);
+
+      fake.offlinePeers.delete("peer-a");
+      await searchRelease(secondRelease());
+
+      expect(await clock.isSkipped("peer-a")).toBe(false);
+    });
+
+    it("with no other source, the release names the skipped peers and when they return, and retry leaves them out", async () => {
+      peerBFiles = (searchText) => albumFor(searchText).slice(1);
+      const release = firstRelease();
+      await searchRelease(release);
+      fake.offlinePeers.add("peer-a");
+      const peerA = candidateIdOf(release, "peer-a");
+      await downloads.queue(release, { candidateId: peerA, fileIds: [fileIdOf(peerA, "01 One")] });
+
+      expect(releaseStatus(release)).toBe("failed");
+      expect(
+        activityMessages().some(
+          (message) => message.includes("1 peer is skipped as offline") && message.includes("returns in 60 min"),
+        ),
+      ).toBe(true);
+
+      const outcome = await downloads.retry(release);
+      expect(outcome.heldForSkippedPeers).toBe(1);
+      expect(fake.offlineAttempts).toEqual(["peer-a"]);
+      expect(sentTo()).toEqual([]);
+    });
+
+    it("with Redis down, an offline peer is not asked again within the same failover", async () => {
+      peerBFiles = (searchText) => albumFor(searchText).slice(1);
+      const release = firstRelease();
+      await searchRelease(release);
+      clock.down = true;
+      fake.offlinePeers.add("peer-a");
+      const peerA = candidateIdOf(release, "peer-a");
+      await downloads.queue(release, { candidateId: peerA, fileIds: [fileIdOf(peerA, "01 One")] });
+
+      expect(fake.offlineAttempts).toEqual(["peer-a"]);
+      expect(releaseStatus(release)).toBe("failed");
+    });
+  });
+
   describe("stale transfers", () => {
     // A service that gives up on a stalled or queued file after the given limits, instead of the two-minute defaults.
     const serviceWith = (timeouts: TransferTimeouts): DownloadService =>
       createDownloadService({
         db,
         client: createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 }),
+        telemetry,
         downloadsDir,
         libraryDir,
         timeouts,
@@ -246,6 +372,99 @@ describe("moving failed downloads to another source", () => {
       fake.holdPeers.clear();
       await downloads.pollOnce();
       expect(releaseStatus(release)).toBe("downloaded");
+    });
+  });
+
+  describe("peer memory for queue expiries", () => {
+    const limitedService = (timeouts: TransferTimeouts): DownloadService =>
+      createDownloadService({
+        db,
+        client: createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 }),
+        telemetry,
+        downloadsDir,
+        libraryDir,
+        clock,
+        timeouts,
+      });
+
+    const expiriesOf = (): { username: string }[] =>
+      db.prepare("SELECT username FROM peer_queue_expiries ORDER BY id").all() as { username: string }[];
+
+    const peersInRankOrder = (releaseId: number): string[] => {
+      const searchId = (
+        db.prepare("SELECT search_id FROM candidates WHERE release_id = ? LIMIT 1").get(releaseId) as {
+          search_id: number;
+        }
+      ).search_id;
+      return rankedCandidateRows(db, releaseId, searchId).map((row) => row.peer_username);
+    };
+
+    const expire = (username: string, releaseId: number, when: Date): void =>
+      recordQueueExpiry(db, { username, releaseId, downloadId: 1, now: when });
+
+    it("a file given up for its queue wait is recorded against its peer", async () => {
+      const release = firstRelease();
+      fake.holdPeers.set("peer-a", "queued");
+      await searchRelease(release);
+      const peerA = candidateIdOf(release, "peer-a");
+      downloads = limitedService({ stallAfterMs: 60_000, queueWaitLimitMs: 1 });
+      await downloads.queue(release, { candidateId: peerA, fileIds: [fileIdOf(peerA, "01 One")] });
+
+      await downloads.pollOnce();
+      await sleep(5);
+      await downloads.pollOnce();
+
+      expect(expiriesOf()).toEqual([{ username: "peer-a" }]);
+    });
+
+    it("a stall is not recorded against its peer", async () => {
+      const release = firstRelease();
+      fake.holdPeers.set("peer-a", "stalled");
+      await searchRelease(release);
+      const peerA = candidateIdOf(release, "peer-a");
+      downloads = limitedService({ stallAfterMs: 1, queueWaitLimitMs: 60_000 });
+      await downloads.queue(release, { candidateId: peerA, fileIds: [fileIdOf(peerA, "01 One")] });
+
+      await downloads.pollOnce();
+      await sleep(5);
+      await downloads.pollOnce();
+
+      expect(sentTo()).toEqual(["peer-a", "peer-b"]);
+      expect(expiriesOf()).toEqual([]);
+    });
+
+    it("two queue expiries in the last seven days rank that peer after the other peers", async () => {
+      const release = firstRelease();
+      await searchRelease(release);
+      const before = peersInRankOrder(release);
+      const demoted = before[0] as string;
+      expire(demoted, release, new Date());
+      expire(demoted, release, new Date());
+
+      expect(peersInRankOrder(release)).toEqual([
+        ...before.filter((peer) => peer !== demoted),
+        ...before.filter((peer) => peer === demoted),
+      ]);
+    });
+
+    it("one queue expiry does not change the ranking", async () => {
+      const release = firstRelease();
+      await searchRelease(release);
+      const before = peersInRankOrder(release);
+      expire(before[0] as string, release, new Date());
+
+      expect(peersInRankOrder(release)).toEqual(before);
+    });
+
+    it("queue expiries older than seven days are ignored", async () => {
+      const release = firstRelease();
+      await searchRelease(release);
+      const before = peersInRankOrder(release);
+      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      expire(before[0] as string, release, eightDaysAgo);
+      expire(before[0] as string, release, eightDaysAgo);
+
+      expect(peersInRankOrder(release)).toEqual(before);
     });
   });
 });

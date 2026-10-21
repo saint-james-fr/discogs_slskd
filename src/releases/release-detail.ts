@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { DOWNLOAD_STATE, type DownloadState, type ReleaseStatus } from "../db/schema.ts";
+import { earliestMovesOnByRelease, type MovesOn, type MovesOnKind, type QueuedMovesOn } from "../downloads/moves-on.ts";
+import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf, isStalled } from "../downloads/transfer-progress.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
@@ -55,6 +57,13 @@ export type DownloadView = {
   etaSeconds: number | null;
   // Downloading, but the byte count has not moved for a while. See STALL_AFTER_MS.
   stalled: boolean;
+  peerUsername: string;
+  // Queued files only: when the file moves on, and what happens then (see moves-on.ts).
+  movesOnAt: string | null;
+  movesOnKind: MovesOnKind | null;
+  // Superseded files only: the row that replaced this one (a hedge winner, or the primary), and its peer.
+  replacementId: number | null;
+  replacedBy: string | null;
 };
 
 export type ReleaseDetail = {
@@ -69,6 +78,8 @@ export type ReleaseDetail = {
     status: ReleaseStatus;
     statusMessage: string | null;
     libraryPath: string | null;
+    // The earliest deadline among the release's queued files. Null when none is queued.
+    movesOn: MovesOn | null;
   };
   latestSearch: {
     id: number;
@@ -118,14 +129,24 @@ type DownloadRow = {
   state: DownloadState;
   error_message: string | null;
   local_path: string | null;
-  bytes_transferred: number | null;
-  percent_complete: number | null;
-  speed_bps: number | null;
-  progress_changed_at: string | null;
+  slskd_batch_id: string | null;
+  hedge_of: number | null;
+  peer_username: string;
 };
 
+// The row that replaced a superseded one: the hedge that won (for a primary), or the primary (for a hedge).
+const replacementOf = (row: DownloadRow, rows: DownloadRow[]): DownloadRow | undefined =>
+  rows.find((other) => other.hedge_of === row.id) ?? rows.find((other) => other.id === row.hedge_of);
+
 // Everything the review panel needs for one release. Candidates come from the latest completed search only.
-export const getReleaseDetail = (db: DatabaseSync, releaseId: number): ReleaseDetail | null => {
+// telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
+// movesOn holds the countdown of each queued download (see movesOnByDownload).
+export const getReleaseDetail = (
+  db: DatabaseSync,
+  releaseId: number,
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn> = new Map(),
+): ReleaseDetail | null => {
   const release = db
     .prepare(
       `SELECT release_id, artist, title, catalog_number, label, format, released_year, status, status_message, library_path
@@ -184,9 +205,10 @@ export const getReleaseDetail = (db: DatabaseSync, releaseId: number): ReleaseDe
   const downloadRows = db
     .prepare(
       `SELECT d.id, d.candidate_file_id, cf.remote_filename, cf.size, d.state, d.error_message, d.local_path,
-              d.bytes_transferred, d.percent_complete, d.speed_bps, d.progress_changed_at
+              d.slskd_batch_id, d.hedge_of, c.peer_username
        FROM downloads d
        JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       JOIN candidates c ON c.id = cf.candidate_id
        WHERE d.release_id = ?
        ORDER BY d.id`,
     )
@@ -208,6 +230,7 @@ export const getReleaseDetail = (db: DatabaseSync, releaseId: number): ReleaseDe
       status: release.status,
       statusMessage: release.status_message,
       libraryPath: release.library_path,
+      movesOn: earliestMovesOnByRelease(movesOn.values()).get(releaseId) ?? null,
     },
     latestSearch: latestSearchRow
       ? {
@@ -240,23 +263,37 @@ export const getReleaseDetail = (db: DatabaseSync, releaseId: number): ReleaseDe
       },
       files: filesByCandidate.get(row.id) ?? [],
     })),
-    downloads: downloadRows.map((row) => ({
-      id: row.id,
-      candidateFileId: row.candidate_file_id,
-      name: lastSegment(row.remote_filename),
-      size: row.size,
-      state: row.state,
-      errorMessage: row.error_message,
-      localPath: row.local_path,
-      bytesTransferred: row.bytes_transferred,
-      percentComplete: row.percent_complete,
-      speedBps: row.speed_bps,
-      etaSeconds:
-        row.state === DOWNLOAD_STATE.downloading
-          ? etaSecondsOf(row.size, row.bytes_transferred ?? 0, row.speed_bps)
-          : null,
-      stalled: isStalled(row.state, row.progress_changed_at, new Date()),
-    })),
+    downloads: downloadRows.map((row) => {
+      // A finished file is whole. Its sample may be gone (Redis expires them after a week), so it does not depend on one.
+      const completed = row.state === DOWNLOAD_STATE.completed;
+      const sample = telemetryFor(telemetry, row.id, row.slskd_batch_id);
+      const bytesTransferred = completed ? row.size : (sample?.bytesTransferred ?? null);
+      const speedBps = sample?.speedBps ?? null;
+      const deadline = movesOn.get(row.id);
+      const replacement = row.state === DOWNLOAD_STATE.superseded ? replacementOf(row, downloadRows) : undefined;
+      return {
+        id: row.id,
+        candidateFileId: row.candidate_file_id,
+        name: lastSegment(row.remote_filename),
+        size: row.size,
+        state: row.state,
+        errorMessage: row.error_message,
+        localPath: row.local_path,
+        bytesTransferred,
+        percentComplete: completed ? 100 : (sample?.percentComplete ?? null),
+        speedBps,
+        etaSeconds:
+          row.state === DOWNLOAD_STATE.downloading
+            ? etaSecondsOf(row.size, bytesTransferred ?? 0, speedBps)
+            : null,
+        stalled: isStalled(row.state, sample?.progressChangedAt ?? null, new Date()),
+        peerUsername: row.peer_username,
+        movesOnAt: deadline?.at ?? null,
+        movesOnKind: deadline?.kind ?? null,
+        replacementId: replacement?.id ?? null,
+        replacedBy: replacement?.peer_username ?? null,
+      };
+    }),
     libraryFileCount,
   };
 };

@@ -5,7 +5,9 @@ import { buildApp } from "./app.ts";
 import { createBatchRunner, recoverInterruptedWork } from "./batches/batch-runner.ts";
 import { loadConfig, requireRedisUrl } from "./config.ts";
 import { openDatabase } from "./db/database.ts";
+import { createClockStore, startClockTicks } from "./downloads/clock-store.ts";
 import { createDownloadService, startDownloadPolling } from "./downloads/download-service.ts";
+import { createTelemetryStore } from "./downloads/telemetry-store.ts";
 import { setChangePublisher } from "./live/events.ts";
 import { registerLiveSocket } from "./live/socket.ts";
 import {
@@ -30,6 +32,11 @@ const redis = createRedis(redisUrl);
 const streamReader = createRedis(redisUrl, READER_TIMEOUT_MS);
 void redis.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error));
 void streamReader.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error));
+// Offline peer clock (KTD1). It counts only while this process runs.
+const clock = createClockStore({ redis, now: () => Date.now(), startedAt: Date.now() });
+startClockTicks(clock);
+// Live download progress (KTD5). Kept in Redis, so it survives a restart of this process.
+const telemetry = createTelemetryStore({ redis });
 // The socket starts later, so resync is bound then. Until then a failed publish has no browser to tell.
 let resyncBrowsers = (): void => {};
 setChangePublisher(resyncOnFailure(createStreamPublisher(redis), () => resyncBrowsers()));
@@ -52,6 +59,7 @@ const batchRunner = slskdClient
         responseLimit: 100,
         fileLimit: 10_000,
         pollIntervalMs: 1_000,
+        clock,
       },
     })
   : null;
@@ -61,7 +69,10 @@ const downloadService = slskdClient
   ? createDownloadService({
       db,
       client: slskdClient,
+      clock,
+      telemetry,
       downloadsDir: config.downloadsDir,
+      incompleteDir: config.incompleteDir,
       libraryDir: config.libraryDir,
     })
   : null;
@@ -77,7 +88,7 @@ if (downloadService) {
 }
 
 const webDistDir = fileURLToPath(new URL("../dist/web", import.meta.url));
-const app = buildApp(db, { config, webDistDir, batchRunner, downloadService });
+const app = buildApp(db, { config, webDistDir, batchRunner, downloadService, telemetry, clock });
 const live = await registerLiveSocket(app, redis);
 resyncBrowsers = live.resyncAll;
 startStreamReader({

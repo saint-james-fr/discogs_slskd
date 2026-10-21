@@ -10,6 +10,7 @@ import { importCollection } from "../src/import/upsert-releases.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import { albumFor, FAKE_API_KEY, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -23,6 +24,7 @@ const config: AppConfig = {
   searchTimeoutMs: 1000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir: "",
 };
 
@@ -61,7 +63,7 @@ describe("manual search from a failed release", () => {
         pollIntervalMs: 5,
       },
     });
-    app = buildApp(db, { config, batchRunner: runner });
+    app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
     await app.ready();
   });
 

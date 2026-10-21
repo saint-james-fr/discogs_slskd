@@ -38,7 +38,7 @@ const moveFile = (source: string, target: string): void => {
   }
 };
 
-const removeIfEmpty = (path: string): void => {
+export const removeIfEmpty = (path: string): void => {
   if (existsSync(path) && readdirSync(path).length === 0) {
     rmdirSync(path);
   }

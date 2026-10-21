@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import type { ClockStore } from "../downloads/clock-store.ts";
 import { withTransaction } from "../db/transaction.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
@@ -24,6 +25,8 @@ export type SearchDeps = {
   fileLimit: number;
   // How often to ask slskd whether a search has finished.
   pollIntervalMs: number;
+  // A peer that answers a search is reachable, so its offline skip ends (R3). Optional: without it nothing is skipped.
+  clock?: ClockStore;
 };
 
 export type SearchOutcome = {
@@ -127,6 +130,7 @@ export const searchRelease = async (
     }
 
     const responses = await client.getResponses(searchId);
+    await deps.clock?.clearSkips(responses.map((response) => response.username));
     const candidates = evaluateCandidates(buildCandidates(responses), release, settings);
     const status: ReleaseStatus =
       candidates.length > 0 ? RELEASE_STATUS.candidates_found : RELEASE_STATUS.no_good_match;

@@ -1,4 +1,4 @@
-import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { DOWNLOAD_STATE, RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { finalizeRelease } from "../library/finalize-release.ts";
 import { logActivity } from "../monitor/activity-log.ts";
@@ -18,6 +18,8 @@ const countStates = (deps: DownloadDeps, releaseId: number): StateCounts => {
     .all(releaseId) as { state: string; n: number }[];
   const counts: StateCounts = { queued: 0, downloading: 0, completed: 0, failed: 0, total: 0 };
   for (const row of rows) {
+    // A superseded file was replaced by another source for its track, so it is neither done nor missing.
+    if (row.state === DOWNLOAD_STATE.superseded) continue;
     if (row.state === "queued") counts.queued = row.n;
     if (row.state === "downloading") counts.downloading = row.n;
     if (row.state === "completed") counts.completed = row.n;

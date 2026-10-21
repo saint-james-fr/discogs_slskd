@@ -9,7 +9,10 @@ import type { AppConfig } from "./config.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "./db/schema.ts";
 import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
+import type { ClockStore } from "./downloads/clock-store.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
+import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
+import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
@@ -31,6 +34,10 @@ export type BuildAppOptions = {
   batchRunner?: BatchRunner | null;
   // Null when slskd is not configured. Queue and retry then respond 503.
   downloadService?: DownloadService | null;
+  // Live download progress. Read-only here; the download service writes it.
+  telemetry: TelemetryStore;
+  // Offline peer clock. Read here so the countdown knows whether a second source is skipped. Absent in tests.
+  clock?: ClockStore;
   // Replaceable so tests do not open a real file manager.
   openFolder?: (path: string) => void;
 };
@@ -194,7 +201,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   // Everything the Monitor view shows: searches and their queue, downloads with reasons, and the log.
   app.get("/api/monitor", async () =>
-    buildMonitorSnapshot(db, options.batchRunner?.describeQueue() ?? null),
+    buildMonitorSnapshot(
+      db,
+      options.batchRunner?.describeQueue() ?? null,
+      await readPendingTelemetry(db, options.telemetry),
+    ),
   );
 
   app.get("/api/batches/:id", async (request, reply) => {
@@ -237,7 +248,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseId === null) {
       return reply.code(400).send({ error: "Release id must be a positive integer." });
     }
-    const detail = getReleaseDetail(db, releaseId);
+    const telemetry = await readPendingTelemetry(db, options.telemetry);
+    const detail = getReleaseDetail(db, releaseId, telemetry, await movesOnByDownload(db, options.clock, telemetry));
     if (detail === null) {
       return reply.code(404).send({ error: "Release not found." });
     }
@@ -461,15 +473,21 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: `limit must be 1-${MAX_PAGE_SIZE}, offset must be 0 or more.` });
     }
 
-    return listReleases(db, {
-      ...(status !== undefined ? { status } : {}),
-      ...(statuses !== undefined ? { statuses } : {}),
-      ...(typeof searchParam === "string" ? { q: searchParam } : {}),
-      ...(letter !== undefined ? { letter } : {}),
-      decades,
-      limit,
-      offset,
-    });
+    const telemetry = await readPendingTelemetry(db, options.telemetry);
+    return listReleases(
+      db,
+      {
+        ...(status !== undefined ? { status } : {}),
+        ...(statuses !== undefined ? { statuses } : {}),
+        ...(typeof searchParam === "string" ? { q: searchParam } : {}),
+        ...(letter !== undefined ? { letter } : {}),
+        decades,
+        limit,
+        offset,
+      },
+      telemetry,
+      await movesOnByDownload(db, options.clock, telemetry),
+    );
   });
 
   app.post("/api/imports", async (request, reply) => {

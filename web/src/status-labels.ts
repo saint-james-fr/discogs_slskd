@@ -31,14 +31,6 @@ export const STATUS_TONES: Record<ReleaseStatus, StatusTone> = {
   failed: "failed",
 };
 
-// A file's download state reads with the same label, colour and icon as the release it belongs to.
-export const DOWNLOAD_STATE_STATUS: Record<DownloadState, ReleaseStatus> = {
-  queued: "queued",
-  downloading: "downloading",
-  completed: "downloaded",
-  failed: "failed",
-};
-
 export const STATUS_ICONS: Record<ReleaseStatus, IconName> = {
   not_searched: "dot",
   search_queued: "clock",
@@ -49,4 +41,16 @@ export const STATUS_ICONS: Record<ReleaseStatus, IconName> = {
   downloaded: "check",
   no_good_match: "minus-circle",
   failed: "x-circle",
+};
+
+// A file's download state reads with the same label, colour and icon as the release it belongs to, except a
+// superseded file: a copy replaced by another source. It is neither done nor failed, so it reads as neutral.
+export type DownloadStatePill = { label: string; tone: StatusTone; icon: IconName };
+
+export const DOWNLOAD_STATE_PILL: Record<DownloadState, DownloadStatePill> = {
+  queued: { label: STATUS_LABELS.queued, tone: STATUS_TONES.queued, icon: STATUS_ICONS.queued },
+  downloading: { label: STATUS_LABELS.downloading, tone: STATUS_TONES.downloading, icon: STATUS_ICONS.downloading },
+  completed: { label: STATUS_LABELS.downloaded, tone: STATUS_TONES.downloaded, icon: STATUS_ICONS.downloaded },
+  failed: { label: STATUS_LABELS.failed, tone: STATUS_TONES.failed, icon: STATUS_ICONS.failed },
+  superseded: { label: "Replaced by another peer", tone: "neutral", icon: "minus-circle" },
 };

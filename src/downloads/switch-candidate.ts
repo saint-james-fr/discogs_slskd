@@ -7,6 +7,7 @@ import { logActivity } from "../monitor/activity-log.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows, type CandidateRow } from "../search/ranked-candidates.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { formatMinutes, isOfflineFailure, skippedPeersAmong } from "./offline-peers.ts";
 import { startDownload } from "./queue-downloads.ts";
 
 type FailedRow = {
@@ -38,7 +39,7 @@ export const trackKeyOf = (remoteFilename: string, artist?: string): string => {
 const statusOf = (db: DatabaseSync, releaseId: number): string =>
   (db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string }).status;
 
-const artistOf = (db: DatabaseSync, releaseId: number): string =>
+export const artistOf = (db: DatabaseSync, releaseId: number): string =>
   (db.prepare("SELECT artist_normalized AS artist FROM releases WHERE release_id = ?").get(releaseId) as { artist: string })
     .artist;
 
@@ -77,8 +78,22 @@ const markFailedPeers = (db: DatabaseSync, failed: FailedRow[]): void => {
   }
 };
 
-// Candidates of the latest search whose peer has not failed this release, best first.
-const untriedSources = (db: DatabaseSync, releaseId: number, artist: string): Source[] => {
+// Peers that have candidates in the latest search and have not failed this release.
+const peersOfLatestSearch = (db: DatabaseSync, releaseId: number): string[] => {
+  const searchId = latestCompletedSearchId(db, releaseId);
+  if (searchId === null) return [];
+  return (
+    db
+      .prepare(
+        "SELECT DISTINCT peer_username FROM candidates WHERE release_id = ? AND search_id = ? AND rejected_at IS NULL",
+      )
+      .all(releaseId, searchId) as { peer_username: string }[]
+  ).map((row) => row.peer_username);
+};
+
+// Candidates of the latest search whose peer has not failed this release and is not in excluded, best first.
+// Each source maps its files by track, so a hedge can find the same track it races.
+export const untriedSources = (db: DatabaseSync, releaseId: number, artist: string, excluded: Set<string>): Source[] => {
   const searchId = latestCompletedSearchId(db, releaseId);
   if (searchId === null) return [];
   const failedPeers = new Set(
@@ -90,7 +105,7 @@ const untriedSources = (db: DatabaseSync, releaseId: number, artist: string): So
   );
   const filesOf = db.prepare("SELECT id, remote_filename, size FROM candidate_files WHERE candidate_id = ? ORDER BY id");
   return rankedCandidateRows(db, releaseId, searchId)
-    .filter((candidate) => !failedPeers.has(candidate.peer_username))
+    .filter((candidate) => !failedPeers.has(candidate.peer_username) && !excluded.has(candidate.peer_username))
     .map((candidate) => {
       const byTrack = new Map<string, SourceFile>();
       for (const file of filesOf.all(candidate.id) as SourceFile[]) {
@@ -136,14 +151,30 @@ const assignSources = (sources: Source[], failed: FailedRow[], artist: string): 
 // Moves the failed files of a release to other sources, whatever the failure: refused, timed out, errored, stalled, or
 // never accepted by slskd. Files that finished from an earlier source stay. Returns how many downloads were started.
 // A release that is not failed is left alone. Each pass marks the peers that failed, so the loop ends.
+// The message when no source is left. Names the peers skipped as offline, and when the first of them returns.
+const noSourceMessage = (missingCount: number, skipped: Map<string, number>): string => {
+  const files = missingCount === 1 ? "the failed file" : `the ${missingCount} failed files`;
+  if (skipped.size === 0) return `No other source in this search has ${files}. Retry to try the same source again.`;
+  const soonest = Math.min(...skipped.values());
+  const peers = skipped.size === 1 ? "1 peer is" : `${skipped.size} peers are`;
+  return `No other source in this search has ${files}. ${peers} skipped as offline; the first returns in ${formatMinutes(soonest)}. Retry after that to use them.`;
+};
+
 export const failOverRelease = async (deps: DownloadDeps, releaseId: number): Promise<number> => {
   const { db } = deps;
   let started = 0;
+  // Peers that answered offline during this call. Without this, a Redis outage (where skips are not stored) would send to them again.
+  const offlineThisCall = new Set<string>();
   for (;;) {
     if (statusOf(db, releaseId) !== RELEASE_STATUS.failed) return started;
     const failed = failedRowsOf(db, releaseId);
     if (failed.length === 0) return started;
-    markFailedPeers(db, failed);
+    // An offline peer is skipped for its window, not marked failed for the release (R5).
+    const refused = failed.filter((row) => !isOfflineFailure(row.error_message));
+    for (const row of failed) {
+      if (isOfflineFailure(row.error_message)) offlineThisCall.add(row.peer_username);
+    }
+    markFailedPeers(db, refused);
     emitChange({ kind: "release", releaseId });
 
     const artist = artistOf(db, releaseId);
@@ -151,13 +182,15 @@ export const failOverRelease = async (deps: DownloadDeps, releaseId: number): Pr
     const missing = failed.filter((row) => !owned.has(trackKeyOf(row.remote_filename, artist)));
     if (missing.length === 0) return started;
 
-    const assignments = assignSources(untriedSources(db, releaseId, artist), missing, artist);
+    const skipped = await skippedPeersAmong(deps.clock, peersOfLatestSearch(db, releaseId));
+    const excluded = new Set([...skipped.keys(), ...offlineThisCall]);
+    const assignments = assignSources(untriedSources(db, releaseId, artist, excluded), missing, artist);
     if (assignments.length === 0) {
       logActivity(db, {
         level: "error",
         scope: "download",
         releaseId,
-        message: `No other source in this search has ${missing.length === 1 ? "the failed file" : `the ${missing.length} failed files`}. Retry to try the same source again.`,
+        message: noSourceMessage(missing.length, skipped),
       });
       return started;
     }

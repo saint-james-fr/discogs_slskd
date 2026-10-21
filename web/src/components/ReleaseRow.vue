@@ -5,6 +5,7 @@ import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { formatDuration, formatSpeed } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import ManualSearchForm from "./ManualSearchForm.vue";
+import MovesOnCountdown from "./MovesOnCountdown.vue";
 import StatusPill from "./StatusPill.vue";
 
 const props = defineProps<{
@@ -88,6 +89,7 @@ const transferLine = computed(() => {
         <span v-if="transferLine" class="transfer">
           <progress v-if="item.status === 'downloading'" class="bar" :value="percent" max="100" />
           {{ transferLine }}
+          <template v-if="item.movesOn"> · <MovesOnCountdown :moves-on="item.movesOn" /></template>
         </span>
       </span>
       <!-- Three fixed slots, always rendered, so every row lines up whatever buttons it shows. -->

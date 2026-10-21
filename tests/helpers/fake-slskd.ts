@@ -36,6 +36,14 @@ export type FakeSlskd = {
   bannedPeers: Set<string>;
   // Peers that accept a batch but never send it: "queued" waits at the peer, "stalled" starts and moves no bytes.
   holdPeers: Map<string, "queued" | "stalled">;
+  // Peers slskd refuses to queue: the batch POST returns 404 "User <name> appears to be offline".
+  offlinePeers: Set<string>;
+  // Every batch sent to an offline peer, in order. The refusals are not in enqueued.
+  offlineAttempts: string[];
+  // Peers that start late. "Queued, Remotely" until startAfterMs after the batch, then "InProgress" for inProgressMs, then succeeds.
+  delayedStarts: Map<string, { startAfterMs: number; inProgressMs: number }>;
+  // Answers GET /api/v0/server. up=false answers 503, which the app reads as unreachable.
+  serverLink: { up: boolean; connected: boolean; loggedIn: boolean };
   // Every batch the app enqueued, in order.
   enqueued: EnqueuedBatch[];
   // Transfer ids the app cancelled, in order.
@@ -65,13 +73,24 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
   const stopped: string[] = [];
   const batches = new Map<
     string,
-    { destination: string; transferIds: Map<string, string>; written: Set<string>; errored: Set<string> }
+    {
+      destination: string;
+      transferIds: Map<string, string>;
+      written: Set<string>;
+      errored: Set<string>;
+      createdAt: number;
+    }
   >();
   const enqueued: EnqueuedBatch[] = [];
   const cancelled: string[] = [];
+  const cancelledTransferIds = new Set<string>();
   const failingFiles = new Set<string>();
   const bannedPeers = new Set<string>();
   const holdPeers = new Map<string, "queued" | "stalled">();
+  const offlinePeers = new Set<string>();
+  const offlineAttempts: string[] = [];
+  const delayedStarts = new Map<string, { startAfterMs: number; inProgressMs: number }>();
+  const serverLink = { up: true, connected: true, loggedIn: true };
   const peers = ["peer-a"];
   let rateLimitLeft = options.rateLimitedPosts ?? 0;
 
@@ -114,7 +133,10 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
       sendJson(
         res,
         200,
-        peers.map((username, index) => ({
+        // An offline peer cannot answer a search, so it is left out of the responses.
+        peers
+          .filter((username) => !offlinePeers.has(username))
+          .map((username, index) => ({
           username,
           token: index + 1,
           files: respondWith(search.searchText, username),
@@ -147,6 +169,12 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
         files: { filename: string; size: number }[];
         options: { destination: string };
       };
+      if (offlinePeers.has(parsed.username)) {
+        // The text slskd returns for a peer that is not connected, as confirmed live.
+        offlineAttempts.push(parsed.username);
+        sendJson(res, 404, `User ${parsed.username} appears to be offline`);
+        return true;
+      }
       const transfers = parsed.files.map((file) => ({
         id: `${parsed.id}-${baseNameOf(file.filename)}`,
         batchId: parsed.id,
@@ -163,6 +191,7 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
         transferIds: new Map(transfers.map((transfer) => [transfer.filename, transfer.id])),
         written: new Set(),
         errored: new Set(),
+        createdAt: Date.now(),
       });
       enqueued.push({
         id: parsed.id,
@@ -192,7 +221,9 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
         res.writeHead(404).end();
         return true;
       }
+      // slskd answers 204 for a cancel of a finished transfer too, so every known id gets 204.
       cancelled.push(transferId);
+      cancelledTransferIds.add(transferId);
       res.writeHead(204).end();
       return true;
     }
@@ -213,16 +244,27 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
           const rejected = bannedPeers.has(entry.username);
           const failing = rejected || batch.errored.has(filename);
           const held = holdPeers.get(entry.username);
-          const finished = !failing && held === undefined;
-          const state = rejected
-            ? "Completed, Rejected"
-            : failing
-              ? "Completed, Errored"
-              : held === "queued"
-                ? "Queued, Remotely"
-                : held === "stalled"
-                  ? "InProgress"
-                  : "Completed, Succeeded";
+          const transferId = batch.transferIds.get(filename) ?? "";
+          const cancelledNow = cancelledTransferIds.has(transferId);
+          const delay = delayedStarts.get(entry.username);
+          const elapsedMs = Date.now() - batch.createdAt;
+          const waitingToStart = delay !== undefined && elapsedMs < delay.startAfterMs;
+          const transferringNow =
+            delay !== undefined &&
+            elapsedMs >= delay.startAfterMs &&
+            elapsedMs < delay.startAfterMs + delay.inProgressMs;
+          const finished = !cancelledNow && !failing && held === undefined && !waitingToStart && !transferringNow;
+          const state = cancelledNow
+            ? "Completed, Cancelled"
+            : rejected
+              ? "Completed, Rejected"
+              : failing
+                ? "Completed, Errored"
+                : held === "queued" || waitingToStart
+                  ? "Queued, Remotely"
+                  : held === "stalled" || transferringNow
+                    ? "InProgress"
+                    : "Completed, Succeeded";
           if (finished && !batch.written.has(filename) && options.downloadsDir !== undefined) {
             const target = join(options.downloadsDir, batch.destination, baseNameOf(filename));
             mkdirSync(dirname(target), { recursive: true });
@@ -231,14 +273,14 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
           }
           const message = rejected ? "Transfer rejected: Banned" : "Remote peer closed the connection";
           return {
-            id: batch.transferIds.get(filename) ?? "",
+            id: transferId,
             batchId,
             username: entry.username,
             filename,
             size: 1000,
             state,
-            bytesTransferred: finished ? 1000 : 0,
-            percentComplete: finished ? 100 : 0,
+            bytesTransferred: finished ? 1000 : transferringNow ? 500 : 0,
+            percentComplete: finished ? 100 : transferringNow ? 50 : 0,
             exception: failing ? { message } : null,
           };
         }) ?? [];
@@ -255,6 +297,15 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
     }
     const url = new URL(req.url ?? "/", "http://localhost");
     const body = await readBody(req);
+    if (req.method === "GET" && url.pathname === "/api/v0/server") {
+      if (!serverLink.up) {
+        res.writeHead(503).end();
+        return;
+      }
+      const state = `${serverLink.connected ? "Connected" : "Disconnected"}, ${serverLink.loggedIn ? "LoggedIn" : "LoggedOut"}`;
+      sendJson(res, 200, { isConnected: serverLink.connected, isLoggedIn: serverLink.loggedIn, state });
+      return;
+    }
     if (await handleSearch(req, res, url, body)) return;
     if (handleBatches(req, res, url, body)) return;
     res.writeHead(404).end();
@@ -269,6 +320,10 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
     peers,
     bannedPeers,
     holdPeers,
+    offlinePeers,
+    offlineAttempts,
+    delayedStarts,
+    serverLink,
     enqueued,
     cancelled,
     stopped,

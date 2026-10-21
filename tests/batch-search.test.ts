@@ -11,6 +11,7 @@ import { latestCompletedSearchId } from "../src/search/latest-search.ts";
 import { removeFromSearch } from "../src/search/remove-from-search.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import { flacFor, startFakeSlskd, FAKE_API_KEY, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import type { SlskdFile } from "../src/slskd/types.ts";
 
@@ -27,6 +28,7 @@ const config: AppConfig = {
   searchTimeoutMs: 1000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir: "",
 };
 
@@ -214,7 +216,7 @@ describe("batch search against a fake slskd", () => {
   });
 
   const itemFor = (releaseId: number, status: ReleaseStatus) =>
-    listReleases(db, { statuses: [status], limit: 10_000, offset: 0 }).items.find(
+    listReleases(db, { statuses: [status], limit: 10_000, offset: 0 }, new Map()).items.find(
       (item) => item.releaseId === releaseId,
     );
 
@@ -330,7 +332,7 @@ describe("batch search against a fake slskd", () => {
   });
 
   it("answers the remove route with 400 for a bad body", async () => {
-    const app = buildApp(db, { config, batchRunner: null });
+    const app = buildApp(db, { config, batchRunner: null, telemetry: createMemoryTelemetry() });
     await app.ready();
     const response = await app.inject({ method: "POST", url: "/api/search/remove", payload: { releaseIds: [] } });
     expect(response.statusCode).toBe(400);
@@ -400,7 +402,7 @@ describe("batch search against a fake slskd", () => {
 
     const runner = makeRunner("http://127.0.0.1:1");
     expect(runner.resume()).toBe(0);
-    const app = buildApp(db, { config, batchRunner: runner });
+    const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
     await app.ready();
     const response = await app.inject({ method: "GET", url: "/api/batches/old" });
     expect(response.json()).toMatchObject({ id: "old", state: "completed" });
@@ -408,7 +410,7 @@ describe("batch search against a fake slskd", () => {
   });
 
   it("answers the batch cancel route with 404 for an unknown batch", async () => {
-    const app = buildApp(db, { config, batchRunner: makeRunner("http://127.0.0.1:1") });
+    const app = buildApp(db, { config, batchRunner: makeRunner("http://127.0.0.1:1"), telemetry: createMemoryTelemetry() });
     await app.ready();
     const response = await app.inject({ method: "POST", url: "/api/batches/no-such-batch/cancel" });
     expect(response.statusCode).toBe(404);
@@ -416,7 +418,7 @@ describe("batch search against a fake slskd", () => {
   });
 
   it("returns 503 for batch routes when slskd is not configured", async () => {
-    const app = buildApp(db, { config, batchRunner: null });
+    const app = buildApp(db, { config, batchRunner: null, telemetry: createMemoryTelemetry() });
     await app.ready();
     const response = await app.inject({
       method: "POST",
@@ -428,7 +430,7 @@ describe("batch search against a fake slskd", () => {
   });
 
   it("validates the request body", async () => {
-    const app = buildApp(db, { config, batchRunner: makeRunner("http://127.0.0.1:1") });
+    const app = buildApp(db, { config, batchRunner: makeRunner("http://127.0.0.1:1"), telemetry: createMemoryTelemetry() });
     await app.ready();
     const response = await app.inject({
       method: "POST",

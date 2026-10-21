@@ -11,6 +11,7 @@ import { importCollection } from "../src/import/upsert-releases.ts";
 import { getReleaseDetail } from "../src/releases/release-detail.ts";
 import { createSlskdClient, type SlskdClient } from "../src/slskd/client.ts";
 import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -95,12 +96,12 @@ describe("enqueue recovery", () => {
   };
 
   const serviceWith = (client: SlskdClient): DownloadService =>
-    createDownloadService({ db, client, downloadsDir, libraryDir });
+    createDownloadService({ db, client, telemetry: createMemoryTelemetry(), downloadsDir, libraryDir });
 
   it("a request that timed out after slskd accepted it is not sent a second time", async () => {
     const release = firstRelease();
     await searchRelease(release);
-    const candidate = getReleaseDetail(db, release)?.candidates[0];
+    const candidate = getReleaseDetail(db, release, new Map())?.candidates[0];
     const service = serviceWith(flakyClient("accepted-then-timeout"));
 
     const result = await service.queue(release, { candidateId: candidate?.id ?? 0 });
@@ -114,7 +115,7 @@ describe("enqueue recovery", () => {
   it("a transient enqueue failure is retried until slskd takes the batch", async () => {
     const release = firstRelease();
     await searchRelease(release);
-    const candidate = getReleaseDetail(db, release)?.candidates[0];
+    const candidate = getReleaseDetail(db, release, new Map())?.candidates[0];
     const service = serviceWith(flakyClient("transient-twice"));
 
     const result = await service.queue(release, { candidateId: candidate?.id ?? 0 });
@@ -126,7 +127,7 @@ describe("enqueue recovery", () => {
   it("retry adopts the files slskd still holds and sends again only the file slskd errored", async () => {
     const release = firstRelease();
     await searchRelease(release);
-    const candidate = getReleaseDetail(db, release)?.candidates[0];
+    const candidate = getReleaseDetail(db, release, new Map())?.candidates[0];
     const service = serviceWith(realClient);
     const [, errored] = candidate?.files ?? [];
     fake.failingFiles.add(errored?.remoteFilename ?? "");
@@ -147,7 +148,7 @@ describe("enqueue recovery", () => {
   it("retry adopts a batch slskd already holds instead of queueing its files again", async () => {
     const release = firstRelease();
     await searchRelease(release);
-    const candidate = getReleaseDetail(db, release)?.candidates[0];
+    const candidate = getReleaseDetail(db, release, new Map())?.candidates[0];
     const service = serviceWith(realClient);
     await service.queue(release, { candidateId: candidate?.id ?? 0 });
     const sentBefore = fake.enqueued.length;

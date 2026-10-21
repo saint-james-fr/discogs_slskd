@@ -14,6 +14,9 @@ export type AppConfig = {
   slskd: SlskdConnection | null;
   // Where slskd writes finished files on this machine (SLSKD_DOWNLOADS_HOST_DIR).
   downloadsDir: string;
+  // Where slskd keeps unfinished files on this machine (SLSKD_INCOMPLETE_HOST_DIR). A cancelled transfer's
+  // partial file is removed from <incompleteDir>/<username>/.
+  incompleteDir: string;
   // Finished albums are moved to libraryDir/"Artist - Title".
   libraryDir: string;
 };
@@ -58,6 +61,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     searchTimeoutMs: readPositiveInt(env["SEARCH_TIMEOUT_MS"], 15_000, "SEARCH_TIMEOUT_MS"),
     slskd: slskdEnabled ? { baseUrl: env["SLSKD_URL"] ?? "http://127.0.0.1:5030", apiKey } : null,
     downloadsDir: slskdEnabled ? requireEnv(env, "SLSKD_DOWNLOADS_HOST_DIR") : (env["SLSKD_DOWNLOADS_HOST_DIR"] ?? ""),
+    incompleteDir: slskdEnabled ? requireEnv(env, "SLSKD_INCOMPLETE_HOST_DIR") : (env["SLSKD_INCOMPLETE_HOST_DIR"] ?? ""),
     libraryDir: slskdEnabled ? requireEnv(env, "LIBRARY_DIR") : (env["LIBRARY_DIR"] ?? "./library"),
   };
 };

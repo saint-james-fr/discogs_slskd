@@ -6,6 +6,7 @@ import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
 import type { DownloadService } from "./download-service.ts";
+import { formatMinutes } from "./offline-peers.ts";
 import { sleep } from "./sleep.ts";
 
 // Pause between releases sent in a bulk action. slskd answers enqueue slowly while searches run, so one send at a time, spaced out.
@@ -53,9 +54,20 @@ export const queueBestCandidates = async (
     }
     if (index > 0) await sleep(BULK_PACE_MS);
     const searchId = latestCompletedSearchId(db, releaseId);
-    const [best] = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
-    if (best === undefined) {
+    const ranked = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
+    if (ranked.length === 0) {
       result.skipped.push({ releaseId, reason: "No candidates in the latest search." });
+      continue;
+    }
+    // The best candidate whose peer is not skipped as offline (R1).
+    const skippedNow = await downloads.skippedPeers(ranked.map((candidate) => candidate.peer_username));
+    const best = ranked.find((candidate) => !skippedNow.has(candidate.peer_username));
+    if (best === undefined) {
+      const soonest = Math.min(...skippedNow.values());
+      result.skipped.push({
+        releaseId,
+        reason: `Every source is skipped as offline. The first returns in ${formatMinutes(soonest)}.`,
+      });
       continue;
     }
     try {
@@ -105,7 +117,13 @@ export const retryReleases = async (
     try {
       const retried = await downloads.retry(releaseId);
       if (retried.failed > 0) {
-        result.skipped.push({ releaseId, reason: `${retried.failed} files not accepted by slskd.` });
+        const notAccepted = retried.failed - retried.heldForSkippedPeers;
+        const reasons: string[] = [];
+        if (notAccepted > 0) reasons.push(`${notAccepted} files not accepted by slskd.`);
+        if (retried.heldForSkippedPeers > 0) {
+          reasons.push(`${retried.heldForSkippedPeers} files wait until a skipped peer returns.`);
+        }
+        result.skipped.push({ releaseId, reason: reasons.join(" ") });
       } else {
         result.redownloading += 1;
       }

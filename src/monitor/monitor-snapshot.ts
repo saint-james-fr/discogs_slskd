@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRecord, QueueDescription } from "../batches/batch-runner.ts";
-import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { DOWNLOAD_STATE, RELEASE_STATUS, type DownloadState, type ReleaseStatus } from "../db/schema.ts";
+import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { recentActivity, type ActivityEntry } from "./activity-log.ts";
 
 const LOG_LIMIT = 300;
@@ -64,11 +65,15 @@ type DownloadRow = {
   files_total: number;
   files_done: number;
   files_failed: number;
-  speed_bps: number;
-  slskd_state: string | null;
   peer_username: string;
   free_upload_slots: number;
   queue_length: number | null;
+};
+
+// Live numbers for one release, summed from the telemetry of its pending files.
+type LiveTotals = {
+  speedBps: number;
+  slskdState: string | null;
 };
 
 // slskd's state flags say where a file waits. Checked in the order slskd reaches them.
@@ -80,27 +85,27 @@ const waitingReason = (slskdState: string | null): string => {
   return "Queued in slskd";
 };
 
-const downloadReason = (row: DownloadRow): string => {
+const downloadReason = (row: DownloadRow, slskdState: string | null): string => {
   if (row.status === RELEASE_STATUS.failed) return row.status_message ?? "Failed";
   if (row.status === RELEASE_STATUS.downloading) return "Downloading from the peer";
-  return waitingReason(row.slskd_state);
+  return waitingReason(slskdState);
 };
 
-const toDownload = (row: DownloadRow): MonitorDownload => ({
+const toDownload = (row: DownloadRow, live: LiveTotals): MonitorDownload => ({
   releaseId: row.release_id,
   label: `${row.artist} — ${row.title}`,
   status: row.status,
   filesDone: row.files_done,
   filesTotal: row.files_total,
   filesFailed: row.files_failed,
-  speedBps: row.speed_bps,
+  speedBps: live.speedBps,
   peer: {
     username: row.peer_username,
     hasFreeUploadSlot: row.free_upload_slots === 1,
     queueLength: row.queue_length,
   },
-  slskdState: row.slskd_state,
-  reason: downloadReason(row),
+  slskdState: live.slskdState,
+  reason: downloadReason(row, live.slskdState),
 });
 
 const countReleases = (db: DatabaseSync, status: ReleaseStatus): number =>
@@ -119,16 +124,52 @@ const searchesOf = (db: DatabaseSync, queue: QueueDescription): MonitorSearches 
   };
 };
 
-const downloadsOf = (db: DatabaseSync): MonitorDownload[] => {
+type PendingFileRow = {
+  id: number;
+  release_id: number;
+  state: DownloadState;
+  slskd_batch_id: string | null;
+};
+
+const latestState = (a: string | null, b: string | null): string | null => {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a > b ? a : b;
+};
+
+// Sums speed and slskd's state over the queued and downloading files of each release, like the SQL it replaces did.
+const liveTotalsFor = (
+  db: DatabaseSync,
+  releaseIds: number[],
+  telemetry: Map<number, Telemetry>,
+): Map<number, LiveTotals> => {
+  const totals = new Map<number, LiveTotals>();
+  if (releaseIds.length === 0) return totals;
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT id, release_id, state, slskd_batch_id FROM downloads
+       WHERE release_id IN (${marks}) AND state IN ('queued', 'downloading')`,
+    )
+    .all(...releaseIds) as PendingFileRow[];
+  for (const row of rows) {
+    const sum = totals.get(row.release_id) ?? { speedBps: 0, slskdState: null };
+    const sample = telemetryFor(telemetry, row.id, row.slskd_batch_id);
+    if (row.state === DOWNLOAD_STATE.downloading) sum.speedBps += sample?.speedBps ?? 0;
+    sum.slskdState = latestState(sum.slskdState, sample?.slskdState ?? null);
+    totals.set(row.release_id, sum);
+  }
+  return totals;
+};
+
+const downloadsOf = (db: DatabaseSync, telemetry: Map<number, Telemetry>): MonitorDownload[] => {
   const marks = DOWNLOAD_STATUSES.map(() => "?").join(", ");
   const rows = db
     .prepare(
       `SELECT r.release_id, r.artist, r.title, r.status, r.status_message,
-              COUNT(d.id) AS files_total,
+              SUM(CASE WHEN d.state <> 'superseded' THEN 1 ELSE 0 END) AS files_total,
               SUM(CASE WHEN d.state = 'completed' THEN 1 ELSE 0 END) AS files_done,
               SUM(CASE WHEN d.state = 'failed' THEN 1 ELSE 0 END) AS files_failed,
-              SUM(CASE WHEN d.state = 'downloading' THEN COALESCE(d.speed_bps, 0) ELSE 0 END) AS speed_bps,
-              MAX(CASE WHEN d.state IN ('queued', 'downloading') THEN d.slskd_state END) AS slskd_state,
               MAX(c.peer_username) AS peer_username,
               MAX(c.free_upload_slots) AS free_upload_slots,
               MAX(c.queue_length) AS queue_length
@@ -142,13 +183,19 @@ const downloadsOf = (db: DatabaseSync): MonitorDownload[] => {
        LIMIT ?`,
     )
     .all(...DOWNLOAD_STATUSES, DOWNLOAD_LIMIT) as DownloadRow[];
-  return rows.map(toDownload);
+  const live = liveTotalsFor(db, rows.map((row) => row.release_id), telemetry);
+  return rows.map((row) => toDownload(row, live.get(row.release_id) ?? { speedBps: 0, slskdState: null }));
 };
 
 // Everything the Monitor view shows, read in one pass. queue is null when slskd is not configured.
-export const buildMonitorSnapshot = (db: DatabaseSync, queue: QueueDescription | null): MonitorSnapshot => ({
+// telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
+export const buildMonitorSnapshot = (
+  db: DatabaseSync,
+  queue: QueueDescription | null,
+  telemetry: Map<number, Telemetry>,
+): MonitorSnapshot => ({
   generatedAt: new Date().toISOString(),
   searches: queue === null ? null : searchesOf(db, queue),
-  downloads: downloadsOf(db),
+  downloads: downloadsOf(db, telemetry),
   logs: recentActivity(db, LOG_LIMIT),
 });

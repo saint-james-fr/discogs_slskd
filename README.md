@@ -45,7 +45,7 @@ Fill in:
   ```
 
   Copy the 32-character line it prints.
-- `SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`, `LIBRARY_DIR`: adjust to your folders if they differ from the defaults.
+- `SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`, `LIBRARY_DIR`: adjust to your folders if they differ from the defaults. The app also reads `SLSKD_INCOMPLETE_HOST_DIR` to remove the partial file of a download it cancels (see [Source failover](#source-failover)).
 
 Save `.env` with **LF** line endings. CRLF made the values unreadable during setup. `.env` holds secrets. Never commit it.
 
@@ -106,6 +106,22 @@ docker compose up -d redis
 - A hard crash can lose about one second of events. The browser refetches what it shows when it reconnects, so the screen still catches up.
 - `yarn test` needs Redis running. The socket and stream tests use database 15 (`REDIS_TEST_URL`), and the events test uses database 14 (`REDIS_TEST_EVENTS_URL`). Both default to `redis://localhost:6380`. The two files run in parallel, so they must not share a database.
 
+Redis also holds the state the download failover needs, and it is not in the database:
+
+- **Offline skips and their clocks** (which peers are skipped and for how long).
+- **Download telemetry** (bytes, speed, slskd state, and the queue and stall clocks). Each download's entry expires after 7 days.
+
+While Redis is down, downloads still update their state from slskd, but their progress is blank, and stall and queue expiry pause until Redis is back. A file is not given up for stalling or waiting during the outage. A hedge that has already started can still settle, since that needs no Redis data.
+
+Back up the `redis-data` volume with your other state, or accept that skips and clocks restart empty after a restore. Compose names it `<project>_redis-data`, for example `discogs_slskd_redis-data`:
+
+```bash
+docker run --rm -v discogs_slskd_redis-data:/data -v "$PWD/backup:/backup" alpine \
+  tar czf /backup/redis-data.tgz -C /data .
+```
+
+`docker compose down -v` deletes that volume, and with it every skip, clock and telemetry sample. The collection and the library are not affected, since they are in SQLite and in your folders.
+
 ## Running the app
 
 ```bash
@@ -151,6 +167,18 @@ The response shows counts for new and updated releases. Importing the same file 
 4. Download a whole folder or chosen tracks. When all files finish, the release moves to `LIBRARY_DIR/Artist - Title/`.
 5. A finished release can take another source from its candidates. The new files are added next to the earlier ones in the album folder, so an album can mix sources. Name clashes get a ` (2)` suffix.
 
+## Source failover
+
+A download that its peer refuses, stalls on, or leaves queued too long moves to the next source for the same track, so one slow or offline peer does not fail a whole release. A release only shows as failed when no other source is left.
+
+- **Offline peers.** When slskd says a peer is offline, that peer is skipped for `offline_skip_minutes` (default 60) across all releases. The skip only counts while the app runs, and a link outage to slskd clears every skip once the link is back. If Redis is down, no skip is applied, so the peer is tried.
+- **Queue limit.** A file still queued at its peer after 5 minutes is given up and moves to another source. A file that stops moving bytes for 2 minutes is given up the same way.
+- **Hedge (off by default).** With `hedge_enabled` on, a file with no start after 45 seconds is also sent to the second-best source for that track, if that peer has a free upload slot. The first copy to start wins: the other is cancelled in slskd and its partial file is removed. A track is hedged at most once. The hedge never changes which candidate is marked as chosen.
+- **Countdown.** A queued file shows when it moves on: "tries another peer" (a hedge is possible) or "gives up" (the queue limit). It counts down in the browser, and reads "Checking for another peer…" at zero until the next update.
+- **Peer memory.** A peer whose queued files gave up twice in the last 7 days ranks below the other peers in the candidate list.
+
+Both settings are rows in the `settings` table of the database. There is no screen for them yet. `offline_skip_minutes` takes effect at the next skip. To turn the hedge on, write `hedge_enabled` as `1`; to turn it off, write `0` or delete the row.
+
 ## Checks
 
 ```bash
@@ -168,6 +196,8 @@ yarn typecheck   # tsc + vue-tsc
 | Port 3000 already in use | Set `APP_PORT` in `.env`. |
 | Forwarding worked, then broke after a reboot | The Mac got a new LAN IP. Check the Private Wi-Fi address is **Fixed** and the DHCP reservation matches the Mac's MAC. |
 | Search start returns HTTP 429 | slskd is rate-limiting. The client retries with backoff, so this is usually harmless. |
+| Downloads show "Paused while Redis is down" | Redis is not reachable. Start it with `docker compose up -d redis`. Nothing is lost; the clocks resume where they stopped. |
+| A cancelled download's partial file is still in the incomplete folder | `SLSKD_INCOMPLETE_HOST_DIR` does not match the `-v` mount of `/app/incomplete` in step 4. The app looks for the partial in `<that folder>/<username>/`. |
 
 ## Project docs
 

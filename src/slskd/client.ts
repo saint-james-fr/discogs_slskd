@@ -4,6 +4,7 @@ import type {
   SlskdBatch,
   SlskdSearchResponse,
   SlskdSearchState,
+  SlskdServer,
 } from "./types.ts";
 
 export class SlskdError extends Error {
@@ -33,6 +34,8 @@ export type SlskdClient = {
   enqueueBatch: (request: EnqueueBatchRequest) => Promise<EnqueueBatchResponse>;
   getBatch: (id: string) => Promise<SlskdBatch>;
   cancelTransfer: (username: string, transferId: string) => Promise<void>;
+  // The link check. Throws when slskd is unreachable or answers an error.
+  getServer: () => Promise<SlskdServer>;
 };
 
 export type SlskdClientOptions = {
@@ -114,5 +117,6 @@ export const createSlskdClient = (options: SlskdClientOptions): SlskdClient => {
     cancelTransfer: async (username, transferId) => {
       await send("DELETE", `/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(transferId)}`);
     },
+    getServer: async () => (await send("GET", "/server")).json() as Promise<SlskdServer>,
   };
 };

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.ts";
 import type { AppConfig } from "../src/config.ts";
+import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
@@ -23,6 +24,7 @@ const makeConfig = (libraryDir: string): AppConfig => ({
   searchTimeoutMs: 30_000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir,
 });
 
@@ -45,7 +47,11 @@ describe("settings, downloads view filter and library folder", () => {
       text: fixtureText,
       importedAt: "2026-10-20T20:00:00.000Z",
     });
-    app = buildApp(db, { config: makeConfig(libraryDir), openFolder: (path) => opened.push(path) });
+    app = buildApp(db, {
+      config: makeConfig(libraryDir),
+      telemetry: createMemoryTelemetry(),
+      openFolder: (path) => opened.push(path),
+    });
     await app.ready();
   });
 
@@ -132,6 +138,7 @@ describe("settings, downloads view filter and library folder", () => {
     const target = join(libraryDir, "not-yet");
     const configured = buildApp(db, {
       config: makeConfig(target),
+      telemetry: createMemoryTelemetry(),
       openFolder: (path) => opened.push(path),
     });
     await configured.ready();
@@ -144,7 +151,11 @@ describe("settings, downloads view filter and library folder", () => {
   });
 
   it("refuses to open a folder when LIBRARY_DIR is empty", async () => {
-    const empty = buildApp(db, { config: makeConfig(""), openFolder: (path) => opened.push(path) });
+    const empty = buildApp(db, {
+      config: makeConfig(""),
+      telemetry: createMemoryTelemetry(),
+      openFolder: (path) => opened.push(path),
+    });
     await empty.ready();
     const response = await empty.inject({ method: "POST", url: "/api/library/open" });
     await empty.close();

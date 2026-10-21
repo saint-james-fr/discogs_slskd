@@ -3,10 +3,12 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 import type { AppConfig } from "../src/config.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
+import type { ReleaseDetail } from "../src/releases/release-detail.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -20,6 +22,7 @@ const config: AppConfig = {
   searchTimeoutMs: 30_000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir: "",
 };
 
@@ -38,7 +41,7 @@ describe("releases API", () => {
       text: fixtureText,
       importedAt: "2026-10-20T20:00:00.000Z",
     });
-    app = buildApp(db, { config });
+    app = buildApp(db, { config, telemetry: createMemoryTelemetry() });
     await app.ready();
   });
 
@@ -178,9 +181,222 @@ describe("releases API", () => {
   it("keeps the DB as the source of truth across app restarts", async () => {
     db.prepare("UPDATE releases SET status = 'searching' WHERE release_id = 1690915").run();
     await app.close();
-    app = buildApp(db, { config });
+    app = buildApp(db, { config, telemetry: createMemoryTelemetry() });
     await app.ready();
     const response = await app.inject({ method: "GET", url: "/api/releases?status=searching" });
     expect(response.json<ListReleasesResult>().items.map((item) => item.releaseId)).toEqual([1690915]);
+  });
+
+  describe("countdown and superseded files", () => {
+    const RELEASE = 1690915;
+    const ONE = "01 One.flac";
+    const TWO = "02 Two.flac";
+    let telemetry: MemoryTelemetry;
+    const now = new Date();
+
+    beforeEach(async () => {
+      telemetry = createMemoryTelemetry();
+      await app.close();
+      app = buildApp(db, { config, telemetry });
+      await app.ready();
+    });
+
+    // A completed search: one candidate per peer, each sharing the same tracks. Returns the file id per peer and track.
+    const seedSearch = (
+      peers: { username: string; freeSlots: number }[],
+      tracks: string[],
+    ): Map<string, number> => {
+      const searchId = Number(
+        db
+          .prepare(
+            "INSERT INTO searches (release_id, slskd_search_id, query, state, started_at, finished_at) VALUES (?, 'seed', 'seed', 'completed', ?, ?)",
+          )
+          .run(RELEASE, now.toISOString(), now.toISOString()).lastInsertRowid,
+      );
+      const files = new Map<string, number>();
+      for (const peer of peers) {
+        const candidateId = Number(
+          db
+            .prepare(
+              `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes,
+                 quality_tier, upload_speed, free_upload_slots, queue_length, score, match_strength)
+               VALUES (?, ?, ?, 'Music\\Album', ?, ?, 'flac', 1, ?, 0, 1, 'strong')`,
+            )
+            .run(searchId, RELEASE, peer.username, tracks.length, tracks.length * 1000, peer.freeSlots).lastInsertRowid,
+        );
+        for (const track of tracks) {
+          const fileId = Number(
+            db
+              .prepare(
+                "INSERT INTO candidate_files (candidate_id, remote_filename, size, extension) VALUES (?, ?, 1000, 'flac')",
+              )
+              .run(candidateId, `Music\\Album\\${track}`).lastInsertRowid,
+          );
+          files.set(`${peer.username}|${track}`, fileId);
+        }
+      }
+      return files;
+    };
+
+    // A download row in a given state. A queued row also gets a queue clock in telemetry, unless progressChangedAt is null.
+    const seedDownload = (
+      fileId: number,
+      state: string,
+      progressChangedAt: Date | null,
+      hedgeOf: number | null = null,
+    ): number => {
+      const id = Number(
+        db
+          .prepare(
+            "INSERT INTO downloads (release_id, candidate_file_id, state, staging_dir, slskd_batch_id, hedge_of, updated_at) VALUES (?, ?, ?, ?, 'batch-1', ?, ?)",
+          )
+          .run(RELEASE, fileId, state, `release-${RELEASE}/batch-1`, hedgeOf, now.toISOString()).lastInsertRowid,
+      );
+      if (progressChangedAt !== null) {
+        telemetry.samples.set(id, {
+          batchId: "batch-1",
+          bytesTransferred: null,
+          percentComplete: null,
+          speedBps: null,
+          progressSampledAt: null,
+          slskdState: "Queued, Remotely",
+          progressChangedAt: progressChangedAt.toISOString(),
+        });
+      }
+      return id;
+    };
+
+    const enableHedging = (): void => {
+      db.prepare("INSERT INTO settings (key, value) VALUES ('hedge_enabled', '1')").run();
+    };
+
+    const detailDownloads = async () =>
+      (await app.inject({ method: "GET", url: `/api/releases/${RELEASE}` })).json<ReleaseDetail>().downloads;
+
+    const secondsAgo = (seconds: number): Date => new Date(Date.now() - seconds * 1000);
+
+    it("a queued file with a second source moves on by a hedge 45 seconds after its queue started", async () => {
+      const files = seedSearch(
+        [
+          { username: "peer-a", freeSlots: 1 },
+          { username: "peer-b", freeSlots: 1 },
+        ],
+        [ONE],
+      );
+      enableHedging();
+      const started = secondsAgo(10);
+      seedDownload(files.get(`peer-a|${ONE}`) as number, "queued", started);
+
+      const [row] = await detailDownloads();
+
+      expect(row).toMatchObject({ movesOnKind: "hedge", movesOnAt: new Date(started.getTime() + 45_000).toISOString() });
+    });
+
+    it("a queued file with no second source gives up at the queue limit", async () => {
+      const files = seedSearch([{ username: "peer-a", freeSlots: 1 }], [ONE]);
+      enableHedging();
+      const started = secondsAgo(10);
+      seedDownload(files.get(`peer-a|${ONE}`) as number, "queued", started);
+
+      const [row] = await detailDownloads();
+
+      expect(row).toMatchObject({ movesOnKind: "give_up", movesOnAt: new Date(started.getTime() + 300_000).toISOString() });
+    });
+
+    it("with hedging off, a file gives up at the queue limit even when a second source exists", async () => {
+      const files = seedSearch(
+        [
+          { username: "peer-a", freeSlots: 1 },
+          { username: "peer-b", freeSlots: 1 },
+        ],
+        [ONE],
+      );
+      const started = secondsAgo(10);
+      seedDownload(files.get(`peer-a|${ONE}`) as number, "queued", started);
+
+      const [row] = await detailDownloads();
+
+      expect(row?.movesOnKind).toBe("give_up");
+    });
+
+    it("a second source with no free upload slot does not count as a hedge", async () => {
+      const files = seedSearch(
+        [
+          { username: "peer-a", freeSlots: 1 },
+          { username: "peer-b", freeSlots: 0 },
+        ],
+        [ONE],
+      );
+      enableHedging();
+      seedDownload(files.get(`peer-a|${ONE}`) as number, "queued", secondsAgo(10));
+
+      const [row] = await detailDownloads();
+
+      expect(row?.movesOnKind).toBe("give_up");
+    });
+
+    it("a superseded file has no countdown and names the file that replaced it", async () => {
+      const files = seedSearch(
+        [
+          { username: "peer-a", freeSlots: 1 },
+          { username: "peer-b", freeSlots: 1 },
+        ],
+        [ONE],
+      );
+      const primary = seedDownload(files.get(`peer-a|${ONE}`) as number, "superseded", null);
+      const hedge = seedDownload(files.get(`peer-b|${ONE}`) as number, "completed", null, primary);
+
+      const downloads = await detailDownloads();
+
+      expect(downloads.find((row) => row.id === primary)).toMatchObject({
+        movesOnAt: null,
+        movesOnKind: null,
+        replacementId: hedge,
+        replacedBy: "peer-b",
+      });
+      // The winning hedge is not superseded, so it names nothing.
+      expect(downloads.find((row) => row.id === hedge)).toMatchObject({ replacementId: null, replacedBy: null });
+    });
+
+    it("while Redis is down a queued file is paused, not timed", async () => {
+      const files = seedSearch([{ username: "peer-a", freeSlots: 1 }], [ONE]);
+      seedDownload(files.get(`peer-a|${ONE}`) as number, "queued", secondsAgo(10));
+      telemetry.down = true;
+
+      const [row] = await detailDownloads();
+
+      expect(row).toMatchObject({ movesOnKind: "paused", movesOnAt: null });
+    });
+
+    it("the release shows the earliest deadline among its queued files, not the first file's", async () => {
+      const files = seedSearch([{ username: "peer-a", freeSlots: 1 }], [ONE, TWO]);
+      // The first file's clock started 10 s ago, so it gives up in 290 s. The second started 200 s ago: 100 s.
+      seedDownload(files.get(`peer-a|${ONE}`) as number, "queued", secondsAgo(10));
+      seedDownload(files.get(`peer-a|${TWO}`) as number, "queued", secondsAgo(200));
+
+      const detail = (await app.inject({ method: "GET", url: `/api/releases/${RELEASE}` })).json<ReleaseDetail>();
+
+      expect(detail.release.movesOn?.kind).toBe("give_up");
+      const earliest = Math.min(...detail.downloads.map((row) => Date.parse(row.movesOnAt ?? "")));
+      expect(Date.parse(detail.release.movesOn?.at ?? "")).toBe(earliest);
+    });
+
+    it("superseded files are not counted in the release's progress", async () => {
+      const files = seedSearch(
+        [
+          { username: "peer-a", freeSlots: 1 },
+          { username: "peer-b", freeSlots: 1 },
+        ],
+        [ONE],
+      );
+      const primary = seedDownload(files.get(`peer-a|${ONE}`) as number, "superseded", null);
+      seedDownload(files.get(`peer-b|${ONE}`) as number, "completed", null, primary);
+      db.prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = ?").run(RELEASE);
+
+      const list = (await app.inject({ method: "GET", url: "/api/releases?status=downloaded" })).json<ListReleasesResult>();
+      const item = list.items.find((entry) => entry.releaseId === RELEASE);
+
+      expect(item?.progress).toMatchObject({ filesTotal: 1, filesDone: 1 });
+    });
   });
 });

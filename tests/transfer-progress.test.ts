@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSchema } from "../src/db/schema.ts";
 import { pollDownloads } from "../src/downloads/poll-downloads.ts";
+import { readPendingTelemetry, telemetryFor } from "../src/downloads/telemetry-store.ts";
 import {
   etaSecondsOf,
   isStalled,
@@ -18,6 +19,7 @@ import type { SlskdClient } from "../src/slskd/client.ts";
 import type { SlskdBatch, SlskdTransfer } from "../src/slskd/types.ts";
 import { listReleases } from "../src/releases/list-releases.ts";
 import { getReleaseDetail } from "../src/releases/release-detail.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 
@@ -107,6 +109,7 @@ describe("poll records progress and the release detail exposes it", () => {
   let db: DatabaseSync;
   let releaseId: number;
   let transfer: SlskdTransfer;
+  let telemetry: MemoryTelemetry;
 
   const client = (): SlskdClient =>
     ({
@@ -119,7 +122,11 @@ describe("poll records progress and the release detail exposes it", () => {
       }),
     }) as unknown as SlskdClient;
 
-  const deps = () => ({ db, client: client(), downloadsDir: "", libraryDir: "" });
+  const deps = () => ({ db, client: client(), telemetry, downloadsDir: "", libraryDir: "" });
+
+  // The same reads the routes make: pending telemetry first, then the view.
+  const readDetail = async () => getReleaseDetail(db, releaseId, await readPendingTelemetry(db, telemetry));
+  const readList = async () => listReleases(db, { statuses: ["downloading"], limit: 10, offset: 0 }, await readPendingTelemetry(db, telemetry));
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -127,6 +134,7 @@ describe("poll records progress and the release detail exposes it", () => {
 
     db = new DatabaseSync(":memory:");
     createSchema(db);
+    telemetry = createMemoryTelemetry();
     importCollection(db, {
       filename: "collection.csv",
       text: readFileSync(FIXTURE_PATH, "utf8"),
@@ -178,7 +186,7 @@ describe("poll records progress and the release detail exposes it", () => {
 
   it("stores bytes and percent, measures speed on the second poll, and reports an ETA", async () => {
     await pollDownloads(deps());
-    let detail = getReleaseDetail(db, releaseId);
+    let detail = await readDetail();
     expect(detail?.downloads[0]).toMatchObject({
       state: "downloading",
       bytesTransferred: 2_000,
@@ -191,7 +199,7 @@ describe("poll records progress and the release detail exposes it", () => {
     transfer = { ...transfer, bytesTransferred: 6_000, percentComplete: 60 };
     await pollDownloads(deps());
 
-    detail = getReleaseDetail(db, releaseId);
+    detail = await readDetail();
     expect(detail?.downloads[0]).toMatchObject({
       state: "downloading",
       bytesTransferred: 6_000,
@@ -201,13 +209,20 @@ describe("poll records progress and the release detail exposes it", () => {
     });
   });
 
+  it("keeps progress out of SQLite: the telemetry columns are no longer written", async () => {
+    await pollDownloads(deps());
+    const row = db.prepare("SELECT bytes_transferred, speed_bps, progress_changed_at, slskd_state FROM downloads").get();
+    expect(row).toEqual({ bytes_transferred: null, speed_bps: null, progress_changed_at: null, slskd_state: null });
+    expect(telemetry.samples.get(1)).toMatchObject({ batchId: "batch-1", bytesTransferred: 2_000, slskdState: "InProgress" });
+  });
+
   it("summarizes the progress of a release in the release list", async () => {
     await pollDownloads(deps());
     vi.setSystemTime(at("2026-10-20T10:00:02.000Z"));
     transfer = { ...transfer, bytesTransferred: 6_000, percentComplete: 60 };
     await pollDownloads(deps());
 
-    const list = listReleases(db, { statuses: ["downloading"], limit: 10, offset: 0 });
+    const list = await readList();
     expect(list.items[0]?.releaseId).toBe(releaseId);
     expect(list.items[0]?.progress).toEqual({
       filesDone: 0,
@@ -223,16 +238,16 @@ describe("poll records progress and the release detail exposes it", () => {
     await pollDownloads(deps());
     vi.setSystemTime(at("2026-10-20T10:01:00.000Z"));
     await pollDownloads(deps());
-    expect(getReleaseDetail(db, releaseId)?.downloads[0]).toMatchObject({ state: "downloading", stalled: false });
+    expect((await readDetail())?.downloads[0]).toMatchObject({ state: "downloading", stalled: false });
 
     vi.setSystemTime(at("2026-10-20T10:02:00.000Z"));
     await pollDownloads(deps());
-    expect(getReleaseDetail(db, releaseId)?.downloads[0]).toMatchObject({ state: "downloading", stalled: true });
+    expect((await readDetail())?.downloads[0]).toMatchObject({ state: "downloading", stalled: true });
 
     vi.setSystemTime(at("2026-10-20T10:02:10.000Z"));
     transfer = { ...transfer, bytesTransferred: 4_000, percentComplete: 40 };
     await pollDownloads(deps());
-    expect(getReleaseDetail(db, releaseId)?.downloads[0]).toMatchObject({ state: "downloading", stalled: false });
+    expect((await readDetail())?.downloads[0]).toMatchObject({ state: "downloading", stalled: false });
   });
 
   it("never flags a file that is still waiting in the peer's queue", async () => {
@@ -240,21 +255,71 @@ describe("poll records progress and the release detail exposes it", () => {
     await pollDownloads(deps());
     vi.setSystemTime(at("2026-10-20T10:10:00.000Z"));
     await pollDownloads(deps());
-    expect(getReleaseDetail(db, releaseId)?.downloads[0]).toMatchObject({ state: "queued", stalled: false });
+    expect((await readDetail())?.downloads[0]).toMatchObject({ state: "queued", stalled: false });
+  });
+
+  it("pauses stall checks while Redis is down, so no file is given up and no progress is written", async () => {
+    await pollDownloads(deps());
+    const cancelled: string[] = [];
+    const quietClient = {
+      getBatch: async (): Promise<SlskdBatch> => ({
+        id: "batch-1",
+        username: "peer",
+        createdAt: "",
+        transfers: [transfer],
+        options: null,
+      }),
+      cancelTransfer: async (username: string, id: string) => {
+        cancelled.push(`${username}/${id}`);
+      },
+    } as unknown as SlskdClient;
+
+    telemetry.down = true;
+    vi.setSystemTime(at("2026-10-20T10:10:00.000Z"));
+    await pollDownloads({ db, client: quietClient, telemetry, downloadsDir: "", libraryDir: "" });
+
+    expect(cancelled).toEqual([]);
+    expect(db.prepare("SELECT state FROM downloads").get()).toEqual({ state: "downloading" });
+    expect(await readDetail()).toMatchObject({ downloads: [{ state: "downloading", bytesTransferred: null, stalled: false }] });
+
+    telemetry.down = false;
+    await pollDownloads(deps());
+    expect((await readDetail())?.downloads[0]).toMatchObject({ bytesTransferred: 2_000, stalled: false });
+  });
+
+  it("ignores a sample left by an earlier batch of the same download", async () => {
+    await pollDownloads(deps());
+    db.prepare("UPDATE downloads SET slskd_batch_id = 'batch-2' WHERE id = 1").run();
+    vi.setSystemTime(at("2026-10-20T10:05:00.000Z"));
+    transfer = { ...transfer, bytesTransferred: 2_000 };
+    const newBatchClient = {
+      getBatch: async (): Promise<SlskdBatch> => ({
+        id: "batch-2",
+        username: "peer",
+        createdAt: "",
+        transfers: [transfer],
+        options: null,
+      }),
+    } as unknown as SlskdClient;
+
+    // The old sample is still in Redis, but it belongs to batch-1, so the new batch starts its clock now.
+    expect(telemetryFor(await readPendingTelemetry(db, telemetry), 1, "batch-2")).toBeNull();
+    await pollDownloads({ db, client: newBatchClient, telemetry, downloadsDir: "", libraryDir: "" });
+    expect(telemetry.samples.get(1)?.progressChangedAt).toBe("2026-10-20T10:05:00.000Z");
   });
 
   it("clears speed and ETA once the file is complete", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "progress-test-"));
     try {
-      await pollDownloads({ db, client: client(), downloadsDir: tmp, libraryDir: join(tmp, "library") });
+      await pollDownloads({ db, client: client(), telemetry, downloadsDir: tmp, libraryDir: join(tmp, "library") });
       vi.setSystemTime(at("2026-10-20T10:00:02.000Z"));
       transfer = { ...transfer, state: "Completed, Succeeded", bytesTransferred: 10_000, percentComplete: 100 };
-      await pollDownloads({ db, client: client(), downloadsDir: tmp, libraryDir: join(tmp, "library") });
+      await pollDownloads({ db, client: client(), telemetry, downloadsDir: tmp, libraryDir: join(tmp, "library") });
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
 
-    const detail = getReleaseDetail(db, releaseId);
+    const detail = await readDetail();
     expect(detail?.downloads[0]).toMatchObject({ state: "completed", speedBps: null, etaSeconds: null });
   });
 });

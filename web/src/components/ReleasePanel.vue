@@ -9,10 +9,12 @@ import type {
   DownloadView,
 } from "../../../src/releases/release-detail.ts";
 import { fetchReleaseDetail, queueDownload, retryDownloads } from "../api.ts";
-import { DOWNLOAD_STATE_STATUS } from "../status-labels.ts";
 import { CHECK_LABELS, TIER_LABELS, formatBytes, formatDuration, formatSpeed } from "../format.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
+import type { MovesOn } from "../../../src/downloads/moves-on.ts";
 import AppIcon from "./AppIcon.vue";
+import DownloadStatePill from "./DownloadStatePill.vue";
+import MovesOnCountdown from "./MovesOnCountdown.vue";
 import StatusPill from "./StatusPill.vue";
 
 const props = defineProps<{
@@ -42,6 +44,29 @@ const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded"]
 const canQueue = computed(() => QUEUEABLE_STATUSES.includes(status.value) && !isBusy.value);
 const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
 const hasFailedDownloads = computed(() => detail.value?.downloads.some((row) => row.state === "failed") ?? false);
+
+type DownloadEntry = { row: DownloadView; nested: boolean; movesOn: MovesOn | null };
+
+// A superseded file is listed under the file that replaced it. Every other file keeps its order.
+const downloadEntries = computed<DownloadEntry[]>(() => {
+  const downloads = detail.value?.downloads ?? [];
+  const byId = new Map(downloads.map((row) => [row.id, row]));
+  const isNested = (row: DownloadView): boolean => {
+    if (row.state !== "superseded" || row.replacementId === null) return false;
+    const replacement = byId.get(row.replacementId);
+    return replacement !== undefined && replacement.state !== "superseded";
+  };
+  const entryOf = (row: DownloadView, nested: boolean): DownloadEntry => ({
+    row,
+    nested,
+    movesOn: row.movesOnKind === null ? null : { at: row.movesOnAt, kind: row.movesOnKind },
+  });
+  return downloads.flatMap((row): DownloadEntry[] => {
+    if (isNested(row)) return [];
+    const children = downloads.filter((child) => isNested(child) && child.replacementId === row.id);
+    return [entryOf(row, false), ...children.map((child) => entryOf(child, true))];
+  });
+});
 const candidates = computed<CandidateView[]>(() => detail.value?.candidates ?? []);
 
 const releaseHeading = computed(() => {
@@ -227,16 +252,29 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
     <section v-if="detail && detail.downloads.length > 0">
       <h3>Downloads</h3>
       <ul class="downloads">
-        <li v-for="row in detail.downloads" :key="row.id" :data-state="row.state">
-          <span class="name">{{ row.name }}</span>
-          <StatusPill :status="DOWNLOAD_STATE_STATUS[row.state]" />
-          <div v-if="row.state === 'downloading' && row.percentComplete !== null" class="progress">
-            <progress class="bar" :value="row.percentComplete" max="100" />
-            <span class="small muted">{{ progressText(row) }}</span>
-            <span class="small muted">{{ speedText(row) }}</span>
+        <li
+          v-for="entry in downloadEntries"
+          :key="entry.row.id"
+          :data-state="entry.row.state"
+          :class="{ nested: entry.nested }"
+        >
+          <span class="name">{{ entry.row.name }}</span>
+          <DownloadStatePill :state="entry.row.state" />
+          <span class="meta-line small muted">
+            from {{ entry.row.peerUsername }}
+            <template v-if="entry.row.replacedBy"> · replaced by {{ entry.row.replacedBy }}</template>
+            <template v-if="entry.movesOn"> · <MovesOnCountdown :moves-on="entry.movesOn" /></template>
+          </span>
+          <div
+            v-if="entry.row.state === 'downloading' && entry.row.percentComplete !== null"
+            class="progress"
+          >
+            <progress class="bar" :value="entry.row.percentComplete" max="100" />
+            <span class="small muted">{{ progressText(entry.row) }}</span>
+            <span class="small muted">{{ speedText(entry.row) }}</span>
           </div>
-          <span v-if="row.stalled" class="warning small">Stalled: no new data for a while.</span>
-          <span v-if="row.errorMessage" class="error small">{{ row.errorMessage }}</span>
+          <span v-if="entry.row.stalled" class="warning small">Stalled: no new data for a while.</span>
+          <span v-if="entry.row.errorMessage" class="error small">{{ entry.row.errorMessage }}</span>
         </li>
       </ul>
     </section>
@@ -522,6 +560,12 @@ h3 {
   gap: 2px 8px;
   padding: 4px 0;
   border-bottom: 1px solid var(--border);
+}
+.downloads li.nested {
+  padding-left: 16px;
+}
+.meta-line {
+  grid-column: 1 / -1;
 }
 .progress {
   grid-column: 1 / -1;

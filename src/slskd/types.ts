@@ -60,6 +60,13 @@ export type EnqueueBatchRequest = {
   options: { destination: string; externalId: string };
 };
 
+// GET /api/v0/server. The app's link check: isConnected and isLoggedIn must both be true.
+export type SlskdServer = {
+  isConnected: boolean;
+  isLoggedIn: boolean;
+  state: string;
+};
+
 export type EnqueueBatchResponse = {
   batch: SlskdBatch;
   failures: { filename: string | null; message: string | null }[] | null;

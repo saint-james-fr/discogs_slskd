@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { DOWNLOAD_STATE, type DownloadState, RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { earliestMovesOnByRelease, type MovesOn, type QueuedMovesOn } from "../downloads/moves-on.ts";
+import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf } from "../downloads/transfer-progress.ts";
 import { FAILURE_KIND, IS_DOWNLOAD_ERROR_SQL, type FailureKind } from "./failure-kind.ts";
 
@@ -37,6 +39,8 @@ export type ReleaseListItem = {
   hasCandidates: boolean;
   // Null when the release has no download rows.
   progress: ReleaseProgress | null;
+  // The earliest deadline among the release's queued files. Null when none is queued.
+  movesOn: MovesOn | null;
   // Set only for failed releases: a download error or a search error. Null for every other status.
   failureKind: FailureKind | null;
 };
@@ -143,54 +147,83 @@ const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[
   };
 };
 
-type ProgressRow = {
+type ProgressFileRow = {
+  id: number;
   release_id: number;
-  files_total: number;
-  files_done: number;
-  bytes_done: number;
-  bytes_total: number;
-  bytes_remaining: number;
-  speed_bps: number;
+  state: DownloadState;
+  size: number;
+  slskd_batch_id: string | null;
 };
 
-// One query for the releases on the page. Only queued and downloading files count toward the remaining bytes.
-const progressFor = (db: DatabaseSync, releaseIds: number[]): Map<number, ReleaseProgress> => {
+type ProgressTotals = {
+  filesTotal: number;
+  filesDone: number;
+  bytesDone: number;
+  bytesTotal: number;
+  bytesRemaining: number;
+  speedBps: number;
+};
+
+// Live bytes and speed come from telemetry, so the totals are summed here. A finished file counts as whole.
+// Only queued and downloading files count toward the remaining bytes.
+// A superseded file is not part of the release's progress: its copy was replaced by another source.
+const progressFor = (
+  db: DatabaseSync,
+  releaseIds: number[],
+  telemetry: Map<number, Telemetry>,
+): Map<number, ReleaseProgress> => {
   if (releaseIds.length === 0) return new Map();
   const marks = releaseIds.map(() => "?").join(", ");
   const rows = db
     .prepare(
-      `SELECT d.release_id,
-              COUNT(*) AS files_total,
-              SUM(CASE WHEN d.state = 'completed' THEN 1 ELSE 0 END) AS files_done,
-              SUM(COALESCE(d.bytes_transferred, 0)) AS bytes_done,
-              SUM(cf.size) AS bytes_total,
-              SUM(CASE WHEN d.state IN ('queued', 'downloading') THEN cf.size - COALESCE(d.bytes_transferred, 0) ELSE 0 END)
-                AS bytes_remaining,
-              SUM(CASE WHEN d.state = 'downloading' THEN COALESCE(d.speed_bps, 0) ELSE 0 END) AS speed_bps
+      `SELECT d.id, d.release_id, d.state, cf.size, d.slskd_batch_id
        FROM downloads d
        JOIN candidate_files cf ON cf.id = d.candidate_file_id
-       WHERE d.release_id IN (${marks})
-       GROUP BY d.release_id`,
+       WHERE d.release_id IN (${marks}) AND d.state <> 'superseded'`,
     )
-    .all(...releaseIds) as ProgressRow[];
+    .all(...releaseIds) as ProgressFileRow[];
+
+  const totals = new Map<number, ProgressTotals>();
+  for (const row of rows) {
+    const sum = totals.get(row.release_id) ?? {
+      filesTotal: 0,
+      filesDone: 0,
+      bytesDone: 0,
+      bytesTotal: 0,
+      bytesRemaining: 0,
+      speedBps: 0,
+    };
+    const completed = row.state === DOWNLOAD_STATE.completed;
+    const sample = telemetryFor(telemetry, row.id, row.slskd_batch_id);
+    const bytes = completed ? row.size : (sample?.bytesTransferred ?? 0);
+    sum.filesTotal += 1;
+    sum.filesDone += completed ? 1 : 0;
+    sum.bytesDone += bytes;
+    sum.bytesTotal += row.size;
+    if (row.state === DOWNLOAD_STATE.queued || row.state === DOWNLOAD_STATE.downloading) {
+      sum.bytesRemaining += row.size - bytes;
+    }
+    if (row.state === DOWNLOAD_STATE.downloading) sum.speedBps += sample?.speedBps ?? 0;
+    totals.set(row.release_id, sum);
+  }
 
   return new Map(
-    rows.map((row) => [
-      row.release_id,
+    [...totals].map(([releaseId, sum]) => [
+      releaseId,
       {
-        filesDone: row.files_done,
-        filesTotal: row.files_total,
-        bytesDone: row.bytes_done,
-        bytesTotal: row.bytes_total,
-        speedBps: row.speed_bps,
+        filesDone: sum.filesDone,
+        filesTotal: sum.filesTotal,
+        bytesDone: sum.bytesDone,
+        bytesTotal: sum.bytesTotal,
+        speedBps: sum.speedBps,
         // etaSecondsOf(size, bytes, speed) is (size - bytes) / speed, so the remaining bytes go in as the size.
-        etaSeconds: etaSecondsOf(row.bytes_remaining, 0, row.speed_bps > 0 ? row.speed_bps : null),
+        etaSeconds: etaSecondsOf(sum.bytesRemaining, 0, sum.speedBps > 0 ? sum.speedBps : null),
       },
     ]),
   );
 };
 
-const toItem = (row: ReleaseRow, progress: ReleaseProgress | null): ReleaseListItem => ({
+const toItem = (row: ReleaseRow, progress: ReleaseProgress | null, movesOn: MovesOn | null): ReleaseListItem => ({
   releaseId: row.release_id,
   catalogNumber: row.catalog_number,
   artist: row.artist,
@@ -206,6 +239,7 @@ const toItem = (row: ReleaseRow, progress: ReleaseProgress | null): ReleaseListI
   lastSearchQuery: row.last_search_query,
   hasCandidates: row.has_candidates === 1,
   progress,
+  movesOn,
   failureKind:
     row.status === RELEASE_STATUS.failed
       ? row.is_download_error === 1
@@ -214,7 +248,14 @@ const toItem = (row: ReleaseRow, progress: ReleaseProgress | null): ReleaseListI
       : null,
 });
 
-export const listReleases = (db: DatabaseSync, query: ListReleasesQuery): ListReleasesResult => {
+// telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
+// movesOn holds the countdown of each queued download (see movesOnByDownload).
+export const listReleases = (
+  db: DatabaseSync,
+  query: ListReleasesQuery,
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn> = new Map(),
+): ListReleasesResult => {
   const baseClauses = [...statusClause(query), ...searchClause(query.q), ...letterClause(query.letter)];
   const base = whereOf(baseClauses);
   const filtered = whereOf([...baseClauses, ...decadeClause(query.decades)]);
@@ -245,7 +286,8 @@ export const listReleases = (db: DatabaseSync, query: ListReleasesQuery): ListRe
        LIMIT ? OFFSET ?`,
     )
     .all(...filtered.params, query.limit, query.offset) as ReleaseRow[];
-  const progress = progressFor(db, rows.map((row) => row.release_id));
+  const progress = progressFor(db, rows.map((row) => row.release_id), telemetry);
+  const deadlines = earliestMovesOnByRelease(movesOn.values());
 
   const counts = emptyStatusCounts();
   const statusRows = db
@@ -268,7 +310,7 @@ export const listReleases = (db: DatabaseSync, query: ListReleasesQuery): ListRe
   }
 
   return {
-    items: rows.map((row) => toItem(row, progress.get(row.release_id) ?? null)),
+    items: rows.map((row) => toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null)),
     total,
     counts,
     decadeCounts,

@@ -8,6 +8,14 @@ import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { SlskdError } from "../slskd/client.ts";
 import type { EnqueueBatchRequest, EnqueueBatchResponse, SlskdBatch } from "../slskd/types.ts";
 import type { DownloadDeps } from "./deps.ts";
+import {
+  formatMinutes,
+  isOfflineError,
+  isOfflineMessage,
+  offlineErrorMessage,
+  skipOfflinePeer,
+  skippedPeersAmong,
+} from "./offline-peers.ts";
 import { settleRelease } from "./settle-release.ts";
 import { sleep } from "./sleep.ts";
 import { mapTransferState } from "./transfer-state.ts";
@@ -92,6 +100,7 @@ const enqueueWithRecovery = async (deps: DownloadDeps, request: EnqueueBatchRequ
 };
 
 // Records what slskd did with each file of a batch. A file slskd did not take, or rejected, is marked failed with the reason.
+// Returns true when slskd refused a file because the peer is offline, so the caller can skip the peer.
 const recordBatchResponse = (
   deps: DownloadDeps,
   releaseId: number,
@@ -99,7 +108,7 @@ const recordBatchResponse = (
   files: FileToSubmit[],
   batchId: string,
   response: Pick<EnqueueBatchResponse, "batch" | "failures">,
-): void => {
+): boolean => {
   const { db } = deps;
   const now = new Date().toISOString();
   const transfers = new Map(response.batch.transfers.map((transfer) => [transfer.filename, transfer]));
@@ -108,16 +117,21 @@ const recordBatchResponse = (
   );
 
   let accepted = 0;
+  let offline = false;
   for (const file of files) {
     const transfer = transfers.get(file.remoteFilename);
     const rejection = rejections.get(file.remoteFilename);
     if (transfer !== undefined && rejection === undefined) {
       accepted += 1;
       db.prepare(
-        "UPDATE downloads SET state = 'queued', transfer_id = ?, slskd_batch_id = ?, slskd_state = ?, error_message = NULL, updated_at = ? WHERE id = ?",
-      ).run(transfer.id, batchId, transfer.state, now, file.id);
+        "UPDATE downloads SET state = 'queued', transfer_id = ?, slskd_batch_id = ?, error_message = NULL, updated_at = ? WHERE id = ?",
+      ).run(transfer.id, batchId, now, file.id);
     } else {
-      const reason = rejection ?? `slskd did not accept ${baseNameOf(file.remoteFilename)}`;
+      const refusedAsOffline = rejection !== undefined && isOfflineMessage(rejection);
+      offline = offline || refusedAsOffline;
+      const reason = refusedAsOffline
+        ? offlineErrorMessage(username)
+        : (rejection ?? `slskd did not accept ${baseNameOf(file.remoteFilename)}`);
       db.prepare(
         "UPDATE downloads SET state = 'failed', slskd_batch_id = ?, error_message = ?, updated_at = ? WHERE id = ?",
       ).run(batchId, reason, now, file.id);
@@ -136,6 +150,7 @@ const recordBatchResponse = (
     releaseId,
     message: `Sent ${accepted} of ${files.length} files to ${username}`,
   });
+  return offline;
 };
 
 // Sends the files to slskd as one batch and records the result on each row. A file slskd rejects is
@@ -157,23 +172,37 @@ const submitFiles = async (
       files: files.map((file) => ({ filename: file.remoteFilename, size: file.size })),
       options: { destination: stagingDir, externalId: `release-${releaseId}` },
     });
-    recordBatchResponse(deps, releaseId, username, files, batchId, response);
+    if (recordBatchResponse(deps, releaseId, username, files, batchId, response)) {
+      await skipOfflinePeer(deps, username);
+    }
   } catch (error) {
     const now = new Date().toISOString();
     const message = error instanceof Error ? error.message : "Unknown error";
+    const offline = isOfflineError(error);
+    const reason = offline ? offlineErrorMessage(username) : `slskd unreachable: ${message}`;
     for (const file of files) {
       db.prepare("UPDATE downloads SET state = 'failed', error_message = ?, updated_at = ? WHERE id = ?").run(
-        `slskd unreachable: ${message}`,
+        reason,
         now,
         file.id,
       );
     }
-    logActivity(db, {
-      level: "error",
-      scope: "download",
-      releaseId,
-      message: `slskd unreachable, ${files.length} files not sent: ${message}`,
-    });
+    if (offline) {
+      await skipOfflinePeer(deps, username);
+      logActivity(db, {
+        level: "warn",
+        scope: "download",
+        releaseId,
+        message: `${username} appears to be offline, ${files.length} ${files.length === 1 ? "file" : "files"} not sent`,
+      });
+    } else {
+      logActivity(db, {
+        level: "error",
+        scope: "download",
+        releaseId,
+        message: `slskd unreachable, ${files.length} files not sent: ${message}`,
+      });
+    }
   }
 
   emitChange({ kind: "release", releaseId });
@@ -277,6 +306,28 @@ export const startDownload = async (
   return summarize(deps, releaseId);
 };
 
+// Sends one file of a track to a second source, racing the primary download. The release's chosen candidate does not
+// change: is_chosen stays on the source the user picked.
+export const startHedge = async (
+  deps: DownloadDeps,
+  releaseId: number,
+  primaryId: number,
+  peerUsername: string,
+  file: { id: number; remote_filename: string; size: number },
+): Promise<void> => {
+  const batchId = randomUUID();
+  const stagingDir = stagingDirFor(releaseId, batchId);
+  const now = new Date().toISOString();
+  const inserted = deps.db
+    .prepare(
+      "INSERT INTO downloads (release_id, candidate_file_id, state, staging_dir, hedge_of, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)",
+    )
+    .run(releaseId, file.id, stagingDir, primaryId, now);
+  emitChange({ kind: "release", releaseId });
+  const row: FileToSubmit = { id: Number(inserted.lastInsertRowid), remoteFilename: file.remote_filename, size: file.size };
+  await submitFiles(deps, releaseId, peerUsername, [row], batchId, stagingDir);
+};
+
 // The batch id is the last part of a staging dir, which is release-<id>/<batchId>.
 const batchIdOf = (stagingDir: string | null): string | null => stagingDir?.split("/").pop() ?? null;
 
@@ -331,13 +382,15 @@ export const adoptFailedDownloads = async (deps: DownloadDeps, releaseId: number
 
 // Retry, last step. Sends the files still failed back to the source they failed on. Used only when no other
 // source took them, so a retry never gives up on the only source there is.
-export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
+// Returns how many files were held back because their peer is skipped as offline.
+export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: number): Promise<number> => {
   const failed = failedRowsOf(deps, releaseId);
   if (failed.length === 0) {
     // Nothing to re-queue. Settling finalizes the release if every file already completed.
     settleRelease(deps, releaseId);
-    return;
+    return 0;
   }
+  let heldForSkippedPeers = 0;
 
   // One candidate per release, so the failed files share one peer. Group anyway in case that changes.
   const byPeer = new Map<string, FailedRow[]>();
@@ -348,6 +401,19 @@ export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: numbe
   }
 
   for (const [username, rows] of byPeer) {
+    // A peer skipped as offline is not sent to. Its files stay failed until the skip ends.
+    const skipped = await skippedPeersAmong(deps.clock, [username]);
+    const remaining = skipped.get(username);
+    if (remaining !== undefined) {
+      heldForSkippedPeers += rows.length;
+      logActivity(deps.db, {
+        level: "warn",
+        scope: "download",
+        releaseId,
+        message: `Not retried: ${username} is skipped as offline. It returns in ${formatMinutes(remaining)}.`,
+      });
+      continue;
+    }
     const batchId = randomUUID();
     const stagingDir = stagingDirFor(releaseId, batchId);
     const now = new Date().toISOString();
@@ -360,18 +426,18 @@ export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: numbe
       for (const row of rows) {
         deps.db
           .prepare(
-            `UPDATE downloads SET state = 'queued', transfer_id = NULL, staging_dir = ?, error_message = NULL,
-                    bytes_transferred = NULL, percent_complete = NULL, speed_bps = NULL, progress_sampled_at = NULL,
-                    progress_changed_at = NULL, updated_at = ?
-             WHERE id = ?`,
+            "UPDATE downloads SET state = 'queued', transfer_id = NULL, staging_dir = ?, error_message = NULL, updated_at = ? WHERE id = ?",
           )
           .run(stagingDir, now, row.id);
       }
       return rows.map(toFileToSubmit);
     });
+    // The new batch already keeps old samples out (see telemetryFor). Forgetting them keeps Redis tidy.
+    await deps.telemetry.forget(rows.map((row) => row.id));
     emitChange({ kind: "release", releaseId });
     await submitFiles(deps, releaseId, username, submitted, batchId, stagingDir);
   }
+  return heldForSkippedPeers;
 };
 
 export const summarize = (deps: DownloadDeps, releaseId: number): QueueResult => {

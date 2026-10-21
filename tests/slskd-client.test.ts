@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../src/config.ts";
-import { createSlskdClient } from "../src/slskd/client.ts";
+import { createSlskdClient, SlskdError } from "../src/slskd/client.ts";
+import { FAKE_API_KEY, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
 
 const searchInput = (searchTimeoutMs: number) => ({
   id: "search-1",
@@ -26,9 +27,28 @@ const captureSearchBody = async (searchTimeoutMs: number): Promise<Record<string
   return body;
 };
 
-afterEach(() => {
+let fake: FakeSlskd | undefined;
+
+afterEach(async () => {
   vi.unstubAllGlobals();
+  await fake?.close();
+  fake = undefined;
 });
+
+const startClient = async () => {
+  fake = await startFakeSlskd();
+  const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY });
+  return { client, fake };
+};
+
+const oneFileBatch = (username: string, id: string) => ({
+  id,
+  username,
+  files: [{ filename: "Music\\Artist\\01 Track.flac", size: 1000 }],
+  options: { destination: "failover-test", externalId: id },
+});
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("startSearch searchTimeout", () => {
   it("sends the idle window to slskd in milliseconds, as slskd 0.26.1 reads it", async () => {
@@ -57,5 +77,73 @@ describe("SEARCH_TIMEOUT_MS", () => {
 
   it("reads the value from the environment", () => {
     expect(loadConfig({ SEARCH_TIMEOUT_MS: "20000" }).searchTimeoutMs).toBe(20_000);
+  });
+});
+
+describe("link probe (GET /api/v0/server)", () => {
+  it("reports connected and logged in", async () => {
+    const { client } = await startClient();
+    expect(await client.getServer()).toEqual({
+      isConnected: true,
+      isLoggedIn: true,
+      state: "Connected, LoggedIn",
+    });
+  });
+
+  it("reports a dropped Soulseek login as not logged in", async () => {
+    const { client, fake: server } = await startClient();
+    server.serverLink.loggedIn = false;
+    const state = await client.getServer();
+    expect(state.isConnected).toBe(true);
+    expect(state.isLoggedIn).toBe(false);
+  });
+
+  it("answers 503 when slskd is down, which the client throws as an error", async () => {
+    const { client, fake: server } = await startClient();
+    server.serverLink.up = false;
+    const error = await client.getServer().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SlskdError);
+    expect((error as SlskdError).status).toBe(503);
+  });
+});
+
+describe("offline peer", () => {
+  it("refuses a batch with the 404 text slskd sends, which SlskdError carries", async () => {
+    const { client, fake: server } = await startClient();
+    server.offlinePeers.add("ghost-peer");
+    const error = await client
+      .enqueueBatch(oneFileBatch("ghost-peer", "batch-offline"))
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SlskdError);
+    expect((error as SlskdError).status).toBe(404);
+    expect((error as SlskdError).message).toContain("appears to be offline");
+    expect(server.enqueued).toEqual([]);
+  });
+});
+
+describe("delayed start and cancel", () => {
+  it("reports Queued, Remotely, then InProgress, then succeeds", async () => {
+    const { client, fake: server } = await startClient();
+    server.delayedStarts.set("slow-peer", { startAfterMs: 500, inProgressMs: 1000 });
+    await client.enqueueBatch(oneFileBatch("slow-peer", "batch-delayed"));
+
+    const stateNow = async () => (await client.getBatch("batch-delayed")).transfers[0]?.state;
+    expect(await stateNow()).toBe("Queued, Remotely");
+    await sleep(700);
+    expect(await stateNow()).toBe("InProgress");
+    await sleep(1000);
+    expect(await stateNow()).toBe("Completed, Succeeded");
+  });
+
+  it("cancels an InProgress transfer with 204, reads it as Completed, Cancelled, and accepts a second cancel", async () => {
+    const { client, fake: server } = await startClient();
+    server.delayedStarts.set("slow-peer", { startAfterMs: 0, inProgressMs: 60_000 });
+    await client.enqueueBatch(oneFileBatch("slow-peer", "batch-cancel"));
+
+    const transfer = (await client.getBatch("batch-cancel")).transfers[0];
+    expect(transfer?.state).toBe("InProgress");
+    await expect(client.cancelTransfer("slow-peer", transfer?.id ?? "")).resolves.toBeUndefined();
+    expect((await client.getBatch("batch-cancel")).transfers[0]?.state).toBe("Completed, Cancelled");
+    await expect(client.cancelTransfer("slow-peer", transfer?.id ?? "")).resolves.toBeUndefined();
   });
 });

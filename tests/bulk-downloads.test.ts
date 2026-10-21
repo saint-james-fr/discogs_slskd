@@ -14,6 +14,8 @@ import { importCollection } from "../src/import/upsert-releases.ts";
 import { getReleaseDetail } from "../src/releases/release-detail.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryClock } from "./helpers/memory-clock.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -28,6 +30,7 @@ const config: AppConfig = {
   searchTimeoutMs: 1000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir: "",
 };
 
@@ -39,6 +42,7 @@ describe("bulk download actions", () => {
   let fake: FakeSlskd;
   let runner: BatchRunner;
   let service: DownloadService;
+  let telemetry: MemoryTelemetry;
 
   beforeEach(async () => {
     tmp = mkdtempSync(join(tmpdir(), "bulk-test-"));
@@ -53,7 +57,8 @@ describe("bulk download actions", () => {
 
     fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
     const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
-    service = createDownloadService({ db, client, downloadsDir, libraryDir });
+    telemetry = createMemoryTelemetry();
+    service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir });
     runner = createBatchRunner({
       db,
       batchSize: 25,
@@ -76,7 +81,7 @@ describe("bulk download actions", () => {
   const releaseStatus = (releaseId: number): string =>
     (db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string }).status;
 
-  const candidatesOf = (releaseId: number) => getReleaseDetail(db, releaseId)?.candidates ?? [];
+  const candidatesOf = (releaseId: number) => getReleaseDetail(db, releaseId, new Map())?.candidates ?? [];
 
   // Waits until the release has left the search and the batch has written its own completion, so no write lands after the test closes the database.
   const waitForSearch = async (releaseId: number): Promise<void> => {
@@ -114,6 +119,53 @@ describe("bulk download actions", () => {
     expect(releaseStatus(withCandidates)).toBe("queued");
     expect(releaseStatus(alsoWithCandidates)).toBe("queued");
     expect(releaseStatus(untouched)).toBe("not_searched");
+  });
+
+  it("download best skips a top-ranked peer that is skipped as offline, and sends the next source", async () => {
+    fake.peers.push("peer-b");
+    const clock = createMemoryClock();
+    const withClock = createDownloadService({
+      db,
+      client: createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 }),
+      telemetry,
+      downloadsDir,
+      libraryDir,
+      clock,
+    });
+    const [release = 0] = releaseIdsInOrder(1);
+    await searchRelease(release);
+    db.prepare("UPDATE candidates SET score = 9 WHERE release_id = ? AND peer_username = 'peer-b'").run(release);
+    await clock.skipPeer("peer-b", 60 * 60_000);
+
+    const result = await queueBestCandidates(db, withClock, [release]);
+
+    expect(result).toEqual({ queued: 1, skipped: [] });
+    expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-a"]);
+  });
+
+  it("download best reports a release whose every source is skipped, with the return time", async () => {
+    fake.peers.push("peer-b");
+    const clock = createMemoryClock();
+    const withClock = createDownloadService({
+      db,
+      client: createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 }),
+      telemetry,
+      downloadsDir,
+      libraryDir,
+      clock,
+    });
+    const [release = 0] = releaseIdsInOrder(1);
+    await searchRelease(release);
+    await clock.skipPeer("peer-a", 60 * 60_000);
+    await clock.skipPeer("peer-b", 60 * 60_000);
+
+    const result = await queueBestCandidates(db, withClock, [release]);
+
+    expect(result.queued).toBe(0);
+    expect(result.skipped).toEqual([
+      { releaseId: release, reason: "Every source is skipped as offline. The first returns in 60 min." },
+    ]);
+    expect(fake.enqueued).toEqual([]);
   });
 
   it("download best with release ids sends only those releases, and skips one not waiting with candidates", async () => {
@@ -225,7 +277,7 @@ describe("bulk download actions", () => {
   });
 
   it("answers both bulk routes with 503 when slskd is not configured", async () => {
-    const app = buildApp(db, { config, batchRunner: null, downloadService: null });
+    const app = buildApp(db, { config, batchRunner: null, downloadService: null, telemetry });
     await app.ready();
     const best = await app.inject({ method: "POST", url: "/api/downloads/best" });
     const retry = await app.inject({ method: "POST", url: "/api/retry", payload: { releaseIds: [1] } });
@@ -237,7 +289,7 @@ describe("bulk download actions", () => {
   it("the download best route queues through the same path", async () => {
     const [release = 0] = releaseIdsInOrder(1);
     await searchRelease(release);
-    const app = buildApp(db, { config, batchRunner: runner, downloadService: service });
+    const app = buildApp(db, { config, batchRunner: runner, downloadService: service, telemetry });
     await app.ready();
 
     const response = await app.inject({ method: "POST", url: "/api/downloads/best" });

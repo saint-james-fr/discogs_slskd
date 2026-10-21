@@ -15,6 +15,7 @@ import { safePathSegment } from "../src/library/library-path.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import { getReleaseDetail } from "../src/releases/release-detail.ts";
 import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -29,6 +30,7 @@ const config: AppConfig = {
   searchTimeoutMs: 1000,
   slskd: null,
   downloadsDir: "",
+  incompleteDir: "",
   libraryDir: "",
 };
 
@@ -40,6 +42,7 @@ describe("downloads from a candidate", () => {
   let fake: FakeSlskd;
   let runner: BatchRunner;
   let service: DownloadService;
+  let telemetry: MemoryTelemetry;
 
   beforeEach(async () => {
     tmp = mkdtempSync(join(tmpdir(), "downloads-test-"));
@@ -54,7 +57,8 @@ describe("downloads from a candidate", () => {
 
     fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
     const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
-    service = createDownloadService({ db, client, downloadsDir, libraryDir });
+    telemetry = createMemoryTelemetry();
+    service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir });
     runner = createBatchRunner({
       db,
       batchSize: 25,
@@ -93,7 +97,7 @@ describe("downloads from a candidate", () => {
       message: string | null;
     };
 
-  const candidatesOf = (releaseId: number) => getReleaseDetail(db, releaseId)?.candidates ?? [];
+  const candidatesOf = (releaseId: number) => getReleaseDetail(db, releaseId, new Map())?.candidates ?? [];
 
   const libraryFilesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder).sort() : []);
 
@@ -116,7 +120,7 @@ describe("downloads from a candidate", () => {
     expect(releaseStatus(release.releaseId).status).toBe("downloaded");
     const expectedFolder = join(libraryDir, safePathSegment(`${release.artist} - ${release.title}`));
     expect(libraryFilesIn(expectedFolder)).toEqual(["01 One.flac", "02 Two.flac", "03 Three.flac"]);
-    expect(getReleaseDetail(db, release.releaseId)?.release.libraryPath).toBe(expectedFolder);
+    expect(getReleaseDetail(db, release.releaseId, new Map())?.release.libraryPath).toBe(expectedFolder);
     expect(readdirSync(downloadsDir)).toEqual([]);
   });
 
@@ -132,7 +136,7 @@ describe("downloads from a candidate", () => {
     await service.pollOnce();
 
     expect(releaseStatus(release.releaseId).status).toBe("downloaded");
-    const folder = getReleaseDetail(db, release.releaseId)?.release.libraryPath ?? "";
+    const folder = getReleaseDetail(db, release.releaseId, new Map())?.release.libraryPath ?? "";
     expect(libraryFilesIn(folder)).toEqual([oneTrack?.name]);
   });
 
@@ -159,7 +163,7 @@ describe("downloads from a candidate", () => {
     await service.pollOnce();
 
     expect(releaseStatus(release.releaseId).status).toBe("downloaded");
-    const folder = getReleaseDetail(db, release.releaseId)?.release.libraryPath ?? "";
+    const folder = getReleaseDetail(db, release.releaseId, new Map())?.release.libraryPath ?? "";
     expect(libraryFilesIn(folder)).toHaveLength(3);
   });
 
@@ -174,7 +178,7 @@ describe("downloads from a candidate", () => {
     await service.queue(release.releaseId, { candidateId: candidate?.id ?? 0 });
     await service.pollOnce();
 
-    const folder = getReleaseDetail(db, release.releaseId)?.release.libraryPath ?? "";
+    const folder = getReleaseDetail(db, release.releaseId, new Map())?.release.libraryPath ?? "";
     expect(folder).toBe(`${plain} [${release.releaseId}]`);
     expect(libraryFilesIn(plain)).toEqual(["already-here.flac"]);
     expect(libraryFilesIn(folder)).toHaveLength(3);
@@ -212,6 +216,7 @@ describe("downloads from a candidate", () => {
 
     const unreachable = createDownloadService({
       db,
+      telemetry,
       client: createSlskdClient({ baseUrl: "http://127.0.0.1:1", apiKey: FAKE_API_KEY, requestTimeoutMs: 1000 }),
       downloadsDir,
       libraryDir,
@@ -279,7 +284,7 @@ describe("downloads from a candidate", () => {
     expect(await service.cancel(release.releaseId)).toEqual({ cancelled: 3 });
     expect(fake.cancelled).toEqual(sentIds);
     expect(releaseStatus(release.releaseId).status).toBe("candidates_found");
-    expect(getReleaseDetail(db, release.releaseId)?.downloads).toEqual([]);
+    expect(getReleaseDetail(db, release.releaseId, new Map())?.downloads).toEqual([]);
 
     // Nothing was written, and the next poll has no transfers to read.
     await service.pollOnce();
@@ -309,6 +314,7 @@ describe("downloads from a candidate", () => {
 
     const unreachable = createDownloadService({
       db,
+      telemetry,
       client: createSlskdClient({ baseUrl: "http://127.0.0.1:1", apiKey: FAKE_API_KEY, requestTimeoutMs: 1000 }),
       downloadsDir,
       libraryDir,
@@ -316,7 +322,7 @@ describe("downloads from a candidate", () => {
     await expect(unreachable.cancel(release.releaseId)).rejects.toMatchObject({ status: 502 });
 
     expect(releaseStatus(release.releaseId).status).toBe("queued");
-    expect(getReleaseDetail(db, release.releaseId)?.downloads).toHaveLength(3);
+    expect(getReleaseDetail(db, release.releaseId, new Map())?.downloads).toHaveLength(3);
   });
 
   it("refuses to cancel a release that is already downloaded", async () => {
@@ -333,7 +339,7 @@ describe("downloads from a candidate", () => {
 
   it("answers the cancel route with 503 when slskd is not configured", async () => {
     const release = firstRelease();
-    const app = buildApp(db, { config, downloadService: null });
+    const app = buildApp(db, { config, downloadService: null, telemetry });
     await app.ready();
     const response = await app.inject({ method: "POST", url: `/api/releases/${release.releaseId}/cancel` });
     expect(response.statusCode).toBe(503);
@@ -346,7 +352,7 @@ describe("downloads from a candidate", () => {
       if (candidate === undefined) throw new Error(`no candidate from ${username}`);
       return candidate;
     };
-    const libraryFolderOf = (releaseId: number): string => getReleaseDetail(db, releaseId)?.release.libraryPath ?? "";
+    const libraryFolderOf = (releaseId: number): string => getReleaseDetail(db, releaseId, new Map())?.release.libraryPath ?? "";
     const ALBUM = ["01 One.flac", "02 Two.flac", "03 Three.flac"];
 
     // Downloads the whole album from peer-a and waits for it to reach the library.
@@ -366,7 +372,7 @@ describe("downloads from a candidate", () => {
       const release = firstRelease();
       const folder = await finishFirstSource(release.releaseId);
       writeFileSync(join(folder, "my-notes.txt"), "mine");
-      expect(getReleaseDetail(db, release.releaseId)?.libraryFileCount).toBe(3);
+      expect(getReleaseDetail(db, release.releaseId, new Map())?.libraryFileCount).toBe(3);
 
       await service.queue(release.releaseId, { candidateId: candidateBy(release.releaseId, "peer-b").id });
       expect(libraryFilesIn(folder)).toEqual([...ALBUM, "my-notes.txt"]);
@@ -376,7 +382,7 @@ describe("downloads from a candidate", () => {
       expect(releaseStatus(release.releaseId).status).toBe("downloaded");
       expect(fake.enqueued[fake.enqueued.length - 1]?.username).toBe("peer-b");
       expect(libraryFilesIn(folder)).toEqual([...ALBUM, ...SECOND_ALBUM, "my-notes.txt"].sort());
-      expect(getReleaseDetail(db, release.releaseId)?.libraryFileCount).toBe(6);
+      expect(getReleaseDetail(db, release.releaseId, new Map())?.libraryFileCount).toBe(6);
       expect(readdirSync(downloadsDir)).toEqual([]);
     });
 
@@ -406,7 +412,7 @@ describe("downloads from a candidate", () => {
 
       expect(releaseStatus(release.releaseId).status).toBe("failed");
       expect(libraryFilesIn(folder)).toEqual(ALBUM);
-      expect(getReleaseDetail(db, release.releaseId)?.libraryFileCount).toBe(3);
+      expect(getReleaseDetail(db, release.releaseId, new Map())?.libraryFileCount).toBe(3);
     });
 
     it("keeps a download made before library tracking existed", async () => {
@@ -427,7 +433,7 @@ describe("downloads from a candidate", () => {
     await searchRelease(release.releaseId);
     const [candidate] = candidatesOf(release.releaseId);
 
-    const app = buildApp(db, { config, batchRunner: runner, downloadService: service });
+    const app = buildApp(db, { config, batchRunner: runner, downloadService: service, telemetry });
     await app.ready();
 
     const detail = await app.inject({ method: "GET", url: `/api/releases/${release.releaseId}` });
@@ -466,7 +472,7 @@ describe("downloads from a candidate", () => {
 
   it("returns 503 for queue and retry when slskd is not configured", async () => {
     const release = firstRelease();
-    const app = buildApp(db, { config, downloadService: null });
+    const app = buildApp(db, { config, downloadService: null, telemetry });
     await app.ready();
     const response = await app.inject({
       method: "POST",
