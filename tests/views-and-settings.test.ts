@@ -13,7 +13,7 @@ import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import { loadMatchSettings } from "../src/settings/match-settings.ts";
 import { loadAutoRetrySettings } from "../src/settings/auto-retry-settings.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 
 const makeConfig = (libraryDir: string): AppConfig => ({
@@ -75,9 +75,12 @@ describe("settings, downloads view filter and library folder", () => {
       autoRetry: { enabled: false, minutes: 30 },
       batchSize: 25,
       searchConcurrency: 2,
+      searchTimeoutMs: 30_000,
       libraryDir,
       slskdConfigured: false,
+      slskdUrl: "",
       discogsConfigured: false,
+      discogsUsername: null,
     });
   });
 

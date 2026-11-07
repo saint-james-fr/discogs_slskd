@@ -13,7 +13,7 @@ import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helper
 import { createMemoryClock, type MemoryClock } from "./helpers/memory-clock.ts";
 import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const HOUR_MS = 60 * 60_000;

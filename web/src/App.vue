@@ -16,6 +16,7 @@ import {
   cancelDownloads,
   fetchActiveDownloads,
   fetchConfig,
+  fetchOnboarding,
   fetchReleases,
   fetchSearchQueue,
   openLibraryFolder,
@@ -32,7 +33,7 @@ import {
   type StartBatchResponse,
 } from "./api.ts";
 import { STATUS_ICONS, STATUS_LABELS, STATUS_ORDER } from "./status-labels.ts";
-import { VIEW_TITLES, parseRoute, pathOf, type AppView } from "./route.ts";
+import { VIEW_TITLES, parseRoute, pathOf, isSetupPath, setupPath, type AppView } from "./route.ts";
 import { parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
@@ -46,6 +47,7 @@ import ReleaseRow from "./components/ReleaseRow.vue";
 import DownloadTable from "./components/DownloadTable.vue";
 import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
+import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 
 // Decades present in the collection, oldest first. "unknown" covers releases without a year.
@@ -60,14 +62,17 @@ const COLLECTION_STATUSES: ReleaseStatus[] = [...STATUS_ORDER];
 const WAITING_STATUSES: ReleaseStatus[] = ["search_queued", "searching", "candidates_found"];
 const WAITING_LIMIT = 500;
 
+// The setup wizard owns its own path and is shown instead of a view, not as one of them.
+const isSetup = ref(isSetupPath(window.location.pathname));
+
 // An unknown path is not a page. Clear it before anything reads the address bar again.
-const initialView = parseRoute(window.location.pathname);
-if (initialView === null) window.history.replaceState(null, "", pathOf("collection"));
+const initialView = isSetup.value ? "collection" : parseRoute(window.location.pathname);
+if (!isSetup.value && initialView === null) window.history.replaceState(null, "", pathOf("collection"));
 
 // Filters live in the URL, so a filtered view is a link and reload keeps it. An unparseable value is dropped on
 // read and the cleaned address is written back once (see query.ts).
 const initialQuery = parseListQuery(window.location.search);
-if (initialQuery.cleaned) {
+if (initialQuery.cleaned && !isSetup.value) {
   const clean = `${pathOf(initialView ?? "collection")}${toSearch(initialQuery.query)}`;
   window.history.replaceState(null, "", clean);
 }
@@ -606,10 +611,10 @@ const downloadBest = (): Promise<void> =>
       result.belowFloor > 0
         ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality floor and stayed in the list to pick by hand.`
         : "";
-    // A contested release is left in the list: opening eleven dialogs in a row would be worse than picking by hand.
+    // A release whose best candidate is missing tracks is left in the list, for its row's dialog.
     const ask =
-      result.contested.length > 0
-        ? ` ${result.contested.length} left to pick: ${result.contested.length === 1 ? "its candidates disagree" : "their candidates disagree"} on quality and completeness.`
+      result.incomplete.length > 0
+        ? ` ${result.incomplete.length} left to pick: ${result.incomplete.length === 1 ? "its best candidate is" : "their best candidates are"} missing tracks.`
         : "";
     batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${low}${ask}${skippedNote(result.skipped)}`;
   });
@@ -620,11 +625,11 @@ const downloadBestRelease = (releaseId: number): Promise<void> =>
     const sent =
       result.queued > 0
         ? "Sent the best candidate."
-        : result.belowFloor > 0
-          ? "Not sent: the best candidate is below your quality floor. Pick one by hand."
-          : result.contested.length > 0
-            ? "The best candidate was not sent. Pick one in the dialog."
-            : "Nothing sent.";
+              : result.belowFloor > 0
+                ? "Not sent: the best candidate is below your quality floor. Pick one by hand."
+                : result.incomplete.length > 0
+                  ? "The best candidate is missing tracks. Pick one in the dialog."
+                  : "Nothing sent.";
     batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
   });
 
@@ -792,6 +797,19 @@ const openFolderOfRelease = async (releaseId: number): Promise<void> => {
 };
 
 onMounted(async () => {
+  // The wizard is a page of its own. It is reached from the server's answer, not from the nav.
+  if (isSetup.value) return;
+  try {
+    const onboarding = await fetchOnboarding();
+    // A fresh install goes straight to setup, and the URL says so, so a reload lands there too.
+    if (onboarding.needsSetup) {
+      isSetup.value = true;
+      window.history.replaceState(null, "", setupPath());
+      return;
+    }
+  } catch {
+    // An older server has no onboarding endpoint. It is not a fresh install, so carry on.
+  }
   try {
     const config = await fetchConfig();
     batchSize.value = config.batchSize;
@@ -806,10 +824,19 @@ onMounted(async () => {
   // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
   await refreshQueue();
 });
+
+// The wizard finished or was dismissed: become the app, and load what the first render skipped.
+const leaveSetup = async (): Promise<void> => {
+  isSetup.value = false;
+  window.history.replaceState(null, "", pathOf("collection"));
+  await refreshAll();
+  await refreshQueue();
+};
 </script>
 
 <template>
-  <main class="page">
+  <SetupWizard v-if="isSetup" @done="leaveSetup" />
+  <main v-else class="page">
     <header class="topbar">
       <nav class="views" aria-label="Views">
         <a

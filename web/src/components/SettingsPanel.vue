@@ -10,7 +10,7 @@ import {
 } from "../../../src/settings/auto-retry-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv } from "../api.ts";
+import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, type SetupCheck } from "../api.ts";
 import { TIER_LABELS } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 
@@ -84,6 +84,13 @@ const draftFloorTier = ref<QualityTier | null>(null);
 // Failed downloads retried on a timer.
 const draftAutoRetry = ref(false);
 const draftAutoRetryMinutes = ref(30);
+// Runtime settings, kept in the database. They apply on the next restart.
+const draftLibraryDir = ref("");
+const draftBatchSize = ref(25);
+const draftSearchConcurrency = ref(2);
+const draftSearchTimeoutMs = ref(15_000);
+const connectionCheck = ref<SetupCheck | null>(null);
+const isChecking = ref(false);
 const loadError = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const isSaving = ref(false);
@@ -101,6 +108,10 @@ const isDirty = computed(
       draftFloorTier.value !== settings.value.floorTier ||
       draftAutoRetry.value !== settings.value.autoRetry.enabled ||
       draftAutoRetryMinutes.value !== settings.value.autoRetry.minutes ||
+      draftLibraryDir.value.trim() !== settings.value.libraryDir ||
+      draftBatchSize.value !== settings.value.batchSize ||
+      draftSearchConcurrency.value !== settings.value.searchConcurrency ||
+      draftSearchTimeoutMs.value !== settings.value.searchTimeoutMs ||
       !sameOrder(draftTierOrder.value, settings.value.tierOrder)),
 );
 
@@ -113,6 +124,10 @@ const applySettings = (next: SettingsResponse): void => {
   draftFloorTier.value = next.floorTier;
   draftAutoRetry.value = next.autoRetry.enabled;
   draftAutoRetryMinutes.value = next.autoRetry.minutes;
+  draftLibraryDir.value = next.libraryDir;
+  draftBatchSize.value = next.batchSize;
+  draftSearchConcurrency.value = next.searchConcurrency;
+  draftSearchTimeoutMs.value = next.searchTimeoutMs;
 };
 
 // Swaps the tier with its neighbour, or leaves the order alone at either end.
@@ -147,6 +162,10 @@ const save = async (): Promise<void> => {
       tierOrder: draftTierOrder.value,
       floorTier: draftFloorTier.value,
       autoRetry: { enabled: draftAutoRetry.value, minutes: draftAutoRetryMinutes.value },
+      libraryDir: draftLibraryDir.value.trim(),
+      batchSize: draftBatchSize.value,
+      searchConcurrency: draftSearchConcurrency.value,
+      searchTimeoutMs: draftSearchTimeoutMs.value,
     });
     applySettings(next);
     emit("saved", next);
@@ -155,6 +174,20 @@ const save = async (): Promise<void> => {
     saveError.value = error instanceof Error ? error.message : "Unknown error";
   } finally {
     isSaving.value = false;
+  }
+};
+
+// Re-checks slskd and the forwarded port. The port check answers for the public internet, so it is
+// the only honest way to know whether searches will return anything.
+const runCheck = async (): Promise<void> => {
+  if (isChecking.value) return;
+  isChecking.value = true;
+  try {
+    connectionCheck.value = await checkSetup();
+  } catch (error) {
+    saveError.value = error instanceof Error ? error.message : "The check failed.";
+  } finally {
+    isChecking.value = false;
   }
 };
 
@@ -346,18 +379,57 @@ onMounted(load);
       <p class="muted">Changes apply to the next search wave. Searches already running keep their settings.</p>
 
       <h2><AppIcon name="folder" /> Folders and limits</h2>
+      <p class="muted">
+        Stored in the database, so they can be changed here without editing a file. They apply on the next restart:
+        the services that use them are built once at boot.
+      </p>
+      <label class="field">
+        <span>Library folder</span>
+        <input v-model="draftLibraryDir" type="text" spellcheck="false" class="path-input" />
+      </label>
+      <label class="field">
+        <span>Releases per search wave</span>
+        <input v-model.number="draftBatchSize" type="number" min="1" max="200" class="minutes" />
+      </label>
+      <label class="field">
+        <span>Searches at once</span>
+        <input v-model.number="draftSearchConcurrency" type="number" min="1" max="8" class="minutes" />
+      </label>
+      <label class="field">
+        <span>slskd idle window</span>
+        <input v-model.number="draftSearchTimeoutMs" type="number" min="1000" max="300000" step="1000" class="minutes" />
+        <span>ms</span>
+      </label>
+
+      <h2><AppIcon name="link" /> Connections</h2>
       <dl class="facts">
-        <dt>Library folder</dt>
-        <dd class="path">{{ settings.libraryDir || "Not set (LIBRARY_DIR in .env)" }}</dd>
-        <dt>Batch size</dt>
-        <dd>{{ settings.batchSize }} (BATCH_SIZE in .env)</dd>
-        <dt>Search concurrency</dt>
-        <dd>{{ settings.searchConcurrency }} (SEARCH_CONCURRENCY in .env)</dd>
         <dt>slskd</dt>
-        <dd>{{ settings.slskdConfigured ? "Configured" : "Not configured. Set SLSKD_API_KEY in .env." }}</dd>
+        <dd>
+          {{ settings.slskdConfigured ? `Configured (${settings.slskdUrl})` : "Not configured. Run the setup wizard." }}
+        </dd>
         <dt>Discogs</dt>
-        <dd>{{ settings.discogsConfigured ? "Configured" : "Not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN in .env." }}</dd>
+        <dd>
+          {{
+            settings.discogsConfigured
+              ? `Connected as ${settings.discogsUsername}`
+              : "Not configured. Optional: it enables genres, styles and covers."
+          }}
+        </dd>
       </dl>
+      <div class="actions">
+        <button type="button" :disabled="isChecking" @click="runCheck">
+          <AppIcon name="refresh" />
+          {{ isChecking ? "Checking…" : "Check connections" }}
+        </button>
+      </div>
+      <p v-if="connectionCheck" :class="connectionCheck.slskd ? 'notice success' : 'error'" role="status">
+        slskd: {{ connectionCheck.slskd ? "reachable and logged in" : "not answering" }}.
+        {{ connectionCheck.port.detail }}
+      </p>
+      <p class="muted">
+        The slskd API key and the Soulseek account live in <code>.env</code>, because Docker needs them before this app
+        starts. They are set by the setup wizard.
+      </p>
     </template>
   </section>
 </template>
@@ -418,6 +490,17 @@ legend {
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   font-size: 13px;
+  background: var(--surface);
+  color: var(--text);
+}
+/* A filesystem path is long, so it gets the rest of the row rather than a fixed width. */
+.path-input {
+  flex: 1;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: ui-monospace, monospace;
   background: var(--surface);
   color: var(--text);
 }

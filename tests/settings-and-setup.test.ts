@@ -1,0 +1,210 @@
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { createSchema } from "../src/db/schema.ts";
+import type { AppConfig } from "../src/config.ts";
+import { setEnvValues, readEnvValues, generateApiKey, applySetup } from "../src/onboarding/setup.ts";
+import { loadRuntimeConfig, saveRuntimeSettings, seedRuntimeSettings } from "../src/settings/runtime-settings.ts";
+
+const BASE: AppConfig = {
+  host: "127.0.0.1",
+  port: 3000,
+  dbPath: ":memory:",
+  batchSize: 25,
+  searchConcurrency: 2,
+  searchTimeoutMs: 15_000,
+  slskd: { baseUrl: "http://127.0.0.1:5030", apiKey: "key" },
+  downloadsDir: "/downloads",
+  incompleteDir: "/incomplete",
+  libraryDir: "/library-from-env",
+  discogs: null,
+};
+
+describe("setEnvValues", () => {
+  it("replaces a value in place and keeps every other line, comments included", () => {
+    const before = "# a comment\nPUID=1000\nSLSKD_API_KEY=\nPGID=1000\n";
+    const after = setEnvValues(before, { SLSKD_API_KEY: "generated" });
+    expect(after.split("\n")).toEqual(["# a comment", "PUID=1000", "SLSKD_API_KEY=generated", "PGID=1000", ""]);
+  });
+
+  it("appends a key that is not there yet, without leaving a blank line above it", () => {
+    const after = setEnvValues("A=1\n\n", { B: "2" });
+    expect(after).toBe("A=1\nB=2\n");
+  });
+
+  it("quotes a value with spaces so a dotenv parser keeps it whole", () => {
+    const after = setEnvValues("", { PATH_WITH_SPACES: "/Users/me/Soulseek Downloads/x" });
+    expect(after).toBe('PATH_WITH_SPACES="/Users/me/Soulseek Downloads/x"\n');
+    expect(readEnvValues(after).get("PATH_WITH_SPACES")).toBe("/Users/me/Soulseek Downloads/x");
+  });
+
+  it("round-trips through readEnvValues", () => {
+    const text = setEnvValues("# header\nA=1\n", { A: "2", B: "with space" });
+    const values = readEnvValues(text);
+    expect(values.get("A")).toBe("2");
+    expect(values.get("B")).toBe("with space");
+  });
+});
+
+describe("generateApiKey", () => {
+  it("makes 43 URL-safe characters, inside slskd's 16 to 255 range", () => {
+    const key = generateApiKey();
+    expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(generateApiKey()).not.toBe(key);
+  });
+});
+
+describe("runtime settings", () => {
+  let db: DatabaseSync;
+
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:");
+    createSchema(db);
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it("reads .env when the database is empty", () => {
+    expect(loadRuntimeConfig(db, BASE).libraryDir).toBe("/library-from-env");
+  });
+
+  it("lets a stored value win over .env, so a stale .env cannot undo a change", () => {
+    saveRuntimeSettings(db, { libraryDir: "/library-from-browser" });
+    expect(loadRuntimeConfig(db, BASE).libraryDir).toBe("/library-from-browser");
+  });
+
+  it("seeds from .env once and never overwrites what is stored", () => {
+    seedRuntimeSettings(db, BASE);
+    expect(loadRuntimeConfig(db, BASE).batchSize).toBe(25);
+
+    saveRuntimeSettings(db, { batchSize: 40 });
+    // A second boot with the same .env must keep the stored 40, not reset it to the .env 25.
+    seedRuntimeSettings(db, BASE);
+    expect(loadRuntimeConfig(db, BASE).batchSize).toBe(40);
+  });
+
+  it("turns Discogs on only when both fields are present", () => {
+    saveRuntimeSettings(db, { discogs: { username: "me", token: "t" } });
+    expect(loadRuntimeConfig(db, BASE).discogs).toEqual({ username: "me", token: "t" });
+
+    saveRuntimeSettings(db, { discogs: null });
+    expect(loadRuntimeConfig(db, BASE).discogs).toBeNull();
+  });
+
+  it("rejects an invalid number instead of storing it", () => {
+    expect(() => saveRuntimeSettings(db, { batchSize: 0 })).toThrow(/batchSize/);
+    expect(() => saveRuntimeSettings(db, { searchConcurrency: 99 })).toThrow(/searchConcurrency/);
+    // Nothing was written, so the previous value still stands.
+    expect(loadRuntimeConfig(db, BASE).batchSize).toBe(25);
+  });
+});
+
+describe("applySetup", () => {
+  let db: DatabaseSync;
+  let repoRoot: string;
+
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:");
+    createSchema(db);
+    repoRoot = mkdtempSync(join(tmpdir(), "setup-"));
+  });
+
+  afterEach(() => {
+    db.close();
+    rmSync(repoRoot, { recursive: true, force: true });
+  });
+
+  const input = (root: string) => ({
+    downloadsDir: join(root, "downloads"),
+    incompleteDir: join(root, "incomplete"),
+    libraryDir: join(root, "library"),
+    soulseekUsername: "user",
+    soulseekPassword: "pass",
+    discogs: null,
+    startContainers: false,
+  });
+
+  it("writes the keys Compose needs and creates the folders", async () => {
+    const dirs = join(repoRoot, "media");
+    const result = await applySetup(db, input(dirs), { repoRoot });
+
+    expect(result.ok).toBe(true);
+    for (const name of ["downloads", "incomplete", "library"]) {
+      expect(existsSync(join(dirs, name))).toBe(true);
+    }
+    const values = readEnvValues(readFileSync(result.envPath, "utf8"));
+    expect(values.get("SLSKD_SLSK_USERNAME")).toBe("user");
+    expect(values.get("SLSKD_API_KEY")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(values.get("SLSKD_DOWNLOADS_HOST_DIR")).toBe(join(dirs, "downloads"));
+  });
+
+  it("keeps the API key on a re-run, so slskd does not start rejecting the app", async () => {
+    const dirs = join(repoRoot, "media");
+    const first = await applySetup(db, input(dirs), { repoRoot });
+    const originalKey = readEnvValues(readFileSync(first.envPath, "utf8")).get("SLSKD_API_KEY");
+
+    const second = await applySetup(db, input(dirs), { repoRoot });
+    const reRunKey = readEnvValues(readFileSync(second.envPath, "utf8")).get("SLSKD_API_KEY");
+
+    expect(reRunKey).toBe(originalKey);
+  });
+
+  it("stores the library folder in the database so Settings can change it later", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(db, input(dirs), { repoRoot });
+    expect(loadRuntimeConfig(db, BASE).libraryDir).toBe(join(dirs, "library"));
+  });
+
+  it("refuses a relative path before touching anything", async () => {
+    await expect(
+      applySetup(db, { ...input(repoRoot), downloadsDir: "relative/downloads" }, { repoRoot }),
+    ).rejects.toThrow(/absolute path/);
+    expect(existsSync(join(repoRoot, ".env"))).toBe(false);
+  });
+
+  it("starts the containers and probes slskd when asked", async () => {
+    const calls: string[][] = [];
+    const result = await applySetup(db, { ...input(repoRoot), startContainers: true }, {
+      repoRoot,
+      compose: async (args) => {
+        calls.push(args);
+        return { ok: true, output: "" };
+      },
+      probe: async () => true,
+    });
+    expect(calls[0]).toEqual(["up", "-d"]);
+    expect(result.slskdReachable).toBe(true);
+  });
+
+  it("refuses to replace a different account in a running install without confirmation", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(db, input(dirs), { repoRoot });
+    const before = readFileSync(join(repoRoot, ".env"), "utf8");
+
+    await expect(
+      applySetup(db, { ...input(dirs), soulseekUsername: "someone-else" }, { repoRoot }),
+    ).rejects.toThrow(/already configured/);
+    // Nothing was written, so the running container keeps working.
+    expect(readFileSync(join(repoRoot, ".env"), "utf8")).toBe(before);
+  });
+
+  it("replaces the account once that is confirmed", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(db, input(dirs), { repoRoot });
+    await applySetup(db, { ...input(dirs), soulseekUsername: "someone-else", confirmReplace: true }, { repoRoot });
+
+    const values = readEnvValues(readFileSync(join(repoRoot, ".env"), "utf8"));
+    expect(values.get("SLSKD_SLSK_USERNAME")).toBe("someone-else");
+  });
+
+  it("does not need confirmation to re-save the same account, which is what a retry does", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(db, input(dirs), { repoRoot });
+    await expect(applySetup(db, input(dirs), { repoRoot })).resolves.toMatchObject({ ok: true });
+  });
+});

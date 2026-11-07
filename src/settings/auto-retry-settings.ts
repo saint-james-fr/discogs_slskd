@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { readSetting, writeSetting } from "./store.ts";
+
 // A failed download is retried on a timer, so a peer with a long queue gets another chance without a click.
 // Off by default: every retry asks the same peers again.
 export const DEFAULT_AUTO_RETRY_ENABLED = false;
@@ -24,11 +26,6 @@ export const isAutoRetryMinutes = (value: unknown): value is number =>
   value >= MIN_AUTO_RETRY_MINUTES &&
   value <= MAX_AUTO_RETRY_MINUTES;
 
-const readSetting = (db: DatabaseSync, key: string): string | null => {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
-  return row?.value ?? null;
-};
-
 export const loadAutoRetrySettings = (db: DatabaseSync): AutoRetrySettings => {
   const enabled = readSetting(db, "auto_retry_enabled");
   const minutes = Number(readSetting(db, "auto_retry_minutes"));
@@ -36,13 +33,6 @@ export const loadAutoRetrySettings = (db: DatabaseSync): AutoRetrySettings => {
     enabled: enabled === null ? DEFAULT_AUTO_RETRY_ENABLED : enabled === "1",
     minutes: isAutoRetryMinutes(minutes) ? minutes : DEFAULT_AUTO_RETRY_MINUTES,
   };
-};
-
-const writeSetting = (db: DatabaseSync, key: string, value: string): void => {
-  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
-    key,
-    value,
-  );
 };
 
 export const saveAutoRetrySettings = (db: DatabaseSync, patch: Partial<AutoRetrySettings>): AutoRetrySettings => {

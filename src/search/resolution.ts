@@ -2,9 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { coverTracklist, type TracklistEntry } from "../discogs/tracklist.ts";
+import { expectedFileCount, isIncomplete } from "./completeness.ts";
 import { latestCompletedSearchId } from "./latest-search.ts";
 import { rankedCandidateRows, type CandidateRow } from "./ranked-candidates.ts";
-import { expectedFileCount, isIncomplete } from "./completeness.ts";
 
 // How many candidates the resolution modal puts side by side. Enough to show the trade-off without a table
 // of scrolling columns; the panel shows every candidate after.
@@ -74,10 +74,17 @@ const CONTESTED_MARGIN = 1.2;
 
 type Contendable = { id: number; file_count: number; quality_tier: string };
 
-// True when the top-ranked candidate is short of files a candidate in another quality tier holds. That is the case
-// the resolution dialog exists for: quality against completeness, which the ranking alone cannot settle.
+// True when the top-ranked candidate is short of files a candidate in another quality tier holds, AND is genuinely
+// missing tracks against what the peers agree a complete copy holds.
+// Both halves are needed. The tier half alone flags another edition that simply has more versions on it (a maxi
+// single against a 2-track 7"), and holding those leaves the bulk send with nothing to do. The completeness half
+// alone misses a full-looking folder that is missing the B-side. Together, they mark the releases where the ranking
+// cannot answer: better quality, fewer tracks, and a peer that proves the tracks exist.
 export const isContested = (top: Contendable | undefined, candidates: readonly Contendable[]): boolean => {
   if (top === undefined) return false;
+  if (!isIncomplete(top.file_count, expectedFileCount(candidates.map((candidate) => candidate.file_count)))) {
+    return false;
+  }
   return candidates.some(
     (candidate) =>
       candidate.id !== top.id &&
@@ -86,8 +93,9 @@ export const isContested = (top: Contendable | undefined, candidates: readonly C
   );
 };
 
-// What the resolution modal shows for one release: the best candidates, each with the tracks it holds.// Files come from the latest completed search. The tracklist is read from the releases row and may be null,
-// in which case the modal offers to fetch it rather than blocking the download.
+// What the resolution dialog shows for one release: the best candidates, each with the tracks it holds.
+// Files come from the latest completed search. The tracklist is read from the releases row and may be null,
+// in which case the dialog offers to fetch it rather than blocking the download.
 export const getResolution = (db: DatabaseSync, releaseId: number): Resolution | null => {
   const release = db.prepare("SELECT artist, title, tracklist FROM releases WHERE release_id = ?").get(releaseId) as
     | { artist: string; title: string; tracklist: string | null }

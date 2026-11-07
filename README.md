@@ -6,56 +6,56 @@ Everything binds to `127.0.0.1`. The slskd API key never reaches the browser.
 
 ## Prerequisites
 
-- **Node 26** (`engines` pins `>=26 <27`)
+- **Node 26** (`engines` pins `>=26 <27`, and `.nvmrc` says `26`). Run `nvm use` in the repo root to pick it up. Yarn 1 refuses to install or run anything on another major, so this is not a soft recommendation.
 - **Yarn 1.22** (the project uses yarn, not npm)
 - **Docker** (runs slskd)
 - **A Soulseek account for slskd.** Use a new username, not your SoulseekQt one. slskd logs in as its own account, and the password you choose becomes that account's password.
 
 ## First-time setup
 
-### 1. Install dependencies
+Two commands. A wizard in the browser does the rest.
 
 ```bash
 yarn install
+yarn dev
 ```
 
-### 2. Create the download folders
+Open <http://127.0.0.1:5173>. On a fresh install the app opens **First-time setup** by itself, at `/setup`. There is no `.env` to write and no `mkdir` to run: the wizard does all of it.
 
-The paths come from `.env` (step 3). The defaults are:
+If `yarn install` stops with `The engine "node" is incompatible`, you are on the wrong Node. Run `nvm use` (or `nvm install 26`) first: `.nvmrc` pins it, and Yarn 1 enforces `engines`.
+
+| Step | What it asks for | What it does |
+| --- | --- | --- |
+| 1. Prerequisites | Nothing | Checks Docker, the Docker engine, and the slskd image, each with an install link when it is missing. Docker is what runs slskd, so this is checked before anything is typed |
+| 2. Folders | Downloads, incomplete, library | Creates them (Docker would otherwise create a missing mount as `root`) and prefills `PUID`/`PGID` from your own user id. **Browse…** opens the native folder dialog |
+| 3. Soulseek | The slskd account | Generates the slskd API key, writes `.env`, runs `docker compose up -d`, and waits for slskd to answer |
+| 4. Discogs | Optional username and token | Skippable. It enables genres, styles and covers |
+
+Then forwards one port, because no program can change your router. The wizard shows a **Check again** button for it and says whether the port is reachable from the internet; searches return nothing until it is (see [Port forwarding](#port-forwarding)).
+
+### What the wizard puts where
+
+It writes only what Docker needs **before this app starts**, and keeps the rest in the database:
+
+| Where | Keys | Why there |
+| --- | --- | --- |
+| `.env` | `SLSKD_SLSK_USERNAME`, `SLSKD_SLSK_PASSWORD`, `SLSKD_API_KEY`, `SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`, `PUID`, `PGID` | Docker Compose reads them at container start |
+| `.env` | `APP_HOST`, `APP_PORT`, `DB_PATH` | Read before the database can be opened. Left as written here; the wizard does not touch them. `REDIS_URL` is optional and falls back to the port Compose publishes |
+| `settings` table | Library folder, batch size, search concurrency, search timeout, Discogs username and token | No boot dependency, so they are editable in Settings |
+
+The database wins over `.env` for the second group: `.env` seeds it once, and a value changed in Settings is never undone by a stale file. Those fields apply on the next restart, since the services reading them are built at boot.
+
+Re-running the wizard is safe: it keeps the existing API key and refuses to swap in a different Soulseek account unless you confirm, because that would stop the running slskd and log in as someone else.
+
+### Without the wizard
+
+Prefer the file? `cp .env.example .env`, fill it in, then `docker compose up -d`. The app still reads every value from `.env` exactly as it always did; the database is only a second source on top. Generate the key with:
 
 ```bash
-mkdir -p "$HOME/Soulseek Downloads/slskd/downloads" \
-         "$HOME/Soulseek Downloads/slskd/incomplete" \
-         "$HOME/Soulseek Downloads/library"
+docker run --rm --entrypoint /bin/sh slskd/slskd:latest -c 'cd /slskd && ./slskd --generate-secret 32'
 ```
-
-### 3. Create `.env`
-
-```bash
-cp .env.example .env
-```
-
-Fill in:
-
-- `SLSKD_SLSK_USERNAME` and `SLSKD_SLSK_PASSWORD`: the slskd Soulseek account.
-- `SLSKD_API_KEY`: generate one with:
-
-  ```bash
-  docker run --rm --entrypoint /bin/sh slskd/slskd:latest -c 'cd /slskd && ./slskd --generate-secret 32'
-  ```
-
-  Copy the 32-character line it prints.
-- `SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`, `LIBRARY_DIR`: adjust to your folders if they differ from the defaults. The app also reads `SLSKD_INCOMPLETE_HOST_DIR` to remove the partial file of a download it cancels (see [Source failover](#source-failover)).
 
 Save `.env` with **LF** line endings. CRLF made the values unreadable during setup. `.env` holds secrets. Never commit it.
-
-### 4. Start slskd and Redis (once, then after reboots)
-
-Run this from the repo root, after step 3:
-
-```bash
-docker compose up -d
-```
 
 This starts slskd (from `docker-compose.yml`) and Redis. Both have `restart: unless-stopped`, so they come back after a reboot. slskd keeps its state in `data/slskd`, and its downloads go to the folders from `.env`.
 
@@ -67,7 +67,7 @@ docker compose logs --tail 50 slskd
 
 Look for a successful server login. Never paste logs publicly without checking them first, since they can contain your username.
 
-### 5. Port forwarding (needed for search results)
+### Port forwarding (needed for search results)
 
 Soulseek peers connect inbound to slskd's listening port, **TCP 50300**. Without it, searches returned 0 results during setup. After the steps below, the `Daft Punk` search returned 200 responses.
 
@@ -102,7 +102,7 @@ docker compose up -d redis
 
 `REDIS_URL` in `.env` points the server at it (`redis://localhost:6380`). The port is 6380 so it does not clash with a Redis already on 6379. The stream is kept in the `redis-data` volume and survives restarts.
 
-- The server refuses to start without `REDIS_URL`. It starts even if Redis is down. Writes made while Redis is down are logged as not published, and every open page refetches at once. The "Reconnecting" badge is about the browser's link to the server, not Redis, so it does not show during a Redis outage.
+- The server starts without `REDIS_URL`; it falls back to the port `docker-compose.yml` publishes (`redis://localhost:6380`). It starts even if Redis is down. Writes made while Redis is down are logged as not published, and every open page refetches at once. The "Reconnecting" badge is about the browser's link to the server, not Redis, so it does not show during a Redis outage.
 - A hard crash can lose about one second of events. The browser refetches what it shows when it reconnects, so the screen still catches up.
 - `yarn test` needs Redis running. The socket and stream tests use database 15 (`REDIS_TEST_URL`), and the events test uses database 14 (`REDIS_TEST_EVENTS_URL`). Both default to `redis://localhost:6380`. The two files run in parallel, so they must not share a database.
 
@@ -224,25 +224,44 @@ The offline skip and hedge are rows in the `settings` table of the database. The
 ## Checks
 
 ```bash
-yarn test        # Vitest
+yarn test        # Vitest. Needs Redis: docker compose up -d redis
 yarn typecheck   # tsc + vue-tsc
 ```
+
+The suite reads `tests/fixtures/collection.csv`, a trimmed Discogs export, so it runs on a fresh clone with nothing downloaded.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 | --- | --- |
-| `503 slskd is not configured` | `SLSKD_API_KEY` is empty in `.env`. |
-| Searches return 0 results | Port 50300 isn't forwarded or reachable (see step 5). Confirm slskd is logged in with `docker logs slskd`. |
-| Finished downloads not found or not moved | `SLSKD_DOWNLOADS_HOST_DIR` doesn't match the `-v` mount in step 4. Recreate the container after changing `.env`. |
-| Port 3000 already in use | Set `APP_PORT` in `.env`. |
+| `503 slskd is not configured` | `SLSKD_API_KEY` is empty in `.env`. Re-run setup at `/setup`. |
+| Searches return 0 results | Port 50300 isn't forwarded or reachable. Settings → **Check connections** says which of the two it is. Confirm slskd is logged in with `docker compose logs slskd`. |
+| Finished downloads not found or not moved | `SLSKD_DOWNLOADS_HOST_DIR` doesn't match the bind mount in `docker-compose.yml`. Recreate the container after changing `.env`. |
+| Port 3000 already in use | Set `APP_PORT` in `.env`. It is boot-only, so the file is the only place. |
+| A setting changed in Settings did nothing | Folders and limits apply on the next restart: the services reading them are built once at boot. |
 | Forwarding worked, then broke after a reboot | The Mac got a new LAN IP. Check the Private Wi-Fi address is **Fixed** and the DHCP reservation matches the Mac's MAC. |
 | Search start returns HTTP 429 | slskd is rate-limiting. The client retries with backoff, so this is usually harmless. |
 | Downloads show "Paused while Redis is down" | Redis is not reachable. Start it with `docker compose up -d redis`. Nothing is lost; the clocks resume where they stopped. |
-| A cancelled download's partial file is still in the incomplete folder | `SLSKD_INCOMPLETE_HOST_DIR` does not match the `-v` mount of `/app/incomplete` in step 4. The app looks for the partial in `<that folder>/<username>/`. |
+| A cancelled download's partial file is still in the incomplete folder | `SLSKD_INCOMPLETE_HOST_DIR` does not match the bind mount of `/app/incomplete`. The app looks for the partial in `<that folder>/<username>/`. |
+| The wizard never appears | A previous run marked setup done. Delete the `onboarding_done` row from the `settings` table, or just use Settings. |
+
+## Configuration
+
+Everything the app reads, and where each value belongs. A value in the `settings` table wins over `.env`.
+
+| Setting | `.env` | Settings screen | Applies |
+| --- | --- | --- | --- |
+| Host, port, database path | required (boot) | no | restart |
+| Redis URL | required (boot) | no | restart |
+| Soulseek account, slskd API key, slskd folders, `PUID`/`PGID` | required (Docker) | wizard only | container recreate |
+| Library folder | fallback | yes | restart |
+| Batch size, search concurrency, search timeout | fallback | yes | restart |
+| Discogs username and token | fallback | wizard and API | restart |
+| Match mode, quality order, page size, auto-retry, hedge, offline skip | no | yes | immediate |
 
 ## Project docs
 
 - `docs/brainstorms/2026-10-20-soulseek-collection-brainstorm.md`: decisions.
 - `docs/plans/2026-10-20-feat-discogs-soulseek-collection-tracker-plan.md`: the plan and phases.
 - `docs/plans/slskd-api-notes.md`: slskd endpoints and response shapes, as observed live.
+- `AGENTS.md`: what an agent needs that the README does not say, including the live-update emit rule.

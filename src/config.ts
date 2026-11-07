@@ -46,14 +46,14 @@ const requireEnv = (env: NodeJS.ProcessEnv, name: string): string => {
   return value;
 };
 
-// The live-update event stream lives in Redis. The server refuses to start without it.
-export const requireRedisUrl = (env: NodeJS.ProcessEnv): string => {
-  const value = env["REDIS_URL"]?.trim() ?? "";
-  if (value === "") {
-    throw new Error("REDIS_URL is required. Start Redis with `docker compose up -d redis` and set REDIS_URL (see .env.example)");
-  }
-  return value;
-};
+// Where Redis listens. The fallback is the port docker-compose.yml publishes, because a fresh clone has
+// no .env yet: the setup wizard writes one, and the app has to be running to serve that wizard.
+const DEFAULT_REDIS_URL = "redis://localhost:6380";
+
+// The live-update event stream lives in Redis. A missing URL is not fatal: the client retries, and an
+// outage pauses the clocks rather than failing requests.
+export const requireRedisUrl = (env: NodeJS.ProcessEnv): string =>
+  env["REDIS_URL"]?.trim() || DEFAULT_REDIS_URL;
 
 export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const apiKey = env["SLSKD_API_KEY"]?.trim() ?? "";
@@ -74,7 +74,9 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     slskd: slskdEnabled ? { baseUrl: env["SLSKD_URL"] ?? "http://127.0.0.1:5030", apiKey } : null,
     downloadsDir: slskdEnabled ? requireEnv(env, "SLSKD_DOWNLOADS_HOST_DIR") : (env["SLSKD_DOWNLOADS_HOST_DIR"] ?? ""),
     incompleteDir: slskdEnabled ? requireEnv(env, "SLSKD_INCOMPLETE_HOST_DIR") : (env["SLSKD_INCOMPLETE_HOST_DIR"] ?? ""),
-    libraryDir: slskdEnabled ? requireEnv(env, "LIBRARY_DIR") : (env["LIBRARY_DIR"] ?? "./library"),
+    // Not required: the setup wizard keeps this one in the database, not in .env, so a fresh install has no
+    // value here yet. seedRuntimeSettings stores it on first boot, and Settings can change it later.
+    libraryDir: env["LIBRARY_DIR"]?.trim() ?? "",
     discogs: discogsEnabled ? { username: discogsUsername, token: discogsToken } : null,
   };
 };

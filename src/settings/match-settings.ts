@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { withTransaction } from "../db/transaction.ts";
 import { DEFAULT_TIER_ORDER, isQualityTier, type QualityTier } from "../search/audio.ts";
+import { readSetting, writeSetting } from "./store.ts";
 
 export type MatchMode = "strict" | "loose";
 
@@ -30,13 +31,6 @@ export const isTierOrder = (value: unknown): value is QualityTier[] =>
   new Set(value).size === value.length &&
   value.every(isQualityTier);
 
-const readSetting = (db: DatabaseSync, key: string): string | null => {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as
-    | { value: string }
-    | undefined;
-  return row?.value ?? null;
-};
-
 const loadTierOrder = (db: DatabaseSync): QualityTier[] => {
   const stored: unknown = (readSetting(db, "tier_order") ?? "").split(",").filter((tier) => tier !== "");
   return isTierOrder(stored) ? stored : DEFAULT_MATCH_SETTINGS.tierOrder;
@@ -56,13 +50,6 @@ export const loadMatchSettings = (db: DatabaseSync): MatchSettings => {
     tierOrder: loadTierOrder(db),
     floorTier: loadFloorTier(db),
   };
-};
-
-const writeSetting = (db: DatabaseSync, key: string, value: string): void => {
-  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
-    key,
-    value,
-  );
 };
 
 // Only the fields present in patch change. Affects the next search wave, not searches already running.

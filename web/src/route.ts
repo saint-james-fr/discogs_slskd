@@ -21,6 +21,8 @@ const VIEW_PATHS: Record<AppView, string> = {
   settings: "/settings",
 };
 
+const SETUP_PATH = "/setup";
+
 const VIEW_BY_PATH = new Map(Object.entries(VIEW_PATHS).map(([view, path]) => [path, view as AppView]));
 
 const normalize = (pathname: string): string =>
@@ -28,5 +30,10 @@ const normalize = (pathname: string): string =>
 
 export const pathOf = (view: AppView): string => VIEW_PATHS[view];
 
+export const setupPath = (): string => SETUP_PATH;
+
+export const isSetupPath = (pathname: string): boolean => normalize(pathname) === SETUP_PATH;
+
 // Null when the path is not a known view, so the caller can send the browser back to the root.
+// The setup page has its own path and is checked before this, since it is not a view.
 export const parseRoute = (pathname: string): AppView | null => VIEW_BY_PATH.get(normalize(pathname)) ?? null;

@@ -7,11 +7,14 @@ import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-te
 import type { AppConfig } from "../src/config.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
+import { parseCollectionCsv } from "../src/import/parse-collection-csv.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import type { ReleaseDetail } from "../src/releases/release-detail.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
+// Counted from the fixture, so trimming it never needs a numeric edit here.
+const RELEASES = parseCollectionCsv(fixtureText).records.length;
 
 const config: AppConfig = {
   host: "127.0.0.1",
@@ -56,9 +59,9 @@ describe("releases API", () => {
     expect(response.statusCode).toBe(200);
     const body = response.json<ListReleasesResult>();
     expect(body.items).toHaveLength(100);
-    expect(body.total).toBe(2029);
-    expect(body.collectionTotal).toBe(2029);
-    expect(body.counts.not_searched).toBe(2029);
+    expect(body.total).toBe(RELEASES);
+    expect(body.collectionTotal).toBe(RELEASES);
+    expect(body.counts.not_searched).toBe(RELEASES);
     expect(body.counts.downloaded).toBe(0);
   });
 
@@ -77,7 +80,7 @@ describe("releases API", () => {
     expect(body.items.every((item) => item.status === "failed")).toBe(true);
     // Counts ignore the filter.
     expect(body.counts.failed).toBe(2);
-    expect(body.counts.not_searched).toBe(2027);
+    expect(body.counts.not_searched).toBe(RELEASES - 2);
   });
 
   it("searches artist, title, label and catalog number case-insensitively", async () => {
@@ -93,7 +96,7 @@ describe("releases API", () => {
     ).toBe(true);
     // "%" must match literally. Unescaped, it would match every row (2,029).
     const percent = (await app.inject({ method: "GET", url: "/api/releases?q=%25" })).json<ListReleasesResult>();
-    expect(percent.total).toBeLessThan(2029);
+    expect(percent.total).toBeLessThan(RELEASES);
     expect(
       percent.items.every((item) =>
         [item.artist, item.title, item.label ?? "", item.catalogNumber]

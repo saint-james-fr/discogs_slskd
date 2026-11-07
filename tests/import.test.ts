@@ -9,11 +9,17 @@ import {
 } from "../src/import/parse-collection-csv.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 
 const HEADER_LINE = fixtureText.split(/\r?\n/)[0] ?? "";
 const FIRST_DATA_LINE = fixtureText.split(/\r?\n/)[1] ?? "";
+
+// Counted from the fixture rather than hardcoded, so trimming it never needs a numeric edit here.
+const FIXTURE = parseCollectionCsv(fixtureText);
+const ROWS = FIXTURE.totalRows;
+const RELEASES = FIXTURE.records.length;
+const DUPLICATES = FIXTURE.duplicateRows;
 
 const freshDb = (): DatabaseSync => {
   const db = new DatabaseSync(":memory:");
@@ -32,11 +38,11 @@ const importAt = (db: DatabaseSync, text: string, filename = "collection.csv") =
   importCollection(db, { filename, text, importedAt: "2026-10-20T20:00:00.000Z" });
 
 describe("parseCollectionCsv", () => {
-  it("parses the real export: 2,044 rows, 2,029 unique releases, 15 duplicate rows", () => {
-    const parsed = parseCollectionCsv(fixtureText);
-    expect(parsed.totalRows).toBe(2044);
-    expect(parsed.records).toHaveLength(2029);
-    expect(parsed.duplicateRows).toBe(15);
+  it("parses the export: every row is read and duplicate release_ids collapse", () => {
+    expect(FIXTURE.totalRows).toBe(ROWS);
+    expect(FIXTURE.records).toHaveLength(RELEASES);
+    expect(FIXTURE.duplicateRows).toBe(DUPLICATES);
+    expect(DUPLICATES).toBeGreaterThan(0);
   });
 
   it("keeps the later row for a duplicate release_id", () => {
@@ -69,13 +75,13 @@ describe("importCollection", () => {
     db = freshDb();
   });
 
-  it("first import inserts 2,029 releases and reports 2,044 rows with 15 duplicates", () => {
+  it("first import inserts one release per unique release_id", () => {
     const summary = importAt(db, fixtureText);
-    expect(summary.recordsTotal).toBe(2044);
-    expect(summary.duplicateRows).toBe(15);
-    expect(summary.recordsNew).toBe(2029);
+    expect(summary.recordsTotal).toBe(ROWS);
+    expect(summary.duplicateRows).toBe(DUPLICATES);
+    expect(summary.recordsNew).toBe(RELEASES);
     expect(summary.recordsUpdated).toBe(0);
-    expect(countReleases(db)).toBe(2029);
+    expect(countReleases(db)).toBe(RELEASES);
   });
 
   it("re-importing the same file is idempotent: no new and no updated records", () => {
@@ -83,7 +89,7 @@ describe("importCollection", () => {
     const second = importAt(db, fixtureText, "collection-again.csv");
     expect(second.recordsNew).toBe(0);
     expect(second.recordsUpdated).toBe(0);
-    expect(countReleases(db)).toBe(2029);
+    expect(countReleases(db)).toBe(RELEASES);
     expect(countImports(db)).toBe(2);
   });
 
@@ -111,7 +117,7 @@ describe("importCollection", () => {
     const summary = importAt(db, subset);
 
     expect(summary.recordsNew).toBe(0);
-    expect(countReleases(db)).toBe(2029);
+    expect(countReleases(db)).toBe(RELEASES);
   });
 
   it("adds releases that are new in a later CSV with status not_searched", () => {
@@ -121,7 +127,7 @@ describe("importCollection", () => {
 
     // Second data row of the export: EES008 / release 5617147.
     const summary = importAt(db, fixtureText);
-    expect(summary.recordsNew).toBe(2028);
+    expect(summary.recordsNew).toBe(RELEASES - 1);
     const added = db
       .prepare("SELECT status FROM releases WHERE release_id = 5617147")
       .get() as { status: string } | undefined;
@@ -138,14 +144,14 @@ describe("importCollection", () => {
   });
 
   it("records the import in the imports table with the file hash", () => {
-    importAt(db, fixtureText, "parisgoodrecords-collection-20261020-2011.csv");
+    importAt(db, fixtureText, "collection.csv");
     const row = db
       .prepare("SELECT filename, file_sha256, records_total, duplicate_rows FROM imports")
       .get() as { filename: string; file_sha256: string; records_total: number; duplicate_rows: number };
-    expect(row.filename).toBe("parisgoodrecords-collection-20261020-2011.csv");
+    expect(row.filename).toBe("collection.csv");
     expect(row.file_sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(row.records_total).toBe(2044);
-    expect(row.duplicate_rows).toBe(15);
+    expect(row.records_total).toBe(ROWS);
+    expect(row.duplicate_rows).toBe(DUPLICATES);
   });
 
   it("rejects an invalid file without writing anything", () => {

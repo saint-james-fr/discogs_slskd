@@ -5,7 +5,7 @@ import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
-import { rankedCandidateRows, type CandidateRow } from "../search/ranked-candidates.ts";
+import { rankedCandidateRows } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
 import type { DownloadService } from "./download-service.ts";
@@ -20,9 +20,8 @@ export type BulkQueueResult = {
   queued: number;
   // Releases left alone: their best candidate sits below the quality floor, so they stay in the list for a manual pick.
   belowFloor: number;
-  // Releases left alone: a candidate in another quality tier holds more files, so the choice is the user's.
-  // The web opens the resolution modal on the first of them.
-  contested: number[];
+  // Releases left alone: their best candidate is missing tracks a peer proves exist, so the choice is the user's.
+  incomplete: number[];
   skipped: SkippedRelease[];
 };
 
@@ -52,7 +51,7 @@ export const queueBestCandidates = async (
   downloads: DownloadService,
   releaseIds?: number[],
 ): Promise<BulkQueueResult> => {
-  const result: BulkQueueResult = { queued: 0, belowFloor: 0, contested: [], skipped: [] };
+  const result: BulkQueueResult = { queued: 0, belowFloor: 0, incomplete: [], skipped: [] };
   const waiting = new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
   const { tierOrder, floorTier } = loadMatchSettings(db);
   const targets = releaseIds ?? [...waiting];
@@ -85,10 +84,11 @@ export const queueBestCandidates = async (
       result.belowFloor += 1;
       continue;
     }
-    // Another tier holds more files, so sending the best one now would quietly lose tracks. Left in the list,
-    // where the row's own button opens the resolution modal instead of sending.
+    // The best candidate is missing tracks a peer proves exist. Left in the list, where the row's own button opens
+    // the resolution dialog, so the user picks quality against completeness. Same rule the row uses, so a row that
+    // offers the dialog is exactly the row the bulk holds back.
     if (isContested(best, ranked)) {
-      result.contested.push(releaseId);
+      result.incomplete.push(releaseId);
       continue;
     }
     try {

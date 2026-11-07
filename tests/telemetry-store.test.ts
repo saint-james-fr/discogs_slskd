@@ -17,7 +17,7 @@ import { createRedis } from "../src/live/stream.ts";
 // Real Redis, database 10. No other suite uses it, so flushing it is safe.
 const TEST_REDIS_URL = process.env["REDIS_TEST_TELEMETRY_URL"] ?? "redis://localhost:6380/10";
 const SEVEN_DAYS_S = 7 * 24 * 60 * 60;
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 
 const sample = (batchId: string, overrides: Partial<Telemetry> = {}): Telemetry => ({

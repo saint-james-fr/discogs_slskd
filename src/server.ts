@@ -19,6 +19,7 @@ import {
 } from "./live/stream.ts";
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
+import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
 
@@ -26,7 +27,7 @@ if (existsSync(".env")) {
   process.loadEnvFile(".env");
 }
 
-const config = loadConfig(process.env);
+const baseConfig = loadConfig(process.env);
 const redisUrl = requireRedisUrl(process.env);
 // Writes and replays share one connection. The reader blocks on its own connection.
 const redis = createRedis(redisUrl);
@@ -42,7 +43,10 @@ const telemetry = createTelemetryStore({ redis });
 let resyncBrowsers = (): void => {};
 setChangePublisher(resyncOnFailure(createStreamPublisher(redis), () => resyncBrowsers()));
 
-const db = openDatabase(config.dbPath);
+const db = openDatabase(baseConfig.dbPath);
+// .env is the seed, the database wins from the first boot on. Values stored by the setup wizard land here.
+seedRuntimeSettings(db, baseConfig);
+const config = loadRuntimeConfig(db, baseConfig);
 recoverInterruptedWork(db);
 
 const slskdClient = config.slskd

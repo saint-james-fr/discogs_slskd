@@ -12,7 +12,7 @@ import { createSlskdClient } from "../src/slskd/client.ts";
 import { albumFor, FAKE_API_KEY, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
 import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 
 const config: AppConfig = {

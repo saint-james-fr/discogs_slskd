@@ -1,0 +1,270 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, isAbsolute } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+
+import { saveRuntimeSettings } from "../settings/runtime-settings.ts";
+import { readSetting, writeSetting } from "../settings/store.ts";
+import type { SlskdConnection } from "../config.ts";
+
+// First-launch setup. It does the three things nobody types correctly by hand: create the folders,
+// generate the slskd API key, and write the .env that Docker Compose reads before this process starts.
+//
+// It writes only the keys Compose needs at container start. Everything else goes to the settings table,
+// so it can be changed later without editing a file.
+
+export const ONBOARDING_DONE_KEY = "onboarding_done";
+
+export type OnboardingState = {
+  needsSetup: boolean;
+  // Prefilled from HOME so the wizard is a review, not a blank form.
+  defaults: {
+    downloadsDir: string;
+    incompleteDir: string;
+    libraryDir: string;
+    puid: number;
+    pgid: number;
+  };
+  // False when this directory has no compose file, so the wizard can hide the "start containers" step.
+  composeAvailable: boolean;
+};
+
+const soulseekRoot = (): string => join(homedir(), "Soulseek Downloads", "slskd");
+
+export const readOnboardingState = (db: DatabaseSync, repoRoot: string): OnboardingState => ({
+  needsSetup: readSetting(db, ONBOARDING_DONE_KEY) !== "1",
+  defaults: {
+    downloadsDir: join(soulseekRoot(), "downloads"),
+    incompleteDir: join(soulseekRoot(), "incomplete"),
+    libraryDir: join(homedir(), "Soulseek Downloads", "library"),
+    // What the slskd container should run as, so the files it writes belong to the user running this app.
+    puid: process.getuid?.() ?? 1000,
+    pgid: process.getgid?.() ?? 1000,
+  },
+  composeAvailable: existsSync(join(repoRoot, "docker-compose.yml")),
+});
+
+export type SetupInput = {
+  downloadsDir: string;
+  incompleteDir: string;
+  libraryDir: string;
+  soulseekUsername: string;
+  soulseekPassword: string;
+  // Optional: the app runs without them, with enrichment and sync disabled.
+  discogs: { username: string; token: string } | null;
+  startContainers: boolean;
+  // Required to overwrite an install that already has a different Soulseek account in .env.
+  confirmReplace?: boolean;
+};
+
+export type SetupResult = {
+  ok: boolean;
+  // True when slskd answered with the key the wizard generated. False when the containers are not up yet.
+  slskdReachable: boolean;
+  // Shown to the user. A failed step names what to do next rather than only what went wrong.
+  message: string;
+  // Where the API key is kept. Never the key itself: the browser has no use for it.
+  envPath: string;
+};
+
+const requireAbsoluteDir = (label: string, value: string): string => {
+  const trimmed = value.trim();
+  if (trimmed === "") throw new Error(`${label} cannot be empty.`);
+  if (!isAbsolute(trimmed)) throw new Error(`${label} must be an absolute path, got "${trimmed}".`);
+  return trimmed;
+};
+
+// 43 URL-safe characters, inside slskd's 16 to 255 range. Random per install.
+export const generateApiKey = (): string => randomBytes(32).toString("base64url");
+
+// A .env line editor: keeps comments, ordering and unrelated keys, replaces a value in place,
+// and appends a key that is not there yet. Values are quoted when they contain characters a
+// shell-style parser would otherwise eat (the default paths contain spaces).
+const formatEnvValue = (value: string): string =>
+  /\s|["'#$\\]/.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value;
+
+export const setEnvValues = (text: string, values: Record<string, string>): string => {
+  const pending = new Map(Object.entries(values));
+  const lines = text.split(/\r?\n/).map((line) => {
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line);
+    if (match === null) return line;
+    const key = match[1] ?? "";
+    const next = pending.get(key);
+    if (next === undefined) return line;
+    pending.delete(key);
+    return `${key}=${formatEnvValue(next)}`;
+  });
+  // A trailing blank line would otherwise end up above the appended keys.
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  for (const [key, value] of pending) lines.push(`${key}=${formatEnvValue(value)}`);
+  return `${lines.join("\n")}\n`;
+};
+
+export const readEnvValues = (text: string): Map<string, string> => {
+  const values = new Map<string, string>();
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+    if (match === null) continue;
+    const key = match[1] ?? "";
+    let value = (match[2] ?? "").trim();
+    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) value = value.slice(1, -1);
+    values.set(key, value);
+  }
+  return values;
+};
+
+const runCompose = (repoRoot: string, args: string[]): Promise<{ ok: boolean; output: string }> =>
+  new Promise((resolve) => {
+    execFile(
+      "docker",
+      ["compose", ...args],
+      { cwd: repoRoot, timeout: 180_000, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        const output = `${stdout}${stderr}`.trim();
+        if (error !== null) {
+          resolve({ ok: false, output: output === "" ? error.message : output });
+          return;
+        }
+        resolve({ ok: true, output });
+      },
+    );
+  });
+
+// Asks slskd whether it will accept the key. 200 means the container is up and logged in enough to answer.
+const probeSlskd = async (connection: SlskdConnection, attempts: number, gapMs: number): Promise<boolean> => {
+  const url = `${connection.baseUrl.replace(/\/$/, "")}/api/v0/server`;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: { "X-API-Key": connection.apiKey },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (response.ok) return true;
+    } catch {
+      // The container is still starting, or Docker is not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, gapMs));
+  }
+  return false;
+};
+
+export type SetupOptions = {
+  repoRoot: string;
+  // Overridable so tests do not touch Docker.
+  compose?: (args: string[]) => Promise<{ ok: boolean; output: string }>;
+  probe?: (connection: SlskdConnection) => Promise<boolean>;
+};
+
+export const applySetup = async (db: DatabaseSync, input: SetupInput, options: SetupOptions): Promise<SetupResult> => {
+  const downloadsDir = requireAbsoluteDir("Downloads folder", input.downloadsDir);
+  const incompleteDir = requireAbsoluteDir("Incomplete folder", input.incompleteDir);
+  const libraryDir = requireAbsoluteDir("Library folder", input.libraryDir);
+  if (input.soulseekUsername.trim() === "") throw new Error("A Soulseek username is required.");
+  if (input.soulseekPassword === "") throw new Error("A Soulseek password is required.");
+
+  // The container can only write into folders that already exist: Docker creates a missing bind
+  // source as root, which then belongs to nobody.
+  for (const dir of [downloadsDir, incompleteDir, libraryDir]) mkdirSync(dir, { recursive: true });
+
+  const envPath = join(options.repoRoot, ".env");
+  const previous = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
+  const previousValues = readEnvValues(previous);
+  // Re-running setup must not invalidate a key slskd is already serving. Only generate when absent.
+  const existingKey = previousValues.get("SLSKD_API_KEY") ?? "";
+  const apiKey = existingKey.trim() === "" ? generateApiKey() : existingKey.trim();
+  const slskdUrl = "http://127.0.0.1:5030";
+
+  // A configured install that already runs must be changed deliberately. Overwriting .env for a different
+  // account or folder silently breaks the container that is running, so that needs `confirmReplace`.
+  const alreadyConfigured =
+    existingKey.trim() !== "" && (previousValues.get("SLSKD_DOWNLOADS_HOST_DIR") ?? "").trim() !== "";
+  const changesExistingConnection =
+    alreadyConfigured &&
+    ((previousValues.get("SLSKD_SLSK_USERNAME") ?? "") !== input.soulseekUsername.trim() ||
+      (previousValues.get("SLSKD_SLSK_PASSWORD") ?? "") !== input.soulseekPassword);
+  if (changesExistingConnection && input.confirmReplace !== true) {
+    throw new Error(
+      "This install is already configured with a different Soulseek account. Setup would stop the running slskd " +
+        "and log in as someone else. Confirm to replace it.",
+    );
+  }
+
+  writeFileSync(
+    envPath,
+    setEnvValues(previous, {
+      SLSKD_SLSK_USERNAME: input.soulseekUsername.trim(),
+      SLSKD_SLSK_PASSWORD: input.soulseekPassword,
+      SLSKD_API_KEY: apiKey,
+      SLSKD_URL: slskdUrl,
+      SLSKD_DOWNLOADS_HOST_DIR: downloadsDir,
+      SLSKD_INCOMPLETE_HOST_DIR: incompleteDir,
+      PUID: String(process.getuid?.() ?? 1000),
+      PGID: String(process.getgid?.() ?? 1000),
+    }),
+    { mode: 0o600 },
+  );
+
+  // Everything the app reads can live in the database from here on.
+  saveRuntimeSettings(db, { libraryDir, discogs: input.discogs });
+
+  const connection: SlskdConnection = { baseUrl: slskdUrl, apiKey };
+  const probe = options.probe ?? ((target: SlskdConnection) => probeSlskd(target, 20, 1_500));
+
+  let slskdReachable = false;
+  let composeNote = "";
+  if (input.startContainers) {
+    const compose = options.compose ?? ((args: string[]) => runCompose(options.repoRoot, args));
+    const up = await compose(["up", "-d"]);
+    if (!up.ok) {
+      // Leave the setup unfinished so the wizard can be retried once Docker is running.
+      return {
+        ok: false,
+        slskdReachable: false,
+        message: `Could not start the containers. Is Docker running? ${up.output}`.trim(),
+        envPath,
+      };
+    }
+    slskdReachable = await probe(connection);
+    if (!slskdReachable) {
+      // A new API key only reaches the container when it is recreated, not when Compose thinks
+      // nothing changed. This is the re-run case, and it costs one recreate.
+      const forced = await compose(["up", "-d", "--force-recreate", "slskd"]);
+      composeNote = forced.ok ? "" : ` Docker said: ${forced.output}`;
+      slskdReachable = forced.ok && (await probe(connection));
+    }
+  }
+
+  writeSetting(db, ONBOARDING_DONE_KEY, "1");
+  const message = input.startContainers
+    ? slskdReachable
+      ? "slskd answered and is logged in to Soulseek. Restart the app to connect it."
+      : `The containers started but slskd did not answer yet. Check \`docker compose logs slskd\`, then use Retry in Settings.${composeNote}`
+    : "Settings saved. Start the containers with `docker compose up -d`, then restart the app.";
+  return { ok: true, slskdReachable, message, envPath };
+};
+
+// Used by the Settings screen to re-check an existing install after the user fixes Docker or the router.
+export const checkSlskdHealth = async (connection: SlskdConnection | null): Promise<boolean> => {
+  if (connection === null) return false;
+  return probeSlskd(connection, 1, 0);
+};
+
+// Port forwarding is the one step no wizard can perform: it lives in the router's admin page.
+// Reachability is published by an external service, so it answers for the public internet, not this LAN.
+export const checkListenPort = async (port = 50300): Promise<{ reachable: boolean; detail: string }> => {
+  try {
+    const response = await fetch(`https://ifconfig.co/port/${port}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return { reachable: false, detail: `The check answered HTTP ${response.status}.` };
+    const body = (await response.json()) as { reachable?: unknown };
+    return body.reachable === true
+      ? { reachable: true, detail: "Port 50300 is reachable from the internet." }
+      : { reachable: false, detail: "Port 50300 is not reachable. See the port forwarding step in the README." };
+  } catch {
+    return { reachable: false, detail: "The reachability check could not be reached. Check your network." };
+  }
+};

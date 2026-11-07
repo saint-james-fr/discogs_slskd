@@ -2,6 +2,7 @@ import { DOWNLOAD_STATE, RELEASE_STATUS, type ReleaseStatus } from "../db/schema
 import { emitChange } from "../live/events.ts";
 import { finalizeRelease } from "../library/finalize-release.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { resetAutoRetryAttempts } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
 
@@ -53,8 +54,11 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     const firstError = deps.db
       .prepare("SELECT error_message FROM downloads WHERE release_id = ? AND state = 'failed' AND error_message IS NOT NULL ORDER BY id LIMIT 1")
       .get(releaseId) as { error_message: string } | undefined;
-    const reason = firstError ? `: ${firstError.error_message}` : "";
-    const message = `${counts.failed} of ${counts.total} files failed${reason}. Retry to re-queue them.`;
+    // Row errors carry their own "Retry." hint (they are shown alone in the release panel). Here the sentence
+    // continues with what happens next, so that trailing hint and the final period are dropped first.
+    const reason = firstError ? `: ${firstError.error_message.replace(/(?:\.\s*)?Retry\.?$/, "")}` : "";
+    const next = loadAutoRetrySettings(deps.db).enabled ? "Auto-retry re-queues them." : "Retry to re-queue them.";
+    const message = `${counts.failed} of ${counts.total} files failed${reason}. ${next}`;
     setStatus(deps, releaseId, RELEASE_STATUS.failed, message);
     logActivity(deps.db, { level: "error", scope: "download", releaseId, message });
     return;

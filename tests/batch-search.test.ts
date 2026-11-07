@@ -15,7 +15,7 @@ import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import type { SlskdFile } from "../src/slskd/types.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 const API_KEY = FAKE_API_KEY;
 
@@ -467,18 +467,26 @@ describe("batch search against a fake slskd", () => {
       const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
       await app.ready();
 
+      // One letter keeps the set under the 2,000 cap while still being far more than one page. Seeded here rather
+      // than relying on the fixture's size, so trimming the fixture cannot silently make this a one-page test.
+      const insert = db.prepare(
+        `INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at)
+         VALUES (?, 'Z', 'Zed', 'Zed', 'Seed', 'not_searched', '2026-01-01', '2026-01-01')`,
+      );
+      for (let id = 800_000; id < 800_200; id += 1) insert.run(id);
+
       // One letter keeps the set under the 2,000 cap while still being far more than one page.
       const matched = (
         db
           .prepare(
-            "SELECT COUNT(*) AS n FROM releases WHERE status = 'not_searched' AND UPPER(SUBSTR(artist_normalized, 1, 1)) = 'A'",
+            "SELECT COUNT(*) AS n FROM releases WHERE status = 'not_searched' AND UPPER(SUBSTR(artist_normalized, 1, 1)) = 'Z'",
           )
           .get() as { n: number }
       ).n;
       const response = await app.inject({
         method: "POST",
         url: "/api/batches",
-        payload: { filter: { statuses: ["not_searched"], letter: "A" } },
+        payload: { filter: { statuses: ["not_searched"], letter: "Z" } },
       });
 
       expect(response.statusCode).toBe(202);
@@ -515,7 +523,11 @@ describe("batch search against a fake slskd", () => {
         `INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at)
          VALUES (?, 'X', 'Seed', 'Seed', 'Seed', 'not_searched', '2026-01-01', '2026-01-01')`,
       );
-      for (let id = 900_000; id < 900_010; id += 1) insert.run(id);
+      const cap = (
+        db.prepare("SELECT COUNT(*) AS n FROM releases WHERE status = 'not_searched'").get() as { n: number }
+      ).n;
+      // Past the 2,000 cap whatever the fixture size.
+      for (let id = 900_000; id < 900_000 + Math.max(10, 2_001 - cap); id += 1) insert.run(id);
 
       const response = await app.inject({
         method: "POST",

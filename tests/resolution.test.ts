@@ -55,16 +55,30 @@ describe("isIncomplete", () => {
 });
 
 describe("isContested", () => {
-  it("flags a lower tier that holds more files", () => {
+  it("flags a top candidate that is short of tracks a lower tier holds", () => {
+    // 1 file against peers offering 7, and a lower tier holds the 7.
     const top = row({ id: 1, quality_tier: "flac", file_count: 1 });
     const fuller = row({ id: 2, quality_tier: "mp3_320", file_count: 7 });
     expect(isContested(top, [top, fuller])).toBe(true);
+  });
+
+  it("does not flag a complete-looking top that a lower tier merely outnumbers", () => {
+    // The 7-file FLAC is a maxi single against a 9-file CD single: nothing is missing, only more versions exist.
+    // Flagging this held 16 of 29 releases on a real collection and left the bulk button with nothing to send.
+    const top = row({ id: 1, quality_tier: "flac", file_count: 7 });
+    expect(isContested(top, [top, row({ id: 2, quality_tier: "mp3_320", file_count: 9 })])).toBe(false);
   });
 
   it("does not flag the same tier one file apart, nor a lower tier with fewer files", () => {
     const top = row({ id: 1, quality_tier: "flac", file_count: 4 });
     expect(isContested(top, [top, row({ id: 2, quality_tier: "flac", file_count: 5 })])).toBe(false);
     expect(isContested(top, [top, row({ id: 2, quality_tier: "mp3_320", file_count: 4 })])).toBe(false);
+  });
+
+  it("does not flag a short folder when nobody offers a complete copy", () => {
+    // Every peer has one file: a single, not a missing disk. No reference, no flag.
+    const top = row({ id: 1, quality_tier: "flac", file_count: 1 });
+    expect(isContested(top, [top, row({ id: 2, quality_tier: "mp3_320", file_count: 1 })])).toBe(false);
   });
 });
 
@@ -212,6 +226,11 @@ describe("the list flag and the dialog agree", () => {
     seedRelease(3, [
       { tier: "flac", files: 8 },
       { tier: "mp3_320", files: 3 },
+    ]);
+    // Not contested: the FLAC is complete, the MP3 simply carries two more versions of the same tracks.
+    seedRelease(4, [
+      { tier: "flac", files: 7 },
+      { tier: "mp3_320", files: 9 },
     ]);
 
     const page = listReleases(db, { status: "candidates_found", limit: 50, offset: 0 }, new Map());

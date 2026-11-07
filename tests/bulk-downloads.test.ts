@@ -17,7 +17,7 @@ import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helper
 import { createMemoryClock } from "./helpers/memory-clock.ts";
 import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -114,7 +114,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, service);
 
-    expect(result).toEqual({ queued: 2, belowFloor: 0, contested: [], skipped: [] });
+    expect(result).toEqual({ queued: 2, belowFloor: 0, incomplete: [], skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-b", expectedSecond]);
     expect(fake.enqueued.every((batch) => batch.files.length === 3)).toBe(true);
     expect(releaseStatus(withCandidates)).toBe("queued");
@@ -140,7 +140,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, withClock, [release]);
 
-    expect(result).toEqual({ queued: 1, belowFloor: 0, contested: [], skipped: [] });
+    expect(result).toEqual({ queued: 1, belowFloor: 0, incomplete: [], skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-a"]);
   });
 
@@ -179,7 +179,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, service, [lowRelease, goodRelease]);
 
-    expect(result).toEqual({ queued: 1, belowFloor: 1, contested: [], skipped: [] });
+    expect(result).toEqual({ queued: 1, belowFloor: 1, incomplete: [], skipped: [] });
     expect(releaseStatus(lowRelease)).toBe("candidates_found");
     expect(releaseStatus(goodRelease)).toBe("queued");
     expect(fake.enqueued).toHaveLength(1);
@@ -312,7 +312,7 @@ describe("bulk download actions", () => {
     const response = await app.inject({ method: "POST", url: "/api/downloads/best" });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ queued: 1, belowFloor: 0, contested: [], skipped: [] });
+    expect(response.json()).toEqual({ queued: 1, belowFloor: 0, incomplete: [], skipped: [] });
     expect(releaseStatus(release)).toBe("queued");
     await app.close();
   });

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 
 import fastifyStatic from "@fastify/static";
@@ -43,6 +44,16 @@ import {
   type MatchSettings,
 } from "./settings/match-settings.ts";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES, isPageSize, loadPageSize, savePageSize, type PageSize } from "./settings/page-size.ts";
+import { loadRuntimeConfig, saveRuntimeSettings, type RuntimePatch } from "./settings/runtime-settings.ts";
+import {
+  applySetup,
+  checkListenPort,
+  checkSlskdHealth,
+  readOnboardingState,
+  type SetupInput,
+} from "./onboarding/setup.ts";
+import { pickFolder } from "./onboarding/folder-picker.ts";
+import { readPrerequisites } from "./onboarding/prerequisites.ts";
 import { openFolder } from "./system/open-folder.ts";
 
 const MAX_CSV_BYTES = 20 * 1024 * 1024;
@@ -52,6 +63,9 @@ const MAX_SEARCH_LENGTH = 200;
 export type BuildAppOptions = {
   config: AppConfig;
   webDistDir?: string;
+  // Where docker-compose.yml and .env live. The setup wizard writes .env here and runs compose here.
+  // Defaults to the working directory, which is where the app is started from.
+  repoRoot?: string;
   // Null when slskd is not configured. Batch endpoints then respond 503.
   batchRunner?: BatchRunner | null;
   // Null when slskd is not configured. Queue and retry then respond 503.
@@ -72,9 +86,13 @@ export type SettingsResponse = MatchSettings & {
   autoRetry: AutoRetrySettings;
   batchSize: number;
   searchConcurrency: number;
+  searchTimeoutMs: number;
   libraryDir: string;
   slskdConfigured: boolean;
+  slskdUrl: string;
   discogsConfigured: boolean;
+  // Username only, never the token. Shown so the user can tell which account is connected.
+  discogsUsername: string | null;
 };
 
 const MAX_BATCH_REQUEST = 2000;
@@ -187,16 +205,26 @@ const parseIntParam = (value: unknown, fallback: number, min: number, max: numbe
 export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyInstance => {
   const app = Fastify({ logger: false });
 
-  const readSettings = (): SettingsResponse => ({
-    ...loadMatchSettings(db),
-    pageSize: loadPageSize(db),
-    autoRetry: loadAutoRetrySettings(db),
-    batchSize: options.config.batchSize,
-    searchConcurrency: options.config.searchConcurrency,
-    libraryDir: options.config.libraryDir,
-    slskdConfigured: options.config.slskd !== null,
-    discogsConfigured: options.config.discogs !== null,
-  });
+  // Services capture their settings at boot, but these fields can change in the browser. Reading them
+  // through the database means the Settings screen shows what is stored, and the next boot applies it.
+  const runtimeConfig = () => loadRuntimeConfig(db, options.config);
+
+  const readSettings = (): SettingsResponse => {
+    const runtime = runtimeConfig();
+    return {
+      ...loadMatchSettings(db),
+      pageSize: loadPageSize(db),
+      autoRetry: loadAutoRetrySettings(db),
+      batchSize: runtime.batchSize,
+      searchConcurrency: runtime.searchConcurrency,
+      searchTimeoutMs: runtime.searchTimeoutMs,
+      libraryDir: runtime.libraryDir,
+      slskdConfigured: runtime.slskd !== null,
+      slskdUrl: runtime.slskd?.baseUrl ?? "",
+      discogsConfigured: runtime.discogs !== null,
+      discogsUsername: runtime.discogs?.username ?? null,
+    };
+  };
 
   // The import endpoint takes the raw CSV as the request body.
   app.addContentTypeParser(
@@ -490,6 +518,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       tierOrder?: unknown;
       floorTier?: unknown;
       autoRetry?: unknown;
+      batchSize?: unknown;
+      searchConcurrency?: unknown;
+      searchTimeoutMs?: unknown;
+      libraryDir?: unknown;
+      discogs?: unknown;
     };
     const patch: Partial<MatchSettings> = {};
     let pageSize: PageSize | undefined;
@@ -544,12 +577,118 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     saveMatchSettings(db, patch);
     if (pageSize !== undefined) savePageSize(db, pageSize);
     if (autoRetry !== undefined) saveAutoRetrySettings(db, autoRetry);
+
+    // Numbers and folders validated in one place, so a bad value is rejected before it is stored.
+    let runtimePatch: RuntimePatch = {};
+    if (body.batchSize !== undefined) runtimePatch.batchSize = body.batchSize as number;
+    if (body.searchConcurrency !== undefined) runtimePatch.searchConcurrency = body.searchConcurrency as number;
+    if (body.searchTimeoutMs !== undefined) runtimePatch.searchTimeoutMs = body.searchTimeoutMs as number;
+    if (body.libraryDir !== undefined) {
+      if (typeof body.libraryDir !== "string") {
+        return reply.code(400).send({ error: "libraryDir must be a string." });
+      }
+      runtimePatch.libraryDir = body.libraryDir;
+    }
+    if (body.discogs !== undefined) {
+      if (body.discogs === null) {
+        runtimePatch.discogs = null;
+      } else {
+        const raw = body.discogs as { username?: unknown; token?: unknown };
+        if (typeof raw.username !== "string" || typeof raw.token !== "string") {
+          return reply.code(400).send({ error: "discogs must be { username, token } or null." });
+        }
+        if (raw.username.trim() === "" || raw.token.trim() === "") {
+          return reply.code(400).send({ error: "Both a Discogs username and token are required." });
+        }
+        runtimePatch.discogs = { username: raw.username, token: raw.token };
+      }
+    }
+    try {
+      saveRuntimeSettings(db, runtimePatch);
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : "Invalid setting." });
+    }
     return readSettings();
+  });
+
+  // --- Setup wizard. Only reachable from this machine: it writes a file and can start Docker. ---
+  const isLoopback = (address: string | undefined): boolean =>
+    address !== undefined &&
+    (address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1" || address.startsWith("127."));
+
+  // Every setup route needs this, and the 403 body is the same, so it lives in one place.
+  const rejectRemote = (request: { ip: string | undefined }, reply: FastifyReply): FastifyReply | null =>
+    isLoopback(request.ip) ? null : reply.code(403).send({ error: "Setup is only available from this machine." });
+
+  app.get("/api/onboarding", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    return readOnboardingState(db, options.repoRoot ?? process.cwd());
+  });
+
+  // Docker, its daemon, and the slskd image, each with a link when something is missing. Read before the
+  // wizard asks anything, so a missing prerequisite is not discovered after both passwords are typed.
+  app.get("/api/onboarding/prerequisites", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    return readPrerequisites();
+  });
+
+  // Opens the native folder dialog on the machine running this app, and returns what was picked.
+  // The request stays open while the dialog does, which is why the client does not time it out.
+  app.post("/api/onboarding/pick-folder", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const body = (request.body ?? {}) as { startDir?: unknown };
+    const start = typeof body.startDir === "string" && body.startDir.trim() !== "" ? body.startDir.trim() : homedir();
+    return pickFolder(start);
+  });
+
+  app.post("/api/onboarding", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const body = (request.body ?? {}) as Partial<Record<keyof SetupInput, unknown>>;
+    const stringField = (key: keyof SetupInput): string =>
+      typeof body[key] === "string" ? (body[key] as string) : "";
+    const setup: SetupInput = {
+      downloadsDir: stringField("downloadsDir"),
+      incompleteDir: stringField("incompleteDir"),
+      libraryDir: stringField("libraryDir"),
+      soulseekUsername: stringField("soulseekUsername"),
+      soulseekPassword: stringField("soulseekPassword"),
+      discogs: null,
+      startContainers: body.startContainers !== false,
+      confirmReplace: body.confirmReplace === true,
+    };
+    const discogs = body.discogs as { username?: unknown; token?: unknown } | null | undefined;
+    if (discogs !== null && discogs !== undefined) {
+      if (typeof discogs.username !== "string" || typeof discogs.token !== "string") {
+        return reply.code(400).send({ error: "discogs must be { username, token } or null." });
+      }
+      setup.discogs =
+        discogs.username.trim() === "" || discogs.token.trim() === ""
+          ? null
+          : { username: discogs.username, token: discogs.token };
+    }
+    try {
+      return await applySetup(db, setup, { repoRoot: options.repoRoot ?? process.cwd() });
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : "Setup failed." });
+    }
+  });
+
+  // Re-checks an existing install after the user fixes Docker, a credential or the router.
+  app.post("/api/onboarding/check", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const slskdOk = await checkSlskdHealth(options.config.slskd);
+    const port = await checkListenPort();
+    return { slskd: slskdOk, port };
   });
 
   // Opens the folder where finished albums end up (LIBRARY_DIR) in the file manager.
   app.post("/api/library/open", async (_request, reply) => {
-    const libraryDir = options.config.libraryDir;
+    const libraryDir = runtimeConfig().libraryDir;
     if (libraryDir.trim() === "") {
       return reply.code(400).send({ error: "LIBRARY_DIR is not set." });
     }
@@ -577,13 +716,16 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     return { ok: true };
   });
 
-  app.get("/api/config", async () => ({
-    batchSize: options.config.batchSize,
-    searchConcurrency: options.config.searchConcurrency,
-    pageSize: loadPageSize(db),
-    // The resolution modal only offers to fetch a tracklist when Discogs can answer.
-    discogsConfigured: options.config.discogs !== null,
-  }));
+  app.get("/api/config", async () => {
+    const runtime = runtimeConfig();
+    return {
+      batchSize: runtime.batchSize,
+      searchConcurrency: runtime.searchConcurrency,
+      pageSize: loadPageSize(db),
+      // The resolution modal only offers to fetch a tracklist when Discogs can answer.
+      discogsConfigured: runtime.discogs !== null,
+    };
+  });
 
   app.get("/api/releases", async (request, reply) => {
     const query = request.query as Record<string, unknown>;

@@ -174,9 +174,100 @@ export const removeFromSearch = (releaseIds: number[]): Promise<RemoveFromSearch
 
 export const fetchSettings = (): Promise<SettingsResponse> => getJson("/api/settings");
 
+// Fields the setup wizard collects. Only the important ones: the rest have defaults.
+export type SetupRequest = {
+  downloadsDir: string;
+  incompleteDir: string;
+  libraryDir: string;
+  soulseekUsername: string;
+  soulseekPassword: string;
+  discogs: { username: string; token: string } | null;
+  startContainers: boolean;
+  // Sent only when the user confirmed replacing a different account already in .env.
+  confirmReplace?: boolean;
+};
+
+export type SetupResponse = {
+  ok: boolean;
+  slskdReachable: boolean;
+  message: string;
+  envPath: string;
+};
+
+export type SetupState = {
+  needsSetup: boolean;
+  defaults: {
+    downloadsDir: string;
+    incompleteDir: string;
+    libraryDir: string;
+    puid: number;
+    pgid: number;
+  };
+  composeAvailable: boolean;
+};
+
+export const fetchOnboarding = (): Promise<SetupState> => getJson("/api/onboarding");
+export const runSetup = async (request: SetupRequest): Promise<SetupResponse> => {
+  const response = await fetch("/api/onboarding", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const data = (await response.json()) as SetupResponse & { error?: string };
+  if (!response.ok) throw new Error(data.error ?? `Setup failed with ${response.status}`);
+  return data;
+};
+
+export type SetupCheck = { slskd: boolean; port: { reachable: boolean; detail: string } };
+
+export const checkSetup = (): Promise<SetupCheck> => postJson("/api/onboarding/check");
+
+// One entry per thing that must exist before setup can start. `url` is where to install it.
+export type Prerequisite = {
+  id: "docker" | "daemon" | "image";
+  label: string;
+  ok: boolean;
+  detail: string;
+  url?: string;
+};
+
+export type Prerequisites = { ok: boolean; checks: Prerequisite[] };
+
+export const fetchPrerequisites = (): Promise<Prerequisites> => getJson("/api/onboarding/prerequisites");
+
+// Opens the native folder dialog on the server's machine. Blocks until the user picks or cancels,
+// so there is no timeout: the dialog is waiting for a human, not the other way round.
+export type PickFolderResult =
+  | { kind: "picked"; path: string }
+  | { kind: "cancelled" }
+  | { kind: "unavailable"; reason: string };
+
+export const pickFolder = async (startDir: string): Promise<PickFolderResult> => {
+  const response = await fetch("/api/onboarding/pick-folder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ startDir }),
+  });
+  if (!response.ok) {
+    throw new Error(`Could not open the folder dialog (HTTP ${response.status}).`);
+  }
+  return (await response.json()) as PickFolderResult;
+};
+
+// Runtime settings that live in the database, so the wizard and Settings write the same values.
+export type RuntimeSettingsPatch = {
+  batchSize?: number;
+  searchConcurrency?: number;
+  searchTimeoutMs?: number;
+  libraryDir?: string;
+  discogs?: { username: string; token: string } | null;
+};
+
 export const saveSettings = async (
-  patch: Partial<MatchSettings> & { pageSize?: PageSize; autoRetry?: Partial<AutoRetrySettings> },
-): Promise<SettingsResponse> => {  const response = await fetch("/api/settings", {
+  patch: Partial<MatchSettings> &
+    RuntimeSettingsPatch & { pageSize?: PageSize; autoRetry?: Partial<AutoRetrySettings> },
+): Promise<SettingsResponse> => {
+  const response = await fetch("/api/settings", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
@@ -225,7 +316,7 @@ export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
   postJson(`/api/releases/${releaseId}/open`);
 
 // Sends the top-ranked candidate of the given releases, or of every release waiting with candidates when no ids are given.
-// A release whose candidates disagree on quality and completeness is left in the list and reported in `contested`.
+// A release whose best candidate is missing tracks a peer proves exist is left in the list and reported in `incomplete`.
 export const queueBestCandidates = (releaseIds?: number[]): Promise<BulkQueueResult> =>
   postJson("/api/downloads/best", releaseIds === undefined ? undefined : { releaseIds });
 

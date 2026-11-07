@@ -21,7 +21,7 @@ import { listReleases } from "../src/releases/list-releases.ts";
 import { getReleaseDetail } from "../src/releases/release-detail.ts";
 import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
-const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 
 const at = (iso: string): Date => new Date(iso);
 

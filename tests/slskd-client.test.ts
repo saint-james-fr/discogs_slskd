@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig } from "../src/config.ts";
+import { loadConfig, requireRedisUrl } from "../src/config.ts";
 import { createSlskdClient, SlskdError } from "../src/slskd/client.ts";
 import { FAKE_API_KEY, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
 
@@ -77,6 +77,24 @@ describe("SEARCH_TIMEOUT_MS", () => {
 
   it("reads the value from the environment", () => {
     expect(loadConfig({ SEARCH_TIMEOUT_MS: "20000" }).searchTimeoutMs).toBe(20_000);
+  });
+});
+
+// A fresh clone has no .env: the wizard writes one, and it can only do that if the server started first.
+// Anything required only by the wizard's own output must therefore not be required at boot.
+describe("booting a fresh clone", () => {
+  it("loads with nothing set, so the setup wizard can be served", () => {
+    expect(() => loadConfig({})).not.toThrow();
+    expect(requireRedisUrl({})).toBe("redis://localhost:6380");
+  });
+
+  it("does not demand LIBRARY_DIR, which the wizard stores in the database instead", () => {
+    const config = loadConfig({ SLSKD_API_KEY: "key", SLSKD_DOWNLOADS_HOST_DIR: "/d", SLSKD_INCOMPLETE_HOST_DIR: "/i" });
+    expect(config.libraryDir).toBe("");
+  });
+
+  it("prefers REDIS_URL when it is set", () => {
+    expect(requireRedisUrl({ REDIS_URL: "redis://other:6390" })).toBe("redis://other:6390");
   });
 });
 
