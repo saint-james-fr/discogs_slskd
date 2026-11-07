@@ -49,6 +49,17 @@ describe("stream reader at startup", () => {
     error.mockRestore();
   });
 
+  it("publishes without failing when the write happens before the connection opens", async () => {
+    // Same order as server.ts: connect is not awaited, and a resumed batch publishes at once.
+    const late = createRedis(TEST_REDIS_URL);
+    void late.connect();
+
+    await createStreamPublisher(late)({ kind: "batch", batchId: "early" });
+
+    expect(await redis.xlen(STREAM_KEY)).toBe(1);
+    late.disconnect();
+  });
+
   it("rejects when Redis cannot take the write, so the failure is logged rather than lost", async () => {
     // Nothing listens on port 1, and the connection is never opened, so every command fails.
     const dead = createRedis("redis://127.0.0.1:1", 1_000);

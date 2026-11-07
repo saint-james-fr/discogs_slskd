@@ -39,7 +39,20 @@ export const compareStreamIds = (a: string, b: string): number => {
   return Number(aSeq) - Number(bSeq);
 };
 
+// The server starts the resume of interrupted work before the shared connection opens, so writes can arrive while
+// ioredis is still connecting. Those fail at once (no offline queue), losing changes that did nothing wrong. Wait
+// for that first connection, but not forever: a real outage must still fail, so browsers get told to resync.
+const waitForFirstConnection = async (redis: Redis): Promise<void> => {
+  const deadline = Date.now() + COMMAND_TIMEOUT_MS;
+  while (redis.status === "connecting" && Date.now() < deadline) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, CONNECTING_POLL_MS);
+    });
+  }
+};
+
 export const createStreamPublisher = (redis: Redis): ChangePublisher => async (change: LiveChange) => {
+  await waitForFirstConnection(redis);
   const oldestAllowed = `${Date.now() - MAX_AGE_MS}-0`;
   // exec() resolves with one [error, result] pair per command. A failed command does not reject it, so check them.
   const results = await redis
