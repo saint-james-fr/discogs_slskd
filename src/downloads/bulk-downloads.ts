@@ -3,8 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import type { BatchRunner, SkippedRelease } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
+import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
 import type { DownloadService } from "./download-service.ts";
 import { formatMinutes } from "./offline-peers.ts";
 import { sleep } from "./sleep.ts";
@@ -15,6 +17,8 @@ const BULK_PACE_MS = 1000;
 export type BulkQueueResult = {
   // Releases whose best candidate was sent to slskd in full.
   queued: number;
+  // Among those, the releases whose best candidate sits below the quality floor. Still sent, but worth a look.
+  belowFloor: number;
   skipped: SkippedRelease[];
 };
 
@@ -44,8 +48,9 @@ export const queueBestCandidates = async (
   downloads: DownloadService,
   releaseIds?: number[],
 ): Promise<BulkQueueResult> => {
-  const result: BulkQueueResult = { queued: 0, skipped: [] };
+  const result: BulkQueueResult = { queued: 0, belowFloor: 0, skipped: [] };
   const waiting = new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
+  const { tierOrder, floorTier } = loadMatchSettings(db);
   const targets = releaseIds ?? [...waiting];
   for (const [index, releaseId] of targets.entries()) {
     if (!waiting.has(releaseId)) {
@@ -76,6 +81,7 @@ export const queueBestCandidates = async (
         result.skipped.push({ releaseId, reason: `${sent.failed} files not accepted by slskd.` });
       } else {
         result.queued += 1;
+        if (isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) result.belowFloor += 1;
       }
     } catch (error) {
       result.skipped.push({ releaseId, reason: errorMessageOf(error) });

@@ -67,6 +67,8 @@ describe("settings, downloads view filter and library folder", () => {
     expect(response.json()).toEqual({
       mode: "strict",
       catalogSignal: true,
+      tierOrder: ["flac", "wav", "alac", "mp3_320", "mp3_low", "other"],
+      floorTier: null,
       pageSize: 100,
       batchSize: 25,
       searchConcurrency: 2,
@@ -83,7 +85,7 @@ describe("settings, downloads view filter and library folder", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ mode: "loose", catalogSignal: false });
-    expect(loadMatchSettings(db)).toEqual({ mode: "loose", catalogSignal: false });
+    expect(loadMatchSettings(db)).toMatchObject({ mode: "loose", catalogSignal: false });
 
     const partial = await app.inject({ method: "PUT", url: "/api/settings", payload: { mode: "strict" } });
     expect(partial.json()).toMatchObject({ mode: "strict", catalogSignal: false });
@@ -100,12 +102,39 @@ describe("settings, downloads view filter and library folder", () => {
     expect((await app.inject({ method: "GET", url: "/api/settings" })).json()).toMatchObject({ pageSize: 50 });
   });
 
-  it("rejects an unknown mode or a non-boolean catalog flag", async () => {
-    const badMode = await app.inject({ method: "PUT", url: "/api/settings", payload: { mode: "fuzzy" } });
+  it("saves the quality order and floor, and rejects an order that is not every tier once", async () => {
+    const order = ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"];
+    const saved = await app.inject({
+      method: "PUT",
+      url: "/api/settings",
+      payload: { tierOrder: order, floorTier: "mp3_320" },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ tierOrder: order, floorTier: "mp3_320" });
+
+    const short = await app.inject({ method: "PUT", url: "/api/settings", payload: { tierOrder: ["wav", "flac"] } });
+    expect(short.statusCode).toBe(400);
+    const repeat = await app.inject({
+      method: "PUT",
+      url: "/api/settings",
+      payload: { tierOrder: ["wav", "wav", "alac", "mp3_320", "mp3_low", "other"] },
+    });
+    expect(repeat.statusCode).toBe(400);
+    const badFloor = await app.inject({ method: "PUT", url: "/api/settings", payload: { floorTier: "ogg" } });
+    expect(badFloor.statusCode).toBe(400);
+
+    // A rejected save leaves the last good values in place.
+    expect(loadMatchSettings(db)).toMatchObject({ tierOrder: order, floorTier: "mp3_320" });
+
+    const cleared = await app.inject({ method: "PUT", url: "/api/settings", payload: { floorTier: null } });
+    expect(cleared.json()).toMatchObject({ floorTier: null });
+  });
+
+  it("rejects an unknown mode or a non-boolean catalog flag", async () => {    const badMode = await app.inject({ method: "PUT", url: "/api/settings", payload: { mode: "fuzzy" } });
     expect(badMode.statusCode).toBe(400);
     const badFlag = await app.inject({ method: "PUT", url: "/api/settings", payload: { catalogSignal: "yes" } });
     expect(badFlag.statusCode).toBe(400);
-    expect(loadMatchSettings(db)).toEqual({ mode: "strict", catalogSignal: true });
+    expect(loadMatchSettings(db)).toMatchObject({ mode: "strict", catalogSignal: true });
   });
 
   it("filters the list to several statuses at once for the Downloads view", async () => {

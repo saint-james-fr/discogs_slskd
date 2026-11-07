@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyAudio, extensionOf } from "../src/search/audio.ts";
+import { classifyAudio, extensionOf, isBelowFloor, type QualityTier } from "../src/search/audio.ts";
 import { buildCandidates, type CandidateDraft } from "../src/search/group-candidates.ts";
 import {
   compareCandidates,
@@ -9,11 +9,11 @@ import {
   type ReleaseForMatch,
 } from "../src/search/match.ts";
 import { buildSearchText } from "../src/search/build-query.ts";
-import type { MatchSettings } from "../src/settings/match-settings.ts";
+import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from "../src/settings/match-settings.ts";
 import type { SlskdFile, SlskdSearchResponse } from "../src/slskd/types.ts";
 
-const STRICT: MatchSettings = { mode: "strict", catalogSignal: true };
-const LOOSE: MatchSettings = { mode: "loose", catalogSignal: true };
+const STRICT: MatchSettings = { ...DEFAULT_MATCH_SETTINGS };
+const LOOSE: MatchSettings = { ...DEFAULT_MATCH_SETTINGS, mode: "loose" };
 
 const file = (overrides: Partial<SlskdFile> & { filename: string }): SlskdFile => ({
   size: 1000,
@@ -156,7 +156,7 @@ describe("matchCandidate", () => {
     const result = matchCandidate(
       draftWith({ folderText: "daft punk discovery virgin 1234" }),
       release,
-      { mode: "strict", catalogSignal: false },
+      { ...DEFAULT_MATCH_SETTINGS, catalogSignal: false },
     );
     expect(result.matchStrength).toBe("strict");
   });
@@ -173,6 +173,21 @@ describe("ranking", () => {
     const flac = { draft: draftWith({ tier: "flac", uploadSpeed: 10 }), score: 1, matchStrength: "strict" };
     const mp3 = { draft: draftWith({ tier: "mp3_320", uploadSpeed: 9999 }), score: 1, matchStrength: "strict" };
     expect([mp3, flac].sort(compareCandidates)[0]).toBe(flac);
+  });
+
+  it("follows the tier order from settings, so WAV can outrank FLAC", () => {
+    const flac = { draft: draftWith({ tier: "flac" }), score: 1, matchStrength: "strict" };
+    const wav = { draft: draftWith({ tier: "wav" }), score: 1, matchStrength: "strict" };
+    const order: QualityTier[] = ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"];
+    expect([flac, wav].sort((a, b) => compareCandidates(a, b, order))[0]).toBe(wav);
+  });
+
+  it("flags a tier below the floor, and nothing when there is no floor", () => {
+    const order = DEFAULT_MATCH_SETTINGS.tierOrder;
+    expect(isBelowFloor(order, "mp3_low", "mp3_320")).toBe(true);
+    expect(isBelowFloor(order, "mp3_320", "mp3_320")).toBe(false);
+    expect(isBelowFloor(order, "flac", "mp3_320")).toBe(false);
+    expect(isBelowFloor(order, "mp3_low", null)).toBe(false);
   });
 
   it("breaks ties on speed, then free slots, then queue", () => {

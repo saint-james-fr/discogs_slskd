@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { isDemoted, recentQueueExpiries } from "../downloads/peer-memory.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
 import type { QualityTier } from "./audio.ts";
 import { compareRankable } from "./match.ts";
 import { toCheckVerdict } from "./transcode-check.ts";
@@ -33,9 +34,10 @@ const rankableOf = (row: CandidateRow) => ({
 });
 
 // Candidates of one search, best first. The review panel and "download best" both read this order, so rank 1 is the same everywhere.
-// A peer whose queued files recently expired sorts after the others. Within each group the usual order holds.
+// The quality preference from Settings decides the tier order. A peer whose queued files recently expired sorts after the others.
 export const rankedCandidateRows = (db: DatabaseSync, releaseId: number, searchId: number): CandidateRow[] => {
   const expiries = recentQueueExpiries(db, new Date());
+  const { tierOrder } = loadMatchSettings(db);
   return (
     db
       .prepare(
@@ -48,6 +50,6 @@ export const rankedCandidateRows = (db: DatabaseSync, releaseId: number, searchI
   ).sort(
     (a, b) =>
       Number(isDemoted(expiries, a.peer_username)) - Number(isDemoted(expiries, b.peer_username)) ||
-      compareRankable(rankableOf(a), rankableOf(b)),
+      compareRankable(rankableOf(a), rankableOf(b), tierOrder),
   );
 };

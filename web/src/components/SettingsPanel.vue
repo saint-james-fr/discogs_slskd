@@ -4,7 +4,9 @@ import { computed, onMounted, ref } from "vue";
 import type { SettingsResponse } from "../../../src/app.ts";
 import type { MatchMode } from "../../../src/settings/match-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
+import type { QualityTier } from "../../../src/search/audio.ts";
 import { fetchSettings, saveSettings } from "../api.ts";
+import { TIER_LABELS } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 
 const emit = defineEmits<{ saved: [settings: SettingsResponse] }>();
@@ -13,24 +15,45 @@ const settings = ref<SettingsResponse | null>(null);
 const draftMode = ref<MatchMode>("strict");
 const draftCatalogSignal = ref(true);
 const draftPageSize = ref<PageSize>(100);
+// Best first. The arrows move a tier one place, which is all the control this needs.
+const draftTierOrder = ref<QualityTier[]>([]);
+const draftFloorTier = ref<QualityTier | null>(null);
 const loadError = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const isSaving = ref(false);
 const savedNotice = ref(false);
+
+const sameOrder = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((tier, index) => tier === b[index]);
 
 const isDirty = computed(
   () =>
     settings.value !== null &&
     (draftMode.value !== settings.value.mode ||
       draftCatalogSignal.value !== settings.value.catalogSignal ||
-      draftPageSize.value !== settings.value.pageSize),
-  );
+      draftPageSize.value !== settings.value.pageSize ||
+      draftFloorTier.value !== settings.value.floorTier ||
+      !sameOrder(draftTierOrder.value, settings.value.tierOrder)),
+);
 
 const applySettings = (next: SettingsResponse): void => {
   settings.value = next;
   draftMode.value = next.mode;
   draftCatalogSignal.value = next.catalogSignal;
   draftPageSize.value = next.pageSize;
+  draftTierOrder.value = [...next.tierOrder];
+  draftFloorTier.value = next.floorTier;
+};
+
+// Swaps the tier with its neighbour, or leaves the order alone at either end.
+const moveTier = (index: number, delta: -1 | 1): void => {
+  const target = index + delta;
+  if (target < 0 || target >= draftTierOrder.value.length) return;
+  const next = [...draftTierOrder.value];
+  const [moved] = next.splice(index, 1);
+  if (moved === undefined) return;
+  next.splice(target, 0, moved);
+  draftTierOrder.value = next;
 };
 
 const load = async (): Promise<void> => {
@@ -51,6 +74,8 @@ const save = async (): Promise<void> => {
       mode: draftMode.value,
       catalogSignal: draftCatalogSignal.value,
       pageSize: draftPageSize.value,
+      tierOrder: draftTierOrder.value,
+      floorTier: draftFloorTier.value,
     });
     applySettings(next);
     emit("saved", next);
@@ -105,6 +130,46 @@ onMounted(load);
         <input v-model="draftCatalogSignal" type="checkbox" />
         <span>Catalog number bonus: a catalog number found in the folder name raises the score.</span>
       </label>
+
+      <h2><AppIcon name="sliders" /> Quality</h2>
+      <fieldset class="group">
+        <legend>Preference, best first</legend>
+        <ol class="tiers">
+          <li v-for="(tier, index) in draftTierOrder" :key="tier">
+            <span>{{ TIER_LABELS[tier] ?? tier }}</span>
+            <button
+              type="button"
+              class="link"
+              :disabled="index === 0"
+              :aria-label="`Move ${TIER_LABELS[tier] ?? tier} up`"
+              @click="moveTier(index, -1)"
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              class="link"
+              :disabled="index === draftTierOrder.length - 1"
+              :aria-label="`Move ${TIER_LABELS[tier] ?? tier} down`"
+              @click="moveTier(index, 1)"
+            >
+              ↓
+            </button>
+          </li>
+        </ol>
+      </fieldset>
+
+      <label class="field">
+        <span>Flag candidates below</span>
+        <select v-model="draftFloorTier">
+          <option :value="null">Nothing (no flag)</option>
+          <option v-for="tier in draftTierOrder" :key="tier" :value="tier">{{ TIER_LABELS[tier] ?? tier }}</option>
+        </select>
+      </label>
+      <p class="muted">
+        Below the floor, a candidate is still listed and still downloads when it is the only one. It is marked red so
+        you know it is a fallback.
+      </p>
 
       <div class="actions">
         <button type="button" class="primary" :disabled="!isDirty || isSaving" @click="save">
@@ -200,6 +265,19 @@ legend {
   align-items: center;
   gap: 6px;
   padding: 3px 8px;
+}
+.tiers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+}
+.tiers li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 0;
 }
 .facts {
   display: grid;

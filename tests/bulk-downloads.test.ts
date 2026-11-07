@@ -113,7 +113,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, service);
 
-    expect(result).toEqual({ queued: 2, skipped: [] });
+    expect(result).toEqual({ queued: 2, belowFloor: 0, skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-b", expectedSecond]);
     expect(fake.enqueued.every((batch) => batch.files.length === 3)).toBe(true);
     expect(releaseStatus(withCandidates)).toBe("queued");
@@ -139,7 +139,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, withClock, [release]);
 
-    expect(result).toEqual({ queued: 1, skipped: [] });
+    expect(result).toEqual({ queued: 1, belowFloor: 0, skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-a"]);
   });
 
@@ -295,7 +295,7 @@ describe("bulk download actions", () => {
     const response = await app.inject({ method: "POST", url: "/api/downloads/best" });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ queued: 1, skipped: [] });
+    expect(response.json()).toEqual({ queued: 1, belowFloor: 0, skipped: [] });
     expect(releaseStatus(release)).toBe("queued");
     await app.close();
   });

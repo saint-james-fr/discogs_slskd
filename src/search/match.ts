@@ -1,6 +1,6 @@
 import { foldText, normalizeForMatch } from "../import/normalize.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
-import { QUALITY_TIERS, type QualityTier } from "./audio.ts";
+import { DEFAULT_TIER_ORDER, tierRank, type QualityTier } from "./audio.ts";
 import type { CandidateDraft } from "./group-candidates.ts";
 import { CHECK_VERDICT, type CheckVerdict } from "./transcode-check.ts";
 
@@ -80,12 +80,16 @@ const isSuspect = (candidate: RankableCandidate): number => (candidate.check ===
 // A verified size beats an unverified one at the same tier. Suspect candidates never reach this step.
 const CHECK_ORDER: Record<CheckVerdict, number> = { clean: 0, unverified: 1, suspect: 2 };
 
-// Suspect last, whatever its tier. Then quality, then the size check, match score, peer speed, free slots, and shortest queue.
+// Suspect last, whatever its tier. Then the quality preference, then the size check, match score, peer speed, free slots, and shortest queue.
 // The panel uses this same order, so the rank shown matches the search.
-export const compareRankable = (a: RankableCandidate, b: RankableCandidate): number => {
+export const compareRankable = (
+  a: RankableCandidate,
+  b: RankableCandidate,
+  tierOrder: readonly QualityTier[] = DEFAULT_TIER_ORDER,
+): number => {
   const suspect = isSuspect(a) - isSuspect(b);
   if (suspect !== 0) return suspect;
-  const tier = QUALITY_TIERS[a.tier] - QUALITY_TIERS[b.tier];
+  const tier = tierRank(tierOrder, a.tier) - tierRank(tierOrder, b.tier);
   if (tier !== 0) return tier;
   const check = CHECK_ORDER[a.check] - CHECK_ORDER[b.check];
   if (check !== 0) return check;
@@ -95,7 +99,11 @@ export const compareRankable = (a: RankableCandidate, b: RankableCandidate): num
   return a.queueLength - b.queueLength;
 };
 
-export const compareCandidates = (a: ScoredCandidate, b: ScoredCandidate): number =>
+export const compareCandidates = (
+  a: ScoredCandidate,
+  b: ScoredCandidate,
+  tierOrder: readonly QualityTier[] = DEFAULT_TIER_ORDER,
+): number =>
   compareRankable(
     {
       tier: a.draft.tier,
@@ -113,6 +121,7 @@ export const compareCandidates = (a: ScoredCandidate, b: ScoredCandidate): numbe
       hasFreeUploadSlot: b.draft.hasFreeUploadSlot,
       queueLength: b.draft.queueLength,
     },
+    tierOrder,
   );
 
 export const evaluateCandidates = (
@@ -127,5 +136,5 @@ export const evaluateCandidates = (
     })
     .filter((entry) => entry.passes)
     .map(({ draft, score, matchStrength }) => ({ draft, score, matchStrength }))
-    .sort(compareCandidates)
+    .sort((a, b) => compareCandidates(a, b, settings.tierOrder))
     .slice(0, MAX_CANDIDATES_PER_RELEASE);

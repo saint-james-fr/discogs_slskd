@@ -190,9 +190,10 @@ const speedText = (row: DownloadView): string => {
   return row.etaSeconds === null ? speed : `${speed} · about ${formatDuration(row.etaSeconds)} left`;
 };
 
-// Same order as the search: possible transcodes last, then quality tier, size check, match score, speed, free slot, queue.
+// Same order as the search: possible transcodes last, then the quality preference from Settings, size check, match score,
+// speed, free slot, and shorter queue. #1 is the best.
 const RANKING_NOTE =
-  "Possible transcodes go last. Otherwise ranked by quality (FLAC, WAV, ALAC, MP3 320, Low MP3, other), then size check, match score, upload speed, free slot, and shorter queue. #1 is the best.";
+  "Possible transcodes go last. Otherwise ranked by your quality preference (Settings), then size check, match score, upload speed, free slot, and shorter queue. #1 is the best.";
 
 // Says what the size check found, and how much of the folder it could check. Lossless files that look small are not suspect; they only add a note.
 const checkNote = (candidate: CandidateView): string => {
@@ -291,7 +292,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
         v-for="candidate in candidates"
         :key="candidate.id"
         class="candidate"
-        :class="{ chosen: candidate.isChosen }"
+        :class="{ chosen: candidate.isChosen, 'below-floor': candidate.isBelowFloor }"
         @click="toggleTracks(candidate)"
       >
         <div class="candidate-head">
@@ -304,7 +305,9 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           >
             <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
             <strong class="folder" :title="candidate.folder">{{ candidate.folderName }}</strong>
-            <span class="badge tier">{{ TIER_LABELS[candidate.tier] ?? candidate.tier }}</span>
+            <span class="badge tier" :class="{ 'tier-low': candidate.isBelowFloor }">
+              {{ TIER_LABELS[candidate.tier] ?? candidate.tier }}
+            </span>
             <span class="badge" :class="`check-${candidate.check.verdict}`" :title="checkNote(candidate)">
               {{ CHECK_LABELS[candidate.check.verdict] }}
             </span>
@@ -326,6 +329,9 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           {{ candidate.username }} · {{ candidate.fileCount }} files · {{ formatBytes(candidate.totalBytes) }} ·
           {{ formatSpeed(candidate.uploadSpeed) }} ·
           {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }} · queue {{ candidate.queueLength }}
+        </p>
+        <p v-if="candidate.isBelowFloor" class="warning small">
+          Below your quality floor. Downloadable only as a fallback.
         </p>
 
         <div v-if="openCandidateId === candidate.id" :id="`tracks-${candidate.id}`" class="tracks" @click.stop>
@@ -440,6 +446,9 @@ h3 {
   border-color: var(--success-border);
   background: #fbfefc;
 }
+.candidate.below-floor {
+  border-color: var(--danger-border);
+}
 .candidate-head {
   display: flex;
   justify-content: space-between;
@@ -511,6 +520,11 @@ h3 {
   background: var(--accent-bg);
   border-color: var(--accent-border);
   color: var(--accent-text);
+}
+.badge.tier.tier-low {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 .badge.check-clean {
   background: var(--success-bg);

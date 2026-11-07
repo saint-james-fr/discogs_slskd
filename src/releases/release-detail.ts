@@ -5,8 +5,10 @@ import { earliestMovesOnByRelease, type MovesOn, type MovesOnKind, type QueuedMo
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf, isStalled } from "../downloads/transfer-progress.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
+import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
 import { checkFile, toCheckVerdict, type CandidateCheck, type FileVerdict } from "../search/transcode-check.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
 
 export type CandidateFileView = {
   id: number;
@@ -37,6 +39,8 @@ export type CandidateView = {
   score: number;
   matchStrength: string;
   isChosen: boolean;
+  // Sits below the quality floor from Settings, in that preference order. Still listed and queueable, just flagged.
+  isBelowFloor: boolean;
   check: CandidateCheck;
   files: CandidateFileView[];
 };
@@ -166,6 +170,7 @@ export const getReleaseDetail = (
     | undefined;
 
   const candidateRows = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
+  const { tierOrder, floorTier } = loadMatchSettings(db);
 
   const fileRows = db
     .prepare(
@@ -256,6 +261,7 @@ export const getReleaseDetail = (
       score: row.score,
       matchStrength: row.match_strength,
       isChosen: row.is_chosen === 1,
+      isBelowFloor: isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier),
       check: {
         verdict: toCheckVerdict(row.check_verdict),
         checkedFiles: row.check_checked_files ?? 0,

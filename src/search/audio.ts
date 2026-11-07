@@ -12,6 +12,25 @@ export const QUALITY_TIERS = {
 
 export type QualityTier = keyof typeof QUALITY_TIERS;
 
+// The built-in preference, best first. Settings can put these in another order.
+export const DEFAULT_TIER_ORDER: readonly QualityTier[] = Object.keys(QUALITY_TIERS) as QualityTier[];
+
+export const isQualityTier = (value: unknown): value is QualityTier =>
+  typeof value === "string" && Object.hasOwn(QUALITY_TIERS, value);
+
+// Position of a tier in a preference order. A tier missing from the order sorts last.
+export const tierRank = (order: readonly QualityTier[], tier: QualityTier): number => {
+  const at = order.indexOf(tier);
+  return at === -1 ? order.length : at;
+};
+
+// True when the tier sits below the floor in that order. A null floor flags nothing.
+export const isBelowFloor = (
+  order: readonly QualityTier[],
+  tier: QualityTier,
+  floor: QualityTier | null,
+): boolean => floor !== null && tierRank(order, tier) > tierRank(order, floor);
+
 export const AUDIO_EXTENSIONS: ReadonlySet<string> = new Set([
   "flac",
   "wav",

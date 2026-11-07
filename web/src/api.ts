@@ -135,8 +135,7 @@ export const fetchSettings = (): Promise<SettingsResponse> => getJson("/api/sett
 
 export const saveSettings = async (
   patch: Partial<MatchSettings> & { pageSize?: PageSize },
-): Promise<SettingsResponse> => {
-  const response = await fetch("/api/settings", {
+): Promise<SettingsResponse> => {  const response = await fetch("/api/settings", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),

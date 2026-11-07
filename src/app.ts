@@ -18,8 +18,14 @@ import { importCollection } from "./import/upsert-releases.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
 import { listReleases, type DecadeFilter } from "./releases/list-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
+import { isQualityTier, type QualityTier } from "./search/audio.ts";
 import { removeFromSearch } from "./search/remove-from-search.ts";
-import { loadMatchSettings, saveMatchSettings, type MatchSettings } from "./settings/match-settings.ts";
+import {
+  isTierOrder,
+  loadMatchSettings,
+  saveMatchSettings,
+  type MatchSettings,
+} from "./settings/match-settings.ts";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES, isPageSize, loadPageSize, savePageSize, type PageSize } from "./settings/page-size.ts";
 import { openFolder } from "./system/open-folder.ts";
 
@@ -364,7 +370,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/settings", async () => readSettings());
 
   app.put("/api/settings", async (request, reply) => {
-    const body = (request.body ?? {}) as { mode?: unknown; catalogSignal?: unknown; pageSize?: unknown };
+    const body = (request.body ?? {}) as {
+      mode?: unknown;
+      catalogSignal?: unknown;
+      pageSize?: unknown;
+      tierOrder?: unknown;
+      floorTier?: unknown;
+    };
     const patch: Partial<MatchSettings> = {};
     let pageSize: PageSize | undefined;
     if (body.mode !== undefined) {
@@ -378,6 +390,19 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         return reply.code(400).send({ error: "catalogSignal must be true or false." });
       }
       patch.catalogSignal = body.catalogSignal;
+    }
+    if (body.tierOrder !== undefined) {
+      if (!isTierOrder(body.tierOrder)) {
+        return reply.code(400).send({ error: "tierOrder must list every quality tier exactly once." });
+      }
+      patch.tierOrder = body.tierOrder;
+    }
+    if (body.floorTier !== undefined) {
+      // Null turns the flag off.
+      if (body.floorTier !== null && !isQualityTier(body.floorTier)) {
+        return reply.code(400).send({ error: "floorTier must be a quality tier or null." });
+      }
+      patch.floorTier = body.floorTier as QualityTier | null;
     }
     if (body.pageSize !== undefined) {
       if (!isPageSize(body.pageSize)) {

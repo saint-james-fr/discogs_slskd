@@ -399,14 +399,19 @@ const downloadBest = (): Promise<void> =>
   runBulk(async () => {
     const result = await queueBestCandidates();
     const plural = result.queued === 1 ? "release" : "releases";
-    batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${skippedNote(result.skipped)}`;
+    const low =
+      result.belowFloor > 0
+        ? ` ${result.belowFloor} of them ${result.belowFloor === 1 ? "is" : "are"} below your quality floor.`
+        : "";
+    batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${low}${skippedNote(result.skipped)}`;
   });
 
 const downloadBestRelease = (releaseId: number): Promise<void> =>
   runBulk(async () => {
     const result = await queueBestCandidates([releaseId]);
     const sent = result.queued > 0 ? "Sent the best candidate." : "Nothing sent.";
-    batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
+    const low = result.belowFloor > 0 ? " It is below your quality floor." : "";
+    batchNotice.value = `${sent}${low}${skippedNote(result.skipped)}`;
   });
 
 // Retries the picked releases, each by its own error. Releases that were retried leave the selection.
@@ -560,7 +565,8 @@ onMounted(async () => {
   } catch {
     // Keep the default batch and page sizes if the config endpoint is unreachable.
   }
-  await load();
+  // Both lists, so the Waiting badge is right on a cold load of any page, not only after visiting the Collection.
+  await refreshAll();
   // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
   await refreshQueue();
 });
