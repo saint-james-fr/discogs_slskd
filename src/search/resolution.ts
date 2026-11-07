@@ -2,15 +2,39 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { coverTracklist, type TracklistEntry } from "../discogs/tracklist.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
+import { classifyAudio, type QualityTier } from "./audio.ts";
 import { expectedFileCount, isIncomplete } from "./completeness.ts";
 import { latestCompletedSearchId } from "./latest-search.ts";
+import { planMix, type MixPlan, type TrackCandidates } from "./mix-plan.ts";
 import { rankedCandidateRows, type CandidateRow } from "./ranked-candidates.ts";
+import { checkFile, type FileVerdict } from "./transcode-check.ts";
 
 // How many candidates the resolution modal puts side by side. Enough to show the trade-off without a table
 // of scrolling columns; the panel shows every candidate after.
 export const RESOLUTION_COLUMNS = 3;
 
-export type ResolutionTrack = { position: string; title: string; covered: boolean };
+// One file of a candidate folder, with what the modal shows about it.
+export type ResolutionFile = {
+  id: number;
+  remoteFilename: string;
+  name: string;
+  size: number;
+  bitRate: number | null;
+  bitDepth: number | null;
+  sampleRate: number | null;
+  length: number | null;
+  tier: QualityTier;
+  check: FileVerdict;
+};
+
+export type ResolutionTrack = {
+  position: string;
+  title: string;
+  covered: boolean;
+  // The file of this candidate that holds the track, and its quality. Null when the folder lacks the track.
+  file: ResolutionFile | null;
+};
 
 export type ResolutionCandidate = {
   id: number;
@@ -20,7 +44,7 @@ export type ResolutionCandidate = {
   fileCount: number;
   totalBytes: number;
   tier: string;
-  fileNames: string[];
+  files: ResolutionFile[];
   // Per track of the Discogs tracklist, in order. Empty until the tracklist has been fetched.
   tracks: ResolutionTrack[];
   // Tracks the folder has, out of the tracklist length. Null without a tracklist.
@@ -41,28 +65,63 @@ export type Resolution = {
   // True when the top candidate is short of files another candidate has, in another quality tier. The row shows
   // the dialog instead of sending, because the ranking alone cannot settle quality against completeness.
   isContested: boolean;
+  // The best copy of each track across every candidate of the search, not just the columns shown. Null without a
+  // tracklist: a plan needs to know what the tracks are.
+  mix: MixPlan | null;
 };
 
 const lastSegment = (path: string): string => path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
 
-const fileRowsOf = (
-  db: DatabaseSync,
-  releaseId: number,
-  searchId: number,
-): Map<number, { remoteFilename: string }[]> => {
+type StoredFileRow = {
+  id: number;
+  candidate_id: number;
+  remote_filename: string;
+  size: number;
+  extension: string;
+  bit_rate: number | null;
+  bit_depth: number | null;
+  sample_rate: number | null;
+  length: number | null;
+};
+
+const toResolutionFile = (row: StoredFileRow): ResolutionFile => ({
+  id: row.id,
+  remoteFilename: row.remote_filename,
+  name: lastSegment(row.remote_filename),
+  size: row.size,
+  bitRate: row.bit_rate,
+  bitDepth: row.bit_depth,
+  sampleRate: row.sample_rate,
+  length: row.length,
+  // Derived, not stored: a row written before a tier rule changed is classified by today's rule.
+  tier: classifyAudio({ filename: row.remote_filename, extension: row.extension, bitRate: row.bit_rate }) ?? "other",
+  check: checkFile({
+    extension: row.extension,
+    size: row.size,
+    length: row.length,
+    bitRate: row.bit_rate,
+    bitDepth: row.bit_depth,
+    sampleRate: row.sample_rate,
+  }),
+});
+
+// Every file of the search's candidates, by candidate. The mix plan compares all of them, so this does not
+// stop at the columns shown.
+const fileRowsOf = (db: DatabaseSync, releaseId: number, searchId: number): Map<number, StoredFileRow[]> => {
   const rows = db
     .prepare(
-      `SELECT cf.candidate_id, cf.remote_filename
+      `SELECT cf.id, cf.candidate_id, cf.remote_filename, cf.size, cf.extension, cf.bit_rate, cf.bit_depth,
+              cf.sample_rate, cf.length
        FROM candidate_files cf
        JOIN candidates c ON c.id = cf.candidate_id
        WHERE c.release_id = ? AND c.search_id = ?
        ORDER BY cf.id`,
     )
-    .all(releaseId, searchId) as { candidate_id: number; remote_filename: string }[];
-  const byCandidate = new Map<number, { remoteFilename: string }[]>();
+    .all(releaseId, searchId) as StoredFileRow[];
+  const byCandidate = new Map<number, StoredFileRow[]>();
   for (const row of rows) {
     const files = byCandidate.get(row.candidate_id) ?? [];
-    files.push({ remoteFilename: row.remote_filename });
+    files.push(row);
     byCandidate.set(row.candidate_id, files);
   }
   return byCandidate;
@@ -93,9 +152,45 @@ export const isContested = (top: Contendable | undefined, candidates: readonly C
   );
 };
 
-// What the resolution dialog shows for one release: the best candidates, each with the tracks it holds.
-// Files come from the latest completed search. The tracklist is read from the releases row and may be null,
-// in which case the dialog offers to fetch it rather than blocking the download.
+type PlanInput = {
+  row: CandidateRow;
+  rank: number;
+  files: ResolutionFile[];
+  tracks: ResolutionCandidate["tracks"];
+};
+
+// The tracklist entries with every candidate's copy of them. Candidates whose copy is a possible transcode are
+// still offered: compareTrackOptions puts them last rather than hiding them, so a track only one bad copy has
+// still shows as a (marked) option instead of disappearing from the plan.
+const trackCandidatesOf = (planInputs: readonly PlanInput[], tracklist: readonly TracklistEntry[]): TrackCandidates[] =>
+  tracklist.map((entry) => ({
+    position: entry.position,
+    title: entry.title,
+    options: planInputs.flatMap((input) => {
+      const track = input.tracks.find((candidateTrack) => candidateTrack.position === entry.position);
+      if (track === undefined || track.file === null) return [];
+      return [
+        {
+          rank: input.rank,
+          candidateId: input.row.id,
+          username: input.row.peer_username,
+          tier: track.file.tier,
+          verdict: track.file.check,
+          file: {
+            id: track.file.id,
+            name: track.file.name,
+            remoteFilename: track.file.remoteFilename,
+            size: track.file.size,
+            bitRate: track.file.bitRate,
+          },
+        },
+      ];
+    }),
+  }));
+
+// What the resolution dialog shows for one release: the best candidates, each with the tracks it holds, and the
+// best copy of every track across all of them. Files come from the latest completed search. The tracklist is read
+// from the releases row and may be null, in which case the dialog offers to fetch it rather than blocking the download.
 export const getResolution = (db: DatabaseSync, releaseId: number): Resolution | null => {
   const release = db.prepare("SELECT artist, title, tracklist FROM releases WHERE release_id = ?").get(releaseId) as
     | { artist: string; title: string; tracklist: string | null }
@@ -105,32 +200,56 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
   const tracklist = readStoredTracklist(release.tracklist);
   const searchId = latestCompletedSearchId(db, releaseId);
   const ranked = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
-  const filesByCandidate =
-    searchId === null ? new Map<number, { remoteFilename: string }[]>() : fileRowsOf(db, releaseId, searchId);
+  const rowsByCandidate =
+    searchId === null ? new Map<number, StoredFileRow[]>() : fileRowsOf(db, releaseId, searchId);
   const expectedFiles = expectedFileCount(ranked.map((candidate) => candidate.file_count));
+
+  const planInputs: PlanInput[] = ranked.map((row, index) => {
+    const files = (rowsByCandidate.get(row.id) ?? []).map(toResolutionFile);
+    const covered =
+      tracklist === null
+        ? []
+        : coverTracklist(
+            tracklist,
+            files.map((file) => ({ remoteFilename: file.remoteFilename })),
+          );
+    const fileByRemoteName = new Map(files.map((file) => [file.remoteFilename, file]));
+    return {
+      row,
+      rank: index + 1,
+      files,
+      tracks: covered.map((track) => ({
+        ...track,
+        file: track.remoteFilename === null ? null : (fileByRemoteName.get(track.remoteFilename) ?? null),
+      })),
+    };
+  });
+
+  const candidates = planInputs.slice(0, RESOLUTION_COLUMNS).map(
+    (input): ResolutionCandidate => ({
+      id: input.row.id,
+      rank: input.rank,
+      username: input.row.peer_username,
+      folderName: lastSegment(input.row.directory),
+      fileCount: input.row.file_count,
+      totalBytes: input.row.total_bytes,
+      tier: input.row.quality_tier,
+      files: input.files,
+      tracks: input.tracks,
+      coveredCount: tracklist === null ? null : input.tracks.filter((track) => track.covered).length,
+      isIncomplete: isIncomplete(input.row.file_count, expectedFiles),
+    }),
+  );
+
+  const { tierOrder } = loadMatchSettings(db);
   return {
     releaseId,
     artist: release.artist,
     title: release.title,
-    candidates: ranked.slice(0, RESOLUTION_COLUMNS).map((row, index) => {
-      const files = filesByCandidate.get(row.id) ?? [];
-      const tracks = tracklist === null ? [] : coverTracklist(tracklist, files);
-      return {
-        id: row.id,
-        rank: index + 1,
-        username: row.peer_username,
-        folderName: lastSegment(row.directory),
-        fileCount: row.file_count,
-        totalBytes: row.total_bytes,
-        tier: row.quality_tier,
-        fileNames: files.map((file) => lastSegment(file.remoteFilename)),
-        tracks,
-        coveredCount: tracklist === null ? null : tracks.filter((track) => track.covered).length,
-        isIncomplete: isIncomplete(row.file_count, expectedFiles),
-      };
-    }),
+    candidates,
     tracklist,
     expectedFiles,
     isContested: isContested(ranked[0], ranked),
+    mix: tracklist === null ? null : planMix(trackCandidatesOf(planInputs, tracklist), tierOrder),
   };
 };

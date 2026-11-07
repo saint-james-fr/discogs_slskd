@@ -2,7 +2,7 @@ import { foldText, normalizeForMatch } from "../import/normalize.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
 import { DEFAULT_TIER_ORDER, tierRank, type QualityTier } from "./audio.ts";
 import type { CandidateDraft } from "./group-candidates.ts";
-import { CHECK_VERDICT, type CheckVerdict } from "./transcode-check.ts";
+import { CHECK_VERDICT, CHECK_ORDER, type CheckVerdict } from "./transcode-check.ts";
 
 export type ReleaseForMatch = {
   artistNormalized: string;
@@ -70,6 +70,9 @@ export type RankableCandidate = {
   tier: QualityTier;
   check: CheckVerdict;
   score: number;
+  // Files the folder holds. More files means a more complete copy of the same release, so it outranks a folder that
+  // only holds part of it, at the same tier and match score (see src/search/resolution.ts).
+  fileCount: number;
   uploadSpeed: number;
   hasFreeUploadSlot: boolean;
   queueLength: number;
@@ -77,10 +80,21 @@ export type RankableCandidate = {
 
 const isSuspect = (candidate: RankableCandidate): number => (candidate.check === CHECK_VERDICT.suspect ? 1 : 0);
 
-// A verified size beats an unverified one at the same tier. Suspect candidates never reach this step.
-const CHECK_ORDER: Record<CheckVerdict, number> = { clean: 0, unverified: 1, suspect: 2 };
+// Within one tier, a folder holding well under what another holds in the same tier is a partial copy: the peer shares
+// three of the four tracks, or a single track of an EP. Completeness settles that without the user, so it ranks before
+// the match score. Same threshold as isContested's INCOMPLETE_SHARE, so the two can never disagree about "short".
+// Cross-tier gaps are left to isContested: better quality against more tracks is the user's trade-off, not ours.
+const PARTIAL_COPY_SHARE = 0.8;
 
-// Suspect last, whatever its tier. Then the quality preference, then the size check, match score, peer speed, free slots, and shortest queue.
+const completenessOrder = (a: RankableCandidate, b: RankableCandidate): number => {
+  if (a.fileCount === b.fileCount) return 0;
+  const [fuller, shorter] = a.fileCount > b.fileCount ? [a, b] : [b, a];
+  if (shorter.fileCount >= fuller.fileCount * PARTIAL_COPY_SHARE) return 0;
+  return a === fuller ? -1 : 1;
+};
+
+// Suspect last, whatever its tier. Then the quality preference, then the size check. Within a tier, a partial copy
+// after the fuller one, then match score, peer speed, free slots, and shortest queue.
 // The panel uses this same order, so the rank shown matches the search.
 export const compareRankable = (
   a: RankableCandidate,
@@ -93,6 +107,8 @@ export const compareRankable = (
   if (tier !== 0) return tier;
   const check = CHECK_ORDER[a.check] - CHECK_ORDER[b.check];
   if (check !== 0) return check;
+  const completeness = completenessOrder(a, b);
+  if (completeness !== 0) return completeness;
   if (a.score !== b.score) return b.score - a.score;
   if (a.uploadSpeed !== b.uploadSpeed) return b.uploadSpeed - a.uploadSpeed;
   if (a.hasFreeUploadSlot !== b.hasFreeUploadSlot) return a.hasFreeUploadSlot ? -1 : 1;
@@ -109,6 +125,7 @@ export const compareCandidates = (
       tier: a.draft.tier,
       check: a.draft.check.verdict,
       score: a.score,
+      fileCount: a.draft.fileCount,
       uploadSpeed: a.draft.uploadSpeed,
       hasFreeUploadSlot: a.draft.hasFreeUploadSlot,
       queueLength: a.draft.queueLength,
@@ -117,6 +134,7 @@ export const compareCandidates = (
       tier: b.draft.tier,
       check: b.draft.check.verdict,
       score: b.score,
+      fileCount: b.draft.fileCount,
       uploadSpeed: b.draft.uploadSpeed,
       hasFreeUploadSlot: b.draft.hasFreeUploadSlot,
       queueLength: b.draft.queueLength,

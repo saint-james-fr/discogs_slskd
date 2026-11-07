@@ -36,6 +36,9 @@ export type QueueInput = {
   fileIds?: number[];
 };
 
+// One track of a mixed download: the file, and the candidate holding it.
+export type MixPickInput = { candidateId: number; fileId: number };
+
 export type QueueResult = {
   queued: number;
   failed: number;
@@ -209,7 +212,80 @@ const submitFiles = async (
   settleRelease(deps, releaseId);
 };
 
-// Queues a candidate from the release's latest search: the whole folder, or the chosen files.
+// Queues a mixed download: one track from each of possibly several candidates. Each candidate gets its own batch,
+// because slskd takes one peer at a time. The first batch clears the release's earlier rows, exactly as picking a
+// whole folder does, so a mix replaces a previous choice rather than adding to it.
+export const queueMix = async (
+  deps: DownloadDeps,
+  releaseId: number,
+  picks: readonly MixPickInput[],
+): Promise<QueueResult> => {
+  const { db } = deps;
+  const release = requireReleaseStatus(deps, releaseId);
+  if (!QUEUEABLE_STATUSES.includes(release.status)) {
+    throw new DownloadError(
+      `This release is ${release.status}. Only releases with candidates or a finished download can be queued.`,
+      409,
+    );
+  }
+  if (picks.length === 0) {
+    throw new DownloadError("A mixed download needs at least one track.", 400);
+  }
+
+  const searchId = latestCompletedSearchId(db, releaseId);
+  const fileById = new Map(
+    (
+      db
+        .prepare(
+          `SELECT cf.id, cf.remote_filename, cf.size, cf.candidate_id, c.peer_username
+           FROM candidate_files cf
+           JOIN candidates c ON c.id = cf.candidate_id
+           WHERE c.release_id = ? AND c.search_id = ?`,
+        )
+        .all(releaseId, searchId ?? -1) as {
+        id: number;
+        remote_filename: string;
+        size: number;
+        candidate_id: number;
+        peer_username: string;
+      }[]
+    ).map((row) => [row.id, row]),
+  );
+
+  const byCandidate = new Map<number, { id: number; remote_filename: string; size: number }[]>();
+  const peerOf = new Map<number, string>();
+  for (const pick of picks) {
+    const file = fileById.get(pick.fileId);
+    if (file === undefined || file.candidate_id !== pick.candidateId) {
+      throw new DownloadError("Each pick must name a file of the candidate it comes from.", 400);
+    }
+    const files = byCandidate.get(file.candidate_id) ?? [];
+    files.push({ id: file.id, remote_filename: file.remote_filename, size: file.size });
+    byCandidate.set(file.candidate_id, files);
+    peerOf.set(file.candidate_id, file.peer_username);
+  }
+
+  let first = true;
+  for (const [candidateId, files] of byCandidate) {
+    await startDownload(
+      deps,
+      releaseId,
+      { id: candidateId, peer_username: peerOf.get(candidateId) ?? "" },
+      files,
+      first ? "all" : [],
+    );
+    first = false;
+  }
+  // No single folder is "the chosen source" when a release is assembled from several. is_chosen is one column,
+  // so it is cleared rather than left on whichever candidate happened to be queued last.
+  if (byCandidate.size > 1) {
+    db.prepare("UPDATE candidates SET is_chosen = 0 WHERE release_id = ?").run(releaseId);
+    emitChange({ kind: "release", releaseId });
+  }
+  return summarize(deps, releaseId);
+};
+
+// Queues a chosen candidate's files: the whole folder, or the chosen files.
 export const queueCandidate = async (
   deps: DownloadDeps,
   releaseId: number,

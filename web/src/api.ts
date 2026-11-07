@@ -157,6 +157,10 @@ export const fetchResolution = (releaseId: number): Promise<Resolution> =>
 export const fetchTracklist = (releaseId: number): Promise<Resolution> =>
   postJson(`/api/releases/${releaseId}/tracklist`);
 
+// One track from each of several candidates, as the resolution modal's plan proposes.
+export const queueMix = (releaseId: number, picks: { candidateId: number; fileId: number }[]): Promise<QueueResponse> =>
+  postJson(`/api/releases/${releaseId}/mix`, { picks });
+
 export const queueDownload = (releaseId: number, request: QueueRequest): Promise<QueueResponse> =>
   postJson(`/api/releases/${releaseId}/queue`, request);
 

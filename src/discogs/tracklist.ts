@@ -31,16 +31,14 @@ const fileKeyOf = (remoteFilename: string): string => {
   return normalizeForMatch(withoutExtension.replace(/^\s*\d{1,3}\s*[-.)_\s]+/, ""));
 };
 
-// Which tracklist entries a candidate folder holds. A file matches a title when the title appears in its
-// name, so a suffix the peer added ("Title (Live)", "Title - 1995 remaster") does not hide the track.
+// Which tracklist entries a candidate folder holds, and with which file. A file matches a title when the title
+// appears in its name, so a suffix the peer added ("Title (Live)", "Title - 1995 remaster") does not hide the track.
 export const coverTracklist = (
   tracklist: readonly TracklistEntry[],
   files: readonly { remoteFilename: string }[],
-): { position: string; title: string; covered: boolean }[] => {
-  const fileKeys = files.map((file) => fileKeyOf(file.remoteFilename));
-  return tracklist.map((entry) => {
+): { position: string; title: string; covered: boolean; remoteFilename: string | null }[] =>
+  tracklist.map((entry) => {
     const wanted = titleKeyOf(entry.title);
-    const covered = wanted !== "" && fileKeys.some((key) => key.includes(wanted));
-    return { ...entry, covered };
+    const match = wanted === "" ? undefined : files.find((file) => fileKeyOf(file.remoteFilename).includes(wanted));
+    return { ...entry, covered: match !== undefined, remoteFilename: match?.remoteFilename ?? null };
   });
-};

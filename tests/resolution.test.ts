@@ -168,6 +168,36 @@ describe("getResolution", () => {
     expect(resolution?.tracklist).toHaveLength(4);
   });
 
+  it("gives the plan one pick per track and no mix without a tracklist", () => {
+    const withList = new DatabaseSync(":memory:");
+    createSchema(withList);
+    seed(withList, JSON.stringify([1, 2, 3, 4].map((n) => ({ position: String(n), title: `Track ${n}` }))));
+    const resolution = getResolution(withList, 1);
+    // The FLAC single holds one track, the MP3 album all four: the plan fills the other three from the album.
+    expect(resolution?.mix?.picks).toHaveLength(4);
+    expect(new Set(resolution?.mix?.picks.map((pick) => pick.candidateId)).size).toBe(2);
+    expect(resolution?.mix?.missing).toEqual([]);
+
+    const withoutList = new DatabaseSync(":memory:");
+    createSchema(withoutList);
+    seed(withoutList, null);
+    expect(getResolution(withoutList, 1)?.mix).toBeNull();
+  });
+
+  it("reports each track's own bitrate and file, so two folders of one tier can be told apart", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seed(db, JSON.stringify([{ position: "1", title: "Track 1" }]));
+    db.prepare(
+      "UPDATE candidate_files SET bit_rate = 320 WHERE candidate_id = 2",
+    ).run();
+
+    const candidate = getResolution(db, 1)?.candidates[1];
+    expect(candidate?.tracks[0]?.covered).toBe(true);
+    expect(candidate?.tracks[0]?.file?.bitRate).toBe(320);
+    expect(candidate?.files[0]?.name).toBe("01 Track 1.mp3");
+  });
+
   it("reports no tracklist and no contested choice on a release with a single source", () => {
     const db = new DatabaseSync(":memory:");
     createSchema(db);

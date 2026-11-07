@@ -196,6 +196,22 @@ describe("ranking", () => {
     expect([slow, fast].sort(compareCandidates)[0]).toBe(fast);
   });
 
+  it("puts a full folder above a single track of the same release in the same tier", () => {
+    const single = { draft: draftWith({ fileCount: 1 }), score: 1, matchStrength: "strict" };
+    const full = { draft: draftWith({ fileCount: 4 }), score: 1, matchStrength: "strict" };
+    expect([single, full].sort(compareCandidates)[0]).toBe(full);
+    // The extra file of a 5 against a 4 is not a partial copy: speed still decides.
+    const fuller = { draft: draftWith({ fileCount: 5, uploadSpeed: 1 }), score: 1, matchStrength: "strict" };
+    const same = { draft: draftWith({ fileCount: 4, uploadSpeed: 500 }), score: 1, matchStrength: "strict" };
+    expect([fuller, same].sort(compareCandidates)[0]).toBe(same);
+  });
+
+  it("leaves a cross-tier trade-off alone, so a complete mp3 still outranks nothing and a flac stays first", () => {
+    const flacSingle = { draft: draftWith({ tier: "flac", fileCount: 1 }), score: 1, matchStrength: "strict" };
+    const mp3Full = { draft: draftWith({ tier: "mp3_320", fileCount: 4 }), score: 1, matchStrength: "strict" };
+    expect([mp3Full, flacSingle].sort(compareCandidates)[0]).toBe(flacSingle);
+  });
+
   it("drops non-matching candidates and caps the list", () => {
     const drafts = [
       draftWith({ username: "good" }),

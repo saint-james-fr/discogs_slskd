@@ -2,9 +2,10 @@
 import { computed, ref, watch } from "vue";
 import { onClickOutside, useEventListener } from "@vueuse/core";
 
-import type { Resolution, ResolutionCandidate } from "../../../src/search/resolution.ts";
-import { fetchResolution, fetchTracklist, queueDownload } from "../api.ts";
-import { TIER_LABELS, formatBytes } from "../format.ts";
+import type { MixPick, PlanFile } from "../../../src/search/mix-plan.ts";
+import type { Resolution, ResolutionCandidate, ResolutionFile } from "../../../src/search/resolution.ts";
+import { fetchResolution, fetchTracklist, queueMix, queueDownload } from "../api.ts";
+import { FILE_CHECK_LABELS, TIER_LABELS, formatBytes } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 
 // The resolution modal: when two candidates disagree on quality and completeness, this shows what each one
@@ -59,19 +60,43 @@ const loadTracklist = async (): Promise<void> => {
   }
 };
 
+const finish = (result: { failed: number }): void => {
+  if (result.failed > 0) {
+    actionError.value = `${result.failed} files were not accepted by slskd.`;
+    return;
+  }
+  emit("queued");
+  emit("close");
+};
+
 const choose = async (candidate: ResolutionCandidate): Promise<void> => {
   if (isBusy.value) return;
   isQueueing.value = true;
   actionError.value = null;
   try {
     // The whole folder, as the rank-1 button would send it: the modal picks the source, not the tracks.
-    const result = await queueDownload(props.releaseId, { candidateId: candidate.id });
-    if (result.failed > 0) {
-      actionError.value = `${result.failed} files were not accepted by slskd.`;
-      return;
-    }
-    emit("queued");
-    emit("close");
+    finish(await queueDownload(props.releaseId, { candidateId: candidate.id }));
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    isQueueing.value = false;
+  }
+};
+
+const picks = computed<MixPick[]>(() => resolution.value?.mix?.picks ?? []);
+
+// Only offered when every track has a copy somewhere: a mix that silently drops one is worse than picking a folder.
+const canQueueMix = computed(() => picks.value.length > 0 && (resolution.value?.mix?.missing.length ?? 0) === 0);
+const mixCandidates = computed(() => resolution.value?.mix?.candidateIds.length ?? 0);
+// Every track comes from one folder, so a mix would just be that column's own Download button.
+const mixFromOneFolder = computed(() => mixCandidates.value <= 1);
+
+const mix = async (): Promise<void> => {
+  if (isBusy.value || !canQueueMix.value) return;
+  isQueueing.value = true;
+  actionError.value = null;
+  try {
+    finish(await queueMix(props.releaseId, picks.value.map((pick) => ({ candidateId: pick.candidateId, fileId: pick.file.id }))));
   } catch (error) {
     actionError.value = error instanceof Error ? error.message : "Unknown error";
   } finally {
@@ -94,6 +119,18 @@ const coverageText = (candidate: ResolutionCandidate): string => {
 };
 
 const tierLabel = (tier: string): string => TIER_LABELS[tier] ?? tier;
+
+// "320 kbps", "1411 kbps", "16-bit / 44.1 kHz". What tells two folders of the same tier apart.
+const qualityText = (file: ResolutionFile | PlanFile): string => {
+  if ("bitDepth" in file && file.bitDepth !== null && file.sampleRate !== null) {
+    return `${file.bitDepth}-bit / ${(file.sampleRate / 1000).toFixed(1)} kHz`;
+  }
+  if (file.bitRate !== null) return `${file.bitRate} kbps`;
+  return "";
+};
+
+const fileMeta = (file: ResolutionFile): string =>
+  [qualityText(file), formatBytes(file.size), FILE_CHECK_LABELS[file.check]].filter((part) => part !== "").join(" · ");
 </script>
 
 <template>
@@ -117,7 +154,8 @@ const tierLabel = (tier: string): string => TIER_LABELS[tier] ?? tier;
       <p v-if="resolution && resolution.tracklist === null" class="note">
         The Discogs tracklist is not loaded for this release.
         <template v-if="canFetchTracklist">
-          Loading it shows exactly which tracks each folder is missing.
+          Loading it shows exactly which tracks each folder is missing, at what quality per track, and the best
+          copy of each.
           <button type="button" class="link" :disabled="isFetchingTracklist" @click="loadTracklist">
             {{ isFetchingTracklist ? "Loading…" : "Load tracklist" }}
           </button>
@@ -128,6 +166,40 @@ const tierLabel = (tier: string): string => TIER_LABELS[tier] ?? tier;
       <p v-if="resolution && resolution.tracklist !== null && resolution.tracklist.length === 0" class="note">
         Discogs has no tracklist for this release. File counts are the only evidence here.
       </p>
+
+      <section v-if="resolution?.mix" class="mix">
+        <div class="mix-head">
+          <h3>Best of each</h3>
+          <span class="muted small">
+            <template v-if="mixFromOneFolder">The best folder already holds every track.</template>
+            <template v-else>
+              One track from {{ mixCandidates }} sources, {{ picks.length }} tracks in total.
+            </template>
+          </span>
+        </div>
+        <ul class="mix-tracks">
+          <li v-for="pick in picks" :key="pick.position">
+            <span class="position">{{ pick.position }}</span>
+            <span class="title" :title="pick.title">{{ pick.title }}</span>
+            <span class="badge tier">{{ tierLabel(pick.tier) }}</span>
+            <span class="muted small nowrap">{{ qualityText(pick.file) }}</span>
+            <span class="muted small by" :title="pick.username">{{ pick.username }}</span>
+          </li>
+        </ul>
+        <p v-if="resolution.mix.missing.length > 0" class="warning small">
+          No candidate has {{ resolution.mix.missing.length }}
+          {{ resolution.mix.missing.length === 1 ? "track" : "tracks" }}, so a mix would be incomplete.
+        </p>
+        <button
+          type="button"
+          class="primary"
+          :disabled="isBusy || !canQueueMix || mixFromOneFolder"
+          @click="mix"
+        >
+          <AppIcon name="download" />
+          Download this mix ({{ picks.length }} {{ picks.length === 1 ? "track" : "tracks" }})
+        </button>
+      </section>
 
       <div v-if="resolution && resolution.candidates.length > 0" class="columns">
         <article
@@ -151,16 +223,27 @@ const tierLabel = (tier: string): string => TIER_LABELS[tier] ?? tier;
           </p>
 
           <ul v-if="candidate.tracks.length > 0" class="tracks">
-            <li v-for="track in candidate.tracks" :key="track.position || track.title" :class="{ missing: !track.covered }">
+            <li
+              v-for="track in candidate.tracks"
+              :key="track.position || track.title"
+              :class="{ missing: !track.covered }"
+            >
               <span class="mark" :aria-label="track.covered ? 'Present' : 'Missing'">{{ track.covered ? "✓" : "✗" }}</span>
               <span class="position">{{ track.position }}</span>
               <span class="title" :title="track.title">{{ track.title }}</span>
+              <span class="file-meta small" :title="track.file?.name ?? ''">
+                <template v-if="track.file">{{ track.file.bitRate !== null ? `${track.file.bitRate} kbps` : tierLabel(track.file.tier) }}</template>
+              </span>
+              <span class="file-meta small" :title="track.file?.name ?? ''">
+                <template v-if="track.file">{{ formatBytes(track.file.size) }}</template>
+              </span>
             </li>
           </ul>
           <ul v-else class="tracks">
-            <li v-for="(name, index) in candidate.fileNames" :key="`${index}-${name}`" class="file">
+            <li v-for="file in candidate.files" :key="file.id" class="file">
               <span class="mark">·</span>
-              <span class="title" :title="name">{{ name }}</span>
+              <span class="title" :title="file.name">{{ file.name }}</span>
+              <span class="file-meta small">{{ fileMeta(file) }}</span>
             </li>
           </ul>
 
@@ -188,7 +271,7 @@ const tierLabel = (tier: string): string => TIER_LABELS[tier] ?? tier;
   z-index: 20;
 }
 .modal {
-  width: min(920px, 100%);
+  width: min(1080px, 100%);
   max-height: 100%;
   overflow-y: auto;
   background: var(--surface);
@@ -208,6 +291,11 @@ h2 {
   font-size: 17px;
   font-weight: 600;
 }
+h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
 .close {
   padding: 2px 6px;
 }
@@ -218,6 +306,36 @@ h2 {
   background: var(--accent-bg);
   border: 1px solid var(--accent-border);
   font-size: 13px;
+}
+.mix {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border);
+  background: #fbfdff;
+  border-radius: 8px;
+}
+.mix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mix-tracks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.mix-tracks li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
+  gap: 6px;
+  align-items: baseline;
+  padding: 1px 0;
 }
 .columns {
   display: grid;
@@ -256,6 +374,7 @@ h2 {
   font-weight: 500;
   background: var(--accent-bg);
   color: var(--accent-text);
+  white-space: nowrap;
 }
 .folder {
   font-size: 13px;
@@ -265,23 +384,29 @@ h2 {
 }
 .by {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nowrap {
+  white-space: nowrap;
 }
 .tracks {
   list-style: none;
   margin: 8px 0 10px;
   padding: 0;
   font-size: 12px;
-  max-height: 260px;
+  max-height: 300px;
   overflow-y: auto;
 }
 .tracks li {
   display: grid;
-  grid-template-columns: 14px 34px minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: 14px 34px minmax(0, 1fr) auto auto;
+  gap: 6px;
   padding: 1px 0;
 }
 .tracks li.file {
-  grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-columns: 14px minmax(0, 1fr) auto;
 }
 .tracks li.missing {
   color: var(--danger);
@@ -296,6 +421,11 @@ h2 {
 .title {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-meta {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .choose {

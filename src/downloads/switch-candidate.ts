@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { RELEASE_STATUS } from "../db/schema.ts";
-import { normalizeForMatch } from "../import/normalize.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows, type CandidateRow } from "../search/ranked-candidates.ts";
+import { trackKeyOf } from "../search/track-key.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { formatMinutes, isOfflineFailure, skippedPeersAmong } from "./offline-peers.ts";
 import { startDownload } from "./queue-downloads.ts";
@@ -25,16 +25,6 @@ type Source = { candidate: CandidateRow; byTrack: Map<string, SourceFile> };
 
 // Failed files of one source, and the files of that source that replace them.
 type Assignment = { source: Source; rows: FailedRow[]; files: SourceFile[] };
-
-// The track a file is: its name without folder, track number, extension and the artist when the name starts with it
-// ("Artist - Title"). Matches the same track in another folder, whether or not its name repeats the artist.
-export const trackKeyOf = (remoteFilename: string, artist?: string): string => {
-  const baseName = remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
-  const withoutExtension = baseName.replace(/\.[^.]+$/, "");
-  const track = normalizeForMatch(withoutExtension.replace(/^\s*\d{1,3}\s*[-.)_\s]+/, ""));
-  const artistKey = artist === undefined ? "" : normalizeForMatch(artist);
-  return artistKey !== "" && track.startsWith(`${artistKey} `) ? track.slice(artistKey.length + 1) : track;
-};
 
 const statusOf = (db: DatabaseSync, releaseId: number): string =>
   (db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string }).status;

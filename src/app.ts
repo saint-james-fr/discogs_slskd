@@ -100,6 +100,17 @@ const MAX_BATCH_REQUEST = 2000;
 const isPositiveInt = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0;
 
+const isMixPicks = (value: unknown): value is { candidateId: number; fileId: number }[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every(
+    (pick) =>
+      typeof pick === "object" &&
+      pick !== null &&
+      isPositiveInt((pick as { candidateId?: unknown }).candidateId) &&
+      isPositiveInt((pick as { fileId?: unknown }).fileId),
+  );
+
 const parsePositiveIntParam = (value: unknown): number | null => {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   const parsed = Number(value);
@@ -425,6 +436,30 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     };
     try {
       return reply.code(202).send(await downloads.queue(releaseId, input));
+    } catch (error) {
+      if (error instanceof DownloadError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Queues the resolution dialog's mixed plan: one track from each candidate that holds the best copy of it.
+  app.post("/api/releases/:id/mix", async (request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const body = (request.body ?? {}) as { picks?: unknown };
+    if (!isMixPicks(body.picks)) {
+      return reply.code(400).send({ error: "picks must be a list of { candidateId, fileId } positive integers." });
+    }
+    try {
+      return reply.code(202).send(await downloads.mix(releaseId, body.picks));
     } catch (error) {
       if (error instanceof DownloadError) {
         return reply.code(error.status).send({ error: error.message });

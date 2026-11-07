@@ -9,7 +9,7 @@ import { createSchema } from "../src/db/schema.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
 import type { TransferTimeouts } from "../src/downloads/transfer-progress.ts";
 import { recordQueueExpiry } from "../src/downloads/peer-memory.ts";
-import { trackKeyOf } from "../src/downloads/switch-candidate.ts";
+import { trackKeyOf } from "../src/search/track-key.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import { rankedCandidateRows } from "../src/search/ranked-candidates.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";

@@ -438,9 +438,7 @@ const viewSubtitle = computed(() => {
     return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
   }
   if (view.value === "downloads") return `${activeDownloadsTotal.value} active or failed transfers`;
-  if (view.value === "failed") {
-    return `${countFor("failed")} releases that failed. Retry sends a download error's failed files to other sources, or runs the search again. Select releases to retry them together.`;
-  }
+  if (view.value === "failed") return `${countFor("failed")} releases, by error type, each with the retry it needs`;
   if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
   if (view.value === "settings") return "Import, page size, matching rules, quality order and Discogs.";
   return `${collectionTotal.value} releases`;
@@ -1198,17 +1196,12 @@ const leaveSetup = async (): Promise<void> => {
   color: var(--muted);
   font-size: 13px;
 }
-.tabs,
 .decades {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 12px 0 0;
+  margin: 12px 0;
 }
-.decades {
-  margin-bottom: 12px;
-}
-.tabs button,
 .decades button {
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -1217,7 +1210,6 @@ const leaveSetup = async (): Promise<void> => {
   font-size: 13px;
   cursor: pointer;
 }
-.tabs button.active,
 .decades button.active {
   background: var(--accent-bg);
   color: var(--accent-text);

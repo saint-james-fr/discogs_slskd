@@ -177,3 +177,25 @@ progress {
   color: var(--success);
   background: var(--success-bg);
 }
+
+/* Pill tab strip. Every view that filters a list by group uses this instead of restyling buttons. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+.tabs button {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tabs button.active {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}

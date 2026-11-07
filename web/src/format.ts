@@ -1,4 +1,4 @@
-import type { CheckVerdict } from "../../src/search/transcode-check.ts";
+import type { CheckVerdict, FileVerdict } from "../../src/search/transcode-check.ts";
 
 export const TIER_LABELS: Record<string, string> = {
   flac: "FLAC",
@@ -14,6 +14,14 @@ export const CHECK_LABELS: Record<CheckVerdict, string> = {
   clean: "Size checks out",
   unverified: "Not verified",
   suspect: "Possible transcode",
+};
+
+// The same for one file. A small lossless file is a question, not an accusation, so it is worded softer.
+export const FILE_CHECK_LABELS: Record<FileVerdict, string> = {
+  ok: "",
+  inferred: "small for lossless",
+  unchecked: "",
+  contradicted: "size too small for its bitrate",
 };
 
 export const formatBytes = (bytes: number): string => {

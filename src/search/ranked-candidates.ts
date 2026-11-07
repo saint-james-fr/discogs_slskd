@@ -28,6 +28,7 @@ const rankableOf = (row: CandidateRow) => ({
   tier: row.quality_tier as QualityTier,
   check: toCheckVerdict(row.check_verdict),
   score: row.score,
+  fileCount: row.file_count,
   uploadSpeed: row.upload_speed ?? 0,
   hasFreeUploadSlot: row.free_upload_slots === 1,
   queueLength: row.queue_length ?? 0,

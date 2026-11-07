@@ -202,10 +202,10 @@ const speedText = (row: DownloadView): string => {
   return row.etaSeconds === null ? speed : `${speed} · about ${formatDuration(row.etaSeconds)} left`;
 };
 
-// Same order as the search: possible transcodes last, then the quality preference from Settings, size check, match score,
-// speed, free slot, and shorter queue. #1 is the best.
+// Same order as the search: possible transcodes last, then the quality preference from Settings, size check, a partial
+// copy below the fuller folder in the same tier, match score, speed, free slot, and shorter queue. #1 is the best.
 const RANKING_NOTE =
-  "Possible transcodes go last. Otherwise ranked by your quality preference (Settings), then size check, match score, upload speed, free slot, and shorter queue. #1 is the best.";
+  "Possible transcodes go last. Otherwise ranked by your quality preference (Settings), then size check, then completeness within a tier, match score, upload speed, free slot, and shorter queue. #1 is the best.";
 
 // Says what the size check found, and how much of the folder it could check. Lossless files that look small are not suspect; they only add a note.
 const checkNote = (candidate: CandidateView): string => {

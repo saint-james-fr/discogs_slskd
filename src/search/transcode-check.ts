@@ -16,6 +16,15 @@ export const FILE_VERDICT = {
 
 export type FileVerdict = (typeof FILE_VERDICT)[keyof typeof FILE_VERDICT];
 
+// Per-file version of CHECK_ORDER: a contradicted file never wins over one that checks out, and an unchecked file
+// beats nothing but a contradicted one. Used by the mixed-source plan, which compares files rather than folders.
+export const FILE_CHECK_ORDER: Record<FileVerdict, number> = {
+  ok: 0,
+  inferred: 1,
+  unchecked: 2,
+  contradicted: 3,
+};
+
 export const CHECK_VERDICT = {
   clean: "clean",
   unverified: "unverified",
@@ -63,6 +72,10 @@ export const checkFile = (file: CheckableFile): FileVerdict => {
   if (file.bitRate === null || file.bitRate < MIN_LOSSY_KBPS) return FILE_VERDICT.unchecked;
   return impliedKbps / file.bitRate < LOSSY_FLOOR ? FILE_VERDICT.contradicted : FILE_VERDICT.ok;
 };
+
+// Only a contradicted lossy file makes a candidate suspect. A lossy file nothing contradicts beats one that cannot be
+// checked at all, and a possible transcode never wins: this is the order every ranking and the mixed-source plan use.
+export const CHECK_ORDER: Record<CheckVerdict, number> = { clean: 0, unverified: 1, suspect: 2 };
 
 // Only a contradicted lossy file makes a candidate suspect. A lossless file that looks small does not:
 // quiet or sparse music compresses well, so that is a question, not an accusation. It leaves the candidate

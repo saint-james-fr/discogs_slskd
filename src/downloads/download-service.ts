@@ -8,9 +8,11 @@ import { markInterruptedDownloads, pollDownloads } from "./poll-downloads.ts";
 import {
   adoptFailedDownloads,
   queueCandidate,
+  queueMix,
   requireReleaseStatus,
   resendFailedDownloads,
   summarize,
+  type MixPickInput,
   type QueueInput,
   type QueueResult,
 } from "./queue-downloads.ts";
@@ -23,6 +25,8 @@ export type RetryOutcome = QueueResult & {
 
 export type DownloadService = {
   queue: (releaseId: number, input: QueueInput) => Promise<QueueResult>;
+  // One track from each of several candidates, as the resolution dialog's plan proposes.
+  mix: (releaseId: number, picks: readonly MixPickInput[]) => Promise<QueueResult>;
   retry: (releaseId: number) => Promise<RetryOutcome>;
   cancel: (releaseId: number) => Promise<CancelResult>;
   pollOnce: () => Promise<void>;
@@ -59,6 +63,12 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
       return summarize(deps, releaseId);
     },
     // Pressed by the user, so the release gets a fresh budget of automatic attempts.
+    mix: async (releaseId, picks) => {
+      await queueMix(deps, releaseId, picks);
+      resetAutoRetryAttempts(deps.db, releaseId);
+      await failOverRelease(deps, releaseId);
+      return summarize(deps, releaseId);
+    },
     retry: (releaseId) => retryRelease(releaseId, true),
     cancel: (releaseId) => cancelDownloads(deps, releaseId),
     // The link is checked first, so a return from an outage clears the skips before the downloads are polled.

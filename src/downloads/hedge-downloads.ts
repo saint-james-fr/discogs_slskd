@@ -6,13 +6,14 @@ import { emitChange } from "../live/events.ts";
 import { removeIfEmpty } from "../library/finalize-release.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { loadHedgeEnabled } from "../settings/hedge-settings.ts";
+import { trackKeyOf } from "../search/track-key.ts";
 import { SlskdError } from "../slskd/client.ts";
 import type { ClockStore } from "./clock-store.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { skippedPeersAmong } from "./offline-peers.ts";
 import { movesOnOf, type QueuedMovesOn } from "./moves-on.ts";
 import { startHedge } from "./queue-downloads.ts";
-import { artistOf, trackKeyOf, untriedSources } from "./switch-candidate.ts";
+import { artistOf, untriedSources } from "./switch-candidate.ts";
 import { telemetryFor, type Telemetry } from "./telemetry-store.ts";
 import { QUEUE_WAIT_LIMIT_MS } from "./transfer-progress.ts";
 

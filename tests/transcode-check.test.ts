@@ -122,6 +122,7 @@ describe("ranking with the check", () => {
     tier: "flac",
     check: "clean",
     score: 1,
+    fileCount: 4,
     uploadSpeed: 100,
     hasFreeUploadSlot: true,
     queueLength: 0,
