@@ -11,6 +11,7 @@ import type { DiscogsClient } from "./discogs/client.ts";
 import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
+import { resolveTracklist } from "./discogs/tracklist-cache.ts";
 import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
@@ -26,6 +27,15 @@ import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
 import { removeFromSearch } from "./search/remove-from-search.ts";
+import { getResolution } from "./search/resolution.ts";
+import {
+  isAutoRetryMinutes,
+  loadAutoRetrySettings,
+  MAX_AUTO_RETRY_MINUTES,
+  MIN_AUTO_RETRY_MINUTES,
+  saveAutoRetrySettings,
+  type AutoRetrySettings,
+} from "./settings/auto-retry-settings.ts";
 import {
   isTierOrder,
   loadMatchSettings,
@@ -59,6 +69,7 @@ export type BuildAppOptions = {
 
 export type SettingsResponse = MatchSettings & {
   pageSize: PageSize;
+  autoRetry: AutoRetrySettings;
   batchSize: number;
   searchConcurrency: number;
   libraryDir: string;
@@ -179,6 +190,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   const readSettings = (): SettingsResponse => ({
     ...loadMatchSettings(db),
     pageSize: loadPageSize(db),
+    autoRetry: loadAutoRetrySettings(db),
     batchSize: options.config.batchSize,
     searchConcurrency: options.config.searchConcurrency,
     libraryDir: options.config.libraryDir,
@@ -477,9 +489,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       pageSize?: unknown;
       tierOrder?: unknown;
       floorTier?: unknown;
+      autoRetry?: unknown;
     };
     const patch: Partial<MatchSettings> = {};
     let pageSize: PageSize | undefined;
+    let autoRetry: Partial<AutoRetrySettings> | undefined;
     if (body.mode !== undefined) {
       if (body.mode !== "strict" && body.mode !== "loose") {
         return reply.code(400).send({ error: "mode must be 'strict' or 'loose'." });
@@ -511,8 +525,25 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       }
       pageSize = body.pageSize;
     }
+    if (body.autoRetry !== undefined) {
+      const raw = body.autoRetry;
+      if (typeof raw !== "object" || raw === null) {
+        return reply.code(400).send({ error: "autoRetry must be an object with enabled and minutes." });
+      }
+      const { enabled, minutes } = raw as { enabled?: unknown; minutes?: unknown };
+      if (enabled !== undefined && typeof enabled !== "boolean") {
+        return reply.code(400).send({ error: "autoRetry.enabled must be true or false." });
+      }
+      if (minutes !== undefined && !isAutoRetryMinutes(minutes)) {
+        return reply
+          .code(400)
+          .send({ error: `autoRetry.minutes must be a whole number from ${MIN_AUTO_RETRY_MINUTES} to ${MAX_AUTO_RETRY_MINUTES}.` });
+      }
+      autoRetry = { enabled: enabled as boolean | undefined, minutes: minutes as number | undefined };
+    }
     saveMatchSettings(db, patch);
     if (pageSize !== undefined) savePageSize(db, pageSize);
+    if (autoRetry !== undefined) saveAutoRetrySettings(db, autoRetry);
     return readSettings();
   });
 
@@ -550,6 +581,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     batchSize: options.config.batchSize,
     searchConcurrency: options.config.searchConcurrency,
     pageSize: loadPageSize(db),
+    // The resolution modal only offers to fetch a tracklist when Discogs can answer.
+    discogsConfigured: options.config.discogs !== null,
   }));
 
   app.get("/api/releases", async (request, reply) => {
@@ -632,6 +665,47 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),
     );
+  });
+
+  // What the resolution modal shows: the top candidates of the latest search, each against the release
+  // tracklist. Reads what is stored, never calls Discogs, so it is safe to open on every click.
+  app.get("/api/releases/:id/resolution", async (request, reply) => {
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const resolution = getResolution(db, releaseId);
+    if (resolution === null) {
+      return reply.code(404).send({ error: "Release not found." });
+    }
+    return resolution;
+  });
+
+  // Fetches the release tracklist from Discogs, once per release, and stores it. A second call reads the
+  // stored copy, so the modal is not charged a request each time it opens.
+  app.post("/api/releases/:id/tracklist", async (request, reply) => {
+    const client = options.discogsClient ?? null;
+    if (client === null) {
+      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    const exists = db.prepare("SELECT 1 AS found FROM releases WHERE release_id = ?").get(releaseId);
+    if (exists === undefined) {
+      return reply.code(404).send({ error: "Release not found." });
+    }
+    try {
+      await resolveTracklist(db, client, releaseId);
+    } catch (error) {
+      if (error instanceof DiscogsError) {
+        // A release Discogs does not know is the user's problem to see, not a server error.
+        return reply.code(error.status === 404 ? 404 : 502).send({ error: error.message });
+      }
+      throw error;
+    }
+    return getResolution(db, releaseId);
   });
 
   // Fills genres, styles and covers from Discogs. Only touches rows that already exist.

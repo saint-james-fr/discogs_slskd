@@ -4,17 +4,21 @@ import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { DecadeFilter, ListReleasesResult, SortKey } from "../../src/releases/list-releases.ts";
 import type { MonitorSnapshot } from "../../src/monitor/monitor-snapshot.ts";
 import type { ReleaseDetail } from "../../src/releases/release-detail.ts";
+import type { Resolution } from "../../src/search/resolution.ts";
 import type { SettingsResponse } from "../../src/app.ts";
 import type { CancelResult } from "../../src/downloads/cancel-downloads.ts";
 import type { BulkQueueResult, RetryResult } from "../../src/downloads/bulk-downloads.ts";
 import type { RemoveFromSearchResult } from "../../src/search/remove-from-search.ts";
 import type { MatchSettings } from "../../src/settings/match-settings.ts";
+import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 
 export type AppConfigResponse = {
   batchSize: number;
   searchConcurrency: number;
   pageSize: PageSize;
+  // True when DISCOGS_USERNAME and DISCOGS_TOKEN are set, so a tracklist can be fetched on demand.
+  discogsConfigured: boolean;
 };
 
 export type ReleasesQuery = {
@@ -145,6 +149,14 @@ const postJson = async <T>(url: string, body?: unknown): Promise<T> => {
 export const fetchReleaseDetail = (releaseId: number): Promise<ReleaseDetail> =>
   getJson(`/api/releases/${releaseId}`);
 
+// The candidates side by side with the release tracklist, for the resolution modal. Reads stored data only.
+export const fetchResolution = (releaseId: number): Promise<Resolution> =>
+  getJson(`/api/releases/${releaseId}/resolution`);
+
+// Fetches the Discogs tracklist once, then answers with the same shape as fetchResolution.
+export const fetchTracklist = (releaseId: number): Promise<Resolution> =>
+  postJson(`/api/releases/${releaseId}/tracklist`);
+
 export const queueDownload = (releaseId: number, request: QueueRequest): Promise<QueueResponse> =>
   postJson(`/api/releases/${releaseId}/queue`, request);
 
@@ -163,7 +175,7 @@ export const removeFromSearch = (releaseIds: number[]): Promise<RemoveFromSearch
 export const fetchSettings = (): Promise<SettingsResponse> => getJson("/api/settings");
 
 export const saveSettings = async (
-  patch: Partial<MatchSettings> & { pageSize?: PageSize },
+  patch: Partial<MatchSettings> & { pageSize?: PageSize; autoRetry?: Partial<AutoRetrySettings> },
 ): Promise<SettingsResponse> => {  const response = await fetch("/api/settings", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -213,6 +225,7 @@ export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
   postJson(`/api/releases/${releaseId}/open`);
 
 // Sends the top-ranked candidate of the given releases, or of every release waiting with candidates when no ids are given.
+// A release whose candidates disagree on quality and completeness is left in the list and reported in `contested`.
 export const queueBestCandidates = (releaseIds?: number[]): Promise<BulkQueueResult> =>
   postJson("/api/downloads/best", releaseIds === undefined ? undefined : { releaseIds });
 

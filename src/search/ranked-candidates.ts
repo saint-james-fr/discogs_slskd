@@ -53,3 +53,45 @@ export const rankedCandidateRows = (db: DatabaseSync, releaseId: number, searchI
       compareRankable(rankableOf(a), rankableOf(b), tierOrder),
   );
 };
+
+// The same order for many releases at once, from one query. The list view needs each release's best candidate to
+// say whether its candidates disagree, and doing that per row would be one query per release on every page.
+export const rankedRowsByRelease = (db: DatabaseSync, releaseIds: readonly number[]): Map<number, CandidateRow[]> => {
+  const byRelease = new Map<number, CandidateRow[]>();
+  if (releaseIds.length === 0) return byRelease;
+
+  const expiries = recentQueueExpiries(db, new Date());
+  const { tierOrder } = loadMatchSettings(db);
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.release_id, c.peer_username, c.directory, c.file_count, c.total_bytes, c.quality_tier,
+              c.upload_speed, c.free_upload_slots, c.queue_length, c.score, c.match_strength, c.is_chosen,
+              c.check_verdict, c.check_checked_files, c.check_suspect_files
+       FROM candidates c
+       WHERE c.release_id IN (${marks})
+         AND c.search_id = (
+           SELECT s.id FROM searches s
+           WHERE s.release_id = c.release_id AND s.state = 'completed'
+           ORDER BY s.id DESC LIMIT 1
+         )`,
+    )
+    .all(...releaseIds) as (CandidateRow & { release_id: number })[];
+
+  for (const row of rows) {
+    const list = byRelease.get(row.release_id) ?? [];
+    list.push(row);
+    byRelease.set(row.release_id, list);
+  }
+  for (const [releaseId, list] of byRelease) {
+    byRelease.set(
+      releaseId,
+      list.sort(
+        (a, b) =>
+          Number(isDemoted(expiries, a.peer_username)) - Number(isDemoted(expiries, b.peer_username)) ||
+          compareRankable(rankableOf(a), rankableOf(b), tierOrder),
+      ),
+    );
+  }
+  return byRelease;
+};

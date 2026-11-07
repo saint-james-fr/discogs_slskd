@@ -1,0 +1,226 @@
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+
+import { createSchema } from "../src/db/schema.ts";
+import { coverTracklist, tracklistOf } from "../src/discogs/tracklist.ts";
+import { readStoredTracklist } from "../src/discogs/tracklist-cache.ts";
+import { expectedFileCount, isIncomplete } from "../src/search/completeness.ts";
+import { getResolution, isContested } from "../src/search/resolution.ts";
+import { listReleases } from "../src/releases/list-releases.ts";
+import type { CandidateRow } from "../src/search/ranked-candidates.ts";
+
+const row = (overrides: Partial<CandidateRow>): CandidateRow => ({
+  id: 1,
+  peer_username: "peer",
+  directory: "Music\\Artist\\Album",
+  file_count: 4,
+  total_bytes: 1000,
+  quality_tier: "flac",
+  upload_speed: 100,
+  free_upload_slots: 1,
+  queue_length: 0,
+  score: 1,
+  match_strength: "strict",
+  is_chosen: 0,
+  check_verdict: "clean",
+  check_checked_files: 4,
+  check_suspect_files: 0,
+  ...overrides,
+});
+
+describe("expectedFileCount", () => {
+  it("is the lower median of the folders that hold more than one file", () => {
+    expect(expectedFileCount([1, 9, 9, 10, 12])).toBe(9);
+    expect(expectedFileCount([4, 11])).toBe(4);
+  });
+
+  it("is null when nobody offers more than one file, so a single is never called incomplete", () => {
+    expect(expectedFileCount([1, 1, 1])).toBeNull();
+    expect(expectedFileCount([])).toBeNull();
+  });
+});
+
+describe("isIncomplete", () => {
+  it("flags a folder well short of the expected count", () => {
+    expect(isIncomplete(4, 11)).toBe(true);
+    expect(isIncomplete(1, 7)).toBe(true);
+  });
+
+  it("leaves a folder that is one short, or has no reference", () => {
+    expect(isIncomplete(10, 11)).toBe(false);
+    expect(isIncomplete(1, null)).toBe(false);
+    // Two files against an expected two is a single or a one-track rip, not a missing disk.
+    expect(isIncomplete(2, 2)).toBe(false);
+  });
+});
+
+describe("isContested", () => {
+  it("flags a lower tier that holds more files", () => {
+    const top = row({ id: 1, quality_tier: "flac", file_count: 1 });
+    const fuller = row({ id: 2, quality_tier: "mp3_320", file_count: 7 });
+    expect(isContested(top, [top, fuller])).toBe(true);
+  });
+
+  it("does not flag the same tier one file apart, nor a lower tier with fewer files", () => {
+    const top = row({ id: 1, quality_tier: "flac", file_count: 4 });
+    expect(isContested(top, [top, row({ id: 2, quality_tier: "flac", file_count: 5 })])).toBe(false);
+    expect(isContested(top, [top, row({ id: 2, quality_tier: "mp3_320", file_count: 4 })])).toBe(false);
+  });
+});
+
+describe("coverTracklist", () => {
+  const tracklist = [
+    { position: "1", title: "Parisienne Girl" },
+    { position: "2", title: "Summer's Ended" },
+    { position: "3", title: "Shine On (Remastered)" },
+  ];
+
+  it("matches titles against peer file names with a number and the artist in front", () => {
+    const covered = coverTracklist(tracklist, [
+      { remoteFilename: "Music\\Incognito - Jazz Funk\\01 - Incognito - Jazz Funk - Parisienne Girl.flac" },
+      { remoteFilename: "Music\\Incognito - Jazz Funk\\02. Summer's Ended.flac" },
+    ]);
+    expect(covered.map((track) => track.covered)).toEqual([true, true, false]);
+  });
+
+  it("ignores a reissue note Discogs appends to the title", () => {
+    const covered = coverTracklist([{ position: "3", title: "Shine On (Remastered)" }], [
+      { remoteFilename: "Music\\X\\03 Shine On.flac" },
+    ]);
+    expect(covered[0]?.covered).toBe(true);
+  });
+
+  it("drops headings and index entries, which are sections rather than tracks", () => {
+    expect(
+      tracklistOf({
+        id: 1,
+        tracklist: [
+          { type_: "heading", position: "", title: "Side A", duration: "" },
+          { type_: "track", position: "A1", title: "One", duration: "3:00" },
+          { type_: "index", position: "", title: "Suite", duration: "" },
+        ],
+      }),
+    ).toEqual([{ position: "A1", title: "One" }]);
+  });
+});
+
+describe("readStoredTracklist", () => {
+  it("tells an unfetched release from one with an empty tracklist", () => {
+    expect(readStoredTracklist(null)).toBeNull();
+    expect(readStoredTracklist("[]")).toEqual([]);
+    expect(readStoredTracklist('[{"position":"1","title":"One"}]')).toEqual([{ position: "1", title: "One" }]);
+    expect(readStoredTracklist("not json")).toBeNull();
+  });
+});
+
+describe("getResolution", () => {
+  // Two candidates of one release: a single FLAC file, and a full MP3 album. The trade-off the modal exists for.
+  const seed = (db: DatabaseSync, tracklist: string | null): void => {
+    const now = "2026-11-07T12:00:00.000Z";
+    db.prepare(
+      "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at, tracklist) VALUES (?, 'CAT', 'Incognito', 'incognito', 'Jazz Funk', 'candidates_found', ?, ?, ?)",
+    ).run(1, now, now, tracklist);
+    db.prepare(
+      "INSERT INTO searches (id, release_id, slskd_search_id, query, state, response_count, started_at) VALUES (1, 1, 'x', 'incognito jazz funk', 'completed', 2, ?)",
+    ).run(now);
+    const candidate = (id: number, peer: string, tier: string, files: number) => {
+      db.prepare(
+        `INSERT INTO candidates (id, search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+         VALUES (?, 1, 1, ?, ?, ?, 1000, ?, 1, 'strict', 'clean')`,
+      ).run(id, peer, `Music\\\\${peer}`, files, tier);
+      for (let index = 1; index <= files; index += 1) {
+        db.prepare(
+          "INSERT INTO candidate_files (candidate_id, remote_filename, size, extension) VALUES (?, ?, 1000, ?)",
+        ).run(id, `Music\\\\${peer}\\\\0${index} Track ${index}.${tier === "flac" ? "flac" : "mp3"}`, tier === "flac" ? "flac" : "mp3");
+      }
+    };
+    candidate(1, "single", "flac", 1);
+    candidate(2, "album", "mp3_320", 4);
+  };
+
+  it("orders candidates as the search does, and flags the contested choice", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seed(db, JSON.stringify([1, 2, 3, 4].map((n) => ({ position: String(n), title: `Track ${n}` }))));
+
+    const resolution = getResolution(db, 1);
+    expect(resolution).not.toBeNull();
+    // FLAC sorts above MP3 320 even with one file: the ranking is unchanged, the modal only exposes the trade-off.
+    expect(resolution?.candidates.map((candidate) => candidate.username)).toEqual(["single", "album"]);
+    expect(resolution?.isContested).toBe(true);
+    expect(resolution?.candidates[0]?.isIncomplete).toBe(true);
+    expect(resolution?.candidates[0]?.coveredCount).toBe(1);
+    expect(resolution?.candidates[1]?.coveredCount).toBe(4);
+    expect(resolution?.tracklist).toHaveLength(4);
+  });
+
+  it("reports no tracklist and no contested choice on a release with a single source", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seed(db, null);
+    db.prepare("DELETE FROM candidate_files WHERE candidate_id = 2").run();
+    db.prepare("DELETE FROM candidates WHERE id = 2").run();
+
+    const resolution = getResolution(db, 1);
+    expect(resolution?.tracklist).toBeNull();
+    expect(resolution?.candidates[0]?.tracks).toEqual([]);
+    expect(resolution?.candidates[0]?.coveredCount).toBeNull();
+    expect(resolution?.isContested).toBe(false);
+  });
+
+  it("is null for a release that does not exist", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    expect(getResolution(db, 999)).toBeNull();
+  });
+});
+
+describe("the list flag and the dialog agree", () => {
+  // The list decides the flag in one query for a whole page; the dialog decides it per release. They must not
+  // drift, or a row shows a Download button that sends the very folder the dialog would have questioned.
+  it("flags the same releases as getResolution().isContested", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const now = "2026-11-07T12:00:00.000Z";
+    const seedRelease = (releaseId: number, candidates: { tier: string; files: number }[]) => {
+      db.prepare(
+        "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at) VALUES (?, 'CAT', 'Artist', 'artist', 'Album', 'candidates_found', ?, ?)",
+      ).run(releaseId, now, now);
+      db.prepare(
+        "INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at) VALUES (?, 'x', 'artist album', 'completed', ?, ?)",
+      ).run(releaseId, candidates.length, now);
+      const searchId = (db.prepare("SELECT MAX(id) AS id FROM searches").get() as { id: number }).id;
+      candidates.forEach((candidate, index) => {
+        db.prepare(
+          `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+           VALUES (?, ?, ?, ?, ?, 1000, ?, 1, 'strict', 'clean')`,
+        ).run(searchId, releaseId, `peer-${index}`, `Music\\\\${index}`, candidate.files, candidate.tier);
+      });
+    };
+
+    // Contested: FLAC single against a full MP3 album.
+    seedRelease(1, [
+      { tier: "flac", files: 1 },
+      { tier: "mp3_320", files: 8 },
+    ]);
+    // Not contested: same tier, one file apart.
+    seedRelease(2, [
+      { tier: "flac", files: 4 },
+      { tier: "flac", files: 5 },
+    ]);
+    // Not contested: the lower tier holds fewer files too.
+    seedRelease(3, [
+      { tier: "flac", files: 8 },
+      { tier: "mp3_320", files: 3 },
+    ]);
+
+    const page = listReleases(db, { status: "candidates_found", limit: 50, offset: 0 }, new Map());
+    const flagged = page.items.filter((item) => item.hasContestedCandidates).map((item) => item.releaseId);
+    const fromDialog = page.items
+      .filter((item) => getResolution(db, item.releaseId)?.isContested === true)
+      .map((item) => item.releaseId);
+
+    expect(flagged).toEqual(fromDialog);
+    expect(flagged).toEqual([1]);
+  });
+});

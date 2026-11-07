@@ -1,4 +1,5 @@
 import { RELEASE_STATUS } from "../db/schema.ts";
+import { autoRetryFailedReleases, resetAutoRetryAttempts } from "./auto-retry.ts";
 import { cancelDownloads, type CancelResult } from "./cancel-downloads.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { createLinkMonitor } from "./link-check.ts";
@@ -34,32 +35,42 @@ export type DownloadService = {
 export const createDownloadService = (deps: DownloadDeps): DownloadService => {
   const linkMonitor = createLinkMonitor({ db: deps.db, client: deps.client, clock: deps.clock });
 
-  return {
+  // Other sources first. The failed source is tried again only when no other source has the files.
+  // `freshBudget` is set by a user action: their click starts the attempts over. The timer must not pass it.
+  const retryRelease = async (releaseId: number, freshBudget: boolean): Promise<RetryOutcome> => {
+    await adoptFailedDownloads(deps, releaseId);
+    if (freshBudget) resetAutoRetryAttempts(deps.db, releaseId);
+    await failOverRelease(deps, releaseId);
+    let heldForSkippedPeers = 0;
+    if (requireReleaseStatus(deps, releaseId).status === RELEASE_STATUS.failed) {
+      heldForSkippedPeers = await resendFailedDownloads(deps, releaseId);
+    }
+    return { ...summarize(deps, releaseId), heldForSkippedPeers };
+  };
+
+  const service: DownloadService = {
     skippedPeers: (usernames) => skippedPeersAmong(deps.clock, usernames),
     // A source that fails at once (offline, refused by slskd) hands its files to the next source right away.
     queue: async (releaseId, input) => {
       await queueCandidate(deps, releaseId, input);
+      // After the call, so a rejected queue leaves the budget of an exhausted release alone.
+      resetAutoRetryAttempts(deps.db, releaseId);
       await failOverRelease(deps, releaseId);
       return summarize(deps, releaseId);
     },
-    // Other sources first. The failed source is tried again only when no other source has the files.
-    retry: async (releaseId) => {
-      await adoptFailedDownloads(deps, releaseId);
-      await failOverRelease(deps, releaseId);
-      let heldForSkippedPeers = 0;
-      if (requireReleaseStatus(deps, releaseId).status === RELEASE_STATUS.failed) {
-        heldForSkippedPeers = await resendFailedDownloads(deps, releaseId);
-      }
-      return { ...summarize(deps, releaseId), heldForSkippedPeers };
-    },
+    // Pressed by the user, so the release gets a fresh budget of automatic attempts.
+    retry: (releaseId) => retryRelease(releaseId, true),
     cancel: (releaseId) => cancelDownloads(deps, releaseId),
     // The link is checked first, so a return from an outage clears the skips before the downloads are polled.
     pollOnce: async () => {
       await linkMonitor.check();
       await pollDownloads(deps);
+      // After the poll, so a release that just failed is settled and in the list of candidates for a retry.
+      await autoRetryFailedReleases(deps.db, (releaseId) => retryRelease(releaseId, false));
     },
     recover: () => markInterruptedDownloads(deps),
   };
+  return service;
 };
 
 // Polls slskd on an interval. A tick is skipped while the previous poll is still running.

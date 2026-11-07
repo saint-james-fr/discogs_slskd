@@ -3,6 +3,11 @@ import { computed, onMounted, ref } from "vue";
 
 import type { SettingsResponse } from "../../../src/app.ts";
 import type { MatchMode } from "../../../src/settings/match-settings.ts";
+import {
+  MAX_AUTO_RETRY_ATTEMPTS,
+  MAX_AUTO_RETRY_MINUTES,
+  MIN_AUTO_RETRY_MINUTES,
+} from "../../../src/settings/auto-retry-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
 import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv } from "../api.ts";
@@ -76,6 +81,9 @@ const draftPageSize = ref<PageSize>(100);
 // Best first. The arrows move a tier one place, which is all the control this needs.
 const draftTierOrder = ref<QualityTier[]>([]);
 const draftFloorTier = ref<QualityTier | null>(null);
+// Failed downloads retried on a timer.
+const draftAutoRetry = ref(false);
+const draftAutoRetryMinutes = ref(30);
 const loadError = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const isSaving = ref(false);
@@ -91,6 +99,8 @@ const isDirty = computed(
       draftCatalogSignal.value !== settings.value.catalogSignal ||
       draftPageSize.value !== settings.value.pageSize ||
       draftFloorTier.value !== settings.value.floorTier ||
+      draftAutoRetry.value !== settings.value.autoRetry.enabled ||
+      draftAutoRetryMinutes.value !== settings.value.autoRetry.minutes ||
       !sameOrder(draftTierOrder.value, settings.value.tierOrder)),
 );
 
@@ -101,6 +111,8 @@ const applySettings = (next: SettingsResponse): void => {
   draftPageSize.value = next.pageSize;
   draftTierOrder.value = [...next.tierOrder];
   draftFloorTier.value = next.floorTier;
+  draftAutoRetry.value = next.autoRetry.enabled;
+  draftAutoRetryMinutes.value = next.autoRetry.minutes;
 };
 
 // Swaps the tier with its neighbour, or leaves the order alone at either end.
@@ -134,6 +146,7 @@ const save = async (): Promise<void> => {
       pageSize: draftPageSize.value,
       tierOrder: draftTierOrder.value,
       floorTier: draftFloorTier.value,
+      autoRetry: { enabled: draftAutoRetry.value, minutes: draftAutoRetryMinutes.value },
     });
     applySettings(next);
     emit("saved", next);
@@ -291,8 +304,32 @@ onMounted(load);
         </select>
       </label>
       <p class="muted">
-        Below the floor, a candidate is still listed and still downloads when it is the only one. It is marked red so
-        you know it is a fallback.
+        Below the floor, a candidate is still listed and marked red. Download best leaves a release whose best candidate
+        is below the floor in the list, so only you can send it, by hand.
+      </p>
+
+      <h2><AppIcon name="refresh" /> Auto-retry</h2>
+      <label class="option">
+        <input v-model="draftAutoRetry" type="checkbox" />
+        <span>Retry failed downloads on a timer, instead of only when you press Retry.</span>
+      </label>
+      <label class="field">
+        <span>Wait</span>
+        <input
+          v-model.number="draftAutoRetryMinutes"
+          type="number"
+          :min="MIN_AUTO_RETRY_MINUTES"
+          :max="MAX_AUTO_RETRY_MINUTES"
+          :disabled="!draftAutoRetry"
+          class="minutes"
+        />
+        <span>minutes, doubling each attempt</span>
+      </label>
+      <p class="muted">
+        Each attempt tries other sources first, then the same peer again — so a peer whose queue was too long gets
+        another chance. The wait doubles per attempt, up to a day, and stops after {{ MAX_AUTO_RETRY_ATTEMPTS }}
+        attempts; Retry by hand then starts the count over. Only download errors are retried; a failed search still
+        needs a new search.
       </p>
 
       <div class="actions">
@@ -368,6 +405,15 @@ legend {
   font-size: 14px;
 }
 .field select {
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--text);
+}
+.minutes {
+  width: 5.5em;
   padding: 4px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;

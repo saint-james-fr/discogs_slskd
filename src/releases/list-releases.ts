@@ -5,6 +5,10 @@ import { DOWNLOAD_STATE, type DownloadState, RELEASE_STATUS, type ReleaseStatus 
 import { earliestMovesOnByRelease, type MovesOn, type QueuedMovesOn } from "../downloads/moves-on.ts";
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf } from "../downloads/transfer-progress.ts";
+import { isBelowFloor, type QualityTier } from "../search/audio.ts";
+import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
+import { isContested } from "../search/resolution.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
 import { FAILURE_KIND, IS_DOWNLOAD_ERROR_SQL, type FailureKind } from "./failure-kind.ts";
 
 // A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
@@ -43,6 +47,11 @@ export type ReleaseListItem = {
   lastSearchQuery: string | null;
   // True when the newest completed search found candidates. Review is only useful then.
   hasCandidates: boolean;
+  // Every candidate of the newest search sits below the quality floor from Settings, so the release only has a fallback.
+  allCandidatesBelowFloor: boolean;
+  // A candidate in another quality tier holds more files than the best one, so the row must ask which trade-off
+  // the user wants instead of sending the best candidate (see src/search/resolution.ts).
+  hasContestedCandidates: boolean;
   // Null when the release has no download rows.
   progress: ReleaseProgress | null;
   // The earliest deadline among the release's queued files. Null when none is queued.
@@ -292,7 +301,50 @@ const progressFor = (
   );
 };
 
-const toItem = (row: ReleaseRow, progress: ReleaseProgress | null, movesOn: MovesOn | null): ReleaseListItem => ({
+// Releases among ids whose every candidate in the newest completed search sits below the quality floor from Settings.
+// A release with no candidates is left out: there is nothing to flag. Empty when no floor is set.
+const belowFloorOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+  if (releaseIds.length === 0 || floorTier === null) return new Set();
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT c.release_id, c.quality_tier
+       FROM candidates c
+       WHERE c.release_id IN (${marks})
+         AND c.search_id = (
+           SELECT s.id FROM searches s
+           WHERE s.release_id = c.release_id AND s.state = 'completed'
+           ORDER BY s.id DESC LIMIT 1
+         )`,
+    )
+    .all(...releaseIds) as { release_id: number; quality_tier: string }[];
+  const allBelow = new Map<number, boolean>();
+  for (const row of rows) {
+    const below = isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier);
+    allBelow.set(row.release_id, (allBelow.get(row.release_id) ?? true) && below);
+  }
+  return new Set([...allBelow].filter(([, below]) => below).map(([releaseId]) => releaseId));
+};
+
+// Releases whose rank-1 candidate is short of files another candidate holds in another quality tier, using the
+// same ranking and the same isContested rule the dialog uses. Never a second rule in SQL: an earlier attempt at one
+// found 8 of the 11 releases the real rule flags, which is the kind of drift that silently sends the wrong folder.
+const contestedOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
+  const byRelease = rankedRowsByRelease(db, releaseIds);
+  return new Set(
+    [...byRelease]
+      .filter(([, ranked]) => isContested(ranked[0], ranked))
+      .map(([releaseId]) => releaseId),
+  );
+};
+
+const toItem = (  row: ReleaseRow,
+  progress: ReleaseProgress | null,
+  movesOn: MovesOn | null,
+  allCandidatesBelowFloor: Set<number>,
+  contested: Set<number>,
+): ReleaseListItem => ({
   releaseId: row.release_id,
   catalogNumber: row.catalog_number,
   artist: row.artist,
@@ -310,6 +362,8 @@ const toItem = (row: ReleaseRow, progress: ReleaseProgress | null, movesOn: Move
   libraryPath: row.library_path,
   lastSearchQuery: row.last_search_query,
   hasCandidates: row.has_candidates === 1,
+  allCandidatesBelowFloor: allCandidatesBelowFloor.has(row.release_id),
+  hasContestedCandidates: contested.has(row.release_id),
   progress,
   movesOn,
   failureKind:
@@ -383,6 +437,15 @@ export const listReleases = (
     .all(...filtered.params, query.limit, query.offset) as ReleaseRow[];
   const progress = progressFor(db, rows.map((row) => row.release_id), telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
+  const belowFloor = belowFloorOnly(
+    db,
+    rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
+  );
+  // Only a release waiting with candidates can ask a question; the rest have nothing to choose from.
+  const contested = contestedOnly(
+    db,
+    rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
+  );
 
   const counts = emptyStatusCounts();
   const statusRows = db
@@ -412,7 +475,9 @@ export const listReleases = (
   const styleCounts = facetCounts(db, "styles", stylesWhere);
 
   return {
-    items: rows.map((row) => toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null)),
+    items: rows.map((row) =>
+      toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested),
+    ),
     total,
     counts,
     decadeCounts,

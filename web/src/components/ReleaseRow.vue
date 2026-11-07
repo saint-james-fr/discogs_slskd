@@ -37,6 +37,8 @@ const emit = defineEmits<{
   remove: [];
   cancelDownload: [];
   downloadBest: [];
+  // The candidates disagree on quality and completeness, so the row opens the resolution dialog instead of sending.
+  resolve: [];
 }>();
 
 const isEditing = ref(false);
@@ -131,7 +133,12 @@ const transferLine = computed(() => {
             <StatusPill :status="item.status" />
             <AppIcon name="link" />
           </button>
-          <StatusPill v-else :status="item.status" />
+          <StatusPill
+            v-else
+            :status="item.status"
+            :alert="item.allCandidatesBelowFloor"
+            alert-note="Every candidate is below your quality floor."
+          />
         </span>
         <span class="slot slot-action">
           <button
@@ -139,9 +146,13 @@ const transferLine = computed(() => {
             type="button"
             class="primary compact icon-only"
             :aria-label="`Download best candidate of ${item.artist} ${item.title}`"
-            title="Download best candidate"
+            :title="
+              item.hasContestedCandidates
+                ? 'Candidates disagree on quality and completeness: pick one'
+                : 'Download best candidate'
+            "
             :disabled="downloadBusy || !item.hasCandidates"
-            @click.prevent.stop="emit('downloadBest')"
+            @click.prevent.stop="item.hasContestedCandidates ? emit('resolve') : emit('downloadBest')"
           >
             <AppIcon name="download" />
           </button>

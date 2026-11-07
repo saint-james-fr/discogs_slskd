@@ -5,7 +5,8 @@ import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
-import { rankedCandidateRows } from "../search/ranked-candidates.ts";
+import { rankedCandidateRows, type CandidateRow } from "../search/ranked-candidates.ts";
+import { isContested } from "../search/resolution.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
 import type { DownloadService } from "./download-service.ts";
 import { formatMinutes } from "./offline-peers.ts";
@@ -17,8 +18,11 @@ const BULK_PACE_MS = 1000;
 export type BulkQueueResult = {
   // Releases whose best candidate was sent to slskd in full.
   queued: number;
-  // Among those, the releases whose best candidate sits below the quality floor. Still sent, but worth a look.
+  // Releases left alone: their best candidate sits below the quality floor, so they stay in the list for a manual pick.
   belowFloor: number;
+  // Releases left alone: a candidate in another quality tier holds more files, so the choice is the user's.
+  // The web opens the resolution modal on the first of them.
+  contested: number[];
   skipped: SkippedRelease[];
 };
 
@@ -48,7 +52,7 @@ export const queueBestCandidates = async (
   downloads: DownloadService,
   releaseIds?: number[],
 ): Promise<BulkQueueResult> => {
-  const result: BulkQueueResult = { queued: 0, belowFloor: 0, skipped: [] };
+  const result: BulkQueueResult = { queued: 0, belowFloor: 0, contested: [], skipped: [] };
   const waiting = new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
   const { tierOrder, floorTier } = loadMatchSettings(db);
   const targets = releaseIds ?? [...waiting];
@@ -75,13 +79,24 @@ export const queueBestCandidates = async (
       });
       continue;
     }
+    // A release whose only sources are below the floor is not downloaded unattended. It stays waiting, so the user
+    // listens to the fallback themselves or searches again.
+    if (isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
+      result.belowFloor += 1;
+      continue;
+    }
+    // Another tier holds more files, so sending the best one now would quietly lose tracks. Left in the list,
+    // where the row's own button opens the resolution modal instead of sending.
+    if (isContested(best, ranked)) {
+      result.contested.push(releaseId);
+      continue;
+    }
     try {
       const sent = await downloads.queue(releaseId, { candidateId: best.id });
       if (sent.failed > 0) {
         result.skipped.push({ releaseId, reason: `${sent.failed} files not accepted by slskd.` });
       } else {
         result.queued += 1;
-        if (isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) result.belowFloor += 1;
       }
     } catch (error) {
       result.skipped.push({ releaseId, reason: errorMessageOf(error) });

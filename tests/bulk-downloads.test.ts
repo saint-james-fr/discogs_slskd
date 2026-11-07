@@ -114,7 +114,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, service);
 
-    expect(result).toEqual({ queued: 2, belowFloor: 0, skipped: [] });
+    expect(result).toEqual({ queued: 2, belowFloor: 0, contested: [], skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-b", expectedSecond]);
     expect(fake.enqueued.every((batch) => batch.files.length === 3)).toBe(true);
     expect(releaseStatus(withCandidates)).toBe("queued");
@@ -140,7 +140,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, withClock, [release]);
 
-    expect(result).toEqual({ queued: 1, belowFloor: 0, skipped: [] });
+    expect(result).toEqual({ queued: 1, belowFloor: 0, contested: [], skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-a"]);
   });
 
@@ -167,6 +167,22 @@ describe("bulk download actions", () => {
       { releaseId: release, reason: "Every source is skipped as offline. The first returns in 60 min." },
     ]);
     expect(fake.enqueued).toEqual([]);
+  });
+
+  it("download best leaves a release whose best candidate is below the floor in the list, and sends the rest", async () => {
+    const [lowRelease = 0, goodRelease = 0] = releaseIdsInOrder(2);
+    await searchRelease(lowRelease);
+    await searchRelease(goodRelease);
+    // A floor of FLAC, with the low release only offering 320 kbps.
+    db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'flac')").run();
+    db.prepare("UPDATE candidates SET quality_tier = 'mp3_320' WHERE release_id = ?").run(lowRelease);
+
+    const result = await queueBestCandidates(db, service, [lowRelease, goodRelease]);
+
+    expect(result).toEqual({ queued: 1, belowFloor: 1, contested: [], skipped: [] });
+    expect(releaseStatus(lowRelease)).toBe("candidates_found");
+    expect(releaseStatus(goodRelease)).toBe("queued");
+    expect(fake.enqueued).toHaveLength(1);
   });
 
   it("download best with release ids sends only those releases, and skips one not waiting with candidates", async () => {
@@ -296,7 +312,7 @@ describe("bulk download actions", () => {
     const response = await app.inject({ method: "POST", url: "/api/downloads/best" });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ queued: 1, belowFloor: 0, skipped: [] });
+    expect(response.json()).toEqual({ queued: 1, belowFloor: 0, contested: [], skipped: [] });
     expect(releaseStatus(release)).toBe("queued");
     await app.close();
   });

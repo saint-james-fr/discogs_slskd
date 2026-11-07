@@ -59,6 +59,18 @@ export type FetchPageInput = {
   sortOrder?: "asc" | "desc";
 };
 
+// GET /releases/{id}. Only the tracklist is read: the collection endpoint already carries everything else.
+export type DiscogsRelease = {
+  id: number;
+  tracklist: {
+    // "track" for a track, "heading" for a section title, "index" for a grouped entry.
+    type_: string;
+    position: string;
+    title: string;
+    duration: string;
+  }[];
+};
+
 const API_BASE = "https://api.discogs.com";
 // Retried once, then reported. A persistent 429 means the minute budget is gone.
 const RATE_LIMIT_ATTEMPTS = 2;
@@ -67,6 +79,9 @@ const USER_AGENT = "discogs-slskd/1.0 +https://github.com/discogs/discogs-slskd"
 
 export type DiscogsClient = {
   fetchCollectionPage: (input: FetchPageInput) => Promise<DiscogsCollectionPage>;
+  // One release, for its tracklist. The collection endpoint does not carry tracklists, so this is one
+  // request per release and only worth it when a candidate choice is genuinely open.
+  fetchRelease: (releaseId: number) => Promise<DiscogsRelease>;
 };
 
 const rateLimitWaitMs = (response: Response): number => {
@@ -83,7 +98,8 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
   // The wait applies between requests, so the first page is not delayed.
   let hasRequested = false;
 
-  const requestPage = async (url: string): Promise<DiscogsCollectionPage> => {
+  // One request, shared by every JSON endpoint. Rate limited and retried on 429, like the collection pages.
+  const requestJson = async <T>(url: string): Promise<T> => {
     if (hasRequested && requestIntervalMs > 0) await sleep(requestIntervalMs);
     hasRequested = true;
 
@@ -96,7 +112,7 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
         },
         signal: AbortSignal.timeout(30_000),
       });
-      if (response.ok) return (await response.json()) as DiscogsCollectionPage;
+      if (response.ok) return (await response.json()) as T;
 
       const detail = (await response.text().catch(() => "")).slice(0, 200).trim();
       const suffix = detail === "" ? "" : `: ${detail}`;
@@ -118,7 +134,8 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
         sort_order: input.sortOrder ?? "desc",
       });
       const url = `${API_BASE}/users/${encodeURIComponent(options.username)}/collection/folders/0/releases?${params}`;
-      return requestPage(url);
+      return requestJson<DiscogsCollectionPage>(url);
     },
+    fetchRelease: (releaseId) => requestJson<DiscogsRelease>(`${API_BASE}/releases/${releaseId}`),
   };
 };

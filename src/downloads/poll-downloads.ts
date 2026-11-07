@@ -3,6 +3,7 @@ import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { SlskdError } from "../slskd/client.ts";
 import type { SlskdBatch, SlskdTransfer } from "../slskd/types.ts";
+import { autoRetryFailedReleases } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { nextProgressChangedAt, nextSpeedBps, DEFAULT_TRANSFER_TIMEOUTS, staleReasonOf } from "./transfer-progress.ts";
 import { mapTransferState, type MappedTransfer } from "./transfer-state.ts";

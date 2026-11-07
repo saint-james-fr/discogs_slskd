@@ -37,6 +37,7 @@ import { parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
+import ResolutionModal from "./components/ResolutionModal.vue";
 import FailedView from "./components/FailedView.vue";
 import LiveStatus from "./components/LiveStatus.vue";
 import MonitorView from "./components/MonitorView.vue";
@@ -111,7 +112,9 @@ const isStartingBatch = ref(false);
 
 // The release whose candidates panel is open.
 const reviewReleaseId = ref<number | null>(null);
-
+// The release whose candidates disagree on quality and completeness, so the resolution dialog asks instead of sending.
+const resolutionReleaseId = ref<number | null>(null);
+const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 const isDownloadsView = computed(() => view.value === "downloads");
 const isCollectionView = computed(() => view.value === "collection");
@@ -579,23 +582,50 @@ const skippedNote = (skipped: SkippedRelease[]): string => {
   return first === undefined ? "" : ` ${skipped.length} skipped. First: ${first.reason}`;
 };
 
+// The resolution dialog, for a release whose candidates disagree. Queuing a choice in it closes it.
+const openResolution = (releaseId: number): void => {
+  resolutionReleaseId.value = releaseId;
+};
+
+const finishResolution = (): void => {
+  resolutionReleaseId.value = null;
+  void refreshAll();
+};
+
+// The choice was queued: say so, then refresh the list the release left.
+const onResolutionQueued = (): void => {
+  batchNotice.value = "Sent the candidate you picked.";
+  finishResolution();
+};
+
 const downloadBest = (): Promise<void> =>
   runBulk(async () => {
     const result = await queueBestCandidates();
     const plural = result.queued === 1 ? "release" : "releases";
     const low =
       result.belowFloor > 0
-        ? ` ${result.belowFloor} of them ${result.belowFloor === 1 ? "is" : "are"} below your quality floor.`
+        ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality floor and stayed in the list to pick by hand.`
         : "";
-    batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${low}${skippedNote(result.skipped)}`;
+    // A contested release is left in the list: opening eleven dialogs in a row would be worse than picking by hand.
+    const ask =
+      result.contested.length > 0
+        ? ` ${result.contested.length} left to pick: ${result.contested.length === 1 ? "its candidates disagree" : "their candidates disagree"} on quality and completeness.`
+        : "";
+    batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${low}${ask}${skippedNote(result.skipped)}`;
   });
 
 const downloadBestRelease = (releaseId: number): Promise<void> =>
   runBulk(async () => {
     const result = await queueBestCandidates([releaseId]);
-    const sent = result.queued > 0 ? "Sent the best candidate." : "Nothing sent.";
-    const low = result.belowFloor > 0 ? " It is below your quality floor." : "";
-    batchNotice.value = `${sent}${low}${skippedNote(result.skipped)}`;
+    const sent =
+      result.queued > 0
+        ? "Sent the best candidate."
+        : result.belowFloor > 0
+          ? "Not sent: the best candidate is below your quality floor. Pick one by hand."
+          : result.contested.length > 0
+            ? "The best candidate was not sent. Pick one in the dialog."
+            : "Nothing sent.";
+    batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
   });
 
 // Retries the picked releases, each by its own error. Releases that were retried leave the selection.
@@ -765,6 +795,7 @@ onMounted(async () => {
   try {
     const config = await fetchConfig();
     batchSize.value = config.batchSize;
+    discogsConfigured.value = config.discogsConfigured === true;
     // An older server may not send pageSize. Keep the default rather than sending undefined to the API.
     if (isPageSize(config.pageSize)) pageSize.value = config.pageSize;
   } catch {
@@ -834,6 +865,7 @@ onMounted(async () => {
       @remove="removeFromSearchAction"
       @download-best="downloadBest"
       @download-best-release="downloadBestRelease"
+      @resolve="openResolution"
     />
     <MonitorView v-else-if="view === 'monitor'" />
 
@@ -1052,6 +1084,14 @@ onMounted(async () => {
         @changed="refreshAll()"
       />
     </Transition>
+
+    <ResolutionModal
+      v-if="resolutionReleaseId !== null"
+      :release-id="resolutionReleaseId"
+      :can-fetch-tracklist="discogsConfigured"
+      @close="finishResolution"
+      @queued="onResolutionQueued"
+    />
 
     <div
       v-if="!isWaitingView && (isCollectionView || isFailedView || isQueueBusy)"

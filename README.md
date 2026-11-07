@@ -197,7 +197,7 @@ The app has six pages, each with its own URL:
 | Downloads | `/downloads` | Transfers in flight, with the reason each one is where it is |
 | Failed | `/failed` | Failures grouped by cause, with the retry that fits each |
 | Monitor | `/monitor` | Searches, queue position, and the activity log |
-| Settings | `/settings` | Import, page size, matching rules, quality order, Discogs |
+| Settings | `/settings` | Import, page size, matching rules, quality order, auto-retry, Discogs |
 
 Filters live in the URL, so a filtered view is a link and reload keeps it: `/?genres=House&decades=1990&sort=added&page=2`. Typing in the search box replaces the current history entry rather than adding one, so Back still leaves the page.
 
@@ -217,8 +217,9 @@ A download that its peer refuses, stalls on, or leaves queued too long moves to 
 - **Hedge (off by default).** With `hedge_enabled` on, a file with no start after 45 seconds is also sent to the second-best source for that track, if that peer has a free upload slot. The first copy to start wins: the other is cancelled in slskd and its partial file is removed. A track is hedged at most once. The hedge never changes which candidate is marked as chosen.
 - **Countdown.** A queued file shows when it moves on: "tries another peer" (a hedge is possible) or "gives up" (the queue limit). It counts down in the browser, and reads "Checking for another peer…" at zero until the next update.
 - **Peer memory.** A peer whose queued files gave up twice in the last 7 days ranks below the other peers in the candidate list.
+- **Auto-retry (off by default).** Settings → **Auto-retry** retries failed downloads on a timer. Each attempt runs the same retry as the button: other sources first, then the same peer again, so a peer whose queue was too long gets another chance. The wait starts at the setting (default 30 min) and doubles per attempt, capped at a day; after 5 attempts it stops and logs it, and pressing Retry by hand starts the count over. A release waits a full delay after its last failure, and again after an attempt that could not send anything. Only download errors are retried; a failed search still needs a new search.
 
-Both settings are rows in the `settings` table of the database. There is no screen for them yet. `offline_skip_minutes` takes effect at the next skip. To turn the hedge on, write `hedge_enabled` as `1`; to turn it off, write `0` or delete the row.
+The offline skip and hedge are rows in the `settings` table of the database. There is no screen for them yet. `offline_skip_minutes` takes effect at the next skip. To turn the hedge on, write `hedge_enabled` as `1`; to turn it off, write `0` or delete the row.
 
 ## Checks
 

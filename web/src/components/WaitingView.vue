@@ -24,6 +24,8 @@ const emit = defineEmits<{
   remove: [releaseIds: number[]];
   downloadBest: [];
   downloadBestRelease: [releaseId: number];
+  // One release whose candidates disagree, so its row opens the resolution dialog.
+  resolve: [releaseId: number];
 }>();
 
 // Candidates come first. They are reviewed, not batch-selected, so their rows take no selection.
@@ -31,7 +33,7 @@ const SECTIONS: { status: ReleaseStatus; title: string; hint: string; icon: Icon
   {
     status: "candidates_found",
     title: "Candidates found",
-    hint: "Download best takes the top-ranked candidate of each release. Choose to pick another, or remove it from search.",
+    hint: "Download best takes the top-ranked candidate of each release. Releases flagged red stay here to pick by hand. Choose to pick another, or remove it from search.",
     icon: "list",
     selectable: false,
   },
@@ -146,6 +148,7 @@ const removeSelected = (): void => {
           @review="emit('review', item.releaseId)"
           @remove="emit('remove', [item.releaseId])"
           @download-best="emit('downloadBestRelease', item.releaseId)"
+          @resolve="emit('resolve', item.releaseId)"
         />
       </ul>
       <p v-else class="muted small">Nothing here.</p>

@@ -11,6 +11,7 @@ import { createSchema } from "../src/db/schema.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import { loadMatchSettings } from "../src/settings/match-settings.ts";
+import { loadAutoRetrySettings } from "../src/settings/auto-retry-settings.ts";
 
 const FIXTURE_PATH = new URL("../parisgoodrecords-collection-20261020-2011.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -71,6 +72,7 @@ describe("settings, downloads view filter and library folder", () => {
       tierOrder: ["flac", "wav", "alac", "mp3_320", "mp3_low", "other"],
       floorTier: null,
       pageSize: 100,
+      autoRetry: { enabled: false, minutes: 30 },
       batchSize: 25,
       searchConcurrency: 2,
       libraryDir,
@@ -130,6 +132,37 @@ describe("settings, downloads view filter and library folder", () => {
 
     const cleared = await app.inject({ method: "PUT", url: "/api/settings", payload: { floorTier: null } });
     expect(cleared.json()).toMatchObject({ floorTier: null });
+  });
+
+  it("saves the auto-retry timer, and rejects a delay that is not a whole number of minutes", async () => {
+    const saved = await app.inject({
+      method: "PUT",
+      url: "/api/settings",
+      payload: { autoRetry: { enabled: true, minutes: 45 } },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ autoRetry: { enabled: true, minutes: 45 } });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 45 });
+
+    // One field at a time changes, like the other settings.
+    const onlyEnabled = await app.inject({
+      method: "PUT",
+      url: "/api/settings",
+      payload: { autoRetry: { enabled: false } },
+    });
+    expect(onlyEnabled.json()).toMatchObject({ autoRetry: { enabled: false, minutes: 45 } });
+
+    for (const minutes of [0, 1.5, -5, 10_000, "30"]) {
+      const bad = await app.inject({ method: "PUT", url: "/api/settings", payload: { autoRetry: { minutes } } });
+      expect(bad.statusCode).toBe(400);
+    }
+    const badEnabled = await app.inject({
+      method: "PUT",
+      url: "/api/settings",
+      payload: { autoRetry: { enabled: "yes" } },
+    });
+    expect(badEnabled.statusCode).toBe(400);
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: false, minutes: 45 });
   });
 
   it("rejects an unknown mode or a non-boolean catalog flag", async () => {    const badMode = await app.inject({ method: "PUT", url: "/api/settings", payload: { mode: "fuzzy" } });

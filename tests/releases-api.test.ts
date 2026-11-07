@@ -102,8 +102,40 @@ describe("releases API", () => {
     ).toBe(true);
   });
 
-  it("rejects an unknown status filter", async () => {
-    const response = await app.inject({ method: "GET", url: "/api/releases?status=nope" });
+  it("marks a release whose every candidate is below the quality floor", async () => {
+    const releaseId = 1690915;
+    const seed = (tier: string): void => {
+      const searchId = Number(
+        db
+          .prepare(
+            "INSERT INTO searches (release_id, slskd_search_id, query, state, started_at) VALUES (?, 'seed', 'q', 'completed', '2026-10-21T00:00:00.000Z')",
+          )
+          .run(releaseId).lastInsertRowid,
+      );
+      db.prepare(
+        `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength)
+         VALUES (?, ?, 'peer', 'dir', 1, 1000, ?, 1, 'strong')`,
+      ).run(searchId, releaseId, tier);
+    };
+    db.prepare("UPDATE releases SET status = 'candidates_found' WHERE release_id = ?").run(releaseId);
+
+    // No floor set: nothing is flagged, however low the tier.
+    seed("mp3_low");
+    let body = (await app.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
+    expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(false);
+
+    // A floor of FLAC flags a lone 320 kbps candidate.
+    db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'flac')").run();
+    body = (await app.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
+    expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(true);
+
+    // One candidate at the floor is enough to clear the flag.
+    seed("flac");
+    body = (await app.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
+    expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(false);
+  });
+
+  it("rejects an unknown status filter", async () => {    const response = await app.inject({ method: "GET", url: "/api/releases?status=nope" });
     expect(response.statusCode).toBe(400);
   });
 
@@ -116,7 +148,7 @@ describe("releases API", () => {
 
   it("returns the configured batch size and the default page size", async () => {
     const response = await app.inject({ method: "GET", url: "/api/config" });
-    expect(response.json()).toEqual({ batchSize: 25, searchConcurrency: 2, pageSize: 100 });
+    expect(response.json()).toEqual({ batchSize: 25, searchConcurrency: 2, pageSize: 100, discogsConfigured: false });
   });
 
   it("filters by the first letter of the artist, and # for artists that do not start with a letter", async () => {

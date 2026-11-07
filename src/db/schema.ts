@@ -213,6 +213,13 @@ export const createSchema = (db: DatabaseSync): void => {
   // Kept for a future per-release pass: the collection endpoint does not return country (see the plan, KTD10).
   addColumnIfMissing(db, "releases", "country", "TEXT");
   addColumnIfMissing(db, "releases", "discogs_synced_at", "TEXT");
+  // When auto-retry last attempted this release. Null until the timer first touches it (see auto-retry-settings.ts).
+  addColumnIfMissing(db, "releases", "auto_retried_at", "TEXT");
+  // Consecutive automatic attempts since the release last left the failed status. Backoff and the cap read it.
+  addColumnIfMissing(db, "releases", "auto_retry_count", "INTEGER NOT NULL DEFAULT 0");
+  // The Discogs tracklist as a JSON array. Fetched on demand by the resolution modal, never by the sync:
+  // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.
+  addColumnIfMissing(db, "releases", "tracklist", "TEXT");
   refreshCandidateChecks(db);
 };
 

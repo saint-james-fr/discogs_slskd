@@ -2,6 +2,7 @@ import { DOWNLOAD_STATE, RELEASE_STATUS, type ReleaseStatus } from "../db/schema
 import { emitChange } from "../live/events.ts";
 import { finalizeRelease } from "../library/finalize-release.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import { resetAutoRetryAttempts } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
 
 type StateCounts = {
@@ -61,6 +62,9 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
 
   try {
     const result = finalizeRelease(deps, releaseId);
+    // The files are in the library, so the attempts spent on getting them here are done with. Before setStatus,
+    // so its single change event covers both writes.
+    resetAutoRetryAttempts(deps.db, releaseId);
     setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null);
     logActivity(deps.db, {
       level: "info",
