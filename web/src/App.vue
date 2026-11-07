@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, provide, ref, watch } from "vue";
-import { useDebounceFn, useDocumentVisibility } from "@vueuse/core";
+import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/core";
 
 import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { SettingsResponse } from "../../src/app.ts";
@@ -28,6 +28,8 @@ import {
   type StartBatchResponse,
 } from "./api.ts";
 import { STATUS_ICONS, STATUS_LABELS, STATUS_ORDER } from "./status-labels.ts";
+import { VIEW_TITLES, parseRoute, pathOf, type AppView } from "./route.ts";
+import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
 import FailedView from "./components/FailedView.vue";
@@ -50,17 +52,10 @@ const COLLECTION_STATUSES: ReleaseStatus[] = STATUS_ORDER.filter((status) => sta
 const WAITING_STATUSES: ReleaseStatus[] = ["search_queued", "searching", "candidates_found"];
 const WAITING_LIMIT = 500;
 
-type AppView = "collection" | "waiting" | "downloads" | "failed" | "monitor" | "settings";
-const VIEW_TITLES: Record<AppView, string> = {
-  collection: "Collection",
-  waiting: "Waiting for download",
-  downloads: "Downloads",
-  failed: "Failed",
-  monitor: "Monitor",
-  settings: "Settings",
-};
-
-const view = ref<AppView>("collection");
+// An unknown path is not a page. Clear it before anything reads the address bar again.
+const initialView = parseRoute(window.location.pathname);
+if (initialView === null) window.history.replaceState(null, "", pathOf("collection"));
+const view = ref<AppView>(initialView ?? "collection");
 const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
 const page = ref(1);
@@ -249,6 +244,17 @@ const downloadsTotal = computed(() => TRANSFER_STATUSES.reduce((sum, status) => 
 // Failed and no good match share one view, so both count toward its badge.
 const failedViewTotal = computed(() => countFor("failed") + countFor("no_good_match"));
 
+// The top bar, in order. A view without a count is a page that shows no list of releases.
+type NavEntry = { view: AppView; label: string; icon: IconName; count?: number };
+const NAV = computed<NavEntry[]>(() => [
+  { view: "collection", label: "Collection", icon: "library" },
+  { view: "waiting", label: "Waiting", icon: "clock", count: waitingTotal.value },
+  { view: "downloads", label: "Downloads", icon: "download", count: downloadsTotal.value },
+  { view: "failed", label: "Failed", icon: "alert", count: failedViewTotal.value },
+  { view: "monitor", label: "Monitor", icon: "activity" },
+  { view: "settings", label: "Settings", icon: "sliders" },
+]);
+
 // Bumped whenever statuses may have changed, so views that keep their own list reload.
 const refreshToken = ref(0);
 
@@ -258,6 +264,10 @@ const refreshAll = async (): Promise<void> => {
   await Promise.all([load(), loadWaiting()]);
 };
 const viewTitle = computed(() => VIEW_TITLES[view.value]);
+// The tab title follows the page, so several open pages are told apart.
+watch(view, (next) => {
+  document.title = VIEW_TITLES[next];
+}, { immediate: true });
 const viewSubtitle = computed(() => {
   if (view.value === "waiting") {
     return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
@@ -444,7 +454,7 @@ const pickStatus = (status: ReleaseStatus | "all"): void => {
 };
 
 // Switching views resets the status tab and the selection. Checkboxes only exist in the Collection view.
-const showView = (next: AppView): void => {
+const activate = (next: AppView): void => {
   if (next === view.value) return;
   view.value = next;
   clearSelection();
@@ -452,6 +462,27 @@ const showView = (next: AppView): void => {
   page.value = 1;
   if (next !== "settings" && next !== "monitor") void refreshAll();
 };
+
+// Every view has its own URL, so a link can point at one and back and forward move between pages.
+const showView = (next: AppView): void => {
+  if (next === view.value) return;
+  window.history.pushState(null, "", pathOf(next));
+  activate(next);
+};
+
+// Back, forward and a hand-edited URL land here. The history already holds the new path, so this never pushes.
+const applyRoute = (): void => {
+  const next = parseRoute(window.location.pathname);
+  if (next === null) {
+    // An unknown path is not a page. Replace it in place rather than leaving a bad entry in the history.
+    window.history.replaceState(null, "", pathOf("collection"));
+    activate("collection");
+    return;
+  }
+  activate(next);
+};
+
+useEventListener(window, "popstate", applyRoute);
 
 // Settings can change the page size. The watch above reloads the list from the first page.
 const applyPageSize = (next: SettingsResponse): void => {
@@ -539,60 +570,18 @@ onMounted(async () => {
   <main class="page">
     <header class="topbar">
       <nav class="views" aria-label="Views">
-        <button
-          type="button"
-          :class="{ active: view === 'collection' }"
-          :aria-current="view === 'collection' ? 'page' : undefined"
-          @click="showView('collection')"
+        <a
+          v-for="entry in NAV"
+          :key="entry.view"
+          :href="pathOf(entry.view)"
+          :class="{ active: view === entry.view }"
+          :aria-current="view === entry.view ? 'page' : undefined"
+          @click.prevent="showView(entry.view)"
         >
-          <AppIcon name="library" />
-          Collection
-        </button>
-        <button
-          type="button"
-          :class="{ active: view === 'waiting' }"
-          :aria-current="view === 'waiting' ? 'page' : undefined"
-          @click="showView('waiting')"
-        >
-          <AppIcon name="clock" />
-          Waiting <span class="count">{{ waitingTotal }}</span>
-        </button>
-        <button
-          type="button"
-          :class="{ active: view === 'downloads' }"
-          :aria-current="view === 'downloads' ? 'page' : undefined"
-          @click="showView('downloads')"
-        >
-          <AppIcon name="download" />
-          Downloads <span class="count">{{ downloadsTotal }}</span>
-        </button>
-        <button
-          type="button"
-          :class="{ active: view === 'failed' }"
-          :aria-current="view === 'failed' ? 'page' : undefined"
-          @click="showView('failed')"
-        >
-          <AppIcon name="alert" />
-          Failed <span class="count">{{ failedViewTotal }}</span>
-        </button>
-        <button
-          type="button"
-          :class="{ active: view === 'monitor' }"
-          :aria-current="view === 'monitor' ? 'page' : undefined"
-          @click="showView('monitor')"
-        >
-          <AppIcon name="activity" />
-          Monitor
-        </button>
-        <button
-          type="button"
-          :class="{ active: view === 'settings' }"
-          :aria-current="view === 'settings' ? 'page' : undefined"
-          @click="showView('settings')"
-        >
-          <AppIcon name="sliders" />
-          Settings
-        </button>
+          <AppIcon :name="entry.icon" />
+          {{ entry.label }}
+          <span v-if="entry.count !== undefined" class="count">{{ entry.count }}</span>
+        </a>
       </nav>
       <button type="button" class="folder-button" @click="openDownloadFolder">
         <AppIcon name="folder" />
@@ -806,16 +795,20 @@ onMounted(async () => {
   display: flex;
   gap: 4px;
 }
-.views button {
+.views a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: none;
   background: none;
   padding: 6px 10px;
   border-radius: 6px;
   font-size: 14px;
   color: var(--muted);
+  text-decoration: none;
   cursor: pointer;
 }
-.views button.active {
+.views a.active {
   color: var(--accent-text);
   background: var(--accent-bg);
   font-weight: 600;
