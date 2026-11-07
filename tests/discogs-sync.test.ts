@@ -242,6 +242,26 @@ describe("Discogs enrichment and sync", () => {
       expect(summary.inserted).toBe(2);
     });
 
+    // A full pass ignores the early exit, so a record added long ago and buried deep in the pages is still found.
+    it("reaches a release that sits behind a page it already knows when full is set", async () => {
+      importCollection(db, {
+        filename: "collection.csv",
+        text: csvFor([{ id: 1, artist: "An Artist", title: "A Title", year: 1995 }]),
+        importedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const { client, calls } = fakeClient([
+        pageOf([item({ id: 1 })], 1, 2),
+        pageOf([item({ id: 99, title: "Buried" })], 2, 2),
+      ]);
+
+      const summary = await syncCollection(db, { client, full: true });
+
+      expect(calls).toHaveLength(2);
+      expect(summary.inserted).toBe(1);
+      const row = db.prepare("SELECT title FROM releases WHERE release_id = ?").get(99) as { title: string } | undefined;
+      expect(row?.title).toBe("Buried");
+    });
+
     // A 401 surfaces as a DiscogsError carrying the status, so the route can answer 400.
     it("propagates the Discogs status", async () => {
       const client: DiscogsClient = {

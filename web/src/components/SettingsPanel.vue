@@ -47,9 +47,9 @@ const runImport = async (): Promise<void> => {
 // Discogs: enrichment fills metadata on rows that exist, sync adds rows that do not.
 const discogsNotice = ref<string | null>(null);
 const discogsError = ref<string | null>(null);
-const discogsJob = ref<"enrich" | "sync" | null>(null);
+const discogsJob = ref<"enrich" | "sync" | "sync-full" | null>(null);
 
-const runDiscogs = async (job: "enrich" | "sync"): Promise<void> => {
+const runDiscogs = async (job: "enrich" | "sync" | "sync-full"): Promise<void> => {
   if (discogsJob.value !== null) return;
   discogsJob.value = job;
   discogsError.value = null;
@@ -59,8 +59,8 @@ const runDiscogs = async (job: "enrich" | "sync"): Promise<void> => {
       const summary = await enrichFromDiscogs();
       discogsNotice.value = `${summary.updated} updated, ${summary.unchanged} already current, over ${summary.pages} page(s).`;
     } else {
-      const summary = await syncFromDiscogs();
-      discogsNotice.value = `${summary.inserted} added, ${summary.updated} updated.`;
+      const summary = await syncFromDiscogs(job === "sync-full");
+      discogsNotice.value = `${summary.inserted} added, ${summary.updated} updated, over ${summary.requests} page(s).`;
     }
   } catch (error) {
     discogsError.value = error instanceof Error ? error.message : "Discogs request failed.";
@@ -207,9 +207,21 @@ onMounted(load);
             <AppIcon name="download" />
             {{ discogsJob === "sync" ? "Checking Discogs…" : "Check for new records" }}
           </button>
+          <button
+            type="button"
+            :disabled="!settings.discogsConfigured || discogsJob !== null"
+            @click="runDiscogs('sync-full')"
+          >
+            <AppIcon name="refresh" />
+            {{ discogsJob === "sync-full" ? "Reading all pages…" : "Full rescan" }}
+          </button>
         </div>
         <p v-if="!settings.discogsConfigured" class="muted">
           Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN in .env.
+        </p>
+        <p v-else class="muted">
+          Check reads only the newest pages and stops at the first one it already knows. Full rescan reads the whole
+          collection, one request per 100 records, and finds records that were added to Discogs long ago.
         </p>
         <p v-if="discogsNotice" class="notice success" role="status">{{ discogsNotice }}</p>
         <p v-if="discogsError" class="error" role="alert">{{ discogsError }}</p>

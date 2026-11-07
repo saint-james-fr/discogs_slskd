@@ -19,6 +19,8 @@ export type SyncInput = {
   client: DiscogsClient;
   maxPages?: number;
   now?: () => Date;
+  // Walks every page instead of stopping at the first known one, so a record added long ago is still found.
+  full?: boolean;
 };
 
 const DEFAULT_MAX_PAGES = 200;
@@ -26,9 +28,11 @@ const DEFAULT_MAX_PAGES = 200;
 // Adds releases that exist on Discogs but not here, and refreshes their metadata in the same pass.
 // Strictly additive: a record removed from Discogs keeps its row (R38).
 // Pages newest-first and stops once a whole page is already known, so a routine run costs one request (R40).
+// `full` drops that stop, which is the only way to find a record added long ago and still sitting deep in the pages.
 export const syncCollection = async (db: DatabaseSync, input: SyncInput): Promise<SyncSummary> => {
   const now = (input.now ?? (() => new Date()))().toISOString();
   const maxPages = input.maxPages ?? DEFAULT_MAX_PAGES;
+  const full = input.full ?? false;
 
   let requests = 0;
   let inserted = 0;
@@ -52,7 +56,7 @@ export const syncCollection = async (db: DatabaseSync, input: SyncInput): Promis
     unchanged += summary.unchanged;
 
     // Nothing new on this page means everything older is already stored: the walk is done.
-    if (summary.added === 0) break;
+    if (summary.added === 0 && !full) break;
     if (page >= response.pagination.pages) break;
   }
 

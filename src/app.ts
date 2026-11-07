@@ -651,13 +651,15 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   });
 
   // Adds releases Discogs has and the database does not. Never removes one.
-  app.post("/api/discogs/sync", async (_request, reply) => {
+  // `{ full: true }` walks every page, for a record added long ago that the newest-first walk would never reach.
+  app.post("/api/discogs/sync", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
       return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
     }
+    const full = (request.body as { full?: unknown } | null)?.full === true;
     try {
-      return await syncCollection(db, { client });
+      return await syncCollection(db, { client, full });
     } catch (error) {
       if (error instanceof DiscogsError) {
         return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });

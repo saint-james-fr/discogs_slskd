@@ -52,8 +52,9 @@ const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020
 // First-letter filter. "#" is artists that do not start with a letter, so it comes first.
 const LETTER_OPTIONS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const TRANSFER_STATUSES: ReleaseStatus[] = ["queued", "downloading"];
-// The Collection lists every release except no good match, which lives in the Failed view.
-const COLLECTION_STATUSES: ReleaseStatus[] = STATUS_ORDER.filter((status) => status !== "no_good_match");
+// The Collection lists every release. No good match stays here rather than on the Failed page: the search ran fine,
+// nothing broke, and the genre and style filters are how you find better terms for it.
+const COLLECTION_STATUSES: ReleaseStatus[] = [...STATUS_ORDER];
 // The Waiting view: queued for search, being searched, or searched and waiting for a candidate to be picked.
 const WAITING_STATUSES: ReleaseStatus[] = ["search_queued", "searching", "candidates_found"];
 const WAITING_LIMIT = 500;
@@ -311,10 +312,12 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "added", label: "Recently added" },
 ];
 
-// The Collection's status tabs. "All" is every status except no_good_match, which lives on the Failed page.
+// The Collection's status tabs. "No match" gets its own tab because it is the group that still needs a decision:
+// the search ran, nothing passed, and the terms are what to change.
 const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
   { value: "not_searched", label: "Not searched" },
+  { value: "no_good_match", label: "No match" },
   { value: "downloaded", label: "Downloaded" },
 ];
 
@@ -340,11 +343,9 @@ const clearSelection = (): void => {
   selected.value = new Set();
 };
 
-// "All" on the Collection excludes no good match, which has its own page, so the badge must match the list it opens.
+// "All" means the whole collection now that no good match lives here too, so the badge is the total.
 const countFor = (status: ReleaseStatus | "all"): number =>
-  status === "all"
-    ? collectionTotal.value - (counts.value?.["no_good_match"] ?? 0)
-    : (counts.value?.[status] ?? 0);
+  status === "all" ? collectionTotal.value : (counts.value?.[status] ?? 0);
 
 // The active transfer set. Downloads reads this instead of the release list, because the rows need the reason and
 // the peer, which the list response does not carry (R30).
@@ -430,11 +431,11 @@ const viewSubtitle = computed(() => {
   }
   if (view.value === "downloads") return `${activeDownloadsTotal.value} active or failed transfers`;
   if (view.value === "failed") {
-    return `${countFor("failed")} failed, ${countFor("no_good_match")} with no good match. Retry sends the failed files of a download error to other sources, or searches again. Select releases to retry them together.`;
+    return `${countFor("failed")} releases that failed. Retry sends a download error's failed files to other sources, or runs the search again. Select releases to retry them together.`;
   }
   if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
   if (view.value === "settings") return "Import, page size, matching rules, quality order and Discogs.";
-  return `${collectionTotal.value - countFor("no_good_match")} releases`;
+  return `${collectionTotal.value} releases`;
 });
 
 // Reads the queue. When the queue drains, the lists reload so the new statuses show.

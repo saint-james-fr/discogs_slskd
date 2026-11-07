@@ -206,7 +206,8 @@ export const enrichFromDiscogs = (): Promise<DiscogsEnrichSummary> => postJson("
 // Adds releases Discogs has and the database does not. Never removes one.
 export type DiscogsSyncSummary = { requests: number; inserted: number; updated: number; unchanged: number };
 
-export const syncFromDiscogs = (): Promise<DiscogsSyncSummary> => postJson("/api/discogs/sync");
+export const syncFromDiscogs = (full = false): Promise<DiscogsSyncSummary> =>
+  postJson("/api/discogs/sync", { full });
 
 export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
   postJson(`/api/releases/${releaseId}/open`);

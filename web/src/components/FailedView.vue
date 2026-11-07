@@ -17,6 +17,7 @@ type FailedGroup = {
 };
 
 // Each error gets its own group and its own retry. Download errors and search errors need different work.
+// No good match is not here: nothing failed, and it lives in the Collection's "No match" tab.
 const GROUPS: FailedGroup[] = [
   {
     status: "failed",
@@ -29,13 +30,6 @@ const GROUPS: FailedGroup[] = [
     title: "Search error",
     hint: "The search errored or stopped. Retry search runs it again with the default terms.",
     matches: (item) => item.failureKind === "search",
-  },
-  {
-    status: "no_good_match",
-    // Not "No good match": the status pill already says that, and the title would read twice.
-    title: "Nothing matched",
-    hint: "The search finished, but no candidate passed the matching rules. Try other terms.",
-    matches: (item) => item.status === "no_good_match",
   },
 ];
 
@@ -77,10 +71,11 @@ const groups = computed(() =>
   })).filter((group) => group.items.length > 0),
 );
 
+// Only real failures. No good match is a collection state with its own tab in the Collection.
 const load = async (): Promise<void> => {
   loading.value = true;
   try {
-    const result = await fetchReleases({ statuses: ["failed", "no_good_match"], limit: 500, offset: 0 });
+    const result = await fetchReleases({ status: "failed", limit: 500, offset: 0 });
     items.value = result.items;
     loadError.value = null;
   } catch (error) {

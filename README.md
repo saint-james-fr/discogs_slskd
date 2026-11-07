@@ -174,12 +174,15 @@ With those set, **Settings → Discogs metadata** has two buttons, and the same 
 # Fill genres, styles and covers on releases that already exist.
 curl -X POST http://127.0.0.1:3000/api/discogs/enrich
 
-# Add releases Discogs has and the database does not.
+# Add releases Discogs has and the database does not. Stops at the first page it already knows.
 curl -X POST http://127.0.0.1:3000/api/discogs/sync
+
+# Same, but every page. Use it to catch a record added to Discogs long ago.
+curl -X POST http://127.0.0.1:3000/api/discogs/sync -H 'Content-Type: application/json' -d '{"full":true}'
 ```
 
 - `enrich` reads the collection endpoint once per 100 releases — about 21 requests for 2,000 records, one per second — and writes only `genres`, `styles`, `cover_url` and `thumb_url`. It never touches a field the CSV owns, so an import and an enrich cannot undo each other. Running it twice changes nothing.
-- `sync` is additive and never removes a release. It pages newest-first and stops at the first page it already knows, so a routine run is one request. A record deleted from Discogs keeps its row here.
+- `sync` is additive and never removes a release. It pages newest-first and stops at the first page it already knows, so a routine run is one request. A record deleted from Discogs keeps its row here. Send `{"full":true}` (Settings → **Full rescan**) to walk every page instead, which is the only way to find a record added long ago: a page read costs one request per 100 records.
 - Without a token the app runs normally: the buttons are disabled and both endpoints answer 503.
 - Country is not read. It exists only on the per-release endpoint, so getting it would cost one request per record.
 
