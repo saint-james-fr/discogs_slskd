@@ -1,6 +1,6 @@
 # Discogs → Soulseek tracker
 
-A local tool. It imports a Discogs collection CSV, shows the collection in a browser, and drives a local [slskd](https://github.com/slskd/slskd) (Docker) through its API to search and download releases in batches. Progress is stored in a local SQLite file. Re-importing a CSV is idempotent.
+A local tool. It reads your Discogs collection (straight from the API, or from an exported CSV), shows it in a browser, and drives a local [slskd](https://github.com/slskd/slskd) (Docker) through its API to search and download releases in batches. Progress is stored in a local SQLite file. Syncing or re-importing is idempotent.
 
 Everything binds to `127.0.0.1`. The slskd API key never reaches the browser.
 
@@ -148,7 +148,19 @@ Then open `http://127.0.0.1:3000`.
 
 ## Importing your collection
 
-Pick a collection CSV in **Settings**, or send it to the API:
+**Settings → Discogs → Sync collection** reads your whole collection straight from the Discogs API. No CSV, no
+file to download: artist, title, label, format, year, folder, rating, media and sleeve condition, notes, genres,
+styles and covers all come from one walk of the collection endpoint.
+
+```bash
+curl -X POST http://127.0.0.1:3000/api/discogs/sync -H 'Content-Type: application/json' -d '{"full":true}'
+```
+
+This is the whole import on a fresh database. It needs a Discogs username and token (see
+[Discogs metadata](#discogs-metadata)); without them the app runs normally and only the CSV works.
+
+A collection CSV exported from Discogs works too, for a one-off or offline import. Pick it in **Settings**, or
+send it to the API:
 
 ```bash
 curl -X POST http://127.0.0.1:3000/api/imports \
@@ -157,33 +169,51 @@ curl -X POST http://127.0.0.1:3000/api/imports \
   --data-binary @parisgoodrecords-collection-20261020-2011.csv
 ```
 
-The response shows counts for new and updated releases. Importing the same file again changes nothing. Duplicate `release_id`s are collapsed, and the later row in the file wins for metadata.
+The response shows counts for new and updated releases. Importing the same file again changes nothing. Duplicate
+`release_id`s are collapsed, and the later row in the file wins for metadata.
+
+Both paths write the same columns through one function (`src/discogs/write-fields.ts`), so a record looks the same
+whichever way it arrived. Two differences are worth knowing:
+
+- **Format.** The CSV export uses a compact code list (`2x12", Album`); the API sends the full description list
+  (`2xVinyl, 12", 33 ⅓ RPM, Album`). A synced row is more verbose, not wrong.
+- **Artist.** The API sends artists as separate entries with the join text between them, rendered back into one
+  string (`Domu` + `Feat.` + `Face` → `Domu Feat. Face`). Discogs applies its own case rules to the export, so
+  `Mark de Clive-Lowe` from the API can read `Mark De Clive-Lowe` in a CSV.
 
 ## Discogs metadata
 
-The CSV carries artist, title, label, format and year but not genres, styles or cover art. Two optional endpoints fill that in. Both need a Discogs personal access token and your username:
+Both optional endpoints need a Discogs personal access token and your username:
 
 ```bash
 DISCOGS_USERNAME=your-discogs-username
 DISCOGS_TOKEN=your-personal-access-token
 ```
 
-With those set, **Settings → Discogs metadata** has two buttons, and the same calls are available directly:
+With those set, **Settings → Discogs** has three buttons, and the same calls are available directly:
 
 ```bash
-# Fill genres, styles and covers on releases that already exist.
-curl -X POST http://127.0.0.1:3000/api/discogs/enrich
+# Read every page: insert what is missing, refresh the collection fields of what is stored.
+curl -X POST http://127.0.0.1:3000/api/discogs/sync -H 'Content-Type: application/json' -d '{"full":true}'
 
-# Add releases Discogs has and the database does not. Stops at the first page it already knows.
+# Only the newest pages. Stops at the first page it already knows.
 curl -X POST http://127.0.0.1:3000/api/discogs/sync
 
-# Same, but every page. Use it to catch a record added to Discogs long ago.
-curl -X POST http://127.0.0.1:3000/api/discogs/sync -H 'Content-Type: application/json' -d '{"full":true}'
+# Only genres, styles and covers. Writes nothing else.
+curl -X POST http://127.0.0.1:3000/api/discogs/enrich
 ```
 
-- `enrich` reads the collection endpoint once per 100 releases — about 21 requests for 2,000 records, one per second — and writes only `genres`, `styles`, `cover_url` and `thumb_url`. It never touches a field the CSV owns, so an import and an enrich cannot undo each other. Running it twice changes nothing.
-- `sync` is additive and never removes a release. It pages newest-first and stops at the first page it already knows, so a routine run is one request. A record deleted from Discogs keeps its row here. Send `{"full":true}` (Settings → **Full rescan**) to walk every page instead, which is the only way to find a record added long ago: a page read costs one request per 100 records.
-- Without a token the app runs normally: the buttons are disabled and both endpoints answer 503.
+- `sync` owns the fields a CSV row carries: catalog number, artist, title, label, format, year, rating, collection
+  folder, date added, media and sleeve condition, notes. It also fills genres, styles and covers in the same pass,
+  so on a fresh database one `full` run is all you need. It never touches status, library path, candidates or
+  downloads.
+- `sync` is additive and never removes a release. It pages newest-first and stops at the first page it already
+  knows, so a routine run is three requests: folder names, custom field ids, one page. A record deleted from
+  Discogs keeps its row here. Send `{"full":true}` (Settings → **Sync collection**) to walk every page instead,
+  which is the only way to find a record added long ago: a page read costs one request per 100 records.
+- `enrich` writes only `genres`, `styles`, `cover_url` and `thumb_url`, and never inserts. Use it to refresh
+  metadata without re-reading the collection fields.
+- Without a token the app runs normally: the buttons are disabled and the endpoints answer 503.
 - Country is not read. It exists only on the per-release endpoint, so getting it would cost one request per record.
 
 ## Using it

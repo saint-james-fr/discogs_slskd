@@ -1,10 +1,19 @@
 // The part of the Discogs collection API this app reads. One response holds 100 releases.
 // See https://www.discogs.com/developers#page:user-collection.
 
+// One user-defined collection field on a copy. Discogs creates three for every account: 1 media condition,
+// 2 sleeve condition, 3 notes.
+export type DiscogsNote = { field_id: number; value: string };
+
 export type DiscogsCollectionItem = {
   // The collection instance id. Changes if the record leaves and rejoins the collection, so it is not the release id.
   instance_id: number;
   date_added: string;
+  // 0 when the copy has no rating.
+  rating: number;
+  // The folder the copy sits in. The name is only on the folders endpoint.
+  folder_id: number;
+  notes?: DiscogsNote[];
   basic_information: {
     id: number;
     title: string;
@@ -13,9 +22,11 @@ export type DiscogsCollectionItem = {
     cover_image: string;
     genres: string[];
     styles: string[];
-    artists: { name: string }[];
+    // "join" is the text Discogs writes between two artists: ",", "&", "Feat.".
+    artists: { name: string; join?: string }[];
     labels: { name: string; catno: string }[];
-    formats: { name: string; descriptions?: string[] }[];
+    // qty is a string ("2" for a double LP) and is absent on a single.
+    formats: { name: string; qty?: string; descriptions?: string[] }[];
   };
 };
 
@@ -77,8 +88,18 @@ const RATE_LIMIT_ATTEMPTS = 2;
 const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
 const USER_AGENT = "discogs-slskd/1.0 +https://github.com/discogs/discogs-slskd";
 
+// A collection folder. Id 1 is "Uncategorized", 0 is the virtual "All" folder.
+export type DiscogsFolder = { id: number; name: string };
+
+// A user-defined collection field (media condition, sleeve condition, notes). Every copy can hold a value.
+export type DiscogsCollectionField = { id: number; name: string };
+
 export type DiscogsClient = {
   fetchCollectionPage: (input: FetchPageInput) => Promise<DiscogsCollectionPage>;
+  // One request, for the folder names: a collection item only carries its folder_id.
+  fetchFolders: () => Promise<DiscogsFolder[]>;
+  // One request, for which custom field holds conditions and which holds notes.
+  fetchFields: () => Promise<DiscogsCollectionField[]>;
   // One release, for its tracklist. The collection endpoint does not carry tracklists, so this is one
   // request per release and only worth it when a candidate choice is genuinely open.
   fetchRelease: (releaseId: number) => Promise<DiscogsRelease>;
@@ -137,5 +158,15 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
       return requestJson<DiscogsCollectionPage>(url);
     },
     fetchRelease: (releaseId) => requestJson<DiscogsRelease>(`${API_BASE}/releases/${releaseId}`),
+    fetchFolders: async () => {
+      const url = `${API_BASE}/users/${encodeURIComponent(options.username)}/collection/folders`;
+      const response = await requestJson<{ folders: DiscogsFolder[] }>(url);
+      return response.folders;
+    },
+    fetchFields: async () => {
+      const url = `${API_BASE}/users/${encodeURIComponent(options.username)}/collection/fields`;
+      const response = await requestJson<{ fields: DiscogsCollectionField[] }>(url);
+      return response.fields;
+    },
   };
 };

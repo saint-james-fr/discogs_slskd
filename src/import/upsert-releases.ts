@@ -3,9 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
-import { parseCollectionCsv, type CollectionRecord } from "./parse-collection-csv.ts";
-import { stripDiscogsSuffix } from "./normalize.ts";
+import { parseCollectionCsv } from "./parse-collection-csv.ts";
 import { upsertNewReleases } from "./upsert-new-releases.ts";
+import { writeCollectionFields } from "../discogs/write-fields.ts";
 
 export type ImportSummary = {
   importId: number;
@@ -21,77 +21,11 @@ export type ImportInput = {
   importedAt: string;
 };
 
-// Discogs-owned columns. These are the only fields an import may change.
-// search/download state is never touched here.
-type DiscogsFields = {
-  catalog_number: string;
-  artist: string;
-  artist_normalized: string;
-  title: string;
-  label: string | null;
-  format: string | null;
-  released_year: number | null;
-  rating: number | null;
-  collection_folder: string | null;
-  date_added: string | null;
-  media_condition: string | null;
-  sleeve_condition: string | null;
-  collection_notes: string | null;
-};
-
-const toDiscogsFields = (record: CollectionRecord): DiscogsFields => ({
-  catalog_number: record.catalogNumber,
-  artist: record.artist,
-  artist_normalized: stripDiscogsSuffix(record.artist),
-  title: record.title,
-  label: record.label,
-  format: record.format,
-  released_year: record.releasedYear,
-  rating: record.rating,
-  collection_folder: record.collectionFolder,
-  date_added: record.dateAdded,
-  media_condition: record.mediaCondition,
-  sleeve_condition: record.sleeveCondition,
-  collection_notes: record.collectionNotes,
-});
-
-const DISCOGS_FIELD_KEYS = [
-  "catalog_number",
-  "artist",
-  "artist_normalized",
-  "title",
-  "label",
-  "format",
-  "released_year",
-  "rating",
-  "collection_folder",
-  "date_added",
-  "media_condition",
-  "sleeve_condition",
-  "collection_notes",
-] as const satisfies readonly (keyof DiscogsFields)[];
-
-const hasChanged = (stored: DiscogsFields, next: DiscogsFields): boolean =>
-  DISCOGS_FIELD_KEYS.some((key) => stored[key] !== next[key]);
-
 export const importCollection = (db: DatabaseSync, input: ImportInput): ImportSummary => {
   const parsed = parseCollectionCsv(input.text);
   const fileSha256 = createHash("sha256").update(input.text).digest("hex");
 
-  const selectStored = db.prepare(`
-    SELECT catalog_number, artist, artist_normalized, title, label, format,
-           released_year, rating, collection_folder, date_added,
-           media_condition, sleeve_condition, collection_notes
-    FROM releases WHERE release_id = ?
-  `);
-  const updateDiscogsFields = db.prepare(`
-    UPDATE releases SET
-      catalog_number = ?, artist = ?, artist_normalized = ?, title = ?,
-      label = ?, format = ?, released_year = ?, rating = ?,
-      collection_folder = ?, date_added = ?, media_condition = ?,
-      sleeve_condition = ?, collection_notes = ?, updated_at = ?
-    WHERE release_id = ?
-  `);
+  const exists = db.prepare("SELECT 1 AS present FROM releases WHERE release_id = ?");
   const touchLastSeen = db.prepare(
     "UPDATE releases SET last_seen_import_id = ? WHERE release_id = ?",
   );
@@ -115,36 +49,12 @@ export const importCollection = (db: DatabaseSync, input: ImportInput): ImportSu
     const importId = Number(importRun.lastInsertRowid);
 
     // New rows go through the shared seam, so the CSV and the Discogs sync build identical rows.
-    const newRecords = parsed.records.filter((record) => selectStored.get(record.releaseId) === undefined);
+    const newRecords = parsed.records.filter((record) => exists.get(record.releaseId) === undefined);
     const { inserted: recordsNew } = upsertNewReleases(db, newRecords, input.importedAt);
-    let recordsUpdated = 0;
+    // The same writer the Discogs sync uses, so an import and a sync cannot disagree about a field.
+    const recordsUpdated = writeCollectionFields(db, parsed.records, input.importedAt);
 
-    for (const record of parsed.records) {
-      const next = toDiscogsFields(record);
-      const stored = selectStored.get(record.releaseId) as DiscogsFields | undefined;
-
-      if (stored !== undefined && hasChanged(stored, next)) {
-          updateDiscogsFields.run(
-            next.catalog_number,
-            next.artist,
-            next.artist_normalized,
-            next.title,
-            next.label,
-            next.format,
-            next.released_year,
-            next.rating,
-            next.collection_folder,
-            next.date_added,
-            next.media_condition,
-            next.sleeve_condition,
-            next.collection_notes,
-            input.importedAt,
-            record.releaseId,
-          );
-          recordsUpdated += 1;
-      }
-      touchLastSeen.run(importId, record.releaseId);
-    }
+    for (const record of parsed.records) touchLastSeen.run(importId, record.releaseId);
 
     finishImport.run(recordsNew, recordsUpdated, importId);
 

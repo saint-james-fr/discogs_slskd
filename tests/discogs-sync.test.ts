@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DiscogsClient, DiscogsCollectionItem, DiscogsCollectionPage } from "../src/discogs/client.ts";
+import type { DiscogsClient, DiscogsCollectionItem, DiscogsCollectionPage, DiscogsNote } from "../src/discogs/client.ts";
 import { DiscogsError } from "../src/discogs/client.ts";
 import { enrichReleases } from "../src/discogs/enrich-releases.ts";
 import { syncCollection } from "../src/discogs/sync-collection.ts";
@@ -28,11 +28,19 @@ type ItemOverrides = {
   cover?: string;
   thumb?: string;
   dateAdded?: string;
+  rating?: number;
+  folderId?: number;
+  notes?: DiscogsNote[];
+  artists?: { name: string; join?: string }[];
+  formats?: { name: string; qty?: string; descriptions?: string[] }[];
 };
 
 const item = (overrides: ItemOverrides = {}): DiscogsCollectionItem => ({
   instance_id: overrides.id ?? 1,
   date_added: overrides.dateAdded ?? "2024-03-01T10:00:00-08:00",
+  rating: overrides.rating ?? 0,
+  folder_id: overrides.folderId ?? 1,
+  ...(overrides.notes === undefined ? {} : { notes: overrides.notes }),
   basic_information: {
     id: overrides.id ?? 1,
     title: overrides.title ?? "A Title",
@@ -41,9 +49,9 @@ const item = (overrides: ItemOverrides = {}): DiscogsCollectionItem => ({
     cover_image: overrides.cover ?? "https://i.discogs.com/cover.jpg",
     genres: overrides.genres ?? ["Electronic"],
     styles: overrides.styles ?? ["House"],
-    artists: [{ name: "An Artist" }],
+    artists: overrides.artists ?? [{ name: "An Artist" }],
     labels: [{ name: "A Label", catno: "CAT1" }],
-    formats: [{ name: "Vinyl", descriptions: ["12\"", "EP"] }],
+    formats: overrides.formats ?? [{ name: "Vinyl", descriptions: ["12\"", "EP"] }],
   },
 });
 
@@ -53,7 +61,7 @@ const pageOf = (releases: DiscogsCollectionItem[], page = 1, pages = 1): Discogs
 });
 
 // A client that serves fixed pages and records how many requests it answered.
-const fakeClient = (pages: DiscogsCollectionPage[]) => {
+const fakeClient = (pages: DiscogsCollectionPage[], folders = { id: 1, name: "Uncategorized" }) => {
   const calls: Parameters<DiscogsClient["fetchCollectionPage"]>[0][] = [];
   const client: DiscogsClient = {
     fetchCollectionPage: async (input) => {
@@ -63,6 +71,12 @@ const fakeClient = (pages: DiscogsCollectionPage[]) => {
       return response;
     },
     fetchRelease: async (releaseId) => ({ id: releaseId, tracklist: [] }),
+    fetchFolders: async () => [folders],
+    fetchFields: async () => [
+      { id: 1, name: "Media Condition" },
+      { id: 2, name: "Sleeve Condition" },
+      { id: 3, name: "Notes" },
+    ],
   };
   return { client, calls };
 };
@@ -209,19 +223,32 @@ describe("Discogs enrichment and sync", () => {
       const csvDb = new DatabaseSync(":memory:");
       createSchema(csvDb);
 
-      const shared = item({ id: 8, title: "Same Record", year: 1999 });
+      const shared = item({
+        id: 8,
+        title: "Same Record",
+        year: 1999,
+        rating: 4,
+        formats: [{ name: "Vinyl", qty: "2", descriptions: ["12\"", "Album"] }],
+        artists: [{ name: "An Artist", join: "Feat." }, { name: "A Guest" }],
+        notes: [
+          { field_id: 1, value: "Mint (M)" },
+          { field_id: 2, value: "Very Good (VG)" },
+          { field_id: 3, value: "signed" },
+        ],
+      });
       await syncCollection(discogsDb, { client: fakeClient([pageOf([shared])]).client });
       // The CSV row describes the same release the way the Discogs response does.
       importCollection(csvDb, {
         filename: "collection.csv",
         text: [
           CSV_HEADER,
-          `CAT1,"An Artist","Same Record","A Label","Vinyl, 12"", EP",,1999,8,Uncategorized,2024-03-01 10:00:00,,,`,
+          `CAT1,"An Artist Feat. A Guest","Same Record","A Label","2xVinyl, 12"", Album",4,1999,8,Uncategorized,2024-03-01 10:00:00,Mint (M),Very Good (VG),signed`,
         ].join("\n"),
         importedAt: "2026-01-01T00:00:00.000Z",
       });
 
-      const fields = "artist, artist_normalized, title, status, released_year";
+      const fields =
+        "catalog_number, artist, artist_normalized, title, label, format, released_year, rating, collection_folder, date_added, media_condition, sleeve_condition, collection_notes, status";
       const fromSync = discogsDb.prepare(`SELECT ${fields} FROM releases WHERE release_id = 8`).get();
       const fromCsv = csvDb.prepare(`SELECT ${fields} FROM releases WHERE release_id = 8`).get();
 
@@ -241,6 +268,62 @@ describe("Discogs enrichment and sync", () => {
 
       expect(calls).toHaveLength(2);
       expect(summary.inserted).toBe(2);
+    });
+
+    // A CSV-free install: the sync alone fills a fresh database, folders, ratings and collection fields included.
+    it("imports a collection with no CSV at all, folders and collection fields included", async () => {
+      const { client } = fakeClient(
+        [
+          pageOf([
+            item({
+              id: 5,
+              title: "Fresh",
+              rating: 4,
+              folderId: 271540,
+              notes: [
+                { field_id: 1, value: "Very Good Plus (VG+)" },
+                { field_id: 3, value: "whie label" },
+              ],
+            }),
+          ]),
+        ],
+        { id: 271540, name: "Collection" },
+      );
+
+      const summary = await syncCollection(db, { client });
+
+      expect(summary.inserted).toBe(1);
+      expect(summary.requests).toBe(3);
+      const row = db
+        .prepare("SELECT collection_folder, rating, media_condition, collection_notes FROM releases WHERE release_id = ?")
+        .get(5);
+      expect(row).toEqual({
+        collection_folder: "Collection",
+        rating: 4,
+        media_condition: "Very Good Plus (VG+)",
+        // Field 2 is absent on this copy, so the sleeve stays empty rather than guessing.
+        collection_notes: "whie label",
+      });
+    });
+
+    // A later sync corrects a row a CSV got wrong, without touching the search or download state.
+    it("refreshes a stored row's collection fields and leaves its status alone", async () => {
+      importCollection(db, {
+        filename: "collection.csv",
+        text: csvFor([{ id: 3, artist: "Old Artist", title: "Old Title", year: 1990 }]),
+        importedAt: "2026-01-01T00:00:00.000Z",
+      });
+      db.prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = 3").run();
+
+      const { client } = fakeClient([
+        pageOf([item({ id: 3, title: "Fixed Title", rating: 5, folderId: 1 })]),
+      ]);
+      const summary = await syncCollection(db, { client, full: true });
+
+      expect(summary.refreshed).toBe(1);
+      expect(summary.inserted).toBe(0);
+      const row = db.prepare("SELECT title, rating, status FROM releases WHERE release_id = 3").get();
+      expect(row).toEqual({ title: "Fixed Title", rating: 5, status: "downloaded" });
     });
 
     // A full pass ignores the early exit, so a record added long ago and buried deep in the pages is still found.
@@ -270,6 +353,8 @@ describe("Discogs enrichment and sync", () => {
           throw new DiscogsError("Discogs GET failed with HTTP 401", 401);
         },
         fetchRelease: async (releaseId) => ({ id: releaseId, tracklist: [] }),
+        fetchFolders: async () => [],
+        fetchFields: async () => [],
       };
       await expect(syncCollection(db, { client })).rejects.toMatchObject({ status: 401 });
     });

@@ -1085,7 +1085,9 @@ const leaveSetup = async (): Promise<void> => {
         />
       </ul>
 
-      <p v-if="!loading && items.length === 0" class="muted">Nothing matches this filter.</p>
+      <p v-if="!loading && items.length === 0" class="muted">
+        {{ total === 0 ? "No releases yet. Import your collection in Settings, from Discogs or from a CSV." : "Nothing matches this filter." }}
+      </p>
 
       <nav v-if="totalPages > 1" class="footer" aria-label="Pages">
         <button type="button" :disabled="loading || page <= 1" @click="goToPage(page - 1)">

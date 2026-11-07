@@ -65,7 +65,9 @@ const runDiscogs = async (job: "enrich" | "sync" | "sync-full"): Promise<void> =
       discogsNotice.value = `${summary.updated} updated, ${summary.unchanged} already current, over ${summary.pages} page(s).`;
     } else {
       const summary = await syncFromDiscogs(job === "sync-full");
-      discogsNotice.value = `${summary.inserted} added, ${summary.updated} updated, over ${summary.requests} page(s).`;
+      discogsNotice.value =
+        `${summary.inserted} added, ${summary.refreshed} refreshed, ` +
+        `${summary.updated} with new metadata, over ${summary.requests} request(s).`;
     }
   } catch (error) {
     discogsError.value = error instanceof Error ? error.message : "Discogs request failed.";
@@ -189,10 +191,16 @@ onMounted(load);
     <template v-if="settings">
       <h2><AppIcon name="library" /> Collection</h2>
 
-      <!-- The CSV is how records get here in bulk. Everything Discogs adds is metadata on top of it. -->
+      <!-- Discogs itself fills the collection first. The CSV stays for an offline or partial import. -->
       <div class="block">
         <p class="muted">
-          Import a collection CSV exported from Discogs. Re-importing is safe: known releases are updated, not duplicated.
+          <template v-if="settings.discogsConfigured">
+            <strong>Sync from Discogs</strong> below reads your whole collection straight from Discogs: artist,
+            title, label, format, year, folder, rating, condition, notes, genres and covers. No CSV needed.
+          </template>
+          A collection CSV exported from Discogs works too, for a one-off or offline import. Both paths write the
+          same fields, so a record can arrive either way. Re-importing is safe: known releases are updated, not
+          duplicated.
         </p>
         <div class="actions">
           <input
@@ -204,7 +212,7 @@ onMounted(load);
           />
           <button type="button" class="primary" :disabled="importFile === null || isImporting" @click="runImport">
             <AppIcon name="save" />
-            {{ isImporting ? "Importing…" : "Import" }}
+            {{ isImporting ? "Importing…" : "Import CSV" }}
           </button>
         </div>
         <p v-if="importNotice" class="notice success" role="status">{{ importNotice }}</p>
@@ -218,44 +226,45 @@ onMounted(load);
         </select>
       </label>
 
-      <h2><AppIcon name="music" /> Discogs metadata</h2>
+      <h2><AppIcon name="music" /> Discogs</h2>
       <div class="block">
         <p class="muted">
-          Fill genres, styles and cover art from Discogs. It only writes those fields, and never overrides anything
-          the CSV provides.
+          Reads straight from Discogs, so with a username and token you never need a CSV. Sync updates the fields
+          the collection owns and fills genres, styles and cover art; it never changes search or download state.
         </p>
         <div class="actions">
           <button
             type="button"
             :disabled="!settings.discogsConfigured || discogsJob !== null"
-            @click="runDiscogs('enrich')"
+            @click="runDiscogs('sync-full')"
           >
-            <AppIcon name="refresh" />
-            {{ discogsJob === "enrich" ? "Reading Discogs…" : "Fill metadata" }}
+            <AppIcon name="download" />
+            {{ discogsJob === "sync-full" ? "Reading all pages…" : "Sync collection" }}
           </button>
           <button
             type="button"
             :disabled="!settings.discogsConfigured || discogsJob !== null"
             @click="runDiscogs('sync')"
           >
-            <AppIcon name="download" />
+            <AppIcon name="refresh" />
             {{ discogsJob === "sync" ? "Checking Discogs…" : "Check for new records" }}
           </button>
           <button
             type="button"
             :disabled="!settings.discogsConfigured || discogsJob !== null"
-            @click="runDiscogs('sync-full')"
+            @click="runDiscogs('enrich')"
           >
             <AppIcon name="refresh" />
-            {{ discogsJob === "sync-full" ? "Reading all pages…" : "Full rescan" }}
+            {{ discogsJob === "enrich" ? "Reading Discogs…" : "Fill metadata only" }}
           </button>
         </div>
         <p v-if="!settings.discogsConfigured" class="muted">
-          Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN in .env.
+          Discogs is not configured. Add a username and token above, or in .env.
         </p>
         <p v-else class="muted">
-          Check reads only the newest pages and stops at the first one it already knows. Full rescan reads the whole
-          collection, one request per 100 records, and finds records that were added to Discogs long ago.
+          <strong>Sync collection</strong> reads every page — about 20 seconds for 2,000 records — inserts what is
+          missing and refreshes what changed. <strong>Check for new records</strong> reads only the newest pages and
+          stops at the first one it already knows, so it costs one request.
         </p>
         <p v-if="discogsNotice" class="notice success" role="status">{{ discogsNotice }}</p>
         <p v-if="discogsError" class="error" role="alert">{{ discogsError }}</p>

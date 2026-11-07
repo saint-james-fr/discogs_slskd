@@ -310,8 +310,14 @@ export type DiscogsEnrichSummary = { pages: number; updated: number; unchanged: 
 
 export const enrichFromDiscogs = (): Promise<DiscogsEnrichSummary> => postJson("/api/discogs/enrich");
 
-// Adds releases Discogs has and the database does not. Never removes one.
-export type DiscogsSyncSummary = { requests: number; inserted: number; updated: number; unchanged: number };
+// Adds releases Discogs has and the database does not, and refreshes the collection fields of the ones it does.
+export type DiscogsSyncSummary = {
+  requests: number;
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  refreshed: number;
+};
 
 export const syncFromDiscogs = (full = false): Promise<DiscogsSyncSummary> =>
   postJson("/api/discogs/sync", { full });

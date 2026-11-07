@@ -35,17 +35,6 @@ const isFetchingTracklist = ref(false);
 const isQueueing = ref(false);
 const isBusy = computed(() => isFetchingTracklist.value || isQueueing.value);
 
-const load = async (): Promise<void> => {
-  try {
-    resolution.value = await fetchResolution(props.releaseId);
-    loadError.value = null;
-  } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Unknown error";
-  }
-};
-
-watch(() => props.releaseId, load, { immediate: true });
-
 // One Discogs request, then the same shape comes back with the tracks filled in.
 const loadTracklist = async (): Promise<void> => {
   if (isFetchingTracklist.value) return;
@@ -54,11 +43,26 @@ const loadTracklist = async (): Promise<void> => {
   try {
     resolution.value = await fetchTracklist(props.releaseId);
   } catch (error) {
+    // The columns still show the file counts; only the per-track breakdown is missing.
     actionError.value = error instanceof Error ? error.message : "Unknown error";
   } finally {
     isFetchingTracklist.value = false;
   }
 };
+
+const load = async (): Promise<void> => {
+  try {
+    resolution.value = await fetchResolution(props.releaseId);
+    loadError.value = null;
+  } catch (error) {
+    loadError.value = error instanceof Error ? error.message : "Unknown error";
+    return;
+  }
+  // Nothing to compare per track without it, so a release that has no stored tracklist fetches one on open.
+  if (resolution.value?.tracklist === null && props.canFetchTracklist) await loadTracklist();
+};
+
+watch(() => props.releaseId, load, { immediate: true });
 
 const finish = (result: { failed: number }): void => {
   if (result.failed > 0) {
@@ -152,13 +156,10 @@ const fileMeta = (file: ResolutionFile): string =>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
 
       <p v-if="resolution && resolution.tracklist === null" class="note">
-        The Discogs tracklist is not loaded for this release.
-        <template v-if="canFetchTracklist">
-          Loading it shows exactly which tracks each folder is missing, at what quality per track, and the best
-          copy of each.
-          <button type="button" class="link" :disabled="isFetchingTracklist" @click="loadTracklist">
-            {{ isFetchingTracklist ? "Loading…" : "Load tracklist" }}
-          </button>
+        <template v-if="isFetchingTracklist">Loading the Discogs tracklist…</template>
+        <template v-else-if="canFetchTracklist">
+          The Discogs tracklist did not load for this release.
+          <button type="button" class="link" @click="loadTracklist">Try again</button>
         </template>
         <template v-else>Set DISCOGS_USERNAME and DISCOGS_TOKEN to see it.</template>
       </p>
