@@ -28,41 +28,91 @@ const emit = defineEmits<{
   resolve: [releaseId: number];
 }>();
 
+// A release whose candidates cannot be sent blindly: every one is below the quality floor, or another tier holds
+// more files than the top-ranked one and the user has to choose (see src/search/resolution.ts).
+const isProblematic = (item: ReleaseListItem): boolean =>
+  item.allCandidatesBelowFloor || item.hasContestedCandidates;
+
+type Section = {
+  key: string;
+  title: string;
+  hint: string;
+  icon: IconName;
+  selectable: boolean;
+  // "resolve" makes a row click open the resolution dialog: the only useful action for a release nobody can pick
+  // for, since the ranking is exactly what cannot settle it.
+  rowClick: "review" | "resolve";
+  // Shown only when it holds rows: these are overflow groups, not places the waiting list usually lives in.
+  optional?: boolean;
+  matches: (item: ReleaseListItem) => boolean;
+};
+
 // Candidates come first. They are reviewed, not batch-selected, so their rows take no selection.
-const SECTIONS: { status: ReleaseStatus; title: string; hint: string; icon: IconName; selectable: boolean }[] = [
+// The two overflow groups follow, because Download best handles the plain ones without the user reading them.
+const SECTIONS: Section[] = [
   {
-    status: "candidates_found",
+    key: "candidates_found",
     title: "Candidates found",
-    hint: "Download best takes the top-ranked candidate of each release. Releases flagged red stay here to pick by hand. Choose to pick another, or remove it from search.",
-    icon: "list",
+    hint: "Download best takes the top-ranked candidate of each release. Choose to pick another, or remove it from search.",
+    icon: "check",
     selectable: false,
+    rowClick: "review",
+    matches: (item) =>
+      item.status === "candidates_found" && !item.allCandidatesBelowFloor && !item.hasContestedCandidates,
   },
   {
-    status: "search_queued",
+    key: "candidates_low_quality",
+    title: "Low quality",
+    hint: "Every candidate is below your quality floor in Settings, so Download best leaves these alone. Pick one as a fallback, or remove it from search.",
+    icon: "alert",
+    selectable: false,
+    rowClick: "review",
+    optional: true,
+    matches: (item) => item.status === "candidates_found" && item.allCandidatesBelowFloor,
+  },
+  {
+    key: "candidates_contested",
+    title: "Needs tracklist resolution",
+    hint: "The top-ranked candidate is missing files another one has, in another quality. Compare the tracklist and say which trade-off you want.",
+    icon: "list",
+    selectable: false,
+    rowClick: "resolve",
+    optional: true,
+    matches: (item) =>
+      item.status === "candidates_found" && item.hasContestedCandidates && !item.allCandidatesBelowFloor,
+  },
+  {
+    key: "search_queued",
     title: "Queued for search",
     hint: "Waiting for its turn in the search queue.",
     icon: "clock",
     selectable: true,
+    rowClick: "review",
+    matches: (item) => item.status === "search_queued",
   },
   {
-    status: "searching",
+    key: "searching",
     title: "Searching",
     hint: "Asking peers on the network. Removing it stops the search.",
     icon: "search",
     selectable: true,
+    rowClick: "review",
+    matches: (item) => item.status === "searching",
   },
 ];
-const SELECTABLE_STATUSES = SECTIONS.filter((section) => section.selectable).map((section) => section.status);
 
 const sections = computed(() =>
   SECTIONS.map((section) => ({
     ...section,
-    items: props.items.filter((item) => item.status === section.status),
-  })),
+    items: props.items.filter(section.matches),
+  })).filter((section) => section.optional !== true || section.items.length > 0),
 );
 
 const selected = ref<Set<number>>(new Set());
 const selectedCount = computed(() => selected.value.size);
+
+// The sections whose rows carry a checkbox. Only the search queue is batch-removable; candidates are picked by hand.
+const SELECTABLE_STATUSES: ReleaseStatus[] = ["search_queued", "searching"];
 
 // Drops releases that left the list or moved to a non-selectable section, for example after they were removed from search.
 watch(
@@ -104,15 +154,15 @@ const removeSelected = (): void => {
     <p class="muted queue-line" role="status">{{ queueLabel }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <section v-for="section in sections" :key="section.status" class="group" :aria-labelledby="`waiting-${section.status}`">
+    <section v-for="section in sections" :key="section.key" class="group" :aria-labelledby="`waiting-${section.key}`">
       <div class="group-head">
-        <h2 :id="`waiting-${section.status}`" class="group-title">
+        <h2 :id="`waiting-${section.key}`" class="group-title">
           <AppIcon :name="section.icon" class="group-icon" />
           {{ section.title }} <span class="count">{{ section.items.length }}</span>
         </h2>
         <div class="group-actions">
           <button
-            v-if="section.status === 'candidates_found' && section.items.length > 0"
+            v-if="section.key === 'candidates_found' && section.items.length > 0"
             type="button"
             class="primary"
             :disabled="bulkBusy"
@@ -145,7 +195,7 @@ const removeSelected = (): void => {
           :best-candidate-action="true"
           :download-busy="bulkBusy"
           @toggle="toggle(item.releaseId)"
-          @review="emit('review', item.releaseId)"
+          @review="section.rowClick === 'resolve' ? emit('resolve', item.releaseId) : emit('review', item.releaseId)"
           @remove="emit('remove', [item.releaseId])"
           @download-best="emit('downloadBestRelease', item.releaseId)"
           @resolve="emit('resolve', item.releaseId)"

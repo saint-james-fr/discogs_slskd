@@ -86,9 +86,6 @@ const draftAutoRetry = ref(false);
 const draftAutoRetryMinutes = ref(30);
 // Runtime settings, kept in the database. They apply on the next restart.
 const draftLibraryDir = ref("");
-const draftBatchSize = ref(25);
-const draftSearchConcurrency = ref(2);
-const draftSearchTimeoutMs = ref(15_000);
 const connectionCheck = ref<SetupCheck | null>(null);
 const isChecking = ref(false);
 const loadError = ref<string | null>(null);
@@ -109,9 +106,6 @@ const isDirty = computed(
       draftAutoRetry.value !== settings.value.autoRetry.enabled ||
       draftAutoRetryMinutes.value !== settings.value.autoRetry.minutes ||
       draftLibraryDir.value.trim() !== settings.value.libraryDir ||
-      draftBatchSize.value !== settings.value.batchSize ||
-      draftSearchConcurrency.value !== settings.value.searchConcurrency ||
-      draftSearchTimeoutMs.value !== settings.value.searchTimeoutMs ||
       !sameOrder(draftTierOrder.value, settings.value.tierOrder)),
 );
 
@@ -125,9 +119,6 @@ const applySettings = (next: SettingsResponse): void => {
   draftAutoRetry.value = next.autoRetry.enabled;
   draftAutoRetryMinutes.value = next.autoRetry.minutes;
   draftLibraryDir.value = next.libraryDir;
-  draftBatchSize.value = next.batchSize;
-  draftSearchConcurrency.value = next.searchConcurrency;
-  draftSearchTimeoutMs.value = next.searchTimeoutMs;
 };
 
 // Swaps the tier with its neighbour, or leaves the order alone at either end.
@@ -163,9 +154,6 @@ const save = async (): Promise<void> => {
       floorTier: draftFloorTier.value,
       autoRetry: { enabled: draftAutoRetry.value, minutes: draftAutoRetryMinutes.value },
       libraryDir: draftLibraryDir.value.trim(),
-      batchSize: draftBatchSize.value,
-      searchConcurrency: draftSearchConcurrency.value,
-      searchTimeoutMs: draftSearchTimeoutMs.value,
     });
     applySettings(next);
     emit("saved", next);
@@ -378,7 +366,7 @@ onMounted(load);
       <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
       <p class="muted">Changes apply to the next search wave. Searches already running keep their settings.</p>
 
-      <h2><AppIcon name="folder" /> Folders and limits</h2>
+      <h2><AppIcon name="folder" /> Folders</h2>
       <p class="muted">
         Stored in the database, so they can be changed here without editing a file. They apply on the next restart:
         the services that use them are built once at boot.
@@ -386,19 +374,6 @@ onMounted(load);
       <label class="field">
         <span>Library folder</span>
         <input v-model="draftLibraryDir" type="text" spellcheck="false" class="path-input" />
-      </label>
-      <label class="field">
-        <span>Releases per search wave</span>
-        <input v-model.number="draftBatchSize" type="number" min="1" max="200" class="minutes" />
-      </label>
-      <label class="field">
-        <span>Searches at once</span>
-        <input v-model.number="draftSearchConcurrency" type="number" min="1" max="8" class="minutes" />
-      </label>
-      <label class="field">
-        <span>slskd idle window</span>
-        <input v-model.number="draftSearchTimeoutMs" type="number" min="1000" max="300000" step="1000" class="minutes" />
-        <span>ms</span>
       </label>
 
       <h2><AppIcon name="link" /> Connections</h2>
