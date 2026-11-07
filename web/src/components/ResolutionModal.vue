@@ -92,7 +92,7 @@ const picks = computed<MixPick[]>(() => resolution.value?.mix?.picks ?? []);
 // Only offered when every track has a copy somewhere: a mix that silently drops one is worse than picking a folder.
 const canQueueMix = computed(() => picks.value.length > 0 && (resolution.value?.mix?.missing.length ?? 0) === 0);
 const mixCandidates = computed(() => resolution.value?.mix?.candidateIds.length ?? 0);
-// Every track comes from one folder, so a mix would just be that column's own Download button.
+// Every track comes from one folder, so a mix would just be that column's own Download button: hide the section.
 const mixFromOneFolder = computed(() => mixCandidates.value <= 1);
 
 const mix = async (): Promise<void> => {
@@ -168,14 +168,11 @@ const fileMeta = (file: ResolutionFile): string =>
         Discogs has no tracklist for this release. File counts are the only evidence here.
       </p>
 
-      <section v-if="resolution?.mix" class="mix">
+      <section v-if="resolution?.mix && !mixFromOneFolder" class="mix">
         <div class="mix-head">
           <h3>Best of each</h3>
           <span class="muted small">
-            <template v-if="mixFromOneFolder">The best folder already holds every track.</template>
-            <template v-else>
-              One track from {{ mixCandidates }} sources, {{ picks.length }} tracks in total.
-            </template>
+            One track from {{ mixCandidates }} sources, {{ picks.length }} tracks in total.
           </span>
         </div>
         <ul class="mix-tracks">
@@ -194,7 +191,7 @@ const fileMeta = (file: ResolutionFile): string =>
         <button
           type="button"
           class="primary"
-          :disabled="isBusy || !canQueueMix || mixFromOneFolder"
+          :disabled="isBusy || !canQueueMix"
           @click="mix"
         >
           <AppIcon name="download" />
