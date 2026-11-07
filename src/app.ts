@@ -7,7 +7,12 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
 import type { AppConfig } from "./config.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "./db/schema.ts";
+import type { DiscogsClient } from "./discogs/client.ts";
+import { DiscogsError } from "./discogs/client.ts";
+import { enrichReleases } from "./discogs/enrich-releases.ts";
+import { syncCollection } from "./discogs/sync-collection.ts";
 import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
+import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
@@ -16,7 +21,8 @@ import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
-import { listReleases, type DecadeFilter } from "./releases/list-releases.ts";
+import { listReleases, SORT_KEYS, isSortKey, type DecadeFilter, type SelectionFilter } from "./releases/list-releases.ts";
+import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
 import { removeFromSearch } from "./search/remove-from-search.ts";
@@ -46,6 +52,9 @@ export type BuildAppOptions = {
   clock?: ClockStore;
   // Replaceable so tests do not open a real file manager.
   openFolder?: (path: string) => void;
+  // Null unless DISCOGS_USERNAME and DISCOGS_TOKEN are set. Enrichment and sync then respond 503.
+  // Injected so tests never reach the network.
+  discogsClient?: DiscogsClient | null;
 };
 
 export type SettingsResponse = MatchSettings & {
@@ -54,6 +63,7 @@ export type SettingsResponse = MatchSettings & {
   searchConcurrency: number;
   libraryDir: string;
   slskdConfigured: boolean;
+  discogsConfigured: boolean;
 };
 
 const MAX_BATCH_REQUEST = 2000;
@@ -91,8 +101,58 @@ const parseDecades = (value: unknown): DecadeFilter[] | null => {
   return decades;
 };
 
-const parseIntParam = (value: unknown, fallback: number, min: number, max: number): number | null => {
-  if (value === undefined) return fallback;
+const MAX_GENRE_FILTERS = 20;
+// Accepts "House,Disco" or repeated genres=House&genres=Disco. Genre names may contain spaces and commas
+// are the only separator, so a name with a comma cannot be filtered on. Discogs has none.
+const parseGenres = (value: unknown): string[] | null => {
+  if (value === undefined || value === "") return [];
+  const raw = Array.isArray(value) ? value.join(",") : value;
+  if (typeof raw !== "string") return null;
+  const tokens = raw.split(",").map((token) => token.trim()).filter((token) => token !== "");
+  if (tokens.length > MAX_GENRE_FILTERS) return null;
+  return tokens;
+};
+
+// The filter half of a release query, as the body of POST /api/batches. Validated like the GET params,
+// so the same filter means the same rows whichever endpoint receives it.
+const parseSelectionFilter = (value: unknown): SelectionFilter | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const body = value as Record<string, unknown>;
+  const filter: SelectionFilter = {};
+
+  if (body["status"] !== undefined) {
+    if (typeof body["status"] !== "string" || !isReleaseStatus(body["status"])) return null;
+    filter.status = body["status"];
+  }
+  if (body["statuses"] !== undefined) {
+    if (!Array.isArray(body["statuses"]) || body["statuses"].length === 0) return null;
+    if (!body["statuses"].every((entry) => typeof entry === "string" && isReleaseStatus(entry))) return null;
+    filter.statuses = body["statuses"] as ReleaseStatus[];
+  }
+  if (body["q"] !== undefined) {
+    if (typeof body["q"] !== "string" || body["q"].length > MAX_SEARCH_LENGTH) return null;
+    if (body["q"].trim() !== "") filter.q = body["q"];
+  }
+  if (body["letter"] !== undefined) {
+    if (typeof body["letter"] !== "string" || !/^[A-Za-z#]$/.test(body["letter"])) return null;
+    filter.letter = body["letter"].toUpperCase();
+  }
+  if (body["decades"] !== undefined) {
+    const decades = parseDecades(body["decades"]);
+    if (decades === null) return null;
+    filter.decades = decades;
+  }
+  if (body["genres"] !== undefined) {
+    const genres = Array.isArray(body["genres"])
+      ? body["genres"].filter((entry): entry is string => typeof entry === "string")
+      : null;
+    if (genres === null || genres.length !== (body["genres"] as unknown[]).length) return null;
+    filter.genres = genres;
+  }
+  return filter;
+};
+
+const parseIntParam = (value: unknown, fallback: number, min: number, max: number): number | null => {  if (value === undefined) return fallback;
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   const parsed = Number(value);
   return parsed >= min && parsed <= max ? parsed : null;
@@ -108,6 +168,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     searchConcurrency: options.config.searchConcurrency,
     libraryDir: options.config.libraryDir,
     slskdConfigured: options.config.slskd !== null,
+    discogsConfigured: options.config.discogs !== null,
   });
 
   // The import endpoint takes the raw CSV as the request body.
@@ -171,7 +232,29 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (!runner) {
       return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
     }
-    const body = (request.body ?? {}) as { releaseIds?: unknown };
+    const body = (request.body ?? {}) as { releaseIds?: unknown; filter?: unknown };
+
+    // A filter resolves on the server, so the browser never sends thousands of ids (R26).
+    if (body.releaseIds === undefined && body.filter !== undefined) {
+      const filter = parseSelectionFilter(body.filter);
+      if (filter === null) {
+        return reply.code(400).send({ error: "filter must hold status, statuses, q, letter, decades or genres." });
+      }
+      const selection = selectReleaseIds(db, filter);
+      if (selection.total === 0) {
+        return reply.code(400).send({ error: "No release matches this filter." });
+      }
+      if (selection.total > MAX_BATCH_REQUEST) {
+        return reply.code(400).send({
+          error: `This filter matches ${selection.total} releases. The limit is ${MAX_BATCH_REQUEST}. Narrow it.`,
+        });
+      }
+      if (selection.ids.length === 0) {
+        return reply.code(400).send({ error: "No release matches this filter." });
+      }
+      return sendStartResult(reply, runner.start(selection.ids));
+    }
+
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
@@ -204,6 +287,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     return runner.summary();
   });
+
+  // The active transfer set, with the reason each release is where it is. Same query the Monitor snapshot uses.
+  app.get("/api/downloads", async () => readActiveDownloads(db, await readPendingTelemetry(db, options.telemetry)));
 
   // Everything the Monitor view shows: searches and their queue, downloads with reasons, and the log.
   app.get("/api/monitor", async () =>
@@ -473,6 +559,17 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: "decades must be a list of decade starts (1960-2020) or 'unknown'." });
     }
 
+    const genres = parseGenres(query["genres"]);
+    if (genres === null) {
+      return reply.code(400).send({ error: "genres must be a list of genre names." });
+    }
+
+    const sortParam = query["sort"];
+    if (sortParam !== undefined && sortParam !== "" && !isSortKey(sortParam)) {
+      return reply.code(400).send({ error: `sort must be one of ${SORT_KEYS.join(", ")}.` });
+    }
+    const sort = isSortKey(sortParam) ? sortParam : undefined;
+
     const letterParam = query["letter"];
     let letter: string | undefined;
     if (letterParam !== undefined && letterParam !== "") {
@@ -506,13 +603,47 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         ...(statuses !== undefined ? { statuses } : {}),
         ...(typeof searchParam === "string" ? { q: searchParam } : {}),
         ...(letter !== undefined ? { letter } : {}),
+        ...(sort !== undefined ? { sort } : {}),
         decades,
+        genres,
         limit,
         offset,
       },
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),
     );
+  });
+
+  // Fills genres, styles and covers from Discogs. Only touches rows that already exist.
+  app.post("/api/discogs/enrich", async (_request, reply) => {
+    const client = options.discogsClient ?? null;
+    if (client === null) {
+      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+    }
+    try {
+      return await enrichReleases(db, { client });
+    } catch (error) {
+      if (error instanceof DiscogsError) {
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Adds releases Discogs has and the database does not. Never removes one.
+  app.post("/api/discogs/sync", async (_request, reply) => {
+    const client = options.discogsClient ?? null;
+    if (client === null) {
+      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+    }
+    try {
+      return await syncCollection(db, { client });
+    } catch (error) {
+      if (error instanceof DiscogsError) {
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+      }
+      throw error;
+    }
   });
 
   app.post("/api/imports", async (request, reply) => {

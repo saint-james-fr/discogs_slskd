@@ -26,6 +26,7 @@ const makeConfig = (libraryDir: string): AppConfig => ({
   downloadsDir: "",
   incompleteDir: "",
   libraryDir,
+  discogs: null,
 });
 
 type App = ReturnType<typeof buildApp>;
@@ -74,6 +75,7 @@ describe("settings, downloads view filter and library folder", () => {
       searchConcurrency: 2,
       libraryDir,
       slskdConfigured: false,
+      discogsConfigured: false,
     });
   });
 

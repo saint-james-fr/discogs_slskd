@@ -77,9 +77,21 @@ const releaseHeading = computed(() => {
 const releaseMeta = computed(() => {
   const release = detail.value?.release;
   if (!release) return "";
-  return [release.catalogNumber, release.label, release.format, release.releasedYear]
-    .filter((part) => part !== null && part !== "")
+  // Country is only present when a release was fetched per-release; the collection endpoint does not return it.
+  return [release.catalogNumber, release.label, release.format, release.releasedYear, release.country]
+    .filter((part) => part !== null && part !== "" && part !== undefined)
     .join(" · ");
+});
+
+// From the CSV: the two grades and any note. Shown only when set, which is most of the collection.
+const conditionLine = computed(() => {
+  const release = detail.value?.release;
+  if (!release) return "";
+  const grades = [
+    release.mediaCondition === null ? null : `Media: ${release.mediaCondition}`,
+    release.sleeveCondition === null ? null : `Sleeve: ${release.sleeveCondition}`,
+  ].filter((part): part is string => part !== null);
+  return grades.join(" · ");
 });
 
 const searchSummary = computed(() => {
@@ -221,9 +233,25 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
 <template>
   <aside ref="panelRef" class="panel" role="dialog" aria-label="Release candidates">
     <header class="panel-header">
-      <div>
-        <h2>{{ releaseHeading }}</h2>
-        <p class="muted">{{ releaseMeta }}</p>
+      <div class="heading">
+        <img
+          v-if="detail?.release.coverUrl"
+          class="cover"
+          :src="detail.release.coverUrl"
+          :alt="`Cover of ${detail.release.title}`"
+          loading="lazy"
+          @error="($event.target as HTMLImageElement).style.display = 'none'"
+        />
+        <div>
+          <h2>{{ releaseHeading }}</h2>
+          <p class="muted">{{ releaseMeta }}</p>
+          <p v-if="conditionLine" class="muted small">{{ conditionLine }}</p>
+          <p v-if="detail?.release.collectionNotes" class="notes">{{ detail.release.collectionNotes }}</p>
+          <p v-if="(detail?.release.genres.length ?? 0) + (detail?.release.styles.length ?? 0) > 0" class="tags">
+            <span v-for="genre in detail?.release.genres" :key="`g-${genre}`" class="tag genre">{{ genre }}</span>
+            <span v-for="style in detail?.release.styles" :key="`s-${style}`" class="tag">{{ style }}</span>
+          </p>
+        </div>
       </div>
       <button type="button" class="close" @click="emit('close')">
         <AppIcon name="x" />
@@ -394,6 +422,46 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
+}
+.heading {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
+}
+/* Fixed box: a broken image is hidden without shifting the header. */
+.cover {
+  flex: 0 0 72px;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--hover);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+}
+.tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f2f3f5;
+  color: #5f6672;
+  font-size: 11px;
+  font-weight: 500;
+}
+.tag.genre {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.notes {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-style: italic;
 }
 h2 {
   margin: 0;

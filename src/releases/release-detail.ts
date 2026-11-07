@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { parseStringArray } from "../db/json-array.ts";
 import { DOWNLOAD_STATE, type DownloadState, type ReleaseStatus } from "../db/schema.ts";
 import { earliestMovesOnByRelease, type MovesOn, type MovesOnKind, type QueuedMovesOn } from "../downloads/moves-on.ts";
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
@@ -84,6 +85,15 @@ export type ReleaseDetail = {
     libraryPath: string | null;
     // The earliest deadline among the release's queued files. Null when none is queued.
     movesOn: MovesOn | null;
+    // Discogs metadata. Empty or null until the release has been enriched.
+    genres: string[];
+    styles: string[];
+    coverUrl: string | null;
+    country: string | null;
+    // From the CSV. Null when the collection does not record them.
+    mediaCondition: string | null;
+    sleeveCondition: string | null;
+    collectionNotes: string | null;
   };
   latestSearch: {
     id: number;
@@ -111,6 +121,14 @@ type ReleaseRow = {
   status: ReleaseStatus;
   status_message: string | null;
   library_path: string | null;
+  // JSON arrays, or null on a release that has not been enriched.
+  genres: string | null;
+  styles: string | null;
+  cover_url: string | null;
+  country: string | null;
+  media_condition: string | null;
+  sleeve_condition: string | null;
+  collection_notes: string | null;
 };
 
 type FileRow = {
@@ -153,7 +171,8 @@ export const getReleaseDetail = (
 ): ReleaseDetail | null => {
   const release = db
     .prepare(
-      `SELECT release_id, artist, title, catalog_number, label, format, released_year, status, status_message, library_path
+      `SELECT release_id, artist, title, catalog_number, label, format, released_year, status, status_message,
+              library_path, genres, styles, cover_url, country, media_condition, sleeve_condition, collection_notes
        FROM releases WHERE release_id = ?`,
     )
     .get(releaseId) as ReleaseRow | undefined;
@@ -236,6 +255,13 @@ export const getReleaseDetail = (
       statusMessage: release.status_message,
       libraryPath: release.library_path,
       movesOn: earliestMovesOnByRelease(movesOn.values()).get(releaseId) ?? null,
+      genres: parseStringArray(release.genres),
+      styles: parseStringArray(release.styles),
+      coverUrl: release.cover_url,
+      country: release.country,
+      mediaCondition: release.media_condition,
+      sleeveCondition: release.sleeve_condition,
+      collectionNotes: release.collection_notes,
     },
     latestSearch: latestSearchRow
       ? {

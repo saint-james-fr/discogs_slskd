@@ -1,0 +1,155 @@
+// Filter state <-> query string. Kept free of Vue so it can be tested alone, like route.ts.
+//
+// The page lives in the path (route.ts) and the filters live in the search string. One module owns the second half,
+// so reading and writing can never disagree about a key name.
+
+import type { ReleaseStatus } from "../../src/db/schema.ts";
+import type { DecadeFilter, SortKey } from "../../src/releases/list-releases.ts";
+
+export type ListQuery = {
+  q: string;
+  // "all", or one letter of A-Z, or "#".
+  letter: string;
+  decades: DecadeFilter[];
+  genres: string[];
+  status: ReleaseStatus | "all";
+  sort: SortKey;
+  page: number;
+};
+
+export const EMPTY_QUERY: ListQuery = {
+  q: "",
+  letter: "all",
+  decades: [],
+  genres: [],
+  status: "all",
+  sort: "artist",
+  page: 1,
+};
+
+const SORT_VALUES: readonly SortKey[] = ["artist", "title", "year", "added"];
+const DECADE_TOKEN = /^(19|20)\d0$/;
+const LETTER_TOKEN = /^([A-Za-z]|#)$/;
+const STATUS_TOKEN = /^[a-z_]+$/;
+
+// A page number that would make offset arithmetic unsafe or silly.
+const MAX_PAGE = 100_000;
+
+const isSortKey = (value: string): value is SortKey => (SORT_VALUES as readonly string[]).includes(value);
+
+const listOf = (value: string | null): string[] =>
+  (value ?? "")
+    .split(",")
+    .map((token) => token.trim())
+    .filter((token) => token !== "");
+
+export type ParsedQuery = {
+  query: ListQuery;
+  // True when the input held something that was dropped, so the caller can rewrite the address bar once.
+  cleaned: boolean;
+};
+
+// Never throws and never returns an error: a value that is not understood is dropped (R18).
+export const parseListQuery = (search: string): ParsedQuery => {
+  const params = new URLSearchParams(search);
+  let cleaned = false;
+
+  const q = params.get("q") ?? "";
+
+  const rawLetter = params.get("letter") ?? "";
+  let letter = "all";
+  if (rawLetter !== "") {
+    if (LETTER_TOKEN.test(rawLetter)) {
+      letter = rawLetter.toUpperCase() === rawLetter ? rawLetter : rawLetter.toUpperCase();
+    } else {
+      cleaned = true;
+    }
+  }
+
+  const decades: DecadeFilter[] = [];
+  for (const token of listOf(params.get("decades"))) {
+    if (token === "unknown") {
+      decades.push("unknown");
+    } else if (DECADE_TOKEN.test(token)) {
+      decades.push(Number(token));
+    } else {
+      cleaned = true;
+    }
+  }
+
+  const genres: string[] = [];
+  for (const token of listOf(params.get("genres"))) {
+    // Genres are free text from Discogs but short; anything long is junk.
+    if (token.length <= 60) {
+      genres.push(token);
+    } else {
+      cleaned = true;
+    }
+  }
+
+  const rawStatus = params.get("status") ?? "";
+  let status: ReleaseStatus | "all" = "all";
+  if (rawStatus !== "") {
+    if (rawStatus === "all") {
+      // Written explicitly, which is the same as omitting it.
+      cleaned = true;
+    } else if (STATUS_TOKEN.test(rawStatus)) {
+      status = rawStatus as ReleaseStatus;
+    } else {
+      cleaned = true;
+    }
+  }
+
+  const rawSort = params.get("sort") ?? "";
+  let sort: SortKey = "artist";
+  if (rawSort !== "") {
+    if (isSortKey(rawSort)) {
+      sort = rawSort;
+    } else {
+      cleaned = true;
+    }
+  }
+
+  const rawPage = params.get("page") ?? "";
+  let page = 1;
+  if (rawPage !== "") {
+    const parsed = Number(rawPage);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_PAGE) {
+      page = parsed;
+    } else {
+      cleaned = true;
+    }
+  }
+
+  // Any key this app does not write is junk too, so it is removed rather than left to be copied around.
+  const known = new Set(["q", "letter", "decades", "genres", "status", "sort", "page"]);
+  for (const key of params.keys()) {
+    if (!known.has(key)) cleaned = true;
+  }
+
+  return { query: { q, letter, decades, genres, status, sort, page }, cleaned };
+};
+
+// Defaults are omitted, so the common case is a clean path with no "?".
+// Key order is fixed, so an unchanged state always serializes to the same string (R16).
+export const toSearch = (query: ListQuery): string => {
+  const params = new URLSearchParams();
+  if (query.q !== "") params.set("q", query.q);
+  if (query.letter !== "all") params.set("letter", query.letter);
+  if (query.decades.length > 0) params.set("decades", query.decades.join(","));
+  if (query.genres.length > 0) params.set("genres", query.genres.join(","));
+  if (query.status !== "all") params.set("status", query.status);
+  if (query.sort !== "artist") params.set("sort", query.sort);
+  if (query.page > 1) params.set("page", String(query.page));
+  const text = params.toString();
+  return text === "" ? "" : `?${text}`;
+};
+
+// Same filters, page reset. Used when a filter changes: page 4 of the old list means nothing in the new one.
+export const withFirstPage = (query: ListQuery): ListQuery => ({ ...query, page: 1 });
+
+// Statuses of a Collection tab. "All" is every status except no_good_match, which has its own page.
+export const collectionStatusesOf = (status: ReleaseStatus | "all"): ReleaseStatus[] | ReleaseStatus | undefined => {
+  if (status === "all") return undefined;
+  return status;
+};

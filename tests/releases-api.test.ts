@@ -24,6 +24,7 @@ const config: AppConfig = {
   downloadsDir: "",
   incompleteDir: "",
   libraryDir: "",
+  discogs: null,
 };
 
 type App = ReturnType<typeof buildApp>;
@@ -397,6 +398,117 @@ describe("releases API", () => {
       const item = list.items.find((entry) => entry.releaseId === RELEASE);
 
       expect(item?.progress).toMatchObject({ filesTotal: 1, filesDone: 1 });
+    });
+  });
+
+  describe("genres and sort", () => {
+    // Three releases, enriched by hand: the enrichment pass needs the network and is tested on its own.
+    const enrich = (releaseId: number, genres: string[], styles: string[] = []): void => {
+      db.prepare("UPDATE releases SET genres = ?, styles = ? WHERE release_id = ?").run(
+        JSON.stringify(genres),
+        JSON.stringify(styles),
+        releaseId,
+      );
+    };
+
+    it("returns genres and styles with each release", async () => {
+      // EES008 is release 5617147 (Richard Sen — Ghost Train).
+      enrich(5617147, ["Funk", "Soul"], ["Boogie"]);
+      const body = (
+        await app.inject({ method: "GET", url: "/api/releases?q=EES008" })
+      ).json<ListReleasesResult>();
+      expect(body.items[0]?.genres).toEqual(["Funk", "Soul"]);
+      expect(body.items[0]?.styles).toEqual(["Boogie"]);
+    });
+
+    it("reads an unenriched release as an empty list, not null", async () => {
+      const body = (
+        await app.inject({ method: "GET", url: "/api/releases?q=EES008" })
+      ).json<ListReleasesResult>();
+      expect(body.items[0]?.genres).toEqual([]);
+      expect(body.items[0]?.styles).toEqual([]);
+      // No artwork yet either, which the row renders as an empty cover cell rather than a broken image.
+      expect(body.items[0]?.thumbUrl).toBeNull();
+    });
+
+    it("carries the thumbnail for a row that has one", async () => {
+      db.prepare("UPDATE releases SET thumb_url = ? WHERE release_id = ?").run(
+        "https://i.discogs.com/thumb.jpg",
+        5617147,
+      );
+      const body = (
+        await app.inject({ method: "GET", url: "/api/releases?q=EES008" })
+      ).json<ListReleasesResult>();
+      expect(body.items[0]?.thumbUrl).toBe("https://i.discogs.com/thumb.jpg");
+    });
+
+    it("filters by genre, OR within the row", async () => {
+      enrich(1690915, ["Funk"]);
+      enrich(5617147, ["House"]);
+
+      const funk = (await app.inject({ method: "GET", url: "/api/releases?genres=Funk" })).json<ListReleasesResult>();
+      expect(funk.items.map((item) => item.releaseId)).toEqual([1690915]);
+
+      const both = (
+        await app.inject({ method: "GET", url: "/api/releases?genres=Funk,House" })
+      ).json<ListReleasesResult>();
+      expect(both.total).toBe(2);
+    });
+
+    it("counts genres per release and ignores the genre filter for its own counts", async () => {
+      enrich(1690915, ["Funk", "Soul"]);
+      enrich(5617147, ["House"]);
+      const body = (await app.inject({ method: "GET", url: "/api/releases?genres=House" })).json<ListReleasesResult>();
+      // The list is filtered, but the counts still describe everything, so the row does not collapse.
+      expect(body.total).toBe(1);
+      expect(body.genreCounts).toMatchObject({ Funk: 1, Soul: 1, House: 1 });
+    });
+
+    it("ANDs the genre filter with the decade filter", async () => {
+      enrich(1690915, ["Funk"]);
+      // 1690915 is from 1984, so the 1990s decade must exclude it.
+      const wrong = (
+        await app.inject({ method: "GET", url: "/api/releases?genres=Funk&decades=1990" })
+      ).json<ListReleasesResult>();
+      expect(wrong.total).toBe(0);
+      const right = (
+        await app.inject({ method: "GET", url: "/api/releases?genres=Funk&decades=1980" })
+      ).json<ListReleasesResult>();
+      expect(right.total).toBe(1);
+    });
+
+    it("sorts by added date, newest first, and by year with unknown years last", async () => {
+      const added = (
+        await app.inject({ method: "GET", url: "/api/releases?sort=added&limit=3" })
+      ).json<ListReleasesResult>();
+      const dates = added.items.map((item) => item.releaseId);
+      // The fixture's newest additions are known; the first row must be the most recent date_added.
+      const firstAdded = db
+        .prepare("SELECT date_added FROM releases ORDER BY date_added DESC LIMIT 1")
+        .get() as { date_added: string };
+      const expected = db
+        .prepare("SELECT release_id FROM releases WHERE date_added = ? ORDER BY artist_normalized COLLATE NOCASE LIMIT 1")
+        .get(firstAdded.date_added) as { release_id: number };
+      expect(dates[0]).toBe(expected.release_id);
+
+      const byYear = (
+        await app.inject({ method: "GET", url: "/api/releases?sort=year&limit=500" })
+      ).json<ListReleasesResult>();
+      const years = byYear.items.map((item) => item.releasedYear);
+      const firstNull = years.indexOf(null);
+      if (firstNull !== -1) expect(years.slice(firstNull).every((year) => year === null)).toBe(true);
+    });
+
+    it("rejects an unknown sort instead of interpolating it", async () => {
+      const response = await app.inject({ method: "GET", url: "/api/releases?sort=id;DROP TABLE releases" });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: expect.stringContaining("sort must be one of") });
+    });
+
+    it("returns an empty list for a genre nothing has", async () => {
+      const body = (await app.inject({ method: "GET", url: "/api/releases?genres=Polka" })).json<ListReleasesResult>();
+      expect(body.total).toBe(0);
+      expect(body.items).toEqual([]);
     });
   });
 });

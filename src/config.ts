@@ -3,6 +3,12 @@ export type SlskdConnection = {
   apiKey: string;
 };
 
+// A Discogs personal access token. Read-only, and enough for the collection endpoint.
+export type DiscogsConnection = {
+  username: string;
+  token: string;
+};
+
 export type AppConfig = {
   host: string;
   port: number;
@@ -19,6 +25,8 @@ export type AppConfig = {
   incompleteDir: string;
   // Finished albums are moved to libraryDir/"Artist - Title".
   libraryDir: string;
+  // Null unless both DISCOGS_USERNAME and DISCOGS_TOKEN are set. Enrichment and sync then respond 503.
+  discogs: DiscogsConnection | null;
 };
 
 const readPositiveInt = (value: string | undefined, fallback: number, name: string): number => {
@@ -50,6 +58,10 @@ export const requireRedisUrl = (env: NodeJS.ProcessEnv): string => {
 export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const apiKey = env["SLSKD_API_KEY"]?.trim() ?? "";
   const slskdEnabled = apiKey !== "";
+  // Both are needed: a token alone cannot say whose collection to read.
+  const discogsUsername = env["DISCOGS_USERNAME"]?.trim() ?? "";
+  const discogsToken = env["DISCOGS_TOKEN"]?.trim() ?? "";
+  const discogsEnabled = discogsUsername !== "" && discogsToken !== "";
   return {
     host: env["APP_HOST"] ?? "127.0.0.1",
     port: readPositiveInt(env["APP_PORT"], 3000, "APP_PORT"),
@@ -63,5 +75,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     downloadsDir: slskdEnabled ? requireEnv(env, "SLSKD_DOWNLOADS_HOST_DIR") : (env["SLSKD_DOWNLOADS_HOST_DIR"] ?? ""),
     incompleteDir: slskdEnabled ? requireEnv(env, "SLSKD_INCOMPLETE_HOST_DIR") : (env["SLSKD_INCOMPLETE_HOST_DIR"] ?? ""),
     libraryDir: slskdEnabled ? requireEnv(env, "LIBRARY_DIR") : (env["LIBRARY_DIR"] ?? "./library"),
+    discogs: discogsEnabled ? { username: discogsUsername, token: discogsToken } : null,
   };
 };

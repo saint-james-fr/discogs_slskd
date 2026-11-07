@@ -30,6 +30,7 @@ const config: AppConfig = {
   downloadsDir: "",
   incompleteDir: "",
   libraryDir: "",
+  discogs: null,
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -439,5 +440,125 @@ describe("batch search against a fake slskd", () => {
     });
     expect(response.statusCode).toBe(400);
     await app.close();
+  });
+
+  describe("POST /api/batches with a filter", () => {
+    // A runner stand-in that records the ids it was asked to search, without touching slskd.
+    const recordingRunner = (): { runner: BatchRunner; started: number[][] } => {
+      const started: number[][] = [];
+      const runner = {
+        start: (ids: number[]) => {
+          started.push(ids);
+          return {
+            kind: "started" as const,
+            batchId: "batch-1",
+            accepted: ids.map((releaseId) => ({ releaseId })),
+            skipped: [],
+            batchesAhead: 0,
+          };
+        },
+      } as unknown as BatchRunner;
+      return { runner, started };
+    };
+
+    // R24, AE6: the server resolves the whole matching set, not the visible page.
+    it("queues every release matching the filter", async () => {
+      const { runner, started } = recordingRunner();
+      const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
+      await app.ready();
+
+      // One letter keeps the set under the 2,000 cap while still being far more than one page.
+      const matched = (
+        db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM releases WHERE status = 'not_searched' AND UPPER(SUBSTR(artist_normalized, 1, 1)) = 'A'",
+          )
+          .get() as { n: number }
+      ).n;
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/batches",
+        payload: { filter: { statuses: ["not_searched"], letter: "A" } },
+      });
+
+      expect(response.statusCode).toBe(202);
+      expect(started[0]).toHaveLength(matched);
+      // More than a page (100), which is the point: the browser could only have selected 100.
+      expect(matched).toBeGreaterThan(100);
+      await app.close();
+    });
+
+    // R26: the filter narrows it, so a search term is honoured rather than the whole collection.
+    it("honours the search term and the status", async () => {
+      const { runner, started } = recordingRunner();
+      const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
+      await app.ready();
+
+      await app.inject({
+        method: "POST",
+        url: "/api/batches",
+        payload: { filter: { statuses: ["not_searched"], q: "EES008" } },
+      });
+
+      expect(started[0]).toEqual([5617147]);
+      await app.close();
+    });
+
+    // R27: over the cap nothing starts.
+    it("refuses a filter that matches more than the limit", async () => {
+      const { runner, started } = recordingRunner();
+      const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
+      await app.ready();
+
+      // Every release is not_searched at import, so make the collection exceed the cap by inserting rows.
+      const insert = db.prepare(
+        `INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at)
+         VALUES (?, 'X', 'Seed', 'Seed', 'Seed', 'not_searched', '2026-01-01', '2026-01-01')`,
+      );
+      for (let id = 900_000; id < 900_010; id += 1) insert.run(id);
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/batches",
+        payload: { filter: { statuses: ["not_searched"] } },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: expect.stringContaining("The limit is 2000") });
+      expect(started).toHaveLength(0);
+      await app.close();
+    });
+
+    it("rejects a filter with no matches and a malformed filter", async () => {
+      const { runner } = recordingRunner();
+      const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
+      await app.ready();
+
+      const empty = await app.inject({
+        method: "POST",
+        url: "/api/batches",
+        payload: { filter: { q: "nothing matches this at all" } },
+      });
+      expect(empty.statusCode).toBe(400);
+
+      const malformed = await app.inject({
+        method: "POST",
+        url: "/api/batches",
+        payload: { filter: { status: "not_a_status" } },
+      });
+      expect(malformed.statusCode).toBe(400);
+      await app.close();
+    });
+
+    // The old shape keeps working unchanged.
+    it("still accepts releaseIds", async () => {
+      const { runner, started } = recordingRunner();
+      const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
+      await app.ready();
+
+      await app.inject({ method: "POST", url: "/api/batches", payload: { releaseIds: [1, 2] } });
+      expect(started[0]).toEqual([1, 2]);
+      await app.close();
+    });
   });
 });

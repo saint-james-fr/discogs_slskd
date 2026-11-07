@@ -20,6 +20,7 @@ const config: AppConfig = {
   downloadsDir: "",
   incompleteDir: "",
   libraryDir: "",
+  discogs: null,
 };
 
 describe("page routes", () => {

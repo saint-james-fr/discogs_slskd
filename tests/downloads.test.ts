@@ -32,6 +32,7 @@ const config: AppConfig = {
   downloadsDir: "",
   incompleteDir: "",
   libraryDir: "",
+  discogs: null,
 };
 
 describe("downloads from a candidate", () => {

@@ -5,11 +5,69 @@ import type { SettingsResponse } from "../../../src/app.ts";
 import type { MatchMode } from "../../../src/settings/match-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, saveSettings } from "../api.ts";
+import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv } from "../api.ts";
 import { TIER_LABELS } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 
 const emit = defineEmits<{ saved: [settings: SettingsResponse] }>();
+
+// The CSV import. One job at a time, so the button cannot be double-fired.
+const importFile = ref<File | null>(null);
+const importNotice = ref<string | null>(null);
+const importError = ref<string | null>(null);
+const isImporting = ref(false);
+
+const pickFile = (event: Event): void => {
+  const input = event.target as HTMLInputElement;
+  importFile.value = input.files?.[0] ?? null;
+  importNotice.value = null;
+  importError.value = null;
+};
+
+const runImport = async (): Promise<void> => {
+  const file = importFile.value;
+  if (file === null || isImporting.value) return;
+  isImporting.value = true;
+  importError.value = null;
+  importNotice.value = null;
+  try {
+    const summary = await uploadCollectionCsv(file);
+    importNotice.value =
+      `${summary.recordsNew} new, ${summary.recordsUpdated} updated` +
+      (summary.duplicateRows > 0 ? `, ${summary.duplicateRows} duplicate rows` : "") +
+      ".";
+    importFile.value = null;
+  } catch (error) {
+    importError.value = error instanceof Error ? error.message : "Import failed.";
+  } finally {
+    isImporting.value = false;
+  }
+};
+
+// Discogs: enrichment fills metadata on rows that exist, sync adds rows that do not.
+const discogsNotice = ref<string | null>(null);
+const discogsError = ref<string | null>(null);
+const discogsJob = ref<"enrich" | "sync" | null>(null);
+
+const runDiscogs = async (job: "enrich" | "sync"): Promise<void> => {
+  if (discogsJob.value !== null) return;
+  discogsJob.value = job;
+  discogsError.value = null;
+  discogsNotice.value = null;
+  try {
+    if (job === "enrich") {
+      const summary = await enrichFromDiscogs();
+      discogsNotice.value = `${summary.updated} updated, ${summary.unchanged} already current, over ${summary.pages} page(s).`;
+    } else {
+      const summary = await syncFromDiscogs();
+      discogsNotice.value = `${summary.inserted} added, ${summary.updated} updated.`;
+    }
+  } catch (error) {
+    discogsError.value = error instanceof Error ? error.message : "Discogs request failed.";
+  } finally {
+    discogsJob.value = null;
+  }
+};
 
 const settings = ref<SettingsResponse | null>(null);
 const draftMode = ref<MatchMode>("strict");
@@ -96,12 +154,66 @@ onMounted(load);
 
     <template v-if="settings">
       <h2><AppIcon name="library" /> Collection</h2>
+
+      <!-- The CSV is how records get here in bulk. Everything Discogs adds is metadata on top of it. -->
+      <div class="block">
+        <p class="muted">
+          Import a collection CSV exported from Discogs. Re-importing is safe: known releases are updated, not duplicated.
+        </p>
+        <div class="actions">
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Collection CSV file"
+            :disabled="isImporting"
+            @change="pickFile"
+          />
+          <button type="button" class="primary" :disabled="importFile === null || isImporting" @click="runImport">
+            <AppIcon name="save" />
+            {{ isImporting ? "Importing…" : "Import" }}
+          </button>
+        </div>
+        <p v-if="importNotice" class="notice success" role="status">{{ importNotice }}</p>
+        <p v-if="importError" class="error" role="alert">{{ importError }}</p>
+      </div>
+
       <label class="field">
         <span>Releases per page</span>
         <select v-model.number="draftPageSize">
           <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
         </select>
       </label>
+
+      <h2><AppIcon name="music" /> Discogs metadata</h2>
+      <div class="block">
+        <p class="muted">
+          Fill genres, styles and cover art from Discogs. It only writes those fields, and never overrides anything
+          the CSV provides.
+        </p>
+        <div class="actions">
+          <button
+            type="button"
+            :disabled="!settings.discogsConfigured || discogsJob !== null"
+            @click="runDiscogs('enrich')"
+          >
+            <AppIcon name="refresh" />
+            {{ discogsJob === "enrich" ? "Reading Discogs…" : "Fill metadata" }}
+          </button>
+          <button
+            type="button"
+            :disabled="!settings.discogsConfigured || discogsJob !== null"
+            @click="runDiscogs('sync')"
+          >
+            <AppIcon name="download" />
+            {{ discogsJob === "sync" ? "Checking Discogs…" : "Check for new records" }}
+          </button>
+        </div>
+        <p v-if="!settings.discogsConfigured" class="muted">
+          Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN in .env.
+        </p>
+        <p v-if="discogsNotice" class="notice success" role="status">{{ discogsNotice }}</p>
+        <p v-if="discogsError" class="error" role="alert">{{ discogsError }}</p>
+      </div>
 
       <h2><AppIcon name="sliders" /> Matching</h2>
       <fieldset class="group">
@@ -194,6 +306,8 @@ onMounted(load);
         <dd>{{ settings.searchConcurrency }} (SEARCH_CONCURRENCY in .env)</dd>
         <dt>slskd</dt>
         <dd>{{ settings.slskdConfigured ? "Configured" : "Not configured. Set SLSKD_API_KEY in .env." }}</dd>
+        <dt>Discogs</dt>
+        <dd>{{ settings.discogsConfigured ? "Configured" : "Not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN in .env." }}</dd>
       </dl>
     </template>
   </section>
@@ -294,5 +408,19 @@ legend {
 }
 .path {
   word-break: break-all;
+}
+.block {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 10px 12px;
+  margin: 0 0 10px;
+}
+.block .actions {
+  margin: 6px 0 0;
+}
+.block input[type="file"] {
+  font-size: 13px;
+  max-width: 100%;
 }
 </style>

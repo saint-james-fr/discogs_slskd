@@ -27,6 +27,7 @@ const config: AppConfig = {
   downloadsDir: "",
   incompleteDir: "",
   libraryDir: "",
+  discogs: null,
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -164,6 +165,48 @@ describe("monitor snapshot", () => {
     await app.close();
 
     expect(body.downloads[0]).toMatchObject({ filesTotal: 1, filesDone: 0 });
+  });
+
+  // R33, R34: Monitor keeps the queue and gains the Candidates count, which links to Waiting.
+  it("reports how many releases are waiting for a candidate to be picked", async () => {
+    const [first = 0, second = 0] = pickReleaseIds(2);
+    db.prepare("UPDATE releases SET status = 'candidates_found' WHERE release_id IN (?, ?)").run(first, second);
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
+    await app.ready();
+
+    const body = (await app.inject({ method: "GET", url: "/api/monitor" })).json<MonitorSnapshot>();
+    await app.close();
+
+    expect(body.candidatesFound).toBe(2);
+  });
+
+  // R30, KTD8: the Downloads page and the Monitor snapshot describe a transfer the same way.
+  it("serves the same active transfers on /api/downloads as in the snapshot", async () => {
+    const [releaseId = 0] = pickReleaseIds(1);
+    seedQueuedDownload(releaseId, "Queued, Remotely");
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
+    await app.ready();
+
+    const downloads = (await app.inject({ method: "GET", url: "/api/downloads" })).json<MonitorSnapshot["downloads"]>();
+    const snapshot = (await app.inject({ method: "GET", url: "/api/monitor" })).json<MonitorSnapshot>();
+    await app.close();
+
+    expect(downloads).toEqual(snapshot.downloads);
+    expect(downloads[0]).toMatchObject({ releaseId, status: "queued" });
+  });
+
+  // R21, AE5: a downloaded release is not in the active set. Downloads is about work in flight.
+  it("leaves downloaded releases out of the active set", async () => {
+    const [releaseId = 0] = pickReleaseIds(1);
+    seedQueuedDownload(releaseId, "Queued, Remotely");
+    db.prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = ?").run(releaseId);
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
+    await app.ready();
+
+    const downloads = (await app.inject({ method: "GET", url: "/api/downloads" })).json<MonitorSnapshot["downloads"]>();
+    await app.close();
+
+    expect(downloads).toEqual([]);
   });
 });
 

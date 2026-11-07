@@ -41,6 +41,19 @@ const emit = defineEmits<{
 
 const isEditing = ref(false);
 
+// Covers in the list. On by choice; flip to false to drop them without touching the markup.
+const SHOW_ROW_THUMBS = true;
+
+// Discogs genres on the row line: the first two, then "+N". Empty until the release has been enriched.
+const GENRE_PREVIEW = 2;
+const genreText = computed(() => {
+  const { genres } = props.item;
+  if (genres.length === 0) return "";
+  const shown = genres.slice(0, GENRE_PREVIEW).join(" · ");
+  const extra = genres.length - GENRE_PREVIEW;
+  return extra > 0 ? `${shown} +${extra}` : shown;
+});
+
 // Selectable rows select through their checkbox, so a click on them does nothing here.
 const onRowClick = (): void => {
   if (props.selectable || !props.reviewOnRowClick) return;
@@ -78,6 +91,17 @@ const transferLine = computed(() => {
       @click="onRowClick"
     >
       <input v-if="selectable" type="checkbox" :checked="selected" @change="emit('toggle')" />
+      <!-- Always rendered so the grid keeps its cover column, art or not. -->
+      <span v-if="SHOW_ROW_THUMBS" class="thumb-cell">
+        <img
+          v-if="item.thumbUrl !== null"
+          class="thumb"
+          :src="item.thumbUrl"
+          alt=""
+          loading="lazy"
+          @error="($event.target as HTMLImageElement).style.visibility = 'hidden'"
+        />
+      </span>
       <span class="main">
         <strong>{{ item.artist }}</strong> — {{ item.title }}
         <span class="meta">
@@ -86,6 +110,7 @@ const transferLine = computed(() => {
           <template v-if="item.format"> · {{ item.format }}</template>
           <template v-if="item.releasedYear"> · {{ item.releasedYear }}</template>
         </span>
+        <span v-if="genreText" class="genres">{{ genreText }}</span>
         <span v-if="transferLine" class="transfer">
           <progress v-if="item.status === 'downloading'" class="bar" :value="percent" max="100" />
           {{ transferLine }}
@@ -203,7 +228,8 @@ const transferLine = computed(() => {
 }
 .row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  /* checkbox · cover · main · side. The cover track is fixed, so a row without artwork lines up. */
+  grid-template-columns: 24px 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 8px 4px;
@@ -211,8 +237,23 @@ const transferLine = computed(() => {
   cursor: pointer;
 }
 .row.readonly {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   cursor: default;
+}
+/* A row without artwork still occupies the cover cell, so text never jumps between rows. */
+.thumb-cell {
+  display: block;
+  width: 40px;
+  height: 40px;
+}
+.thumb {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--hover);
 }
 .row.opens-review {
   cursor: pointer;
@@ -230,6 +271,12 @@ const transferLine = computed(() => {
 .main .meta {
   display: block;
   color: var(--muted);
+  font-size: 12px;
+}
+.main .genres {
+  display: block;
+  margin-top: 2px;
+  color: var(--accent-text);
   font-size: 12px;
 }
 .transfer {

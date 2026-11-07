@@ -9,10 +9,12 @@ import type {
   DecadeFilter,
   ListReleasesResult,
   ReleaseListItem,
+  SortKey,
 } from "../../src/releases/list-releases.ts";
 import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from "../../src/settings/page-size.ts";
 import {
   cancelDownloads,
+  fetchActiveDownloads,
   fetchConfig,
   fetchReleases,
   fetchSearchQueue,
@@ -22,13 +24,16 @@ import {
   removeFromSearch,
   retryReleases,
   startBatch,
+  startBatchByFilter,
   startReleaseSearch,
+  type BatchFilter,
   type ReleasesQuery,
   type SearchQueueSummary,
   type StartBatchResponse,
 } from "./api.ts";
 import { STATUS_ICONS, STATUS_LABELS, STATUS_ORDER } from "./status-labels.ts";
 import { VIEW_TITLES, parseRoute, pathOf, type AppView } from "./route.ts";
+import { parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
@@ -37,6 +42,8 @@ import LiveStatus from "./components/LiveStatus.vue";
 import MonitorView from "./components/MonitorView.vue";
 import AppIcon from "./components/AppIcon.vue";
 import ReleaseRow from "./components/ReleaseRow.vue";
+import DownloadTable from "./components/DownloadTable.vue";
+import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import WaitingView from "./components/WaitingView.vue";
 
@@ -44,8 +51,7 @@ import WaitingView from "./components/WaitingView.vue";
 const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020, "unknown"];
 // First-letter filter. "#" is artists that do not start with a letter, so it comes first.
 const LETTER_OPTIONS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
-// Statuses in the Transfers list of the Downloads view. Failed releases have their own view.
-const TRANSFER_STATUSES: ReleaseStatus[] = ["queued", "downloading", "downloaded"];
+const TRANSFER_STATUSES: ReleaseStatus[] = ["queued", "downloading"];
 // The Collection lists every release except no good match, which lives in the Failed view.
 const COLLECTION_STATUSES: ReleaseStatus[] = STATUS_ORDER.filter((status) => status !== "no_good_match");
 // The Waiting view: queued for search, being searched, or searched and waiting for a candidate to be picked.
@@ -55,15 +61,26 @@ const WAITING_LIMIT = 500;
 // An unknown path is not a page. Clear it before anything reads the address bar again.
 const initialView = parseRoute(window.location.pathname);
 if (initialView === null) window.history.replaceState(null, "", pathOf("collection"));
+
+// Filters live in the URL, so a filtered view is a link and reload keeps it. An unparseable value is dropped on
+// read and the cleaned address is written back once (see query.ts).
+const initialQuery = parseListQuery(window.location.search);
+if (initialQuery.cleaned) {
+  const clean = `${pathOf(initialView ?? "collection")}${toSearch(initialQuery.query)}`;
+  window.history.replaceState(null, "", clean);
+}
+
 const view = ref<AppView>(initialView ?? "collection");
 const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
-const page = ref(1);
-const statusFilter = ref<ReleaseStatus | "all">("all");
-const searchText = ref("");
-const decadeFilter = ref<DecadeFilter[]>([]);
+const page = ref(initialQuery.query.page);
+const statusFilter = ref<ReleaseStatus | "all">(initialQuery.query.status);
+const searchText = ref(initialQuery.query.q);
+const decadeFilter = ref<DecadeFilter[]>(initialQuery.query.decades);
+const genreFilter = ref<string[]>(initialQuery.query.genres);
 // "all", or one entry of LETTER_OPTIONS.
-const letterFilter = ref("all");
+const letterFilter = ref(initialQuery.query.letter);
+const sortKey = ref<SortKey>(initialQuery.query.sort);
 
 const items = ref<ReleaseListItem[]>([]);
 const total = ref(0);
@@ -71,6 +88,7 @@ const waitingItems = ref<ReleaseListItem[]>([]);
 const waitingTotal = ref(0);
 const counts = ref<ListReleasesResult["counts"] | null>(null);
 const decadeCounts = ref<Record<string, number>>({});
+const genreCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
 
 const loading = ref(false);
@@ -133,6 +151,7 @@ const buildQuery = (): ReleasesQuery => {
   const query: ReleasesQuery = {
     limit: pageSize.value,
     offset: (page.value - 1) * pageSize.value,
+    sort: sortKey.value,
   };
   if (statusFilter.value !== "all") {
     query.status = statusFilter.value;
@@ -144,8 +163,28 @@ const buildQuery = (): ReleasesQuery => {
   const q = searchText.value.trim();
   if (q !== "") query.q = q;
   if (decadeFilter.value.length > 0) query.decades = decadeFilter.value;
+  if (genreFilter.value.length > 0) query.genres = genreFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
   return query;
+};
+
+// The current filter state, for the URL and for "search everything matching".
+const currentQuery = (): ListQuery => ({
+  q: searchText.value.trim(),
+  letter: letterFilter.value,
+  decades: decadeFilter.value,
+  genres: genreFilter.value,
+  status: statusFilter.value,
+  sort: sortKey.value,
+  page: page.value,
+});
+
+// Replaces the address bar instead of pushing, so typing in the search box does not fill the history (R16).
+// Only writes when the string actually changed, which is what keeps a keystroke from adding an entry.
+const writeUrl = (): void => {
+  const next = `${pathOf(view.value)}${toSearch(currentQuery())}`;
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (next !== current) window.history.replaceState(null, "", next);
 };
 
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
@@ -176,6 +215,7 @@ const load = async (): Promise<void> => {
     total.value = result.total;
     counts.value = result.counts;
     decadeCounts.value = result.decadeCounts;
+    genreCounts.value = result.genreCounts;
     collectionTotal.value = result.collectionTotal;
     // A status change can shrink the list past the current page. Jump to the last page instead.
     if (result.items.length === 0 && page.value > totalPages.value) {
@@ -191,6 +231,7 @@ const load = async (): Promise<void> => {
 
 const goToPage = (next: number): void => {
   page.value = next;
+  writeUrl();
   window.scrollTo({ top: 0 });
   void load();
 };
@@ -198,13 +239,17 @@ const goToPage = (next: number): void => {
 // Any change to what is listed starts again from the first page.
 const resetToFirstPage = (): void => {
   page.value = 1;
+  writeUrl();
   void load();
 };
 
 const debouncedReset = useDebounceFn(resetToFirstPage, 250);
 
-watch([statusFilter, decadeFilter, letterFilter, pageSize], resetToFirstPage);
+watch([statusFilter, decadeFilter, genreFilter, letterFilter, sortKey, pageSize], resetToFirstPage);
 watch(searchText, () => debouncedReset());
+
+// The address bar follows the page number too, including the jump to the last page in load().
+watch(page, () => writeUrl());
 
 const toggleDecade = (decade: DecadeFilter): void => {
   decadeFilter.value = decadeFilter.value.includes(decade)
@@ -215,6 +260,40 @@ const toggleDecade = (decade: DecadeFilter): void => {
 const clearDecades = (): void => {
   decadeFilter.value = [];
 };
+
+const toggleGenre = (genre: string): void => {
+  genreFilter.value = genreFilter.value.includes(genre)
+    ? genreFilter.value.filter((value) => value !== genre)
+    : [...genreFilter.value, genre];
+};
+
+const clearGenres = (): void => {
+  genreFilter.value = [];
+};
+
+// Most-used genres first, capped so the row stays one or two lines. Selected genres always stay visible.
+const GENRE_ROW_LIMIT = 14;
+const visibleGenres = computed(() =>
+  Object.entries(genreCounts.value)
+    .map(([value, count]) => ({ value, count, active: genreFilter.value.includes(value) }))
+    .filter((option) => option.count > 0 || option.active)
+    .sort((a, b) => (a.active === b.active ? b.count - a.count : a.active ? -1 : 1))
+    .filter((option, index) => index < GENRE_ROW_LIMIT || option.active),
+);
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "artist", label: "Artist" },
+  { value: "title", label: "Title" },
+  { value: "year", label: "Year" },
+  { value: "added", label: "Recently added" },
+];
+
+// The Collection's status tabs. "All" is every status except no_good_match, which lives on the Failed page.
+const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "not_searched", label: "Not searched" },
+  { value: "downloaded", label: "Downloaded" },
+];
 
 const pickLetter = (letter: string): void => {
   letterFilter.value = letter;
@@ -238,18 +317,71 @@ const clearSelection = (): void => {
   selected.value = new Set();
 };
 
-const countFor = (status: ReleaseStatus): number => counts.value?.[status] ?? 0;
+// "All" on the Collection excludes no good match, which has its own page, so the badge must match the list it opens.
+const countFor = (status: ReleaseStatus | "all"): number =>
+  status === "all"
+    ? collectionTotal.value - (counts.value?.["no_good_match"] ?? 0)
+    : (counts.value?.[status] ?? 0);
+
+// The active transfer set. Downloads reads this instead of the release list, because the rows need the reason and
+// the peer, which the list response does not carry (R30).
+const activeDownloads = ref<ActiveDownload[]>([]);
+const activeDownloadsError = ref<string | null>(null);
+const activeDownloadsLoading = ref(false);
+
+const loadActiveDownloads = async (): Promise<void> => {
+  activeDownloadsLoading.value = true;
+  try {
+    activeDownloads.value = await fetchActiveDownloads();
+    activeDownloadsError.value = null;
+  } catch (error) {
+    activeDownloadsError.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    activeDownloadsLoading.value = false;
+  }
+};
+
+// Active first: the default tab, and the only one that matters while something is moving.
+const DOWNLOAD_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
+  { value: "all", label: "Active" },
+  { value: "queued", label: "Queued" },
+  { value: "downloading", label: "Downloading" },
+  { value: "failed", label: "Failed" },
+];
+
+// Counts come from the active set, not the collection: this page never lists a finished record.
+const downloadTabCount = (value: ReleaseStatus | "all"): number =>
+  value === "all"
+    ? activeDownloads.value.length
+    : activeDownloads.value.filter((row) => row.status === value).length;
+
+// Filtering happens here, not on the server: the active set is bounded (it only holds unfinished work).
+const visibleDownloads = computed(() =>
+  statusFilter.value === "all"
+    ? activeDownloads.value
+    : activeDownloads.value.filter((row) => row.status === statusFilter.value),
+);
+
+const emptyDownloadsMessage = computed(() =>
+  statusFilter.value === "all"
+    ? "Nothing is downloading or queued. Finished releases are in the Collection, under Downloaded."
+    : `Nothing is ${statusFilter.value === "queued" ? "queued" : statusFilter.value}.`,
+);
+
+// Cancelling from the table needs the release id, which the row already has.
+const cancelTransferAction = (releaseId: number): Promise<void> => cancelDownloadAction(releaseId);
 
 const downloadsTotal = computed(() => TRANSFER_STATUSES.reduce((sum, status) => sum + countFor(status), 0));
-// Failed and no good match share one view, so both count toward its badge.
+// What the Downloads page lists, which is its whole active set. The badge matches the page (R32).
+const activeDownloadsTotal = computed(() => activeDownloads.value.length);
+// Failed and no good match share the Failed page, so both count toward its badge.
 const failedViewTotal = computed(() => countFor("failed") + countFor("no_good_match"));
-
 // The top bar, in order. A view without a count is a page that shows no list of releases.
 type NavEntry = { view: AppView; label: string; icon: IconName; count?: number };
 const NAV = computed<NavEntry[]>(() => [
   { view: "collection", label: "Collection", icon: "library" },
   { view: "waiting", label: "Waiting", icon: "clock", count: waitingTotal.value },
-  { view: "downloads", label: "Downloads", icon: "download", count: downloadsTotal.value },
+  { view: "downloads", label: "Downloads", icon: "download", count: activeDownloadsTotal.value },
   { view: "failed", label: "Failed", icon: "alert", count: failedViewTotal.value },
   { view: "monitor", label: "Monitor", icon: "activity" },
   { view: "settings", label: "Settings", icon: "sliders" },
@@ -261,7 +393,7 @@ const refreshToken = ref(0);
 // Reloads both lists and the counts. Used after actions that change statuses.
 const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
-  await Promise.all([load(), loadWaiting()]);
+  await Promise.all([load(), loadWaiting(), loadActiveDownloads()]);
 };
 const viewTitle = computed(() => VIEW_TITLES[view.value]);
 // The tab title follows the page, so several open pages are told apart.
@@ -272,7 +404,7 @@ const viewSubtitle = computed(() => {
   if (view.value === "waiting") {
     return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
   }
-  if (view.value === "downloads") return `${downloadsTotal.value} queued, downloading or downloaded`;
+  if (view.value === "downloads") return `${activeDownloadsTotal.value} active or failed transfers`;
   if (view.value === "failed") {
     return `${countFor("failed")} failed, ${countFor("no_good_match")} with no good match. Retry sends the failed files of a download error to other sources, or searches again. Select releases to retry them together.`;
   }
@@ -351,6 +483,32 @@ const searchSelectedLabel = computed(() => {
 });
 
 const searchRow = (releaseId: number): Promise<boolean> => searchReleases([releaseId]);
+
+// How many releases the current filter matches. Drives the "search all" button and its cap explanation.
+const MATCH_LIMIT = 2000;
+const isOverMatchLimit = computed(() => total.value > MATCH_LIMIT);
+
+// The filter the server should resolve, mirroring buildQuery without paging or sorting.
+const batchFilter = (): BatchFilter => {
+  const filter: BatchFilter = {};
+  if (statusFilter.value !== "all") {
+    filter.status = statusFilter.value;
+  } else {
+    filter.statuses = COLLECTION_STATUSES;
+  }
+  const q = searchText.value.trim();
+  if (q !== "") filter.q = q;
+  if (decadeFilter.value.length > 0) filter.decades = decadeFilter.value;
+  if (genreFilter.value.length > 0) filter.genres = genreFilter.value;
+  if (letterFilter.value !== "all") filter.letter = letterFilter.value;
+  return filter;
+};
+
+// Queues everything the current filter matches, not only the visible page (R24).
+const searchAllMatching = async (): Promise<void> => {
+  if (isOverMatchLimit.value) return;
+  if (await runStart(() => startBatchByFilter(batchFilter()))) clearSelection();
+};
 
 // Takes releases out of the search. They go back to the collection, and the waiting list reloads.
 const isRemoving = ref(false);
@@ -458,20 +616,25 @@ const pickStatus = (status: ReleaseStatus | "all"): void => {
   statusFilter.value = status;
 };
 
-// Switching views resets the status tab and the selection. Checkboxes only exist in the Collection view.
+const pickSort = (sort: SortKey): void => {
+  sortKey.value = sort;
+};
+
+// Switching views resets the status tab, the selection and the page, and the address bar follows.
 const activate = (next: AppView): void => {
   if (next === view.value) return;
   view.value = next;
   clearSelection();
   statusFilter.value = "all";
   page.value = 1;
+  writeUrl();
   if (next !== "settings" && next !== "monitor") void refreshAll();
 };
 
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
 const showView = (next: AppView): void => {
   if (next === view.value) return;
-  window.history.pushState(null, "", pathOf(next));
+  window.history.pushState(null, "", `${pathOf(next)}`);
   activate(next);
 };
 
@@ -484,7 +647,22 @@ const applyRoute = (): void => {
     activate("collection");
     return;
   }
+  // Back and forward restore the filters as well as the page, so a filtered view is a real history entry (R17).
+  const { query } = parseListQuery(window.location.search);
+  applyQuery(query);
   activate(next);
+};
+
+// Writes a parsed URL state into the refs. Does not touch the address bar.
+const applyQuery = (query: ListQuery): void => {
+  searchText.value = query.q;
+  letterFilter.value = query.letter;
+  decadeFilter.value = query.decades;
+  genreFilter.value = query.genres;
+  statusFilter.value = query.status;
+  sortKey.value = query.sort;
+  page.value = query.page;
+  void load();
 };
 
 useEventListener(window, "popstate", applyRoute);
@@ -508,7 +686,7 @@ const refreshLive = async (): Promise<void> => {
     do {
       liveAgain = false;
       const previousCounts = JSON.stringify(counts.value);
-      await Promise.all([load(), loadWaiting()]);
+      await Promise.all([load(), loadWaiting(), loadActiveDownloads()]);
       // A status change can move a release into or out of another view, so the Failed view reloads too.
       if (JSON.stringify(counts.value) !== previousCounts) refreshToken.value += 1;
     } while (liveAgain);
@@ -632,25 +810,53 @@ onMounted(async () => {
     />
     <MonitorView v-else-if="view === 'monitor'" />
 
+    <!-- Downloads is about work in flight. A finished record is collection state, which the Collection filters on. -->
+    <template v-else-if="isDownloadsView">
+      <h2 class="section-title">Transfers</h2>
+      <nav class="tabs" aria-label="Filter by status">
+        <button
+          v-for="tab in DOWNLOAD_TABS"
+          :key="tab.value"
+          type="button"
+          :class="{ active: statusFilter === tab.value }"
+          :aria-pressed="statusFilter === tab.value"
+          @click="pickStatus(tab.value)"
+        >
+          {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
+        </button>
+      </nav>
+
+      <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
+      <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
+
+      <DownloadTable
+        v-if="visibleDownloads.length > 0"
+        :rows="visibleDownloads"
+        :busy="isCancelling || isBulkRunning"
+        :selected="selected"
+        @cancel="cancelTransferAction"
+        @retry="retryRow"
+        @review="openReview"
+        @toggle="toggleSelect"
+      />
+      <p v-else-if="!activeDownloadsLoading" class="empty">
+        {{ emptyDownloadsMessage }}
+      </p>
+    </template>
+
     <template v-else>
       <h2 v-if="isDownloadsView" class="section-title">Transfers</h2>
-      <nav v-if="isDownloadsView" class="tabs" aria-label="Filter by status">
+      <!-- The Collection lists by status; Failed has its own page and its own grouping. -->
+      <nav v-if="isCollectionView" class="tabs" aria-label="Filter by status">
         <button
+          v-for="tab in COLLECTION_TABS"
+          :key="tab.value"
           type="button"
-          :class="{ active: statusFilter === 'all' }"
-          @click="pickStatus('all')"
+          :class="{ active: statusFilter === tab.value }"
+          :aria-pressed="statusFilter === tab.value"
+          @click="pickStatus(tab.value)"
         >
-          All <span class="count">{{ downloadsTotal }}</span>
-        </button>
-        <button
-          v-for="status in TRANSFER_STATUSES"
-          :key="status"
-          type="button"
-          :class="{ active: statusFilter === status }"
-          @click="pickStatus(status)"
-        >
-          <AppIcon :name="STATUS_ICONS[status]" />
-          {{ STATUS_LABELS[status] }} <span class="count">{{ countFor(status) }}</span>
+          {{ tab.label }} <span class="count">{{ countFor(tab.value) }}</span>
         </button>
       </nav>
 
@@ -673,6 +879,29 @@ onMounted(async () => {
         >
           <AppIcon name="x" />
           Clear decades
+        </button>
+      </nav>
+
+      <!-- Only shown once there is something to filter on, which needs a Discogs pass first. -->
+      <nav v-if="visibleGenres.length > 0" class="decades" aria-label="Filter by genre">
+        <button
+          v-for="option in visibleGenres"
+          :key="option.value"
+          type="button"
+          :class="{ active: option.active }"
+          :aria-pressed="option.active"
+          @click="toggleGenre(option.value)"
+        >
+          {{ option.value }} <span class="count">{{ option.count }}</span>
+        </button>
+        <button
+          v-if="genreFilter.length > 0"
+          type="button"
+          class="clear"
+          @click="clearGenres"
+        >
+          <AppIcon name="x" />
+          Clear genres
         </button>
       </nav>
 
@@ -707,8 +936,28 @@ onMounted(async () => {
             aria-label="Search releases"
           />
         </label>
+        <label v-if="isCollectionView" class="sort-field">
+          <span class="muted">Sort</span>
+          <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
+            <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </label>
         <span class="muted">{{ total }} shown</span>
+        <button
+          v-if="isCollectionView"
+          type="button"
+          class="primary"
+          :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
+          :title="isOverMatchLimit ? `This filter matches more than ${MATCH_LIMIT} releases. Narrow it first.` : undefined"
+          @click="searchAllMatching"
+        >
+          <AppIcon name="search" />
+          Search all {{ total }}
+        </button>
       </div>
+      <p v-if="isCollectionView && isOverMatchLimit" class="muted small">
+        This filter matches {{ total }} releases. The limit is {{ MATCH_LIMIT }}, so narrow it before searching them all.
+      </p>
 
       <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
@@ -721,9 +970,7 @@ onMounted(async () => {
           :selectable="isCollectionView"
           :selected="selected.has(item.releaseId)"
           :search-busy="isStartingBatch"
-          :cancelable="isDownloadsView"
           @toggle="toggleSelect(item.releaseId)"
-          @cancel-download="cancelDownloadAction(item.releaseId)"
           @search="searchRow(item.releaseId)"
           @manual-search="(query) => searchManually(item.releaseId, query)"
           @review="openReview(item.releaseId)"
@@ -882,6 +1129,25 @@ onMounted(async () => {
   position: absolute;
   left: 10px;
   pointer-events: none;
+}
+.sort-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sort-field select {
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--text);
+}
+.small {
+  font-size: 12px;
+  margin: 4px 0 0;
 }
 .toolbar input {
   flex: 1;

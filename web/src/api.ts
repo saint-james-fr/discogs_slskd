@@ -1,6 +1,7 @@
 import type { SearchQueueSummary } from "../../src/batches/batch-runner.ts";
+import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import type { ReleaseStatus } from "../../src/db/schema.ts";
-import type { DecadeFilter, ListReleasesResult } from "../../src/releases/list-releases.ts";
+import type { DecadeFilter, ListReleasesResult, SortKey } from "../../src/releases/list-releases.ts";
 import type { MonitorSnapshot } from "../../src/monitor/monitor-snapshot.ts";
 import type { ReleaseDetail } from "../../src/releases/release-detail.ts";
 import type { SettingsResponse } from "../../src/app.ts";
@@ -21,7 +22,9 @@ export type ReleasesQuery = {
   statuses?: ReleaseStatus[];
   q?: string;
   decades?: DecadeFilter[];
+  genres?: string[];
   letter?: string;
+  sort?: SortKey;
   limit: number;
   offset: number;
 };
@@ -34,7 +37,9 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.decades !== undefined && query.decades.length > 0) {
     params.set("decades", query.decades.join(","));
   }
+  if (query.genres !== undefined && query.genres.length > 0) params.set("genres", query.genres.join(","));
   if (query.letter !== undefined) params.set("letter", query.letter);
+  if (query.sort !== undefined) params.set("sort", query.sort);
   params.set("limit", String(query.limit));
   params.set("offset", String(query.offset));
   return params.toString();
@@ -49,6 +54,9 @@ const getJson = async <T>(url: string): Promise<T> => {
 };
 
 export type { SearchQueueSummary };
+
+// The active transfer set, from GET /api/downloads.
+export const fetchActiveDownloads = (): Promise<ActiveDownload[]> => getJson("/api/downloads");
 
 export type StartBatchResponse = {
   batchId: string;
@@ -75,6 +83,19 @@ const postStart = async (url: string, payload: unknown): Promise<StartBatchRespo
 
 export const startBatch = (releaseIds: number[]): Promise<StartBatchResponse> =>
   postStart("/api/batches", { releaseIds });
+
+// Queues every release matching the filter. The server resolves the ids, so the browser sends no list (R26).
+export type BatchFilter = {
+  status?: ReleaseStatus;
+  statuses?: ReleaseStatus[];
+  q?: string;
+  letter?: string;
+  decades?: DecadeFilter[];
+  genres?: string[];
+};
+
+export const startBatchByFilter = (filter: BatchFilter): Promise<StartBatchResponse> =>
+  postStart("/api/batches", { filter });
 
 // Searches one release with the terms the user typed.
 export const startReleaseSearch = (releaseId: number, query: string): Promise<StartBatchResponse> =>
@@ -148,6 +169,36 @@ export const saveSettings = async (
 };
 
 export const openLibraryFolder = (): Promise<{ ok: true }> => postJson("/api/library/open");
+
+// Uploads a Discogs collection CSV. The server parses it and answers with the import summary.
+export type ImportSummary = {
+  importId: number;
+  recordsTotal: number;
+  duplicateRows: number;
+  recordsNew: number;
+  recordsUpdated: number;
+};
+
+export const uploadCollectionCsv = async (file: File): Promise<ImportSummary> => {
+  const response = await fetch("/api/imports", {
+    method: "POST",
+    headers: { "Content-Type": "text/csv", "x-filename": file.name },
+    body: await file.text(),
+  });
+  const data = (await response.json()) as ImportSummary & { error?: string };
+  if (!response.ok) throw new Error(data.error ?? `Import failed with ${response.status}`);
+  return data;
+};
+
+// Fills genres, styles and covers from Discogs on releases that already exist.
+export type DiscogsEnrichSummary = { pages: number; updated: number; unchanged: number; notInDb: number };
+
+export const enrichFromDiscogs = (): Promise<DiscogsEnrichSummary> => postJson("/api/discogs/enrich");
+
+// Adds releases Discogs has and the database does not. Never removes one.
+export type DiscogsSyncSummary = { requests: number; inserted: number; updated: number; unchanged: number };
+
+export const syncFromDiscogs = (): Promise<DiscogsSyncSummary> => postJson("/api/discogs/sync");
 
 export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
   postJson(`/api/releases/${releaseId}/open`);

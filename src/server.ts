@@ -18,6 +18,7 @@ import {
   startStreamReader,
 } from "./live/stream.ts";
 import { createSlskdClient } from "./slskd/client.ts";
+import { createDiscogsClient } from "./discogs/client.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
 
@@ -88,7 +89,17 @@ if (downloadService) {
 }
 
 const webDistDir = fileURLToPath(new URL("../dist/web", import.meta.url));
-const app = buildApp(db, { config, webDistDir, batchRunner, downloadService, telemetry, clock });
+// Null when either DISCOGS_USERNAME or DISCOGS_TOKEN is missing, so enrichment and sync answer 503.
+const discogsClient = config.discogs === null ? null : createDiscogsClient(config.discogs);
+const app = buildApp(db, {
+  config,
+  webDistDir,
+  batchRunner,
+  downloadService,
+  telemetry,
+  clock,
+  discogsClient,
+});
 const live = await registerLiveSocket(app, redis);
 resyncBrowsers = live.resyncAll;
 startStreamReader({

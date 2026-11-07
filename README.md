@@ -148,7 +148,7 @@ Then open `http://127.0.0.1:3000`.
 
 ## Importing your collection
 
-There is no import button yet. Send the CSV to the API:
+Pick a collection CSV in **Settings**, or send it to the API:
 
 ```bash
 curl -X POST http://127.0.0.1:3000/api/imports \
@@ -159,13 +159,51 @@ curl -X POST http://127.0.0.1:3000/api/imports \
 
 The response shows counts for new and updated releases. Importing the same file again changes nothing. Duplicate `release_id`s are collapsed, and the later row in the file wins for metadata.
 
+## Discogs metadata
+
+The CSV carries artist, title, label, format and year but not genres, styles or cover art. Two optional endpoints fill that in. Both need a Discogs personal access token and your username:
+
+```bash
+DISCOGS_USERNAME=your-discogs-username
+DISCOGS_TOKEN=your-personal-access-token
+```
+
+With those set, **Settings → Discogs metadata** has two buttons, and the same calls are available directly:
+
+```bash
+# Fill genres, styles and covers on releases that already exist.
+curl -X POST http://127.0.0.1:3000/api/discogs/enrich
+
+# Add releases Discogs has and the database does not.
+curl -X POST http://127.0.0.1:3000/api/discogs/sync
+```
+
+- `enrich` reads the collection endpoint once per 100 releases — about 21 requests for 2,000 records, one per second — and writes only `genres`, `styles`, `cover_url` and `thumb_url`. It never touches a field the CSV owns, so an import and an enrich cannot undo each other. Running it twice changes nothing.
+- `sync` is additive and never removes a release. It pages newest-first and stops at the first page it already knows, so a routine run is one request. A record deleted from Discogs keeps its row here.
+- Without a token the app runs normally: the buttons are disabled and both endpoints answer 503.
+- Country is not read. It exists only on the per-release endpoint, so getting it would cost one request per record.
+
 ## Using it
 
-1. Select any number of releases in the list, and filter by status or decade.
-2. **Search selected** runs a batch. Searches go out in waves of `BATCH_SIZE` (default 25), with `SEARCH_CONCURRENCY` (default 2) at a time across all batches. The **Waiting** page lists what is queued, being searched, or has candidates to pick from. Select releases there and **Remove from search** to put them back in the collection.
-3. Open a release to review its candidates. They are ranked by quality (FLAC, WAV, ALAC, MP3 320, Low MP3, other), then match score, upload speed, free slot, and queue length. Nothing downloads without an explicit click.
-4. Download a whole folder or chosen tracks. When all files finish, the release moves to `LIBRARY_DIR/Artist - Title/`.
-5. A finished release can take another source from its candidates. The new files are added next to the earlier ones in the album folder, so an album can mix sources. Name clashes get a ` (2)` suffix.
+The app has six pages, each with its own URL:
+
+| Page | URL | What it owns |
+| --- | --- | --- |
+| Collection | `/` | The library, with genre, decade, letter and status filters and four sort orders |
+| Waiting | `/waiting` | Releases queued for search, searching, or waiting for you to pick a candidate |
+| Downloads | `/downloads` | Transfers in flight, with the reason each one is where it is |
+| Failed | `/failed` | Failures grouped by cause, with the retry that fits each |
+| Monitor | `/monitor` | Searches, queue position, and the activity log |
+| Settings | `/settings` | Import, page size, matching rules, quality order, Discogs |
+
+Filters live in the URL, so a filtered view is a link and reload keeps it: `/?genres=House&decades=1990&sort=added&page=2`. Typing in the search box replaces the current history entry rather than adding one, so Back still leaves the page.
+
+1. In the Collection, filter to what you want and pick a status tab (**Not searched**, **All**, **Downloaded**) or a sort order (Artist, Title, Year, Recently added).
+2. **Search all N** queues everything the current filter matches, not only the visible page. The limit is 2,000 releases per run, and the button says so when the filter is wider. Tick individual rows to search a subset instead. Searches go out in waves of `BATCH_SIZE` (default 25), with `SEARCH_CONCURRENCY` (default 2) at a time across all batches.
+3. **Waiting** lists what is queued, being searched, or has candidates to pick from. Select releases there and **Remove from search** to put them back in the collection.
+4. Open a release to review its candidates. They are ranked by quality (FLAC, WAV, ALAC, MP3 320, Low MP3, other), then match score, upload speed, free slot, and queue length. Nothing downloads without an explicit click. The panel also shows the cover, genres, styles, condition and any collection note.
+5. Download a whole folder or chosen tracks. **Downloads** shows the transfer set with file counts, speed, peer queue depth, the reason it is waiting, and Retry / Choose / Cancel per row. When all files finish, the release moves to `LIBRARY_DIR/Artist - Title/` and leaves this page; it is then findable under the Collection's **Downloaded** tab.
+6. A finished release can take another source from its candidates. The new files are added next to the earlier ones in the album folder, so an album can mix sources. Name clashes get a ` (2)` suffix.
 
 ## Source failover
 

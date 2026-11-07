@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { withTransaction } from "../db/transaction.ts";
-import { RELEASE_STATUS } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { parseCollectionCsv, type CollectionRecord } from "./parse-collection-csv.ts";
 import { stripDiscogsSuffix } from "./normalize.ts";
+import { upsertNewReleases } from "./upsert-new-releases.ts";
 
 export type ImportSummary = {
   importId: number;
@@ -84,14 +84,6 @@ export const importCollection = (db: DatabaseSync, input: ImportInput): ImportSu
            media_condition, sleeve_condition, collection_notes
     FROM releases WHERE release_id = ?
   `);
-  const insertRelease = db.prepare(`
-    INSERT INTO releases (
-      release_id, catalog_number, artist, artist_normalized, title, label, format,
-      released_year, rating, collection_folder, date_added,
-      media_condition, sleeve_condition, collection_notes,
-      status, last_seen_import_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
   const updateDiscogsFields = db.prepare(`
     UPDATE releases SET
       catalog_number = ?, artist = ?, artist_normalized = ?, title = ?,
@@ -122,37 +114,16 @@ export const importCollection = (db: DatabaseSync, input: ImportInput): ImportSu
     );
     const importId = Number(importRun.lastInsertRowid);
 
-    let recordsNew = 0;
+    // New rows go through the shared seam, so the CSV and the Discogs sync build identical rows.
+    const newRecords = parsed.records.filter((record) => selectStored.get(record.releaseId) === undefined);
+    const { inserted: recordsNew } = upsertNewReleases(db, newRecords, input.importedAt);
     let recordsUpdated = 0;
 
     for (const record of parsed.records) {
       const next = toDiscogsFields(record);
       const stored = selectStored.get(record.releaseId) as DiscogsFields | undefined;
 
-      if (stored === undefined) {
-        insertRelease.run(
-          record.releaseId,
-          next.catalog_number,
-          next.artist,
-          next.artist_normalized,
-          next.title,
-          next.label,
-          next.format,
-          next.released_year,
-          next.rating,
-          next.collection_folder,
-          next.date_added,
-          next.media_condition,
-          next.sleeve_condition,
-          next.collection_notes,
-          RELEASE_STATUS.not_searched,
-          importId,
-          input.importedAt,
-          input.importedAt,
-        );
-        recordsNew += 1;
-      } else {
-        if (hasChanged(stored, next)) {
+      if (stored !== undefined && hasChanged(stored, next)) {
           updateDiscogsFields.run(
             next.catalog_number,
             next.artist,
@@ -171,7 +142,6 @@ export const importCollection = (db: DatabaseSync, input: ImportInput): ImportSu
             record.releaseId,
           );
           recordsUpdated += 1;
-        }
       }
       touchLastSeen.run(importId, record.releaseId);
     }

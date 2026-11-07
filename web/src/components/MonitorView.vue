@@ -4,8 +4,7 @@ import { useDebounceFn, useDocumentVisibility } from "@vueuse/core";
 
 import type { ActivityLevel } from "../../../src/monitor/activity-log.ts";
 import type { MonitorSnapshot, PeerInfo } from "../../../src/monitor/monitor-snapshot.ts";
-import { cancelBatch, cancelDownloads, fetchMonitor } from "../api.ts";
-import { formatSpeed } from "../format.ts";
+import { cancelBatch, fetchMonitor } from "../api.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import AppIcon from "./AppIcon.vue";
 import StatusPill from "./StatusPill.vue";
@@ -43,11 +42,6 @@ const runCancel = async (key: string, cancel: () => Promise<unknown>): Promise<v
 
 const cancelQueuedBatch = (batchId: string): Promise<void> =>
   runCancel(`batch-${batchId}`, () => cancelBatch(batchId));
-
-const cancelRelease = (releaseId: number): Promise<void> =>
-  runCancel(`release-${releaseId}`, () => cancelDownloads(releaseId));
-
-const isCancelable = (status: string): boolean => status === "queued" || status === "downloading";
 
 
 // The log lines come with activity events. Searches and downloads come from release and batch events,
@@ -121,6 +115,10 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
         <AppIcon name="x-circle" />
         Failed {{ countDownloads("failed") }}
       </span>
+      <a class="chip" :class="{ on: (snapshot?.candidatesFound ?? 0) > 0 }" href="/waiting">
+        <AppIcon name="list" />
+        Candidates {{ snapshot?.candidatesFound ?? 0 }}
+      </a>
     </div>
 
     <section v-if="snapshot" class="block" aria-labelledby="monitor-searches">
@@ -167,65 +165,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
       <p v-else class="muted small">slskd is not configured. Searches are off.</p>
     </section>
 
-    <section v-if="snapshot" class="block" aria-labelledby="monitor-downloads">
-      <h2 id="monitor-downloads">
-        <AppIcon name="download" />
-        Downloads <span class="count">{{ downloads.length }}</span>
-      </h2>
-      <div v-if="downloads.length > 0" class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Release</th>
-              <th>Status</th>
-              <th>Files</th>
-              <th>Speed</th>
-              <th>Peer</th>
-              <th>Why</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in downloads" :key="item.releaseId">
-              <td class="release">{{ item.label }}</td>
-              <td><StatusPill :status="item.status" /></td>
-              <td class="mono nowrap">
-                {{ item.filesDone }}/{{ item.filesTotal }}
-                <span v-if="item.filesFailed > 0" class="bad">· {{ item.filesFailed }} failed</span>
-              </td>
-              <td class="mono nowrap" :class="{ muted: item.speedBps === 0 }">
-                {{ item.speedBps > 0 ? formatSpeed(item.speedBps) : "—" }}
-              </td>
-              <td class="peer">
-                <template v-if="item.peer">
-                  <span class="peer-name">{{ item.peer.username }}</span>
-                  <span class="peer-detail" :class="{ warn: !item.peer.hasFreeUploadSlot }">
-                    {{ peerDetail(item.peer) }}
-                  </span>
-                </template>
-                <span v-else class="muted">—</span>
-              </td>
-              <td class="small reason">{{ item.reason }}</td>
-              <td class="actions">
-                <button
-                  v-if="isCancelable(item.status)"
-                  type="button"
-                  class="danger compact"
-                  :aria-label="`Cancel download of ${item.label}`"
-                  :disabled="cancelingKey !== null"
-                  @click="cancelRelease(item.releaseId)"
-                >
-                  <AppIcon name="x" />
-                  Cancel
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="muted small">No downloads are queued, running or failed.</p>
-    </section>
-
+    <!-- The transfer table moved to Downloads. Monitor keeps the log and the queue, which only it has (R33). -->
     <section v-if="snapshot" class="block" aria-labelledby="monitor-log">
       <div class="block-head">
         <h2 id="monitor-log"><AppIcon name="list" /> Log</h2>

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { parseStringArray } from "../db/json-array.ts";
 import { DOWNLOAD_STATE, type DownloadState, RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { earliestMovesOnByRelease, type MovesOn, type QueuedMovesOn } from "../downloads/moves-on.ts";
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
@@ -30,6 +31,11 @@ export type ReleaseListItem = {
   format: string | null;
   releasedYear: number | null;
   rating: number | null;
+  // Discogs genres and styles, empty when the release has not been enriched yet.
+  genres: string[];
+  styles: string[];
+  // Small cover image for the row. Null when the release has not been enriched or has no artwork.
+  thumbUrl: string | null;
   status: ReleaseStatus;
   statusMessage: string | null;
   libraryPath: string | null;
@@ -51,11 +57,33 @@ export type ListReleasesQuery = {
   statuses?: ReleaseStatus[];
   q?: string;
   decades?: DecadeFilter[];
+  // Discogs genres. A release matches when it has any of them.
+  genres?: string[];
   // "A" to "Z", or "#" for artists that do not start with a letter.
   letter?: string;
+  // Artist is the default. "added" is the order records were added to the collection.
+  sort?: SortKey;
   limit: number;
   offset: number;
 };
+
+export type SortKey = "artist" | "title" | "year" | "added";
+
+// Looked up, never interpolated: a caller's string can never reach the SQL.
+export const SORT_KEYS: readonly SortKey[] = ["artist", "title", "year", "added"];
+
+export const isSortKey = (value: unknown): value is SortKey =>
+  typeof value === "string" && (SORT_KEYS as readonly string[]).includes(value);
+
+const ORDER_BY: Record<SortKey, string> = {
+  artist: "artist_normalized COLLATE NOCASE, title COLLATE NOCASE, release_id",
+  title: "title COLLATE NOCASE, artist_normalized COLLATE NOCASE, release_id",
+  // SQLite sorts NULLs first; the explicit flag keeps unknown years at the end.
+  year: "released_year IS NULL, released_year DESC, artist_normalized COLLATE NOCASE, release_id",
+  added: "date_added IS NULL, date_added DESC, artist_normalized COLLATE NOCASE, release_id",
+};
+
+export const orderByOf = (sort: SortKey | undefined): string => ORDER_BY[sort ?? "artist"];
 
 export type ListReleasesResult = {
   items: ReleaseListItem[];
@@ -65,6 +93,8 @@ export type ListReleasesResult = {
   counts: Record<ReleaseStatus, number>;
   // Counts per decade ("1980", "unknown") for the status and search filters, ignoring the decade filter.
   decadeCounts: Record<string, number>;
+  // Counts per genre, ignoring the genre filter itself so the row does not collapse to what is selected.
+  genreCounts: Record<string, number>;
   collectionTotal: number;
 };
 
@@ -78,6 +108,10 @@ type ReleaseRow = {
   format: string | null;
   released_year: number | null;
   rating: number | null;
+  // JSON arrays, or null on a release that has not been enriched.
+  genres: string | null;
+  styles: string | null;
+  thumb_url: string | null;
   status: ReleaseStatus;
   status_message: string | null;
   library_path: string | null;
@@ -135,6 +169,19 @@ const decadeClause = (decades: DecadeFilter[] | undefined): Clause[] => {
     {
       sql: `(${parts.map((part) => part.sql).join(" OR ")})`,
       params: parts.flatMap((part) => part.params),
+    },
+  ];
+};
+
+// genres is a JSON array (see src/db/schema.ts). json_each yields no rows for NULL, so an unenriched release
+// simply never matches, and a genre nothing has returns an empty list rather than an error.
+const genreClause = (genres: string[] | undefined): Clause[] => {
+  if (genres === undefined || genres.length === 0) return [];
+  const marks = genres.map(() => "?").join(", ");
+  return [
+    {
+      sql: `EXISTS (SELECT 1 FROM json_each(releases.genres) AS g WHERE g.value IN (${marks}))`,
+      params: [...genres],
     },
   ];
 };
@@ -233,6 +280,9 @@ const toItem = (row: ReleaseRow, progress: ReleaseProgress | null, movesOn: Move
   format: row.format,
   releasedYear: row.released_year,
   rating: row.rating,
+  genres: parseStringArray(row.genres),
+  styles: parseStringArray(row.styles),
+  thumbUrl: row.thumb_url,
   status: row.status,
   statusMessage: row.status_message,
   libraryPath: row.library_path,
@@ -248,6 +298,19 @@ const toItem = (row: ReleaseRow, progress: ReleaseProgress | null, movesOn: Move
       : null,
 });
 
+// The filter half of a release query. Shared by the list and by the "search everything matching" selector,
+// so the two cannot drift (see the plan, KTD7). Not exported as SQL: callers get the clause, not a string to build.
+export type SelectionFilter = Pick<ListReleasesQuery, "status" | "statuses" | "q" | "letter" | "decades" | "genres">;
+
+const baseClausesOf = (query: SelectionFilter): Clause[] => [
+  ...statusClause(query),
+  ...searchClause(query.q),
+  ...letterClause(query.letter),
+];
+
+export const selectionWhere = (filter: SelectionFilter): { where: string; params: (string | number)[] } =>
+  whereOf([...baseClausesOf(filter), ...decadeClause(filter.decades), ...genreClause(filter.genres)]);
+
 // telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
 // movesOn holds the countdown of each queued download (see movesOnByDownload).
 export const listReleases = (
@@ -256,9 +319,11 @@ export const listReleases = (
   telemetry: Map<number, Telemetry>,
   movesOn: Map<number, QueuedMovesOn> = new Map(),
 ): ListReleasesResult => {
-  const baseClauses = [...statusClause(query), ...searchClause(query.q), ...letterClause(query.letter)];
+  const baseClauses = baseClausesOf(query);
   const base = whereOf(baseClauses);
-  const filtered = whereOf([...baseClauses, ...decadeClause(query.decades)]);
+  // The genre counts ignore their own filter, like the decade counts ignore theirs.
+  const withoutGenres = whereOf([...baseClauses, ...decadeClause(query.decades)]);
+  const filtered = selectionWhere(query);
 
   const total = (
     db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as {
@@ -269,7 +334,7 @@ export const listReleases = (
   const rows = db
     .prepare(
       `SELECT release_id, catalog_number, artist, artist_normalized, title, label, format,
-              released_year, rating, status, status_message, library_path,
+              released_year, rating, genres, styles, thumb_url, status, status_message, library_path,
               (SELECT s.query FROM searches s WHERE s.release_id = releases.release_id ORDER BY s.id DESC LIMIT 1)
                 AS last_search_query,
               EXISTS (
@@ -282,7 +347,7 @@ export const listReleases = (
               ) AS has_candidates,
               ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error
        FROM releases ${filtered.where}
-       ORDER BY artist_normalized COLLATE NOCASE, title COLLATE NOCASE, release_id
+       ORDER BY ${orderByOf(query.sort)}
        LIMIT ? OFFSET ?`,
     )
     .all(...filtered.params, query.limit, query.offset) as ReleaseRow[];
@@ -309,11 +374,28 @@ export const listReleases = (
     decadeCounts[row.decade] = row.n;
   }
 
+  // json_each turns each release's genre array into rows. A NULL column yields none, so unenriched releases
+  // contribute nothing and never appear in the facet.
+  const genreRows = db
+    .prepare(
+      `SELECT g.value AS genre, COUNT(*) AS n
+       FROM releases, json_each(releases.genres) AS g
+       ${withoutGenres.where}
+       GROUP BY g.value
+       ORDER BY n DESC, g.value`,
+    )
+    .all(...withoutGenres.params) as { genre: string; n: number }[];
+  const genreCounts: Record<string, number> = {};
+  for (const row of genreRows) {
+    genreCounts[row.genre] = row.n;
+  }
+
   return {
     items: rows.map((row) => toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null)),
     total,
     counts,
     decadeCounts,
+    genreCounts,
     collectionTotal: Object.values(counts).reduce((sum, n) => sum + n, 0),
   };
 };

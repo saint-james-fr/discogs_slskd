@@ -204,6 +204,15 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "downloads", "progress_changed_at", "TEXT");
   // The primary download a hedge row is racing. Null on ordinary rows. Deleting the primary keeps the hedge row.
   addColumnIfMissing(db, "downloads", "hedge_of", "INTEGER REFERENCES downloads(id) ON DELETE SET NULL");
+  // Discogs metadata, written by the enrichment pass (src/discogs/enrich-releases.ts) and by the sync.
+  // Genres and styles are JSON arrays: the API sends arrays, and json_each reads them back for facet counts and filters.
+  addColumnIfMissing(db, "releases", "genres", "TEXT");
+  addColumnIfMissing(db, "releases", "styles", "TEXT");
+  addColumnIfMissing(db, "releases", "cover_url", "TEXT");
+  addColumnIfMissing(db, "releases", "thumb_url", "TEXT");
+  // Kept for a future per-release pass: the collection endpoint does not return country (see the plan, KTD10).
+  addColumnIfMissing(db, "releases", "country", "TEXT");
+  addColumnIfMissing(db, "releases", "discogs_synced_at", "TEXT");
   refreshCandidateChecks(db);
 };
 
