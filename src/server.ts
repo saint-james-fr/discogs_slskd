@@ -22,6 +22,9 @@ import { createDiscogsClient } from "./discogs/client.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
+// How long startup waits for Redis before carrying on. Long enough for a local connection to open, short enough that
+// a laptop without the container up still boots and shows the app.
+const REDIS_CONNECT_WAIT_MS = 1_000;
 
 if (existsSync(".env")) {
   process.loadEnvFile(".env");
@@ -32,8 +35,15 @@ const redisUrl = requireRedisUrl(process.env);
 // Writes and replays share one connection. The reader blocks on its own connection.
 const redis = createRedis(redisUrl);
 const streamReader = createRedis(redisUrl, READER_TIMEOUT_MS);
-void redis.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error));
-void streamReader.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error));
+// Awaited briefly, so the first clock tick does not run against a connection that is still opening: with the offline
+// queue off, that tick would log an outage that is not one. The wait is capped because ioredis keeps retrying rather
+// than rejecting while Redis is down, and a real outage must pause the clock, not block startup.
+const connectRedis = (client: typeof redis): Promise<void> =>
+  Promise.race([
+    client.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error)),
+    new Promise<void>((resolve) => setTimeout(resolve, REDIS_CONNECT_WAIT_MS)),
+  ]);
+await Promise.all([connectRedis(redis), connectRedis(streamReader)]);
 // Offline peer clock (KTD1). It counts only while this process runs.
 const clock = createClockStore({ redis, now: () => Date.now(), startedAt: Date.now() });
 startClockTicks(clock);
