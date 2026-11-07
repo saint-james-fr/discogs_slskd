@@ -78,7 +78,11 @@ export const parseListQuery = (search: string): ParsedQuery => {
   }
 
   const genres: string[] = [];
-  for (const token of listOf(params.get("genres"))) {
+  // One param is one genre, taken verbatim: a real genre is literally "Folk, World, & Country", so splitting on
+  // the comma would turn it into three genres that match nothing.
+  for (const raw of params.getAll("genres")) {
+    const token = raw.trim();
+    if (token === "") continue;
     // Genres are free text from Discogs but short; anything long is junk.
     if (token.length <= 60) {
       genres.push(token);
@@ -137,7 +141,8 @@ export const toSearch = (query: ListQuery): string => {
   if (query.q !== "") params.set("q", query.q);
   if (query.letter !== "all") params.set("letter", query.letter);
   if (query.decades.length > 0) params.set("decades", query.decades.join(","));
-  if (query.genres.length > 0) params.set("genres", query.genres.join(","));
+  // Repeated, not comma-joined: real genre names contain commas ("Folk, World, & Country").
+  for (const genre of query.genres) params.append("genres", genre);
   if (query.status !== "all") params.set("status", query.status);
   if (query.sort !== "artist") params.set("sort", query.sort);
   if (query.page > 1) params.set("page", String(query.page));

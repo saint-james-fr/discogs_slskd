@@ -102,13 +102,19 @@ const parseDecades = (value: unknown): DecadeFilter[] | null => {
 };
 
 const MAX_GENRE_FILTERS = 20;
-// Accepts "House,Disco" or repeated genres=House&genres=Disco. Genre names may contain spaces and commas
-// are the only separator, so a name with a comma cannot be filtered on. Discogs has none.
+// Genres are repeated params: ?genres=House&genres=Folk%2C%20World%2C%20%26%20Country.
+// A comma cannot be the separator because real Discogs genres contain one ("Folk, World, & Country").
+// A comma-joined string is still accepted so an older link keeps working.
 const parseGenres = (value: unknown): string[] | null => {
   if (value === undefined || value === "") return [];
-  const raw = Array.isArray(value) ? value.join(",") : value;
-  if (typeof raw !== "string") return null;
-  const tokens = raw.split(",").map((token) => token.trim()).filter((token) => token !== "");
+  // One param is one genre, verbatim. A real genre is "Folk, World, & Country", so the comma cannot separate.
+  const raw: string[] = Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : typeof value === "string"
+      ? [value]
+      : [];
+  if (raw.length === 0) return null;
+  const tokens = raw.map((token) => token.trim()).filter((token) => token !== "");
   if (tokens.length > MAX_GENRE_FILTERS) return null;
   return tokens;
 };
@@ -148,8 +154,7 @@ const parseSelectionFilter = (value: unknown): SelectionFilter | null => {
       : null;
     if (genres === null || genres.length !== (body["genres"] as unknown[]).length) return null;
     filter.genres = genres;
-  }
-  return filter;
+  }  return filter;
 };
 
 const parseIntParam = (value: unknown, fallback: number, min: number, max: number): number | null => {  if (value === undefined) return fallback;
@@ -559,11 +564,10 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: "decades must be a list of decade starts (1960-2020) or 'unknown'." });
     }
 
-    const genres = parseGenres(query["genres"]);
-    if (genres === null) {
-      return reply.code(400).send({ error: "genres must be a list of genre names." });
-    }
-
+  const genres = parseGenres(query["genres"]);
+  if (genres === null) {
+    return reply.code(400).send({ error: "genres must be a list of genre names." });
+  }
     const sortParam = query["sort"];
     if (sortParam !== undefined && sortParam !== "" && !isSortKey(sortParam)) {
       return reply.code(400).send({ error: `sort must be one of ${SORT_KEYS.join(", ")}.` });

@@ -374,15 +374,16 @@ const cancelTransferAction = (releaseId: number): Promise<void> => cancelDownloa
 const downloadsTotal = computed(() => TRANSFER_STATUSES.reduce((sum, status) => sum + countFor(status), 0));
 // What the Downloads page lists, which is its whole active set. The badge matches the page (R32).
 const activeDownloadsTotal = computed(() => activeDownloads.value.length);
-// Failed and no good match share the Failed page, so both count toward its badge.
-const failedViewTotal = computed(() => countFor("failed") + countFor("no_good_match"));
+// The badge counts failures only, like the Monitor chip's "Failed". The Failed page also lists no-good-match
+// releases, and its own subtitle breaks that count down, so a badge of 16 and a page of 66 rows reads correctly.
+const failedCount = computed(() => countFor("failed"));
 // The top bar, in order. A view without a count is a page that shows no list of releases.
 type NavEntry = { view: AppView; label: string; icon: IconName; count?: number };
 const NAV = computed<NavEntry[]>(() => [
   { view: "collection", label: "Collection", icon: "library" },
   { view: "waiting", label: "Waiting", icon: "clock", count: waitingTotal.value },
   { view: "downloads", label: "Downloads", icon: "download", count: activeDownloadsTotal.value },
-  { view: "failed", label: "Failed", icon: "alert", count: failedViewTotal.value },
+  { view: "failed", label: "Failed", icon: "alert", count: failedCount.value },
   { view: "monitor", label: "Monitor", icon: "activity" },
   { view: "settings", label: "Settings", icon: "sliders" },
 ]);
@@ -409,7 +410,7 @@ const viewSubtitle = computed(() => {
     return `${countFor("failed")} failed, ${countFor("no_good_match")} with no good match. Retry sends the failed files of a download error to other sources, or searches again. Select releases to retry them together.`;
   }
   if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
-  if (view.value === "settings") return "Page size, matching rules, folders and limits.";
+  if (view.value === "settings") return "Import, page size, matching rules, quality order and Discogs.";
   return `${collectionTotal.value - countFor("no_good_match")} releases`;
 });
 

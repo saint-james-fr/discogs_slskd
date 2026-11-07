@@ -32,7 +32,8 @@ const GROUPS: FailedGroup[] = [
   },
   {
     status: "no_good_match",
-    title: "No good match",
+    // Not "No good match": the status pill already says that, and the title would read twice.
+    title: "Nothing matched",
     hint: "The search finished, but no candidate passed the matching rules. Try other terms.",
     matches: (item) => item.status === "no_good_match",
   },

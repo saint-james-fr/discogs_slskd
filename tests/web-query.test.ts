@@ -67,6 +67,24 @@ describe("parseListQuery", () => {
   it("accepts a genre with spaces", () => {
     expect(parseListQuery("?genres=Deep%20House").query.genres).toEqual(["Deep House"]);
   });
+
+  // A real Discogs genre. It must survive a round trip, which comma-joining would break.
+  it("round-trips a genre whose name contains a comma", () => {
+    const query = { ...EMPTY_QUERY, genres: ["Folk, World, & Country"] };
+    const search = toSearch(query);
+    expect(parseListQuery(search).query).toEqual(query);
+  });
+
+  it("reads several genres as repeated params", () => {
+    expect(parseListQuery("?genres=House&genres=Disco").query.genres).toEqual(["House", "Disco"]);
+  });
+
+  // One param is one genre, so a comma inside a name is part of the name, not a separator.
+  it("does not split a comma inside a genre name", () => {
+    expect(parseListQuery("?genres=Folk%2C%20World%2C%20%26%20Country").query.genres).toEqual([
+      "Folk, World, & Country",
+    ]);
+  });
 });
 
 describe("toSearch", () => {

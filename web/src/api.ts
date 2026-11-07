@@ -37,7 +37,10 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.decades !== undefined && query.decades.length > 0) {
     params.set("decades", query.decades.join(","));
   }
-  if (query.genres !== undefined && query.genres.length > 0) params.set("genres", query.genres.join(","));
+  if (query.genres !== undefined && query.genres.length > 0) {
+    // Repeated params, so a genre whose name contains a comma survives.
+    for (const genre of query.genres) params.append("genres", genre);
+  }
   if (query.letter !== undefined) params.set("letter", query.letter);
   if (query.sort !== undefined) params.set("sort", query.sort);
   params.set("limit", String(query.limit));

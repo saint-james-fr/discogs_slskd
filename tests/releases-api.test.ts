@@ -450,7 +450,7 @@ describe("releases API", () => {
       expect(funk.items.map((item) => item.releaseId)).toEqual([1690915]);
 
       const both = (
-        await app.inject({ method: "GET", url: "/api/releases?genres=Funk,House" })
+        await app.inject({ method: "GET", url: "/api/releases?genres=Funk&genres=House" })
       ).json<ListReleasesResult>();
       expect(both.total).toBe(2);
     });
@@ -509,6 +509,29 @@ describe("releases API", () => {
       const body = (await app.inject({ method: "GET", url: "/api/releases?genres=Polka" })).json<ListReleasesResult>();
       expect(body.total).toBe(0);
       expect(body.items).toEqual([]);
+    });
+
+    // A real Discogs genre contains a comma, so it cannot be comma-joined. This is the case that broke.
+    it("filters on a genre whose name contains a comma", async () => {
+      enrich(1690915, ["Folk, World, & Country"]);
+      enrich(5617147, ["House"]);
+      const body = (
+        await app.inject({
+          method: "GET",
+          url: `/api/releases?genres=${encodeURIComponent("Folk, World, & Country")}`,
+        })
+      ).json<ListReleasesResult>();
+      expect(body.total).toBe(1);
+      expect(body.items[0]?.releaseId).toBe(1690915);
+    });
+
+    it("matches several genres sent as repeated params", async () => {
+      enrich(1690915, ["Funk"]);
+      enrich(5617147, ["House"]);
+      const body = (
+        await app.inject({ method: "GET", url: "/api/releases?genres=Funk&genres=House" })
+      ).json<ListReleasesResult>();
+      expect(body.total).toBe(2);
     });
   });
 });
