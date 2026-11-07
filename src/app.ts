@@ -101,13 +101,12 @@ const parseDecades = (value: unknown): DecadeFilter[] | null => {
   return decades;
 };
 
-const MAX_GENRE_FILTERS = 20;
-// Genres are repeated params: ?genres=House&genres=Folk%2C%20World%2C%20%26%20Country.
-// A comma cannot be the separator because real Discogs genres contain one ("Folk, World, & Country").
-// A comma-joined string is still accepted so an older link keeps working.
-const parseGenres = (value: unknown): string[] | null => {
+const MAX_TAG_FILTERS = 20;
+// Genres and styles are repeated params: ?styles=Deep%20House&styles=Disco.
+// A comma cannot be the separator because real Discogs values contain one ("Folk, World, & Country").
+const parseTagFilter = (value: unknown): string[] | null => {
   if (value === undefined || value === "") return [];
-  // One param is one genre, verbatim. A real genre is "Folk, World, & Country", so the comma cannot separate.
+  // One param is one value, verbatim.
   const raw: string[] = Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : typeof value === "string"
@@ -115,7 +114,7 @@ const parseGenres = (value: unknown): string[] | null => {
       : [];
   if (raw.length === 0) return null;
   const tokens = raw.map((token) => token.trim()).filter((token) => token !== "");
-  if (tokens.length > MAX_GENRE_FILTERS) return null;
+  if (tokens.length > MAX_TAG_FILTERS) return null;
   return tokens;
 };
 
@@ -149,15 +148,26 @@ const parseSelectionFilter = (value: unknown): SelectionFilter | null => {
     filter.decades = decades;
   }
   if (body["genres"] !== undefined) {
-    const genres = Array.isArray(body["genres"])
-      ? body["genres"].filter((entry): entry is string => typeof entry === "string")
-      : null;
-    if (genres === null || genres.length !== (body["genres"] as unknown[]).length) return null;
+    const genres = stringArrayOf(body["genres"]);
+    if (genres === null) return null;
     filter.genres = genres;
-  }  return filter;
+  }
+  if (body["styles"] !== undefined) {
+    const styles = stringArrayOf(body["styles"]);
+    if (styles === null) return null;
+    filter.styles = styles;
+  }
+  return filter;
 };
 
-const parseIntParam = (value: unknown, fallback: number, min: number, max: number): number | null => {  if (value === undefined) return fallback;
+// A JSON array of strings, all or nothing.
+const stringArrayOf = (value: unknown): string[] | null => {
+  if (!Array.isArray(value)) return null;
+  return value.every((entry): entry is string => typeof entry === "string") ? value : null;
+};
+
+const parseIntParam = (value: unknown, fallback: number, min: number, max: number): number | null => {
+  if (value === undefined) return fallback;
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   const parsed = Number(value);
   return parsed >= min && parsed <= max ? parsed : null;
@@ -564,9 +574,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: "decades must be a list of decade starts (1960-2020) or 'unknown'." });
     }
 
-  const genres = parseGenres(query["genres"]);
+  const genres = parseTagFilter(query["genres"]);
   if (genres === null) {
     return reply.code(400).send({ error: "genres must be a list of genre names." });
+  }
+
+  const styles = parseTagFilter(query["styles"]);
+  if (styles === null) {
+    return reply.code(400).send({ error: "styles must be a list of style names." });
   }
     const sortParam = query["sort"];
     if (sortParam !== undefined && sortParam !== "" && !isSortKey(sortParam)) {
@@ -610,6 +625,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         ...(sort !== undefined ? { sort } : {}),
         decades,
         genres,
+        styles,
         limit,
         offset,
       },

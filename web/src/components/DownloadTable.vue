@@ -166,9 +166,11 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 .warn {
   color: var(--warning);
 }
+.peer {
+  min-width: 160px;
+}
 .peer-name {
   display: block;
-  word-break: break-all;
 }
 .peer-detail {
   display: block;
@@ -182,9 +184,11 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
   font-size: 12px;
 }
 .actions {
-  display: flex;
-  gap: 6px;
+  width: 1%;
   white-space: nowrap;
+}
+.actions > * + * {
+  margin-left: 6px;
 }
 .muted {
   color: var(--muted);

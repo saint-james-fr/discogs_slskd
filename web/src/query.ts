@@ -12,6 +12,7 @@ export type ListQuery = {
   letter: string;
   decades: DecadeFilter[];
   genres: string[];
+  styles: string[];
   status: ReleaseStatus | "all";
   sort: SortKey;
   page: number;
@@ -22,6 +23,7 @@ export const EMPTY_QUERY: ListQuery = {
   letter: "all",
   decades: [],
   genres: [],
+  styles: [],
   status: "all",
   sort: "artist",
   page: 1,
@@ -91,6 +93,18 @@ export const parseListQuery = (search: string): ParsedQuery => {
     }
   }
 
+  // Styles are read the same way and for the same reason.
+  const styles: string[] = [];
+  for (const raw of params.getAll("styles")) {
+    const token = raw.trim();
+    if (token === "") continue;
+    if (token.length <= 60) {
+      styles.push(token);
+    } else {
+      cleaned = true;
+    }
+  }
+
   const rawStatus = params.get("status") ?? "";
   let status: ReleaseStatus | "all" = "all";
   if (rawStatus !== "") {
@@ -126,12 +140,12 @@ export const parseListQuery = (search: string): ParsedQuery => {
   }
 
   // Any key this app does not write is junk too, so it is removed rather than left to be copied around.
-  const known = new Set(["q", "letter", "decades", "genres", "status", "sort", "page"]);
+  const known = new Set(["q", "letter", "decades", "genres", "styles", "status", "sort", "page"]);
   for (const key of params.keys()) {
     if (!known.has(key)) cleaned = true;
   }
 
-  return { query: { q, letter, decades, genres, status, sort, page }, cleaned };
+  return { query: { q, letter, decades, genres, styles, status, sort, page }, cleaned };
 };
 
 // Defaults are omitted, so the common case is a clean path with no "?".
@@ -141,8 +155,9 @@ export const toSearch = (query: ListQuery): string => {
   if (query.q !== "") params.set("q", query.q);
   if (query.letter !== "all") params.set("letter", query.letter);
   if (query.decades.length > 0) params.set("decades", query.decades.join(","));
-  // Repeated, not comma-joined: real genre names contain commas ("Folk, World, & Country").
+  // Repeated, not comma-joined: real genre and style names contain commas ("Folk, World, & Country").
   for (const genre of query.genres) params.append("genres", genre);
+  for (const style of query.styles) params.append("styles", style);
   if (query.status !== "all") params.set("status", query.status);
   if (query.sort !== "artist") params.set("sort", query.sort);
   if (query.page > 1) params.set("page", String(query.page));

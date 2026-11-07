@@ -59,6 +59,8 @@ export type ListReleasesQuery = {
   decades?: DecadeFilter[];
   // Discogs genres. A release matches when it has any of them.
   genres?: string[];
+  // Discogs styles, the finer level under a genre ("Deep House" under "Electronic"). Same OR semantics.
+  styles?: string[];
   // "A" to "Z", or "#" for artists that do not start with a letter.
   letter?: string;
   // Artist is the default. "added" is the order records were added to the collection.
@@ -95,6 +97,8 @@ export type ListReleasesResult = {
   decadeCounts: Record<string, number>;
   // Counts per genre, ignoring the genre filter itself so the row does not collapse to what is selected.
   genreCounts: Record<string, number>;
+  // Counts per style, ignoring the style filter for the same reason.
+  styleCounts: Record<string, number>;
   collectionTotal: number;
 };
 
@@ -173,25 +177,43 @@ const decadeClause = (decades: DecadeFilter[] | undefined): Clause[] => {
   ];
 };
 
-// genres is a JSON array (see src/db/schema.ts). json_each yields no rows for NULL, so an unenriched release
-// simply never matches, and a genre nothing has returns an empty list rather than an error.
-const genreClause = (genres: string[] | undefined): Clause[] => {
-  if (genres === undefined || genres.length === 0) return [];
-  const marks = genres.map(() => "?").join(", ");
+// Genres and styles are JSON arrays (see src/db/schema.ts). json_each yields no rows for NULL, so an unenriched
+// release simply never matches, and a value nothing has returns an empty list rather than an error.
+// The column name is a literal from our own code, never a caller's string.
+const tagClause = (column: "genres" | "styles", values: string[] | undefined): Clause[] => {
+  if (values === undefined || values.length === 0) return [];
+  const marks = values.map(() => "?").join(", ");
   return [
     {
-      sql: `EXISTS (SELECT 1 FROM json_each(releases.genres) AS g WHERE g.value IN (${marks}))`,
-      params: [...genres],
+      sql: `EXISTS (SELECT 1 FROM json_each(releases.${column}) AS t WHERE t.value IN (${marks}))`,
+      params: [...values],
     },
   ];
 };
 
-const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[] } => {
-  if (clauses.length === 0) return { where: "", params: [] };
+const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[] } => {  if (clauses.length === 0) return { where: "", params: [] };
   return {
     where: `WHERE ${clauses.map((clause) => clause.sql).join(" AND ")}`,
     params: clauses.flatMap((clause) => clause.params),
   };
+};
+
+// One entry per distinct value across the matching releases, most common first.
+const facetCounts = (
+  db: DatabaseSync,
+  column: "genres" | "styles",
+  where: { where: string; params: (string | number)[] },
+): Record<string, number> => {
+  const rows = db
+    .prepare(
+      `SELECT t.value AS value, COUNT(*) AS n
+       FROM releases, json_each(releases.${column}) AS t
+       ${where.where}
+       GROUP BY t.value
+       ORDER BY n DESC, t.value`,
+    )
+    .all(...where.params) as { value: string; n: number }[];
+  return Object.fromEntries(rows.map((row) => [row.value, row.n]));
 };
 
 type ProgressFileRow = {
@@ -300,7 +322,10 @@ const toItem = (row: ReleaseRow, progress: ReleaseProgress | null, movesOn: Move
 
 // The filter half of a release query. Shared by the list and by the "search everything matching" selector,
 // so the two cannot drift (see the plan, KTD7). Not exported as SQL: callers get the clause, not a string to build.
-export type SelectionFilter = Pick<ListReleasesQuery, "status" | "statuses" | "q" | "letter" | "decades" | "genres">;
+export type SelectionFilter = Pick<
+  ListReleasesQuery,
+  "status" | "statuses" | "q" | "letter" | "decades" | "genres" | "styles"
+>;
 
 const baseClausesOf = (query: SelectionFilter): Clause[] => [
   ...statusClause(query),
@@ -309,7 +334,12 @@ const baseClausesOf = (query: SelectionFilter): Clause[] => [
 ];
 
 export const selectionWhere = (filter: SelectionFilter): { where: string; params: (string | number)[] } =>
-  whereOf([...baseClausesOf(filter), ...decadeClause(filter.decades), ...genreClause(filter.genres)]);
+  whereOf([
+    ...baseClausesOf(filter),
+    ...decadeClause(filter.decades),
+    ...tagClause("genres", filter.genres),
+    ...tagClause("styles", filter.styles),
+  ]);
 
 // telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
 // movesOn holds the countdown of each queued download (see movesOnByDownload).
@@ -374,21 +404,12 @@ export const listReleases = (
     decadeCounts[row.decade] = row.n;
   }
 
-  // json_each turns each release's genre array into rows. A NULL column yields none, so unenriched releases
-  // contribute nothing and never appear in the facet.
-  const genreRows = db
-    .prepare(
-      `SELECT g.value AS genre, COUNT(*) AS n
-       FROM releases, json_each(releases.genres) AS g
-       ${withoutGenres.where}
-       GROUP BY g.value
-       ORDER BY n DESC, g.value`,
-    )
-    .all(...withoutGenres.params) as { genre: string; n: number }[];
-  const genreCounts: Record<string, number> = {};
-  for (const row of genreRows) {
-    genreCounts[row.genre] = row.n;
-  }
+  // json_each turns each release's genre/style array into rows. A NULL column yields none, so unenriched releases
+  // contribute nothing and never appear in the facet. Each facet ignores its own filter, so selecting a value
+  // does not collapse the row to that value alone.
+  const genreCounts = facetCounts(db, "genres", withoutGenres);
+  const stylesWhere = whereOf([...baseClauses, ...decadeClause(query.decades), ...tagClause("genres", query.genres)]);
+  const styleCounts = facetCounts(db, "styles", stylesWhere);
 
   return {
     items: rows.map((row) => toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null)),
@@ -396,6 +417,7 @@ export const listReleases = (
     counts,
     decadeCounts,
     genreCounts,
+    styleCounts,
     collectionTotal: Object.values(counts).reduce((sum, n) => sum + n, 0),
   };
 };

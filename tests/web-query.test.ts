@@ -7,6 +7,7 @@ const filled: ListQuery = {
   letter: "B",
   decades: [1980, 1990],
   genres: ["House", "Deep House"],
+  styles: ["Deep House", "Garage House"],
   status: "downloaded",
   sort: "added",
   page: 3,
@@ -84,6 +85,16 @@ describe("parseListQuery", () => {
     expect(parseListQuery("?genres=Folk%2C%20World%2C%20%26%20Country").query.genres).toEqual([
       "Folk, World, & Country",
     ]);
+  });
+
+  it("round-trips styles the same way as genres", () => {
+    const query = { ...EMPTY_QUERY, styles: ["Deep House", "Garage House"] };
+    expect(parseListQuery(toSearch(query)).query).toEqual(query);
+    expect(parseListQuery("?styles=Deep%20House&styles=Disco").query.styles).toEqual(["Deep House", "Disco"]);
+  });
+
+  it("keeps styles out of the junk clean-up", () => {
+    expect(parseListQuery("?styles=Disco").cleaned).toBe(false);
   });
 });
 

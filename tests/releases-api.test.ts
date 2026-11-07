@@ -511,6 +511,49 @@ describe("releases API", () => {
       expect(body.items).toEqual([]);
     });
 
+    it("filters by style, and counts styles per release", async () => {
+      db.prepare("UPDATE releases SET styles = ? WHERE release_id = ?").run(JSON.stringify(["Deep House"]), 1690915);
+      db.prepare("UPDATE releases SET styles = ? WHERE release_id = ?").run(JSON.stringify(["Disco"]), 5617147);
+
+      const body = (
+        await app.inject({ method: "GET", url: "/api/releases?styles=Deep%20House" })
+      ).json<ListReleasesResult>();
+      expect(body.total).toBe(1);
+      expect(body.items[0]?.releaseId).toBe(1690915);
+      // The style facet describes everything, not only the filtered list.
+      expect(body.styleCounts).toMatchObject({ "Deep House": 1, Disco: 1 });
+    });
+
+    it("ANDs a style filter with the genre filter", async () => {
+      db.prepare("UPDATE releases SET genres = ?, styles = ? WHERE release_id = ?").run(
+        JSON.stringify(["Electronic"]),
+        JSON.stringify(["Deep House"]),
+        1690915,
+      );
+      db.prepare("UPDATE releases SET genres = ?, styles = ? WHERE release_id = ?").run(
+        JSON.stringify(["Electronic"]),
+        JSON.stringify(["Disco"]),
+        5617147,
+      );
+
+      const narrowed = (
+        await app.inject({
+          method: "GET",
+          url: "/api/releases?genres=Electronic&styles=Disco",
+        })
+      ).json<ListReleasesResult>();
+      expect(narrowed.total).toBe(1);
+      expect(narrowed.items[0]?.releaseId).toBe(5617147);
+      // The style facet inside Electronic offers both, so the row does not collapse to the chosen style.
+      expect(narrowed.styleCounts).toMatchObject({ Disco: 1, "Deep House": 1 });
+    });
+
+    it("rejects an over-long style filter", async () => {
+      const many = Array.from({ length: 25 }, (_, index) => `styles=S${index}`).join("&");
+      const response = await app.inject({ method: "GET", url: `/api/releases?${many}` });
+      expect(response.statusCode).toBe(400);
+    });
+
     // A real Discogs genre contains a comma, so it cannot be comma-joined. This is the case that broke.
     it("filters on a genre whose name contains a comma", async () => {
       enrich(1690915, ["Folk, World, & Country"]);

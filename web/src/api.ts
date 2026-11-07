@@ -23,6 +23,7 @@ export type ReleasesQuery = {
   q?: string;
   decades?: DecadeFilter[];
   genres?: string[];
+  styles?: string[];
   letter?: string;
   sort?: SortKey;
   limit: number;
@@ -40,6 +41,9 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.genres !== undefined && query.genres.length > 0) {
     // Repeated params, so a genre whose name contains a comma survives.
     for (const genre of query.genres) params.append("genres", genre);
+  }
+  if (query.styles !== undefined && query.styles.length > 0) {
+    for (const style of query.styles) params.append("styles", style);
   }
   if (query.letter !== undefined) params.set("letter", query.letter);
   if (query.sort !== undefined) params.set("sort", query.sort);
@@ -95,6 +99,7 @@ export type BatchFilter = {
   letter?: string;
   decades?: DecadeFilter[];
   genres?: string[];
+  styles?: string[];
 };
 
 export const startBatchByFilter = (filter: BatchFilter): Promise<StartBatchResponse> =>

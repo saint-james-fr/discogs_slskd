@@ -78,6 +78,7 @@ const statusFilter = ref<ReleaseStatus | "all">(initialQuery.query.status);
 const searchText = ref(initialQuery.query.q);
 const decadeFilter = ref<DecadeFilter[]>(initialQuery.query.decades);
 const genreFilter = ref<string[]>(initialQuery.query.genres);
+const styleFilter = ref<string[]>(initialQuery.query.styles);
 // "all", or one entry of LETTER_OPTIONS.
 const letterFilter = ref(initialQuery.query.letter);
 const sortKey = ref<SortKey>(initialQuery.query.sort);
@@ -89,6 +90,7 @@ const waitingTotal = ref(0);
 const counts = ref<ListReleasesResult["counts"] | null>(null);
 const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
+const styleCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
 
 const loading = ref(false);
@@ -164,6 +166,7 @@ const buildQuery = (): ReleasesQuery => {
   if (q !== "") query.q = q;
   if (decadeFilter.value.length > 0) query.decades = decadeFilter.value;
   if (genreFilter.value.length > 0) query.genres = genreFilter.value;
+  if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
   return query;
 };
@@ -174,6 +177,7 @@ const currentQuery = (): ListQuery => ({
   letter: letterFilter.value,
   decades: decadeFilter.value,
   genres: genreFilter.value,
+  styles: styleFilter.value,
   status: statusFilter.value,
   sort: sortKey.value,
   page: page.value,
@@ -216,6 +220,7 @@ const load = async (): Promise<void> => {
     counts.value = result.counts;
     decadeCounts.value = result.decadeCounts;
     genreCounts.value = result.genreCounts;
+    styleCounts.value = result.styleCounts;
     collectionTotal.value = result.collectionTotal;
     // A status change can shrink the list past the current page. Jump to the last page instead.
     if (result.items.length === 0 && page.value > totalPages.value) {
@@ -245,7 +250,7 @@ const resetToFirstPage = (): void => {
 
 const debouncedReset = useDebounceFn(resetToFirstPage, 250);
 
-watch([statusFilter, decadeFilter, genreFilter, letterFilter, sortKey, pageSize], resetToFirstPage);
+watch([statusFilter, decadeFilter, genreFilter, styleFilter, letterFilter, sortKey, pageSize], resetToFirstPage);
 watch(searchText, () => debouncedReset());
 
 // The address bar follows the page number too, including the jump to the last page in load().
@@ -261,24 +266,42 @@ const clearDecades = (): void => {
   decadeFilter.value = [];
 };
 
-const toggleGenre = (genre: string): void => {
-  genreFilter.value = genreFilter.value.includes(genre)
-    ? genreFilter.value.filter((value) => value !== genre)
-    : [...genreFilter.value, genre];
+// Genres and styles differ only in which ref and count map they read, so one pair of handlers serves both.
+type TagFacet = "genre" | "style";
+
+const toggleTag = (facet: TagFacet, value: string): void => {
+  const target = facet === "genre" ? genreFilter : styleFilter;
+  target.value = target.value.includes(value)
+    ? target.value.filter((item) => item !== value)
+    : [...target.value, value];
+  // A style only means something inside the chosen genres, so changing them drops a stale style selection.
+  if (facet === "genre") styleFilter.value = [];
 };
 
-const clearGenres = (): void => {
-  genreFilter.value = [];
+const clearTags = (facet: TagFacet): void => {
+  (facet === "genre" ? genreFilter : styleFilter).value = [];
 };
 
-// Most-used genres first, capped so the row stays one or two lines. Selected genres always stay visible.
-const GENRE_ROW_LIMIT = 14;
-const visibleGenres = computed(() =>
-  Object.entries(genreCounts.value)
-    .map(([value, count]) => ({ value, count, active: genreFilter.value.includes(value) }))
+const optionList = (
+  counts: Record<string, number>,
+  selected: readonly string[],
+  limit: number,
+): { value: string; count: number; active: boolean }[] =>
+  Object.entries(counts)
+    .map(([value, count]) => ({ value, count, active: selected.includes(value) }))
     .filter((option) => option.count > 0 || option.active)
     .sort((a, b) => (a.active === b.active ? b.count - a.count : a.active ? -1 : 1))
-    .filter((option, index) => index < GENRE_ROW_LIMIT || option.active),
+    .filter((option, index) => index < limit || option.active);
+
+// Genres: the 14 most common, so the row stays two lines.
+const GENRE_ROW_LIMIT = 14;
+const visibleGenres = computed(() => optionList(genreCounts.value, genreFilter.value, GENRE_ROW_LIMIT));
+
+// Styles: there are ~200, far too many to list. The row only appears once a genre is picked, and then shows the
+// styles that actually occur inside that selection, which is the useful narrowing.
+const STYLE_ROW_LIMIT = 20;
+const visibleStyles = computed(() =>
+  genreFilter.value.length === 0 ? [] : optionList(styleCounts.value, styleFilter.value, STYLE_ROW_LIMIT),
 );
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -501,6 +524,7 @@ const batchFilter = (): BatchFilter => {
   if (q !== "") filter.q = q;
   if (decadeFilter.value.length > 0) filter.decades = decadeFilter.value;
   if (genreFilter.value.length > 0) filter.genres = genreFilter.value;
+  if (styleFilter.value.length > 0) filter.styles = styleFilter.value;
   if (letterFilter.value !== "all") filter.letter = letterFilter.value;
   return filter;
 };
@@ -660,6 +684,7 @@ const applyQuery = (query: ListQuery): void => {
   letterFilter.value = query.letter;
   decadeFilter.value = query.decades;
   genreFilter.value = query.genres;
+  styleFilter.value = query.styles;
   statusFilter.value = query.status;
   sortKey.value = query.sort;
   page.value = query.page;
@@ -891,7 +916,7 @@ onMounted(async () => {
           type="button"
           :class="{ active: option.active }"
           :aria-pressed="option.active"
-          @click="toggleGenre(option.value)"
+          @click="toggleTag('genre', option.value)"
         >
           {{ option.value }} <span class="count">{{ option.count }}</span>
         </button>
@@ -899,10 +924,33 @@ onMounted(async () => {
           v-if="genreFilter.length > 0"
           type="button"
           class="clear"
-          @click="clearGenres"
+          @click="clearTags('genre')"
         >
           <AppIcon name="x" />
           Clear genres
+        </button>
+      </nav>
+
+      <!-- Styles narrow a genre, so this row only appears once one is picked. 200 styles is not a chip row. -->
+      <nav v-if="visibleStyles.length > 0" class="decades" aria-label="Filter by style">
+        <button
+          v-for="option in visibleStyles"
+          :key="option.value"
+          type="button"
+          :class="{ active: option.active }"
+          :aria-pressed="option.active"
+          @click="toggleTag('style', option.value)"
+        >
+          {{ option.value }} <span class="count">{{ option.count }}</span>
+        </button>
+        <button
+          v-if="styleFilter.length > 0"
+          type="button"
+          class="clear"
+          @click="clearTags('style')"
+        >
+          <AppIcon name="x" />
+          Clear styles
         </button>
       </nav>
 
@@ -1030,7 +1078,7 @@ onMounted(async () => {
 
 <style scoped>
 .page {
-  max-width: 960px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 24px 16px 96px;
   font-family: system-ui, sans-serif;
