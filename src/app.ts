@@ -623,7 +623,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/onboarding", async (request, reply) => {
     const denied = rejectRemote(request, reply);
     if (denied !== null) return denied;
-    return readOnboardingState(db, options.repoRoot ?? process.cwd());
+    return readOnboardingState(db, options.repoRoot ?? process.cwd(), { base: options.config });
   });
 
   // Docker, its daemon, and the slskd image, each with a link when something is missing. Read before the

@@ -7,7 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { saveRuntimeSettings } from "../settings/runtime-settings.ts";
 import { readSetting, writeSetting } from "../settings/store.ts";
-import type { SlskdConnection } from "../config.ts";
+import type { SlskdConnection, AppConfig } from "../config.ts";
 
 // First-launch setup. It does the three things nobody types correctly by hand: create the folders,
 // generate the slskd API key, and write the .env that Docker Compose reads before this process starts.
@@ -33,18 +33,39 @@ export type OnboardingState = {
 
 const soulseekRoot = (): string => join(homedir(), "Soulseek Downloads", "slskd");
 
-export const readOnboardingState = (db: DatabaseSync, repoRoot: string): OnboardingState => ({
-  needsSetup: readSetting(db, ONBOARDING_DONE_KEY) !== "1",
-  defaults: {
-    downloadsDir: join(soulseekRoot(), "downloads"),
-    incompleteDir: join(soulseekRoot(), "incomplete"),
-    libraryDir: join(homedir(), "Soulseek Downloads", "library"),
-    // What the slskd container should run as, so the files it writes belong to the user running this app.
-    puid: process.getuid?.() ?? 1000,
-    pgid: process.getgid?.() ?? 1000,
-  },
-  composeAvailable: existsSync(join(repoRoot, "docker-compose.yml")),
-});
+// An install that already has a filled .env is configured, whether or not this version ever ran its wizard.
+// Without this, upgrading an existing setup would be sent back through first-run and asked to retype values
+// it already has, with a live slskd container behind it.
+const isAlreadyConfigured = (base: AppConfig): boolean =>
+  base.slskd !== null && base.downloadsDir.trim() !== "" && base.incompleteDir.trim() !== "";
+
+export type OnboardingInput = {
+  // The .env-derived config, so an existing install is recognised as configured.
+  base: AppConfig;
+};
+
+export const readOnboardingState = (
+  db: DatabaseSync,
+  repoRoot: string,
+  { base }: OnboardingInput,
+): OnboardingState => {
+  const flaggedDone = readSetting(db, ONBOARDING_DONE_KEY) === "1";
+  return {
+    // Already configured counts as done. The flag alone is not enough, and neither is .env alone: a user who
+    // finished the wizard but kept an empty SLSKD_API_KEY in .env must still be asked.
+    needsSetup: !flaggedDone && !isAlreadyConfigured(base),
+    defaults: {
+      // An existing install's real folders, so even a deliberate re-run shows what is in use.
+      downloadsDir: base.downloadsDir.trim() === "" ? join(soulseekRoot(), "downloads") : base.downloadsDir,
+      incompleteDir: base.incompleteDir.trim() === "" ? join(soulseekRoot(), "incomplete") : base.incompleteDir,
+      libraryDir: base.libraryDir.trim() === "" ? join(homedir(), "Soulseek Downloads", "library") : base.libraryDir,
+      // What the slskd container should run as, so the files it writes belong to the user running this app.
+      puid: process.getuid?.() ?? 1000,
+      pgid: process.getgid?.() ?? 1000,
+    },
+    composeAvailable: existsSync(join(repoRoot, "docker-compose.yml")),
+  };
+};
 
 export type SetupInput = {
   downloadsDir: string;

@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createSchema } from "../src/db/schema.ts";
 import type { AppConfig } from "../src/config.ts";
-import { setEnvValues, readEnvValues, generateApiKey, applySetup } from "../src/onboarding/setup.ts";
+import { setEnvValues, readEnvValues, generateApiKey, applySetup, readOnboardingState } from "../src/onboarding/setup.ts";
 import { loadRuntimeConfig, saveRuntimeSettings, seedRuntimeSettings } from "../src/settings/runtime-settings.ts";
+import { writeSetting } from "../src/settings/store.ts";
 
 const BASE: AppConfig = {
   host: "127.0.0.1",
@@ -57,8 +58,46 @@ describe("generateApiKey", () => {
   });
 });
 
-describe("runtime settings", () => {
+describe("readOnboardingState", () => {
   let db: DatabaseSync;
+  let repoRoot: string;
+
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:");
+    createSchema(db);
+    repoRoot = mkdtempSync(join(tmpdir(), "onboarding-"));
+  });
+
+  afterEach(() => {
+    db.close();
+    rmSync(repoRoot, { recursive: true, force: true });
+  });
+
+  // The regression: an existing install with a filled .env was sent back through first-run.
+  it("does not ask a configured install, even with no onboarding_done row", () => {
+    expect(readOnboardingState(db, repoRoot, { base: BASE }).needsSetup).toBe(false);
+  });
+
+  it("asks when .env has no slskd key, which is a real first run", () => {
+    const empty: AppConfig = { ...BASE, slskd: null, downloadsDir: "", incompleteDir: "" };
+    expect(readOnboardingState(db, repoRoot, { base: empty }).needsSetup).toBe(true);
+  });
+
+  it("does not ask once the flag is set, even if .env is empty afterwards", () => {
+    const empty: AppConfig = { ...BASE, slskd: null, downloadsDir: "", incompleteDir: "" };
+    writeSetting(db, "onboarding_done", "1");
+    expect(readOnboardingState(db, repoRoot, { base: empty }).needsSetup).toBe(false);
+  });
+
+  it("prefills an existing install's real folders rather than the generic defaults", () => {
+    const state = readOnboardingState(db, repoRoot, { base: BASE });
+    expect(state.defaults.downloadsDir).toBe("/downloads");
+    expect(state.defaults.incompleteDir).toBe("/incomplete");
+    expect(state.defaults.libraryDir).toBe("/library-from-env");
+  });
+});
+
+describe("runtime settings", () => {  let db: DatabaseSync;
 
   beforeEach(() => {
     db = new DatabaseSync(":memory:");
