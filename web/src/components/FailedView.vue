@@ -148,33 +148,40 @@ onMounted(load);
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <nav v-if="hasSeveralKinds" class="tabs" aria-label="Filter by error">
-      <button
-        type="button"
-        :class="{ active: activeKey === ALL_KEY }"
-        :aria-pressed="activeKey === ALL_KEY"
-        @click="activeKey = ALL_KEY"
-      >
-        All <span class="count">{{ items.length }}</span>
-      </button>
-      <template v-for="(group, index) in GROUPS" :key="group.key">
-        <button
-          v-if="(countsByGroup[index] ?? 0) > 0"
-          type="button"
-          :class="{ active: activeKey === group.key }"
-          :aria-pressed="activeKey === group.key"
-          @click="activeKey = group.key"
-        >
-          {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
-        </button>
-      </template>
-    </nav>
+    <div v-if="hasSeveralKinds" class="filter-panel">
+      <div class="filter-row">
+        <span id="failed-filter" class="filter-label">Group</span>
+        <nav class="tabs" aria-labelledby="failed-filter">
+          <button
+            type="button"
+            :class="{ active: activeKey === ALL_KEY }"
+            :aria-pressed="activeKey === ALL_KEY"
+            @click="activeKey = ALL_KEY"
+          >
+            All <span class="count">{{ items.length }}</span>
+          </button>
+          <template v-for="(group, index) in GROUPS" :key="group.key">
+            <button
+              v-if="(countsByGroup[index] ?? 0) > 0"
+              type="button"
+              :class="{ active: activeKey === group.key }"
+              :aria-pressed="activeKey === group.key"
+              @click="activeKey = group.key"
+            >
+              {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
+            </button>
+          </template>
+        </nav>
+      </div>
+    </div>
 
     <div v-if="items.length > 0" class="list-head">
-      <p class="muted small hint">{{ activeHint }}</p>
-      <button type="button" class="link" @click="emit('selectAll', visibleItems.map((item) => item.releaseId))">
-        Select all
-      </button>
+      <p class="hint">{{ activeHint }}</p>
+      <div class="list-actions">
+        <button type="button" class="link" @click="emit('selectAll', visibleItems.map((item) => item.releaseId))">
+          Select all
+        </button>
+      </div>
     </div>
 
     <ul v-if="visibleItems.length > 0" class="releases">
@@ -265,17 +272,6 @@ onMounted(load);
 </template>
 
 <style scoped>
-.list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
-.hint {
-  margin: 0;
-  min-width: 0;
-}
 .releases {
   list-style: none;
   padding: 0;
@@ -348,9 +344,6 @@ onMounted(load);
 }
 .muted {
   color: var(--muted);
-}
-.small {
-  font-size: 12px;
 }
 .empty {
   margin: 10px 0 0;

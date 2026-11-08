@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyAudio, extensionOf, isBelowFloor, type QualityTier } from "../src/search/audio.ts";
+import { classifyAudio, DEFAULT_TIER_ORDER, extensionOf, isBelowFloor, type QualityTier } from "../src/search/audio.ts";
 import { buildCandidates, type CandidateDraft } from "../src/search/group-candidates.ts";
 import {
   compareCandidates,
@@ -194,6 +194,37 @@ describe("ranking", () => {
     const slow = { draft: draftWith({ uploadSpeed: 10 }), score: 1, matchStrength: "strict" };
     const fast = { draft: draftWith({ uploadSpeed: 500 }), score: 1, matchStrength: "strict" };
     expect([slow, fast].sort(compareCandidates)[0]).toBe(fast);
+
+    const busy = { draft: draftWith({ uploadSpeed: 500, hasFreeUploadSlot: false }), score: 1, matchStrength: "strict" };
+    const free = { draft: draftWith({ uploadSpeed: 500, hasFreeUploadSlot: true }), score: 1, matchStrength: "strict" };
+    expect([busy, free].sort(compareCandidates)[0]).toBe(free);
+
+    const longQueue = {
+      draft: draftWith({ uploadSpeed: 500, hasFreeUploadSlot: true, queueLength: 50 }),
+      score: 1,
+      matchStrength: "strict",
+    };
+    const shortQueue = {
+      draft: draftWith({ uploadSpeed: 500, hasFreeUploadSlot: true, queueLength: 2 }),
+      score: 1,
+      matchStrength: "strict",
+    };
+    expect([longQueue, shortQueue].sort(compareCandidates)[0]).toBe(shortQueue);
+  });
+
+  it("puts WAV before FLAC in the default tier order", () => {
+    expect(DEFAULT_TIER_ORDER.indexOf("wav")).toBeLessThan(DEFAULT_TIER_ORDER.indexOf("flac"));
+  });
+
+  it("keeps only the best folder from each peer", () => {
+    const drafts = [
+      draftWith({ username: "peer-a", fileCount: 4, uploadSpeed: 500, directory: "Music\\A\\Thin" }),
+      draftWith({ username: "peer-a", fileCount: 6, uploadSpeed: 10, directory: "Music\\A\\Full" }),
+      draftWith({ username: "peer-b", fileCount: 5, uploadSpeed: 100 }),
+    ];
+    const ranked = evaluateCandidates(drafts, release, STRICT);
+    expect(ranked.map((entry) => entry.draft.username).sort()).toEqual(["peer-a", "peer-b"]);
+    expect(ranked.find((entry) => entry.draft.username === "peer-a")?.draft.fileCount).toBe(6);
   });
 
   it("puts a full folder above a single track of the same release in the same tier", () => {

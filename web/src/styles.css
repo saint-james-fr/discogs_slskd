@@ -183,9 +183,10 @@ progress {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 12px 0 0;
+  margin: 0;
 }
-.tabs button {
+.tabs button,
+.chips button {
   border: 1px solid var(--border-strong);
   background: var(--surface);
   border-radius: 999px;
@@ -193,9 +194,109 @@ progress {
   font-size: 13px;
   cursor: pointer;
 }
-.tabs button.active {
+.tabs button.active,
+.chips button.active {
   background: var(--accent-bg);
   color: var(--accent-text);
   border-color: var(--accent-border);
   font-weight: 600;
+}
+
+/* One labelled row of chips: a facet (Status, Decade, Genre…) and the values that narrow it. */
+.filter-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.filter-row:last-child {
+  border-bottom: none;
+}
+.filter-label {
+  flex: 0 0 62px;
+  padding-top: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+/* The alphabet is 27 chips, so they stay square and tight rather than pill-shaped. */
+.chips.letters button {
+  min-width: 26px;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+/* A "Clear decades" style chip: it undoes the row, so it reads as an action, not a value. */
+.chips button.clear {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* The bar that appears at the bottom while rows are selected. One shape for every view that has selectable rows. */
+.selection-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -6px 18px rgba(31, 35, 40, 0.05);
+  font-size: 14px;
+}
+.selection-bar .selection-count {
+  font-weight: 600;
+}
+
+.virtual-list {
+  position: relative;
+}
+
+/* Card that holds the facets. Every page that filters a list puts its rows in one of these. */
+.filter-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 0 12px;
+  margin: 12px 0;
+}
+
+/* Hint and the bulk actions that apply to the list below it. The hint takes the first line, the buttons the next,
+   so a long hint never squeezes the buttons and the buttons never squeeze the hint into a column. */
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+}
+.list-head .hint {
+  flex: 1 1 320px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
 }

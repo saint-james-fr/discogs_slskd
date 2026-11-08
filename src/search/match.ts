@@ -146,13 +146,24 @@ export const evaluateCandidates = (
   drafts: CandidateDraft[],
   release: ReleaseForMatch,
   settings: MatchSettings,
-): ScoredCandidate[] =>
-  drafts
+): ScoredCandidate[] => {
+  const matched = drafts
     .map((draft) => {
       const result = matchCandidate(draft, release, settings);
       return { draft, score: result.score, matchStrength: result.matchStrength, passes: result.passes };
     })
     .filter((entry) => entry.passes)
-    .map(({ draft, score, matchStrength }) => ({ draft, score, matchStrength }))
+    .map(({ draft, score, matchStrength }) => ({ draft, score, matchStrength }));
+
+  const bestByPeer = new Map<string, ScoredCandidate>();
+  for (const entry of matched) {
+    const existing = bestByPeer.get(entry.draft.username);
+    if (existing === undefined || compareCandidates(entry, existing, settings.tierOrder) < 0) {
+      bestByPeer.set(entry.draft.username, entry);
+    }
+  }
+
+  return [...bestByPeer.values()]
     .sort((a, b) => compareCandidates(a, b, settings.tierOrder))
     .slice(0, MAX_CANDIDATES_PER_RELEASE);
+};

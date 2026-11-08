@@ -87,6 +87,7 @@ export const checkCandidate = (files: CheckableFile[]): CandidateCheck => {
   const inferred = verdicts.filter((verdict) => verdict === FILE_VERDICT.inferred).length;
 
   const isSuspect = contradicted > 0;
+  // Any inferred lossless file blocks "clean": size only hints at a transcode, but the folder must not look verified.
   const isClean = !isSuspect && inferred === 0 && checkedFiles > 0 && checkedFiles * 2 >= files.length;
 
   return {

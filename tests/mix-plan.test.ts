@@ -55,7 +55,7 @@ describe("planMix", () => {
     ];
     const wavFirst = ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"] as const;
     expect(planMix([track("1", options)], [...wavFirst]).picks[0]?.candidateId).toBe(2);
-    expect(planMix([track("1", options)], DEFAULT_TIER_ORDER).picks[0]?.candidateId).toBe(1);
+    expect(planMix([track("1", options)], DEFAULT_TIER_ORDER).picks[0]?.candidateId).toBe(2);
   });
 
   it("reports a track no candidate holds, and a single folder needs no mix", () => {

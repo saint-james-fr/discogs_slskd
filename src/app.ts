@@ -834,6 +834,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: `limit must be 1-${MAX_PAGE_SIZE}, offset must be 0 or more.` });
     }
 
+    const includeFacets = query["facets"] !== "0";
+
     const telemetry = await readPendingTelemetry(db, options.telemetry);
     const result = listReleases(
       db,
@@ -848,6 +850,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         styles,
         limit,
         offset,
+        includeFacets,
       },
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),

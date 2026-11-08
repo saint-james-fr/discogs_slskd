@@ -9,12 +9,10 @@ export const recordQueueExpiry = (
   db: DatabaseSync,
   input: { username: string; releaseId: number; downloadId: number; now: Date },
 ): void => {
-  db.prepare("INSERT INTO peer_queue_expiries (username, release_id, download_id, expired_at) VALUES (?, ?, ?, ?)").run(
-    input.username,
-    input.releaseId,
-    input.downloadId,
-    input.now.toISOString(),
-  );
+  // One row per download: a stuck queue poll must not stack expiries against the same file.
+  db.prepare(
+    "INSERT OR IGNORE INTO peer_queue_expiries (username, release_id, download_id, expired_at) VALUES (?, ?, ?, ?)",
+  ).run(input.username, input.releaseId, input.downloadId, input.now.toISOString());
 };
 
 // Expiries inside the window, counted per peer. A peer with none is absent from the map.

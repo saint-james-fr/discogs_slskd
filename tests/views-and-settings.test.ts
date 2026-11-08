@@ -69,7 +69,7 @@ describe("settings, downloads view filter and library folder", () => {
     expect(response.json()).toEqual({
       mode: "strict",
       catalogSignal: true,
-      tierOrder: ["flac", "wav", "alac", "mp3_320", "mp3_low", "other"],
+      tierOrder: ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"],
       floorTier: null,
       pageSize: 100,
       autoRetry: { enabled: false, minutes: 30 },
@@ -199,6 +199,16 @@ describe("settings, downloads view filter and library folder", () => {
   it("rejects an unknown status inside the statuses filter", async () => {
     const response = await app.inject({ method: "GET", url: "/api/releases?statuses=queued,nonsense" });
     expect(response.statusCode).toBe(400);
+  });
+
+  it("skips facet counts when facets=0", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/releases?limit=10&offset=0&facets=0" });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<ListReleasesResult>();
+    expect(body.decadeCounts).toEqual({});
+    expect(body.genreCounts).toEqual({});
+    expect(body.styleCounts).toEqual({});
+    expect(body.counts.not_searched).toBeGreaterThanOrEqual(0);
   });
 
   it("opens the library folder, creating it first", async () => {

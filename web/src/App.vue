@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, watch } from "vue";
+import { computed, onMounted, provide, ref, useTemplateRef, watch } from "vue";
 import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/core";
 
 import type { ReleaseStatus } from "../../src/db/schema.ts";
@@ -49,6 +49,10 @@ import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
+import { useVirtualWindowList } from "./use-virtual-window-list.ts";
+
+// Release rows on Waiting (no inline editor) and Collection (most rows) share one band height in the list.
+const VIRTUAL_ROW_HEIGHT = 64;
 
 // Decades present in the collection, oldest first. "unknown" covers releases without a year.
 const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020, "unknown"];
@@ -107,6 +111,20 @@ const selected = ref<Set<number>>(new Set());
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 const selectedCount = computed(() => selected.value.size);
+
+const collectionList = useTemplateRef<HTMLUListElement>("collectionList");
+const {
+  slice: collectionSlice,
+  totalHeight: collectionListHeight,
+  rowOffset: collectionRowOffset,
+} = useVirtualWindowList(items, collectionList, { itemHeight: VIRTUAL_ROW_HEIGHT });
+
+const virtualRowStyle = (topPx: number): Record<string, string> => ({
+  position: "absolute",
+  top: `${topPx}px`,
+  left: "0",
+  right: "0",
+});
 
 // What is searching now and what waits behind it. New searches join the queue, so buttons stay usable.
 const queue = ref<SearchQueueSummary>({ running: null, queued: 0, waitingReleases: 0 });
@@ -177,6 +195,8 @@ const buildQuery = (): ReleasesQuery => {
   if (genreFilter.value.length > 0) query.genres = genreFilter.value;
   if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
+  if (isCollectionView.value) query.facets = true;
+  else query.facets = false;
   return query;
 };
 
@@ -203,7 +223,7 @@ const writeUrl = (): void => {
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
 const loadWaiting = async (): Promise<void> => {
   try {
-    const result = await fetchReleases({ statuses: WAITING_STATUSES, limit: WAITING_LIMIT, offset: 0 });
+    const result = await fetchReleases({ statuses: WAITING_STATUSES, limit: WAITING_LIMIT, offset: 0, facets: false });
     waitingItems.value = result.items;
     waitingTotal.value = result.total;
     counts.value = result.counts;
@@ -333,6 +353,31 @@ const pickLetter = (letter: string): void => {
   letterFilter.value = letter;
 };
 
+const COLLECTION_FACETS_OPEN_KEY = "discogs_slskd.collection_facets_open";
+
+const readCollectionFacetsOpen = (): boolean => {
+  if (typeof sessionStorage === "undefined") return false;
+  return sessionStorage.getItem(COLLECTION_FACETS_OPEN_KEY) === "1";
+};
+
+// The facet rows fold away by default: they are for narrowing, and the status tabs already carry the common case.
+// Open/closed is session storage; active filters stay visible via hasActiveFacet even when this is closed.
+const isFacetsOpen = ref(readCollectionFacetsOpen());
+
+watch(isFacetsOpen, (open) => {
+  if (typeof sessionStorage === "undefined") return;
+  if (open) sessionStorage.setItem(COLLECTION_FACETS_OPEN_KEY, "1");
+  else sessionStorage.removeItem(COLLECTION_FACETS_OPEN_KEY);
+});
+// A facet row is never hidden while it holds a selection, so a filter can always be seen and cleared.
+const hasActiveFacet = computed(
+  () =>
+    decadeFilter.value.length > 0 ||
+    genreFilter.value.length > 0 ||
+    styleFilter.value.length > 0 ||
+    letterFilter.value !== "all",
+);
+
 const toggleSelect = (releaseId: number): void => {
   const next = new Set(selected.value);
   if (next.has(releaseId)) {
@@ -433,6 +478,13 @@ const viewTitle = computed(() => VIEW_TITLES[view.value]);
 watch(view, (next) => {
   document.title = VIEW_TITLES[next];
 }, { immediate: true });
+// The API page cap: the list can hold fewer rows than the total waiting count.
+const waitingListCap = computed(() =>
+  waitingTotal.value > waitingItems.value.length
+    ? `Showing ${waitingItems.value.length} of ${waitingTotal.value} in the list`
+    : null,
+);
+
 const viewSubtitle = computed(() => {
   if (view.value === "waiting") {
     return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
@@ -862,19 +914,25 @@ const leaveSetup = async (): Promise<void> => {
           <span v-if="entry.count !== undefined" class="count">{{ entry.count }}</span>
         </a>
       </nav>
-      <button type="button" class="folder-button" @click="openDownloadFolder">
-        <AppIcon name="folder" />
-        Go to download folder
-      </button>
     </header>
     <p v-if="headerNotice" class="error" role="alert">{{ headerNotice }}</p>
 
     <header class="page-header">
-      <h1>{{ viewTitle }}</h1>
-      <p class="muted">
-        {{ viewSubtitle }}
-        <LiveStatus />
-      </p>
+      <div class="page-title">
+        <h1>{{ viewTitle }}</h1>
+        <p class="muted">
+          {{ viewSubtitle }}
+          <LiveStatus />
+        </p>
+      </div>
+      <aside class="page-aside">
+        <p v-if="isWaitingView" class="page-meta muted" role="status">{{ queueLabel }}</p>
+        <p v-if="isWaitingView && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
+        <button type="button" class="folder-button" @click="openDownloadFolder">
+          <AppIcon name="folder" />
+          Download folder
+        </button>
+      </aside>
     </header>
 
     <SettingsPanel v-if="view === 'settings'" @saved="applyPageSize" />
@@ -894,8 +952,6 @@ const leaveSetup = async (): Promise<void> => {
     <WaitingView
       v-else-if="view === 'waiting'"
       :items="waitingItems"
-      :total="waitingTotal"
-      :queue-label="queueLabel"
       :notice="batchNotice"
       :bulk-busy="isBulkRunning"
       @review="openReview"
@@ -909,19 +965,23 @@ const leaveSetup = async (): Promise<void> => {
 
     <!-- Downloads is about work in flight. A finished record is collection state, which the Collection filters on. -->
     <template v-else-if="isDownloadsView">
-      <h2 class="section-title">Transfers</h2>
-      <nav class="tabs" aria-label="Filter by status">
-        <button
-          v-for="tab in DOWNLOAD_TABS"
-          :key="tab.value"
-          type="button"
-          :class="{ active: statusFilter === tab.value }"
-          :aria-pressed="statusFilter === tab.value"
-          @click="pickStatus(tab.value)"
-        >
-          {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
-        </button>
-      </nav>
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label" id="download-filter-label">Status</span>
+          <nav class="tabs" aria-labelledby="download-filter-label">
+            <button
+              v-for="tab in DOWNLOAD_TABS"
+              :key="tab.value"
+              type="button"
+              :class="{ active: statusFilter === tab.value }"
+              :aria-pressed="statusFilter === tab.value"
+              @click="pickStatus(tab.value)"
+            >
+              {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
+            </button>
+          </nav>
+        </div>
+      </div>
 
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
@@ -942,159 +1002,191 @@ const leaveSetup = async (): Promise<void> => {
     </template>
 
     <template v-else>
-      <h2 v-if="isDownloadsView" class="section-title">Transfers</h2>
-      <!-- The Collection lists by status; Failed has its own page and its own grouping. -->
-      <nav v-if="isCollectionView" class="tabs" aria-label="Filter by status">
-        <button
-          v-for="tab in COLLECTION_TABS"
-          :key="tab.value"
-          type="button"
-          :class="{ active: statusFilter === tab.value }"
-          :aria-pressed="statusFilter === tab.value"
-          @click="pickStatus(tab.value)"
-        >
-          {{ tab.label }} <span class="count">{{ countFor(tab.value) }}</span>
-        </button>
-      </nav>
+      <!-- One card: the search row, then one labelled row per facet. Rows appear only when they have values to show,
+           so the card grows with the collection instead of stacking anonymous chip strips. -->
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">Search</span>
+          <div class="toolbar">
+            <label class="search-field">
+              <AppIcon name="search" />
+              <input
+                v-model="searchText"
+                type="search"
+                placeholder="Search artist, title, label, catalog #"
+                aria-label="Search releases"
+              />
+            </label>
+            <label v-if="isCollectionView" class="sort-field">
+              <span class="muted">Sort</span>
+              <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
+                <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </select>
+            </label>
+            <span class="muted shown-count">{{ total }} shown</span>
+          </div>
+        </div>
 
-      <nav class="decades" aria-label="Filter by decade">
-        <button
-          v-for="option in visibleDecades"
-          :key="String(option.value)"
-          type="button"
-          :class="{ active: option.active }"
-          :aria-pressed="option.active"
-          @click="toggleDecade(option.value)"
-        >
-          {{ option.label }} <span class="count">{{ option.count }}</span>
-        </button>
-        <button
-          v-if="decadeFilter.length > 0"
-          type="button"
-          class="clear"
-          @click="clearDecades"
-        >
-          <AppIcon name="x" />
-          Clear decades
-        </button>
-      </nav>
+        <!-- The Collection lists by status; Failed has its own page and its own grouping. -->
+        <div v-if="isCollectionView" class="filter-row">
+          <span id="filter-status" class="filter-label">Status</span>
+          <nav class="tabs" aria-labelledby="filter-status">
+            <button
+              v-for="tab in COLLECTION_TABS"
+              :key="tab.value"
+              type="button"
+              :class="{ active: statusFilter === tab.value }"
+              :aria-pressed="statusFilter === tab.value"
+              @click="pickStatus(tab.value)"
+            >
+              {{ tab.label }} <span class="count">{{ countFor(tab.value) }}</span>
+            </button>
+          </nav>
+          <button
+            v-if="!hasActiveFacet"
+            type="button"
+            class="facets-toggle"
+            :aria-expanded="isFacetsOpen"
+            @click="isFacetsOpen = !isFacetsOpen"
+          >
+            <AppIcon :name="isFacetsOpen ? 'chevron-left' : 'sliders'" />
+            {{ isFacetsOpen ? "Hide filters" : "More filters" }}
+          </button>
+        </div>
 
-      <!-- Only shown once there is something to filter on, which needs a Discogs pass first. -->
-      <nav v-if="visibleGenres.length > 0" class="decades" aria-label="Filter by genre">
-        <button
-          v-for="option in visibleGenres"
-          :key="option.value"
-          type="button"
-          :class="{ active: option.active }"
-          :aria-pressed="option.active"
-          @click="toggleTag('genre', option.value)"
-        >
-          {{ option.value }} <span class="count">{{ option.count }}</span>
-        </button>
-        <button
-          v-if="genreFilter.length > 0"
-          type="button"
-          class="clear"
-          @click="clearTags('genre')"
-        >
-          <AppIcon name="x" />
-          Clear genres
-        </button>
-      </nav>
+        <!-- Facets fold away: the search row is what you need on every visit, the facets are for narrowing. Rows stay
+             open while they hold a selection, so an active filter can never be hidden behind a closed toggle. -->
+        <template v-if="isFacetsOpen || hasActiveFacet">
+          <div class="filter-row">
+            <span id="filter-decade" class="filter-label">Decade</span>
+            <nav class="chips" aria-labelledby="filter-decade">
+              <button
+                v-for="option in visibleDecades"
+                :key="String(option.value)"
+                type="button"
+                :class="{ active: option.active }"
+                :aria-pressed="option.active"
+                @click="toggleDecade(option.value)"
+              >
+                {{ option.label }} <span class="count">{{ option.count }}</span>
+              </button>
+              <button v-if="decadeFilter.length > 0" type="button" class="clear" @click="clearDecades">
+                <AppIcon name="x" />
+                Clear
+              </button>
+            </nav>
+          </div>
 
-      <!-- Styles narrow a genre, so this row only appears once one is picked. 200 styles is not a chip row. -->
-      <nav v-if="visibleStyles.length > 0" class="decades" aria-label="Filter by style">
-        <button
-          v-for="option in visibleStyles"
-          :key="option.value"
-          type="button"
-          :class="{ active: option.active }"
-          :aria-pressed="option.active"
-          @click="toggleTag('style', option.value)"
-        >
-          {{ option.value }} <span class="count">{{ option.count }}</span>
-        </button>
-        <button
-          v-if="styleFilter.length > 0"
-          type="button"
-          class="clear"
-          @click="clearTags('style')"
-        >
-          <AppIcon name="x" />
-          Clear styles
-        </button>
-      </nav>
+          <!-- Only shown once there is something to filter on, which needs a Discogs pass first. -->
+          <div v-if="visibleGenres.length > 0" class="filter-row">
+            <span id="filter-genre" class="filter-label">Genre</span>
+            <nav class="chips" aria-labelledby="filter-genre">
+              <button
+                v-for="option in visibleGenres"
+                :key="option.value"
+                type="button"
+                :class="{ active: option.active }"
+                :aria-pressed="option.active"
+                @click="toggleTag('genre', option.value)"
+              >
+                {{ option.value }} <span class="count">{{ option.count }}</span>
+              </button>
+              <button v-if="genreFilter.length > 0" type="button" class="clear" @click="clearTags('genre')">
+                <AppIcon name="x" />
+                Clear
+              </button>
+            </nav>
+          </div>
 
-      <nav class="letters" aria-label="Filter by first letter">
-        <button
-          type="button"
-          :class="{ active: letterFilter === 'all' }"
-          :aria-pressed="letterFilter === 'all'"
-          @click="pickLetter('all')"
-        >
-          All
-        </button>
-        <button
-          v-for="letter in LETTER_OPTIONS"
-          :key="letter"
-          type="button"
-          :class="{ active: letterFilter === letter }"
-          :aria-pressed="letterFilter === letter"
-          @click="pickLetter(letter)"
-        >
-          {{ letter }}
-        </button>
-      </nav>
+          <!-- Styles narrow a genre, so this row only appears once one is picked. 200 styles is not a chip row. -->
+          <div v-if="visibleStyles.length > 0" class="filter-row">
+            <span id="filter-style" class="filter-label">Style</span>
+            <nav class="chips" aria-labelledby="filter-style">
+              <button
+                v-for="option in visibleStyles"
+                :key="option.value"
+                type="button"
+                :class="{ active: option.active }"
+                :aria-pressed="option.active"
+                @click="toggleTag('style', option.value)"
+              >
+                {{ option.value }} <span class="count">{{ option.count }}</span>
+              </button>
+              <button v-if="styleFilter.length > 0" type="button" class="clear" @click="clearTags('style')">
+                <AppIcon name="x" />
+                Clear
+              </button>
+            </nav>
+          </div>
 
-      <div class="toolbar">
-        <label class="search-field">
-          <AppIcon name="search" />
-          <input
-            v-model="searchText"
-            type="search"
-            placeholder="Search artist, title, label, catalog #"
-            aria-label="Search releases"
-          />
-        </label>
-        <label v-if="isCollectionView" class="sort-field">
-          <span class="muted">Sort</span>
-          <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
-            <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
-        <span class="muted">{{ total }} shown</span>
-        <button
-          v-if="isCollectionView"
-          type="button"
-          class="primary"
-          :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
-          :title="isOverMatchLimit ? `This filter matches more than ${MATCH_LIMIT} releases. Narrow it first.` : undefined"
-          @click="searchAllMatching"
-        >
-          <AppIcon name="search" />
-          Search all {{ total }}
-        </button>
+          <div class="filter-row">
+            <span id="filter-letter" class="filter-label">Artist</span>
+            <nav class="chips letters" aria-labelledby="filter-letter">
+              <button
+                type="button"
+                :class="{ active: letterFilter === 'all' }"
+                :aria-pressed="letterFilter === 'all'"
+                @click="pickLetter('all')"
+              >
+                All
+              </button>
+              <button
+                v-for="letter in LETTER_OPTIONS"
+                :key="letter"
+                type="button"
+                :class="{ active: letterFilter === letter }"
+                :aria-pressed="letterFilter === letter"
+                @click="pickLetter(letter)"
+              >
+                {{ letter }}
+              </button>
+            </nav>
+          </div>
+        </template>
       </div>
-      <p v-if="isCollectionView && isOverMatchLimit" class="muted small">
-        This filter matches {{ total }} releases. The limit is {{ MATCH_LIMIT }}, so narrow it before searching them all.
-      </p>
+
+      <div v-if="isCollectionView" class="list-head">
+        <p class="hint">
+          Search all queues every release this filter matches, not only the page on screen.
+          <template v-if="isOverMatchLimit">
+            It matches {{ total }}, over the {{ MATCH_LIMIT }} limit, so narrow the filter first.
+          </template>
+        </p>
+        <div class="list-actions">
+          <button
+            type="button"
+            class="primary"
+            :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
+            @click="searchAllMatching"
+          >
+            <AppIcon name="search" />
+            Search all {{ total }}
+          </button>
+        </div>
+      </div>
 
       <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
 
-      <ul class="releases">
+      <ul
+        v-if="items.length > 0"
+        ref="collectionList"
+        class="releases virtual-list"
+        :style="{ height: `${collectionListHeight}px` }"
+      >
         <ReleaseRow
-          v-for="item in items"
-          :key="item.releaseId"
-          :item="item"
+          v-for="entry in collectionSlice"
+          :key="entry.data.releaseId"
+          :style="virtualRowStyle(collectionRowOffset(entry.index))"
+          :item="entry.data"
           :selectable="isCollectionView"
-          :selected="selected.has(item.releaseId)"
+          :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
-          @toggle="toggleSelect(item.releaseId)"
-          @search="searchRow(item.releaseId)"
-          @manual-search="(query) => searchManually(item.releaseId, query)"
-          @review="openReview(item.releaseId)"
-          @open-folder="openFolderOfRelease(item.releaseId)"
+          @toggle="toggleSelect(entry.data.releaseId)"
+          @search="searchRow(entry.data.releaseId)"
+          @manual-search="(query) => searchManually(entry.data.releaseId, query)"
+          @review="openReview(entry.data.releaseId)"
+          @open-folder="openFolderOfRelease(entry.data.releaseId)"
         />
       </ul>
 
@@ -1138,8 +1230,10 @@ const leaveSetup = async (): Promise<void> => {
       v-if="!isWaitingView && (isCollectionView || isFailedView || isQueueBusy)"
       class="selection-bar"
       :class="{ active: selectedCount > 0 || isQueueBusy }"
+      role="region"
+      aria-label="Selection"
     >
-      <span>{{ selectionLabel }}</span>
+      <span class="selection-count">{{ selectionLabel }}</span>
       <span class="muted">searches run in waves of {{ batchSize }}</span>
       <button type="button" :disabled="selectedCount === 0 || isStartingBatch" @click="clearSelection">
         <AppIcon name="x" />
@@ -1198,50 +1292,54 @@ const leaveSetup = async (): Promise<void> => {
   font-weight: 600;
 }
 .folder-button {
+  flex-shrink: 0;
   padding: 6px 12px;
 }
 .page-header {
-  margin: 16px 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 20px 0 4px;
+}
+.page-title {
+  min-width: 0;
 }
 .page-header h1 {
   margin: 0;
   font-size: 22px;
   font-weight: 600;
 }
+.page-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  text-align: right;
+}
+.page-meta {
+  margin: 0;
+  max-width: 280px;
+  font-size: 12px;
+  line-height: 1.35;
+}
 .muted {
   color: var(--muted);
   font-size: 13px;
 }
-.decades {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0;
-}
-.decades button {
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.decades button.active {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  border-color: var(--accent-border);
-  font-weight: 600;
-}
-.decades button.clear {
-  border-style: dashed;
-  color: var(--muted);
-}
+/* Search and sort sit under the filter card, in one row, ending where the list ends. */
 .toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  margin-bottom: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.facets-toggle {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--accent-text);
 }
 .search-field {
   flex: 1;
@@ -1289,38 +1387,12 @@ const leaveSetup = async (): Promise<void> => {
   margin: 0;
   border-top: 1px solid var(--border);
 }
-.section-title {
-  margin: 20px 0 6px;
-  font-size: 15px;
-  font-weight: 600;
-}
 .footer {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   margin: 16px 0;
-}
-.letters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 0 12px;
-}
-.letters button {
-  min-width: 28px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  border-radius: 6px;
-  padding: 2px 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.letters button.active {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  border-color: var(--accent-border);
-  font-weight: 600;
 }
 .footer button,
 .selection-bar button {
@@ -1331,20 +1403,8 @@ const leaveSetup = async (): Promise<void> => {
   opacity: 0.5;
   cursor: default;
 }
+/* The bar slides up into place, so its hidden state has no height of its own. */
 .selection-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background: var(--surface);
-  border-top: 1px solid var(--border-strong);
-  box-shadow: 0 -6px 18px rgba(31, 35, 40, 0.05);
-  font-size: 14px;
   transform: translateY(100%);
   transition: transform 0.15s ease;
 }

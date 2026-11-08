@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
+import { useVirtualWindowList } from "../use-virtual-window-list.ts";
 import AppIcon from "./AppIcon.vue";
 import ReleaseRow from "./ReleaseRow.vue";
+
+// Matches the band height Collection uses for virtual rows; Waiting rows omit the inline search editor.
+const ROW_HEIGHT = 64;
 
 const props = defineProps<{
   // Releases queued for search, being searched, or with candidates to pick from.
   items: ReleaseListItem[];
-  // Matches the whole waiting list, which can be longer than items.
-  total: number;
-  // What the search queue is doing right now.
-  queueLabel: string;
   notice: string | null;
   // True while a bulk download runs. Disables the bulk button.
   bulkBusy: boolean;
@@ -119,6 +119,18 @@ const visibleItems = computed(() => {
     );
 });
 
+const waitingList = useTemplateRef<HTMLUListElement>("waitingList");
+const { slice: visibleSlice, totalHeight: listHeight, rowOffset } = useVirtualWindowList(visibleItems, waitingList, {
+  itemHeight: ROW_HEIGHT,
+});
+
+const virtualRowStyle = (topPx: number): Record<string, string> => ({
+  position: "absolute",
+  top: `${topPx}px`,
+  left: "0",
+  right: "0",
+});
+
 // Per-row behaviour follows the row's own group, not the tab: "All" mixes both.
 const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
   GROUPS[groupIndexByRelease.value.get(item.releaseId) ?? 0]?.rowClick ?? "review";
@@ -184,33 +196,37 @@ const removeSelected = (): void => {
 
 <template>
   <section class="waiting">
-    <p class="muted queue-line" role="status">{{ queueLabel }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <nav class="tabs" aria-label="Filter the waiting list">
-      <button
-        type="button"
-        :class="{ active: activeKey === ALL_KEY }"
-        :aria-pressed="activeKey === ALL_KEY"
-        @click="activeKey = ALL_KEY"
-      >
-        All <span class="count">{{ items.length }}</span>
-      </button>
-      <template v-for="(group, index) in GROUPS" :key="group.key">
-        <button
-          v-if="(countsByGroup[index] ?? 0) > 0"
-          type="button"
-          :class="{ active: activeKey === group.key }"
-          :aria-pressed="activeKey === group.key"
-          @click="activeKey = group.key"
-        >
-          {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
-        </button>
-      </template>
-    </nav>
+    <div class="filter-panel">
+      <div class="filter-row">
+        <span id="waiting-filter" class="filter-label">Group</span>
+        <nav class="tabs" aria-labelledby="waiting-filter">
+          <button
+            type="button"
+            :class="{ active: activeKey === ALL_KEY }"
+            :aria-pressed="activeKey === ALL_KEY"
+            @click="activeKey = ALL_KEY"
+          >
+            All <span class="count">{{ items.length }}</span>
+          </button>
+          <template v-for="(group, index) in GROUPS" :key="group.key">
+            <button
+              v-if="(countsByGroup[index] ?? 0) > 0"
+              type="button"
+              :class="{ active: activeKey === group.key }"
+              :aria-pressed="activeKey === group.key"
+              @click="activeKey = group.key"
+            >
+              {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
+            </button>
+          </template>
+        </nav>
+      </div>
+    </div>
 
     <div class="list-head">
-      <p class="muted small hint">{{ activeGroup?.hint ?? "Everything still to act on, the rows Download best can send first." }}</p>
+      <p class="hint">{{ activeGroup?.hint ?? "Everything still to act on, the rows Download best can send first." }}</p>
       <div class="list-actions">
         <button
           v-if="hasDownloadable && activeGroup?.key !== 'candidates_low_quality' && activeGroup?.key !== 'candidates_contested'"
@@ -239,31 +255,37 @@ const removeSelected = (): void => {
       </div>
     </div>
 
-    <ul v-if="visibleItems.length > 0" class="releases">
+    <ul
+      v-if="visibleItems.length > 0"
+      ref="waitingList"
+      class="releases virtual-list"
+      :style="{ height: `${listHeight}px` }"
+    >
       <ReleaseRow
-        v-for="item in visibleItems"
-        :key="item.releaseId"
-        :item="item"
-        :selectable="isSelectable(item)"
-        :selected="selected.has(item.releaseId)"
+        v-for="entry in visibleSlice"
+        :key="entry.data.releaseId"
+        :style="virtualRowStyle(rowOffset(entry.index))"
+        :item="entry.data"
+        :selectable="isSelectable(entry.data)"
+        :selected="selected.has(entry.data.releaseId)"
         :search-busy="false"
         :removable="true"
         :review-on-row-click="true"
         :best-candidate-action="true"
         :download-busy="bulkBusy"
-        @toggle="toggle(item.releaseId)"
-        @review="rowClickOf(item) === 'resolve' ? emit('resolve', item.releaseId) : emit('review', item.releaseId)"
-        @remove="emit('remove', [item.releaseId])"
-        @download-best="emit('downloadBestRelease', item.releaseId)"
-        @resolve="emit('resolve', item.releaseId)"
+        @toggle="toggle(entry.data.releaseId)"
+        @review="
+          rowClickOf(entry.data) === 'resolve' ? emit('resolve', entry.data.releaseId) : emit('review', entry.data.releaseId)
+        "
+        @remove="emit('remove', [entry.data.releaseId])"
+        @download-best="emit('downloadBestRelease', entry.data.releaseId)"
+        @resolve="emit('resolve', entry.data.releaseId)"
       />
     </ul>
     <p v-else class="muted empty">Nothing here.</p>
 
-    <p v-if="total > items.length" class="muted small">Showing {{ items.length }} of {{ total }}.</p>
-
     <div v-if="selectedCount > 0" class="selection-bar" role="region" aria-label="Selected releases">
-      <span>{{ selectedCount }} selected</span>
+      <span class="selection-count">{{ selectedCount }} selected</span>
       <button type="button" @click="clearSelection">
         <AppIcon name="x" />
         Clear
@@ -287,56 +309,11 @@ const removeSelected = (): void => {
 </template>
 
 <style scoped>
-.queue-line {
-  margin: 12px 0 0;
-}
-.list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
-.hint {
-  margin: 0;
-  min-width: 0;
-}
-.list-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.muted {
-  color: var(--muted);
-}
-.small {
-  font-size: 12px;
-}
 .empty {
   margin: 10px 0 0;
   font-size: 13px;
 }
-.releases {
-  list-style: none;
-  padding: 0;
-  margin: 10px 0 0;
-  border-top: 1px solid var(--border);
-}
-.selection-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background: var(--surface);
-  border-top: 1px solid var(--border-strong);
-  box-shadow: 0 -6px 18px rgba(31, 35, 40, 0.05);
-  font-size: 14px;
+.muted {
+  color: var(--muted);
 }
 </style>

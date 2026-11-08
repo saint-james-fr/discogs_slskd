@@ -399,8 +399,19 @@ describe("moving failed downloads to another source", () => {
       return rankedCandidateRows(db, releaseId, searchId).map((row) => row.peer_username);
     };
 
-    const expire = (username: string, releaseId: number, when: Date): void =>
-      recordQueueExpiry(db, { username, releaseId, downloadId: 1, now: when });
+    const expire = (username: string, releaseId: number, when: Date, downloadId: number): void =>
+      recordQueueExpiry(db, { username, releaseId, downloadId, now: when });
+
+    it("records at most one expiry row per download", () => {
+      const release = firstRelease();
+      const when = new Date();
+      expire("peer-a", release, when, 99);
+      expire("peer-a", release, when, 99);
+      const row = db.prepare("SELECT COUNT(*) AS n FROM peer_queue_expiries WHERE download_id = 99").get() as {
+        n: number;
+      };
+      expect(row.n).toBe(1);
+    });
 
     it("a file given up for its queue wait is recorded against its peer", async () => {
       const release = firstRelease();
@@ -438,8 +449,8 @@ describe("moving failed downloads to another source", () => {
       await searchRelease(release);
       const before = peersInRankOrder(release);
       const demoted = before[0] as string;
-      expire(demoted, release, new Date());
-      expire(demoted, release, new Date());
+      expire(demoted, release, new Date(), 1);
+      expire(demoted, release, new Date(), 2);
 
       expect(peersInRankOrder(release)).toEqual([
         ...before.filter((peer) => peer !== demoted),
@@ -451,7 +462,7 @@ describe("moving failed downloads to another source", () => {
       const release = firstRelease();
       await searchRelease(release);
       const before = peersInRankOrder(release);
-      expire(before[0] as string, release, new Date());
+      expire(before[0] as string, release, new Date(), 1);
 
       expect(peersInRankOrder(release)).toEqual(before);
     });
@@ -461,8 +472,8 @@ describe("moving failed downloads to another source", () => {
       await searchRelease(release);
       const before = peersInRankOrder(release);
       const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
-      expire(before[0] as string, release, eightDaysAgo);
-      expire(before[0] as string, release, eightDaysAgo);
+      expire(before[0] as string, release, eightDaysAgo, 1);
+      expire(before[0] as string, release, eightDaysAgo, 2);
 
       expect(peersInRankOrder(release)).toEqual(before);
     });

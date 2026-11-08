@@ -2,8 +2,8 @@ import type { SlskdFile } from "../slskd/types.ts";
 
 // Lower rank is better. Ranking uses these values, so a new tier must be added here and in QualityTier.
 export const QUALITY_TIERS = {
-  flac: 1,
-  wav: 2,
+  wav: 1,
+  flac: 2,
   alac: 3,
   mp3_320: 4,
   mp3_low: 5,

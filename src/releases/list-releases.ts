@@ -10,7 +10,7 @@ import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
-import { FAILURE_KIND, IS_DOWNLOAD_ERROR_SQL, type FailureKind } from "./failure-kind.ts";
+import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
 
 // A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
 export type DecadeFilter = number | "unknown";
@@ -77,6 +77,8 @@ export type ListReleasesQuery = {
   sort?: SortKey;
   limit: number;
   offset: number;
+  // Genre/style/decade facet counts cost extra reads. Waiting and status-only views can skip them.
+  includeFacets?: boolean;
 };
 
 export type SortKey = "artist" | "title" | "year" | "added";
@@ -204,11 +206,76 @@ const tagClause = (column: "genres" | "styles", values: string[] | undefined): C
   ];
 };
 
-const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[] } => {  if (clauses.length === 0) return { where: "", params: [] };
+const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[] } => {
+  if (clauses.length === 0) return { where: "", params: [] };
   return {
     where: `WHERE ${clauses.map((clause) => clause.sql).join(" AND ")}`,
     params: clauses.flatMap((clause) => clause.params),
   };
+};
+
+const RELEASE_PAGE_COLUMNS = `
+  release_id, catalog_number, artist, artist_normalized, title, label, format,
+  released_year, rating, genres, styles, thumb_url, status, status_message, library_path
+`;
+
+// Correlated subqueries on the full releases table run once per row before LIMIT, which is painfully slow
+// on a large collection. Page first, then join search metadata for those ids only.
+const listPageRows = (
+  db: DatabaseSync,
+  filtered: { where: string; params: (string | number)[] },
+  sort: SortKey | undefined,
+  limit: number,
+  offset: number,
+): Omit<ReleaseRow, "is_download_error">[] =>
+  db
+    .prepare(
+      `SELECT page.*,
+              latest.query AS last_search_query,
+              CASE WHEN has_cand.release_id IS NOT NULL THEN 1 ELSE 0 END AS has_candidates
+       FROM (
+         SELECT ${RELEASE_PAGE_COLUMNS}
+         FROM releases
+         ${filtered.where}
+         ORDER BY ${orderByOf(sort)}
+         LIMIT ? OFFSET ?
+       ) AS page
+       LEFT JOIN (
+         SELECT s.release_id, s.query
+         FROM searches s
+         INNER JOIN (
+           SELECT release_id, MAX(id) AS max_id FROM searches GROUP BY release_id
+         ) latest_ids ON latest_ids.max_id = s.id
+       ) latest ON latest.release_id = page.release_id
+       LEFT JOIN (
+         SELECT c.release_id
+         FROM candidates c
+         INNER JOIN (
+           SELECT release_id, MAX(id) AS max_id FROM searches WHERE state = 'completed' GROUP BY release_id
+         ) completed_ids ON c.search_id = completed_ids.max_id
+         GROUP BY c.release_id
+       ) has_cand ON has_cand.release_id = page.release_id`,
+    )
+    .all(...filtered.params, limit, offset) as Omit<ReleaseRow, "is_download_error">[];
+
+// Only failed rows need this, and only to tell a download error from a search error.
+const downloadErrorsOf = (db: DatabaseSync, releaseIds: readonly number[]): Set<number> => {
+  if (releaseIds.length === 0) return new Set();
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT r.release_id
+       FROM releases r
+       WHERE r.release_id IN (${marks})
+         AND EXISTS (SELECT 1 FROM downloads d WHERE d.release_id = r.release_id)
+         AND COALESCE(
+           (SELECT s.state FROM searches s
+            WHERE s.id = (SELECT MAX(s2.id) FROM searches s2 WHERE s2.release_id = r.release_id)),
+           ''
+         ) = 'completed'`,
+    )
+    .all(...releaseIds) as { release_id: number }[];
+  return new Set(rows.map((row) => row.release_id));
 };
 
 // One entry per distinct value across the matching releases, most common first.
@@ -460,26 +527,15 @@ export const listReleases = (
     }
   ).n;
 
-  const rows = db
-    .prepare(
-      `SELECT release_id, catalog_number, artist, artist_normalized, title, label, format,
-              released_year, rating, genres, styles, thumb_url, status, status_message, library_path,
-              (SELECT s.query FROM searches s WHERE s.release_id = releases.release_id ORDER BY s.id DESC LIMIT 1)
-                AS last_search_query,
-              EXISTS (
-                SELECT 1 FROM candidates c
-                WHERE c.search_id = (
-                  SELECT s.id FROM searches s
-                  WHERE s.release_id = releases.release_id AND s.state = 'completed'
-                  ORDER BY s.id DESC LIMIT 1
-                )
-              ) AS has_candidates,
-              ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error
-       FROM releases ${filtered.where}
-       ORDER BY ${orderByOf(query.sort)}
-       LIMIT ? OFFSET ?`,
-    )
-    .all(...filtered.params, query.limit, query.offset) as ReleaseRow[];
+  const pageRows = listPageRows(db, filtered, query.sort, query.limit, query.offset);
+  const failedIds = pageRows
+    .filter((row) => row.status === RELEASE_STATUS.failed)
+    .map((row) => row.release_id);
+  const downloadErrors = downloadErrorsOf(db, failedIds);
+  const rows: ReleaseRow[] = pageRows.map((row) => ({
+    ...row,
+    is_download_error: row.status === RELEASE_STATUS.failed && downloadErrors.has(row.release_id) ? 1 : 0,
+  }));
   const progress = progressFor(db, rows.map((row) => row.release_id), telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
   const belowFloor = belowFloorOnly(
@@ -500,24 +556,29 @@ export const listReleases = (
     counts[row.status] = row.n;
   }
 
-  const decadeRows = db
-    .prepare(
-      `SELECT ${DECADE_BUCKET_SQL} AS decade, COUNT(*) AS n
-       FROM releases ${base.where}
-       GROUP BY decade`,
-    )
-    .all(...base.params) as { decade: string; n: number }[];
+  const includeFacets = query.includeFacets !== false;
   const decadeCounts: Record<string, number> = {};
-  for (const row of decadeRows) {
-    decadeCounts[row.decade] = row.n;
+  let genreCounts: Record<string, number> = {};
+  let styleCounts: Record<string, number> = {};
+  if (includeFacets) {
+    const decadeRows = db
+      .prepare(
+        `SELECT ${DECADE_BUCKET_SQL} AS decade, COUNT(*) AS n
+         FROM releases ${base.where}
+         GROUP BY decade`,
+      )
+      .all(...base.params) as { decade: string; n: number }[];
+    for (const row of decadeRows) {
+      decadeCounts[row.decade] = row.n;
+    }
+    genreCounts = facetCounts(db, "genres", withoutGenres);
+    const stylesWhere = whereOf([
+      ...baseClauses,
+      ...decadeClause(query.decades),
+      ...tagClause("genres", query.genres),
+    ]);
+    styleCounts = facetCounts(db, "styles", stylesWhere);
   }
-
-  // json_each turns each release's genre/style array into rows. A NULL column yields none, so unenriched releases
-  // contribute nothing and never appear in the facet. Each facet ignores its own filter, so selecting a value
-  // does not collapse the row to that value alone.
-  const genreCounts = facetCounts(db, "genres", withoutGenres);
-  const stylesWhere = whereOf([...baseClauses, ...decadeClause(query.decades), ...tagClause("genres", query.genres)]);
-  const styleCounts = facetCounts(db, "styles", stylesWhere);
 
   return {
     items: rows.map((row) =>

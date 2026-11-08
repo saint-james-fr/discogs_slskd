@@ -32,6 +32,7 @@ export type ReleasesQuery = {
   sort?: SortKey;
   limit: number;
   offset: number;
+  facets?: boolean;
 };
 
 const toQueryString = (query: ReleasesQuery): string => {
@@ -51,6 +52,7 @@ const toQueryString = (query: ReleasesQuery): string => {
   }
   if (query.letter !== undefined) params.set("letter", query.letter);
   if (query.sort !== undefined) params.set("sort", query.sort);
+  if (query.facets === false) params.set("facets", "0");
   params.set("limit", String(query.limit));
   params.set("offset", String(query.offset));
   return params.toString();

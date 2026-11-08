@@ -1,7 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { DEFAULT_TIER_ORDER } from "../search/audio.ts";
 import { checkCandidate } from "../search/transcode-check.ts";
+import { readSetting, writeSetting } from "../settings/store.ts";
 import { withTransaction } from "./transaction.ts";
+
+const LEGACY_DEFAULT_TIER_ORDER = "flac,wav,alac,mp3_320,mp3_low,other";
 
 export const RELEASE_STATUS = {
   not_searched: "not_searched",
@@ -224,7 +228,26 @@ export const createSchema = (db: DatabaseSync): void => {
   // The Discogs tracklist as a JSON array. Fetched on demand by the resolution modal, never by the sync:
   // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.
   addColumnIfMissing(db, "releases", "tracklist", "TEXT");
+  dedupePeerQueueExpiries(db);
+  migrateDefaultTierOrder(db);
   refreshCandidateChecks(db);
+};
+
+// Older databases recorded one expiry row per poll for the same download. Keep the first row and enforce one per file.
+const dedupePeerQueueExpiries = (db: DatabaseSync): void => {
+  db.exec(`
+    DELETE FROM peer_queue_expiries
+    WHERE id NOT IN (SELECT MIN(id) FROM peer_queue_expiries GROUP BY download_id)
+  `);
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS peer_queue_expiries_download_idx ON peer_queue_expiries(download_id)`);
+};
+
+// WAV-before-FLAC default: only rewrite the row when it still matches the old factory order.
+const migrateDefaultTierOrder = (db: DatabaseSync): void => {
+  const stored = readSetting(db, "tier_order");
+  if (stored === LEGACY_DEFAULT_TIER_ORDER) {
+    writeSetting(db, "tier_order", DEFAULT_TIER_ORDER.join(","));
+  }
 };
 
 type CheckFileRow = {
