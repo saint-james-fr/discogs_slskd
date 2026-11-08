@@ -12,7 +12,7 @@ import type { DiscogsClient } from "./discogs/client.ts";
 import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
-import { resolveTracklist } from "./discogs/tracklist-cache.ts";
+import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
 import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
@@ -825,7 +825,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
 
     const telemetry = await readPendingTelemetry(db, options.telemetry);
-    return listReleases(
+    const result = listReleases(
       db,
       {
         ...(status !== undefined ? { status } : {}),
@@ -842,6 +842,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),
     );
+    // A row the peer median flagged as short cannot be settled without the release's own track count. Fetch those
+    // once, in the background; each one emits a release change, so the row corrects itself without a reload. The
+    // route stays as fast as its read, and Discogs is only asked about releases a search already found candidates for.
+    const client = options.discogsClient ?? null;
+    if (client !== null) fetchTracklistsInBackground(db, client, result.missingTracklists);
+    const { missingTracklists: _missing, ...page } = result;
+    return page;
   });
 
   // What the resolution modal shows: the top candidates of the latest search, each against the release

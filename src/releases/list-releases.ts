@@ -5,6 +5,7 @@ import { DOWNLOAD_STATE, type DownloadState, RELEASE_STATUS, type ReleaseStatus 
 import { earliestMovesOnByRelease, type MovesOn, type QueuedMovesOn } from "../downloads/moves-on.ts";
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf } from "../downloads/transfer-progress.ts";
+import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
@@ -100,6 +101,9 @@ export type ListReleasesResult = {
   items: ReleaseListItem[];
   // Matches all filters, for paging.
   total: number;
+  // Releases among the page whose completeness the peer median flagged but no stored Discogs tracklist settles yet.
+  // The route fetches these in the background; nothing is returned to the browser about them.
+  missingTracklists: number[];
   // Counts per status across the whole collection, ignoring all filters.
   counts: Record<ReleaseStatus, number>;
   // Counts per decade ("1980", "unknown") for the status and search filters, ignoring the decade filter.
@@ -327,16 +331,57 @@ const belowFloorOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => 
   return new Set([...allBelow].filter(([, below]) => below).map(([releaseId]) => releaseId));
 };
 
+// Track counts of the given releases, from the tracklists already stored, in one query. A release never fetched is
+// absent from the map, which is what tells the caller it has to ask Discogs. An empty stored tracklist ("[]", a
+// release Discogs has no tracks for) is left out too: zero is not a count to judge a folder against.
+const tracklistLengthsOf = (db: DatabaseSync, releaseIds: number[]): Map<number, number> => {
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(`SELECT release_id, tracklist FROM releases WHERE release_id IN (${marks})`)
+    .all(...releaseIds) as { release_id: number; tracklist: string | null }[];
+  const lengths = new Map<number, number>();
+  for (const row of rows) {
+    const tracklist = readStoredTracklist(row.tracklist);
+    if (tracklist !== null && tracklist.length > 0) lengths.set(row.release_id, tracklist.length);
+  }
+  return lengths;
+};
+
 // Releases whose rank-1 candidate is short of files another candidate holds in another quality tier, using the
 // same ranking and the same isContested rule the dialog uses. Never a second rule in SQL: an earlier attempt at one
 // found 8 of the 11 releases the real rule flags, which is the kind of drift that silently sends the wrong folder.
-const contestedOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
+//
+// The peer median is only the cheap filter. Any release it flags is asked about the release's own Discogs tracklist,
+// because a peer sharing a longer edition of the same record inflates the median: the 12" of a 7" holds an extra
+// acapella, which made a complete 2-track single look one file short. A release whose tracklist is stored is
+// re-judged on its real track count, and the ones without one are returned as missing so the caller can fetch them
+// once and let the next read settle them.
+const contestedOnly = (
+  db: DatabaseSync,
+  releaseIds: number[],
+): { contested: Set<number>; missingTracklists: number[] } => {
   const byRelease = rankedRowsByRelease(db, releaseIds);
-  return new Set(
-    [...byRelease]
-      .filter(([, ranked]) => isContested(ranked[0], ranked))
-      .map(([releaseId]) => releaseId),
+  const flagged = [...byRelease].filter(([, ranked]) => isContested(ranked[0], ranked));
+  if (flagged.length === 0) return { contested: new Set(), missingTracklists: [] };
+
+  const lengths = tracklistLengthsOf(
+    db,
+    flagged.map(([releaseId]) => releaseId),
   );
+  const contested = new Set<number>();
+  const missingTracklists: number[] = [];
+  for (const [releaseId, ranked] of flagged) {
+    const trackCount = lengths.get(releaseId) ?? null;
+    if (trackCount === null) {
+      // Still flagged until the tracklist says otherwise: the median flagged it, so showing it as undecided is the
+      // same answer the row gave before, and the fetch that corrects it is already on its way.
+      missingTracklists.push(releaseId);
+      contested.add(releaseId);
+    } else if (isContested(ranked[0], ranked, trackCount)) {
+      contested.add(releaseId);
+    }
+  }
+  return { contested, missingTracklists };
 };
 
 const toItem = (  row: ReleaseRow,
@@ -442,7 +487,7 @@ export const listReleases = (
     rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
   );
   // Only a release waiting with candidates can ask a question; the rest have nothing to choose from.
-  const contested = contestedOnly(
+  const { contested, missingTracklists } = contestedOnly(
     db,
     rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
   );
@@ -479,6 +524,7 @@ export const listReleases = (
       toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested),
     ),
     total,
+    missingTracklists,
     counts,
     decadeCounts,
     genreCounts,

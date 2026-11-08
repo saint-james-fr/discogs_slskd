@@ -272,4 +272,78 @@ describe("the list flag and the dialog agree", () => {
     expect(flagged).toEqual(fromDialog);
     expect(flagged).toEqual([1]);
   });
+
+  // The peer median counts what the other peers share, not what the release holds. A peer offering the 12" of a 7"
+  // adds its acapella to the median, which made a complete 2-track single look one file short and opened a dialog
+  // offering a lower quality copy that holds nothing more. The stored Discogs tracklist is the real answer.
+  it("judges completeness against the release's own track count, not a peer's longer edition", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const now = "2026-11-07T12:00:00.000Z";
+    db.prepare(
+      "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at) VALUES (1, 'CAT', 'Artist', 'artist', 'Album', 'candidates_found', ?, ?)",
+    ).run(now, now);
+    db.prepare(
+      "INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at) VALUES (1, 'x', 'artist album', 'completed', 2, ?)",
+    ).run(now);
+    // Three peers: the 320 folder is the 7" (2 tracks), the MP3 folders are the 12" with the acapella (3 files).
+    for (const [index, candidate] of [
+      { tier: "mp3_320", files: 2 },
+      { tier: "mp3_low", files: 3 },
+      { tier: "mp3_low", files: 3 },
+    ].entries()) {
+      db.prepare(
+        `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+         VALUES (1, 1, ?, ?, ?, 1000, ?, 1, 'strict', 'clean')`,
+      ).run(`peer-${index}`, `Music\\\\${index}`, candidate.files, candidate.tier);
+    }
+
+    // Without a tracklist the median is 3 and the 2-file copy looks short: the old behaviour, still the fallback.
+    expect(getResolution(db, 1)?.isContested).toBe(true);
+    expect(listReleases(db, { status: "candidates_found", limit: 50, offset: 0 }, new Map()).items[0]?.hasContestedCandidates).toBe(true);
+
+    // With the release's own two tracks, the 320 folder is complete: no dialog, and the bulk send takes it.
+    db.prepare("UPDATE releases SET tracklist = ? WHERE release_id = 1").run(
+      JSON.stringify([
+        { position: "A", title: "Happiness Is Just Around The Bend" },
+        { position: "B", title: "Happiness Is Dub Around The Bend" },
+      ]),
+    );
+    expect(getResolution(db, 1)?.isContested).toBe(false);
+    expect(getResolution(db, 1)?.candidates[0]?.isIncomplete).toBe(false);
+    const page = listReleases(db, { status: "candidates_found", limit: 50, offset: 0 }, new Map());
+    expect(page.items[0]?.hasContestedCandidates).toBe(false);
+    expect(page.missingTracklists).toEqual([]);
+  });
+
+  // The route only learns it needs a tracklist from this list, so a flagged release without one must be reported.
+  it("reports the flagged releases whose tracklist would settle them", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const now = "2026-11-07T12:00:00.000Z";
+    const seedRelease = (releaseId: number, tracklist: string | null) => {
+      db.prepare(
+        "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, tracklist, created_at, updated_at) VALUES (?, 'CAT', 'Artist', 'artist', 'Album', 'candidates_found', ?, ?, ?)",
+      ).run(releaseId, tracklist, now, now);
+      db.prepare(
+        "INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at) VALUES (?, 'x', 'artist album', 'completed', 2, ?)",
+      ).run(releaseId, now);
+      for (const [index, candidate] of [
+        { tier: "flac", files: 1 },
+        { tier: "mp3_320", files: 8 },
+      ].entries()) {
+        db.prepare(
+          `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+           VALUES ((SELECT id FROM searches WHERE release_id = ?), ?, ?, 'Music', ?, 1000, ?, 1, 'strict', 'clean')`,
+        ).run(releaseId, releaseId, `peer-${index}`, candidate.files, candidate.tier);
+      }
+    };
+    seedRelease(1, null);
+    seedRelease(2, JSON.stringify(Array.from({ length: 8 }, (_, n) => ({ position: String(n + 1), title: `Track ${n + 1}` }))));
+
+    const page = listReleases(db, { status: "candidates_found", limit: 50, offset: 0 }, new Map());
+    // Release 2 is flagged either way: one file against eight real tracks. Release 1 needs its tracklist first.
+    expect(page.items.filter((item) => item.hasContestedCandidates).map((item) => item.releaseId)).toEqual([1, 2]);
+    expect(page.missingTracklists).toEqual([1]);
+  });
 });

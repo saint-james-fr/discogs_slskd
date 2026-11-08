@@ -134,14 +134,24 @@ const CONTESTED_MARGIN = 1.2;
 type Contendable = { id: number; file_count: number; quality_tier: string };
 
 // True when the top-ranked candidate is short of files a candidate in another quality tier holds, AND is genuinely
-// missing tracks against what the peers agree a complete copy holds.
+// missing tracks against what a complete copy holds: the Discogs track count when it was fetched, the other peers'
+// folders otherwise.
 // Both halves are needed. The tier half alone flags another edition that simply has more versions on it (a maxi
 // single against a 2-track 7"), and holding those leaves the bulk send with nothing to do. The completeness half
 // alone misses a full-looking folder that is missing the B-side. Together, they mark the releases where the ranking
 // cannot answer: better quality, fewer tracks, and a peer that proves the tracks exist.
-export const isContested = (top: Contendable | undefined, candidates: readonly Contendable[]): boolean => {
+export const isContested = (
+  top: Contendable | undefined,
+  candidates: readonly Contendable[],
+  trackCount: number | null = null,
+): boolean => {
   if (top === undefined) return false;
-  if (!isIncomplete(top.file_count, expectedFileCount(candidates.map((candidate) => candidate.file_count)))) {
+  if (
+    !isIncomplete(
+      top.file_count,
+      expectedFileCount(candidates.map((candidate) => candidate.file_count), trackCount),
+    )
+  ) {
     return false;
   }
   return candidates.some(
@@ -202,7 +212,10 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
   const ranked = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
   const rowsByCandidate =
     searchId === null ? new Map<number, StoredFileRow[]>() : fileRowsOf(db, releaseId, searchId);
-  const expectedFiles = expectedFileCount(ranked.map((candidate) => candidate.file_count));
+  const expectedFiles = expectedFileCount(
+    ranked.map((candidate) => candidate.file_count),
+    tracklist === null ? null : tracklist.length,
+  );
 
   const planInputs: PlanInput[] = ranked.map((row, index) => {
     const files = (rowsByCandidate.get(row.id) ?? []).map(toResolutionFile);
@@ -249,7 +262,7 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
     candidates,
     tracklist,
     expectedFiles,
-    isContested: isContested(ranked[0], ranked),
+    isContested: isContested(ranked[0], ranked, tracklist === null ? null : tracklist.length),
     mix: tracklist === null ? null : planMix(trackCandidatesOf(planInputs, tracklist), tierOrder),
   };
 };

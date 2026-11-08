@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRunner, SkippedRelease } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { storedTrackCount } from "../discogs/tracklist-cache.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
@@ -86,8 +87,8 @@ export const queueBestCandidates = async (
     }
     // The best candidate is missing tracks a peer proves exist. Left in the list, where the row's own button opens
     // the resolution dialog, so the user picks quality against completeness. Same rule the row uses, so a row that
-    // offers the dialog is exactly the row the bulk holds back.
-    if (isContested(best, ranked)) {
+    // offers the dialog is exactly the row the bulk holds back. A fetched Discogs tracklist overrules the peers.
+    if (isContested(best, ranked, storedTrackCount(db, releaseId))) {
       result.incomplete.push(releaseId);
       continue;
     }

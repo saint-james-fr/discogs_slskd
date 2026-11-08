@@ -1,8 +1,11 @@
-// How many files a complete copy of a release holds, judged by the peers that answered the search.
-// The lower median of the folders with more than one file: a maximum would make an ordinary album look
-// incomplete as soon as one peer shares a whole discography. Null when nobody offers an album, which is
-// what a single or an EP search looks like. Only audio files are counted (see buildCandidates).
-export const expectedFileCount = (counts: readonly number[]): number | null => {
+// How many files a complete copy of a release holds. A fetched Discogs tracklist answers it outright: the
+// release's own track count, which no peer can inflate by sharing a longer edition of the same record (the
+// 12" of a 7" with an extra acapella). Without a tracklist the peers that answered the search decide: the
+// lower median of the folders with more than one file, because a maximum would make an ordinary album look
+// incomplete as soon as one peer shares a whole discography. Null when neither is known, which is what a
+// single or an EP search looks like. Only audio files are counted (see buildCandidates).
+export const expectedFileCount = (counts: readonly number[], trackCount: number | null = null): number | null => {
+  if (trackCount !== null && trackCount > 0) return trackCount;
   const sizes = counts.filter((count) => count >= 2).sort((a, b) => a - b);
   if (sizes.length === 0) return null;
   return sizes[Math.floor((sizes.length - 1) / 2)] ?? null;
