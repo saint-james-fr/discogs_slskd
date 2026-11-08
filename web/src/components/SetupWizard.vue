@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 
 import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type SetupCheck, type SetupState } from "../api.ts";
+import AppBrand from "./AppBrand.vue";
 import AppIcon from "./AppIcon.vue";
 
 // First launch. Step 0 checks what must exist, then three steps with only the important values: everything
@@ -162,8 +163,9 @@ const recheck = async (): Promise<void> => {
 
 <template>
   <main class="page setup">
+    <AppBrand />
     <header class="page-header">
-      <h1><AppIcon name="sliders" /> First-time setup</h1>
+      <h1>First-time setup</h1>
       <p class="muted">
         Four short steps. It checks Docker and slskd, writes <code>.env</code>, creates the folders, generates the
         slskd API key and starts the containers, so nothing has to be typed by hand.
@@ -340,6 +342,9 @@ const recheck = async (): Promise<void> => {
 <style scoped>
 .setup {
   max-width: 640px;
+}
+.setup :deep(.brand) {
+  margin-bottom: 12px;
 }
 .steps {
   display: flex;

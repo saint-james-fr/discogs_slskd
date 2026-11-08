@@ -42,6 +42,7 @@ import ResolutionModal from "./components/ResolutionModal.vue";
 import FailedView from "./components/FailedView.vue";
 import LiveStatus from "./components/LiveStatus.vue";
 import MonitorView from "./components/MonitorView.vue";
+import AppBrand from "./components/AppBrand.vue";
 import AppIcon from "./components/AppIcon.vue";
 import ReleaseRow from "./components/ReleaseRow.vue";
 import DownloadTable from "./components/DownloadTable.vue";
@@ -900,6 +901,7 @@ const leaveSetup = async (): Promise<void> => {
   <SetupWizard v-if="isSetup" @done="leaveSetup" />
   <main v-else class="page">
     <header class="topbar">
+      <AppBrand @home="showView('collection')" />
       <nav class="views" aria-label="Views">
         <a
           v-for="entry in NAV"
@@ -1271,6 +1273,9 @@ const leaveSetup = async (): Promise<void> => {
 }
 .views {
   display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .views a {
