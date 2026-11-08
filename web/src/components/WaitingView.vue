@@ -231,7 +231,7 @@ const removeSelected = (): void => {
           @click="emit('searchAgain', lowQualityVisible.map((item) => item.releaseId))"
         >
           <AppIcon name="refresh" />
-          Search again ({{ lowQualityVisible.length }})
+          Search again low quality ({{ lowQualityVisible.length }})
         </button>
         <button v-if="hasSelectable" type="button" class="link" @click="selectAll(visibleItems.filter(isSelectable))">
           Select all
@@ -276,7 +276,7 @@ const removeSelected = (): void => {
         @click="emit('searchAgain', selectedLowQuality.map((item) => item.releaseId))"
       >
         <AppIcon name="refresh" />
-        Search again ({{ selectedLowQuality.length }})
+        Search again low quality ({{ selectedLowQuality.length }})
       </button>
       <button type="button" class="danger" @click="removeSelected">
         <AppIcon name="minus-circle" />
