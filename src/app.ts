@@ -8,6 +8,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 
 import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
 import type { AppConfig } from "./config.ts";
+import { dataDir, resourcesDir } from "./paths.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "./db/schema.ts";
 import type { DiscogsClient } from "./discogs/client.ts";
 import { DiscogsError } from "./discogs/client.ts";
@@ -71,9 +72,12 @@ const pathExistsAsync = (path: string): Promise<boolean> =>
 export type BuildAppOptions = {
   config: AppConfig;
   webDistDir?: string;
-  // Where docker-compose.yml and .env live. The setup wizard writes .env here and runs compose here.
-  // Defaults to the working directory, which is where the app is started from.
+  // Where docker-compose.yml lives. The setup wizard runs compose here. Defaults to the resources
+  // directory of a packaged build, or the working directory in dev.
   repoRoot?: string;
+  // Where the wizard writes .env. Defaults to the data directory, which in a packaged build is outside
+  // the .app so an update never overwrites it.
+  dataDir?: string;
   // Null when slskd is not configured. Batch endpoints then respond 503.
   batchRunner?: BatchRunner | null;
   // Null when slskd is not configured. Queue and retry then respond 503.
@@ -87,6 +91,9 @@ export type BuildAppOptions = {
   // Null unless DISCOGS_USERNAME and DISCOGS_TOKEN are set. Enrichment and sync then respond 503.
   // Injected so tests never reach the network.
   discogsClient?: DiscogsClient | null;
+  // Whether the live-event Redis is connected. The launcher polls /api/health, so it needs this to say
+  // "starting" instead of "broken". Absent in tests, which then report "unknown".
+  redisStatus?: () => "up" | "down" | "unknown";
 };
 
 export type SettingsResponse = MatchSettings & {
@@ -223,6 +230,8 @@ const parseIntParam = (value: unknown, fallback: number, min: number, max: numbe
 
 export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyInstance => {
   const app = Fastify({ logger: false });
+  const repoRoot = options.repoRoot ?? resourcesDir();
+  const envDir = options.dataDir ?? dataDir();
 
   // Services capture their settings at boot, but these fields can change in the browser. Reading them
   // through the database means the Settings screen shows what is stored, and the next boot applies it.
@@ -252,7 +261,17 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     (_request, body, done) => done(null, body),
   );
 
-  app.get("/api/health", async () => ({ ok: true }));
+  // The launcher reads this before it shows a window: it answers even when slskd or Redis is down, so the
+  // shell can tell "still starting" from "up". `needsSetup` mirrors /api/onboarding without the file checks.
+  app.get("/api/health", async () => {
+    const runtime = runtimeConfig();
+    return {
+      ok: true,
+      redis: options.redisStatus?.() ?? "unknown",
+      slskdConfigured: runtime.slskd !== null,
+      needsSetup: readOnboardingState(db, repoRoot, { base: runtime }).needsSetup,
+    };
+  });
 
   // Shared by batch and single-release search so both answer the same way.
   const sendStartResult = (reply: FastifyReply, result: StartBatchResult) => {
@@ -666,7 +685,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/onboarding", async (request, reply) => {
     const denied = rejectRemote(request, reply);
     if (denied !== null) return denied;
-    return readOnboardingState(db, options.repoRoot ?? process.cwd(), { base: options.config });
+    return readOnboardingState(db, repoRoot, { base: options.config });
   });
 
   // Docker, its daemon, and the slskd image, each with a link when something is missing. Read before the
@@ -714,7 +733,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
           : { username: discogs.username, token: discogs.token };
     }
     try {
-      return await applySetup(db, setup, { repoRoot: options.repoRoot ?? process.cwd() });
+      return await applySetup(db, setup, { repoRoot, dataDir: envDir });
     } catch (error) {
       return reply.code(400).send({ error: error instanceof Error ? error.message : "Setup failed." });
     }

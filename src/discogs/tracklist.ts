@@ -91,7 +91,7 @@ export const coverTracklist = (
   claim(true);
 
   return tracklist.map((entry, index) => {
-    const fileIndex = chosen[index];
+    const fileIndex = chosen[index] ?? null;
     const file = fileIndex === null ? undefined : files[fileIndex];
     return { ...entry, covered: file !== undefined, remoteFilename: file?.remoteFilename ?? null };
   });

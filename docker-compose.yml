@@ -13,7 +13,12 @@ services:
   slskd:
     image: slskd/slskd:latest
     container_name: slskd
-    env_file: .env
+    # Compose resolves this relative to this file, which in a packaged .app is read-only and holds no .env.
+    # The shell and the wizard pass SLSKD_ENV_FILE as an absolute path to the one in the data directory.
+    # Unset in the repo, where `.env` sits beside this file and `docker compose up -d` reads it as before.
+    env_file:
+      - path: ${SLSKD_ENV_FILE:-.env}
+        required: false
     environment:
       SLSKD_SWAGGER: "true"
     ports:
@@ -21,10 +26,14 @@ services:
       - "127.0.0.1:5031:5031"
       - "50300:50300"
     volumes:
-      - ./data/slskd:/app
+      # Absolute in a packaged build (Electron passes it), relative to the repo for a contributor.
+      - "${SLSKD_STATE_HOST_DIR:-./data/slskd}:/app"
       - "${SLSKD_DOWNLOADS_HOST_DIR}:/app/downloads"
       - "${SLSKD_INCOMPLETE_HOST_DIR}:/app/incomplete"
     restart: unless-stopped
 
 volumes:
+  # A fixed name, not "<project>_redis-data": renaming the stack or installing beside it must not strand the
+  # stream and the download clocks in a volume nobody looks at again.
   redis-data:
+    name: darksoulseek-redis-data

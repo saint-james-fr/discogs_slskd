@@ -136,12 +136,18 @@ export const readEnvValues = (text: string): Map<string, string> => {
   return values;
 };
 
-const runCompose = (repoRoot: string, args: string[]): Promise<{ ok: boolean; output: string }> =>
+const runCompose = (
+  repoRoot: string,
+  args: string[],
+  envFile: string,
+): Promise<{ ok: boolean; output: string }> =>
   new Promise((resolve) => {
     execFile(
       "docker",
-      ["compose", ...args],
-      { cwd: repoRoot, timeout: 180_000, maxBuffer: 4 * 1024 * 1024 },
+      ["compose", "--env-file", envFile, ...args],
+      // SLSKD_ENV_FILE is what the compose file's service-level env_file resolves, and it must be absolute:
+      // relative paths there are resolved against the compose file, which in a packaged app holds no .env.
+      { cwd: repoRoot, timeout: 180_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, SLSKD_ENV_FILE: envFile } },
       (error, stdout, stderr) => {
         const output = `${stdout}${stderr}`.trim();
         if (error !== null) {
@@ -172,7 +178,11 @@ const probeSlskd = async (connection: SlskdConnection, attempts: number, gapMs: 
 };
 
 export type SetupOptions = {
+  // Where docker-compose.yml lives: the bundle's Resources in a packaged build, the repo in dev.
   repoRoot: string;
+  // Where .env is written and read. Defaults to repoRoot, which is what a contributor expects; a packaged
+  // build passes the data dir so nothing is written inside the .app.
+  dataDir?: string;
   // Overridable so tests do not touch Docker.
   compose?: (args: string[]) => Promise<{ ok: boolean; output: string }>;
   probe?: (connection: SlskdConnection) => Promise<boolean>;
@@ -189,7 +199,9 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   // source as root, which then belongs to nobody.
   for (const dir of [downloadsDir, incompleteDir, libraryDir]) mkdirSync(dir, { recursive: true });
 
-  const envPath = join(options.repoRoot, ".env");
+  const envDir = options.dataDir ?? options.repoRoot;
+  mkdirSync(envDir, { recursive: true });
+  const envPath = join(envDir, ".env");
   const previous = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
   const previousValues = readEnvValues(previous);
   // Re-running setup must not invalidate a key slskd is already serving. Only generate when absent.
@@ -223,6 +235,10 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
       SLSKD_INCOMPLETE_HOST_DIR: incompleteDir,
       PUID: String(process.getuid?.() ?? 1000),
       PGID: String(process.getgid?.() ?? 1000),
+      // State and stack name live with the rest of the app's data, so an update replaces the bundle and
+      // nothing else. Both are absolute, which is what Compose needs from any working directory.
+      SLSKD_STATE_HOST_DIR: join(envDir, "data", "slskd"),
+      COMPOSE_PROJECT_NAME: "darksoulseek",
     }),
     { mode: 0o600 },
   );
@@ -236,7 +252,7 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   let slskdReachable = false;
   let composeNote = "";
   if (input.startContainers) {
-    const compose = options.compose ?? ((args: string[]) => runCompose(options.repoRoot, args));
+    const compose = options.compose ?? ((args: string[]) => runCompose(options.repoRoot, args, envPath));
     const up = await compose(["up", "-d"]);
     if (!up.ok) {
       // Leave the setup unfinished so the wizard can be retried once Docker is running.

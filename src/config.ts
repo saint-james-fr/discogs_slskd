@@ -1,3 +1,7 @@
+import { isAbsolute, join } from "node:path";
+
+import { dataDir } from "./paths.ts";
+
 export type SlskdConnection = {
   baseUrl: string;
   apiKey: string;
@@ -62,10 +66,21 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const discogsUsername = env["DISCOGS_USERNAME"]?.trim() ?? "";
   const discogsToken = env["DISCOGS_TOKEN"]?.trim() ?? "";
   const discogsEnabled = discogsUsername !== "" && discogsToken !== "";
+  /**
+   * Where the SQLite file lives. A relative DB_PATH is resolved against the data directory, never the working
+   * directory: a packaged app's cwd is wherever the Finder launched it from.
+   */
+  const dbPath = (): string => {
+    const configured = env["DB_PATH"]?.trim() ?? "";
+    if (configured === "") return join(dataDir(env), "app.db");
+    return isAbsolute(configured) ? configured : join(dataDir(env), configured);
+  };
+
   return {
     host: env["APP_HOST"] ?? "127.0.0.1",
     port: readPositiveInt(env["APP_PORT"], 3000, "APP_PORT"),
-    dbPath: env["DB_PATH"] ?? "./data/app.db",
+    // Relative to the data directory, so a packaged app never writes next to its bundle.
+    dbPath: dbPath(),
     batchSize: readPositiveInt(env["BATCH_SIZE"], 25, "BATCH_SIZE"),
     searchConcurrency: readPositiveInt(env["SEARCH_CONCURRENCY"], 2, "SEARCH_CONCURRENCY"),
     // Idle window sent to slskd, in ms (it ends a search after this long with no new responses). The app's

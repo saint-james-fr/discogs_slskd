@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { buildApp } from "./app.ts";
 import { createBatchRunner, recoverInterruptedWork } from "./batches/batch-runner.ts";
 import { loadConfig, requireRedisUrl } from "./config.ts";
+import { envFilePath } from "./paths.ts";
 import { openDatabase } from "./db/database.ts";
 import { createClockStore, startClockTicks } from "./downloads/clock-store.ts";
 import { createDownloadService, startDownloadPolling } from "./downloads/download-service.ts";
@@ -27,8 +28,8 @@ const DOWNLOAD_POLL_MS = 3_000;
 // a laptop without the container up still boots and shows the app.
 const REDIS_CONNECT_WAIT_MS = 1_000;
 
-if (existsSync(".env")) {
-  process.loadEnvFile(".env");
+if (existsSync(envFilePath())) {
+  process.loadEnvFile(envFilePath());
 }
 
 const baseConfig = loadConfig(process.env);
@@ -105,7 +106,8 @@ if (downloadService) {
   });
 }
 
-const webDistDir = fileURLToPath(new URL("../dist/web", import.meta.url));
+const webDistDir =
+  process.env["DARKSOULSEEK_WEB"]?.trim() || fileURLToPath(new URL("../dist/web", import.meta.url));
 // Null when either DISCOGS_USERNAME or DISCOGS_TOKEN is missing, so enrichment and sync answer 503.
 const discogsClient = config.discogs === null ? null : createDiscogsClient(config.discogs);
 const app = buildApp(db, {
@@ -116,6 +118,7 @@ const app = buildApp(db, {
   telemetry,
   clock,
   discogsClient,
+  redisStatus: () => (redis.status === "ready" ? "up" : "down"),
 });
 const live = await registerLiveSocket(app, redis);
 resyncBrowsers = live.resyncAll;

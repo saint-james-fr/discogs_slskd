@@ -7,3 +7,6 @@ data/
 
 # The test fixture is a trimmed export, committed on purpose so the suite runs on a fresh clone.
 !tests/fixtures/*.csv
+
+# Packaged app output.
+release/

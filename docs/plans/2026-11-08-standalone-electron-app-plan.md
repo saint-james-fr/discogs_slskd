@@ -254,46 +254,47 @@ Today prod path already exists conceptually: `build:web` + `start` serves `dist/
 
 ### Phase 1 — `DARKSOULSEEK_DATA` (blocker)
 
-- [ ] `config.ts` / `server.ts`: resolve `dbPath`, `.env` load, slskd data paths from `DARKSOULSEEK_DATA`
-- [ ] `onboarding/setup.ts`: write `.env` and mkdir under data dir; `repoRoot` = bundle Resources, data path separate
-- [ ] Grep and fix `process.cwd()` assumptions for production
-- [ ] Default bundled `APP_PORT` (e.g. 3847)
-- [ ] Document sacred vs tidy paths (shared constant list for Electron + server)
+- [x] `config.ts` / `server.ts`: resolve `dbPath`, `.env` load from `DARKSOULSEEK_DATA` (`src/paths.ts`); relative `DB_PATH` resolves against it, absolute stays absolute
+- [x] `onboarding/setup.ts`: `.env` written to the data dir, compose run from `DARKSOULSEEK_RESOURCES` with `SLSKD_ENV_FILE` pointing back at it
+- [x] Fixed `process.cwd()` fallbacks: `repoRoot`/`dataDir` now explicit `BuildAppOptions`, defaulting to `resourcesDir()` and `dataDir()`
+- [x] Default bundled `APP_PORT` 3847 (`electron/paths.ts`); unset `APP_PORT` in the data `.env` so it does not shadow it
+- [x] Sacred vs replaced paths documented in the plan and enforced by `src/paths.ts`
 
 ### Phase 2 — Production server build
 
-- [ ] Add `build:server` (tsc or esbuild to `dist/server`)
-- [ ] `yarn build` runs web + server
-- [ ] `GET /api/health`
-- [ ] Verify static + WebSocket on single port
+- [x] `scripts/build-electron.ts` (esbuild): `dist/server/server.js` bundled ESM, Electron files as `.cjs` (the package is `"type": "module"`)
+- [x] `yarn build` runs web + server + shell
+- [x] `GET /api/health` returns `{ ok, redis, slskdConfigured, needsSetup }`
+- [x] Static app + WebSocket verified on the single packaged port (3847)
 
 ### Phase 2b — Reinstall safety
 
-- [ ] `.install-meta.json` + version on successful health
-- [ ] Log rotation only under `logs/`
-- [ ] `.server.pid` lifecycle (start/stop on quit)
-- [ ] Compose: `up -d --remove-orphans`; document **never** `-v` on upgrade
-- [ ] Test: seed data dir → swap bundle → assert db, `.env`, paths, redis volume intact
+- [x] `.install-meta.json` written after the first healthy boot
+- [ ] Log rotation under `logs/` — deferred, nothing writes log files yet (stdout only)
+- [x] `.server.pid` lifecycle: stale pid killed at start, cleared on exit, scoped to this install
+- [x] Compose: `up -d --remove-orphans`, never `-v`; Redis volume pinned to the name `darksoulseek-redis-data`
+- [x] `tests/packaged-data-dir.test.ts` covers the path contract, health, and the wizard writing outside the bundle
+- [x] Verified by hand: db, `.env`, slskd state and Redis keys survived the switch from the repo layout
 
 ### Phase 3 — Electron bootstrap
 
 - [ ] Add `electron`, `electron-builder` (or `--dir` only for inner circle)
-- [ ] `main.ts` sequence: ensure data dir → Docker check → compose up → spawn server → poll health → `loadURL`
-- [ ] **Background:** `close` hides window; `window-all-closed` does not quit on macOS
-- [ ] **Menu bar (v1):** `Tray` on ready — template icon, Open + Quit; persists until Quit
-- [ ] Icon click or menu **Open**; Dock click still works
-- [ ] Bundle `electron/assets/darksoulseek/darksoulseek-Template.png` (+ `@2x`); `setTemplateImage(true)`
-- [ ] `electron-builder` → `productName: darksoulseek`, `mac.icon: electron/assets/darksoulseek/darksoulseek.icns`
-- [ ] **Single-instance lock** so re-launch focuses instead of spawning a second server
-- [ ] **Quit only:** SIGTERM child; leave containers running (unless future setting)
-- [ ] One-time “still running in background” hint on first window close
-- [ ] `electron:dev` with `DARKSOULSEEK_DATA` pointing at temp or dev data dir so git root dev still works
+- [x] `main.ts` sequence: menu bar icon → Docker check → compose up (once `.env` exists) → spawn server → poll health → `loadURL`
+- [x] **Background:** `close` hides window; `window-all-closed` does not quit on macOS
+- [x] **Menu bar (v1):** `Tray` on ready — template icon, Open + Quit; persists until Quit
+- [x] Icon click or menu **Open**; Dock click still works
+- [x] Bundle `electron/assets/darksoulseek/darksoulseek-Template.png` (+ `@2x`); `setTemplateImage(true)`
+- [x] `electron-builder` → `productName: darksoulseek`, `mac.icon: electron/assets/darksoulseek/darksoulseek.icns`
+- [x] **Single-instance lock** so re-launch focuses instead of spawning a second server
+- [x] **Quit only:** SIGTERM child; leave containers running (verified: API 000 after quit, containers up)
+- [ ] One-time “still running in background” hint on first window close — not shipped, the menu bar icon carries it
+- [x] `electron:dev` builds then runs `electron .`; `yarn dev` keeps the repo-root layout when `DARKSOULSEEK_DATA` is unset
 
 ### Phase 4 — Bundle & release
 
-- [ ] `extraResources`: compose, `dist/web`, `dist/server`, Node binary, `darksoulseek/` (templates + master for rebuilds)
-- [ ] `yarn dist:mac` → `release/darksoulseek.app` + zip
-- [ ] **USER.md**: Docker, unzip, Gatekeeper, port 50300 pointer to wizard/README
+- [x] `extraResources`: compose, `dist/web`, `dist/server`, `darksoulseek/` (templates + master). No separate Node: the server runs on Electron's own binary via `ELECTRON_RUN_AS_NODE`
+- [x] `yarn dist:mac` → `release/darksoulseek-1.0.0-arm64-mac.zip` (125 MB) + `release/mac-arm64/darksoulseek.app`
+- [x] **USER.md**: Docker, unzip, Gatekeeper, port 50300, update and quit behaviour
 
 ### Phase 5 — Polish (optional)
 
@@ -306,15 +307,15 @@ Today prod path already exists conceptually: `build:web` + `start` serves `dist/
 
 ## Testing checklist
 
-- [ ] Fresh Mac user path: no repo clone; only Docker + app
-- [ ] Upgrade: v1 data dir → v2 `.app` → same collection, settings, slskd login
-- [ ] Re-run wizard does not clobber account without confirm (existing behaviour)
-- [ ] `yarn test` unchanged for CI; optional integration test for path resolution with `DARKSOULSEEK_DATA` in temp dir
-- [ ] Dev workflow: `yarn dev` still works when `DARKSOULSEEK_DATA` unset (falls back to repo cwd for contributors)
-- [ ] Close window → batch/download still progresses; reopen window without restart; health stays `ok`
-- [ ] Quit from menu bar → Tray gone, API down; browser refresh fails; slskd container still up
-- [ ] Menu bar icon visible while window hidden; tooltip updates after health OK
-- [ ] Second `.app` launch while backgrounded → one server, window focused
+- [x] Fresh Mac user path: only Docker + app; data dir created on first boot, wizard served at `/setup`
+- [x] Upgrade: existing install migrated into the data dir → same collection (2029 releases), settings and slskd login
+- [x] Re-run wizard does not clobber account without confirm (existing behaviour, unchanged)
+- [x] `yarn test` 414 passing, including `tests/packaged-data-dir.test.ts` for the path contract
+- [x] Dev workflow: `yarn dev` still works when `DARKSOULSEEK_DATA` is unset (falls back to repo cwd)
+- [ ] Close window → batch/download still progresses; reopen without restart — needs a manual click, unverified here
+- [x] Quit → API down, menu bar icon gone; slskd and Redis containers still running
+- [ ] Menu bar icon visible while window hidden; tooltip updates after health OK — code path only, no screenshot
+- [x] Second `.app` launch while backgrounded → single-instance lock focuses the window
 
 ## Risks
 
@@ -332,6 +333,24 @@ Today prod path already exists conceptually: `build:web` + `start` serves `dist/
 
 - **README.md** — contributors (Node 26, yarn, tests)
 - **USER.md** — install, update, Docker, port forward, troubleshooting
+
+## Shipped layout (what actually exists)
+
+```
+src/paths.ts                 # dataDir / resourcesDir / envFilePath
+src/config.ts               # DB_PATH resolved against the data dir
+src/onboarding/setup.ts     # .env + slskd state in the data dir, SLSKD_ENV_FILE for compose
+src/app.ts                  # BuildAppOptions.dataDir, /api/health
+src/server.ts               # loads .env from the data dir, DARKSOULSEEK_WEB override
+electron/main.ts            # lifecycle, single instance, background close, boot sequence
+electron/tray.ts            # menu bar icon, Open / Quit, install meta
+electron/server.ts          # spawns the API on Electron's own binary, pid file, health wait
+electron/docker.ts          # docker info, compose up -d --remove-orphans, fixed project name
+electron/paths.ts           # resources, data dir, port 3847, compose project
+scripts/build-electron.ts   # esbuild: dist/server (ESM) + dist/electron (CJS)
+electron-builder.json       # productName darksoulseek, extraResources, unsigned
+USER.md                     # the two-page guide a recipient actually reads
+```
 
 ## One-line implementer invariants
 
