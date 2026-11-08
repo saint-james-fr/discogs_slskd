@@ -97,6 +97,30 @@ describe("coverTracklist", () => {
     expect(covered.map((track) => track.covered)).toEqual([true, true, false]);
   });
 
+  it("does not give the album title the first file that merely contains it", () => {
+    const covered = coverTracklist(
+      [
+        { position: "A1", title: "One Love" },
+        { position: "A5", title: "Rose in the Dark" },
+      ],
+      [
+        { remoteFilename: "Music\\Cleo Sol\\Cleo Sol - Rose in the Dark - 01 - One Love.flac" },
+        { remoteFilename: "Music\\Cleo Sol\\Cleo Sol - Rose in the Dark - 05 - Rose in the Dark.flac" },
+      ],
+    );
+    expect(covered.map((track) => track.remoteFilename)).toEqual([
+      "Music\\Cleo Sol\\Cleo Sol - Rose in the Dark - 01 - One Love.flac",
+      "Music\\Cleo Sol\\Cleo Sol - Rose in the Dark - 05 - Rose in the Dark.flac",
+    ]);
+  });
+
+  it("still matches a title when the file only adds a short note", () => {
+    const covered = coverTracklist([{ position: "1", title: "Title" }], [
+      { remoteFilename: "Music\\X\\01 Artist - Title (Live).flac" },
+    ]);
+    expect(covered[0]?.covered).toBe(true);
+  });
+
   it("ignores a reissue note Discogs appends to the title", () => {
     const covered = coverTracklist([{ position: "3", title: "Shine On (Remastered)" }], [
       { remoteFilename: "Music\\X\\03 Shine On.flac" },

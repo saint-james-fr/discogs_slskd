@@ -111,6 +111,30 @@ describe("a mix of several candidates", () => {
     expect(readdirSync(downloadsDir)).toEqual([]);
   });
 
+  it("sends nothing when one peer's batch repeats a file", async () => {
+    const releaseId = firstReleaseId();
+    await searchRelease(releaseId);
+    const candidates = getReleaseDetail(db, releaseId, new Map())?.candidates ?? [];
+    const flac = candidates.find((candidate) => candidate.tier === "flac");
+    const mp3 = candidates.find((candidate) => candidate.tier === "mp3_320");
+    if (flac === undefined || mp3 === undefined) throw new Error("both peers should answer");
+    const repeated = flac.files[0];
+    const other = mp3.files[0];
+    if (repeated === undefined || other === undefined) throw new Error("both peers should have a file");
+
+    await expect(
+      service.mix(releaseId, [
+        { candidateId: flac.id, fileId: repeated.id },
+        { candidateId: flac.id, fileId: repeated.id },
+        { candidateId: mp3.id, fileId: other.id },
+      ]),
+    ).rejects.toThrow(/listed twice/);
+
+    expect(fake.enqueued).toEqual([]);
+    const rows = db.prepare("SELECT COUNT(*) AS n FROM downloads WHERE release_id = ?").get(releaseId) as { n: number };
+    expect(rows.n).toBe(0);
+  });
+
   it("rejects a pick that names a file of another candidate", async () => {
     const releaseId = firstReleaseId();
     await searchRelease(releaseId);

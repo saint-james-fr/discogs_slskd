@@ -31,14 +31,68 @@ const fileKeyOf = (remoteFilename: string): string => {
   return normalizeForMatch(withoutExtension.replace(/^\s*\d{1,3}\s*[-.)_\s]+/, ""));
 };
 
-// Which tracklist entries a candidate folder holds, and with which file. A file matches a title when the title
-// appears in its name, so a suffix the peer added ("Title (Live)", "Title - 1995 remaster") does not hide the track.
+// Words left after a title in a file name. Null when the title is not there as its own words.
+// The last occurrence wins, so "Album - 05 - Album" is the track, not the album name in front of it.
+const remainderWords = (key: string, wanted: string): number | null => {
+  let best: number | null = null;
+  let from = 0;
+  while (wanted !== "" && from < key.length) {
+    const at = key.indexOf(wanted, from);
+    if (at < 0) break;
+    const end = at + wanted.length;
+    const before = at === 0 || key.charAt(at - 1) === " ";
+    const after = end === key.length || key.charAt(end) === " ";
+    if (before && after) {
+      const tail = key.slice(end).trim();
+      const words = tail === "" ? 0 : tail.split(" ").length;
+      if (best === null || words < best) best = words;
+    }
+    from = end;
+  }
+  return best;
+};
+
+// A peer note after the title ("Title (Live)", "Title - 1995 remaster"), not another track.
+// ponytail: two words. A longer tail is the next track, which is how an album title in every filename stole the first file.
+const MAX_NOTE_WORDS = 2;
+
+// Which tracklist entries a candidate folder holds, and with which file. A file is the track when the title ends
+// its name. A short note after the title still counts. Each file is used once, longer titles first, so "One Love"
+// is not also "Rose in the Dark" just because the album name sits in front of every file.
 export const coverTracklist = (
   tracklist: readonly TracklistEntry[],
   files: readonly { remoteFilename: string }[],
-): { position: string; title: string; covered: boolean; remoteFilename: string | null }[] =>
-  tracklist.map((entry) => {
-    const wanted = titleKeyOf(entry.title);
-    const match = wanted === "" ? undefined : files.find((file) => fileKeyOf(file.remoteFilename).includes(wanted));
-    return { ...entry, covered: match !== undefined, remoteFilename: match?.remoteFilename ?? null };
+): { position: string; title: string; covered: boolean; remoteFilename: string | null }[] => {
+  const keys = files.map((file) => fileKeyOf(file.remoteFilename));
+  const titles = tracklist.map((entry) => titleKeyOf(entry.title));
+  const chosen: Array<number | null> = tracklist.map(() => null);
+  const used = new Set<number>();
+
+  const claim = (loose: boolean): void => {
+    const order = titles
+      .map((title, index) => ({ title, index }))
+      .filter((item) => chosen[item.index] === null && item.title !== "")
+      .sort((a, b) => b.title.length - a.title.length || a.index - b.index);
+    for (const item of order) {
+      let best = -1;
+      for (let fileIndex = 0; fileIndex < keys.length; fileIndex += 1) {
+        if (used.has(fileIndex)) continue;
+        const words = remainderWords(keys[fileIndex] ?? "", item.title);
+        if (words === null || words > (loose ? MAX_NOTE_WORDS : 0)) continue;
+        if (best === -1 || (keys[fileIndex]?.length ?? 0) < (keys[best]?.length ?? 0)) best = fileIndex;
+      }
+      if (best === -1) continue;
+      used.add(best);
+      chosen[item.index] = best;
+    }
+  };
+
+  claim(false);
+  claim(true);
+
+  return tracklist.map((entry, index) => {
+    const fileIndex = chosen[index];
+    const file = fileIndex === null ? undefined : files[fileIndex];
+    return { ...entry, covered: file !== undefined, remoteFilename: file?.remoteFilename ?? null };
   });
+};

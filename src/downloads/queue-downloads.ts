@@ -265,6 +265,22 @@ export const queueMix = async (
     peerOf.set(file.candidate_id, file.peer_username);
   }
 
+  // slskd rejects a whole batch when a filename appears twice, and the other peers are sent afterwards.
+  // The repeated name is already known here, so refuse before the first request leaves.
+  for (const [candidateId, files] of byCandidate) {
+    const seen = new Set<string>();
+    for (const file of files) {
+      if (!seen.has(file.remote_filename)) {
+        seen.add(file.remote_filename);
+        continue;
+      }
+      throw new DownloadError(
+        `Not sent: ${peerOf.get(candidateId)} would be refused because ${baseNameOf(file.remote_filename)} is listed twice.`,
+        400,
+      );
+    }
+  }
+
   let first = true;
   for (const [candidateId, files] of byCandidate) {
     await startDownload(
