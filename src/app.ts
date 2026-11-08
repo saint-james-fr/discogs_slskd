@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, access } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -14,7 +14,6 @@ import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
 import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
-import { pathExists } from "./library/library-path.ts";
 import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
@@ -61,6 +60,13 @@ import { openFolder } from "./system/open-folder.ts";
 const MAX_CSV_BYTES = 20 * 1024 * 1024;
 const MAX_PAGE_SIZE = 500;
 const MAX_SEARCH_LENGTH = 200;
+
+// Existence as a boolean for a request handler. access rejects on ENOENT, which is the answer, not an error.
+const pathExistsAsync = (path: string): Promise<boolean> =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
 
 export type BuildAppOptions = {
   config: AppConfig;
@@ -729,6 +735,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (libraryDir.trim() === "") {
       return reply.code(400).send({ error: "LIBRARY_DIR is not set." });
     }
+    // Awaited, not sync: this is a request handler, and a busy library volume would otherwise stall every
+    // other request for the length of the mkdir.
     await mkdir(libraryDir, { recursive: true });
     (options.openFolder ?? openFolder)(libraryDir);
     return { ok: true };
@@ -746,7 +754,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (row === undefined) {
       return reply.code(404).send({ error: "Release not found." });
     }
-    if (row.library_path === null || !(await pathExists(row.library_path))) {
+    if (row.library_path === null || !(await pathExistsAsync(row.library_path))) {
       return reply.code(404).send({ error: "Folder not found on disk." });
     }
     (options.openFolder ?? openFolder)(row.library_path);

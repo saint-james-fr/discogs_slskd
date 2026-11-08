@@ -122,6 +122,9 @@ export const createSchema = (db: DatabaseSync): void => {
       length INTEGER,
       is_locked INTEGER NOT NULL DEFAULT 0
     );
+    -- Every read of a candidate's files, and the startup check refresh, filters on this column. Without it each
+    -- lookup scans all 45k rows and a full collection takes 20 s to boot.
+    CREATE INDEX IF NOT EXISTS candidate_files_candidate_idx ON candidate_files(candidate_id);
 
     CREATE TABLE IF NOT EXISTS downloads (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -134,6 +137,7 @@ export const createSchema = (db: DatabaseSync): void => {
     );
 
     CREATE INDEX IF NOT EXISTS downloads_release_idx ON downloads(release_id);
+    CREATE INDEX IF NOT EXISTS downloads_candidate_file_idx ON downloads(candidate_file_id);
 
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,

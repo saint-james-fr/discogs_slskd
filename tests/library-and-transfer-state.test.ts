@@ -44,31 +44,31 @@ describe("safePathSegment", () => {
 describe("library folders and file names", () => {
   let tmp: string;
 
-  it("uses a flat 'Artist - Title' folder, then the release id suffix when it already has files", async () => {
+  it("uses a flat 'Artist - Title' folder, then the release id suffix when it already has files", () => {
     tmp = mkdtempSync(join(tmpdir(), "library-test-"));
     try {
       const plain = join(tmp, "Kraftwerk - Radioactivity");
-      expect(await pickAlbumFolder(tmp, "Kraftwerk", "Radioactivity", 42, null)).toBe(plain);
+      expect(pickAlbumFolder(tmp, "Kraftwerk", "Radioactivity", 42, null)).toBe(plain);
 
       mkdirSync(plain, { recursive: true });
       writeFileSync(join(plain, "other.flac"), "x");
-      expect(await pickAlbumFolder(tmp, "Kraftwerk", "Radioactivity", 42, null)).toBe(
+      expect(pickAlbumFolder(tmp, "Kraftwerk", "Radioactivity", 42, null)).toBe(
         join(tmp, "Kraftwerk - Radioactivity [42]"),
       );
 
       // A folder chosen on an earlier attempt is kept.
-      expect(await pickAlbumFolder(tmp, "Kraftwerk", "Radioactivity", 42, plain)).toBe(plain);
+      expect(pickAlbumFolder(tmp, "Kraftwerk", "Radioactivity", 42, plain)).toBe(plain);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  it("adds a counter before the extension when a file name is taken", async () => {
+  it("adds a counter before the extension when a file name is taken", () => {
     tmp = mkdtempSync(join(tmpdir(), "library-test-"));
     try {
-      expect(await uniqueFilePath(tmp, "01 Track.flac")).toBe(join(tmp, "01 Track.flac"));
+      expect(uniqueFilePath(tmp, "01 Track.flac")).toBe(join(tmp, "01 Track.flac"));
       writeFileSync(join(tmp, "01 Track.flac"), "x");
-      expect(await uniqueFilePath(tmp, "01 Track.flac")).toBe(join(tmp, "01 Track (2).flac"));
+      expect(uniqueFilePath(tmp, "01 Track.flac")).toBe(join(tmp, "01 Track (2).flac"));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
