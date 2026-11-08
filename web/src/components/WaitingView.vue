@@ -39,8 +39,7 @@ type Group = {
   matches: (item: ReleaseListItem) => boolean;
 };
 
-// One list, always in this order: the rows Download best can send come first, then the ones it cannot. A tab filters
-// the list to one group; "All" keeps the order, so the page reads the same whether or not a tab is picked.
+// One list, one group at a time. Candidates found is the page you land on.
 const GROUPS: Group[] = [
   {
     key: "candidates_found",
@@ -97,26 +96,18 @@ const countsByGroup = computed(() => {
   return counts;
 });
 
-const ALL_KEY = "all";
-const activeKey = ref<string>(ALL_KEY);
-const activeGroup = computed(() => GROUPS.find((group) => group.key === activeKey.value) ?? null);
-// A group that emptied out after a refresh falls back to All rather than showing an empty page.
+const DEFAULT_KEY = "candidates_found";
+const activeKey = ref(DEFAULT_KEY);
+const activeGroup = computed(() => GROUPS.find((group) => group.key === activeKey.value) ?? GROUPS[0]!);
+// A group that emptied out after a refresh falls back to Candidates found.
 watch(countsByGroup, (counts) => {
   const index = GROUPS.findIndex((group) => group.key === activeKey.value);
-  if (index !== -1 && counts[index] === 0) activeKey.value = ALL_KEY;
+  if (index !== -1 && counts[index] === 0 && activeKey.value !== DEFAULT_KEY) activeKey.value = DEFAULT_KEY;
 });
 
-// Sorted by group, then by the order the server sent (artist). Array.prototype.sort is stable, so within a group the
-// artist order survives untouched.
 const visibleItems = computed(() => {
   const selectedIndex = GROUPS.findIndex((group) => group.key === activeKey.value);
-  return props.items
-    .filter((item) => selectedIndex === -1 || groupIndexByRelease.value.get(item.releaseId) === selectedIndex)
-    .sort(
-      (a, b) =>
-        (groupIndexByRelease.value.get(a.releaseId) ?? GROUPS.length) -
-        (groupIndexByRelease.value.get(b.releaseId) ?? GROUPS.length),
-    );
+  return props.items.filter((item) => groupIndexByRelease.value.get(item.releaseId) === selectedIndex);
 });
 
 const waitingList = useTemplateRef<HTMLUListElement>("waitingList");
@@ -131,7 +122,7 @@ const virtualRowStyle = (topPx: number): Record<string, string> => ({
   right: "0",
 });
 
-// Per-row behaviour follows the row's own group, not the tab: "All" mixes both.
+// Per-row behaviour follows the row's own group.
 const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
   GROUPS[groupIndexByRelease.value.get(item.releaseId) ?? 0]?.rowClick ?? "review";
 
@@ -202,17 +193,9 @@ const removeSelected = (): void => {
       <div class="filter-row">
         <span id="waiting-filter" class="filter-label">Group</span>
         <nav class="tabs" aria-labelledby="waiting-filter">
-          <button
-            type="button"
-            :class="{ active: activeKey === ALL_KEY }"
-            :aria-pressed="activeKey === ALL_KEY"
-            @click="activeKey = ALL_KEY"
-          >
-            All <span class="count">{{ items.length }}</span>
-          </button>
           <template v-for="(group, index) in GROUPS" :key="group.key">
             <button
-              v-if="(countsByGroup[index] ?? 0) > 0"
+              v-if="group.key === DEFAULT_KEY || (countsByGroup[index] ?? 0) > 0"
               type="button"
               :class="{ active: activeKey === group.key }"
               :aria-pressed="activeKey === group.key"
@@ -226,10 +209,10 @@ const removeSelected = (): void => {
     </div>
 
     <div class="list-head">
-      <p class="hint">{{ activeGroup?.hint ?? "Everything still to act on, the rows Download best can send first." }}</p>
+      <p class="hint">{{ activeGroup.hint }}</p>
       <div class="list-actions">
         <button
-          v-if="hasDownloadable && activeGroup?.key !== 'candidates_low_quality' && activeGroup?.key !== 'candidates_contested'"
+          v-if="hasDownloadable && activeGroup.key !== 'candidates_low_quality' && activeGroup.key !== 'candidates_contested'"
           type="button"
           class="primary"
           :disabled="bulkBusy"

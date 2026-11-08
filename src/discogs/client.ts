@@ -86,7 +86,7 @@ const API_BASE = "https://api.discogs.com";
 // Retried once, then reported. A persistent 429 means the minute budget is gone.
 const RATE_LIMIT_ATTEMPTS = 2;
 const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
-const USER_AGENT = "discogs-slskd/1.0 +https://github.com/discogs/discogs-slskd";
+const USER_AGENT = "darksoulseek/1.0";
 
 // A collection folder. Id 1 is "Uncategorized", 0 is the virtual "All" folder.
 export type DiscogsFolder = { id: number; name: string };

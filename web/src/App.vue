@@ -476,7 +476,7 @@ const refreshAll = async (): Promise<void> => {
 const viewTitle = computed(() => VIEW_TITLES[view.value]);
 // The tab title follows the page, so several open pages are told apart.
 watch(view, (next) => {
-  document.title = VIEW_TITLES[next];
+  document.title = `${VIEW_TITLES[next]} · darksoulseek`;
 }, { immediate: true });
 // The API page cap: the list can hold fewer rows than the total waiting count.
 const waitingListCap = computed(() =>

@@ -20,6 +20,16 @@ export const ICON_PATHS = {
   music: ["M9 18V5l12-2v13", "M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z"],
   plus: ["M12 5v14", "M5 12h14"],
   save: ["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"],
+  // Bonfire silhouette (simplified; full art is electron/assets/darksoulseek/darksoulseek.png).
+  flame: [
+    "M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5",
+    "M9 21c-1.5-4.5-.5-9 2.5-13.5",
+    "M15 21c1.5-4.5 .5-9-2.5-13.5",
+    "M12 8c-1 2-1.5 4-.5 6s1.5 3 1.5 5",
+    "M6.5 22h11",
+    "M7.5 22l2.5-2",
+    "M16.5 22l-2.5-2",
+  ],
   dot: ["M12 12h.01"],
   "chevron-left": ["M15 18l-6-6 6-6"],
   "chevron-right": ["M9 18l6-6-6-6"],
