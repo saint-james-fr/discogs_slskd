@@ -493,7 +493,7 @@ const viewSubtitle = computed(() => {
   if (view.value === "downloads") return `${activeDownloadsTotal.value} active or failed transfers`;
   if (view.value === "failed") return `${countFor("failed")} releases, by error type, each with the retry it needs`;
   if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
-  if (view.value === "settings") return "Import, page size, matching rules, quality order and Discogs.";
+  if (view.value === "settings") return "Connections, the collection, and the rules for search, quality and retries.";
   return `${collectionTotal.value} releases`;
 });
 
@@ -1229,7 +1229,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <div
-      v-if="!isWaitingView && (isCollectionView || isFailedView || isQueueBusy)"
+      v-if="view !== 'settings' && !isWaitingView && (isCollectionView || isFailedView || isQueueBusy)"
       class="selection-bar"
       :class="{ active: selectedCount > 0 || isQueueBusy }"
       role="region"
