@@ -209,7 +209,7 @@ const submitFiles = async (
   }
 
   emitChange({ kind: "release", releaseId });
-  settleRelease(deps, releaseId);
+  await settleRelease(deps, releaseId);
 };
 
 // Queues a mixed download: one track from each of possibly several candidates. Each candidate gets its own batch,
@@ -453,7 +453,7 @@ export const adoptFailedDownloads = async (deps: DownloadDeps, releaseId: number
       adopted += adoptable.length;
     }
   }
-  if (adopted > 0 && adopted === failed.length) settleRelease(deps, releaseId);
+  if (adopted > 0 && adopted === failed.length) await settleRelease(deps, releaseId);
 };
 
 // Retry, last step. Sends the files still failed back to the source they failed on. Used only when no other
@@ -463,7 +463,7 @@ export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: numbe
   const failed = failedRowsOf(deps, releaseId);
   if (failed.length === 0) {
     // Nothing to re-queue. Settling finalizes the release if every file already completed.
-    settleRelease(deps, releaseId);
+    await settleRelease(deps, releaseId);
     return 0;
   }
   let heldForSkippedPeers = 0;

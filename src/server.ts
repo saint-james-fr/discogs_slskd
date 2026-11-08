@@ -20,6 +20,7 @@ import {
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
+import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
 // How long startup waits for Redis before carrying on. Long enough for a local connection to open, short enough that
@@ -79,6 +80,8 @@ const batchRunner = slskdClient
     })
   : null;
 batchRunner?.resume();
+// Once a day, not on every boot: a restart loop must not re-search the whole fallback list each time.
+if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
 
 const downloadService = slskdClient
   ? createDownloadService({

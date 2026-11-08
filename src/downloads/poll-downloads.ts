@@ -212,7 +212,7 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
   await deps.telemetry.write(written);
   await expireStaleTransfers(deps);
   await resolveHedgePairs(deps);
-  removeSupersededFiles(deps);
+  await removeSupersededFiles(deps);
   coverFailedRows(deps);
   await startHedges(deps);
 
@@ -220,7 +220,7 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
     .prepare("SELECT release_id FROM releases WHERE status IN ('queued', 'downloading')")
     .all() as { release_id: number }[];
   for (const release of inProgress) {
-    settleRelease(deps, release.release_id);
+    await settleRelease(deps, release.release_id);
     await failOverRelease(deps, release.release_id);
   }
 };

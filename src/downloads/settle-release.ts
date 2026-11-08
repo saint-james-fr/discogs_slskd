@@ -38,9 +38,25 @@ const setStatus = (deps: DownloadDeps, releaseId: number, status: ReleaseStatus,
   emitChange({ kind: "release", releaseId });
 };
 
+// A release being settled right now. Finalizing a release awaits the filesystem, so a poll tick and a request
+// handler can both reach settleRelease for the same release mid-move; the second would find the source gone and
+// report a failed library move for a release that is fine. One settle per release at a time is enough: the status
+// is derived from the rows, so the one already running writes the same answer.
+const settling = new Set<number>();
+
 // Sets a release's status from its file rows. A release is downloaded only when every file is
 // completed and moved into the library. Any failed file leaves it failed until it is retried.
-export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
+export const settleRelease = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
+  if (settling.has(releaseId)) return;
+  settling.add(releaseId);
+  try {
+    await settle(deps, releaseId);
+  } finally {
+    settling.delete(releaseId);
+  }
+};
+
+const settle = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
   const counts = countStates(deps, releaseId);
   if (counts.total === 0) return;
 
@@ -65,7 +81,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
   }
 
   try {
-    const result = finalizeRelease(deps, releaseId);
+    const result = await finalizeRelease(deps, releaseId);
     // The files are in the library, so the attempts spent on getting them here are done with. Before setStatus,
     // so its single change event covers both writes.
     resetAutoRetryAttempts(deps.db, releaseId);

@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, unlinkSync } from "node:fs";
+import { readdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import { emitChange } from "../live/events.ts";
 import { removeIfEmpty } from "../library/finalize-release.ts";
+import { pathExists } from "../library/library-path.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { loadHedgeEnabled } from "../settings/hedge-settings.ts";
 import { trackKeyOf } from "../search/track-key.ts";
@@ -32,13 +33,16 @@ const markSuperseded = (deps: DownloadDeps, downloadId: number, releaseId: numbe
 
 // slskd keeps a cancelled transfer's partial file under <incomplete>/<user>/, in the folders of the remote path.
 // The file is found by name. A username that is not a plain folder name is never used as a path.
-const removePartial = (incompleteDir: string | undefined, username: string, fileName: string): void => {
+const removePartial = async (incompleteDir: string | undefined, username: string, fileName: string): Promise<void> => {
   if (incompleteDir === undefined || incompleteDir === "") return;
   if (username === "" || username === "." || username === ".." || /[\\/]/.test(username)) return;
   const root = join(incompleteDir, username);
-  if (!existsSync(root)) return;
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile() && entry.name === fileName) unlinkSync(join(entry.parentPath, entry.name));
+  if (!(await pathExists(root))) return;
+  // ponytail: one recursive readdir of the peer's incomplete tree, per cancelled file. Bounded by what that peer
+  // has in flight; worth a directory walk of its own only if a peer ever keeps thousands of files here.
+  const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name === fileName) await unlink(join(entry.parentPath, entry.name));
   }
 };
 
@@ -92,7 +96,7 @@ const cancelLoser = async (
     if (!(error instanceof SlskdError && error.status === 404)) return;
   }
   try {
-    removePartial(deps.incompleteDir, loser.username, loser.fileName);
+    await removePartial(deps.incompleteDir, loser.username, loser.fileName);
   } catch {
     // The partial stays on disk. The row is still superseded: the file is not part of the library.
   }
@@ -180,7 +184,7 @@ export const coverFailedRows = (deps: DownloadDeps): void => {
 };
 
 // Superseded copies that are still on disk are removed here, on every poll, until the removal succeeds.
-export const removeSupersededFiles = (deps: DownloadDeps): void => {
+export const removeSupersededFiles = async (deps: DownloadDeps): Promise<void> => {
   const rows = deps.db
     .prepare(
       `SELECT d.staging_dir, cf.remote_filename
@@ -191,11 +195,11 @@ export const removeSupersededFiles = (deps: DownloadDeps): void => {
   for (const row of rows) {
     const staging = join(deps.downloadsDir, row.staging_dir);
     const file = join(staging, baseNameOf(row.remote_filename));
-    if (!existsSync(file)) continue;
+    if (!(await pathExists(file))) continue;
     try {
-      unlinkSync(file);
-      removeIfEmpty(staging);
-      removeIfEmpty(dirname(staging));
+      await unlink(file);
+      await removeIfEmpty(staging);
+      await removeIfEmpty(dirname(staging));
     } catch {
       // Retried on the next poll.
     }

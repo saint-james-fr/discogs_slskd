@@ -656,6 +656,12 @@ const retryReleasesAction = (releaseIds: number[]): Promise<void> =>
 
 const retryRow = (releaseId: number): Promise<void> => retryReleasesAction([releaseId]);
 
+// The Waiting view's "Search again": below-floor releases searched from scratch, for sources that appeared since.
+// It is the same bulk search the Collection uses; candidates_found is already a searchable status.
+const searchAgainAction = async (releaseIds: number[]): Promise<void> => {
+  await searchReleases(releaseIds);
+};
+
 // The Failed view retries its selection. Every other view searches it.
 const runSelected = (): Promise<void> =>
   isFailedView.value ? retryReleasesAction([...selected.value]) : searchSelected();
@@ -897,6 +903,7 @@ const leaveSetup = async (): Promise<void> => {
       @download-best="downloadBest"
       @download-best-release="downloadBestRelease"
       @resolve="openResolution"
+      @search-again="searchAgainAction"
     />
     <MonitorView v-else-if="view === 'monitor'" />
 

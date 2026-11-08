@@ -307,7 +307,7 @@ const progressFor = (
 
 // Releases among ids whose every candidate in the newest completed search sits below the quality floor from Settings.
 // A release with no candidates is left out: there is nothing to flag. Empty when no floor is set.
-const belowFloorOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
+export const belowFloorOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
   const { tierOrder, floorTier } = loadMatchSettings(db);
   if (releaseIds.length === 0 || floorTier === null) return new Set();
   const marks = releaseIds.map(() => "?").join(", ");

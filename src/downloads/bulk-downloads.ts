@@ -45,6 +45,7 @@ const releaseIdsWithStatus = (db: DatabaseSync, status: ReleaseStatus): number[]
     }[]
   ).map((row) => row.release_id);
 
+
 // Downloads the rank-1 candidate of the latest search for each release waiting with candidates: every such release,
 // or only the given ones. Whole folders, one release after another.
 export const queueBestCandidates = async (

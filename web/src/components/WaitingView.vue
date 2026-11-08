@@ -24,6 +24,8 @@ const emit = defineEmits<{
   downloadBestRelease: [releaseId: number];
   // One release whose candidates disagree, so its row opens the resolution dialog.
   resolve: [releaseId: number];
+  // Searches the given releases again, for new sources. Peers come and go, so yesterday's answer is not final.
+  searchAgain: [releaseIds: number[]];
 }>();
 
 type Group = {
@@ -51,7 +53,7 @@ const GROUPS: Group[] = [
   {
     key: "candidates_low_quality",
     label: "Low quality",
-    hint: "Every candidate is below your quality floor in Settings, so Download best leaves these alone. Pick one as a fallback, or remove it from search.",
+    hint: "Every candidate is below your quality floor in Settings, so Download best leaves these alone. Search again looks for new sources, or pick one as a fallback.",
     rowClick: "review",
     matches: (item) => item.status === "candidates_found" && item.allCandidatesBelowFloor,
   },
@@ -123,16 +125,29 @@ const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
 
 // Download best sends every plain candidate at once, whatever the tab shows. It is offered while any exist.
 const hasDownloadable = computed(() => (countsByGroup.value[0] ?? 0) > 0);
-const hasSelectable = computed(
-  () => visibleItems.value.some((item) => item.status === "search_queued" || item.status === "searching"),
+
+// Releases whose only sources are below the floor. They can never be sent, but a new search may find better sources,
+// so they are searchable again from here.
+const isLowQuality = (item: ReleaseListItem): boolean =>
+  item.status === "candidates_found" && item.allCandidatesBelowFloor;
+
+// The low-quality rows the current tab shows: the tab is the selection, so no checkbox is needed to re-search them all.
+const lowQualityVisible = computed(() => visibleItems.value.filter(isLowQuality));
+
+const hasSelectable = computed(() =>
+  visibleItems.value.some((item) => item.status === "search_queued" || item.status === "searching" || isLowQuality(item)),
 );
 
 const selected = ref<Set<number>>(new Set());
 const selectedCount = computed(() => selected.value.size);
+// Only the low-quality rows of the selection can be searched again. A queued row is already searched.
+const selectedLowQuality = computed(() =>
+  props.items.filter((item) => selected.value.has(item.releaseId) && isLowQuality(item)),
+);
 
-// Which rows carry a checkbox: the search queue only. Candidates are picked by hand.
+// Which rows carry a checkbox: the search queue, and the low-quality rows a re-search can reach.
 const isSelectable = (item: ReleaseListItem): boolean =>
-  item.status === "search_queued" || item.status === "searching";
+  item.status === "search_queued" || item.status === "searching" || isLowQuality(item);
 
 // Drops releases that left the list or moved to a non-selectable group, for example after they were removed from search.
 watch(
@@ -207,6 +222,17 @@ const removeSelected = (): void => {
           <AppIcon name="download" />
           Download best candidates
         </button>
+        <!-- The tab is the selection: every row here only has below-floor sources, so searching them all again is one click. -->
+        <button
+          v-if="lowQualityVisible.length > 0"
+          type="button"
+          class="primary"
+          :disabled="bulkBusy"
+          @click="emit('searchAgain', lowQualityVisible.map((item) => item.releaseId))"
+        >
+          <AppIcon name="refresh" />
+          Search again ({{ lowQualityVisible.length }})
+        </button>
         <button v-if="hasSelectable" type="button" class="link" @click="selectAll(visibleItems.filter(isSelectable))">
           Select all
         </button>
@@ -241,6 +267,16 @@ const removeSelected = (): void => {
       <button type="button" @click="clearSelection">
         <AppIcon name="x" />
         Clear
+      </button>
+      <button
+        v-if="selectedLowQuality.length > 0"
+        type="button"
+        class="primary"
+        :disabled="bulkBusy"
+        @click="emit('searchAgain', selectedLowQuality.map((item) => item.releaseId))"
+      >
+        <AppIcon name="refresh" />
+        Search again ({{ selectedLowQuality.length }})
       </button>
       <button type="button" class="danger" @click="removeSelected">
         <AppIcon name="minus-circle" />
