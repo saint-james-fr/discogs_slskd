@@ -601,6 +601,12 @@ const onResolutionQueued = (): void => {
   finishResolution();
 };
 
+// Every candidate, with per-track ticking: the panel. The dialog only compares the top three.
+const showAllCandidates = (): void => {
+  reviewReleaseId.value = resolutionReleaseId.value;
+  finishResolution();
+};
+
 const downloadBest = (): Promise<void> =>
   runBulk(async () => {
     const result = await queueBestCandidates();
@@ -1118,6 +1124,7 @@ const leaveSetup = async (): Promise<void> => {
       :can-fetch-tracklist="discogsConfigured"
       @close="finishResolution"
       @queued="onResolutionQueued"
+      @all="showAllCandidates"
     />
 
     <div

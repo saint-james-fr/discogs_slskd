@@ -20,6 +20,8 @@ const emit = defineEmits<{
   close: [];
   // A choice was queued and the release left the waiting list.
   queued: [];
+  // The user wants every candidate of the search, not just the columns shown here.
+  all: [];
 }>();
 
 const modalRef = ref<HTMLElement | null>(null);
@@ -147,9 +149,12 @@ const fileMeta = (file: ResolutionFile): string =>
             These candidates disagree. One has the better quality, another has more of the album.
           </p>
         </div>
-        <button type="button" class="close" aria-label="Close" @click="emit('close')">
-          <AppIcon name="x" />
-        </button>
+        <div class="header-actions">
+          <button type="button" class="link" @click="emit('all')">See all candidates</button>
+          <button type="button" class="close" aria-label="Close" @click="emit('close')">
+            <AppIcon name="x" />
+          </button>
+        </div>
       </header>
 
       <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
@@ -269,7 +274,7 @@ const fileMeta = (file: ResolutionFile): string =>
   z-index: 20;
 }
 .modal {
-  width: min(1080px, 100%);
+  width: min(1440px, 100%);
   max-height: 100%;
   overflow-y: auto;
   background: var(--surface);
@@ -293,6 +298,11 @@ h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .close {
   padding: 2px 6px;
@@ -394,7 +404,7 @@ h3 {
   margin: 8px 0 10px;
   padding: 0;
   font-size: 12px;
-  max-height: 300px;
+  max-height: min(45vh, 480px);
   overflow-y: auto;
 }
 .tracks li {
