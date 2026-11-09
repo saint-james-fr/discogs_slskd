@@ -179,9 +179,13 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
         </div>
       </div>
       <ul v-if="visibleLogs.length > 0" class="log">
-        <li v-for="entry in visibleLogs" :key="entry.id" :class="entry.level">
+        <li
+          v-for="entry in visibleLogs"
+          :key="entry.id"
+          :class="entry.level"
+          :title="levelLabel[entry.level]"
+        >
           <time class="mono muted">{{ timeOf(entry.at) }}</time>
-          <span class="level" :title="levelLabel[entry.level]" aria-hidden="true" />
           <span class="scope">{{ entry.scope }}</span>
           <span v-if="entry.releaseLabel" class="release-name">{{ entry.releaseLabel }}</span>
           <span class="message">{{ entry.message }}</span>
@@ -335,7 +339,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
 .filters button.active {
   background: var(--accent-bg);
   border-color: var(--accent-border);
-  color: var(--accent-text);
+  color: var(--accent-on-soft);
   font-weight: 600;
 }
 .log {
@@ -355,18 +359,20 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
-.log .level {
+.log li::before {
+  content: "";
   flex-shrink: 0;
-  width: 7px;
-  height: 7px;
+  width: 9px;
+  height: 9px;
+  margin: 2px 0;
   border-radius: 50%;
   background: #c3c9d4;
   align-self: center;
 }
-.log li.warn .level {
+.log li.warn::before {
   background: var(--warning);
 }
-.log li.error .level {
+.log li.error::before {
   background: var(--danger);
 }
 .log li.warn .message {

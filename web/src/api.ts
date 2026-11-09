@@ -38,6 +38,7 @@ export type ReleasesQuery = {
   limit: number;
   offset: number;
   facets?: boolean;
+  huntQueue?: boolean;
 };
 
 export type { InboxCounts };
@@ -63,6 +64,7 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.letter !== undefined) params.set("letter", query.letter);
   if (query.sort !== undefined) params.set("sort", query.sort);
   if (query.facets === false) params.set("facets", "0");
+  if (query.huntQueue === true) params.set("huntQueue", "1");
   params.set("limit", String(query.limit));
   params.set("offset", String(query.offset));
   return params.toString();

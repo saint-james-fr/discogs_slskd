@@ -3,7 +3,11 @@ import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import type { InboxCounts, InboxLane } from "../../../src/releases/inbox-lanes.ts";
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
-import { failureReasonLabel, type FailureReason } from "../../../src/releases/failure-reason.ts";
+import {
+  failureReasonLabel,
+  libraryMoveUserHint,
+  type FailureReason,
+} from "../../../src/releases/failure-reason.ts";
 import type { IconName } from "../icons.ts";
 import type { StatusTone } from "../status-labels.ts";
 import { fetchReleases } from "../api.ts";
@@ -33,7 +37,7 @@ const LANES: LaneConfig[] = [
     label: "Can't file",
     icon: "alert",
     tone: "failed",
-    hint: "The library folder could not be written. Fix the folder in Settings, then retry.",
+    hint: "Finished downloads could not be filed in the library.",
     rowClick: "review",
     empty: "Nothing is blocked on the library folder.",
   },
@@ -77,6 +81,7 @@ const LANES: LaneConfig[] = [
 
 const props = defineProps<{
   counts: InboxCounts;
+  initialLane?: InboxLane | null;
   refreshToken: number;
   busy: boolean;
   bulkBusy: boolean;
@@ -101,6 +106,14 @@ const loadError = ref<string | null>(null);
 const loading = ref(false);
 const activeLane = ref<InboxLane>("contested");
 const reasonFilter = ref<FailureReason | "all">("all");
+
+watch(
+  () => props.initialLane,
+  (lane) => {
+    if (lane !== null && lane !== undefined) activeLane.value = lane;
+  },
+  { immediate: true },
+);
 
 const countForLane = (lane: InboxLane): number => {
   switch (lane) {
@@ -132,9 +145,10 @@ const pickDefaultLane = (): void => {
 watch(
   () => props.counts,
   () => {
-  if (!LANES.some((lane) => lane.lane === activeLane.value && countForLane(lane.lane) > 0)) {
+    if (!LANES.some((lane) => lane.lane === activeLane.value && countForLane(lane.lane) > 0)) {
       pickDefaultLane();
     }
+    void loadLibraryIncidentMessages();
   },
   { deep: true },
 );
@@ -198,6 +212,7 @@ watch(
 onMounted(() => {
   pickDefaultLane();
   void load();
+  void loadLibraryIncidentMessages();
 });
 
 const onManualSearch = (releaseId: number, query: string): void => {
@@ -206,79 +221,103 @@ const onManualSearch = (releaseId: number, query: string): void => {
 
 const selectableOnLane = (lane: InboxLane): boolean =>
   lane === "download_gave_up" || lane === "search_failed" || lane === "below_floor";
+
+const libraryMessages = ref<(string | null)[]>([]);
+
+const libraryIncident = computed(() => {
+  if (props.counts.library === 0) return null;
+  const messages =
+    activeLane.value === "library" ? items.value.map((item) => item.statusMessage) : libraryMessages.value;
+  return libraryMoveUserHint(props.counts.library, messages);
+});
+
+const loadLibraryIncidentMessages = async (): Promise<void> => {
+  if (props.counts.library === 0) return;
+  try {
+    const result = await fetchReleases({ lane: "library", limit: 50, offset: 0, facets: false });
+    libraryMessages.value = result.items.map((item) => item.statusMessage);
+  } catch {
+    libraryMessages.value = [];
+  }
+};
 </script>
 
 <template>
   <section class="needs-you">
-    <div v-if="counts.library > 0" class="callout bad" role="status">
-      <span class="callout-icon tone-failed" aria-hidden="true"><AppIcon name="alert" /></span>
-      <div class="callout-body">
-        <h2>{{ counts.library }} {{ counts.library === 1 ? "release" : "releases" }} cannot be filed</h2>
-        <p class="muted">
-          The library folder could not be written. Later downloads may hit the same wall until the folder is fixed.
-        </p>
-        <div class="callout-actions">
-          <button type="button" class="primary compact" @click="emit('openSettings')">Open Settings</button>
-          <button type="button" class="compact" @click="activeLane = 'library'">Show them</button>
-        </div>
-      </div>
-    </div>
-
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <div class="filter-panel hunt-filters">
-      <div class="filter-row">
-        <span id="needs-you-filter" class="filter-label">Queue</span>
-        <nav class="tabs" aria-labelledby="needs-you-filter">
-          <template v-for="config in LANES" :key="config.lane">
-            <button
-              v-if="countForLane(config.lane) > 0"
-              type="button"
-              :class="{ active: activeLane === config.lane }"
-              :aria-pressed="activeLane === config.lane"
-              @click="activeLane = config.lane"
-            >
-              <span class="tab-icon" :class="`tone-${config.tone}`" aria-hidden="true">
-                <AppIcon :name="config.icon" />
-              </span>
-              {{ config.label }} <span class="count">{{ countForLane(config.lane) }}</span>
-            </button>
-          </template>
-        </nav>
+    <div v-if="libraryIncident" class="library-incident-banner" role="status">
+      <span class="filter-label">File</span>
+      <div class="library-incident-main">
+        <p class="library-incident-lead">
+          <span class="tab-icon tone-failed" aria-hidden="true"><AppIcon name="alert" /></span>
+          {{ libraryIncident.lead }}
+        </p>
+        <p class="muted library-incident-detail">{{ libraryIncident.detail }}</p>
       </div>
+      <div class="library-incident-actions">
+        <button
+          v-if="activeLane !== 'library'"
+          type="button"
+          class="compact"
+          @click="activeLane = 'library'"
+        >
+          Show list
+        </button>
+        <button type="button" class="compact" @click="emit('openSettings')">Library folder…</button>
+      </div>
+    </div>
+
+    <div class="filter-toolbar hunt-filters">
+      <span id="needs-you-filter" class="filter-label">Queue</span>
+      <nav class="status-seg" aria-labelledby="needs-you-filter">
+        <template v-for="config in LANES" :key="config.lane">
+          <button
+            v-if="countForLane(config.lane) > 0"
+            type="button"
+            :aria-pressed="activeLane === config.lane"
+            @click="activeLane = config.lane"
+          >
+            <span class="tab-icon" :class="`tone-${config.tone}`" aria-hidden="true">
+              <AppIcon :name="config.icon" />
+            </span>
+            {{ config.label }} <span class="count">{{ countForLane(config.lane) }}</span>
+          </button>
+        </template>
+      </nav>
     </div>
 
     <div
       v-if="activeLane === 'download_gave_up' && reasonGroups.length > 1"
-      class="filter-panel"
+      class="filter-toolbar hunt-filters"
     >
-      <div class="filter-row">
-        <span class="filter-label">Cause</span>
-        <nav class="tabs">
-          <button
-            type="button"
-            :class="{ active: reasonFilter === 'all' }"
-            :aria-pressed="reasonFilter === 'all'"
-            @click="reasonFilter = 'all'"
-          >
-            All <span class="count">{{ items.length }}</span>
-          </button>
-          <button
-            v-for="[reason, count] in reasonGroups"
-            :key="reason"
-            type="button"
-            :class="{ active: reasonFilter === reason }"
-            :aria-pressed="reasonFilter === reason"
-            @click="reasonFilter = reason"
-          >
-            {{ failureReasonLabel(reason) }} <span class="count">{{ count }}</span>
-          </button>
-        </nav>
-      </div>
+      <span class="filter-label">Cause</span>
+      <nav class="status-seg" aria-label="Failure cause">
+        <button
+          type="button"
+          :aria-pressed="reasonFilter === 'all'"
+          @click="reasonFilter = 'all'"
+        >
+          All <span class="count">{{ items.length }}</span>
+        </button>
+        <button
+          v-for="[reason, count] in reasonGroups"
+          :key="reason"
+          type="button"
+          :aria-pressed="reasonFilter === reason"
+          @click="reasonFilter = reason"
+        >
+          {{ failureReasonLabel(reason) }} <span class="count">{{ count }}</span>
+        </button>
+      </nav>
     </div>
 
-    <ListActionBar v-if="visibleItems.length > 0" :hint="activeConfig.hint" :density="true">
+    <ListActionBar
+      v-if="visibleItems.length > 0"
+      :hint="activeLane === 'library' ? (libraryIncident?.detail ?? activeConfig.hint) : activeConfig.hint"
+      :density="true"
+    >
       <button
         v-if="activeLane === 'below_floor'"
         type="button"
@@ -334,36 +373,6 @@ const selectableOnLane = (lane: InboxLane): boolean =>
 </template>
 
 <style scoped>
-.callout {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px;
-  padding: 12px 14px;
-  margin: 0 0 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-}
-.callout.bad {
-  border-color: color-mix(in srgb, var(--bad) 35%, var(--border));
-  background: color-mix(in srgb, var(--bad) 8%, var(--panel));
-}
-.callout-icon {
-  display: flex;
-  align-items: flex-start;
-  padding-top: 2px;
-}
-.callout-body h2 {
-  margin: 0 0 4px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.callout-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
 .empty {
   margin: 10px 0 0;
   font-size: 13px;

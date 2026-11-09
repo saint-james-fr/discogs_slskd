@@ -178,13 +178,13 @@ const actionDisabled = computed(() => {
           <span class="state-dot" :class="item.next.tone" aria-hidden="true" />
           <span class="state-text">{{ item.next.headline }}</span>
         </span>
-        <span v-if="transferDetail" class="state-detail">{{ transferDetail }}</span>
-        <span v-else-if="item.next.detail" class="state-detail">{{ item.next.detail }}</span>
+        <span v-if="transferDetail" class="state-detail" :title="transferDetail">{{ transferDetail }}</span>
+        <span v-else-if="item.next.detail" class="state-detail" :title="item.next.detail">{{ item.next.detail }}</span>
       </span>
 
       <span class="act">
         <button
-          v-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded')"
+          v-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded' || item.next.kind === 'review')"
           type="button"
           :class="actionButtonClass"
           :disabled="actionDisabled"

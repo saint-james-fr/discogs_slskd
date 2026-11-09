@@ -13,7 +13,7 @@
   --l-line-3: #aeaeb2;
   --l-fg: #1d1d1f;
   --l-fg-2: #6e6e73;
-  --l-fg-3: #aeaeb2;
+  --l-fg-3: #86868b;
   --l-accent: #007aff;
   --l-accent-hi: #0066d6;
   --l-accent-soft: #e8f2ff;
@@ -31,6 +31,13 @@
   --l-info: #44567a;
   --l-info-soft: #edf1f8;
   --l-info-line: #c6d2e7;
+  --l-pill-waiting-soft: var(--l-info-soft);
+  --l-pill-waiting: var(--l-info);
+  --l-pill-candidates-soft: #e6eaf2;
+  --l-pill-candidates: #3f5278;
+  --l-placeholder: #6e6e73;
+  --l-accent-button: #0066d6;
+  --l-accent-on-soft: #0059bc;
 
   --d-bg: #1c1c1e;
   --d-chrome: #2c2c2e;
@@ -42,7 +49,7 @@
   --d-line-3: #636366;
   --d-fg: #f5f5f7;
   --d-fg-2: #98989d;
-  --d-fg-3: #636366;
+  --d-fg-3: #8e8e93;
   --d-accent: #0a84ff;
   --d-accent-hi: #409cff;
   --d-accent-soft: #1a2a3d;
@@ -60,6 +67,13 @@
   --d-info: #9fb2da;
   --d-info-soft: #192132;
   --d-info-line: #35486c;
+  --d-pill-waiting-soft: var(--d-info-soft);
+  --d-pill-waiting: var(--d-info);
+  --d-pill-candidates-soft: #1e2430;
+  --d-pill-candidates: #b4c2e4;
+  --d-placeholder: #aeaeb2;
+  --d-accent-button: #006edc;
+  --d-accent-on-soft: #64b5ff;
 
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI Variable Text",
     "Segoe UI", sans-serif;
@@ -68,6 +82,10 @@
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 10px;
+  /* Segmented filters, chips, toolbar selects — one height everywhere (library status row). */
+  --control-h: 24px;
+  --control-font: 12px;
+  --control-pad-x: 10px;
   --rail: 216px;
   --row-h: 52px;
   --col-check: 26px;
@@ -126,6 +144,13 @@
   --danger: var(--bad);
   --danger-bg: var(--bad-soft);
   --danger-border: var(--bad-line);
+  --placeholder: light-dark(var(--l-placeholder), var(--d-placeholder));
+  --pill-waiting-soft: light-dark(var(--l-pill-waiting-soft), var(--d-pill-waiting-soft));
+  --pill-waiting: light-dark(var(--l-pill-waiting), var(--d-pill-waiting));
+  --pill-candidates-soft: light-dark(var(--l-pill-candidates-soft), var(--d-pill-candidates-soft));
+  --pill-candidates: light-dark(var(--l-pill-candidates), var(--d-pill-candidates));
+  --accent-button: light-dark(var(--l-accent-button), var(--d-accent-button));
+  --accent-on-soft: light-dark(var(--l-accent-on-soft), var(--d-accent-on-soft));
 }
 
 /* Absent attribute follows the system. index.html sets this before paint from the same key as theme.ts. */

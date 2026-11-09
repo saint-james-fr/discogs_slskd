@@ -76,7 +76,7 @@ const GROUPS: Group[] = [
   },
 ];
 
-// The group a row belongs to. Every item is in exactly one, so the counts add up to the list length.
+// The group a row belongs to. Hunt loads huntQueue rows only, so counts match the Search queue badge.
 const groupIndexByRelease = computed(() => {
   const byRelease = new Map<number, number>();
   for (const item of props.items) {
@@ -172,26 +172,23 @@ const removeSelected = (): void => {
   <section class="waiting">
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <div class="filter-panel hunt-filters">
-      <div class="filter-row">
-        <span id="waiting-filter" class="filter-label">Group</span>
-        <nav class="tabs" aria-labelledby="waiting-filter">
-          <template v-for="(group, index) in GROUPS" :key="group.key">
-            <button
-              v-if="group.key === DEFAULT_KEY || (countsByGroup[index] ?? 0) > 0"
-              type="button"
-              :class="{ active: activeKey === group.key }"
-              :aria-pressed="activeKey === group.key"
-              @click="activeKey = group.key"
-            >
-              <span class="tab-icon" :class="`tone-${group.tone}`" aria-hidden="true">
-                <AppIcon :name="group.icon" />
-              </span>
-              {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
-            </button>
-          </template>
-        </nav>
-      </div>
+    <div class="filter-toolbar hunt-filters">
+      <span id="waiting-filter" class="filter-label">Group</span>
+      <nav class="status-seg" aria-labelledby="waiting-filter">
+        <template v-for="(group, index) in GROUPS" :key="group.key">
+          <button
+            v-if="group.key === DEFAULT_KEY || (countsByGroup[index] ?? 0) > 0"
+            type="button"
+            :aria-pressed="activeKey === group.key"
+            @click="activeKey = group.key"
+          >
+            <span class="tab-icon" :class="`tone-${group.tone}`" aria-hidden="true">
+              <AppIcon :name="group.icon" />
+            </span>
+            {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
+          </button>
+        </template>
+      </nav>
     </div>
 
     <ListActionBar

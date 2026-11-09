@@ -67,9 +67,10 @@
 }
 
 .release-grid .state-detail {
-  color: var(--fg-3);
-  font-size: 11.5px;
-  line-height: 1.35;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.4;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -94,8 +95,8 @@
 
 .release-grid .rec-meta {
   min-width: 0;
-  color: var(--fg-3);
-  font-size: 11.5px;
+  color: var(--fg-2);
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -106,9 +107,62 @@
   justify-content: flex-end;
 }
 
+.release.is-selected .rec-meta,
+.release.is-selected .state-detail {
+  color: var(--fg);
+}
+
 .release-grid .act .btn-text {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .release-grid {
+    grid-template-columns: var(--col-check, 26px) var(--col-cover, 36px) minmax(0, 1fr);
+    grid-template-areas:
+      "check cover rec"
+      "state state state"
+      "act act act";
+    column-gap: 8px;
+    row-gap: 6px;
+    padding: 8px 4px;
+    align-items: center;
+  }
+
+  .release-grid > input[type="checkbox"],
+  .release-grid > .check-pad {
+    grid-area: check;
+    align-self: start;
+  }
+
+  .release-grid > .thumb-cell {
+    grid-area: cover;
+  }
+
+  .release-grid > .rec {
+    grid-area: rec;
+  }
+
+  .release-grid > .state {
+    grid-area: state;
+  }
+
+  .release-grid > .act {
+    grid-area: act;
+    justify-content: flex-start;
+  }
+
+  .release-grid .act .btn-text {
+    white-space: normal;
+    text-align: left;
+    line-height: 1.3;
+  }
+}
+
+/* Fixed-height virtual rows: never paint outside the slot. */
+.virtual-list > .release {
+  overflow: hidden;
 }

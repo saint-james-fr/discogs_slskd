@@ -1025,6 +1025,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
 
     const includeFacets = query["facets"] !== "0";
+    const huntQueue = query["huntQueue"] === "1" || query["huntQueue"] === "true";
 
     const laneParam = query["lane"];
     let lane: InboxLane | undefined;
@@ -1054,6 +1055,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         offset,
         includeFacets,
         ...(lane !== undefined ? { lane } : {}),
+        ...(huntQueue ? { huntQueue: true } : {}),
       },
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),

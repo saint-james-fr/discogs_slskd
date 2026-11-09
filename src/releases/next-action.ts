@@ -1,5 +1,6 @@
 import type { ReleaseStatus } from "../db/schema.ts";
 import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
+import { FAILURE_REASON, type FailureReason } from "./failure-reason.ts";
 
 export type NextActionKind =
   | "none"
@@ -35,6 +36,7 @@ type NextActionInput = {
   allCandidatesBelowFloor: boolean;
   hasContestedCandidates: boolean;
   failureKind: FailureKind | null;
+  failureReason: FailureReason | null;
   libraryPath: string | null;
   filesDone: number | null;
   filesTotal: number | null;
@@ -75,6 +77,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     allCandidatesBelowFloor,
     hasContestedCandidates,
     failureKind,
+    failureReason,
     libraryPath,
     filesDone,
     filesTotal,
@@ -119,11 +122,21 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
   }
 
   if (status === "failed") {
+    if (failureReason === FAILURE_REASON.library_move) {
+      return {
+        kind: "review",
+        headline: "Could not file",
+        detail: statusMessage ?? "Finished download could not be moved into the library.",
+        label: "See details",
+        tone: "bad",
+      };
+    }
     const isSearch = failureKind === FAILURE_KIND.search;
+    const shortHeadline = isSearch ? "Search stopped" : "Download stopped";
     return {
       kind: isSearch ? "fix_terms" : "try_peer",
-      headline: headlineForStatus(status, statusMessage),
-      detail: isSearch ? "Change the terms and hunt again." : "Try another peer or hunt again.",
+      headline: shortHeadline,
+      detail: statusMessage ?? (isSearch ? "Change the terms and hunt again." : "Try another peer or hunt again."),
       label: isSearch ? "Fix the terms" : "Try another peer",
       tone: "bad",
     };

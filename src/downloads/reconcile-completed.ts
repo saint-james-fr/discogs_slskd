@@ -1,0 +1,86 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { DOWNLOAD_STATE } from "../db/schema.ts";
+import { emitChange } from "../live/events.ts";
+import { looseTrackKeyOf } from "../search/track-key.ts";
+import type { DownloadDeps } from "./deps.ts";
+import { artistOf } from "./switch-candidate.ts";
+
+type CompletedRow = {
+  id: number;
+  staging_dir: string | null;
+  local_path: string | null;
+  remote_filename: string;
+};
+
+const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
+
+const sourceReady = (deps: DownloadDeps, row: CompletedRow): boolean => {
+  if (row.local_path !== null && existsSync(row.local_path)) return true;
+  if (row.staging_dir === null) return false;
+  return existsSync(join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename)));
+};
+
+// Duplicate completed rows (hedging, failover, re-queue) share a track. Keep one copy that is still on disk;
+// drop the rest. Rows with no on-disk copy and no sibling that has one become failed so retry can fetch again.
+export const reconcileCompletedCopies = (deps: DownloadDeps, releaseId: number): number => {
+  const { db } = deps;
+  const artist = artistOf(db, releaseId);
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.staging_dir, d.local_path, cf.remote_filename
+       FROM downloads d
+       JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       WHERE d.release_id = ? AND d.state = 'completed'
+       ORDER BY d.id`,
+    )
+    .all(releaseId) as CompletedRow[];
+  if (rows.length === 0) return 0;
+
+  const byTrack = new Map<string, CompletedRow[]>();
+  for (const row of rows) {
+    const loose = looseTrackKeyOf(row.remote_filename, artist);
+    const bucket = loose === "" ? `__id:${row.id}` : loose;
+    const group = byTrack.get(bucket) ?? [];
+    group.push(row);
+    byTrack.set(bucket, group);
+  }
+
+  const now = new Date().toISOString();
+  const supersede = db.prepare("UPDATE downloads SET state = ?, error_message = NULL, updated_at = ? WHERE id = ?");
+  const fail = db.prepare("UPDATE downloads SET state = ?, error_message = ?, updated_at = ? WHERE id = ?");
+  let changes = 0;
+
+  for (const group of byTrack.values()) {
+    const ready = group.filter((row) => sourceReady(deps, row));
+    if (ready.length > 0) {
+      const keeper = ready.reduce((left, right) => (left.id < right.id ? left : right));
+      for (const row of group) {
+        if (row.id === keeper.id) continue;
+        supersede.run(DOWNLOAD_STATE.superseded, now, row.id);
+        changes += 1;
+      }
+      continue;
+    }
+
+    for (const row of group) {
+      fail.run(DOWNLOAD_STATE.failed, "Downloaded file not found on disk. Retry.", now, row.id);
+      changes += 1;
+    }
+  }
+
+  if (changes > 0) emitChange({ kind: "release", releaseId });
+  return changes;
+};
+
+export const coverCompletedRows = (deps: DownloadDeps): number[] => {
+  const releaseIds = deps.db
+    .prepare("SELECT DISTINCT release_id FROM downloads WHERE state = 'completed'")
+    .all() as { release_id: number }[];
+  const touched: number[] = [];
+  for (const { release_id } of releaseIds) {
+    if (reconcileCompletedCopies(deps, release_id) > 0) touched.push(release_id);
+  }
+  return touched;
+};

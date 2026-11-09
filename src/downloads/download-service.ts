@@ -1,5 +1,8 @@
 import { RELEASE_STATUS } from "../db/schema.ts";
+import { FAILURE_REASON } from "../releases/failure-reason.ts";
 import { autoRetryFailedReleases, resetAutoRetryAttempts } from "./auto-retry.ts";
+import { reconcileCompletedCopies } from "./reconcile-completed.ts";
+import { settleRelease } from "./settle-release.ts";
 import { cancelDownloads, type CancelResult } from "./cancel-downloads.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { createLinkMonitor } from "./link-check.ts";
@@ -78,7 +81,17 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
       // After the poll, so a release that just failed is settled and in the list of candidates for a retry.
       await autoRetryFailedReleases(deps.db, (releaseId) => retryRelease(releaseId, false));
     },
-    recover: () => markInterruptedDownloads(deps),
+    recover: () => {
+      const interrupted = markInterruptedDownloads(deps);
+      const stuck = deps.db
+        .prepare("SELECT release_id FROM releases WHERE status = 'failed' AND failure_reason = ?")
+        .all(FAILURE_REASON.library_move) as { release_id: number }[];
+      for (const { release_id } of stuck) {
+        reconcileCompletedCopies(deps, release_id);
+        settleRelease(deps, release_id);
+      }
+      return interrupted;
+    },
   };
   return service;
 };

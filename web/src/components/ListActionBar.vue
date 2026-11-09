@@ -23,10 +23,10 @@ const hasBar = computed(() => hasActions.value || props.density);
       </slot>
     </div>
     <div v-if="hasBar" class="list-head-bar">
+      <ListDensityToggle v-if="density" class="list-density" />
       <div v-if="hasActions" class="list-actions">
         <slot />
       </div>
-      <ListDensityToggle v-if="density" class="list-density" />
     </div>
   </div>
 </template>

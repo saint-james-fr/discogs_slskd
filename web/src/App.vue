@@ -5,6 +5,7 @@ import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/
 import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { SettingsResponse } from "../../src/app.ts";
 import type { SkippedRelease } from "../../src/batches/batch-runner.ts";
+import type { InboxLane } from "../../src/releases/inbox-lanes.ts";
 import type {
   DecadeFilter,
   ListReleasesResult,
@@ -97,11 +98,10 @@ const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020
 // First-letter filter. "#" is artists that do not start with a letter, so it comes first.
 const LETTER_OPTIONS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const TRANSFER_STATUSES: ReleaseStatus[] = ["queued", "downloading"];
+const TRANSFER_FILTER_STATUSES = new Set<ReleaseStatus | "all">([...TRANSFER_STATUSES, "failed", "all"]);
 // The Collection lists every release. No good match stays here rather than on the Failed page: the search ran fine,
 // nothing broke, and the genre and style filters are how you find better terms for it.
 const COLLECTION_STATUSES: ReleaseStatus[] = [...STATUS_ORDER];
-// The Waiting view: queued for search, being searched, or searched and waiting for a candidate to be picked.
-const WAITING_STATUSES: ReleaseStatus[] = ["search_queued", "searching", "candidates_found"];
 const WAITING_LIMIT = 500;
 
 // The setup wizard owns its own path and is shown instead of a view, not as one of them.
@@ -109,7 +109,9 @@ const isSetup = ref(isSetupPath(window.location.pathname));
 
 // An unknown path is not a page. Clear it before anything reads the address bar again.
 const initialView = isSetup.value ? "library" : parseRoute(window.location.pathname);
-if (!isSetup.value && initialView === null) window.history.replaceState(null, "", pathOf("library"));
+if (!isSetup.value && initialView === null && parseReleaseId(window.location.pathname) === null) {
+  window.history.replaceState(null, "", pathOf("library"));
+}
 
 // Filters live in the URL, so a filtered view is a link and reload keeps it. An unparseable value is dropped on
 // read and the cleaned address is written back once (see query.ts).
@@ -146,6 +148,8 @@ const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
 const styleCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
+const needsYouLanePref = ref<InboxLane | null>(null);
+
 const inboxCounts = ref<InboxCounts>({
   library: 0,
   contested: 0,
@@ -231,7 +235,7 @@ const queueLabel = computed(() => {
     return `Searching ${running.completed} of ${running.total}${waiting}`;
   }
   if (queue.value.queued > 0) return "Starting the next search…";
-  return "No search is running.";
+  return "";
 });
 
 const selectionLabel = computed(() => (isQueueBusy.value ? queueLabel.value : `${selectedCount.value} selected`));
@@ -304,13 +308,16 @@ const writeUrl = (): void => {
 
 const pickHuntStage = (stage: HuntStage): void => {
   huntStage.value = stage;
+  if (stage === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
+    statusFilter.value = "all";
+  }
   writeUrl();
 };
 
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
 const loadWaiting = async (): Promise<void> => {
   try {
-    const result = await fetchReleases({ statuses: WAITING_STATUSES, limit: WAITING_LIMIT, offset: 0, facets: false });
+    const result = await fetchReleases({ huntQueue: true, limit: WAITING_LIMIT, offset: 0, facets: false });
     waitingItems.value = result.items;
     waitingTotal.value = result.total;
     counts.value = result.counts;
@@ -353,7 +360,7 @@ const load = async (): Promise<void> => {
 const goToPage = (next: number): void => {
   page.value = next;
   writeUrl();
-  window.scrollTo({ top: 0 });
+  document.querySelector<HTMLElement>(".main")?.scrollTo({ top: 0 });
   void load();
 };
 
@@ -537,21 +544,28 @@ const DOWNLOAD_TABS: { value: ReleaseStatus | "all"; label: string; icon: IconNa
 // Counts come from the active set, not the collection: this page never lists a finished record.
 const downloadTabCount = (value: ReleaseStatus | "all"): number =>
   value === "all"
-    ? activeDownloads.value.length
+    ? activeDownloads.value.filter((row) => TRANSFER_STATUSES.includes(row.status)).length
     : activeDownloads.value.filter((row) => row.status === value).length;
 
 // Filtering happens here, not on the server: the active set is bounded (it only holds unfinished work).
+// "Active" is queued plus downloading only. Failed has its own tab — same rows, different slice.
 const visibleDownloads = computed(() =>
   statusFilter.value === "all"
-    ? activeDownloads.value
+    ? activeDownloads.value.filter((row) => TRANSFER_STATUSES.includes(row.status))
     : activeDownloads.value.filter((row) => row.status === statusFilter.value),
 );
 
-const emptyDownloadsMessage = computed(() =>
-  statusFilter.value === "all"
-    ? "Nothing is downloading or queued. Finished releases are in the Collection, under Downloaded."
-    : `Nothing is ${statusFilter.value === "queued" ? "queued" : statusFilter.value}.`,
-);
+const emptyDownloadsMessage = computed(() => {
+  if (statusFilter.value !== "all") {
+    return `Nothing is ${statusFilter.value === "queued" ? "queued" : statusFilter.value}.`;
+  }
+  const failedCount = activeDownloads.value.filter((row) => row.status === "failed").length;
+  if (failedCount > 0) {
+    const noun = failedCount === 1 ? "transfer" : "transfers";
+    return `Nothing is queued or downloading. ${failedCount} failed ${noun} — use the Failed tab.`;
+  }
+  return "Nothing is downloading or queued. Finished releases are in the Collection, under Downloaded.";
+});
 
 // Cancelling from the table needs the release id, which the row already has.
 const cancelTransferAction = (releaseId: number): Promise<void> => cancelDownloadAction(releaseId);
@@ -607,31 +621,111 @@ const pageBlurb = computed(() => {
   if (view.value === "settings") {
     return "Connections, the collection, and the rules for search, quality and retries.";
   }
-  if (view.value === "search") {
-    return "Soulseek, not your library. Discogs names the release, or the words are used as typed.";
-  }
+  return null;
+});
+
+// KPI strip under the title — Library keeps its strip above the list; other views use the header.
+const headerPageSummary = computed((): PageSummaryItem[] => {
   if (view.value === "needs-you") {
-    return `${needsYouCount.value} releases waiting on a choice or a fix`;
+    const c = inboxCounts.value;
+    const items: PageSummaryItem[] = [];
+    if (c.library > 0) {
+      items.push({
+        label: "Can't file",
+        value: c.library,
+        icon: "alert",
+        tone: "failed",
+        target: { view: "needs-you", lane: "library" },
+      });
+    }
+    if (c.contested > 0) {
+      items.push({
+        label: "Sources disagree",
+        value: c.contested,
+        icon: "sliders",
+        tone: "attention",
+        target: { view: "needs-you", lane: "contested" },
+      });
+    }
+    if (c.below_floor > 0) {
+      items.push({
+        label: "Under your floor",
+        value: c.below_floor,
+        icon: "minus-circle",
+        tone: "attention",
+        target: { view: "needs-you", lane: "below_floor" },
+      });
+    }
+    if (c.search_failed > 0) {
+      items.push({
+        label: "Search errored",
+        value: c.search_failed,
+        icon: "search",
+        tone: "failed",
+        target: { view: "needs-you", lane: "search_failed" },
+      });
+    }
+    if (c.download_gave_up > 0) {
+      items.push({
+        label: "Download gave up",
+        value: c.download_gave_up,
+        icon: "x-circle",
+        tone: "failed",
+        target: { view: "needs-you", lane: "download_gave_up" },
+      });
+    }
+    return items;
   }
   if (view.value === "handling") {
-    return `${handlingCount.value} failed downloads auto-retry is still working on`;
+    const total = handlingCount.value;
+    return total > 0 ? [{ label: "Auto-retrying", value: total, icon: "refresh", tone: "waiting" }] : [];
   }
-  return null;
+  if (isHuntQueue.value && queue.value.running === null) {
+    if (queue.value.queued > 0) {
+      return [{ label: "Starting next search", value: queue.value.queued, icon: "clock", tone: "waiting" }];
+    }
+    const c = inboxCounts.value;
+    const items: PageSummaryItem[] = [];
+    if (c.contested > 0) {
+      items.push({
+        label: "Sources disagree",
+        value: c.contested,
+        icon: "sliders",
+        tone: "attention",
+        target: { view: "needs-you", lane: "contested" },
+      });
+    }
+    if (c.below_floor > 0) {
+      items.push({
+        label: "Under your floor",
+        value: c.below_floor,
+        icon: "minus-circle",
+        tone: "attention",
+        target: { view: "needs-you", lane: "below_floor" },
+      });
+    }
+    return items;
+  }
+  return [];
 });
 
-const huntQueueNote = computed(() => {
-  if (!isHuntQueue.value || queue.value.running !== null) return null;
-  if (queue.value.queued > 0) return "Starting the next search…";
-  return null;
-});
+const openNeedsYouLane = (lane: InboxLane): void => {
+  needsYouLanePref.value = lane;
+  if (view.value === "needs-you") return;
+  window.history.pushState(null, "", pathOf("needs-you"));
+  activate("needs-you");
+};
 
-// Summary strip only on Library — Hunt and Needs you already expose counts in their segmented filters.
+const onPageSummaryActivate = (item: PageSummaryItem): void => {
+  if (item.target?.view === "needs-you") openNeedsYouLane(item.target.lane);
+};
+
 const pageSummary = computed((): PageSummaryItem[] => {
   if (!isLibraryView.value) return [];
   return [
-    { label: "Records", value: collectionTotal.value, icon: "library", tone: "neutral" },
+    { label: "Records", value: collectionTotal.value, icon: "library", tone: "active" },
     { label: "In library", value: countFor("downloaded"), icon: STATUS_ICONS.downloaded, tone: STATUS_TONES.downloaded },
-    { label: "Never hunted", value: countFor("not_searched"), icon: STATUS_ICONS.not_searched, tone: STATUS_TONES.not_searched },
+    { label: "Never hunted", value: countFor("not_searched"), icon: STATUS_ICONS.not_searched, tone: "waiting" },
   ];
 });
 
@@ -912,6 +1006,7 @@ const activate = (next: AppView): void => {
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
 const showView = (next: AppView): void => {
   if (next === view.value) return;
+  if (next !== "needs-you") needsYouLanePref.value = null;
   window.history.pushState(null, "", `${pathOf(next)}`);
   activate(next);
 };
@@ -1180,7 +1275,12 @@ onMounted(async () => {
   } catch {
     // Keep the default batch and page sizes if the config endpoint is unreachable.
   }
+  if (isHuntTransfers.value && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
+    statusFilter.value = "all";
+    writeUrl();
+  }
   // Both lists, so the Waiting badge is right on a cold load of any page, not only after visiting the Collection.
+  applyRoute();
   await refreshAll();
   // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
   await refreshQueue();
@@ -1237,7 +1337,7 @@ const leaveSetup = async (): Promise<void> => {
       <div class="main-column">
       <div
         class="main"
-        :class="{ 'library-drop-active': isLibraryCsvDrag }"
+        :class="{ 'library-drop-active': isLibraryCsvDrag, 'is-release-review': reviewReleaseId !== null }"
         @dragenter="onMainDragEnter"
         @dragleave="onMainDragLeave"
         @dragover.prevent
@@ -1258,13 +1358,13 @@ const leaveSetup = async (): Promise<void> => {
       :class="{
         'library-header': isLibraryView,
         'hunt-header': isHuntView,
-        'has-summary': pageSummary.length > 0 && !isLibraryView,
+        'has-summary': headerPageSummary.length > 0,
       }"
     >
       <div class="page-header-top">
         <div class="page-title">
           <h1>{{ viewTitle }}</h1>
-          <p v-if="pageBlurb" class="page-blurb muted">{{ pageBlurb }}</p>
+          <p v-if="pageBlurb" class="page-intro-card">{{ pageBlurb }}</p>
         </div>
         <p v-if="huntBatchLabel" class="hunt-batch pill tone-active" role="status">
           <AppIcon name="search" />
@@ -1291,7 +1391,9 @@ const leaveSetup = async (): Promise<void> => {
           <span class="count">{{ activeDownloadsTotal }}</span>
         </button>
       </div>
-      <p v-if="huntQueueNote" class="page-meta muted" role="status">{{ huntQueueNote }}</p>
+      <div v-if="headerPageSummary.length > 0" class="page-summary-wrap">
+        <PageSummaryStrip :items="headerPageSummary" @activate="onPageSummaryActivate" />
+      </div>
       <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
       <LiveStatus />
     </header>
@@ -1307,6 +1409,7 @@ const leaveSetup = async (): Promise<void> => {
 
     <NeedsYouView
       v-else-if="view === 'needs-you'"
+      :initial-lane="needsYouLanePref"
       :counts="inboxCounts"
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
@@ -1336,31 +1439,27 @@ const leaveSetup = async (): Promise<void> => {
     <ManualSearchView
       v-else-if="view === 'search'"
       :queue-label="queueLabel"
-      :discogs-configured="discogsConfigured"
       @review="openReview"
       @started="manualSearchStarted"
     />
 
     <template v-else-if="view === 'hunt' && huntStage === 'transfers'">
-      <div class="filter-panel hunt-filters">
-        <div class="filter-row">
-          <span class="filter-label" id="download-filter-label">Stage</span>
-          <nav class="tabs" aria-labelledby="download-filter-label">
-            <button
-              v-for="tab in DOWNLOAD_TABS"
-              :key="tab.value"
-              type="button"
-              :class="{ active: statusFilter === tab.value }"
-              :aria-pressed="statusFilter === tab.value"
-              @click="pickStatus(tab.value)"
-            >
-              <span class="tab-icon" :class="`tone-${tab.tone}`" aria-hidden="true">
-                <AppIcon :name="tab.icon" />
-              </span>
-              {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
-            </button>
-          </nav>
-        </div>
+      <div class="filter-toolbar hunt-filters">
+        <span class="filter-label" id="download-filter-label">Stage</span>
+        <nav class="status-seg" aria-labelledby="download-filter-label">
+          <button
+            v-for="tab in DOWNLOAD_TABS"
+            :key="tab.value"
+            type="button"
+            :aria-pressed="statusFilter === tab.value"
+            @click="pickStatus(tab.value)"
+          >
+            <span class="tab-icon" :class="`tone-${tab.tone}`" aria-hidden="true">
+              <AppIcon :name="tab.icon" />
+            </span>
+            {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
+          </button>
+        </nav>
       </div>
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
@@ -1648,11 +1747,20 @@ const leaveSetup = async (): Promise<void> => {
 .page-header h1 {
   margin: 0;
 }
-.page-blurb {
-  margin: 4px 0 0;
+.page-intro-card {
+  margin: 8px 0 0;
   max-width: 36rem;
+  padding: 8px 14px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel-2) 88%, var(--bg));
+  box-shadow: var(--shadow-sm);
   font-size: 13px;
   line-height: 1.45;
+  color: var(--fg-2);
+}
+.page-summary-wrap {
+  width: 100%;
 }
 .page-aside {
   display: flex;
@@ -1681,17 +1789,8 @@ const leaveSetup = async (): Promise<void> => {
   margin-left: auto;
   color: var(--accent-text);
 }
-.search-field {
+.library-toolbar .search-field {
   flex: 1;
-  position: relative;
-  display: flex;
-  align-items: center;
-  color: var(--muted);
-}
-.search-field svg {
-  position: absolute;
-  left: 8px;
-  pointer-events: none;
 }
 .sort-field {
   display: flex;
@@ -1707,7 +1806,7 @@ const leaveSetup = async (): Promise<void> => {
   list-style: none;
   padding: 0;
   margin: 0;
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--hairline);
 }
 .footer {
   display: flex;

@@ -93,6 +93,22 @@ export type ListReleasesQuery = {
   includeFacets?: boolean;
   // Needs you and Handling lists. Ignores status/statuses when set.
   lane?: InboxLane;
+  // Hunt search queue: search_queued, searching, and plain candidates_found only. Contested and below-floor copies live under Needs you.
+  huntQueue?: boolean;
+};
+
+const HUNT_QUEUE_STATUSES: readonly ReleaseStatus[] = [
+  RELEASE_STATUS.search_queued,
+  RELEASE_STATUS.searching,
+  RELEASE_STATUS.candidates_found,
+];
+
+const isHuntQueueItem = (item: ReleaseListItem): boolean => {
+  if (item.status === RELEASE_STATUS.search_queued || item.status === RELEASE_STATUS.searching) return true;
+  if (item.status === RELEASE_STATUS.candidates_found) {
+    return !item.allCandidatesBelowFloor && !item.hasContestedCandidates;
+  }
+  return false;
 };
 
 export type SortKey = "artist" | "title" | "year" | "added";
@@ -464,6 +480,27 @@ const contestedOnly = (
   return { contested, missingTracklists };
 };
 
+export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): number => {
+  const countStatus = (status: ReleaseStatus): number =>
+    (
+      db.prepare("SELECT COUNT(*) AS n FROM releases WHERE in_collection = 1 AND status = ?").get(status) as { n: number }
+    ).n;
+  const queued = countStatus(RELEASE_STATUS.search_queued);
+  const searching = countStatus(RELEASE_STATUS.searching);
+  const ids = (
+    db
+      .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?")
+      .all(RELEASE_STATUS.candidates_found) as { release_id: number }[]
+  ).map((row) => row.release_id);
+  const below = belowFloorOnly(db, ids, offlinePeers);
+  const { contested } = contestedOnly(db, ids);
+  let plainCandidates = 0;
+  for (const releaseId of ids) {
+    if (!below.has(releaseId) && !contested.has(releaseId)) plainCandidates += 1;
+  }
+  return queued + searching + plainCandidates;
+};
+
 const toItem = (  row: ReleaseRow,
   progress: ReleaseProgress | null,
   movesOn: MovesOn | null,
@@ -512,6 +549,7 @@ const toItem = (  row: ReleaseRow,
           ? FAILURE_KIND.download
           : FAILURE_KIND.search
         : null,
+    failureReason: row.failure_reason as FailureReason | null,
     libraryPath: row.library_path,
     filesDone: progress?.filesDone ?? null,
     filesTotal: progress?.filesTotal ?? null,
@@ -609,30 +647,36 @@ export const listReleases = (
   movesOn: Map<number, QueuedMovesOn> = new Map(),
   offlinePeers: ReadonlySet<string> = new Set(),
 ): ListReleasesResult => {
-  const laneClauses = query.lane === undefined ? [] : inboxLaneClauses(query.lane);
+  const huntQueue = query.huntQueue === true;
+  const listQuery: ListReleasesQuery = huntQueue
+    ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
+    : query;
+  const laneClauses = listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane);
   const baseClauses =
-    query.lane === undefined
-      ? [IN_COLLECTION, ...baseClausesOf(query)]
-      : [IN_COLLECTION, ...laneClauses, ...searchClause(query.q), ...letterClause(query.letter)];
+    listQuery.lane === undefined
+      ? [IN_COLLECTION, ...baseClausesOf(listQuery)]
+      : [IN_COLLECTION, ...laneClauses, ...searchClause(listQuery.q), ...letterClause(listQuery.letter)];
   const base = whereOf(baseClauses);
   // The genre counts ignore their own filter, like the decade counts ignore theirs.
-  const withoutGenres = whereOf([...baseClauses, ...decadeClause(query.decades)]);
+  const withoutGenres = whereOf([...baseClauses, ...decadeClause(listQuery.decades)]);
   const filtered =
-    query.lane === undefined
-      ? selectionWhere(query)
+    listQuery.lane === undefined
+      ? selectionWhere(listQuery)
       : whereOf([
           ...baseClauses,
-          ...decadeClause(query.decades),
-          ...tagClause("genres", query.genres),
-          ...tagClause("styles", query.styles),
+          ...decadeClause(listQuery.decades),
+          ...tagClause("genres", listQuery.genres),
+          ...tagClause("styles", listQuery.styles),
         ]);
 
   const total =
-    query.lane === undefined
-      ? (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n
-      : laneTotal(db, query.lane, offlinePeers);
+    huntQueue
+      ? huntQueueTotal(db, offlinePeers)
+      : listQuery.lane === undefined
+        ? (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n
+        : laneTotal(db, listQuery.lane, offlinePeers);
 
-  const pageRows = listPageRows(db, filtered, query.sort, query.limit, query.offset);
+  const pageRows = listPageRows(db, filtered, listQuery.sort, listQuery.limit, listQuery.offset);
   const failedIds = pageRows
     .filter((row) => row.status === RELEASE_STATUS.failed)
     .map((row) => row.release_id);
@@ -662,7 +706,7 @@ export const listReleases = (
     counts[row.status] = row.n;
   }
 
-  const includeFacets = query.includeFacets !== false;
+  const includeFacets = listQuery.includeFacets !== false;
   const decadeCounts: Record<string, number> = {};
   let genreCounts: Record<string, number> = {};
   let styleCounts: Record<string, number> = {};
@@ -680,8 +724,8 @@ export const listReleases = (
     genreCounts = facetCounts(db, "genres", withoutGenres);
     const stylesWhere = whereOf([
       ...baseClauses,
-      ...decadeClause(query.decades),
-      ...tagClause("genres", query.genres),
+      ...decadeClause(listQuery.decades),
+      ...tagClause("genres", listQuery.genres),
     ]);
     styleCounts = facetCounts(db, "styles", stylesWhere);
   }
@@ -689,8 +733,11 @@ export const listReleases = (
   let items = rows.map((row) =>
     toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested),
   );
-  if (query.lane === "contested" || query.lane === "below_floor") {
-    items = items.filter((item) => isInboxLane(query.lane!, item));
+  if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
+    items = items.filter((item) => isInboxLane(listQuery.lane!, item));
+  }
+  if (huntQueue) {
+    items = items.filter(isHuntQueueItem);
   }
 
   return {

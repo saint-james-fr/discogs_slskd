@@ -175,7 +175,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   gap: 8px;
   padding: 8px;
   border-bottom: 0.5px solid var(--hairline);
-  color: var(--fg-3);
+  color: var(--fg-2);
 }
 
 .command-search input {
@@ -184,8 +184,12 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   border: none;
   background: none;
   color: var(--fg);
-  font-size: 14px;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .command-list {
@@ -220,7 +224,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
 }
 
 .command-detail {
-  color: var(--fg-3);
+  color: var(--fg-2);
   font-size: 12px;
   justify-self: end;
 }

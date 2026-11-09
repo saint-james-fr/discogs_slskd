@@ -15,11 +15,22 @@
   }
 }
 
-/* Top bar. The icon rail's font-size: 0 and a narrow dest column leave a blank strip. */
+/* Top bar: brand + compact actions on one row, page links in a horizontal strip below. */
 @media (max-width: 900px) {
   .rail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand actions"
+      "nav nav";
     align-items: center;
-    gap: 4px;
+    gap: 8px 12px;
+    padding: 10px 12px;
+  }
+
+  .rail-brand-wrap {
+    grid-area: brand;
+    padding: 0;
   }
 
   .rail-brand-wrap .brand-name {
@@ -27,31 +38,87 @@
   }
 
   .rail-dest {
-    flex: 1 0 100%;
+    grid-area: nav;
     flex-direction: row;
-    flex-wrap: wrap;
-    order: 2;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .rail-dest::-webkit-scrollbar {
+    display: none;
   }
 
   .rail-foot {
+    grid-area: actions;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
     width: auto;
-    margin-left: auto;
+    margin: 0;
+    padding: 0;
+    border-top: 0;
   }
 
-  .rail a,
-  .rail button {
+  .rail-dest a {
+    flex-shrink: 0;
     font-size: 13px;
     grid-template-columns: 16px auto;
     justify-items: start;
     width: auto;
-    padding: 6px 8px;
+    padding: 6px 10px;
+    white-space: nowrap;
     color: var(--fg-2);
+  }
+
+  .rail-foot button,
+  .rail-foot > a {
+    flex-shrink: 0;
+    width: auto;
+    padding: 8px;
+    font-size: 0;
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .library-toolbar {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .status-seg {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    scrollbar-width: none;
+  }
+
+  .status-seg::-webkit-scrollbar {
+    display: none;
+  }
+
+  .status-seg button {
+    flex-shrink: 0;
   }
 }
 
 @media (max-width: 720px) {
   .main {
     padding: 12px 14px 88px;
+    overflow-x: clip;
+  }
+
+  .main-column {
+    min-width: 0;
+    overflow-x: clip;
   }
 
   .page-header-top {
@@ -78,9 +145,17 @@
     padding-right: 8px;
   }
 
+  .filter-toolbar {
+    width: 100%;
+    max-width: 100%;
+    align-items: flex-start;
+  }
+
   .filter-row {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
+    width: 100%;
+    max-width: 100%;
     gap: 8px;
   }
 
@@ -89,13 +164,20 @@
     padding-top: 0;
   }
 
-  .filter-row .tabs {
-    display: flex;
+  .filter-row .status-seg {
+    flex: 0 1 auto;
+    display: inline-flex;
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 2px;
+    width: fit-content;
     max-width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .filter-row .status-seg::-webkit-scrollbar {
+    display: none;
   }
 
   .chips {
@@ -123,8 +205,12 @@
     font-size: 20px;
   }
 
-  .page-blurb {
+  .page-intro-card {
     max-width: none;
+  }
+
+  .page-summary-wrap {
+    width: 100%;
   }
 
   .list-head-bar {
@@ -135,13 +221,10 @@
     max-width: none;
   }
 
-  .list-head .list-density {
-    margin-left: 0;
-  }
-
   .list-actions {
     width: 100%;
-    justify-content: flex-start;
+    margin-left: 0;
+    justify-content: flex-end;
   }
 
   .list-actions .primary {
@@ -173,22 +256,9 @@
     min-width: 0;
   }
 
-  .status-seg,
   .density,
   .hunt-stages {
     max-width: 100%;
-  }
-
-  .status-seg {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    width: 100%;
-  }
-
-  .status-seg button {
-    flex-shrink: 0;
   }
 
   .filter-panel,
@@ -236,7 +306,7 @@
     max-width: 100%;
   }
 
-  .tabs button {
+  .filter-row .status-seg button {
     flex-shrink: 0;
     max-width: min(100%, 20rem);
     white-space: normal;
@@ -250,5 +320,22 @@
     font-size: 12px;
     white-space: normal;
     line-height: 1.25;
+  }
+
+  .rail {
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+
+  .rail-dest a {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .rail-brand-wrap .brand-name {
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

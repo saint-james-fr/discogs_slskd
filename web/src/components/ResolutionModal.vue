@@ -140,8 +140,9 @@ const fileMeta = (file: ResolutionFile): string =>
 </script>
 
 <template>
-  <div class="backdrop" role="presentation">
-    <section ref="modalRef" class="modal" role="dialog" aria-modal="true" aria-labelledby="resolution-title">
+  <Teleport to="body">
+    <div class="backdrop" role="presentation">
+      <section ref="modalRef" class="modal" role="dialog" aria-modal="true" aria-labelledby="resolution-title">
       <header class="modal-header">
         <div>
           <h2 id="resolution-title">{{ heading }}</h2>
@@ -195,7 +196,7 @@ const fileMeta = (file: ResolutionFile): string =>
         </p>
         <button
           type="button"
-          class="primary"
+          class="choose"
           :disabled="isBusy || !canQueueMix"
           @click="mix"
         >
@@ -250,7 +251,13 @@ const fileMeta = (file: ResolutionFile): string =>
             </li>
           </ul>
 
-          <button type="button" class="primary choose" :disabled="isBusy" @click="choose(candidate)">
+          <button
+            type="button"
+            class="choose"
+            :class="{ primary: candidate.rank === 1 }"
+            :disabled="isBusy"
+            @click="choose(candidate)"
+          >
             <AppIcon name="download" />
             Download {{ candidate.fileCount }} {{ candidate.fileCount === 1 ? "file" : "files" }}
           </button>
@@ -258,8 +265,9 @@ const fileMeta = (file: ResolutionFile): string =>
       </div>
 
       <p v-else-if="resolution" class="muted">No candidates in the latest search.</p>
-    </section>
-  </div>
+      </section>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -270,15 +278,19 @@ const fileMeta = (file: ResolutionFile): string =>
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background: color-mix(in srgb, var(--fg) 32%, transparent);
-  z-index: 20;
+  z-index: 55;
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  backdrop-filter: saturate(150%) blur(20px);
+  -webkit-backdrop-filter: saturate(150%) blur(20px);
 }
 .modal {
   width: min(1440px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  background: var(--surface);
-  border-radius: 10px;
+  background: var(--vibrancy-bar);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-radius: var(--r-lg);
   border: 0.5px solid var(--hairline-strong);
   box-shadow: var(--shadow-lg);
   padding: 16px 20px;
@@ -312,9 +324,9 @@ h3 {
 .note {
   margin: 10px 0 0;
   padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--accent-bg);
-  border: 0.5px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--info-soft);
+  border: 0.5px solid var(--info-line);
   font-size: 13px;
 }
 .mix {
@@ -322,9 +334,9 @@ h3 {
   gap: 6px;
   margin-top: 14px;
   padding: 12px;
-  border: 0.5px solid var(--hairline);
-  background: var(--accent-soft);
-  border-radius: 8px;
+  border: 0.5px solid var(--hairline-strong);
+  background: color-mix(in srgb, var(--panel-2) 88%, var(--bg));
+  border-radius: var(--r-md);
   box-shadow: var(--shadow-sm);
 }
 .mix-head {
@@ -359,13 +371,14 @@ h3 {
   flex-direction: column;
   gap: 2px;
   padding: 12px;
-  border: 0.5px solid var(--hairline);
-  border-radius: 8px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel) 92%, var(--bg));
   box-shadow: var(--shadow-sm);
 }
 .column.top {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--fg) 22%, transparent);
+  background: color-mix(in srgb, var(--panel-2) 90%, var(--bg));
 }
 .column.incomplete {
   border-color: var(--warning-border);
@@ -384,8 +397,9 @@ h3 {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
-  background: var(--accent-bg);
-  color: var(--accent-text);
+  border: 0.5px solid var(--hairline-strong);
+  background: var(--panel-3);
+  color: var(--fg-2);
   white-space: nowrap;
 }
 .folder {
@@ -442,6 +456,8 @@ h3 {
 }
 .choose {
   margin-top: auto;
+  width: 100%;
+  font-weight: 600;
 }
 .small {
   font-size: 12px;

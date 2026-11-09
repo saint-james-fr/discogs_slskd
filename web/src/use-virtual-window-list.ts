@@ -1,5 +1,5 @@
-import { type ComputedRef, computed, type Ref, toValue } from "vue";
-import { useWindowScroll } from "@vueuse/core";
+import { type ComputedRef, computed, type Ref, shallowRef, toValue, watch } from "vue";
+import { useScroll } from "@vueuse/core";
 
 type Options = {
   itemHeight: number | Ref<number> | ComputedRef<number>;
@@ -9,6 +9,35 @@ type Options = {
 type SliceEntry<T> = {
   data: T;
   index: number;
+};
+
+const scrollParentOf = (el: HTMLElement): HTMLElement | Window => {
+  let node: HTMLElement | null = el.parentElement;
+  while (node !== null) {
+    const { overflowY } = getComputedStyle(node);
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") return node;
+    node = node.parentElement;
+  }
+  return window;
+};
+
+const visibleSliceInList = (listEl: HTMLElement, height: number): { startPx: number; endPx: number } => {
+  const root = scrollParentOf(listEl);
+  const clipRect =
+    root === window
+      ? { top: 0, bottom: window.innerHeight }
+      : (() => {
+          const r = (root as HTMLElement).getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom };
+        })();
+
+  const listRect = listEl.getBoundingClientRect();
+  const visibleTop = Math.max(clipRect.top, listRect.top);
+  const visibleBottom = Math.min(clipRect.bottom, listRect.bottom);
+  const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+  const startPx = Math.max(0, visibleTop - listRect.top);
+  const endPx = Math.min(height, startPx + visibleHeight);
+  return { startPx, endPx };
 };
 
 // Renders only the rows that overlap the viewport while the page scrolls. The list element keeps the full
@@ -25,7 +54,19 @@ export const useVirtualWindowList = <T>(
 } => {
   const itemHeight = computed(() => toValue(options.itemHeight));
   const overscan = options.overscan ?? 8;
-  const { y: scrollY } = useWindowScroll();
+
+  const scrollRoot = shallowRef<HTMLElement | Window>(
+    typeof window !== "undefined" ? window : (undefined as unknown as Window),
+  );
+  watch(
+    anchor,
+    (el) => {
+      scrollRoot.value = el === null ? window : scrollParentOf(el);
+    },
+    { flush: "post", immediate: true },
+  );
+
+  const { y: scrollY } = useScroll(scrollRoot);
 
   const totalHeight = computed(() => items.value.length * itemHeight.value);
 
@@ -33,20 +74,12 @@ export const useVirtualWindowList = <T>(
     const count = items.value.length;
     if (count === 0) return { from: 0, to: 0 };
 
-    // Recompute on every scroll; measure the list fresh — a cached rect was still rendering row 0 mid-list.
     scrollY.value;
-
     const el = anchor.value;
     if (el === null) return { from: 0, to: Math.min(count, 24) };
 
-    const viewHeight = typeof window !== "undefined" ? window.innerHeight : 800;
-    const listTopInView = el.getBoundingClientRect().top;
     const height = totalHeight.value;
-
-    if (listTopInView >= viewHeight) return { from: 0, to: 0 };
-
-    const startPx = Math.max(0, -listTopInView);
-    const endPx = Math.min(height, viewHeight - listTopInView);
+    const { startPx, endPx } = visibleSliceInList(el, height);
     if (endPx <= startPx) return { from: 0, to: 0 };
 
     const h = itemHeight.value;

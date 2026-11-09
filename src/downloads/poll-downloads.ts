@@ -8,6 +8,7 @@ import { autoRetryFailedReleases } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { nextProgressChangedAt, nextSpeedBps, DEFAULT_TRANSFER_TIMEOUTS, staleReasonOf } from "./transfer-progress.ts";
 import { mapTransferState, type MappedTransfer } from "./transfer-state.ts";
+import { coverCompletedRows } from "./reconcile-completed.ts";
 import { coverFailedRows, removeSupersededFiles, resolveHedgePairs, startHedges } from "./hedge-downloads.ts";
 import { recordQueueExpiry } from "./peer-memory.ts";
 import { settleRelease } from "./settle-release.ts";
@@ -215,6 +216,13 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
   await resolveHedgePairs(deps);
   removeSupersededFiles(deps);
   coverFailedRows(deps);
+  const healedReleases = coverCompletedRows(deps);
+  for (const releaseId of healedReleases) {
+    const row = deps.db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
+      | { status: string }
+      | undefined;
+    if (row?.status === "failed") settleRelease(deps, releaseId);
+  }
   await startHedges(deps);
 
   const inProgress = deps.db

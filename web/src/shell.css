@@ -91,9 +91,12 @@
   min-width: 0;
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--panel-3);
-  color: var(--fg-3);
-  font: 600 10.5px/1.5 var(--mono);
+  border: 0.5px solid var(--hairline);
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
 
@@ -102,7 +105,8 @@
 }
 
 .rail .count.live {
-  color: var(--accent);
+  color: var(--accent-on-soft);
+  background: var(--accent-soft);
 }
 
 .rail-foot {
@@ -113,8 +117,8 @@
 
 .rail-palette-hint {
   padding: 8px;
-  color: var(--fg-3);
-  font-size: 11px;
+  color: var(--fg-2);
+  font-size: 12px;
 }
 
 .main {
@@ -125,13 +129,7 @@
   padding: 16px 20px 88px;
 }
 
-.hunt-stages {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  width: fit-content;
-  max-width: 100%;
-}
+/* hunt-stages sizing lives in macos-native.css with other segmented controls */
 
 @media (max-width: 1180px) {
   :root {
@@ -171,16 +169,7 @@
   }
 
   .rail {
-    flex-direction: row;
-    flex-wrap: wrap;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-
-  .rail-foot {
-    margin-top: 0;
-    border-top: 0;
-    width: 100%;
-  }
-
 }

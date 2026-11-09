@@ -31,8 +31,6 @@ const MAX_QUERY_LENGTH = 200;
 
 const props = defineProps<{
   queueLabel: string;
-  // False when Discogs is not configured: the search then runs on the typed words alone.
-  discogsConfigured: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -60,10 +58,6 @@ watch(mode, (next) => {
   if (typeof localStorage === "undefined") return;
   localStorage.setItem(MODE_KEY, next);
 });
-
-const modeOption = computed(
-  () => SEARCH_MODE_OPTIONS.find((option) => option.value === mode.value) ?? SEARCH_MODE_OPTIONS[0]!,
-);
 
 const isSearching = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -200,9 +194,19 @@ const statusLine = computed(() => {
   if (current === null) return "";
   if (current === "candidates_found") {
     const count = candidates.value.length;
-    return `${count} ${count === 1 ? "candidate" : "candidates"}, best first.`;
+    return count > 0 ? `${count} ${count === 1 ? "candidate" : "candidates"}, best first` : "";
   }
   if (current === "failed") return detail.value?.release.statusMessage ?? STATUS_LINES.failed;
+  if (
+    current === "not_searched" ||
+    current === "search_queued" ||
+    current === "searching" ||
+    current === "queued" ||
+    current === "downloading" ||
+    current === "downloaded"
+  ) {
+    return "";
+  }
   return STATUS_LINES[current];
 });
 
@@ -218,12 +222,8 @@ const identityLine = computed(() => {
 
 <template>
   <section class="manual">
-    <p class="muted intro">
-      Words go to Soulseek exactly as typed. Discogs only names what comes back — it never changes the search.
-      Earlier searches stay on this page; they do not appear in Library or in Hunt everything shown.
-    </p>
-    <!-- Release or track. Part of the query, not a filter: it changes what is asked for and how answers are grouped. -->
-    <div class="mode-row">
+    <div class="filter-toolbar manual-filters">
+      <span class="filter-label">Search for</span>
       <div class="density" role="radiogroup" aria-label="Search for">
         <button
           v-for="option in SEARCH_MODE_OPTIONS"
@@ -237,7 +237,6 @@ const identityLine = computed(() => {
           {{ option.label }}
         </button>
       </div>
-      <p class="muted small mode-hint">{{ modeOption.hint }}</p>
     </div>
 
     <form class="search-bar" @submit.prevent="search">
@@ -247,8 +246,8 @@ const identityLine = computed(() => {
           v-model="query"
           type="search"
           :maxlength="MAX_QUERY_LENGTH"
-          placeholder="Artist, album or track — anything you would type into Soulseek"
-          aria-label="What to search Soulseek for"
+          placeholder="Artist, album, track…"
+          aria-label="Search query"
         />
       </label>
       <button type="submit" class="primary" :disabled="!canSearch">
@@ -257,14 +256,7 @@ const identityLine = computed(() => {
       </button>
     </form>
 
-    <p class="under muted">
-      <template v-if="discogsConfigured">
-        Searched on Soulseek. Discogs names the release so answers can be judged. Nothing is added to your
-        collection.
-      </template>
-      <template v-else>Searched on Soulseek with your own words. Nothing is added to your collection.</template>
-      <span class="queue-note">{{ queueLabel }}</span>
-    </p>
+    <p v-if="queueLabel" class="under muted" role="status">{{ queueLabel }}</p>
 
     <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
 
@@ -287,7 +279,7 @@ const identityLine = computed(() => {
           </p>
           <p class="state">
             <StatusPill v-if="status" :status="status" />
-            <span class="muted small">{{ statusLine }}</span>
+            <span v-if="statusLine" class="muted small">{{ statusLine }}</span>
             <span v-if="batchesAhead > 0" class="muted small">
               · queued behind {{ batchesAhead }} {{ batchesAhead === 1 ? "batch" : "batches" }}
             </span>
@@ -351,16 +343,10 @@ const identityLine = computed(() => {
       </div>
     </article>
 
-    <!-- Nothing searched yet: give the box a purpose, and nothing more. -->
-    <p v-else-if="!isSearching" class="empty muted">
-      Type anything you would type into Soulseek. An album, one track, or half a name.
-    </p>
-    <p v-if="isSearching && target === null" class="empty muted">Searching…</p>
+    <p v-if="isSearching && target === null" class="empty muted" role="status">Searching…</p>
 
-    <!-- Earlier manual searches are outside the collection, so no other page lists them. -->
     <section v-if="recent.length > 0" class="recent">
-      <h2>Earlier manual searches</h2>
-      <p class="muted small">Not in your collection, so they appear nowhere else in the app.</p>
+      <h2>Earlier searches</h2>
       <ul class="matches">
         <li v-for="entry in recent" :key="entry.releaseId">
           <button type="button" class="match" @click="openRecent(entry)">
@@ -376,10 +362,7 @@ const identityLine = computed(() => {
             </span>
             <span class="match-main">
               <strong>{{ entry.artist }}</strong> — {{ entry.title }}
-              <span class="meta">
-                "{{ entry.searchText }}" · {{ entry.candidateCount }}
-                {{ entry.candidateCount === 1 ? "candidate" : "candidates" }}
-              </span>
+              <span class="meta">"{{ entry.searchText }}"</span>
             </span>
             <StatusPill :status="entry.status" />
           </button>
@@ -397,33 +380,12 @@ const identityLine = computed(() => {
 }
 .search-field {
   flex: 1;
-  min-width: 0;
-  position: relative;
-  display: flex;
-  align-items: center;
-  color: var(--muted);
-}
-.search-field svg {
-  position: absolute;
-  left: 8px;
-  pointer-events: none;
-}
-.search-field input {
-  flex: 1;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 12px 0 32px;
-  border: 0.5px solid var(--hairline-strong);
-  border-radius: 6px;
-  font-size: 13px;
-  background: color-mix(in srgb, var(--panel) 94%, var(--bg));
-  box-shadow: inset 0 0.5px 1px color-mix(in srgb, #000 4%, transparent);
-  color: var(--text);
 }
 .search-bar button {
-  min-height: 28px;
-  padding: 6px 12px;
-  font-size: 13px;
+  min-height: var(--control-h);
+  height: var(--control-h);
+  padding: 0 var(--control-pad-x);
+  font-size: var(--control-font);
 }
 .under {
   display: flex;
@@ -432,9 +394,6 @@ const identityLine = computed(() => {
   gap: 8px;
   margin: 8px 2px 0;
   font-size: 12px;
-}
-.queue-note {
-  flex-shrink: 0;
 }
 .empty {
   margin: 24px 2px 0;
@@ -504,13 +463,13 @@ const identityLine = computed(() => {
   padding-top: 6px;
 }
 .rank {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 18px;
   text-align: center;
   border-radius: 999px;
-  background: var(--panel-3);
-  color: var(--muted);
+  background: var(--panel-2);
+  color: var(--fg-2);
 }
 .candidate-main {
   min-width: 0;
@@ -635,24 +594,19 @@ const identityLine = computed(() => {
   font-size: 12px;
 }
 
-/* Release / track. A two-button switch above the box: it belongs to the query, not to the results. */
-.mode-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.density button {
-  padding: 0 12px;
-  font-size: 13px;
-  color: var(--fg-2);
-}
-.density button.active {
-  color: var(--fg);
-  font-weight: 600;
-}
-.mode-hint {
-  margin: 0;
+@media (max-width: 640px) {
+  .result-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .match {
+    grid-template-columns: 40px minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .match > :last-child {
+    grid-column: 1 / -1;
+  }
 }
 </style>

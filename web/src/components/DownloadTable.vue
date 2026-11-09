@@ -123,6 +123,8 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 <style scoped>
 .table-wrap {
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 .table {
   width: 100%;
@@ -174,8 +176,8 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 }
 .peer-detail {
   display: block;
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--fg-2);
 }
 .reason {
   max-width: 260px;

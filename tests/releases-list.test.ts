@@ -96,4 +96,47 @@ describe("listReleases page query", () => {
     expect(page.items).toHaveLength(100);
     expect(elapsed).toBeLessThan(200);
   });
+
+  it("huntQueue excludes below-floor and contested candidates from total and items", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seedRelease(db, 1, "Queued", RELEASE_STATUS.search_queued);
+    seedRelease(db, 2, "Searching", RELEASE_STATUS.searching);
+    seedRelease(db, 3, "Plain", RELEASE_STATUS.candidates_found);
+    seedRelease(db, 4, "Low", RELEASE_STATUS.candidates_found);
+    const insertCandidate = (releaseId: number, tier: string): void => {
+      const searchId = Number(
+        db
+          .prepare(
+            `INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at, finished_at)
+             VALUES (?, 'x', 'q', 'completed', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+          )
+          .run(releaseId).lastInsertRowid,
+      );
+      db.prepare(
+        `INSERT INTO candidates (
+          search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier,
+          score, match_strength
+        ) VALUES (?, ?, 'peer', 'dir', 1, 1, ?, 1, 'strict')`,
+      ).run(searchId, releaseId, tier);
+    };
+    insertCandidate(3, "flac");
+    insertCandidate(4, "mp3_128");
+    db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'mp3_320')").run();
+
+    const allWaiting = listReleases(
+      db,
+      {
+        statuses: [RELEASE_STATUS.search_queued, RELEASE_STATUS.searching, RELEASE_STATUS.candidates_found],
+        limit: 50,
+        offset: 0,
+      },
+      new Map(),
+    );
+    const hunt = listReleases(db, { huntQueue: true, limit: 50, offset: 0 }, new Map());
+
+    expect(allWaiting.total).toBe(4);
+    expect(hunt.total).toBe(3);
+    expect(hunt.items.map((item) => item.releaseId).sort()).toEqual([1, 2, 3]);
+  });
 });

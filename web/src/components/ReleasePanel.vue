@@ -264,6 +264,12 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
     :role="fullPage ? 'main' : 'dialog'"
     aria-label="Release review"
   >
+    <div v-if="fullPage" class="page-bar">
+      <button type="button" class="link back" @click="emit('close')">
+        <AppIcon name="chevron-left" />
+        Back
+      </button>
+    </div>
     <header class="panel-header">
       <div class="heading">
         <img
@@ -285,7 +291,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           </p>
         </div>
       </div>
-      <button type="button" class="close" @click="emit('close')">
+      <button v-if="!fullPage" type="button" class="close" @click="emit('close')">
         <AppIcon name="x" />
         Close
       </button>
@@ -456,17 +462,42 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
 .panel.panel-page {
   position: static;
   width: 100%;
-  max-width: none;
-  border-left: 0;
+  max-width: 100%;
+  margin: 0;
+  border: 0;
   box-shadow: none;
-  padding: 0 0 48px;
+  background: transparent;
+  padding: 0 4px 56px;
   z-index: 0;
+}
+.page-bar {
+  display: flex;
+  align-items: center;
+  margin: 0 0 16px;
+}
+.page-bar .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-2);
+}
+.page-bar .back:hover {
+  color: var(--fg);
 }
 .panel-header {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
+  margin-bottom: 4px;
+}
+.panel-page .state {
+  margin-top: 16px;
+}
+.panel-page section {
+  margin-top: 4px;
 }
 .heading {
   display: flex;
@@ -499,8 +530,8 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   font-weight: 500;
 }
 .tag.genre {
-  background: var(--accent-bg);
-  color: var(--accent-text);
+  background: var(--panel-3);
+  color: var(--fg-2);
 }
 .notes {
   margin: 6px 0 0;
@@ -522,7 +553,17 @@ h3 {
   font-size: 12px;
 }
 .state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   margin: 12px 0 2px;
+}
+.message {
+  line-height: 1.45;
+  word-break: break-word;
+  color: var(--fg-2);
+  font-size: 13px;
 }
 .path {
   word-break: break-all;
@@ -626,9 +667,9 @@ h3 {
   white-space: nowrap;
 }
 .badge.tier {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
-  color: var(--accent-text);
+  background: var(--panel-3);
+  border-color: var(--hairline-strong);
+  color: var(--fg-2);
 }
 .badge.tier.tier-low {
   background: var(--danger-bg);

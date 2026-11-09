@@ -37,6 +37,51 @@ export const failureReasonLabel = (reason: FailureReason | null): string =>
 export const isLibraryFailureReason = (reason: FailureReason | null): boolean =>
   reason === FAILURE_REASON.library_move;
 
+export type LibraryMoveUserHint = {
+  lead: string;
+  detail: string;
+};
+
+const releaseCountLabel = (count: number): string => `${count} ${count === 1 ? "release" : "releases"}`;
+
+// Needs-you banner and lane hint. Folder write errors and missing staging files share failure_reason library_move.
+export const libraryMoveUserHint = (count: number, messages: (string | null)[]): LibraryMoveUserHint => {
+  const lower = messages.map((message) => (message ?? "").toLowerCase()).join("\n");
+  const leadBase = releaseCountLabel(count);
+
+  if (lower.includes("downloaded file not found on disk")) {
+    return {
+      lead: `${leadBase} could not be filed`,
+      detail:
+        "Downloads finished, but one or more files were missing on disk before the move. Retry or hunt again for a fresh copy.",
+    };
+  }
+
+  if (
+    lower.includes("eacces") ||
+    lower.includes("eperm") ||
+    lower.includes("read-only") ||
+    lower.includes(" denied")
+  ) {
+    return {
+      lead: `${leadBase} cannot be filed`,
+      detail: "The library folder could not be written. Fix the folder in Settings, then retry.",
+    };
+  }
+
+  if (messages.length === 0) {
+    return {
+      lead: `${leadBase} could not be filed`,
+      detail: "Finished downloads could not be moved into the library.",
+    };
+  }
+
+  return {
+    lead: `${leadBase} could not be filed`,
+    detail: "Open a release to see why the move failed, then retry or fix the library folder in Settings.",
+  };
+};
+
 export const classifyDownloadFailure = (message: string | null): FailureReason => {
   const text = (message ?? "").toLowerCase();
   if (text.includes("could not move files to the library")) return FAILURE_REASON.library_move;

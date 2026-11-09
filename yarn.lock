@@ -349,6 +349,31 @@
     fastify-plugin "^6.0.0"
     ws "^8.16.0"
 
+"@impeccable/cli-darwin-arm64@0.1.19":
+  version "0.1.19"
+  resolved "https://registry.yarnpkg.com/@impeccable/cli-darwin-arm64/-/cli-darwin-arm64-0.1.19.tgz#42100770d833181753aff495d7dd71db0c85dc09"
+  integrity sha512-xIV3AYI8r3ZUviT+VubSfDmerwH3FWJwisQCATLaCxP1Q6/pv/GINzSTsFU4MScseyxxIKhBx8n2ReiUD71Cyg==
+
+"@impeccable/cli-darwin-x64@0.1.19":
+  version "0.1.19"
+  resolved "https://registry.yarnpkg.com/@impeccable/cli-darwin-x64/-/cli-darwin-x64-0.1.19.tgz#3ef15a2cb5fb6fa1f60631fcb475c03eb927c8f2"
+  integrity sha512-2y/tyi37lyV4Vezd76+hi2DOu68ElWsLrQ+xzxbV1s+NTtUAd6BpM7TYAZZ/LfsrRaufymjocuktKSelcFecjw==
+
+"@impeccable/cli-linux-arm64@0.1.19":
+  version "0.1.19"
+  resolved "https://registry.yarnpkg.com/@impeccable/cli-linux-arm64/-/cli-linux-arm64-0.1.19.tgz#05b7bf2db78320a7178652ca4f2ee884a25eaaa3"
+  integrity sha512-pSKbs0OOPAfOQlpB0wmlnJ+FrxX70GS5ZJZ6cv9uLsREf+q+fskV98dpg9pRCaSYEeSIr83stdfnkGpB0f+WOg==
+
+"@impeccable/cli-linux-x64@0.1.19":
+  version "0.1.19"
+  resolved "https://registry.yarnpkg.com/@impeccable/cli-linux-x64/-/cli-linux-x64-0.1.19.tgz#5ff414d4e12b53491a37da2d8590d9cd05d47750"
+  integrity sha512-wsuMvFkj5Lc9ur5mePDNya4Kd4sR2Rd3h1f69EUKhyLOSwXvNziyLb1uJZgwirrXiNIhmb8tCEuftbe0zYoCCg==
+
+"@impeccable/cli-windows-x64@0.1.19":
+  version "0.1.19"
+  resolved "https://registry.yarnpkg.com/@impeccable/cli-windows-x64/-/cli-windows-x64-0.1.19.tgz#8fa8c5e5855879995eae898ab9121898ecbffdd6"
+  integrity sha512-Tgb/8WHpLysXro7nryGp/GM27RBw4WCUA+nRXJ7PL3NvXC70anynFIZiWn6wL9N0jnpoZUrnw8SGcHd3NzXCsQ==
+
 "@ioredis/commands@2.0.0":
   version "2.0.0"
   resolved "https://registry.yarnpkg.com/@ioredis/commands/-/commands-2.0.0.tgz#7207c56e0be51fd9f2ec2505ebdb9372a3ceb76d"
@@ -1938,6 +1963,17 @@ https-proxy-agent@^7.0.0:
   dependencies:
     agent-base "^7.1.2"
     debug "4"
+
+impeccable@^4.8.1:
+  version "4.8.1"
+  resolved "https://registry.yarnpkg.com/impeccable/-/impeccable-4.8.1.tgz#00bcfb4edbbf5259717a8ca0f4af7c0c7e6c6d21"
+  integrity sha512-Ivj58vndEIbcAA2+GbaHEXpZ4t0uSMHKz9leyH1uslxHntnq/CDpLLH9bUYqp7jrZmkU2ObSNmKw5vbDEKOFKQ==
+  optionalDependencies:
+    "@impeccable/cli-darwin-arm64" "0.1.19"
+    "@impeccable/cli-darwin-x64" "0.1.19"
+    "@impeccable/cli-linux-arm64" "0.1.19"
+    "@impeccable/cli-linux-x64" "0.1.19"
+    "@impeccable/cli-windows-x64" "0.1.19"
 
 inflight@^1.0.4:
   version "1.0.6"

@@ -10,6 +10,7 @@ import {
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { resetAutoRetryAttempts } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 
 type StateCounts = {
   queued: number;
@@ -84,6 +85,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
   }
 
   try {
+    reconcileCompletedCopies(deps, releaseId);
     const result = finalizeRelease(deps, releaseId);
     // The files are in the library, so the attempts spent on getting them here are done with. Before setStatus,
     // so its single change event covers both writes.

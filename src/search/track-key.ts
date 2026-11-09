@@ -10,3 +10,10 @@ export const trackKeyOf = (remoteFilename: string, artist?: string): string => {
   const artistKey = artist === undefined ? "" : normalizeForMatch(artist);
   return artistKey !== "" && track.startsWith(`${artistKey} `) ? track.slice(artistKey.length + 1) : track;
 };
+
+// Same track, different peer file names ("01-01 Title" vs "01 - Title"). Sibling checks for duplicate copies only.
+export const looseTrackKeyOf = (remoteFilename: string, artist?: string): string => {
+  const key = trackKeyOf(remoteFilename, artist);
+  const stripped = key.replace(/^\d+\s+/, "");
+  return stripped === "" ? key : stripped;
+};

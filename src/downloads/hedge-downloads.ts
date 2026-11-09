@@ -6,7 +6,7 @@ import { emitChange } from "../live/events.ts";
 import { removeIfEmpty } from "../library/finalize-release.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { loadHedgeEnabled } from "../settings/hedge-settings.ts";
-import { trackKeyOf } from "../search/track-key.ts";
+import { looseTrackKeyOf, trackKeyOf } from "../search/track-key.ts";
 import { SlskdError } from "../slskd/client.ts";
 import type { ClockStore } from "./clock-store.ts";
 import type { DownloadDeps } from "./deps.ts";
@@ -165,7 +165,7 @@ export const coverFailedRows = (deps: DownloadDeps): void => {
     .all() as CoveredRow[];
   for (const row of failed) {
     const artist = artistOf(deps.db, row.release_id);
-    const key = trackKeyOf(row.remote_filename, artist);
+    const key = looseTrackKeyOf(row.remote_filename, artist);
     if (key === "") continue;
     const siblings = deps.db
       .prepare(
@@ -173,7 +173,7 @@ export const coverFailedRows = (deps: DownloadDeps): void => {
          WHERE d.release_id = ? AND d.id <> ? AND d.state IN ('queued', 'downloading', 'completed')`,
       )
       .all(row.release_id, row.id) as { name: string }[];
-    if (siblings.some((sibling) => trackKeyOf(sibling.name, artist) === key)) {
+    if (siblings.some((sibling) => looseTrackKeyOf(sibling.name, artist) === key)) {
       markSuperseded(deps, row.id, row.release_id);
     }
   }
