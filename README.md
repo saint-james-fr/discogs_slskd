@@ -205,7 +205,7 @@ curl -X POST http://127.0.0.1:3000/api/discogs/sync
 # Only genres, styles and covers. Writes nothing else.
 curl -X POST http://127.0.0.1:3000/api/discogs/enrich
 
-# Embeds the Discogs cover inside the audio files of every downloaded release, then deletes stray images.
+# Embeds the Discogs cover into the audio files of every downloaded release, with cover.jpg as the fallback.
 curl -X POST http://127.0.0.1:3000/api/library/covers
 ```
 
@@ -219,12 +219,11 @@ curl -X POST http://127.0.0.1:3000/api/library/covers
   which is the only way to find a record added long ago: a page read costs one request per 100 records.
 - `enrich` writes only `genres`, `styles`, `cover_url` and `thumb_url`, and never inserts. Use it to refresh
   metadata without re-reading the collection fields.
-- Cover art goes inside the music, not beside it: when a release settles into the library, `pollDownloads` embeds
-  the Discogs cover (`cover_url`, falling back to `thumb_url`) into every FLAC, MP3 and M4A of the folder with
-  `ffmpeg` stream copy, then deletes any image file left there. A track copied on its own therefore still shows its
-  album, and the folder holds nothing but audio. **Settings → Cover art → Fill missing covers** runs the same pass
-  over everything already downloaded, and also folds a `cover.jpg` written by an older version into the audio.
-  WAV, AIFF, AAC and Ogg cannot carry a picture, so such a folder keeps its image and is reported as skipped.
+- Cover art travels with the music: when a release settles into the library, `pollDownloads` embeds the Discogs
+  cover (`cover_url`, falling back to `thumb_url`) into every FLAC, MP3 and M4A of the folder with `ffmpeg` stream
+  copy, so a track copied on its own still shows its album. A folder whose format cannot carry a picture (WAV,
+  AIFF, AAC, Ogg) gets a `cover.jpg` beside the audio instead, and a folder that already has an image keeps it.
+  **Settings → Cover art → Fill missing covers** runs the same pass over everything already downloaded.
 - Without a token the app runs normally: the buttons are disabled and the endpoints answer 503.
 - Country is not read. It exists only on the per-release endpoint, so getting it would cost one request per record.
 

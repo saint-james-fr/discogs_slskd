@@ -316,7 +316,7 @@ export const cleanupLibrary = (apply: boolean): Promise<LibraryCleanupReport> =>
   postJson("/api/library/cleanup", { apply });
 
 // Embeds the Discogs cover inside the audio of every downloaded release, then deletes stray image files there.
-export type CoverSummary = { embedded: number; skipped: number; failed: number };
+export type CoverSummary = { embedded: number; written: number; skipped: number; failed: number };
 // The same numbers plus how far the pass has got, read back while it runs.
 export type CoverProgress = CoverSummary & { running: boolean; done: number; total: number };
 

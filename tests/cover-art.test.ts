@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -97,14 +97,42 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
     expect(await ensureCoverArt(db, 42, fakeFetch())).toBe(false);
   });
 
-  it("leaves a folder whose files cannot hold art alone", async () => {
+  it("writes a cover.jpg beside audio that cannot hold a picture", async () => {
     const folder = join(tmp, "Wav only");
     mkdirSync(folder);
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", join(folder, "01.wav")]);
     insertRelease(db, 9, folder, "https://i.discogs.com/cover.jpg");
 
+    expect(await ensureCoverArt(db, 9, fakeFetch())).toBe(true);
+    expect(readFileSync(join(folder, "cover.jpg"))).toEqual(JPEG);
+    expect(readdirSync(folder).sort()).toEqual(["01.wav", "cover.jpg"]);
+  });
+
+  it("leaves an image already beside a folder it cannot fill alone", async () => {
+    const folder = join(tmp, "Wav only");
+    mkdirSync(folder);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", join(folder, "01.wav")]);
+    writeFileSync(join(folder, "cover.jpg"), "mine");
+    insertRelease(db, 9, folder, "https://i.discogs.com/cover.jpg");
+
     expect(await ensureCoverArt(db, 9, fakeFetch())).toBe(false);
-    expect(readdirSync(folder)).toEqual(["01.wav"]);
+    expect(readFileSync(join(folder, "cover.jpg"), "utf8")).toBe("mine");
+  });
+
+  it("writes cover.jpg beside the tracks when one file refuses the art", async () => {
+    const folder = join(tmp, "Partly corrupt");
+    const good = join(folder, "01.flac");
+    makeAudio(good);
+    // A download that came down as garbage: unreadable, so it can never carry a picture.
+    writeFileSync(join(folder, "02.flac"), Buffer.from([0x24, 0x1a, 0x9c, 0x92, 0x00, 0x01]));
+    // A half-written temp from a pass that was killed is not a track either, and must not be embedded.
+    writeFileSync(join(folder, "03.flac.cover-tmp.flac"), Buffer.from([0x00]));
+    insertRelease(db, 11, folder, "https://i.discogs.com/cover.jpg");
+
+    expect(await ensureCoverArt(db, 11, fakeFetch())).toBe(true);
+    expect(pictureOf(good)).toBe("mjpeg");
+    // The garbage track cannot hold it, so the folder keeps a visible image instead of losing the cover.
+    expect(existsSync(join(folder, "cover.jpg"))).toBe(true);
   });
 
   it("counts folders as it goes, and reports not running once it ends", async () => {
@@ -124,8 +152,8 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
       return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
     }) as unknown as typeof fetch;
 
-    expect(await fillMissingCovers(db, { fetchImpl: watchingFetch })).toEqual({ embedded: 2, skipped: 0, failed: 1 });
+    expect(await fillMissingCovers(db, { fetchImpl: watchingFetch })).toEqual({ embedded: 2, written: 0, skipped: 0, failed: 1 });
     expect(seen).toEqual([0, 1]);
-    expect(readCoverProgress()).toEqual({ running: false, done: 3, total: 3, embedded: 2, skipped: 0, failed: 1 });
+    expect(readCoverProgress()).toEqual({ running: false, done: 3, total: 3, embedded: 2, written: 0, skipped: 0, failed: 1 });
   });
 });

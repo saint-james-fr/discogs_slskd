@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -37,6 +37,9 @@ const PICTURE_CONTAINERS: ReadonlySet<string> = new Set([".flac", ".mp3", ".m4a"
 // Image files a download may have left in the folder. They are removed once the art is inside the audio.
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"]);
 
+// Where the cover goes when a folder's files cannot carry it.
+const COVER_FILE = "cover.jpg";
+
 type CoverRow = {
   releaseId: number;
   folder: string;
@@ -44,17 +47,19 @@ type CoverRow = {
   thumbUrl: string | null;
 };
 
-// Every release already on disk. A folder whose art was written beside the audio by an older pass still gets
-// visited, since that image is exactly what has to move inside the files and then disappear.
-// cover_url is the full-size image, thumb_url the 150px one.
+// Every release already on disk, whatever its status: a folder can be there from an earlier download even when
+// the release is failed or half-found, and its art is just as missing. cover_url is the full-size image,
+// thumb_url the 150px one.
 const COVER_ROWS_SQL = `SELECT release_id AS releaseId, library_path AS folder, cover_url AS coverUrl, thumb_url AS thumbUrl
   FROM releases
-  WHERE status = 'downloaded' AND library_path IS NOT NULL`;
+  WHERE library_path IS NOT NULL`;
 
 export type CoverSummary = {
   // Folders whose audio now carries the art.
   embedded: number;
-  // No audio file that can hold a picture, or the art was already inside.
+  // Folders whose files cannot hold a picture, so the cover was written beside them.
+  written: number;
+  // The art was already there.
   skipped: number;
   failed: number;
 };
@@ -62,7 +67,7 @@ export type CoverSummary = {
 // The Settings pass runs in-process, so its progress is read back here rather than from the database.
 export type CoverProgress = CoverSummary & { running: boolean; done: number; total: number };
 
-let progress: CoverProgress = { running: false, done: 0, total: 0, embedded: 0, skipped: 0, failed: 0 };
+let progress: CoverProgress = { running: false, done: 0, total: 0, embedded: 0, written: 0, skipped: 0, failed: 0 };
 
 export const readCoverProgress = (): CoverProgress => progress;
 
@@ -75,10 +80,12 @@ const run = (file: string, args: string[]): Promise<{ ok: boolean; output: strin
 
 const extensionOf = (name: string): string => extname(name).toLowerCase();
 
-// Files of the folder the audio side knows about, so a stray .wav is not mistaken for a cover.
+// Files of the folder the audio side knows about, so a stray .wav is not mistaken for a cover. A half-written
+// temp from a pass that was killed is not a track either, or it would be embedded instead of the real file.
 const audioFilesIn = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && AUDIO_EXTENSIONS.has(extensionOf(entry.name).slice(1)))
+    .filter((entry) => entry.isFile() && !entry.name.includes(".cover-tmp"))
+    .filter((entry) => AUDIO_EXTENSIONS.has(extensionOf(entry.name).slice(1)))
     .map((entry) => entry.name);
 
 const imageFilesIn = (folder: string): string[] =>
@@ -165,17 +172,38 @@ const dropImages = (folder: string): void => {
   for (const name of imageFilesIn(folder)) unlinkSync(join(folder, name));
 };
 
-type FolderResult = "embedded" | "skipped" | "failed";
+// WAV, AIFF, AAC and Ogg cannot hold a picture, so such a folder gets the image beside the audio instead: the
+// album still shows in a player that reads folder art, and nothing is thrown away.
+const copyCoverBeside = (folder: string, image: string): boolean => {
+  try {
+    copyFileSync(image, join(folder, COVER_FILE));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+type FolderResult = "embedded" | "written" | "skipped" | "failed";
+
+// WAV, AIFF, AAC and Ogg cannot hold a picture, so such a folder gets a cover.jpg beside the audio instead:
+// the album still shows in a player that reads folder art, and nothing is lost. An image already there is left
+// alone, so a cover picked by hand survives.
+const writeCoverBeside = async (row: CoverRow, fetchImpl: typeof fetch, scratch: string): Promise<boolean> => {
+  if (imageFilesIn(row.folder).length > 0) return false;
+  const image = await imageFor(row.folder, row, fetchImpl, scratch);
+  if (image === null) return false;
+  copyFileSync(image, join(row.folder, COVER_FILE));
+  return true;
+};
 
 const coverFolder = async (row: CoverRow, fetchImpl: typeof fetch, scratch: string): Promise<FolderResult> => {
   if (!existsSync(row.folder)) return "skipped";
 
   const audio = audioFilesIn(row.folder);
-  const embeddable = audio.filter((name) => PICTURE_CONTAINERS.has(extensionOf(name)));
-  if (embeddable.length === 0) return "skipped";
+  if (audio.length === 0) return "skipped";
 
   const bare: string[] = [];
-  for (const name of embeddable) {
+  for (const name of audio) {
     if (!(await hasPicture(join(row.folder, name)))) bare.push(name);
   }
   if (bare.length === 0) {
@@ -184,21 +212,34 @@ const coverFolder = async (row: CoverRow, fetchImpl: typeof fetch, scratch: stri
   }
 
   const image = await imageFor(row.folder, row, fetchImpl, scratch);
-  if (image === null) return "failed";
-
-  let done = 0;
+  let embedded = 0;
+  let uncovered = 0;
   for (const name of bare) {
-    if (await embedPicture(join(row.folder, name), image)) done += 1;
+    if (image !== null && PICTURE_CONTAINERS.has(extensionOf(name)) && (await embedPicture(join(row.folder, name), image))) {
+      embedded += 1;
+      continue;
+    }
+    uncovered += 1;
   }
-  // Images are only dropped once the art is really inside, so a folder that failed keeps a visible cover.
-  if (done !== bare.length) return "failed";
-  dropImages(row.folder);
-  return "embedded";
+
+  // Every track carries the art, so the loose images are now redundant.
+  if (uncovered === 0) {
+    dropImages(row.folder);
+    return "embedded";
+  }
+
+  // Something cannot hold art (a WAV, or a container ffmpeg refused), so an image beside the audio is the
+  // fallback. An image already there is left alone, which keeps a cover picked by hand.
+  const alreadyThere = imageFilesIn(row.folder).length > 0;
+  const written = alreadyThere || image === null ? false : copyCoverBeside(row.folder, image);
+  if (embedded > 0) return "embedded";
+  if (written) return "written";
+  return alreadyThere ? "skipped" : "failed";
 };
 
-// Embeds the cover of every release already in the library and deletes the image files beside the audio.
-// Safe to run twice: a folder whose audio already carries art is only cleaned up, and an image already on
-// disk is reused instead of fetched again.
+// Puts the cover of every release already in the library where it can live: inside the audio files when the
+// container allows it, as a cover.jpg beside them otherwise. Safe to run twice: art already inside a file is
+// left alone, a folder that already has an image keeps it, and an image on disk is reused instead of fetched.
 // One pass at a time: a second press while the first runs joins it rather than starting a twin.
 export const fillMissingCovers = async (
   db: DatabaseSync,
@@ -209,7 +250,7 @@ export const fillMissingCovers = async (
   const fetchImpl = options.fetchImpl ?? fetch;
   const rows = db.prepare(COVER_ROWS_SQL).all() as CoverRow[];
   const scratch = mkdtempSync(join(tmpdir(), "cover-art-"));
-  progress = { running: true, done: 0, total: rows.length, embedded: 0, skipped: 0, failed: 0 };
+  progress = { running: true, done: 0, total: rows.length, embedded: 0, written: 0, skipped: 0, failed: 0 };
   try {
     for (const row of rows) {
       progress[await coverFolder(row, fetchImpl, scratch)] += 1;
@@ -219,7 +260,7 @@ export const fillMissingCovers = async (
     rmSync(scratch, { recursive: true, force: true });
     progress = { ...progress, running: false };
   }
-  return { embedded: progress.embedded, skipped: progress.skipped, failed: progress.failed };
+  return { embedded: progress.embedded, written: progress.written, skipped: progress.skipped, failed: progress.failed };
 };
 
 // The per-download path: called after a release settles, so a folder that just arrived gets its cover.
@@ -234,7 +275,8 @@ export const ensureCoverArt = async (
   ensureFfmpegOnPath();
   const scratch = mkdtempSync(join(tmpdir(), "cover-art-"));
   try {
-    return (await coverFolder(row, fetchImpl, scratch)) === "embedded";
+    const result = await coverFolder(row, fetchImpl, scratch);
+    return result === "embedded" || result === "written";
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

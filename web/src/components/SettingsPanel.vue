@@ -554,9 +554,9 @@ onUnmounted(stopCoversPoll);
 
       <h2><AppIcon name="music" /> Cover art</h2>
       <p class="when">
-        The cover from Discogs is written inside the audio files themselves, so the folder holds nothing but music
-        and a track copied on its own still shows its album. This fills releases already in the library and deletes
-        any loose image left beside them. Needs <code>ffmpeg</code>; folders holding only WAV or AIFF keep their image.
+        The cover from Discogs is written inside the audio files, so a track copied on its own still shows its
+        album. A folder whose format cannot hold a picture (WAV, AIFF, AAC, Ogg) gets a <code>cover.jpg</code>
+        beside the music instead. Needs <code>ffmpeg</code>.
       </p>
       <div class="cleanup-actions">
         <button type="button" :disabled="isFillingCovers" @click="runCovers">
@@ -585,7 +585,8 @@ onUnmounted(stopCoversPoll);
       </p>
       <p v-if="coversError" class="error" role="alert">{{ coversError }}</p>
       <p v-if="coversSummary" class="notice success" role="status">
-        {{ coversSummary.embedded }} embedded, {{ coversSummary.skipped }} already there, {{ coversSummary.failed }} failed.
+        {{ coversSummary.embedded }} embedded, {{ coversSummary.written }} written beside,
+        {{ coversSummary.skipped }} already there, {{ coversSummary.failed }} failed.
       </p>
 
       <h2><AppIcon name="refresh" /> Tidy the library</h2>
