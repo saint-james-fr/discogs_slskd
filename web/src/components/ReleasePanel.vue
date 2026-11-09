@@ -328,10 +328,13 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
       <StatusPill :status="status" />
       <span v-if="detail?.release.statusMessage" class="message"> {{ detail.release.statusMessage }}</span>
     </p>
-    <!-- The folder is somewhere the reader can actually go, so it is a button rather than a path to copy out by
-         hand. The whole path stays on the title for anyone who wants it. -->
     <p v-if="libraryFolderName !== null" class="path">
-      <button type="button" class="compact link" :title="detail?.release.libraryPath ?? ''" @click="showInFinder">
+      <button
+        type="button"
+        class="compact link"
+        :title="`Open “${libraryFolderName}” in Finder`"
+        @click="showInFinder"
+      >
         <AppIcon name="folder" />
         Show "{{ libraryFolderName }}" in Finder
       </button>

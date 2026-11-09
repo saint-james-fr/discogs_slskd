@@ -72,7 +72,7 @@ describe("settings, downloads view filter and library folder", () => {
       tierOrder: ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"],
       floorTier: null,
       pageSize: 100,
-      autoRetry: { enabled: true, minutes: 30 },
+      autoRetry: { enabled: true, minutes: 30, escalateOnExhaust: true },
       // The real disk is read here: only the stored part and the shape are asserted, never free bytes.
       diskSpace: {
         enabled: true,
@@ -89,7 +89,6 @@ describe("settings, downloads view filter and library folder", () => {
       searchTimeoutMs: 30_000,
       libraryDir,
       slskdConfigured: false,
-      slskdUrl: "",
       discogsConfigured: false,
       discogsUsername: null,
     });
@@ -155,8 +154,8 @@ describe("settings, downloads view filter and library folder", () => {
       payload: { autoRetry: { enabled: true, minutes: 45 } },
     });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toMatchObject({ autoRetry: { enabled: true, minutes: 45 } });
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 45 });
+    expect(saved.json()).toMatchObject({ autoRetry: { enabled: true, minutes: 45, escalateOnExhaust: true } });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 45, escalateOnExhaust: true });
 
     // One field at a time changes, like the other settings.
     const onlyEnabled = await app.inject({
@@ -164,7 +163,7 @@ describe("settings, downloads view filter and library folder", () => {
       url: "/api/settings",
       payload: { autoRetry: { enabled: false } },
     });
-    expect(onlyEnabled.json()).toMatchObject({ autoRetry: { enabled: false, minutes: 45 } });
+    expect(onlyEnabled.json()).toMatchObject({ autoRetry: { enabled: false, minutes: 45, escalateOnExhaust: true } });
 
     for (const minutes of [0, 1.5, -5, 10_000, "30"]) {
       const bad = await app.inject({ method: "PUT", url: "/api/settings", payload: { autoRetry: { minutes } } });
@@ -176,7 +175,7 @@ describe("settings, downloads view filter and library folder", () => {
       payload: { autoRetry: { enabled: "yes" } },
     });
     expect(badEnabled.statusCode).toBe(400);
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: false, minutes: 45 });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: false, minutes: 45, escalateOnExhaust: true });
   });
 
   it("rejects an unknown mode or a non-boolean catalog flag", async () => {    const badMode = await app.inject({ method: "PUT", url: "/api/settings", payload: { mode: "fuzzy" } });

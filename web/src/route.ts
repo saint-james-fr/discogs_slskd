@@ -109,3 +109,48 @@ export const parseReleaseId = (pathname: string): number | null => {
 };
 
 export const releasePath = (releaseId: number): string => `/release/${releaseId}`;
+
+export type CanonicalPathInput = {
+  pathname: string;
+  view: AppView;
+  huntStage: HuntStage;
+  needsYouLane: InboxLane;
+  diagnostics: boolean;
+};
+
+// Old bookmarks and short paths are rewritten to the URL the app uses today, without changing what is on screen.
+export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
+  if (parseReleaseId(input.pathname) !== null) return normalize(input.pathname);
+
+  const path = normalize(input.pathname);
+  const legacy = LEGACY_PATHS[path];
+  if (legacy !== undefined) {
+    switch (legacy) {
+      case "library":
+        return pathOf("library");
+      case "hunt":
+        return pathOfHuntStage(path === "/downloads" ? "transfers" : "queue");
+      case "needs-you":
+        return pathOfNeedsYouLane(input.needsYouLane);
+      case "search":
+        return pathOf("search");
+      case "settings":
+        return "/monitor";
+      case "handling":
+        return pathOf("handling");
+      case "help":
+        return pathOf("help");
+      default: {
+        const _never: never = legacy;
+        return path;
+      }
+    }
+  }
+
+  if (input.diagnostics) return "/monitor";
+  if (input.view === "hunt") return pathOfHuntStage(input.huntStage);
+  if (input.view === "needs-you") return pathOfNeedsYouLane(input.needsYouLane);
+  if (path === "/hunt") return pathOfHuntStage(input.huntStage);
+  if (path === pathOf("needs-you")) return pathOfNeedsYouLane(input.needsYouLane);
+  return path;
+};

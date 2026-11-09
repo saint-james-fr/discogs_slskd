@@ -28,6 +28,10 @@ export type RetryOutcome = QueueResult & {
   heldForSkippedPeers: number;
 };
 
+export type DownloadServiceHooks = {
+  onAutoRetryExhausted?: (releaseId: number) => void;
+};
+
 export type DownloadService = {
   queue: (releaseId: number, input: QueueInput) => Promise<QueueResult>;
   // One track from each of several candidates, as the resolution dialog's plan proposes.
@@ -52,7 +56,7 @@ const isLibraryMoveFailure = (deps: DownloadDeps, releaseId: number): boolean =>
   return (row.reason ?? classifyDownloadFailure(row.message)) === FAILURE_REASON.library_move;
 };
 
-export const createDownloadService = (deps: DownloadDeps): DownloadService => {
+export const createDownloadService = (deps: DownloadDeps, hooks: DownloadServiceHooks = {}): DownloadService => {
   const linkMonitor = createLinkMonitor({ db: deps.db, client: deps.client, clock: deps.clock });
   // The disk guard reads both folders, so a release staged on one volume and moved to another is checked twice.
   const dirs = { downloadsDir: deps.downloadsDir, libraryDir: deps.libraryDir };
@@ -125,7 +129,11 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
       } else {
         clearDiskFull();
         // After the poll, so a release that just failed is settled and in the list of candidates for a retry.
-        await autoRetryFailedReleases(deps.db, (releaseId) => retryRelease(releaseId, false));
+        await autoRetryFailedReleases(
+          deps.db,
+          (releaseId) => retryRelease(releaseId, false),
+          hooks.onAutoRetryExhausted,
+        );
       }
     },
     diskSpace: () => readDiskSpace(deps.db, dirs, deps.freeSpace),

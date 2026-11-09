@@ -8,6 +8,7 @@ import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner
 import { createSchema } from "../src/db/schema.ts";
 import { autoRetryDelayMs } from "../src/downloads/auto-retry.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
+import { finishEscalationAfterSearch, queueEscalationSearch } from "../src/downloads/post-retry-escalation.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import {
@@ -24,7 +25,7 @@ const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("autoRetryDelayMs", () => {
-  const settings = { enabled: true, minutes: 30 };
+  const settings = { enabled: true, minutes: 30, escalateOnExhaust: true };
 
   it("starts at the setting and doubles per attempt", () => {
     expect([0, 1, 2, 3].map((count) => autoRetryDelayMs(settings, count) / 60_000)).toEqual([30, 60, 120, 240]);
@@ -56,17 +57,26 @@ describe("auto-retry of failed downloads", () => {
     db.exec("PRAGMA foreign_keys = ON;");
     createSchema(db);
     importCollection(db, { filename: "collection.csv", text: fixtureText, importedAt: "2026-10-20T20:00:00.000Z" });
-
     fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
     const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
     telemetry = createMemoryTelemetry();
     clock = createMemoryClock();
-    downloads = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir, clock });
+    const downloadDeps = { db, client, telemetry, downloadsDir, libraryDir, clock };
+    downloads = createDownloadService(downloadDeps, {
+      onAutoRetryExhausted: (releaseId) => queueEscalationSearch(db, runner, releaseId),
+    });
     runner = createBatchRunner({
       db,
       batchSize: 25,
       concurrency: 2,
-      search: { client, searchTimeoutMs: 1000, responseLimit: 100, fileLimit: 1000, pollIntervalMs: 5 },
+      search: {
+        client,
+        searchTimeoutMs: 1000,
+        responseLimit: 100,
+        fileLimit: 1000,
+        pollIntervalMs: 5,
+        afterReleaseSearch: (releaseId, status) => finishEscalationAfterSearch(downloadDeps, releaseId, status),
+      },
     });
   });
 
@@ -140,7 +150,7 @@ describe("auto-retry of failed downloads", () => {
   };
 
   it("is on by default", () => {
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 30 });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 30, escalateOnExhaust: true });
   });
 
   it("re-sends only the failed files once the interval has passed", async () => {
@@ -200,8 +210,24 @@ describe("auto-retry of failed downloads", () => {
     expect(attemptsOf(releaseId)).toBe(2);
   });
 
+  it("queues one more hunt when the cap is reached and escalation is on", async () => {
+    saveAutoRetrySettings(db, { enabled: true, minutes: 30, escalateOnExhaust: true });
+    const { releaseId } = await failOneTrack();
+    db.prepare("UPDATE releases SET auto_retry_count = ?, auto_retried_at = updated_at WHERE release_id = ?").run(
+      MAX_AUTO_RETRY_ATTEMPTS,
+      releaseId,
+    );
+    backdate(releaseId, 5_000);
+    await downloads.pollOnce();
+    const row = db
+      .prepare("SELECT escalation_pending FROM releases WHERE release_id = ?")
+      .get(releaseId) as { escalation_pending: number };
+    expect(row.escalation_pending).toBe(1);
+    await sleep(50);
+  });
+
   it("stops at the cap and says so in the activity log", async () => {
-    saveAutoRetrySettings(db, { enabled: true, minutes: 30 });
+    saveAutoRetrySettings(db, { enabled: true, minutes: 30, escalateOnExhaust: false });
     const { releaseId } = await failOneTrack();
     const batches = fake.enqueued.length;
 

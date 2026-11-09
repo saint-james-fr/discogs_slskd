@@ -543,7 +543,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
   background: var(--bg);
   color: var(--fg);
   font-size: 13px;
-  line-height: 1.38;
+  line-height: 1.5;
 }
 @media (max-width: 640px) {
   .setup {

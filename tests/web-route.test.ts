@@ -9,7 +9,10 @@ import {
   pathOf,
   pathOfHuntStage,
   pathOfNeedsYouLane,
+  preferredCanonicalPath,
   releasePath,
+  isSetupPath,
+  setupPath,
   type AppView,
 } from "../web/src/route.ts";
 
@@ -77,5 +80,77 @@ describe("huntStageForPath", () => {
     expect(huntStageForPath("/downloads")).toBe("transfers");
     expect(huntStageForPath("/waiting")).toBe("queue");
     expect(huntStageForPath("/hunt")).toBe("queue");
+  });
+});
+
+describe("preferredCanonicalPath", () => {
+  it("rewrites v1 bookmarks onto current URLs", () => {
+    expect(
+      preferredCanonicalPath({
+        pathname: "/failed",
+        view: "needs-you",
+        huntStage: "queue",
+        needsYouLane: "search_failed",
+        diagnostics: false,
+      }),
+    ).toBe("/needs-you/search_failed");
+    expect(
+      preferredCanonicalPath({
+        pathname: "/waiting",
+        view: "hunt",
+        huntStage: "queue",
+        needsYouLane: "contested",
+        diagnostics: false,
+      }),
+    ).toBe("/hunt/queue");
+    expect(
+      preferredCanonicalPath({
+        pathname: "/downloads",
+        view: "hunt",
+        huntStage: "transfers",
+        needsYouLane: "contested",
+        diagnostics: false,
+      }),
+    ).toBe("/hunt/transfers");
+    expect(
+      preferredCanonicalPath({
+        pathname: "/collection",
+        view: "library",
+        huntStage: "queue",
+        needsYouLane: "contested",
+        diagnostics: false,
+      }),
+    ).toBe("/");
+    expect(
+      preferredCanonicalPath({
+        pathname: "/monitor",
+        view: "settings",
+        huntStage: "queue",
+        needsYouLane: "contested",
+        diagnostics: true,
+      }),
+    ).toBe("/monitor");
+  });
+
+  it("keeps release review paths untouched", () => {
+    expect(
+      preferredCanonicalPath({
+        pathname: "/release/12",
+        view: "library",
+        huntStage: "queue",
+        needsYouLane: "contested",
+        diagnostics: false,
+      }),
+    ).toBe("/release/12");
+  });
+});
+
+describe("setup path", () => {
+  it("is distinct from the main app routes", () => {
+    expect(setupPath()).toBe("/setup");
+    expect(isSetupPath("/setup")).toBe(true);
+    expect(isSetupPath("/setup/")).toBe(true);
+    expect(isSetupPath("/settings")).toBe(false);
+    expect(parseRoute("/setup")).toBeNull();
   });
 });

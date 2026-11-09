@@ -3,8 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { RELEASE_STATUS } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows, type CandidateRow } from "../search/ranked-candidates.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
 import { trackKeyOf } from "../search/track-key.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { formatMinutes, isOfflineFailure, skippedPeersAmong } from "./offline-peers.ts";
@@ -47,7 +49,7 @@ const failedRowsOf = (db: DatabaseSync, releaseId: number): FailedRow[] =>
 
 // Tracks the release already has, from finished downloads and the library. A failed file of one of these is a
 // duplicate copy the user asked for, not a missing track, so it is not sent to another source.
-const ownedTracksOf = (db: DatabaseSync, releaseId: number, artist: string): Set<string> => {
+export const ownedTracksOf = (db: DatabaseSync, releaseId: number, artist: string): Set<string> => {
   const rows = db
     .prepare(
       `SELECT cf.remote_filename AS name FROM downloads d
@@ -83,9 +85,16 @@ const peersOfLatestSearch = (db: DatabaseSync, releaseId: number): string[] => {
 
 // Candidates of the latest search whose peer has not failed this release and is not in excluded, best first.
 // Each source maps its files by track, so a hedge can find the same track it races.
-export const untriedSources = (db: DatabaseSync, releaseId: number, artist: string, excluded: Set<string>): Source[] => {
+export const untriedSources = (
+  db: DatabaseSync,
+  releaseId: number,
+  artist: string,
+  excluded: Set<string>,
+  respectFloor = true,
+): Source[] => {
   const searchId = latestCompletedSearchId(db, releaseId);
   if (searchId === null) return [];
+  const { tierOrder, floorTier } = loadMatchSettings(db);
   const failedPeers = new Set(
     (
       db
@@ -95,7 +104,11 @@ export const untriedSources = (db: DatabaseSync, releaseId: number, artist: stri
   );
   const filesOf = db.prepare("SELECT id, remote_filename, size FROM candidate_files WHERE candidate_id = ? ORDER BY id");
   return rankedCandidateRows(db, releaseId, searchId)
-    .filter((candidate) => !failedPeers.has(candidate.peer_username) && !excluded.has(candidate.peer_username))
+    .filter((candidate) => {
+      if (failedPeers.has(candidate.peer_username) || excluded.has(candidate.peer_username)) return false;
+      if (respectFloor && isBelowFloor(tierOrder, candidate.quality_tier as QualityTier, floorTier)) return false;
+      return true;
+    })
     .map((candidate) => {
       const byTrack = new Map<string, SourceFile>();
       for (const file of filesOf.all(candidate.id) as SourceFile[]) {

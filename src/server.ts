@@ -22,6 +22,7 @@ import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
 import { runPendingInitialSync } from "./discogs/startup-sync.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
+import { finishEscalationAfterSearch, queueEscalationSearch } from "./downloads/post-retry-escalation.ts";
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
@@ -66,7 +67,29 @@ const slskdClient = config.slskd
   ? createSlskdClient({ baseUrl: config.slskd.baseUrl, apiKey: config.slskd.apiKey })
   : null;
 
-const batchRunner = slskdClient
+let batchRunner: ReturnType<typeof createBatchRunner> | null = null;
+
+const downloadDeps = slskdClient
+  ? {
+      db,
+      client: slskdClient,
+      clock,
+      telemetry,
+      downloadsDir: config.downloadsDir,
+      incompleteDir: config.incompleteDir,
+      libraryDir: config.libraryDir,
+    }
+  : null;
+
+const downloadService = downloadDeps
+  ? createDownloadService(downloadDeps, {
+      onAutoRetryExhausted: (releaseId) => {
+        if (batchRunner !== null) queueEscalationSearch(db, batchRunner, releaseId);
+      },
+    })
+  : null;
+
+batchRunner = slskdClient
   ? createBatchRunner({
       db,
       batchSize: config.batchSize,
@@ -78,24 +101,15 @@ const batchRunner = slskdClient
         fileLimit: 10_000,
         pollIntervalMs: 1_000,
         clock,
+        afterReleaseSearch: downloadDeps
+          ? (releaseId, status) => finishEscalationAfterSearch(downloadDeps, releaseId, status)
+          : undefined,
       },
     })
   : null;
 batchRunner?.resume();
 // Once a day, not on every boot: a restart loop must not re-search the whole fallback list each time.
 if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
-
-const downloadService = slskdClient
-  ? createDownloadService({
-      db,
-      client: slskdClient,
-      clock,
-      telemetry,
-      downloadsDir: config.downloadsDir,
-      incompleteDir: config.incompleteDir,
-      libraryDir: config.libraryDir,
-    })
-  : null;
 
 if (downloadService) {
   const interrupted = downloadService.recover();

@@ -57,6 +57,7 @@ import {
   parseHuntStage,
   parseReleaseId,
   pathOfHuntStage,
+  preferredCanonicalPath,
   releasePath,
   type AppView,
   type HuntStage,
@@ -394,6 +395,21 @@ const writeUrl = (): void => {
   if (next !== current) window.history.replaceState(null, "", next);
 };
 
+const syncCanonicalPath = (): void => {
+  if (reviewReleaseId.value !== null || isSetup.value) return;
+  const target = preferredCanonicalPath({
+    pathname: window.location.pathname,
+    view: view.value,
+    huntStage: huntStage.value,
+    needsYouLane: needsYouLane.value,
+    diagnostics: showDiagnostics.value,
+  });
+  const pathNow = normalizePath(window.location.pathname);
+  if (target !== pathNow) {
+    window.history.replaceState(null, "", `${target}${window.location.search}`);
+  }
+};
+
 const showHuntStage = (stage: HuntStage): void => {
   huntStage.value = stage;
   if (stage === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
@@ -705,6 +721,7 @@ const releaseTitleFromLists = (releaseId: number): string | null => {
 };
 
 const viewTitle = computed(() => {
+  if (isSetup.value) return "Setup";
   if (reviewReleaseId.value !== null) {
     return releaseTabTitle.value ?? releaseTitleFromLists(reviewReleaseId.value) ?? "Release";
   }
@@ -1253,6 +1270,15 @@ const onMainCsvDrop = async (event: DragEvent): Promise<void> => {
 
 // Back, forward and a hand-edited URL land here. The history already holds the new path, so this never pushes.
 const applyRoute = (): void => {
+  if (isSetupPath(window.location.pathname)) {
+    isSetup.value = true;
+    return;
+  }
+  const leavingSetup = isSetup.value;
+  isSetup.value = false;
+  if (leavingSetup) {
+    void bootstrapMainApp();
+  }
   const releaseId = parseReleaseId(window.location.pathname);
   if (releaseId !== null) {
     reviewReleaseId.value = releaseId;
@@ -1298,6 +1324,7 @@ const applyRoute = (): void => {
     statusFilter.value = "all";
   }
   activate(next, true);
+  syncCanonicalPath();
 };
 
 // Writes a parsed URL state into the refs. Does not touch the address bar.
@@ -1425,6 +1452,27 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   }
 });
 
+const bootstrapMainApp = async (): Promise<void> => {
+  try {
+    const config = await fetchConfig();
+    discogsConfigured.value = config.discogsConfigured === true;
+    // An older server may not send pageSize. Keep the default rather than sending undefined to the API.
+    if (isPageSize(config.pageSize)) pageSize.value = config.pageSize;
+  } catch {
+    // Keep the default batch and page sizes if the config endpoint is unreachable.
+  }
+  // Both lists, so the Waiting badge is right on a cold load of any page, not only after visiting the Collection.
+  // applyRoute restores the filters the URL carries, including the Transfers stage guard.
+  applyRoute();
+  await refreshAll();
+  if (view.value === "needs-you" && parseNeedsYouLane(window.location.pathname) === null) {
+    needsYouLane.value = defaultNeedsYouLane(inboxCounts.value);
+  }
+  syncCanonicalPath();
+  // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
+  await refreshQueue();
+};
+
 onMounted(async () => {
   // The wizard is a page of its own. It is reached from the server's answer, not from the nav.
   if (isSetup.value) return;
@@ -1439,28 +1487,14 @@ onMounted(async () => {
   } catch {
     // An older server has no onboarding endpoint. It is not a fresh install, so carry on.
   }
-  try {
-    const config = await fetchConfig();
-    discogsConfigured.value = config.discogsConfigured === true;
-    // An older server may not send pageSize. Keep the default rather than sending undefined to the API.
-    if (isPageSize(config.pageSize)) pageSize.value = config.pageSize;
-  } catch {
-    // Keep the default batch and page sizes if the config endpoint is unreachable.
-  }
-  // Both lists, so the Waiting badge is right on a cold load of any page, not only after visiting the Collection.
-  // applyRoute restores the filters the URL carries, including the Transfers stage guard.
-  applyRoute();
-  await refreshAll();
-  // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
-  await refreshQueue();
+  await bootstrapMainApp();
 });
 
 // The wizard finished or was dismissed: become the app, and load what the first render skipped.
 const leaveSetup = async (): Promise<void> => {
   isSetup.value = false;
   window.history.replaceState(null, "", pathOf("library"));
-  await refreshAll();
-  await refreshQueue();
+  await bootstrapMainApp();
 };
 </script>
 

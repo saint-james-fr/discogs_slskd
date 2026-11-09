@@ -41,7 +41,9 @@ const isDue = (row: FailedRow, settings: AutoRetrySettings, now: number): boolea
 // A manual queue or retry gets a fresh budget: the user asked for it, so the cap starts over.
 // Never called from an automatic attempt, or one dead peer would retry forever.
 export const resetAutoRetryAttempts = (db: DatabaseSync, releaseId: number): void => {
-  db.prepare("UPDATE releases SET auto_retry_count = 0, auto_retried_at = NULL WHERE release_id = ?").run(releaseId);
+  db.prepare(
+    "UPDATE releases SET auto_retry_count = 0, auto_retried_at = NULL, escalation_pending = 0, escalation_at = NULL WHERE release_id = ?",
+  ).run(releaseId);
 };
 
 // Failed downloads retried on the interval from Settings, with the wait doubling per attempt and a cap.
@@ -49,6 +51,7 @@ export const resetAutoRetryAttempts = (db: DatabaseSync, releaseId: number): voi
 export const autoRetryFailedReleases = async (
   db: DatabaseSync,
   retry: (releaseId: number) => Promise<unknown>,
+  onExhausted?: (releaseId: number) => void,
 ): Promise<number> => {
   const settings = loadAutoRetrySettings(db);
   if (!settings.enabled) return 0;
@@ -72,6 +75,7 @@ export const autoRetryFailedReleases = async (
       releaseId: row.release_id,
       message: `Auto-retry stopped after ${MAX_AUTO_RETRY_ATTEMPTS} attempts. Retry by hand to give it another go.`,
     });
+    onExhausted?.(row.release_id);
   }
 
   const now = Date.now();

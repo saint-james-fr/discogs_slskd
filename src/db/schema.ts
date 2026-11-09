@@ -228,6 +228,8 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "releases", "auto_retried_at", "TEXT");
   // Consecutive automatic attempts since the release last left the failed status. Backoff and the cap read it.
   addColumnIfMissing(db, "releases", "auto_retry_count", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "releases", "escalation_pending", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "releases", "escalation_at", "TEXT");
   addColumnIfMissing(db, "releases", "failure_reason", "TEXT");
   // The Discogs tracklist as a JSON array. Fetched on demand by the resolution modal, never by the sync:
   // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.

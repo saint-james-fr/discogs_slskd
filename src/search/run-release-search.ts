@@ -29,6 +29,7 @@ export type SearchDeps = {
   pollIntervalMs: number;
   // A peer that answers a search is reachable, so its offline skip ends (R3). Optional: without it nothing is skipped.
   clock?: ClockStore;
+  afterReleaseSearch?: (releaseId: number, status: ReleaseStatus) => void | Promise<void>;
 };
 
 export type SearchOutcome = {
@@ -212,6 +213,8 @@ export const searchRelease = async (
           : `Search "${searchText}": no candidate passed matching (${responses.length} responses)`,
     });
 
+    await deps.afterReleaseSearch?.(release.releaseId, status);
+
     return {
       releaseId: release.releaseId,
       status,
@@ -240,6 +243,7 @@ export const searchRelease = async (
       releaseId: release.releaseId,
       message: `Search "${searchText}" failed: ${message}`,
     });
+    await deps.afterReleaseSearch?.(release.releaseId, RELEASE_STATUS.failed);
     return {
       releaseId: release.releaseId,
       status: RELEASE_STATUS.failed,

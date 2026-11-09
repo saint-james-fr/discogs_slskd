@@ -140,7 +140,6 @@ export type SettingsResponse = MatchSettings & {
   searchTimeoutMs: number;
   libraryDir: string;
   slskdConfigured: boolean;
-  slskdUrl: string;
   discogsConfigured: boolean;
   // Username only, never the token. Shown so the user can tell which account is connected.
   discogsUsername: string | null;
@@ -289,7 +288,6 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       searchTimeoutMs: runtime.searchTimeoutMs,
       libraryDir: runtime.libraryDir,
       slskdConfigured: runtime.slskd !== null,
-      slskdUrl: runtime.slskd?.baseUrl ?? "",
       discogsConfigured: runtime.discogs !== null,
       discogsUsername: runtime.discogs?.username ?? null,
     };
@@ -825,7 +823,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       if (typeof raw !== "object" || raw === null) {
         return reply.code(400).send({ error: API_ERROR.invalidAutoRetryShape });
       }
-      const { enabled, minutes } = raw as { enabled?: unknown; minutes?: unknown };
+      const { enabled, minutes, escalateOnExhaust } = raw as {
+        enabled?: unknown;
+        minutes?: unknown;
+        escalateOnExhaust?: unknown;
+      };
       if (enabled !== undefined && typeof enabled !== "boolean") {
         return reply.code(400).send({ error: API_ERROR.invalidAutoRetryEnabled });
       }
@@ -834,7 +836,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
           .code(400)
           .send({ error: API_ERROR.autoRetryMinutesInvalid(MIN_AUTO_RETRY_MINUTES, MAX_AUTO_RETRY_MINUTES) });
       }
-      autoRetry = { enabled: enabled as boolean | undefined, minutes: minutes as number | undefined };
+      if (escalateOnExhaust !== undefined && typeof escalateOnExhaust !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidAutoRetryEnabled });
+      }
+      autoRetry = {
+        enabled: enabled as boolean | undefined,
+        minutes: minutes as number | undefined,
+        escalateOnExhaust: escalateOnExhaust as boolean | undefined,
+      };
     }
     if (body.diskSpace !== undefined) {
       const raw = body.diskSpace;

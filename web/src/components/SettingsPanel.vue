@@ -170,6 +170,7 @@ const dragOver = ref<number | null>(null);
 // Failed downloads retried on a timer.
 const draftAutoRetry = ref(false);
 const draftAutoRetryMinutes = ref(30);
+const draftEscalateOnExhaust = ref(true);
 const draftDiskGuard = ref(true);
 const draftMinFreeGb = ref(50);
 // Read live from /api/disk-space, so the bar follows the disk instead of a number frozen at page load.
@@ -215,7 +216,8 @@ const retryDirty = computed(
   () =>
     settings.value !== null &&
     (draftAutoRetry.value !== settings.value.autoRetry.enabled ||
-      draftAutoRetryMinutes.value !== settings.value.autoRetry.minutes),
+      draftAutoRetryMinutes.value !== settings.value.autoRetry.minutes ||
+      draftEscalateOnExhaust.value !== settings.value.autoRetry.escalateOnExhaust),
 );
 const pageDirty = computed(
   () => settings.value !== null && draftPageSize.value !== settings.value.pageSize,
@@ -309,6 +311,7 @@ const applySettings = (next: SettingsResponse): void => {
   draftFloorTier.value = next.floorTier;
   draftAutoRetry.value = next.autoRetry.enabled;
   draftAutoRetryMinutes.value = next.autoRetry.minutes;
+  draftEscalateOnExhaust.value = next.autoRetry.escalateOnExhaust;
   draftLibraryDir.value = next.libraryDir;
   draftDiskGuard.value = next.diskSpace.enabled;
   draftMinFreeGb.value = next.diskSpace.minFreeGb;
@@ -389,7 +392,11 @@ const save = async (): Promise<void> => {
       pageSize: draftPageSize.value,
       tierOrder: draftTierOrder.value,
       floorTier: draftFloorTier.value,
-      autoRetry: { enabled: draftAutoRetry.value, minutes: draftAutoRetryMinutes.value },
+      autoRetry: {
+        enabled: draftAutoRetry.value,
+        minutes: draftAutoRetryMinutes.value,
+        escalateOnExhaust: draftEscalateOnExhaust.value,
+      },
       diskSpace: { enabled: draftDiskGuard.value, minFreeGb: draftMinFreeGb.value },
       libraryDir: draftLibraryDir.value.trim(),
     });
@@ -768,10 +775,14 @@ onUnmounted(stopCoversPoll);
           />
           <span>minutes</span>
         </label>
+        <label class="option">
+          <input v-model="draftEscalateOnExhaust" type="checkbox" name="escalateOnExhaust" />
+          <span>After those attempts, hunt once more and send only still-missing tracks at or above your floor.</span>
+        </label>
       </div>
       <p class="when">
         Each try waits twice as long as the last, up to a day, and gives up after {{ MAX_AUTO_RETRY_ATTEMPTS }}
-        attempts. Other sources are tried first. Searches are never retried automatically.
+        attempts. Alternate sources during retries respect your floor too. Ordinary searches are never retried automatically.
       </p>
       </section>
 

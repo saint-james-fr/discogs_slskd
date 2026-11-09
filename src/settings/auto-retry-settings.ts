@@ -18,7 +18,11 @@ export type AutoRetrySettings = {
   enabled: boolean;
   // Minutes between two attempts on the same release. Read again on every poll, so a change applies at once.
   minutes: number;
+  // After the attempt cap, queue one more search and send only still-missing tracks from sources at or above the floor.
+  escalateOnExhaust: boolean;
 };
+
+export const DEFAULT_ESCALATE_ON_EXHAUST = true;
 
 export const isAutoRetryMinutes = (value: unknown): value is number =>
   typeof value === "number" &&
@@ -29,14 +33,19 @@ export const isAutoRetryMinutes = (value: unknown): value is number =>
 export const loadAutoRetrySettings = (db: DatabaseSync): AutoRetrySettings => {
   const enabled = readSetting(db, "auto_retry_enabled");
   const minutes = Number(readSetting(db, "auto_retry_minutes"));
+  const escalate = readSetting(db, "auto_retry_escalate_on_exhaust");
   return {
     enabled: enabled === null ? DEFAULT_AUTO_RETRY_ENABLED : enabled === "1",
     minutes: isAutoRetryMinutes(minutes) ? minutes : DEFAULT_AUTO_RETRY_MINUTES,
+    escalateOnExhaust: escalate === null ? DEFAULT_ESCALATE_ON_EXHAUST : escalate === "1",
   };
 };
 
 export const saveAutoRetrySettings = (db: DatabaseSync, patch: Partial<AutoRetrySettings>): AutoRetrySettings => {
   if (patch.enabled !== undefined) writeSetting(db, "auto_retry_enabled", patch.enabled ? "1" : "0");
   if (patch.minutes !== undefined) writeSetting(db, "auto_retry_minutes", String(patch.minutes));
+  if (patch.escalateOnExhaust !== undefined) {
+    writeSetting(db, "auto_retry_escalate_on_exhaust", patch.escalateOnExhaust ? "1" : "0");
+  }
   return loadAutoRetrySettings(db);
 };

@@ -84,7 +84,8 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         are being tried again for you on a schedule you can adjust in
         <a class="help-link" :href="helpNavHref({ kind: 'settings' })" @click="follow({ kind: 'settings' })">
           Settings
-        </a>, up to a limit, before the app stops and asks for help.
+        </a>, up to a limit. When that limit is reached, the app can hunt once more and try only the tracks still missing
+        from sources at or above your quality floor, before it stops and asks for help.
       </p>
       <p>
         <a class="help-link" :href="helpNavHref({ kind: 'needs-you' })" @click="follow({ kind: 'needs-you' })">
