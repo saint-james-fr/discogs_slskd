@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>07 · Settings — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5M9 21c-1.5-4.5-.5-9 2.5-13.5M15 21c1.5-4.5.5-9-2.5-13.5"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/></symbol>
+      <symbol id="i-hunt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-needs" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    </svg>
+
+    <div class="window">
+      <header class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+        <span class="crumbs"><span>/</span><b>Settings</b></span>
+        <span class="grow"></span>
+        <span class="dim tiny">All changes saved</span>
+      </header>
+
+      <div class="body">
+        <nav class="rail" aria-label="Destinations">
+          <span class="group">Collection</span>
+          <a class="nav" href="02-collection.html">
+            <svg class="i"><use href="#i-library" /></svg>
+            <span class="label">Library</span><span class="n">2029</span>
+          </a>
+          <a class="nav" href="05-transfers.html">
+            <svg class="i"><use href="#i-hunt" /></svg>
+            <span class="label">Hunt</span><span class="n">136</span>
+          </a>
+          <a class="nav" href="04-needs-you.html">
+            <svg class="i"><use href="#i-needs" /></svg>
+            <span class="label">Needs you</span><span class="n live">252</span>
+          </a>
+          <a class="nav" href="08-search.html">
+            <svg class="i"><use href="#i-search" /></svg>
+            <span class="label">Search</span>
+          </a>
+          <span class="spacer"></span>
+          <span class="group">This machine</span>
+          <div class="engine">
+            <span class="top"><span class="dot ok"></span>Engine online</span>
+            <span class="sub">Logged in · port 50300 open</span>
+            <span class="sub">up 3h 12m</span>
+          </div>
+          <span class="nav" aria-current="page">
+            <svg class="i"><use href="#i-settings" /></svg>
+            <span class="label">Settings</span>
+          </span>
+        </nav>
+
+        <div class="content">
+          <div class="scroll">
+            <div class="settings">
+              <nav class="subnav" aria-label="Settings sections">
+                <label><input type="radio" name="spage" value="connections" /><span class="face">Connections</span></label>
+                <label><input type="radio" name="spage" value="collection" /><span class="face">Your collection</span></label>
+                <label><input type="radio" name="spage" value="hunting" checked /><span class="face">Hunting rules</span></label>
+                <label><input type="radio" name="spage" value="quality" /><span class="face">Quality</span></label>
+                <label><input type="radio" name="spage" value="library" /><span class="face">Library files</span></label>
+                <label><input type="radio" name="spage" value="lists" /><span class="face">Lists &amp; appearance</span></label>
+                <span class="div">Advanced</span>
+                <a href="09-diagnostics.html">Diagnostics</a>
+              </nav>
+
+              <div class="spages">
+                <!-- connections --------------------------------------------------------- -->
+                <section class="spage" data-s="connections">
+                  <div class="sub-head">
+                    <h2>Connections</h2>
+                    <p>The engine, and the catalogue it is hunting for.</p>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>The Soulseek engine is online and logged in</h3>
+                      <p>
+                        slskd answered on <span class="mono">http://127.0.0.1:5030</span>, is logged in as
+                        <span class="mono">darksoulseek_2</span>, and port <b>50300</b> is reachable from the
+                        internet — which is the part that makes searches come back with anything.
+                      </p>
+                      <div class="applies"><span class="dot ok"></span>Checked 40 s ago.</div>
+                    </div>
+                    <div class="ctrls">
+                      <button class="btn"><svg class="i"><use href="#i-refresh" /></svg>Check the connection</button>
+                      <p class="help">
+                        The account and the API key live in <span class="mono">.env</span>, because Docker
+                        reads them before this app starts. They are never sent to the browser and are not
+                        in the database.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Discogs fills in what a CSV cannot</h3>
+                      <p>
+                        Signed in as <span class="mono">parisgoodrecords</span>. Genres, styles, cover art
+                        and tracklists come from here, and the tracklist is what lets the review screen say
+                        <em>which</em> track a copy is missing. Optional: without it the collection comes
+                        from a CSV export and everything else works.
+                      </p>
+                      <div class="applies"><span class="dot ok"></span>Read-only token. Nothing is ever written to Discogs.</div>
+                    </div>
+                    <div class="ctrls">
+                      <span class="tag ok">Connected</span>
+                      <button class="btn">Replace the token</button>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Redis holds what must survive a restart but not a reinstall</h3>
+                      <p>
+                        Live transfer progress, the peers being skipped for being offline, and the event
+                        stream that keeps this window up to date without polling. If Redis stops, clocks
+                        pause rather than requests failing.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <span class="tag ok">Up · 3h 12m</span>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- collection ----------------------------------------------------------- -->
+                <section class="spage" data-s="collection">
+                  <div class="sub-head">
+                    <h2>Your collection</h2>
+                    <p>Runs straight away. Nothing in this section waits for a save.</p>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Check for new records</h3>
+                      <p>
+                        Reads the newest pages only and stops at the first record already here, so it
+                        usually costs one request. This is the one to use week to week.
+                      </p>
+                      <div class="applies"><span class="dot ok"></span>Last run 2 days ago · 4 added.</div>
+                    </div>
+                    <div class="ctrls">
+                      <button class="btn primary"><svg class="i"><use href="#i-refresh" /></svg>Check for new records</button>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Read the whole collection again</h3>
+                      <p>
+                        Every page: adds what is missing, refreshes what changed, and leaves search
+                        progress and downloads alone. About twenty seconds for 2,029 records.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <button class="btn">Sync all 2,029</button>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Fill in genres, styles and covers</h3>
+                      <p>
+                        Metadata only, on records already in the list. Adds nothing and removes nothing.
+                        Worth running after a CSV import, which carries none of it.
+                      </p>
+                      <div class="applies"><span class="dot warn"></span>218 records have no genre yet.</div>
+                    </div>
+                    <div class="ctrls">
+                      <button class="btn">Fill metadata</button>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Import a Discogs CSV</h3>
+                      <p>
+                        A CSV export writes the same fields as a sync. A record you already have is
+                        updated, not duplicated. This is the path when Discogs is not connected.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <div class="btns">
+                        <button class="btn quiet"><svg class="i"><use href="#i-folder" /></svg>Choose a file…</button>
+                        <button class="btn" disabled>Import</button>
+                      </div>
+                      <p class="help">Up to 20 MB. Last import: 2,029 rows — 2,029 new, 0 updated, 0 duplicates.</p>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- hunting -------------------------------------------------------------- -->
+                <section class="spage" data-s="hunting">
+                  <div class="sub-head">
+                    <h2>Hunting rules</h2>
+                    <p>How a peer's folder becomes a match, and what happens when a copy stops moving.</p>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>A folder has to contain the artist and the title</h3>
+                      <p>
+                        <b>Strict</b> needs both as whole phrases, once punctuation and casing are
+                        normalised: fewer results, and almost no wrong albums. <b>Loose</b> accepts a
+                        folder where most of the words match: more results, and more of them for you to
+                        judge. Your 429 records with no copy found are the main reason to try Loose.
+                      </p>
+                      <div class="applies">
+                        <span class="dot ok"></span>Applies to the next hunt. A search already running keeps the rules it started with.
+                      </div>
+                    </div>
+                    <div class="ctrls">
+                      <div class="seg" role="radiogroup" aria-label="Match mode">
+                        <label><input type="radio" name="match" checked /><span class="face">Strict</span></label>
+                        <label><input type="radio" name="match" /><span class="face">Loose</span></label>
+                      </div>
+                      <label class="switch">
+                        <input type="checkbox" checked /><span class="track"></span>
+                        <span>
+                          A catalog number in the folder name counts
+                          <span class="help">
+                            In Strict it can only rank a folder that already matches — it never lets a
+                            miss through. In Loose it can also pull a near-miss over the line.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Ask a second peer when the first one is slow</h3>
+                      <p>
+                        If a file sits in a peer's queue with nothing arriving, the same track is asked for
+                        from the next source while the first request stays open. Whichever answers first
+                        wins; the other is marked <em>gave up, another copy won</em> and stops.
+                      </p>
+                      <div class="applies"><span class="dot ok"></span>Applies to the next file that stalls.</div>
+                    </div>
+                    <div class="ctrls">
+                      <label class="switch">
+                        <input type="checkbox" checked /><span class="track"></span>On
+                      </label>
+                      <p class="help">
+                        Costs a little upload politeness; saves most of the stalls that otherwise end up in
+                        <b>Needs you</b>.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Ignore a peer that has gone offline</h3>
+                      <p>
+                        A peer that reports offline is skipped for <em>every</em> record, not only the one
+                        it failed on. The skip lasts while the app runs, and a link outage clears all of
+                        them at once when the link comes back — a dead network is not 400 dead peers.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <div class="btns">
+                        <span class="dim small">for</span>
+                        <div class="field w-sm"><input type="text" value="60" aria-label="Minutes" /><span class="unit">min</span></div>
+                      </div>
+                      <p class="help">11 peers are being skipped right now. The first comes back in 23 min.</p>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Retry a stopped download on a timer</h3>
+                      <p>
+                        Each attempt asks other sources first, then the same peer again. The wait doubles
+                        every time, up to a day, and stops after five. Pressing <b>Try another peer</b>
+                        yourself starts the count over. A failed <em>search</em> is never retried
+                        automatically — the terms are what need changing, and only you can do that.
+                      </p>
+                      <div class="applies"><span class="dot"></span>Applies at the next check, in about 40 s.</div>
+                    </div>
+                    <div class="ctrls">
+                      <label class="switch">
+                        <input type="checkbox" /><span class="track"></span>Off
+                      </label>
+                      <div class="btns">
+                        <span class="dim small">first wait</span>
+                        <div class="field w-sm"><input type="text" value="30" aria-label="Minutes" /><span class="unit">min</span></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>How many records a hunt asks about at once</h3>
+                      <p>
+                        A batch is sent in waves; <b>2</b> searches run at a time across all batches. Raising
+                        either asks more of the network and of slskd, and the network is what pushes back
+                        first. The defaults are deliberately gentle.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <div class="btns">
+                        <span class="dim small">wave</span>
+                        <div class="field w-sm"><input type="text" value="25" aria-label="Records per wave" /></div>
+                        <span class="dim small">at once</span>
+                        <div class="field w-sm"><input type="text" value="2" aria-label="Concurrent searches" /></div>
+                      </div>
+                      <p class="help">Each search gives up after 15 s if no peer has answered.</p>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- quality -------------------------------------------------------------- -->
+                <section class="spage" data-s="quality">
+                  <div class="sub-head">
+                    <h2>Quality</h2>
+                    <p>What you would rather have, and the line below which you want to be asked.</p>
+                  </div>
+
+                  <div class="rule wide">
+                    <div>
+                      <h3>Your order of preference</h3>
+                      <p>
+                        This is the order the ranking uses when two copies are otherwise equal, best at the
+                        top. It is a ranking rather than a single choice because people disagree in ways a
+                        dropdown cannot hold — plenty of collectors want ALAC above FLAC, or 320 above a
+                        lossless file that might be a transcode.
+                      </p>
+                      <div class="applies">
+                        <span class="dot ok"></span>Applies the moment it changes, including the 73 copies already found.
+                      </div>
+                    </div>
+                    <div class="ctrls">
+                      <div class="tiers">
+                        <div class="tier">
+                          <span class="rank">1</span><span>WAV</span><span></span>
+                          <span class="dim tiny">0 found</span>
+                          <span class="nudge">
+                            <button class="btn sm icon" disabled aria-label="Move WAV up"><svg class="i i-sm"><use href="#i-up" /></svg></button>
+                            <button class="btn sm icon" aria-label="Move WAV down"><svg class="i i-sm"><use href="#i-down" /></svg></button>
+                          </span>
+                        </div>
+                        <div class="tier">
+                          <span class="rank">2</span><span>FLAC</span><span></span>
+                          <span class="dim tiny">31 found</span>
+                          <span class="nudge">
+                            <button class="btn sm icon" aria-label="Move FLAC up"><svg class="i i-sm"><use href="#i-up" /></svg></button>
+                            <button class="btn sm icon" aria-label="Move FLAC down"><svg class="i i-sm"><use href="#i-down" /></svg></button>
+                          </span>
+                        </div>
+                        <div class="tier">
+                          <span class="rank">3</span><span>ALAC</span><span></span>
+                          <span class="dim tiny">2 found</span>
+                          <span class="nudge">
+                            <button class="btn sm icon" aria-label="Move ALAC up"><svg class="i i-sm"><use href="#i-up" /></svg></button>
+                            <button class="btn sm icon" aria-label="Move ALAC down"><svg class="i i-sm"><use href="#i-down" /></svg></button>
+                          </span>
+                        </div>
+                        <div class="tier cut">
+                          <span class="rank">4</span><span>MP3 320</span>
+                          <span class="tag warn">the cutoff</span>
+                          <span class="dim tiny">19 found</span>
+                          <span class="nudge">
+                            <button class="btn sm icon" aria-label="Move MP3 320 up"><svg class="i i-sm"><use href="#i-up" /></svg></button>
+                            <button class="btn sm icon" aria-label="Move MP3 320 down"><svg class="i i-sm"><use href="#i-down" /></svg></button>
+                          </span>
+                        </div>
+                        <div class="tier under">
+                          <span class="rank">5</span><span>MP3, lower</span>
+                          <span class="tag">left for you</span>
+                          <span class="dim tiny">54 found</span>
+                          <span class="nudge">
+                            <button class="btn sm icon" aria-label="Move MP3 lower up"><svg class="i i-sm"><use href="#i-up" /></svg></button>
+                            <button class="btn sm icon" aria-label="Move MP3 lower down"><svg class="i i-sm"><use href="#i-down" /></svg></button>
+                          </span>
+                        </div>
+                        <div class="tier under">
+                          <span class="rank">6</span><span>Anything else</span>
+                          <span class="tag">left for you</span>
+                          <span class="dim tiny">3 found</span>
+                          <span class="nudge">
+                            <button class="btn sm icon" aria-label="Move anything else up"><svg class="i i-sm"><use href="#i-up" /></svg></button>
+                            <button class="btn sm icon" disabled aria-label="Move anything else down"><svg class="i i-sm"><use href="#i-down" /></svg></button>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>The line below which you want to be asked</h3>
+                      <p>
+                        The cutoff is the <em>worst</em> quality the app will send on its own. It is not a
+                        filter: copies below it stay in the list, stay marked, and stay one click from
+                        downloading. The only thing it changes is whether <b>Take the best copy</b> acts
+                        without you.
+                      </p>
+                      <div class="applies">
+                        <span class="dot warn"></span>
+                        At MP3 320 today, 54 of your 73 copies are below it and are waiting in <b>Needs you</b>.
+                      </div>
+                    </div>
+                    <div class="ctrls">
+                      <div class="stack">
+                        <label class="radio"><input type="radio" name="floor" /><span>No cutoff — take whatever ranks first</span></label>
+                        <label class="radio"><input type="radio" name="floor" /><span>Anything above the worst MP3s</span></label>
+                        <label class="radio on"><input type="radio" name="floor" checked /><span>MP3 320 or better <span class="dim">— current</span></span></label>
+                        <label class="radio"><input type="radio" name="floor" /><span>Lossless only</span></label>
+                      </div>
+                      <p class="help">
+                        Moving a row in the ranking above moves the cutoff with it: “320 or better” means
+                        “at or above wherever MP3 320 sits”.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Treat a suspiciously small file as a probable transcode</h3>
+                      <p>
+                        A lossless file far smaller than its duration allows is usually an MP3 renamed or
+                        re-encoded. The check compares claimed quality against size and reports
+                        <b>Size checks out</b>, <b>Not verified</b> or <b>Possible transcode</b>.
+                        Size is evidence, not proof — quiet music compresses well too — so a suspect
+                        folder is ranked last rather than hidden.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <label class="switch">
+                        <input type="checkbox" checked /><span class="track"></span>Rank suspect folders last
+                      </label>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- library -------------------------------------------------------------- -->
+                <section class="spage" data-s="library">
+                  <div class="sub-head">
+                    <h2>Library files</h2>
+                    <p>Where finished albums are filed, and the two passes that tidy them up.</p>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Where finished albums go</h3>
+                      <p>
+                        One folder per record, named <span class="mono">Artist - Title</span>. Files are
+                        moved here once every track of a copy has arrived; a partial download stays in the
+                        incomplete folder, which is why a stopped record never leaves half an album behind.
+                      </p>
+                      <div class="applies">
+                        <span class="dot warn"></span>
+                        Changing this needs a restart — the mover reads the path once, at start-up.
+                      </div>
+                    </div>
+                    <div class="ctrls">
+                      <div class="field mono w-lg"><input type="text" value="~/Soulseek Downloads/library" aria-label="Library folder" /></div>
+                      <div class="btns">
+                        <button class="btn"><svg class="i"><use href="#i-folder" /></svg>Browse…</button>
+                        <button class="btn quiet">Restart now</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Put the cover inside the files</h3>
+                      <p>
+                        The Discogs image is written into each audio file, so a track copied out on its own
+                        still shows its album. A format that cannot hold a picture — WAV, AIFF, AAC, Ogg —
+                        gets a <span class="mono">cover.jpg</span> beside the music instead.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <button class="btn"><svg class="i"><use href="#i-music" /></svg>Fill in missing covers</button>
+                      <p class="help">
+                        Last pass: 214 embedded, 6 written beside, 638 already had one, 0 failed.
+                        Each track is rewritten with the art added, so a large library takes a while.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Tidy up folder and file names</h3>
+                      <p>
+                        Merges the <span class="mono">Artist - Title [id]</span> folders an older version of
+                        this app created into their plain <span class="mono">Artist - Title</span> folder,
+                        and strips website tags, underscores and stray spaces out of file names. Files are
+                        moved, never copied. Nothing is deleted except a file the target folder already has
+                        under the same name and the same size.
+                      </p>
+                      <div class="applies">
+                        <span class="dot"></span>
+                        <span>Preview first; <b>Tidy now</b> stays disabled until you have seen one.</span>
+                      </div>
+                    </div>
+                    <div class="ctrls">
+                      <div class="btns">
+                        <button class="btn">Preview</button>
+                        <button class="btn" disabled>Tidy now</button>
+                      </div>
+                      <div class="notice">
+                        <svg class="i"><use href="#i-info" /></svg>
+                        <span>
+                          <b>Preview only. Nothing has changed.</b><br />
+                          14 folders would be merged · 212 file names would be cleaned ·
+                          3 folders no record points at would be left alone.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- lists ---------------------------------------------------------------- -->
+                <section class="spage" data-s="lists">
+                  <div class="sub-head">
+                    <h2>Lists &amp; appearance</h2>
+                    <p>How much of a 2,029-record collection fits on one screen.</p>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Records per page</h3>
+                      <p>
+                        The Library list is virtualised, so a larger page costs scrolling rather than
+                        speed. Transfers are not paged by this: that list only holds what is unfinished.
+                      </p>
+                      <div class="applies"><span class="dot ok"></span>Applies immediately.</div>
+                    </div>
+                    <div class="ctrls">
+                      <select class="select" aria-label="Records per page">
+                        <option>25</option>
+                        <option>50</option>
+                        <option selected>100</option>
+                        <option>200</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Row density</h3>
+                      <p>
+                        Comfortable keeps the second line — label, format, year, and what the app knows.
+                        Compact drops it and halves the row, which is what you want when you are scrolling
+                        two thousand of them looking for one.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <div class="seg" role="radiogroup" aria-label="Density">
+                        <label><input type="radio" name="den" checked /><span class="face">Comfortable</span></label>
+                        <label><input type="radio" name="den" /><span class="face">Compact</span></label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Cover art in lists</h3>
+                      <p>
+                        A record collector recognises a sleeve faster than a line of text. Turning this off
+                        is for a slow disk, not for taste.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <label class="switch"><input type="checkbox" checked /><span class="track"></span>Show covers</label>
+                    </div>
+                  </div>
+
+                  <div class="rule">
+                    <div>
+                      <h3>Theme</h3>
+                      <p>
+                        Dark by default, because this app is open in the evening next to a music player and
+                        two thousand rows of white is a lot of glare. Auto follows the system.
+                      </p>
+                    </div>
+                    <div class="ctrls">
+                      <div class="seg" role="radiogroup" aria-label="Theme">
+                        <label><input type="radio" name="th2" checked /><span class="face">Auto</span></label>
+                        <label><input type="radio" name="th2" /><span class="face">Light</span></label>
+                        <label><input type="radio" name="th2" /><span class="face">Dark</span></label>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span class="item"><span class="dot ok"></span> connected</span>
+        <span class="item">engine up <b>3h 12m</b></span>
+        <span class="item">saved</span>
+        <span class="grow"></span>
+        <span class="theme" title="Draft control. In the product this lives in Settings.">
+          <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </span>
+        <span class="item">14 transfers · <b>6.4 MB/s</b></span>
+        <span class="item"><kbd>⌘K</kbd> jump</span>
+      </footer>
+    </div>
+  </body>
+</html>

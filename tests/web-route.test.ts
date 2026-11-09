@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRoute, pathOf, type AppView } from "../web/src/route.ts";
+import { huntStageForPath, parseRoute, pathOf, type AppView } from "../web/src/route.ts";
 
-const VIEWS: AppView[] = ["collection", "waiting", "downloads", "failed", "manual", "monitor", "settings"];
+const VIEWS: AppView[] = ["library", "hunt", "needs-you", "search", "settings"];
 
 describe("parseRoute", () => {
   it("round-trips every view through its path", () => {
@@ -10,12 +10,28 @@ describe("parseRoute", () => {
   });
 
   it("ignores a trailing slash", () => {
-    expect(parseRoute("/downloads/")).toBe("downloads");
-    expect(parseRoute("/")).toBe("collection");
+    expect(parseRoute("/hunt/")).toBe("hunt");
+    expect(parseRoute("/")).toBe("library");
+  });
+
+  it("maps legacy v1 paths onto the four destinations", () => {
+    expect(parseRoute("/waiting")).toBe("hunt");
+    expect(parseRoute("/downloads")).toBe("hunt");
+    expect(parseRoute("/failed")).toBe("needs-you");
+    expect(parseRoute("/manual")).toBe("search");
+    expect(parseRoute("/monitor")).toBe("settings");
   });
 
   it("returns null for a path that is not a page", () => {
     expect(parseRoute("/nope")).toBeNull();
     expect(parseRoute("/releases/42")).toBeNull();
+  });
+});
+
+describe("huntStageForPath", () => {
+  it("opens transfers for the old downloads URL", () => {
+    expect(huntStageForPath("/downloads")).toBe("transfers");
+    expect(huntStageForPath("/waiting")).toBe("queue");
+    expect(huntStageForPath("/hunt")).toBe("queue");
   });
 });

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How to read these drafts — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <main class="notes">
+      <p class="eyebrow">For whoever picks this up next</p>
+      <h1>How to read these drafts</h1>
+      <p>
+        The screens are UI only — no annotations on the surfaces themselves, because an
+        annotation on a mockup is a sentence you cannot ship. Everything that needs saying is
+        here, in <a href="../plan.md">plan.md</a>, or in a comment in the HTML next to the thing
+        it explains.
+      </p>
+
+      <section>
+        <h2>What these are, technically</h2>
+        <ul>
+          <li>Ten HTML files and one stylesheet. No JavaScript, no build step, no dependency.</li>
+          <li>
+            Open any file directly — <span class="mono">file://</span> works. The icons are an
+            inline SVG sprite in each page for exactly this reason.
+          </li>
+          <li>
+            Every interactive state is reachable with CSS: <span class="mono">:checked</span>,
+            <span class="mono">:has()</span>, <span class="mono">aria-current</span>, sibling
+            selectors. The Settings sub-nav, the five Needs-you queues, the theme, and the
+            Library density control all really switch — click Compact on screen 02 and the
+            page goes from 8 rows to 13 without scrolling.
+          </li>
+          <li>
+            No <span class="mono">style</span> attribute appears in any screen file. If a layout
+            needs a gap, the kit has a class for it.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>The numbers are one dataset, not per-screen decoration</h2>
+        <p>
+          Every screen shows the same collection, so the counts reconcile. If you change one,
+          change the others.
+        </p>
+        <ul>
+          <li>
+            <b>2,029 records</b> = 858 in library + 354 never hunted + 136 in flight + 73 with a
+            copy found + 179 stopped + 429 no copy found.
+          </li>
+          <li>
+            <b>136 in flight</b> = 111 queued for search + 2 searching + 9 queued at a peer + 14
+            downloading.
+          </li>
+          <li><b>73 copies found</b> = 2 ready + 17 contested + 54 under the quality cutoff.</li>
+          <li>
+            <b>179 stopped</b> = 106 engine unreachable + 38 peers offline + 12 already in progress
+            + 9 unfilable + 14 across two smaller reasons — six reasons, not 179 rows.
+          </li>
+          <li>
+            <b>The Needs-you badge is 252</b> = 73 + 179. The 429 with no copy found are excluded,
+            and screen 04 says why in its closing paragraph: there is nothing to decide about a
+            record nobody is sharing.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Two searches, not fifty</h2>
+        <p>
+          <span class="mono">search_concurrency</span> defaults to <b>2</b> and the slider stops at
+          8. An earlier draft drew the Hunt screen as fifty parallel searches, which the app cannot
+          do and the network would not tolerate. That one fact reshaped the screen: searching is a
+          two-slot queue with 111 records behind it, and the wide table is for transfers, which
+          really do run dozens at a time.
+        </p>
+      </section>
+
+      <section>
+        <h2>Exclusive and additive filters look different</h2>
+        <p>
+          A segmented control means exactly one; a chip means any number, added together. The
+          earlier drafts gave both the same pill shape, which is the mistake the kit page itself
+          claimed to have fixed. Status is a segmented control. Decade, genre and style are chips,
+          and every chip carries its count so you know what a click costs.
+        </p>
+      </section>
+
+      <section>
+        <h2>State is said once per row</h2>
+        <p>
+          A coloured dot, a short phrase, and a second line of evidence. Not a coloured phrase plus
+          a pill repeating it plus a button naming it again. A row that has nothing to do carries
+          no button — a list where every row ends in a control teaches you to stop reading the
+          controls.
+        </p>
+      </section>
+
+      <section>
+        <h2>What the current app already gets right, and these drafts keep</h2>
+        <ul>
+          <li>
+            <b>Fixed column slots in the row.</b> Two thousand rows read as columns rather than a
+            ragged right edge. The plan once listed this as a flaw; it is the reason the list
+            works, and the drafts make the slots explicit CSS variables.
+          </li>
+          <li>
+            <b>The waiting-view group hints.</b> Full explanatory sentences, not one-word tabs. A
+            bulk action is only safe to press if the sentence above it says who is in the group.
+          </li>
+          <li>
+            <b>Quality as a ranked list plus a cutoff.</b> Six tiers you can reorder, not a
+            four-way switch. People genuinely disagree about ALAC versus FLAC, and about whether a
+            320 beats a lossless file that might be a transcode.
+          </li>
+          <li>
+            <b>The “when does this apply” note beside each setting.</b> Kept, and extended to every
+            rule, because the answer differs: some apply instantly, some at the next hunt, one
+            needs a restart.
+          </li>
+          <li><b>The downloads table's column model</b>, and the wizard's step model for required input.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Things an earlier draft invented, now removed</h2>
+        <p>
+          None of these exist in the app, so none of them are drawn: Export list, Export snapshot,
+          Copy list, Copy log, a global Pause, a “~7 min remaining” estimate, “try catalog
+          spelling”, “Lower floor to 320”, “Retry all peers”, a username availability check, and
+          “about 40 seconds left” on the image pull.
+        </p>
+      </section>
+
+      <section>
+        <h2>Things the app has that no earlier draft drew</h2>
+        <p>
+          All of these are now screens or sections: the whole manual Search destination, “best of
+          each” across folders, per-track selection and “queue whole folder”, the size-check
+          verdicts, the Discogs sync and CSV import, the library folder, the cover-art pass, the
+          library tidy preview, page size, and batch cancel.
+        </p>
+      </section>
+
+      <section>
+        <h2>Where the drafts stop</h2>
+        <ul>
+          <li>
+            No hover or drag states for reordering the quality tiers — the up/down buttons are the
+            keyboard-reachable path, and a real drag handle would need JavaScript to mock.
+          </li>
+          <li>
+            Covers are flat colour blocks. Real sleeves would make every judgement about density
+            and contrast easier and should be the first thing added to a prototype.
+          </li>
+          <li>
+            The theme control in each status bar is a drafting aid. In the product it lives in
+            Settings → Lists &amp; appearance, which is where screen 07 shows it.
+          </li>
+        </ul>
+      </section>
+
+      <p class="mt-6"><a href="index.html">← All screens</a></p>
+    </main>
+  </body>
+</html>

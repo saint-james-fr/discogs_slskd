@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>04 · Needs you — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5M9 21c-1.5-4.5-.5-9 2.5-13.5M15 21c1.5-4.5.5-9-2.5-13.5"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/></symbol>
+      <symbol id="i-hunt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-needs" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+    </svg>
+
+    <div class="window">
+      <header class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+        <span class="crumbs"><span>/</span><b>Needs you</b></span>
+        <span class="grow"></span>
+        <div class="field w-md">
+          <svg class="i i-sm"><use href="#i-search" /></svg>
+          <input type="search" placeholder="Jump to a record, or run an action" />
+          <kbd>⌘K</kbd>
+        </div>
+      </header>
+
+      <div class="body">
+        <nav class="rail" aria-label="Destinations">
+          <span class="group">Collection</span>
+          <a class="nav" href="02-collection.html">
+            <svg class="i"><use href="#i-library" /></svg>
+            <span class="label">Library</span><span class="n">2029</span>
+          </a>
+          <a class="nav" href="05-transfers.html">
+            <svg class="i"><use href="#i-hunt" /></svg>
+            <span class="label">Hunt</span><span class="n">136</span>
+          </a>
+          <span class="nav" aria-current="page">
+            <svg class="i"><use href="#i-needs" /></svg>
+            <span class="label">Needs you</span><span class="n live">252</span>
+          </span>
+          <a class="nav" href="08-search.html">
+            <svg class="i"><use href="#i-search" /></svg>
+            <span class="label">Search</span>
+          </a>
+          <span class="spacer"></span>
+          <span class="group">This machine</span>
+          <div class="engine">
+            <span class="top"><span class="dot ok"></span>Engine online</span>
+            <span class="sub">Logged in · port 50300 open</span>
+            <span class="sub">up 3h 12m</span>
+          </div>
+          <a class="nav" href="07-settings.html">
+            <svg class="i"><use href="#i-settings" /></svg>
+            <span class="label">Settings</span>
+          </a>
+        </nav>
+
+        <div class="content">
+          <div class="scroll">
+            <div class="head">
+              <div class="titles">
+                <h1>Needs you</h1>
+                <p class="sub">
+                  73 records have a copy waiting on a decision · 179 stopped and will not restart on their own
+                </p>
+              </div>
+            </div>
+
+            <!-- The only screen that blocks everything else goes first, whatever its count. -->
+            <div class="callout bad mb-2">
+              <span class="glyph"><svg class="i"><use href="#i-warn" /></svg></span>
+              <div class="body">
+                <h4>9 finished downloads cannot be filed</h4>
+                <p>
+                  <span class="mono">/Volumes/Music/library</span> is read-only, so the mover has nowhere to put
+                  them. Every later download will stop at the same place. The files are safe in the
+                  incomplete folder until this is fixed.
+                </p>
+                <div class="fix">
+                  <button class="btn sm primary">Choose another folder</button>
+                  <button class="btn sm">Check it again</button>
+                  <button class="btn sm ghost">Show the 9</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <!-- One segmented control picks one queue, and exactly one list is on screen. Chips
+                   plus per-bucket previews made every bucket look half-open. -->
+              <div class="panel-head qnav">
+                <div class="seg wrap" role="radiogroup" aria-label="Queue">
+                  <label><input type="radio" name="q" value="ready" checked /><span class="face">A copy is ready <b class="n">2</b></span></label>
+                  <label><input type="radio" name="q" value="contested" /><span class="face">Copies disagree <b class="n">17</b></span></label>
+                  <label><input type="radio" name="q" value="floor" /><span class="face">Under your floor <b class="n">54</b></span></label>
+                  <label><input type="radio" name="q" value="stopped" /><span class="face">Stopped <b class="n">179</b></span></label>
+                  <label><input type="radio" name="q" value="nomatch" /><span class="face">No copy found <b class="n">429</b></span></label>
+                </div>
+              </div>
+
+              <div class="queues">
+                <!-- ready --------------------------------------------------------------- -->
+                <div class="queue" data-q="ready">
+                  <div class="qbar">
+                    <p class="say">
+                      <b>One clear copy each, above your floor, nothing contested.</b>
+                      This is the only group where taking the top-ranked copy for every row is safe, which
+                      is why the bulk button lives here and says how many it will send.
+                    </p>
+                    <button class="btn sm primary"><svg class="i i-sm"><use href="#i-download" /></svg>Take both</button>
+                  </div>
+
+                  <div class="row nocheck">
+                    <span class="cover c"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Glenn Underground</span><span class="dim">—</span><span class="title">The Jerusalem EP</span></span>
+                      <span class="meta"><b>Guidance</b> · 12" · 1995 · from <span class="mono">deep_house_01</span></span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot info"></span>FLAC · 4 of 4</span>
+                      <span class="sub">free slot · 268 MB</span>
+                    </span>
+                    <span class="act">
+                      <a class="btn sm quiet" href="03-review.html">Look</a>
+                      <button class="btn sm primary">Take</button>
+                    </span>
+                  </div>
+                  <div class="row nocheck">
+                    <span class="cover f"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Kerri Chandler</span><span class="dim">—</span><span class="title">Atmosphere</span></span>
+                      <span class="meta"><b>Shelter</b> · 12" · 1997 · from <span class="mono">nj_deep</span></span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot info"></span>MP3 320 · 5 of 5</span>
+                      <span class="sub">free slot · 64 MB</span>
+                    </span>
+                    <span class="act">
+                      <a class="btn sm quiet" href="03-review.html">Look</a>
+                      <button class="btn sm primary">Take</button>
+                    </span>
+                  </div>
+                  <div class="panel-foot">
+                    <span>
+                      Of the 73 records with copies, only these 2 are uncontested and above your floor —
+                      which is why there is no single button for all 73.
+                    </span>
+                  </div>
+                </div>
+
+                <!-- contested ------------------------------------------------------------ -->
+                <div class="queue" data-q="contested">
+                  <div class="qbar">
+                    <p class="say">
+                      <b>The best-ranked copy is missing files that a lower-ranked one has, in another
+                      quality.</b> There is no safe bulk answer here: the trade-off is different for every
+                      record, so each row opens the comparison instead.
+                    </p>
+                  </div>
+
+                  <div class="row nocheck">
+                    <span class="cover a"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Innerzone Orchestra</span><span class="dim">—</span><span class="title">Programmed</span></span>
+                      <span class="meta"><b>Planet E</b> · EP · 1999 · 4 copies from 4 peers</span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot info"></span>FLAC misses a track</span>
+                      <span class="sub">#2 is complete at 320</span>
+                    </span>
+                    <span class="act"><a class="btn sm primary" href="03-review.html">Compare 4</a></span>
+                  </div>
+                  <div class="row nocheck">
+                    <span class="cover e"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Theo Parrish</span><span class="dim">—</span><span class="title">First Floor</span></span>
+                      <span class="meta"><b>Peacefrog</b> · 2×LP · 1998 · 2 copies from 2 peers</span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot info"></span>8 of 9 in FLAC</span>
+                      <span class="sub">9 of 9 at 320</span>
+                    </span>
+                    <span class="act"><a class="btn sm primary" href="03-review.html">Compare 2</a></span>
+                  </div>
+                  <div class="row nocheck">
+                    <span class="cover b"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Moodymann</span><span class="dim">—</span><span class="title">Silentintroduction</span></span>
+                      <span class="meta"><b>KDJ</b> · LP · 1997 · 3 copies from 3 peers</span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot info"></span>No copy has all 10</span>
+                      <span class="sub">a mix of 2 peers covers it</span>
+                    </span>
+                    <span class="act"><a class="btn sm primary" href="03-review.html">Compare 3</a></span>
+                  </div>
+                  <div class="panel-foot">
+                    <span>1–3 of 17</span>
+                    <span class="grow"></span>
+                    <button class="btn sm quiet">Next 3</button>
+                  </div>
+                </div>
+
+                <!-- floor ---------------------------------------------------------------- -->
+                <div class="queue" data-q="floor">
+                  <div class="qbar">
+                    <p class="say">
+                      <b>Copies exist, but none reaches the cutoff you set in Settings.</b>
+                      Nothing is hidden and nothing is refused — the app just will not choose one of these
+                      for you. Hunting again looks for sources that have appeared since; taking one anyway
+                      is always available.
+                    </p>
+                    <button class="btn sm"><svg class="i i-sm"><use href="#i-refresh" /></svg>Hunt all 54 again</button>
+                  </div>
+
+                  <div class="row nocheck">
+                    <span class="cover b"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Moodymann</span><span class="dim">—</span><span class="title">Silentintroduction</span></span>
+                      <span class="meta"><b>KDJ</b> · LP · 1997 · best of 4 copies</span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot warn"></span>MP3 192 · 10 of 10</span>
+                      <span class="sub">your cutoff is MP3 320</span>
+                    </span>
+                    <span class="act">
+                      <button class="btn sm quiet">Take anyway</button>
+                      <button class="btn sm">Hunt</button>
+                    </span>
+                  </div>
+                  <div class="row nocheck">
+                    <span class="cover d"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Ron Hardy</span><span class="dim">—</span><span class="title">Muzic Box Classics</span></span>
+                      <span class="meta"><b>Rush Hour</b> · 2×LP · 2010 · best of 2 copies</span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot warn"></span>MP3 224 · 12 of 14</span>
+                      <span class="sub">and short 2 tracks</span>
+                    </span>
+                    <span class="act">
+                      <button class="btn sm quiet">Take anyway</button>
+                      <button class="btn sm">Hunt</button>
+                    </span>
+                  </div>
+                  <div class="panel-foot">
+                    <span>1–2 of 54</span>
+                    <span class="grow"></span>
+                    <a class="btn sm ghost" href="07-settings.html">Change the cutoff</a>
+                    <button class="btn sm quiet">Next 2</button>
+                  </div>
+                </div>
+
+                <!-- stopped -------------------------------------------------------------- -->
+                <div class="queue" data-q="stopped">
+                  <div class="qbar">
+                    <p class="say">
+                      <b>Grouped by what actually went wrong, because the reason is what decides the
+                      retry.</b> One engine outage wrote 106 rows that all say the same thing; that is one
+                      fix and one re-hunt, not 106 buttons.
+                    </p>
+                    <label class="switch">
+                      <input type="checkbox" checked /><span class="track"></span>Group by reason
+                    </label>
+                  </div>
+
+                  <div class="incident">
+                    <span class="rec">
+                      <span class="what">
+                        <span class="title">The engine was unreachable for six minutes</span>
+                        <span class="tag bad">106 records</span>
+                      </span>
+                      <span class="meta">
+                        <span class="mono">fetch failed</span> · 13:41 to 13:47 · every record the app was
+                        touching failed at once · the engine has been up since
+                      </span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot bad"></span>One cause</span>
+                      <span class="sub">already resolved</span>
+                    </span>
+                    <span class="act"><button class="btn sm primary">Hunt all 106 again</button></span>
+                  </div>
+
+                  <div class="incident">
+                    <span class="rec">
+                      <span class="what">
+                        <span class="title">The peer went offline mid-album</span>
+                        <span class="tag bad">38 records</span>
+                      </span>
+                      <span class="meta">
+                        11 peers · files already downloaded are kept · retrying sends the rest to other
+                        sources first
+                      </span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot bad"></span>38 peers gone</span>
+                      <span class="sub">skipped for 60 min each</span>
+                    </span>
+                    <span class="act"><button class="btn sm primary">Try other peers</button></span>
+                  </div>
+
+                  <div class="row nocheck blocking">
+                    <span class="cover c"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Ron Trent</span><span class="dim">—</span><span class="title">Primitive Arts</span></span>
+                      <span class="meta">
+                        <span class="mono">prescription_fan</span> went offline · 6 of 9 files are already here
+                      </span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot bad"></span>Stopped 1h ago</span>
+                      <span class="sub">3 files left to get</span>
+                    </span>
+                    <span class="act"><button class="btn sm">Try another peer</button></span>
+                  </div>
+
+                  <div class="incident">
+                    <span class="rec">
+                      <span class="what">
+                        <span class="title">Could not be moved into the library</span>
+                        <span class="tag bad">9 records</span>
+                      </span>
+                      <span class="meta">
+                        <span class="mono">EACCES</span> · <span class="mono">/Volumes/Music/library</span> ·
+                        this is the one blocking everything else
+                      </span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot bad"></span>Blocking</span>
+                      <span class="sub">downloads complete, unfiled</span>
+                    </span>
+                    <span class="act"><button class="btn sm primary">Choose a folder</button></span>
+                  </div>
+
+                  <div class="incident">
+                    <span class="rec">
+                      <span class="what">
+                        <span class="title">Already in progress elsewhere</span>
+                        <span class="tag">12 records</span>
+                      </span>
+                      <span class="meta">
+                        slskd refused a second request for a file it was already fetching · usually clears
+                        itself
+                      </span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot warn"></span>Probably fine</span>
+                      <span class="sub">recheck costs nothing</span>
+                    </span>
+                    <span class="act"><button class="btn sm">Check them</button></span>
+                  </div>
+
+                  <div class="panel-foot">
+                    <span>5 of 6 reasons shown · 14 records in “slskd unreachable” and “search errored”</span>
+                    <span class="grow"></span>
+                    <button class="btn sm quiet">Show the rest</button>
+                  </div>
+                </div>
+
+                <!-- nomatch -------------------------------------------------------------- -->
+                <div class="queue" data-q="nomatch">
+                  <div class="qbar">
+                    <p class="say">
+                      <b>The search ran and finished; nothing on Soulseek matched.</b> Peers name folders
+                      their own way, so the terms are the thing to change — a catalog number or a label
+                      often finds what artist and title miss. 429 is not a list to read, it is a filter to
+                      narrow.
+                    </p>
+                  </div>
+
+                  <div class="bar-row inset">
+                    <div class="field w-lg">
+                      <svg class="i i-sm"><use href="#i-search" /></svg>
+                      <input type="search" placeholder="Narrow these 429 by artist, label or catalog number" />
+                    </div>
+                    <div class="chips">
+                      <span class="chip">Hunted once <b class="n">331</b></span>
+                      <span class="chip">Hunted 3+ times <b class="n">98</b></span>
+                      <span class="chip">No catalog number <b class="n">142</b></span>
+                    </div>
+                  </div>
+
+                  <div class="row nocheck">
+                    <span class="cover e"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">2000 Black</span><span class="dim">—</span><span class="title">Make It Hard</span></span>
+                      <span class="meta"><b>Rush Hour</b> · 12" · 1999 · <span class="mono">RH 012</span></span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot"></span>0 of 61 folders matched</span>
+                      <span class="sub">hunted twice, last 2 days ago</span>
+                    </span>
+                    <span class="act"><button class="btn sm">Fix the terms</button></span>
+                  </div>
+                  <!-- The editor opens in place, prefilled with what was actually sent. -->
+                  <div class="inline-edit">
+                    <div class="field grow">
+                      <input type="text" value="2000 Black Make It Hard" aria-label="Search terms" />
+                    </div>
+                    <span class="dim tiny">sent last time</span>
+                    <button class="btn sm ghost">Reset</button>
+                    <button class="btn sm primary">Hunt with these</button>
+                  </div>
+
+                  <div class="row nocheck">
+                    <span class="cover a"></span>
+                    <span class="rec">
+                      <span class="what"><span class="artist">Larry Heard</span><span class="dim">—</span><span class="title">Alien</span></span>
+                      <span class="meta"><b>Black Market</b> · LP · 1996 · <span class="mono">BMI 1012</span></span>
+                    </span>
+                    <span class="state two">
+                      <span class="txt"><span class="dot"></span>24 folders, none matched</span>
+                      <span class="sub">strict needs artist and title</span>
+                    </span>
+                    <span class="act"><button class="btn sm">Fix the terms</button></span>
+                  </div>
+
+                  <div class="panel-foot">
+                    <span>1–2 of 429</span>
+                    <span class="grow"></span>
+                    <a class="btn sm ghost" href="07-settings.html">Try loose matching</a>
+                    <button class="btn sm quiet">Next 2</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p class="help">
+              The rail badge counts the 252 records that are waiting on a decision or have stopped.
+              “No copy found” is reachable here but is not in that number: nothing is blocked on it, and a
+              badge of 681 would stop meaning anything.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span class="item"><span class="dot ok"></span> connected</span>
+        <span class="item">engine up <b>3h 12m</b></span>
+        <span class="item">port <b>50300</b> open</span>
+        <span class="grow"></span>
+        <span class="theme" title="Draft control. In the product this lives in Settings.">
+          <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </span>
+        <span class="item">14 transfers · <b>6.4 MB/s</b></span>
+        <span class="item"><kbd>⌘K</kbd> jump</span>
+      </footer>
+    </div>
+  </body>
+</html>

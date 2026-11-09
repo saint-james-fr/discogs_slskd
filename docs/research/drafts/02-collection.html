@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>02 · Library — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5M9 21c-1.5-4.5-.5-9 2.5-13.5M15 21c1.5-4.5.5-9-2.5-13.5"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/></symbol>
+      <symbol id="i-hunt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-needs" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+    </svg>
+
+    <div class="window">
+      <header class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+        <span class="crumbs"><span>/</span><b>Library</b></span>
+        <span class="grow"></span>
+        <div class="field w-md">
+          <svg class="i i-sm"><use href="#i-search" /></svg>
+          <input type="search" placeholder="Jump to a record, or run an action" />
+          <kbd>⌘K</kbd>
+        </div>
+      </header>
+
+      <div class="body">
+        <nav class="rail" aria-label="Destinations">
+          <span class="group">Collection</span>
+          <span class="nav" aria-current="page">
+            <svg class="i"><use href="#i-library" /></svg>
+            <span class="label">Library</span><span class="n">2029</span>
+          </span>
+          <a class="nav" href="05-transfers.html">
+            <svg class="i"><use href="#i-hunt" /></svg>
+            <span class="label">Hunt</span><span class="n">136</span>
+          </a>
+          <a class="nav" href="04-needs-you.html">
+            <svg class="i"><use href="#i-needs" /></svg>
+            <span class="label">Needs you</span><span class="n live">252</span>
+          </a>
+          <a class="nav" href="08-search.html">
+            <svg class="i"><use href="#i-search" /></svg>
+            <span class="label">Search</span>
+          </a>
+          <span class="spacer"></span>
+          <span class="group">This machine</span>
+          <div class="engine">
+            <span class="top"><span class="dot ok"></span>Engine online</span>
+            <span class="sub">Logged in · port 50300 open</span>
+            <span class="sub">up 3h 12m</span>
+          </div>
+          <a class="nav" href="07-settings.html">
+            <svg class="i"><use href="#i-settings" /></svg>
+            <span class="label">Settings</span>
+          </a>
+        </nav>
+
+        <div class="content">
+          <div class="scroll">
+            <div class="head">
+              <div class="titles">
+                <h1>Library</h1>
+                <p class="sub">2,029 records · 858 in library · 354 never hunted</p>
+              </div>
+              <div class="acts">
+                <div class="seg" role="radiogroup" aria-label="Density">
+                  <label><input type="radio" name="density" checked /><span class="face">Comfortable</span></label>
+                  <label><input type="radio" name="density" value="compact" /><span class="face">Compact</span></label>
+                </div>
+                <button class="btn"><svg class="i"><use href="#i-folder" /></svg>Open library folder</button>
+              </div>
+            </div>
+
+            <!-- Exclusive state is a segmented control. Additive values are chips. Both were
+                 pills before, so a mode and a filter looked identical. -->
+            <div class="bar-row wrap">
+              <div class="field w-lg">
+                <svg class="i i-sm"><use href="#i-search" /></svg>
+                <input type="search" placeholder="Artist, title, label, catalog number" />
+              </div>
+              <div class="seg" role="radiogroup" aria-label="Status">
+                <label><input type="radio" name="status" checked /><span class="face">All <b class="n">2029</b></span></label>
+                <label><input type="radio" name="status" /><span class="face">Never hunted <b class="n">354</b></span></label>
+                <label><input type="radio" name="status" /><span class="face">Copy ready <b class="n">73</b></span></label>
+                <label><input type="radio" name="status" /><span class="face">No copy <b class="n">429</b></span></label>
+                <label><input type="radio" name="status" /><span class="face">In library <b class="n">858</b></span></label>
+              </div>
+              <span class="grow"></span>
+              <label class="bar-row flush">
+                <span class="dim tiny">Sort</span>
+                <select class="select" aria-label="Sort releases">
+                  <option>Artist</option>
+                  <option>Title</option>
+                  <option>Year</option>
+                  <option>Recently added</option>
+                </select>
+              </label>
+            </div>
+
+            <!-- Facets fold away by default; a row that holds a value never hides.
+                 A chip's count is what you would be left with if you clicked it: every other
+                 group's filters are already applied, its own group's are not. So the decade
+                 counts are within House, and the genre counts are within the 1990s. -->
+            <div class="facets">
+              <div class="facet">
+                <span class="eyebrow">Decade</span>
+                <div class="chips">
+                  <span class="chip">1970s <b class="n">18</b></span>
+                  <span class="chip">1980s <b class="n">96</b></span>
+                  <span class="chip on">1990s <b class="n">214</b><svg class="i i-sm"><use href="#i-x" /></svg></span>
+                  <span class="chip">2000s <b class="n">301</b></span>
+                  <span class="chip">2010s <b class="n">184</b></span>
+                  <span class="chip">2020s <b class="n">24</b></span>
+                  <span class="chip">Unknown year <b class="n">4</b></span>
+                </div>
+              </div>
+              <div class="facet">
+                <span class="eyebrow">Genre</span>
+                <div class="chips">
+                  <span class="chip on">House <b class="n">214</b><svg class="i i-sm"><use href="#i-x" /></svg></span>
+                  <span class="chip">Electronic <b class="n">266</b></span>
+                  <span class="chip">Funk / Soul <b class="n">71</b></span>
+                  <span class="chip">Jazz <b class="n">34</b></span>
+                  <span class="chip">Hip Hop <b class="n">29</b></span>
+                  <span class="chip">Reggae <b class="n">12</b></span>
+                  <span class="dim tiny">+8 more</span>
+                </div>
+              </div>
+              <!-- Style only means something inside a genre, so the row appears once one is picked. -->
+              <div class="facet">
+                <span class="eyebrow">Style</span>
+                <div class="chips">
+                  <span class="chip">Deep House <b class="n">88</b></span>
+                  <span class="chip">Detroit <b class="n">41</b></span>
+                  <span class="chip">Garage House <b class="n">37</b></span>
+                  <span class="chip">Acid <b class="n">22</b></span>
+                  <span class="dim tiny">+12 more, inside House</span>
+                </div>
+              </div>
+              <hr />
+              <div class="bar-row flush">
+                <span class="dim tiny">2 filters · 214 of 2,029 records</span>
+                <button class="btn sm ghost"><svg class="i i-sm"><use href="#i-x" /></svg>Clear filters</button>
+                <span class="grow"></span>
+                <button class="btn sm ghost"><svg class="i i-sm"><use href="#i-up" /></svg>Hide filters</button>
+              </div>
+            </div>
+
+            <div class="bar-row">
+              <button class="btn primary">
+                <svg class="i"><use href="#i-search" /></svg>
+                Hunt everything shown · 214
+              </button>
+              <span class="dim tiny">
+                Queues every record this filter matches, not only the page on screen.
+                Searches run in waves of 25; one request can carry 2,000 records at most.
+              </span>
+            </div>
+
+            <div class="selbar">
+              <span class="n">6 selected</span>
+              <span class="dim">on this page</span>
+              <button class="btn sm ghost">Clear</button>
+              <span class="grow"></span>
+              <button class="btn sm">Take the best copy of 2</button>
+              <button class="btn sm primary"><svg class="i i-sm"><use href="#i-search" /></svg>Hunt 6</button>
+            </div>
+
+            <div class="lib">
+              <nav class="index" aria-label="Jump to artist">
+                <span class="on">#</span><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span>
+                <span>F</span><span>G</span><span>H</span><span>I</span><span>J</span><span>K</span><span>L</span>
+                <span>M</span><span>N</span><span>O</span><span>P</span><span>Q</span><span>R</span><span>S</span>
+                <span>T</span><span>U</span><span>V</span><span>W</span><span>X</span><span>Y</span><span>Z</span>
+              </nav>
+
+              <div class="panel">
+                <div class="list-head">
+                  <input class="chk" type="checkbox" aria-label="Select everything on this page" />
+                  <span></span>
+                  <span>Record</span>
+                  <span>State</span>
+                  <span class="r">Next</span>
+                </div>
+
+                <!-- A copy is ready, uncontested: the one state where a click moves the library on. -->
+                <div class="row on">
+                  <input class="chk" type="checkbox" checked aria-label="Select Glenn Underground — The Jerusalem EP" />
+                  <span class="cover c"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Glenn Underground</span><span class="dim">—</span><span class="title">The Jerusalem EP</span></span>
+                    <span class="meta"><b>Guidance</b> · 12" · 1995 · 4 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot info"></span>A copy is ready</span>
+                    <span class="sub">FLAC · 4 of 4 · free slot</span>
+                  </span>
+                  <span class="act"><button class="btn sm primary">Take 4 files</button></span>
+                </div>
+
+                <!-- Contested: the whole reason the resolution dialog exists, said out loud. -->
+                <div class="row on">
+                  <input class="chk" type="checkbox" checked aria-label="Select Innerzone Orchestra — Programmed" />
+                  <span class="cover a"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Innerzone Orchestra</span><span class="dim">—</span><span class="title">Programmed</span></span>
+                    <span class="meta"><b>Planet E</b> · EP · 1999 · 2×12" · 8 tracks</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot info"></span>4 copies, none perfect</span>
+                    <span class="sub">#1 is FLAC but misses a track</span>
+                  </span>
+                  <span class="act"><a class="btn sm" href="03-review.html">Compare 4</a></span>
+                </div>
+
+                <!-- Under the floor: offered, never chosen for you. -->
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Moodymann — Silentintroduction" />
+                  <span class="cover b"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Moodymann</span><span class="dim">—</span><span class="title">Silentintroduction</span></span>
+                    <span class="meta"><b>KDJ</b> · LP · 1997 · 10 tracks · House, Deep House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot warn"></span>4 copies, all 192 kbps</span>
+                    <span class="sub">Under your floor</span>
+                  </span>
+                  <span class="act"><a class="btn sm" href="03-review.html">Compare 4</a></span>
+                </div>
+
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Theo Parrish — First Floor" />
+                  <span class="cover e"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Theo Parrish</span><span class="dim">—</span><span class="title">First Floor</span></span>
+                    <span class="meta"><b>Peacefrog</b> · 2×LP · 1998 · 9 tracks</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot accent"></span>Downloading · 1 of 9</span>
+                    <span class="sub">840 kB/s · about 9 min left</span>
+                  </span>
+                  <span class="act"><button class="btn sm quiet">Cancel</button></span>
+                </div>
+
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Larry Heard — Alien" />
+                  <span class="cover d"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Larry Heard</span><span class="dim">—</span><span class="title">Alien</span></span>
+                    <span class="meta"><b>Alleviated</b> · LP · 1996 · 9 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot"></span>Waiting for the peer</span>
+                    <span class="sub">12 ahead in its queue</span>
+                  </span>
+                  <span class="act"><button class="btn sm quiet">Cancel</button></span>
+                </div>
+
+                <div class="row on">
+                  <input class="chk" type="checkbox" checked aria-label="Select Kerri Chandler — Atmosphere" />
+                  <span class="cover f"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Kerri Chandler</span><span class="dim">—</span><span class="title">Atmosphere</span></span>
+                    <span class="meta"><b>Shelter</b> · 12" · 1997 · 4 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot accent"></span>Hunting</span>
+                    <span class="sub">asking peers · 14 s</span>
+                  </span>
+                  <span class="act"><button class="btn sm quiet">Call it off</button></span>
+                </div>
+
+                <div class="row on">
+                  <input class="chk" type="checkbox" checked aria-label="Select Chez Damier — Can You Feel It" />
+                  <span class="cover a"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Chez Damier</span><span class="dim">—</span><span class="title">Can You Feel It</span></span>
+                    <span class="meta"><b>KMS</b> · 12" · 1992 · 4 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot"></span>Queued for search</span>
+                    <span class="sub">89 ahead of it</span>
+                  </span>
+                  <span class="act"><button class="btn sm quiet">Call it off</button></span>
+                </div>
+
+                <!-- Stopped always carries the fix. -->
+                <div class="row on">
+                  <input class="chk" type="checkbox" checked aria-label="Select Ron Trent — Primitive Arts" />
+                  <span class="cover c"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Ron Trent</span><span class="dim">—</span><span class="title">Primitive Arts</span></span>
+                    <span class="meta"><b>Prescription</b> · 12" · 1994 · 9 tracks</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot bad"></span>Stopped: peer went offline</span>
+                    <span class="sub">at 6 of 9 files</span>
+                  </span>
+                  <span class="act"><button class="btn sm">Try another peer</button></span>
+                </div>
+
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Marcellus Pittman — Unirhythm" />
+                  <span class="cover b"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Marcellus Pittman</span><span class="dim">—</span><span class="title">Unirhythm</span></span>
+                    <span class="meta"><b>Unirhythm</b> · 12" · 1999 · 4 tracks</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot bad"></span>Stopped: nowhere to file it</span>
+                    <span class="sub">library folder is read-only</span>
+                  </span>
+                  <span class="act"><button class="btn sm">Fix the folder</button></span>
+                </div>
+
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select 2000 Black — Make It Hard" />
+                  <span class="cover e"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">2000 Black</span><span class="dim">—</span><span class="title">Make It Hard</span></span>
+                    <span class="meta"><b>Rush Hour</b> · 12" · 1999 · 4 tracks</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot"></span>No copy found</span>
+                    <span class="sub">hunted 2 days ago · 0 of 61 folders matched</span>
+                  </span>
+                  <span class="act"><button class="btn sm">Hunt again</button></span>
+                </div>
+
+                <!-- In library but short: the libraryFileCount warning, promoted out of the drawer. -->
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Blaze — 25 Years Later" />
+                  <span class="cover d"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Blaze</span><span class="dim">—</span><span class="title">25 Years Later</span></span>
+                    <span class="meta"><b>Motown</b> · LP · 1990 · 8 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot warn"></span>In library, 7 of 8</span>
+                    <span class="sub">“Moonwalk” never arrived</span>
+                  </span>
+                  <span class="act"><button class="btn sm">Complete it</button></span>
+                </div>
+
+                <!-- Settled. No button at all, rather than a disabled one. -->
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Joe Claussell — Language" />
+                  <span class="cover f"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Joe Claussell</span><span class="dim">—</span><span class="title">Language</span></span>
+                    <span class="meta"><b>Spiritual Life</b> · 2×12" · 1999 · 6 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot ok"></span>In library</span>
+                    <span class="sub">6 files · FLAC 44.1</span>
+                  </span>
+                  <span class="act"></span>
+                </div>
+
+                <div class="row">
+                  <input class="chk" type="checkbox" aria-label="Select Mr. Fingers — Introduction" />
+                  <span class="cover a"></span>
+                  <span class="rec">
+                    <span class="what"><span class="artist">Mr. Fingers</span><span class="dim">—</span><span class="title">Introduction</span></span>
+                    <span class="meta"><b>MCA</b> · LP · 1992 · 11 tracks · House</span>
+                  </span>
+                  <span class="state two">
+                    <span class="txt"><span class="dot"></span>Never hunted</span>
+                    <span class="sub">added 4 days ago</span>
+                  </span>
+                  <span class="act"><button class="btn sm primary">Hunt</button></span>
+                </div>
+
+                <div class="panel-foot">
+                  <span>1–13 of 214</span>
+                  <span class="grow"></span>
+                  <label class="bar-row flush">
+                    <span class="dim">Per page</span>
+                    <select class="select" aria-label="Records per page">
+                      <option>25</option>
+                      <option>50</option>
+                      <option selected>100</option>
+                      <option>200</option>
+                    </select>
+                  </label>
+                  <button class="btn sm quiet" disabled><svg class="i i-sm"><use href="#i-left" /></svg>Previous</button>
+                  <button class="btn sm quiet">Next<svg class="i i-sm"><use href="#i-right" /></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="transport">
+        <div class="strip">
+          <span class="segs">
+            <i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i>
+            <i class="done"></i><i class="live"></i><i></i><i></i>
+          </span>
+          <span class="who"><b>Innerzone Orchestra — Programmed</b> · 5 of 8 files · 13 more arriving</span>
+          <span class="mono">6.4 MB/s</span>
+          <button class="btn sm ghost"><svg class="i i-sm"><use href="#i-up" /></svg>Show 14</button>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span class="item"><span class="dot ok"></span> connected</span>
+        <span class="item">engine up <b>3h 12m</b></span>
+        <span class="item">port <b>50300</b> open</span>
+        <span class="grow"></span>
+        <span class="theme" title="Draft control. In the product this lives in Settings.">
+          <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </span>
+        <span class="item">14 transfers · <b>6.4 MB/s</b></span>
+        <span class="item"><kbd>⌘K</kbd> jump</span>
+      </footer>
+    </div>
+  </body>
+</html>

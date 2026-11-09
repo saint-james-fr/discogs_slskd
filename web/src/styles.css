@@ -6,31 +6,9 @@
   font-size: 13px;
   margin: 4px 0;
 }
+/* Tokens live in tokens.css. On :root, not body, so form controls inherit one family. */
 :root {
-  color-scheme: light;
-  /* On the root, not body: a form control does not inherit from body, and a browser that ignores a body
-     declaration falls back to serif. Every element below then inherits one family. */
-  font-family: system-ui, sans-serif;
-  --text: #1f2328;
-  --muted: #6b7280;
-  --border: #e8ebf0;
-  --border-strong: #d5dbe4;
-  --surface: #ffffff;
-  --page-bg: #f7f9fc;
-  --hover: #f1f5fb;
-  --accent-text: #2a5ea8;
-  --accent-bg: #eaf2fd;
-  --accent-border: #bcd4f3;
-  --link: #2f63b8;
-  --success: #23734a;
-  --success-bg: #e8f5ed;
-  --success-border: #bfe2cc;
-  --warning: #8a5a00;
-  --warning-bg: #fff5e1;
-  --warning-border: #f2d9a6;
-  --danger: #b13a2e;
-  --danger-bg: #fdeeec;
-  --danger-border: #f3c6c0;
+  font-family: var(--sans);
 }
 
 body {
@@ -92,7 +70,7 @@ button.primary {
   white-space: nowrap;
 }
 button.primary:not(:disabled):hover {
-  background: #dbe9fb;
+  background: var(--panel-2);
 }
 button.danger {
   background: var(--danger-bg);
@@ -102,7 +80,8 @@ button.danger {
   white-space: nowrap;
 }
 button.danger:not(:disabled):hover {
-  background: #fbe0dc;
+  background: var(--danger-bg);
+  filter: brightness(1.05);
 }
 
 /* Thin transfer bar. Used for every download progress readout. */
@@ -130,7 +109,7 @@ progress {
   min-width: 1.6em;
   padding: 0 6px;
   border-radius: 999px;
-  background: #f2f3f5;
+  background: var(--panel-3);
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -151,7 +130,7 @@ progress {
   white-space: nowrap;
 }
 .tone-neutral {
-  background: #f2f3f5;
+  background: var(--panel-3);
   color: #5f6672;
 }
 .tone-waiting {

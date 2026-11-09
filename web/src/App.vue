@@ -33,7 +33,16 @@ import {
   type StartBatchResponse,
 } from "./api.ts";
 import { STATUS_ICONS, STATUS_LABELS, STATUS_ORDER } from "./status-labels.ts";
-import { VIEW_TITLES, parseRoute, pathOf, isSetupPath, setupPath, type AppView } from "./route.ts";
+import {
+  VIEW_TITLES,
+  parseRoute,
+  pathOf,
+  isSetupPath,
+  setupPath,
+  huntStageForPath,
+  type AppView,
+  type HuntStage,
+} from "./route.ts";
 import { parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
@@ -72,18 +81,23 @@ const WAITING_LIMIT = 500;
 const isSetup = ref(isSetupPath(window.location.pathname));
 
 // An unknown path is not a page. Clear it before anything reads the address bar again.
-const initialView = isSetup.value ? "collection" : parseRoute(window.location.pathname);
-if (!isSetup.value && initialView === null) window.history.replaceState(null, "", pathOf("collection"));
+const initialView = isSetup.value ? "library" : parseRoute(window.location.pathname);
+if (!isSetup.value && initialView === null) window.history.replaceState(null, "", pathOf("library"));
 
 // Filters live in the URL, so a filtered view is a link and reload keeps it. An unparseable value is dropped on
 // read and the cleaned address is written back once (see query.ts).
 const initialQuery = parseListQuery(window.location.search);
 if (initialQuery.cleaned && !isSetup.value) {
-  const clean = `${pathOf(initialView ?? "collection")}${toSearch(initialQuery.query)}`;
+  const clean = `${pathOf(initialView ?? "library")}${toSearch(initialQuery.query)}`;
   window.history.replaceState(null, "", clean);
 }
 
-const view = ref<AppView>(initialView ?? "collection");
+const normalizePath = (pathname: string): string =>
+  pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+
+const view = ref<AppView>(initialView ?? "library");
+const huntStage = ref<HuntStage>(huntStageForPath(window.location.pathname));
+const showDiagnostics = ref(normalizePath(window.location.pathname) === "/monitor");
 const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
 const page = ref(initialQuery.query.page);
@@ -141,11 +155,12 @@ const reviewReleaseId = ref<number | null>(null);
 const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
-const isDownloadsView = computed(() => view.value === "downloads");
-const isCollectionView = computed(() => view.value === "collection");
-const isWaitingView = computed(() => view.value === "waiting");
-const isFailedView = computed(() => view.value === "failed");
-const isManualView = computed(() => view.value === "manual");
+const isHuntView = computed(() => view.value === "hunt");
+const isHuntQueue = computed(() => isHuntView.value && huntStage.value === "queue");
+const isHuntTransfers = computed(() => isHuntView.value && huntStage.value === "transfers");
+const isLibraryView = computed(() => view.value === "library");
+const isNeedsYouView = computed(() => view.value === "needs-you");
+const isSearchView = computed(() => view.value === "search");
 
 // Opening the release that is already open closes its panel.
 const openReview = (releaseId: number): void => {
@@ -187,7 +202,7 @@ const buildQuery = (): ReleasesQuery => {
   };
   if (statusFilter.value !== "all") {
     query.status = statusFilter.value;
-  } else if (isDownloadsView.value) {
+  } else if (isHuntTransfers.value) {
     query.statuses = TRANSFER_STATUSES;
   } else {
     query.statuses = COLLECTION_STATUSES;
@@ -198,7 +213,7 @@ const buildQuery = (): ReleasesQuery => {
   if (genreFilter.value.length > 0) query.genres = genreFilter.value;
   if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
-  if (isCollectionView.value) query.facets = true;
+  if (isLibraryView.value) query.facets = true;
   else query.facets = false;
   return query;
 };
@@ -218,9 +233,22 @@ const currentQuery = (): ListQuery => ({
 // Replaces the address bar instead of pushing, so typing in the search box does not fill the history (R16).
 // Only writes when the string actually changed, which is what keeps a keystroke from adding an entry.
 const writeUrl = (): void => {
-  const next = `${pathOf(view.value)}${toSearch(currentQuery())}`;
+  const params = new URLSearchParams();
+  if (view.value === "hunt" && huntStage.value === "transfers") params.set("stage", "transfers");
+  const filterSearch = toSearch(currentQuery());
+  if (filterSearch.startsWith("?")) {
+    const extra = new URLSearchParams(filterSearch.slice(1));
+    extra.forEach((value, key) => params.set(key, value));
+  }
+  const qs = params.toString();
+  const next = `${pathOf(view.value)}${qs === "" ? "" : `?${qs}`}`;
   const current = `${window.location.pathname}${window.location.search}`;
   if (next !== current) window.history.replaceState(null, "", next);
+};
+
+const pickHuntStage = (stage: HuntStage): void => {
+  huntStage.value = stage;
+  writeUrl();
 };
 
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
@@ -457,16 +485,15 @@ const activeDownloadsTotal = computed(() => activeDownloads.value.length);
 // The badge counts failures only, like the Monitor chip's "Failed". The Failed page also lists no-good-match
 // releases, and its own subtitle breaks that count down, so a badge of 16 and a page of 66 rows reads correctly.
 const failedCount = computed(() => countFor("failed"));
-// The top bar, in order. A view without a count is a page that shows no list of releases.
-type NavEntry = { view: AppView; label: string; icon: IconName; count?: number };
-const NAV = computed<NavEntry[]>(() => [
-  { view: "collection", label: "Collection", icon: "library" },
-  { view: "waiting", label: "Waiting", icon: "clock", count: waitingTotal.value },
-  { view: "downloads", label: "Downloads", icon: "download", count: activeDownloadsTotal.value },
-  { view: "failed", label: "Failed", icon: "alert", count: failedCount.value },
-  { view: "manual", label: "Manual search", icon: "search" },
-  { view: "monitor", label: "Monitor", icon: "activity" },
-  { view: "settings", label: "Settings", icon: "sliders" },
+const needsYouCount = computed(() => countFor("failed") + countFor("candidates_found"));
+const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value);
+
+type NavEntry = { view: AppView; label: string; icon: IconName; count?: number; live?: boolean };
+const DESTINATIONS = computed<NavEntry[]>(() => [
+  { view: "library", label: "Library", icon: "library", count: collectionTotal.value },
+  { view: "hunt", label: "Hunt", icon: "download", count: huntCount.value },
+  { view: "needs-you", label: "Needs you", icon: "alert", count: needsYouCount.value, live: true },
+  { view: "search", label: "Search", icon: "search" },
 ]);
 
 // Bumped whenever statuses may have changed, so views that keep their own list reload.
@@ -490,14 +517,19 @@ const waitingListCap = computed(() =>
 );
 
 const viewSubtitle = computed(() => {
-  if (view.value === "waiting") {
+  if (view.value === "hunt" && huntStage.value === "queue") {
     return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
   }
-  if (view.value === "downloads") return `${activeDownloadsTotal.value} active or failed transfers`;
-  if (view.value === "failed") return `${countFor("failed")} releases, by error type, each with the retry it needs`;
-  if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
-  if (view.value === "settings") return "Connections, the collection, and the rules for search, quality and retries.";
-  if (view.value === "manual") return "Search Soulseek for anything: Discogs names the release, or the words are used as typed.";
+  if (view.value === "hunt") return `${activeDownloadsTotal.value} active transfers`;
+  if (view.value === "needs-you") {
+    return `${needsYouCount.value} releases waiting on a choice or a fix`;
+  }
+  if (view.value === "settings") {
+    return "Connections, the collection, and the rules for search, quality and retries.";
+  }
+  if (view.value === "search") {
+    return "Search Soulseek for anything: Discogs names the release, or the words are used as typed.";
+  }
   return `${collectionTotal.value} releases`;
 });
 
@@ -566,7 +598,7 @@ const searchSelected = async (): Promise<void> => {
 
 // The Failed view runs the same bulk search, but its releases are already searched once, so the label says so.
 const searchSelectedLabel = computed(() => {
-  if (isFailedView.value) return "Retry selected";
+  if (isNeedsYouView.value) return "Retry selected";
   return isQueueBusy.value ? "Add to queue" : "Search selected";
 });
 
@@ -727,7 +759,7 @@ const searchAgainAction = async (releaseIds: number[]): Promise<void> => {
 
 // The Failed view retries its selection. Every other view searches it.
 const runSelected = (): Promise<void> =>
-  isFailedView.value ? retryReleasesAction([...selected.value]) : searchSelected();
+  isNeedsYouView.value ? retryReleasesAction([...selected.value]) : searchSelected();
 
 // Cancels the files still waiting or transferring for one release. Files already downloaded stay.
 const isCancelling = ref(false);
@@ -756,13 +788,15 @@ const pickSort = (sort: SortKey): void => {
 
 // Switching views resets the status tab, the selection and the page, and the address bar follows.
 const activate = (next: AppView): void => {
-  if (next === view.value) return;
+  if (next === view.value && next !== "hunt") return;
+  if (next === "hunt" && view.value !== "hunt") huntStage.value = "queue";
   view.value = next;
+  showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   clearSelection();
   statusFilter.value = "all";
   page.value = 1;
   writeUrl();
-  if (next !== "settings" && next !== "monitor") void refreshAll();
+  if (next !== "settings") void refreshAll();
 };
 
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
@@ -777,11 +811,15 @@ const applyRoute = (): void => {
   const next = parseRoute(window.location.pathname);
   if (next === null) {
     // An unknown path is not a page. Replace it in place rather than leaving a bad entry in the history.
-    window.history.replaceState(null, "", pathOf("collection"));
-    activate("collection");
+    window.history.replaceState(null, "", pathOf("library"));
+    activate("library");
     return;
   }
   // Back and forward restore the filters as well as the page, so a filtered view is a real history entry (R17).
+  huntStage.value = huntStageForPath(window.location.pathname);
+  const stage = new URLSearchParams(window.location.search).get("stage");
+  if (stage === "transfers") huntStage.value = "transfers";
+  showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   const { query } = parseListQuery(window.location.search);
   applyQuery(query);
   activate(next);
@@ -901,7 +939,7 @@ onMounted(async () => {
 // The wizard finished or was dismissed: become the app, and load what the first render skipped.
 const leaveSetup = async (): Promise<void> => {
   isSetup.value = false;
-  window.history.replaceState(null, "", pathOf("collection"));
+  window.history.replaceState(null, "", pathOf("library"));
   await refreshAll();
   await refreshQueue();
 };
@@ -909,24 +947,37 @@ const leaveSetup = async (): Promise<void> => {
 
 <template>
   <SetupWizard v-if="isSetup" @done="leaveSetup" />
-  <main v-else class="page">
-    <header class="topbar">
-      <AppBrand @home="showView('collection')" />
-      <nav class="views" aria-label="Views">
-        <a
-          v-for="entry in NAV"
-          :key="entry.view"
-          :href="pathOf(entry.view)"
-          :class="{ active: view === entry.view }"
-          :aria-current="view === entry.view ? 'page' : undefined"
-          @click.prevent="showView(entry.view)"
-        >
-          <AppIcon :name="entry.icon" />
-          {{ entry.label }}
-          <span v-if="entry.count !== undefined" class="count">{{ entry.count }}</span>
-        </a>
-      </nav>
-    </header>
+  <div v-else class="app">
+    <div class="shell">
+      <aside class="rail" aria-label="Destinations">
+        <div class="rail-brand-wrap">
+          <AppBrand @home="showView('library')" />
+        </div>
+        <nav class="rail-dest">
+          <a
+            v-for="entry in DESTINATIONS"
+            :key="entry.view"
+            :href="pathOf(entry.view)"
+            :aria-current="view === entry.view ? 'page' : undefined"
+            @click.prevent="showView(entry.view)"
+          >
+            <AppIcon :name="entry.icon" />
+            {{ entry.label }}
+            <span v-if="entry.count !== undefined" class="count" :class="{ live: entry.live }">{{ entry.count }}</span>
+          </a>
+        </nav>
+        <div class="rail-foot">
+          <a
+            href="/settings"
+            :aria-current="view === 'settings' ? 'page' : undefined"
+            @click.prevent="showView('settings')"
+          >
+            <AppIcon name="sliders" />
+            Settings
+          </a>
+        </div>
+      </aside>
+      <div class="main">
     <p v-if="headerNotice" class="error" role="alert">{{ headerNotice }}</p>
 
     <header class="page-header">
@@ -938,8 +989,8 @@ const leaveSetup = async (): Promise<void> => {
         </p>
       </div>
       <aside class="page-aside">
-        <p v-if="isWaitingView" class="page-meta muted" role="status">{{ queueLabel }}</p>
-        <p v-if="isWaitingView && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
+        <p v-if="isHuntQueue" class="page-meta muted" role="status">{{ queueLabel }}</p>
+        <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
         <button type="button" class="folder-button" @click="openDownloadFolder">
           <AppIcon name="folder" />
           Download folder
@@ -947,9 +998,16 @@ const leaveSetup = async (): Promise<void> => {
       </aside>
     </header>
 
-    <SettingsPanel v-if="view === 'settings'" @saved="applyPageSize" />
+    <template v-if="view === 'settings'">
+      <SettingsPanel @saved="applyPageSize" />
+      <p v-if="!showDiagnostics" class="muted">
+        <button type="button" class="link" @click="showDiagnostics = true">Open diagnostics</button>
+        (batches, search slots, activity log — formerly Monitor).
+      </p>
+      <MonitorView v-if="showDiagnostics" />
+    </template>
     <FailedView
-      v-else-if="view === 'failed'"
+      v-else-if="view === 'needs-you'"
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
       :selected="selected"
@@ -961,8 +1019,26 @@ const leaveSetup = async (): Promise<void> => {
       @toggle="toggleSelect"
       @select-all="selectAll"
     />
+    <div v-else-if="isHuntView" class="hunt-stages" role="tablist" aria-label="Hunt stage">
+      <button
+        type="button"
+        :aria-pressed="huntStage === 'queue'"
+        @click="pickHuntStage('queue')"
+      >
+        Search queue
+        <span class="count">{{ waitingTotal }}</span>
+      </button>
+      <button
+        type="button"
+        :aria-pressed="huntStage === 'transfers'"
+        @click="pickHuntStage('transfers')"
+      >
+        Transfers
+        <span class="count">{{ activeDownloadsTotal }}</span>
+      </button>
+    </div>
     <WaitingView
-      v-else-if="view === 'waiting'"
+      v-if="isHuntQueue"
       :items="waitingItems"
       :notice="batchNotice"
       :bulk-busy="isBulkRunning"
@@ -973,9 +1049,8 @@ const leaveSetup = async (): Promise<void> => {
       @resolve="openResolution"
       @search-again="searchAgainAction"
     />
-    <MonitorView v-else-if="view === 'monitor'" />
     <ManualSearchView
-      v-else-if="isManualView"
+      v-else-if="isSearchView"
       :queue-label="queueLabel"
       :discogs-configured="discogsConfigured"
       @review="openReview"
@@ -983,7 +1058,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <!-- Downloads is about work in flight. A finished record is collection state, which the Collection filters on. -->
-    <template v-else-if="isDownloadsView">
+    <template v-else-if="isHuntTransfers">
       <div class="filter-panel">
         <div class="filter-row">
           <span class="filter-label" id="download-filter-label">Status</span>
@@ -1036,7 +1111,7 @@ const leaveSetup = async (): Promise<void> => {
                 aria-label="Search releases"
               />
             </label>
-            <label v-if="isCollectionView" class="sort-field">
+            <label v-if="isLibraryView" class="sort-field">
               <span class="muted">Sort</span>
               <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
                 <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
@@ -1047,7 +1122,7 @@ const leaveSetup = async (): Promise<void> => {
         </div>
 
         <!-- The Collection lists by status; Failed has its own page and its own grouping. -->
-        <div v-if="isCollectionView" class="filter-row">
+        <div v-if="isLibraryView" class="filter-row">
           <span id="filter-status" class="filter-label">Status</span>
           <nav class="tabs" aria-labelledby="filter-status">
             <button
@@ -1164,7 +1239,7 @@ const leaveSetup = async (): Promise<void> => {
         </template>
       </div>
 
-      <div v-if="isCollectionView" class="list-head">
+      <div v-if="isLibraryView" class="list-head">
         <p class="hint">
           Search all queues every release this filter matches, not only the page on screen.
           <template v-if="isOverMatchLimit">
@@ -1198,7 +1273,7 @@ const leaveSetup = async (): Promise<void> => {
           :key="entry.data.releaseId"
           :style="virtualRowStyle(collectionRowOffset(entry.index))"
           :item="entry.data"
-          :selectable="isCollectionView"
+          :selectable="isLibraryView"
           :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
           @toggle="toggleSelect(entry.data.releaseId)"
@@ -1246,7 +1321,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <div
-      v-if="view !== 'settings' && !isWaitingView && !isManualView && (isCollectionView || isFailedView || isQueueBusy)"
+      v-if="view !== 'settings' && !isHuntQueue && !isSearchView && (isLibraryView || isNeedsYouView || isQueueBusy)"
       class="selection-bar"
       :class="{ active: selectedCount > 0 || isQueueBusy }"
       role="region"
@@ -1264,53 +1339,18 @@ const leaveSetup = async (): Promise<void> => {
         :disabled="selectedCount === 0 || isStartingBatch || isBulkRunning"
         @click="runSelected"
       >
-        <AppIcon :name="isFailedView ? 'refresh' : isQueueBusy ? 'plus' : 'search'" />
+        <AppIcon :name="isNeedsYouView ? 'refresh' : isQueueBusy ? 'plus' : 'search'" />
         {{ searchSelectedLabel }}
       </button>
     </div>
-  </main>
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.page {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 24px 16px 96px;
-  color: var(--text);
-}
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-.views {
-  display: flex;
-  flex: 1;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.views a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: none;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 14px;
-  color: var(--muted);
-  text-decoration: none;
-  cursor: pointer;
-}
-.views a.active {
-  color: var(--accent-text);
-  background: var(--accent-bg);
-  font-weight: 600;
+.rail-brand-wrap :deep(.brand) {
+  padding: 0;
 }
 .folder-button {
   flex-shrink: 0;

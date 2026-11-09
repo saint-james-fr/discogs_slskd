@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>01 · The window — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5M9 21c-1.5-4.5-.5-9 2.5-13.5M15 21c1.5-4.5.5-9-2.5-13.5"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/></symbol>
+      <symbol id="i-hunt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-needs" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"/></symbol>
+    </svg>
+
+    <main class="page">
+      <header>
+        <p class="eyebrow">01 · The window</p>
+        <h1>Chrome: the frame, the rail, the transport, the status bar</h1>
+        <p>
+          Four pieces of chrome are constant on every screen, so every screen can be about one thing.
+          They are shown here on their own; <a class="btn link" href="02-collection.html">02 · Library</a> shows
+          them around real content. The frame never scrolls — exactly one region inside it does.
+        </p>
+      </header>
+
+      <div class="stack-lg">
+        <section>
+          <p class="eyebrow">Title bar — macOS</p>
+          <p class="help">
+            Traffic lights left, then the app and where you are. The command palette sits in the bar
+            because it is how the rail stays at four items. No window buttons: macOS draws them.
+          </p>
+          <div class="strip-demo">
+            <header class="titlebar">
+              <div class="lights"><i></i><i></i><i></i></div>
+              <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+              <span class="crumbs"><span>/</span><b>Library</b></span>
+              <span class="grow"></span>
+              <div class="field w-md">
+                <svg class="i i-sm"><use href="#i-search" /></svg>
+                <input type="search" placeholder="Jump to a record, or run an action" />
+                <kbd>⌘K</kbd>
+              </div>
+            </header>
+          </div>
+        </section>
+
+        <section>
+          <p class="eyebrow">Title bar — Windows</p>
+          <p class="help">
+            The same bar, mirrored: no traffic lights, system buttons on the right at the full height of
+            the bar, and <kbd>Ctrl</kbd><kbd>K</kbd> instead. This is the frame the planned
+            <code>--win nsis</code> build gets.
+          </p>
+          <div class="strip-demo">
+            <header class="titlebar">
+              <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+              <span class="crumbs"><span>/</span><b>Library</b></span>
+              <span class="grow"></span>
+              <div class="field w-md">
+                <svg class="i i-sm"><use href="#i-search" /></svg>
+                <input type="search" placeholder="Jump to a record, or run an action" />
+                <kbd>Ctrl K</kbd>
+              </div>
+              <span class="winbtns"><span>&#x2014;</span><span>&#x25A1;</span><span>&#x2715;</span></span>
+            </header>
+          </div>
+        </section>
+
+        <section>
+          <p class="eyebrow">Rail — four destinations, one device block</p>
+          <p class="help">
+            Library, Hunt and Needs you carry counts; Search does not, because nothing accumulates there.
+            Counts are grey facts in a tabular column, so the digits stack and a change does not reflow the
+            row. Only Needs you is accented: it is the only count that costs something to ignore.
+            Diagnostics is not a destination — it is a page inside Settings, because it is a log.
+          </p>
+          <div class="rail-demo">
+            <nav class="rail" aria-label="Destinations">
+              <span class="group">Collection</span>
+              <span class="nav" aria-current="page">
+                <svg class="i"><use href="#i-library" /></svg>
+                <span class="label">Library</span><span class="n">2029</span>
+              </span>
+              <span class="nav">
+                <svg class="i"><use href="#i-hunt" /></svg>
+                <span class="label">Hunt</span><span class="n">136</span>
+              </span>
+              <span class="nav">
+                <svg class="i"><use href="#i-needs" /></svg>
+                <span class="label">Needs you</span><span class="n live">252</span>
+              </span>
+              <span class="nav">
+                <svg class="i"><use href="#i-search" /></svg>
+                <span class="label">Search</span>
+              </span>
+              <span class="spacer"></span>
+              <span class="group">This machine</span>
+              <div class="engine">
+                <span class="top"><span class="dot ok"></span>Engine online</span>
+                <span class="sub">Logged in · port 50300 open</span>
+                <span class="sub">up 3h 12m</span>
+              </div>
+              <span class="nav">
+                <svg class="i"><use href="#i-settings" /></svg>
+                <span class="label">Settings</span>
+              </span>
+            </nav>
+            <div class="filler">Content region — the only thing that scrolls.</div>
+          </div>
+        </section>
+
+        <section>
+          <p class="eyebrow">Transport — collapsed</p>
+          <p class="help">
+            Files are always moving, so you should never navigate to find out whether they are. One line
+            above the status bar: a proportional file bar, what is arriving, the rate. The old
+            <code>Downloads</code> page becomes this plus a lane on the Hunt board.
+          </p>
+          <div class="strip-demo">
+            <div class="transport">
+              <div class="strip">
+                <span class="segs">
+                  <i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i>
+                  <i class="done"></i><i class="live"></i><i></i><i></i>
+                </span>
+                <span class="who"><b>Innerzone Orchestra — Programmed</b> · 5 of 8 files · 13 more arriving</span>
+                <span class="mono">6.4 MB/s</span>
+                <button class="btn sm ghost"><svg class="i i-sm"><use href="#i-up" /></svg>Show 14</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <p class="eyebrow">Transport — open</p>
+          <p class="help">
+            It expands into the same table the Hunt board uses, never a second visual language for the
+            same facts. Peer, queue depth and reason are the row's second line, which is where they
+            belong: they are one fact at two levels of detail.
+          </p>
+          <div class="strip-demo">
+            <div class="transport">
+              <div class="strip">
+                <span class="segs">
+                  <i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i>
+                  <i class="done"></i><i class="live"></i><i></i><i></i>
+                </span>
+                <span class="who"><b>14 transfers</b> · 3 peers · 2 waiting on a queue</span>
+                <span class="mono">6.4 MB/s</span>
+                <button class="btn sm ghost"><svg class="i i-sm"><use href="#i-down" /></svg>Hide</button>
+              </div>
+              <div class="drawer">
+                <table class="tbl">
+                  <tbody>
+                    <tr>
+                      <td class="rel">
+                        <b>Innerzone Orchestra</b> <span>— Programmed</span>
+                        <div class="dim tiny">from <span class="mono">freejazz_78</span> · free slot</div>
+                      </td>
+                      <td class="c-files"><span class="mono">5/8</span><div class="bar w62"><span></span></div></td>
+                      <td class="c-speed mono">2.1 MB/s</td>
+                      <td class="c-why">about 4 min left</td>
+                      <td class="c-act"><button class="btn sm quiet">Cancel</button></td>
+                    </tr>
+                    <tr>
+                      <td class="rel">
+                        <b>Theo Parrish</b> <span>— First Floor</span>
+                        <div class="dim tiny">from <span class="mono">soul_archivist</span> · queue 12</div>
+                      </td>
+                      <td class="c-files"><span class="mono">1/9</span><div class="bar w11"><span></span></div></td>
+                      <td class="c-speed mono">840 kB/s</td>
+                      <td class="c-why">tries another peer in 4:31</td>
+                      <td class="c-act"><button class="btn sm quiet">Cancel</button></td>
+                    </tr>
+                    <tr>
+                      <td class="rel">
+                        <b>Ron Trent</b> <span>— Primitive Arts</span>
+                        <div class="dim tiny">from <span class="mono">prescription_fan</span> · no free slot</div>
+                      </td>
+                      <td class="c-files"><span class="mono">0/9</span></td>
+                      <td class="c-speed mono">—</td>
+                      <td class="c-why">waiting in the peer's upload queue</td>
+                      <td class="c-act"><button class="btn sm quiet">Cancel</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <p class="eyebrow">Status bar — three facts that are always true</p>
+          <p class="help">
+            Link, throughput, keyboard. Nothing that needs a decision ever lives here. The live-socket
+            state is the left dot, so <code>LiveStatus.vue</code>'s floating chip disappears.
+          </p>
+          <div class="strip-demo">
+            <footer class="statusbar">
+              <span class="item"><span class="dot ok"></span> connected</span>
+              <span class="item">engine up <b>3h 12m</b></span>
+              <span class="item">port <b>50300</b> open</span>
+              <span class="grow"></span>
+              <span class="item">14 transfers · <b>6.4 MB/s</b></span>
+              <span class="item"><kbd>⌘K</kbd> jump</span>
+            </footer>
+          </div>
+          <div class="stack mt-1">
+            <div class="strip-demo">
+              <footer class="statusbar">
+                <span class="item"><span class="dot warn"></span> reconnecting</span>
+                <span class="item">last update <b>12 s ago</b></span>
+                <span class="grow"></span>
+                <span class="item">counts may be stale</span>
+              </footer>
+            </div>
+            <div class="strip-demo">
+              <footer class="statusbar">
+                <span class="item"><span class="dot bad"></span> engine not answering</span>
+                <span class="item">Docker Desktop is not open</span>
+                <span class="grow"></span>
+                <span class="item">nothing is hunting</span>
+              </footer>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <p class="eyebrow">Keyboard</p>
+          <div class="card">
+            <table class="spec-table">
+              <tbody>
+                <tr>
+                  <td><kbd>⌘K</kbd></td>
+                  <td>Palette: a record, an action, a destination, a diagnostic. This is what lets the rail stay at four.</td>
+                </tr>
+                <tr>
+                  <td><kbd>⌘1</kbd>…<kbd>⌘4</kbd></td>
+                  <td>Library, Hunt, Needs you, Search.</td>
+                </tr>
+                <tr>
+                  <td><kbd>↑</kbd><kbd>↓</kbd></td>
+                  <td>Move the focused row. The list is virtualised; focus follows the data, not the DOM.</td>
+                </tr>
+                <tr>
+                  <td><kbd>Enter</kbd></td>
+                  <td>Open review for the focused record.</td>
+                </tr>
+                <tr>
+                  <td><kbd>Space</kbd></td>
+                  <td>Toggle selection. <kbd>⌘A</kbd> selects the page, <kbd>Esc</kbd> clears it.</td>
+                </tr>
+                <tr>
+                  <td><kbd>Esc</kbd></td>
+                  <td>Back from review to the list it was opened from.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <footer class="footer-bar">
+        <span class="say">
+          <a class="btn link" href="index.html">← Index</a>
+        </span>
+        <span class="theme" title="Draft control. In the product this lives in Settings.">
+          <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </span>
+        <a class="btn" href="02-collection.html">02 · Library</a>
+      </footer>
+    </main>
+  </body>
+</html>

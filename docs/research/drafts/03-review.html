@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>03 · Review — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5M9 21c-1.5-4.5-.5-9 2.5-13.5M15 21c1.5-4.5.5-9-2.5-13.5"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/></symbol>
+      <symbol id="i-hunt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-needs" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    </svg>
+
+    <div class="window">
+      <header class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+        <span class="crumbs"><span>/</span><span>Library</span><span>/</span><b>Innerzone Orchestra — Programmed</b></span>
+        <span class="grow"></span>
+        <div class="field w-md">
+          <svg class="i i-sm"><use href="#i-search" /></svg>
+          <input type="search" placeholder="Jump to a record, or run an action" />
+          <kbd>⌘K</kbd>
+        </div>
+      </header>
+
+      <div class="body">
+        <nav class="rail" aria-label="Destinations">
+          <span class="group">Collection</span>
+          <a class="nav" href="02-collection.html" aria-current="page">
+            <svg class="i"><use href="#i-library" /></svg>
+            <span class="label">Library</span><span class="n">2029</span>
+          </a>
+          <a class="nav" href="05-transfers.html">
+            <svg class="i"><use href="#i-hunt" /></svg>
+            <span class="label">Hunt</span><span class="n">136</span>
+          </a>
+          <a class="nav" href="04-needs-you.html">
+            <svg class="i"><use href="#i-needs" /></svg>
+            <span class="label">Needs you</span><span class="n live">252</span>
+          </a>
+          <a class="nav" href="08-search.html">
+            <svg class="i"><use href="#i-search" /></svg>
+            <span class="label">Search</span>
+          </a>
+          <span class="spacer"></span>
+          <span class="group">This machine</span>
+          <div class="engine">
+            <span class="top"><span class="dot ok"></span>Engine online</span>
+            <span class="sub">Logged in · port 50300 open</span>
+            <span class="sub">up 3h 12m</span>
+          </div>
+          <a class="nav" href="07-settings.html">
+            <svg class="i"><use href="#i-settings" /></svg>
+            <span class="label">Settings</span>
+          </a>
+        </nav>
+
+        <!-- One screen replaces the right-hand drawer and the resolution dialog. A comparison
+             that needs a modal is a comparison the drawer was never big enough to make. -->
+        <div class="review">
+          <div class="main">
+            <div class="bar-row">
+              <a class="btn sm ghost" href="02-collection.html"><svg class="i i-sm"><use href="#i-left" /></svg>Library</a>
+              <span class="grow"></span>
+              <button class="btn sm quiet"><svg class="i i-sm"><use href="#i-left" /></svg>Previous record</button>
+              <button class="btn sm quiet">Next record<svg class="i i-sm"><use href="#i-right" /></svg></button>
+            </div>
+
+            <div class="rec-head">
+              <div class="cover lg a"></div>
+              <div>
+                <h1>Programmed</h1>
+                <p class="by">Innerzone Orchestra</p>
+                <div class="chips mt-1">
+                  <span class="tag">Planet E</span>
+                  <span class="tag">PE 65231</span>
+                  <span class="tag">EP</span>
+                  <span class="tag">1999</span>
+                  <span class="tag">2×12"</span>
+                  <span class="tag">US</span>
+                  <span class="tag info">Electronic</span>
+                  <span class="tag">Future Jazz</span>
+                  <span class="tag">Techno</span>
+                </div>
+                <p class="dim tiny mt-1">
+                  8 tracks on Discogs · Media Near Mint · Sleeve Very Good Plus ·
+                  searched 14 min ago, 61 peer responses
+                </p>
+              </div>
+            </div>
+
+            <!-- The verdict first, because it is the decision. Everything below is evidence. -->
+            <div class="callout accent mt-4">
+              <span class="glyph"><svg class="i"><use href="#i-info" /></svg></span>
+              <div class="body">
+                <h4>Two complete copies, and a third that is lossless but short a track.</h4>
+                <p>
+                  <b>#1</b> is complete and lossless from a peer with a free slot, so it is what
+                  <b>Take the best copy</b> would send. <b>#2</b> is complete at 320 and would start sooner.
+                  <b>#3</b> is lossless too but is missing <b>“Bug in the Bassbin”</b>, which both of the
+                  others have.
+                </p>
+              </div>
+            </div>
+
+            <div class="callout warn mt-1">
+              <span class="glyph"><svg class="i"><use href="#i-warn" /></svg></span>
+              <div class="body">
+                <h4>This record already has a folder in the library</h4>
+                <p>
+                  <span class="mono">…/library/Innerzone Orchestra - Programmed</span> holds 3 files from an
+                  earlier download. New files are added beside them; a file with the same name and size is
+                  left alone. Nothing is deleted.
+                </p>
+              </div>
+            </div>
+
+            <div class="bar-row sect">
+              <span class="eyebrow">4 copies</span>
+              <span class="grow"></span>
+              <span class="dim tiny">
+                Possible transcodes go last. Otherwise: your quality order, then the size check, then how
+                complete it is within a tier, then match strength, upload speed, a free slot, and a shorter
+                queue.
+              </span>
+            </div>
+
+            <!-- #1 -->
+            <article class="cand best">
+              <div class="top">
+                <span class="rank">1</span>
+                <div>
+                  <div class="folder">Innerzone Orchestra — Programmed (1999) [FLAC]</div>
+                  <div class="peer">
+                    <span><b>freejazz_78</b></span>
+                    <span>FLAC 44.1 / 16 · 8 files · 412.4 MB</span>
+                    <span>free slot</span>
+                    <span>1.4 MB/s</span>
+                    <span>queue 0</span>
+                  </div>
+                </div>
+                <div class="side-acts">
+                  <button class="btn sm primary"><svg class="i i-sm"><use href="#i-download" /></svg>Take all 8</button>
+                  <span class="tag ok">Size checks out</span>
+                </div>
+              </div>
+              <p class="verdict">
+                <b>Complete, lossless, and it would start now.</b> All 8 files are the size their format
+                claims, checked against duration — that is evidence, not proof, but nothing here looks
+                re-encoded.
+              </p>
+              <div class="tracks">
+                <div class="tracks-head">
+                  <span>8 of 8 tracks matched to the Discogs tracklist</span>
+                  <span class="grow"></span>
+                  <button class="btn sm ghost">Select all</button>
+                  <span class="mono">412.4 MB</span>
+                </div>
+                <div class="track">
+                  <input class="chk" type="checkbox" checked aria-label="Take Bug in the Bassbin" />
+                  <span class="no">A1</span><span class="name">Bug in the Bassbin</span>
+                  <span class="spec">12:04</span><span class="spec">94.2 MB</span>
+                </div>
+                <div class="track">
+                  <input class="chk" type="checkbox" checked aria-label="Take Programmed" />
+                  <span class="no">A2</span><span class="name">Programmed (Hallucinations)</span>
+                  <span class="spec">7:22</span><span class="spec">58.1 MB</span>
+                </div>
+                <div class="track">
+                  <input class="chk" type="checkbox" checked aria-label="Take Eruption" />
+                  <span class="no">B1</span><span class="name">Eruption</span>
+                  <span class="spec">5:41</span><span class="spec">44.0 MB</span>
+                </div>
+                <div class="track">
+                  <input class="chk" type="checkbox" checked aria-label="Take the remaining five tracks" />
+                  <span class="no">…</span><span class="name dim">5 more tracks, all present</span>
+                  <span class="spec"></span><span class="spec">216.1 MB</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- #2 -->
+            <article class="cand">
+              <div class="top">
+                <span class="rank">2</span>
+                <div>
+                  <div class="folder">INNERZONE ORCHESTRA - PROGRAMMED (PE 65231)</div>
+                  <div class="peer">
+                    <span><b>detroit_deep</b></span>
+                    <span>MP3 320 · 8 files · 118.6 MB</span>
+                    <span>free slot</span>
+                    <span>780 kB/s</span>
+                    <span>queue 0</span>
+                  </div>
+                </div>
+                <div class="side-acts">
+                  <button class="btn sm">Take all 8</button>
+                  <span class="tag ok">Size checks out</span>
+                </div>
+              </div>
+              <p class="verdict">
+                <b>Complete at 320, and the fastest route to listening tonight.</b> A third of the size of
+                #1 and from a peer with nobody queued.
+              </p>
+            </article>
+
+            <!-- #3 -->
+            <article class="cand">
+              <div class="top">
+                <span class="rank">3</span>
+                <div>
+                  <div class="folder">Innerzone Orchestra - Programmed [1999]</div>
+                  <div class="peer">
+                    <span><b>planet_e_fan</b></span>
+                    <span>FLAC 44.1 / 16 · 7 files · 354.0 MB</span>
+                    <span class="warn-fg">no free slot · queue 4</span>
+                  </div>
+                </div>
+                <div class="side-acts">
+                  <button class="btn sm">Take these 7</button>
+                  <span class="tag warn">Missing 1 track</span>
+                </div>
+              </div>
+              <p class="verdict">
+                <b>Missing “Bug in the Bassbin”</b> — the 12-minute A-side, and the reason most people own
+                this record. Four people are ahead of you in this peer's queue.
+              </p>
+              <div class="tracks">
+                <div class="tracks-head">
+                  <span>7 of 8 tracks matched</span>
+                  <span class="grow"></span>
+                  <span class="mono">354.0 MB</span>
+                </div>
+                <div class="track missing">
+                  <input class="chk bad" type="checkbox" disabled aria-label="Bug in the Bassbin is missing" />
+                  <span class="no">A1</span><span class="name">Bug in the Bassbin</span>
+                  <span class="spec">—</span><span class="spec">not here</span>
+                </div>
+                <div class="track">
+                  <input class="chk" type="checkbox" checked aria-label="Take Programmed" />
+                  <span class="no">A2</span><span class="name">Programmed (Hallucinations)</span>
+                  <span class="spec">7:22</span><span class="spec">57.8 MB</span>
+                </div>
+                <div class="track">
+                  <input class="chk" type="checkbox" checked aria-label="Take the remaining six tracks" />
+                  <span class="no">…</span><span class="name dim">6 more tracks, all present</span>
+                  <span class="spec"></span><span class="spec">296.2 MB</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- #4 -->
+            <article class="cand below">
+              <div class="top">
+                <span class="rank">4</span>
+                <div>
+                  <div class="folder">Innerzone Orchestra - Programmed</div>
+                  <div class="peer">
+                    <span><b>warez_2000</b></span>
+                    <span>MP3 192–224 · 8 files · 64.1 MB</span>
+                    <span>free slot</span>
+                  </div>
+                </div>
+                <div class="side-acts">
+                  <button class="btn sm quiet">Take anyway</button>
+                  <span class="tag bad">Possible transcode</span>
+                </div>
+              </div>
+              <p class="verdict">
+                <b>Under your floor, and two files are smaller than 192 kbps allows</b> — 6 of 8 checked.
+                Most likely an MP3 re-encoded from a worse MP3. It stays on the list and stays
+                downloadable; it is only never chosen for you.
+              </p>
+            </article>
+
+            <!-- One track from several peers. The server already supports this; no screen showed it. -->
+            <div class="mix mt-4">
+              <div class="mix-head">
+                <span class="strong">Best of each</span>
+                <span class="dim tiny">One track from 2 sources · 8 of 8 covered</span>
+                <span class="grow"></span>
+                <button class="btn sm primary">Take this mix · 8 tracks</button>
+              </div>
+              <div class="mix-row">
+                <span class="mono dim">A1</span>
+                <span class="ell">Bug in the Bassbin</span>
+                <span class="tag">FLAC</span>
+                <span class="mono dim from">freejazz_78</span>
+              </div>
+              <div class="mix-row">
+                <span class="mono dim">A2</span>
+                <span class="ell">Programmed (Hallucinations)</span>
+                <span class="tag">FLAC</span>
+                <span class="mono dim from">planet_e_fan</span>
+              </div>
+              <div class="mix-row">
+                <span class="mono dim">B1</span>
+                <span class="ell">Eruption</span>
+                <span class="tag">FLAC</span>
+                <span class="mono dim from">freejazz_78</span>
+              </div>
+              <div class="mix-row">
+                <span class="mono dim">…</span>
+                <span class="ell dim">5 more, each from whichever copy has it in the best quality</span>
+                <span></span>
+                <span></span>
+              </div>
+              <div class="panel-foot">
+                A mix is offered only when every track on the Discogs tracklist is covered. Drop one and
+                the button goes away, rather than quietly filing an incomplete album.
+              </div>
+            </div>
+          </div>
+
+          <!-- --------------------------------------------------------------------- side -->
+          <aside class="side">
+            <h2 class="t-title">What this will do</h2>
+            <dl class="kv mt-2">
+              <dt>Files</dt>
+              <dd>8 new, beside 3 already there</dd>
+              <dt>Size</dt>
+              <dd>412.4 MB</dd>
+              <dt>Format</dt>
+              <dd>FLAC 44.1 kHz / 16 bit</dd>
+              <dt>From</dt>
+              <dd class="mono">freejazz_78</dd>
+              <dt>Goes to</dt>
+              <dd class="mono">…/library/Innerzone Orchestra - Programmed</dd>
+              <dt>Cover art</dt>
+              <dd>embedded from Discogs</dd>
+            </dl>
+
+            <div class="chosen mt-3">
+              <b>#1 — freejazz_78</b><br />
+              Complete, lossless, free slot. Roughly 5 minutes at the speed this peer is giving.
+            </div>
+
+            <div class="side-acts-stack">
+              <button class="btn primary block">
+                <svg class="i"><use href="#i-download" /></svg>Take these 8 files
+              </button>
+              <div class="btns">
+                <button class="btn sm">Hunt again</button>
+                <button class="btn sm">Call off the hunt</button>
+              </div>
+            </div>
+            <p class="help">
+              Nothing downloads without this click, including the bulk buttons elsewhere. Leaving the
+              record here holds nothing: it stays in <b>Needs you</b> until you decide.
+            </p>
+
+            <div class="side-group">
+              <span class="eyebrow">If none of these are right</span>
+              <div class="stack">
+                <div class="field">
+                  <input type="text" value="Innerzone Orchestra Programmed" aria-label="Search terms" />
+                </div>
+                <div class="btns">
+                  <button class="btn sm">Hunt with these terms</button>
+                  <button class="btn sm ghost">Reset</button>
+                </div>
+                <p class="help">
+                  The previous terms, as sent. Peers name folders their own way, so the catalog number
+                  or the label often finds what the artist and title miss.
+                </p>
+              </div>
+            </div>
+
+            <div class="side-group">
+              <span class="eyebrow">Your copy</span>
+              <dl class="kv">
+                <dt>Rating</dt>
+                <dd>4 / 5</dd>
+                <dt>Media</dt>
+                <dd>Near Mint</dd>
+                <dt>Sleeve</dt>
+                <dd>Very Good Plus</dd>
+                <dt>Folder</dt>
+                <dd>Electronic</dd>
+                <dt>Added</dt>
+                <dd>12 Mar 2019</dd>
+              </dl>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span class="item"><span class="dot ok"></span> connected</span>
+        <span class="item">engine up <b>3h 12m</b></span>
+        <span class="grow"></span>
+        <span class="theme" title="Draft control. In the product this lives in Settings.">
+          <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </span>
+        <span class="item">14 transfers · <b>6.4 MB/s</b></span>
+        <span class="item"><kbd>Esc</kbd> back to the list</span>
+      </footer>
+    </div>
+  </body>
+</html>

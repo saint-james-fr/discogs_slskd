@@ -1,29 +1,36 @@
 // Each view has its own URL, so refresh, back and forward land on the same page. Kept free of Vue so it can be tested alone.
 
-export type AppView = "collection" | "waiting" | "downloads" | "failed" | "manual" | "monitor" | "settings";
+export type AppView = "library" | "hunt" | "needs-you" | "search" | "settings";
+
+export type HuntStage = "queue" | "transfers";
 
 export const VIEW_TITLES: Record<AppView, string> = {
-  collection: "Collection",
-  waiting: "Waiting for download",
-  downloads: "Downloads",
-  failed: "Failed",
-  manual: "Manual search",
-  monitor: "Monitor",
+  library: "Library",
+  hunt: "Hunt",
+  "needs-you": "Needs you",
+  search: "Search",
   settings: "Settings",
 };
 
-// The collection lives at the root, which is also where every unknown path lands.
 const VIEW_PATHS: Record<AppView, string> = {
-  collection: "/",
-  waiting: "/waiting",
-  downloads: "/downloads",
-  failed: "/failed",
-  manual: "/manual",
-  monitor: "/monitor",
+  library: "/",
+  hunt: "/hunt",
+  "needs-you": "/needs-you",
+  search: "/search",
   settings: "/settings",
 };
 
 const SETUP_PATH = "/setup";
+
+// Old bookmarks from v1 still land on the right screen.
+const LEGACY_PATHS: Record<string, AppView> = {
+  "/collection": "library",
+  "/waiting": "hunt",
+  "/downloads": "hunt",
+  "/failed": "needs-you",
+  "/manual": "search",
+  "/monitor": "settings",
+};
 
 const VIEW_BY_PATH = new Map(Object.entries(VIEW_PATHS).map(([view, path]) => [path, view as AppView]));
 
@@ -36,6 +43,17 @@ export const setupPath = (): string => SETUP_PATH;
 
 export const isSetupPath = (pathname: string): boolean => normalize(pathname) === SETUP_PATH;
 
+// Which Hunt tab an old URL implied. Canonical /hunt uses ?stage= when needed.
+export const huntStageForPath = (pathname: string): HuntStage => {
+  const path = normalize(pathname);
+  if (path === "/downloads") return "transfers";
+  return "queue";
+};
+
 // Null when the path is not a known view, so the caller can send the browser back to the root.
-// The setup page has its own path and is checked before this, since it is not a view.
-export const parseRoute = (pathname: string): AppView | null => VIEW_BY_PATH.get(normalize(pathname)) ?? null;
+export const parseRoute = (pathname: string): AppView | null => {
+  const path = normalize(pathname);
+  const legacy = LEGACY_PATHS[path];
+  if (legacy !== undefined) return legacy;
+  return VIEW_BY_PATH.get(path) ?? null;
+};

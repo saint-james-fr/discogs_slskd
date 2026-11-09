@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>darksoulseek — redesign drafts</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <h1>darksoulseek — redesign drafts</h1>
+        <p>
+          Ten static screens, one stylesheet, no JavaScript. Every destination the app has, every
+          Settings section it implements, and the states that actually occur with a
+          2,029-record collection: two searches at a time, 136 records in flight, 252 waiting on a
+          decision. Nothing here is a feature that does not exist.
+        </p>
+        <p class="small dim mt-2">
+          Why it looks like this: <a href="notes.html">notes</a> ·
+          <a href="../plan.md">plan.md</a> ·
+          <a href="../scale.md">scale.md</a> ·
+          <a href="../unslop-audit.md">unslop-audit.md</a>
+        </p>
+        <div class="theme-switch mt-4">
+          <span class="theme">
+            <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+            <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+            <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+          </span>
+          <span class="dim tiny">
+            Sets the theme for this page only. Each screen carries the same control in its status bar.
+          </span>
+        </div>
+      </header>
+
+      <section>
+        <h2>The kit</h2>
+        <p>Not a product screen. Read it first if you are going to change anything.</p>
+        <nav class="gallery mt-4">
+          <a class="tile" href="00-foundations.html">
+            <span class="n">00</span>
+            <h3>Foundations</h3>
+            <p>
+              Every token and component the stylesheet defines, rendered — plus the list of things
+              it deliberately has no class for.
+            </p>
+          </a>
+          <a class="tile" href="01-shell.html">
+            <span class="n">01</span>
+            <h3>Window chrome</h3>
+            <p>
+              Title bar on both platforms, the rail, the transport bar closed and open, three
+              status-bar states, and the keyboard map.
+            </p>
+          </a>
+        </nav>
+      </section>
+
+      <section>
+        <h2>The four destinations</h2>
+        <p>
+          What the rail offers. The question each one answers is the reason it exists as a separate
+          place rather than a tab.
+        </p>
+        <nav class="gallery mt-4">
+          <a class="tile" href="02-collection.html">
+            <span class="n">02</span>
+            <h3>Library</h3>
+            <p>
+              <i>What do I own, and what do I have a digital copy of?</i> 2,029 records at both
+              densities, exclusive status filters against additive facets, paging, and the
+              2,000-record cap on a single hunt.
+            </p>
+          </a>
+          <a class="tile" href="05-transfers.html">
+            <span class="n">05</span>
+            <h3>Hunt</h3>
+            <p>
+              <i>What is the app doing right now?</i> Two search slots and 111 records waiting for
+              one, batches in waves of 25, and 23 transfers in a dense table with the engine's own
+              reasons for each.
+            </p>
+          </a>
+          <a class="tile" href="04-needs-you.html">
+            <span class="n">04</span>
+            <h3>Needs you</h3>
+            <p>
+              <i>What is waiting on a decision only I can make?</i> Five queues, each with the
+              sentence that makes its bulk action safe, and 179 stopped downloads grouped into six
+              reasons instead of 179 rows.
+            </p>
+          </a>
+          <a class="tile" href="08-search.html">
+            <span class="n">08</span>
+            <h3>Search</h3>
+            <p>
+              <i>Can I have this one thing I do not own?</i> Release or track, the top copies,
+              Discogs alternatives when the match is wrong, and earlier searches — none of which
+              touch your collection.
+            </p>
+          </a>
+        </nav>
+      </section>
+
+      <section>
+        <h2>One record, and one machine</h2>
+        <p>The two screens you open from somewhere else rather than from the rail.</p>
+        <nav class="gallery mt-4">
+          <a class="tile" href="03-review.html">
+            <span class="n">03</span>
+            <h3>Review a record</h3>
+            <p>
+              Four copies with a written verdict each, per-track lists showing what is missing,
+              size-check evidence, the merge warning when you already own part of it, and “best of
+              each” across folders.
+            </p>
+          </a>
+          <a class="tile" href="06-first-run.html">
+            <span class="n">06</span>
+            <h3>First run</h3>
+            <p>
+              Split into what the machine can settle itself — Docker, the engine image, port 50300
+              with the router walkthrough — and the four things only you can answer.
+            </p>
+          </a>
+        </nav>
+      </section>
+
+      <section>
+        <h2>Settings</h2>
+        <p>
+          Seven sections, every one of them backed by a setting the app really reads. The sub-nav
+          on screen 07 switches between six of them with no JavaScript.
+        </p>
+        <nav class="gallery mt-4">
+          <a class="tile" href="07-settings.html">
+            <span class="n">07</span>
+            <h3>Settings</h3>
+            <p>
+              Connections, your collection, hunting rules, quality as a six-tier ranking plus a
+              cutoff, library files with the cover and tidy passes, lists and appearance.
+            </p>
+          </a>
+          <a class="tile" href="09-diagnostics.html">
+            <span class="n">09</span>
+            <h3>Diagnostics</h3>
+            <p>
+              What the app is doing, in the order it happened: batches with cancel, the two search
+              slots by name, and the activity log.
+            </p>
+          </a>
+        </nav>
+      </section>
+
+      <section>
+        <h2>How to look at these</h2>
+        <p>
+          Resize the window. The breakpoints are 1180px, where the rail collapses to icons and side
+          panes stack, and 980px, where the state column folds away — the Electron window's own
+          minimum is 900. Tab through any screen to see the focus ring. Switch to light and back;
+          both palettes are declared once and neither is an afterthought.
+        </p>
+        <div class="page-foot">
+          <a class="btn" href="00-foundations.html">Start with the kit</a>
+          <a class="btn quiet" href="notes.html">What changed, and why</a>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

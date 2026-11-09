@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>06 · First run — darksoulseek</title>
+    <link rel="stylesheet" href="assets/draft.css" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2c-1.5 4.5-2 8.5-.5 12.5s1 3.5 1.5 6.5M9 21c-1.5-4.5-.5-9 2.5-13.5M15 21c1.5-4.5.5-9-2.5-13.5"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M8 8v12M12 6v14M16 6l4 14"/></symbol>
+      <symbol id="i-hunt" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-needs" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    </svg>
+
+    <div class="window">
+      <header class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="brand"><svg class="i"><use href="#i-logo" /></svg>darksoulseek</span>
+        <span class="crumbs"><span>/</span><b>First run</b></span>
+        <span class="grow"></span>
+        <span class="dim tiny">About five minutes</span>
+      </header>
+
+      <div class="body">
+        <!-- The rail is present but inert, so the shape of the app is visible from the start
+             and arriving in it is not a surprise. -->
+        <nav class="rail" aria-label="Destinations">
+          <span class="group">Not yet</span>
+          <span class="nav off"><svg class="i"><use href="#i-library" /></svg><span class="label">Library</span></span>
+          <span class="nav off"><svg class="i"><use href="#i-hunt" /></svg><span class="label">Hunt</span></span>
+          <span class="nav off"><svg class="i"><use href="#i-needs" /></svg><span class="label">Needs you</span></span>
+          <span class="nav off"><svg class="i"><use href="#i-search" /></svg><span class="label">Search</span></span>
+          <span class="spacer"></span>
+          <span class="group">This machine</span>
+          <div class="engine">
+            <span class="top"><span class="dot warn"></span>Almost ready</span>
+            <span class="sub">Docker found · engine downloading</span>
+            <span class="sub">port 50300 not open yet</span>
+          </div>
+        </nav>
+
+        <div class="content">
+          <div class="scroll">
+            <div class="setup">
+              <div>
+                <h1>Let's get you hunting</h1>
+                <p class="prose" class="mt-1">
+                  darksoulseek drives its own copy of a Soulseek client, so it needs something to run that
+                  in and somewhere to put the music. The first list below checks itself and turns green on
+                  its own. The second is the handful of things no program can guess.
+                </p>
+
+                <div class="bar-row sect">
+                  <span class="t-title">What this machine needs</span>
+                  <span class="grow"></span>
+                  <span class="dim tiny">checked 8 s ago</span>
+                  <button class="btn sm"><svg class="i i-sm"><use href="#i-refresh" /></svg>Check again</button>
+                </div>
+
+                <div class="check ok">
+                  <span class="mark"><svg class="i"><use href="#i-check" /></svg></span>
+                  <div>
+                    <div class="name">Docker Desktop</div>
+                    <p class="note">
+                      <b>Docker version 27.4.0</b> is installed and the engine answered in 0.4 s.
+                      darksoulseek starts and stops the Soulseek containers itself; Docker only has to be
+                      installed and open while the app runs.
+                    </p>
+                  </div>
+                  <span class="dim tiny">nothing to do</span>
+                </div>
+
+                <div class="check busy">
+                  <span class="mark"><svg class="i"><use href="#i-down" /></svg></span>
+                  <div>
+                    <div class="name">Soulseek engine</div>
+                    <p class="note">
+                      <span class="mono">slskd/slskd:latest</span> is downloading in the background. Keep
+                      filling in the rest of this page — setup waits for it at the end, and says so when it
+                      lands.
+                    </p>
+                    <div class="after">
+                      <div class="bar tall w52"><span></span></div>
+                      <p class="help">52% · a minute or two of silence here is normal.</p>
+                    </div>
+                  </div>
+                  <span class="mono dim">52%</span>
+                </div>
+
+                <!-- A status with a fix, not a step with a Continue button. The rest of setup
+                     stays usable while this is open. -->
+                <div class="check miss">
+                  <span class="mark"><svg class="i"><use href="#i-x" /></svg></span>
+                  <div>
+                    <div class="name">Peers can reach you</div>
+                    <p class="note">
+                      Port <b>50300</b> is not reachable from the internet yet — which is normal until the
+                      router is set up, and is the one thing no program can do for you. Soulseek peers
+                      connect <em>to</em> you, so searches come back empty until this is open.
+                      <b>Everything else works without it</b>, and the same check lives in Settings for later.
+                    </p>
+                    <div class="after">
+                      <details open>
+                        <summary class="btn sm">The whole job, five clicks</summary>
+                        <ol class="steps">
+                          <li>
+                            <b>Keep this Mac on one address.</b> Apple menu → System Settings → Wi-Fi →
+                            Details, and set <em>Private Wi-Fi address</em> to <b>Fixed</b>. Skip this and
+                            the rule below quietly stops working the next time the Mac renews its address.
+                          </li>
+                          <li>
+                            <b>Open your router's page.</b> In a browser, go to <code>192.168.1.1</code> — or
+                            whatever address is printed on the router's sticker, together with its admin
+                            password. If someone set a custom one, ask them for it.
+                          </li>
+                          <li>
+                            <b>Reserve an address for this Mac.</b> The page is usually called
+                            <em>DHCP reservation</em>, <em>Static lease</em> or <em>Bind IP</em>. Reserve one
+                            address, for example <code>192.168.1.36</code>. Every router names this
+                            differently; it is the page listing your devices by name.
+                          </li>
+                          <li>
+                            <b>Add the rule.</b> Find <em>Port forwarding</em> (also <em>NAT</em> or
+                            <em>Virtual server</em>): protocol <code>TCP</code>, external
+                            <code>50300</code>, internal <code>50300</code>, destination the address you
+                            just reserved, source empty, enabled.
+                          </li>
+                          <li>
+                            <b>Come back and press Check again.</b> It can take a minute to apply. The test
+                            runs from the internet, not from inside your home, so it reports what a
+                            stranger's Soulseek client would see.
+                          </li>
+                        </ol>
+                        <p class="help">
+                          Still closed after two minutes? Check that macOS's firewall is not blocking
+                          Docker (System Settings → Network → Firewall), and that nothing on the network
+                          changed your reserved address.
+                        </p>
+                      </details>
+                    </div>
+                  </div>
+                  <span class="dim tiny">optional now</span>
+                </div>
+
+                <div class="bar-row sect">
+                  <span class="t-title">What only you can say</span>
+                  <span class="grow"></span>
+                  <span class="dim tiny">4 of 5 filled</span>
+                </div>
+
+                <div class="card">
+                  <p class="eyebrow">Your Soulseek account</p>
+                  <p class="help">
+                    The client logs in with its own account, separate from the one you use in SoulseekQt.
+                    Pick a name that is <b>new</b>: the password you type here becomes that account's
+                    password. The engine's API key is generated for you and never reaches the browser or
+                    the database — it goes into <span class="mono">.env</span>, the one file Docker reads
+                    before this app starts.
+                  </p>
+                  <div class="mt-2">
+                    <div class="fieldrow">
+                      <label class="lbl" for="u">Username</label>
+                      <div class="field"><input id="u" type="text" value="darksoulseek_2" /></div>
+                      <span class="dim tiny">required</span>
+                    </div>
+                    <div class="fieldrow">
+                      <label class="lbl" for="p">Password</label>
+                      <div class="field"><input id="p" type="password" value="xxxxxxxxxxx" /></div>
+                      <span class="dim tiny">required</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="card mt-2">
+                  <p class="eyebrow">Where the music goes</p>
+                  <p class="help">
+                    The defaults are right on macOS. Change them only if you keep music on another disk.
+                    All three are created now, so Docker never creates them as root later.
+                  </p>
+                  <div class="mt-2">
+                    <div class="fieldrow">
+                      <label class="lbl" for="d1">Library</label>
+                      <div class="field mono"><input id="d1" type="text" value="~/Soulseek Downloads/library" /></div>
+                      <button class="btn sm quiet"><svg class="i i-sm"><use href="#i-folder" /></svg>Browse…</button>
+                    </div>
+                    <div class="fieldrow">
+                      <label class="lbl" for="d2">Downloads</label>
+                      <div class="field mono"><input id="d2" type="text" value="~/Soulseek Downloads/slskd/downloads" /></div>
+                      <button class="btn sm quiet"><svg class="i i-sm"><use href="#i-folder" /></svg>Browse…</button>
+                    </div>
+                    <div class="fieldrow">
+                      <label class="lbl" for="d3">Incomplete</label>
+                      <div class="field mono"><input id="d3" type="text" value="~/Soulseek Downloads/slskd/incomplete" /></div>
+                      <button class="btn sm quiet"><svg class="i i-sm"><use href="#i-folder" /></svg>Browse…</button>
+                    </div>
+                  </div>
+                  <p class="help">
+                    Finished albums are filed in the library as <span class="mono">Artist - Title</span>.
+                    The other two are slskd's working folders and can live anywhere with room.
+                  </p>
+                </div>
+
+                <div class="card mt-2">
+                  <div class="bar-row tight">
+                    <span class="eyebrow">Discogs</span>
+                    <span class="tag">optional</span>
+                  </div>
+                  <p class="help">
+                    A read-only personal access token (Discogs → Settings → Developers) fills in genres,
+                    styles and cover art, and can bring your collection in. Leave it blank and the
+                    collection comes from a CSV export instead — everything else works the same.
+                  </p>
+                  <div class="mt-2">
+                    <div class="fieldrow">
+                      <label class="lbl" for="du">Username</label>
+                      <div class="field"><input id="du" type="text" value="parisgoodrecords" /></div>
+                      <span class="dim tiny">optional</span>
+                    </div>
+                    <div class="fieldrow">
+                      <label class="lbl" for="dt">Token</label>
+                      <div class="field mono"><input id="dt" type="password" value="xxxxxxxxxxxxxxxxxxxx" /></div>
+                      <span class="tag ok">reads 2,029 records</span>
+                    </div>
+                  </div>
+                  <label class="switch mt-2">
+                    <input type="checkbox" checked /><span class="track"></span>
+                    <span>
+                      Bring my collection in on the first launch
+                      <span class="help">
+                        One sync in the background, so the app opens with your records instead of an empty
+                        list. A one-off: after that, use <b>Check for new records</b> in Settings.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <!-- "Lowest quality worth downloading" leaves the wizard: it asks a person to
+                     price something they have not been offered yet. It has a sane default and a
+                     home in Settings. -->
+                <div class="notice mt-2">
+                  <svg class="i"><use href="#i-warn" /></svg>
+                  <span>
+                    <b>Nothing is asked about quality here.</b> The app starts out willing to take
+                    whatever it finds and shows you what it found. Once you have seen a few copies,
+                    <b>Settings → Quality</b> is where you say what is worth downloading unattended.
+                  </span>
+                </div>
+
+                <div class="footer-bar">
+                  <span class="say">
+                    The engine image is still downloading. Finishing now is fine — setup waits for it, and
+                    the app restarts its own server so the settings you just wrote are actually read.
+                  </span>
+                  <button class="btn">Set up without starting</button>
+                  <button class="btn primary">
+                    Start hunting<svg class="i"><use href="#i-right" /></svg>
+                  </button>
+                </div>
+              </div>
+
+              <aside class="aside-card">
+                <span class="eyebrow">What happens when you press it</span>
+                <ol>
+                  <li>
+                    <span class="ok-fg">1</span>
+                    <span><b>Write the config</b>The account, the key and the folders go into
+                      <span class="mono">.env</span> and the settings table.</span>
+                  </li>
+                  <li>
+                    <span class="dim">2</span>
+                    <span><b>Start the containers</b>slskd and Redis come up. First start waits on the
+                      image above.</span>
+                  </li>
+                  <li>
+                    <span class="dim">3</span>
+                    <span><b>Log in to Soulseek</b>The account is created on first login. Nothing to
+                      confirm by email.</span>
+                  </li>
+                  <li>
+                    <span class="dim">4</span>
+                    <span><b>Restart the server</b>It read its configuration before you wrote it, so it
+                      reads it again. You do not have to quit anything.</span>
+                  </li>
+                  <li>
+                    <span class="dim">5</span>
+                    <span><b>Sync your collection</b>2,029 records, in the background, while you look
+                      around.</span>
+                  </li>
+                </ol>
+                <hr class="my-3" />
+                <p class="help">
+                  If something fails here, the configuration is saved either way. Fixing it and pressing
+                  <b>Check again</b> is enough — there is never a reason to redo this page.
+                </p>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span class="item"><span class="dot warn"></span> setting up</span>
+        <span class="item">engine image <b>52%</b></span>
+        <span class="item">port 50300 <b class="bad-fg">closed</b></span>
+        <span class="grow"></span>
+        <span class="theme" title="Draft control. In the product this lives in Settings.">
+          <label><input type="radio" name="theme" value="system" checked /><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </span>
+        <span class="item">nothing is hunting yet</span>
+      </footer>
+    </div>
+  </body>
+</html>

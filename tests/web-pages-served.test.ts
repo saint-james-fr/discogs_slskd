@@ -44,10 +44,21 @@ describe("page routes", () => {
   });
 
   // Every page has its own URL, so a refresh or a shared link is served the app rather than a 404.
-  it.each(["/", "/waiting", "/downloads", "/failed", "/manual", "/monitor", "/settings"])("serves the app at %s", async (url) => {
+  it.each([
+    "/",
+    "/hunt",
+    "/needs-you",
+    "/search",
+    "/settings",
+    "/waiting",
+    "/downloads",
+    "/failed",
+    "/manual",
+    "/monitor",
+  ])("serves the app at %s", async (url) => {
     const response = await app.inject({ method: "GET", url });
     expect(response.statusCode).toBe(200);
-    expect(response.body).toContain("Collection");
+    expect(response.body).toContain("<!doctype html>");
   });
 
   it("still answers unknown API paths with a JSON 404", async () => {

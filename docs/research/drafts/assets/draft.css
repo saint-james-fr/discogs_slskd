@@ -1,0 +1,3404 @@
+/* darksoulseek — redesign drafts.
+   Static mockups: no JavaScript, no build step, no dependency. One stylesheet, one HTML file
+   per screen. Every state that has to look different is reachable with CSS alone
+   (:checked, :has(), aria-current, sibling selectors).
+
+   Read 00-foundations.html first: it renders every token and component defined here.
+
+   Contents
+     1  palette          light and dark, each written once
+     2  reset
+     3  window shell     title bar, rail, content, status bar, transport
+     4  type
+     5  controls         button, segmented, switch, checkbox, field, select
+     6  data display     panel, row, table, bar, pill, tag, meta, key/value
+     7  screens          review, hunt, needs you, setup, settings, search, diagnostics
+     8  gallery          index and notes pages (not product surfaces)
+     9  narrow window
+    10  motion                                                                              */
+
+/* == 1  palette ============================================================================
+   Both palettes are declared once, prefixed, then pointed at by --<name>. Nothing below this
+   block names a hex value, and light can no longer drift away from dark. */
+
+:root {
+  /* light — the current app's values, so phase 0 of the migration is a pointer swap */
+  --l-bg: #f4f6fa;
+  --l-chrome: #e9edf3;
+  --l-panel: #ffffff;
+  --l-panel-2: #f3f6fb;
+  --l-panel-3: #e8edf6;
+  --l-line: #e4e8ee;
+  --l-line-2: #d3d9e2;
+  --l-line-3: #bcc4d1;
+  --l-fg: #1b1f26;
+  --l-fg-2: #4b5563;
+  --l-fg-3: #6b7280;
+  --l-accent: #2f63b8;
+  --l-accent-hi: #27559f;
+  --l-accent-soft: #e9f1fd;
+  --l-accent-line: #bcd4f3;
+  --l-on-accent: #ffffff;
+  --l-ok: #1f6b44;
+  --l-ok-soft: #e7f4ec;
+  --l-ok-line: #bbe0ca;
+  --l-warn: #7d5200;
+  --l-warn-soft: #fdf3dd;
+  --l-warn-line: #eed8a4;
+  --l-bad: #a8352a;
+  --l-bad-soft: #fcebe9;
+  --l-bad-line: #f0c2bb;
+  --l-info: #44567a;
+  --l-info-soft: #edf1f8;
+  --l-info-line: #c6d2e7;
+  --l-shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 6px 20px rgb(16 24 40 / 6%);
+
+  /* dark — the target. Chrome is darker than content, so the frame recedes. */
+  --d-bg: #0b0c0f;
+  --d-chrome: #111318;
+  --d-panel: #161a21;
+  --d-panel-2: #1b2029;
+  --d-panel-3: #222835;
+  --d-line: #232833;
+  --d-line-2: #2f3644;
+  --d-line-3: #3d4658;
+  --d-fg: #e9ecf2;
+  --d-fg-2: #a6aebd;
+  --d-fg-3: #7d8699; /* 4.8:1 on --panel; the previous #727c8e was 4.1:1 and failed AA */
+  --d-accent: #6ea8e8;
+  --d-accent-hi: #8cbcf2;
+  --d-accent-soft: #15223a;
+  --d-accent-line: #2d5078;
+  --d-on-accent: #081320;
+  --d-ok: #6fd39a;
+  --d-ok-soft: #10251a;
+  --d-ok-line: #205134;
+  --d-warn: #f0c05a;
+  --d-warn-soft: #2a2110;
+  --d-warn-line: #55431a;
+  --d-bad: #ff8178;
+  --d-bad-soft: #2b1514;
+  --d-bad-line: #5c2824;
+  --d-info: #9fb2da;
+  --d-info-soft: #192132;
+  --d-info-line: #35486c;
+  --d-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px rgb(0 0 0 / 35%);
+
+  /* type */
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --display: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  /* geometry — 4px grid, 28px controls, 52px rows, 36px rows when compact */
+  --r-sm: 5px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --rail: 216px;
+  --titlebar: 40px;
+  --statusbar: 26px;
+  --row-h: 52px;
+
+  /* the list grid, declared once so header, rows and footers line up */
+  --col-check: 26px;
+  --col-cover: 36px;
+  --col-state: 176px;
+  --col-act: 136px;
+
+  color-scheme: light;
+  --bg: var(--l-bg);
+  --chrome: var(--l-chrome);
+  --panel: var(--l-panel);
+  --panel-2: var(--l-panel-2);
+  --panel-3: var(--l-panel-3);
+  --line: var(--l-line);
+  --line-2: var(--l-line-2);
+  --line-3: var(--l-line-3);
+  --fg: var(--l-fg);
+  --fg-2: var(--l-fg-2);
+  --fg-3: var(--l-fg-3);
+  --accent: var(--l-accent);
+  --accent-hi: var(--l-accent-hi);
+  --accent-soft: var(--l-accent-soft);
+  --accent-line: var(--l-accent-line);
+  --on-accent: var(--l-on-accent);
+  --ok: var(--l-ok);
+  --ok-soft: var(--l-ok-soft);
+  --ok-line: var(--l-ok-line);
+  --warn: var(--l-warn);
+  --warn-soft: var(--l-warn-soft);
+  --warn-line: var(--l-warn-line);
+  --bad: var(--l-bad);
+  --bad-soft: var(--l-bad-soft);
+  --bad-line: var(--l-bad-line);
+  --info: var(--l-info);
+  --info-soft: var(--l-info-soft);
+  --info-line: var(--l-info-line);
+  --shadow: var(--l-shadow);
+}
+
+/* Follow the OS unless the draft's theme control says otherwise. */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.theme input[value="light"]:checked)) {
+    color-scheme: dark;
+    --bg: var(--d-bg);
+    --chrome: var(--d-chrome);
+    --panel: var(--d-panel);
+    --panel-2: var(--d-panel-2);
+    --panel-3: var(--d-panel-3);
+    --line: var(--d-line);
+    --line-2: var(--d-line-2);
+    --line-3: var(--d-line-3);
+    --fg: var(--d-fg);
+    --fg-2: var(--d-fg-2);
+    --fg-3: var(--d-fg-3);
+    --accent: var(--d-accent);
+    --accent-hi: var(--d-accent-hi);
+    --accent-soft: var(--d-accent-soft);
+    --accent-line: var(--d-accent-line);
+    --on-accent: var(--d-on-accent);
+    --ok: var(--d-ok);
+    --ok-soft: var(--d-ok-soft);
+    --ok-line: var(--d-ok-line);
+    --warn: var(--d-warn);
+    --warn-soft: var(--d-warn-soft);
+    --warn-line: var(--d-warn-line);
+    --bad: var(--d-bad);
+    --bad-soft: var(--d-bad-soft);
+    --bad-line: var(--d-bad-line);
+    --info: var(--d-info);
+    --info-soft: var(--d-info-soft);
+    --info-line: var(--d-info-line);
+    --shadow: var(--d-shadow);
+  }
+}
+
+:root:has(.theme input[value="dark"]:checked) {
+  color-scheme: dark;
+  --bg: var(--d-bg);
+  --chrome: var(--d-chrome);
+  --panel: var(--d-panel);
+  --panel-2: var(--d-panel-2);
+  --panel-3: var(--d-panel-3);
+  --line: var(--d-line);
+  --line-2: var(--d-line-2);
+  --line-3: var(--d-line-3);
+  --fg: var(--d-fg);
+  --fg-2: var(--d-fg-2);
+  --fg-3: var(--d-fg-3);
+  --accent: var(--d-accent);
+  --accent-hi: var(--d-accent-hi);
+  --accent-soft: var(--d-accent-soft);
+  --accent-line: var(--d-accent-line);
+  --on-accent: var(--d-on-accent);
+  --ok: var(--d-ok);
+  --ok-soft: var(--d-ok-soft);
+  --ok-line: var(--d-ok-line);
+  --warn: var(--d-warn);
+  --warn-soft: var(--d-warn-soft);
+  --warn-line: var(--d-warn-line);
+  --bad: var(--d-bad);
+  --bad-soft: var(--d-bad-soft);
+  --bad-line: var(--d-bad-line);
+  --info: var(--d-info);
+  --info-soft: var(--d-info-soft);
+  --info-line: var(--d-info-line);
+  --shadow: var(--d-shadow);
+}
+
+/* == 2  reset ============================================================================= */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+dd,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+hr {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+code {
+  font: 11.5px/1.4 var(--mono);
+}
+
+/* One focus treatment, everywhere. The app has none today. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+/* Icons come from a per-page <symbol> sprite, so a usage is one line of markup. */
+.i {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.i-sm {
+  width: 13px;
+  height: 13px;
+}
+
+.i-lg {
+  width: 18px;
+  height: 18px;
+}
+
+.sprite {
+  display: none;
+}
+
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* == 3  window shell ======================================================================
+   The window is a window: a fixed frame with one scrolling region inside it. Nothing
+   scrolls the frame. */
+
+.window {
+  display: grid;
+  grid-template-rows: var(--titlebar) minmax(0, 1fr) auto var(--statusbar);
+  height: 100vh;
+  min-height: 600px;
+  background: var(--bg);
+}
+
+.window > .body {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+.titlebar .grow {
+  flex: 1;
+}
+
+/* macOS: traffic lights on the left, no window buttons. Windows: the reverse. One
+   draft shows both frames; every other draft picks one. */
+.lights {
+  display: flex;
+  gap: 8px;
+  padding: 0 4px 0 2px;
+}
+
+.lights i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+
+.lights i:nth-child(2) {
+  background: #febc2e;
+}
+
+.lights i:nth-child(3) {
+  background: #28c840;
+}
+
+.winbtns {
+  display: flex;
+  margin-right: -10px;
+}
+
+.winbtns span {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: var(--titlebar);
+  color: var(--fg-2);
+}
+
+.winbtns span:last-child:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.winbtns span:hover {
+  background: var(--panel-2);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.brand .i {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.crumbs b {
+  color: var(--fg-2);
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- rail ---- */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.rail .spacer {
+  flex: 1;
+  min-height: 12px;
+}
+
+.rail .group {
+  padding: 12px 8px 5px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--fg-3);
+}
+
+.rail .group:first-child {
+  padding-top: 2px;
+}
+
+.nav {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  color: var(--fg-2);
+  cursor: pointer;
+}
+
+.nav .i {
+  color: var(--fg-3);
+}
+
+.nav:hover {
+  background: var(--panel-2);
+  color: var(--fg);
+}
+
+.nav[aria-current="page"] {
+  background: var(--panel);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.nav[aria-current="page"] .i {
+  color: var(--accent);
+}
+
+/* Counts are facts: grey, tabular, right-aligned in their own column so the digits
+   stack. Only "needs you" is accented, because it is the only one that costs
+   something to ignore. */
+.nav .n {
+  font: 500 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+.nav .n.live {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.nav.off {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* One place for connectivity. Today it is spread over Settings, a header badge and
+   the wizard. */
+.engine {
+  margin: 6px 2px 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  font-size: 11.5px;
+  color: var(--fg-3);
+}
+
+.engine .top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg);
+  font-weight: 550;
+}
+
+.engine .sub {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-3);
+  flex: none;
+}
+
+.dot.ok {
+  background: var(--ok);
+}
+
+.dot.warn {
+  background: var(--warn);
+}
+
+.dot.bad {
+  background: var(--bad);
+}
+
+.dot.info {
+  background: var(--info);
+}
+
+.dot.accent {
+  background: var(--accent);
+}
+
+/* ---- content ---- */
+
+.content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  background: var(--bg);
+}
+
+.scroll {
+  overflow: auto;
+  padding: 0 20px 24px;
+}
+
+.scroll::-webkit-scrollbar {
+  width: 11px;
+}
+
+.scroll::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border: 3px solid var(--bg);
+  border-radius: 999px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 16px 0 12px;
+}
+
+.head .titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.head h1 {
+  font: 600 19px/1.25 var(--display);
+  letter-spacing: -0.012em;
+}
+
+.head .sub {
+  margin-top: 3px;
+  color: var(--fg-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.head .acts {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.bar-row .grow {
+  flex: 1;
+}
+
+.bar-row.wrap {
+  flex-wrap: wrap;
+}
+
+/* A bar-row introducing a new block of the page needs air above it; one sitting inside
+   a card needs none. */
+.bar-row.sect {
+  align-items: baseline;
+  padding: 22px 0 8px;
+}
+
+.bar-row.tight {
+  padding: 0 0 4px;
+}
+
+.bar-row.loose {
+  padding: 10px 0 0;
+}
+
+.bar-row.flush {
+  padding: 0;
+}
+
+.bar-row.inset {
+  padding: 9px 12px;
+}
+
+/* ---- status bar ---- */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 11px;
+  background: var(--chrome);
+  border-top: 1px solid var(--line);
+  color: var(--fg-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.statusbar .item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.statusbar .item b {
+  color: var(--fg-2);
+  font-weight: 550;
+}
+
+.statusbar .grow {
+  flex: 1;
+}
+
+/* ---- transport ----
+   Files are always moving; you should never navigate to find that out. Collapsed it is
+   one line; open it is the same table the Hunt board uses, not a second language. */
+
+.transport {
+  background: var(--chrome);
+  border-top: 1px solid var(--line);
+}
+
+.transport .strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 11px;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+.transport .strip .who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transport .strip .who b {
+  color: var(--fg);
+  font-weight: 550;
+}
+
+.transport .drawer {
+  max-height: 188px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* A proportional file bar: done / moving / waiting / failed, as blocks. */
+.segs {
+  display: flex;
+  gap: 2px;
+  width: 72px;
+  flex: none;
+}
+
+.segs i {
+  flex: 1;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--panel-3);
+}
+
+.segs i.done {
+  background: var(--ok);
+}
+
+.segs i.live {
+  background: var(--accent);
+}
+
+.segs i.bad {
+  background: var(--bad);
+}
+
+/* == 4  type ============================================================================== */
+
+.t-title {
+  font: 600 15px/1.3 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-3);
+}
+
+.muted {
+  color: var(--fg-2);
+}
+
+.dim {
+  color: var(--fg-3);
+}
+
+.strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.small {
+  font-size: 12px;
+}
+
+.tiny {
+  font-size: 11px;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.ok-fg {
+  color: var(--ok);
+}
+
+.warn-fg {
+  color: var(--warn);
+}
+
+.bad-fg {
+  color: var(--bad);
+}
+
+.info-fg {
+  color: var(--info);
+}
+
+.accent-fg {
+  color: var(--accent);
+}
+
+.prose {
+  max-width: 64ch;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.prose b,
+.prose strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.ell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* == 5  controls ========================================================================== */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--fg);
+  font: 550 12.5px/1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--panel-2);
+  border-color: var(--line-3);
+}
+
+.btn .i {
+  color: var(--fg-3);
+}
+
+/* Primary marks the next thing to do. At most one per region. */
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+
+.btn.primary .i {
+  color: currentColor;
+}
+
+.btn.primary:hover {
+  background: var(--accent-hi);
+  border-color: var(--accent-hi);
+}
+
+.btn.quiet {
+  background: transparent;
+}
+
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg-2);
+}
+
+.btn.ghost:hover {
+  background: var(--panel-2);
+  color: var(--fg);
+}
+
+.btn.danger {
+  background: transparent;
+  border-color: var(--bad-line);
+  color: var(--bad);
+}
+
+.btn.danger:hover {
+  background: var(--bad-soft);
+}
+
+.btn.link {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 550;
+}
+
+.btn.link:hover {
+  text-decoration: underline;
+}
+
+.btn.sm {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.btn.icon {
+  width: 28px;
+  padding: 0;
+}
+
+.btn.sm.icon {
+  width: 24px;
+}
+
+.btn.block {
+  width: 100%;
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btns {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+/* Segmented control = exclusive state. Chips = additive values. Two shapes, two
+   meanings; today both are pills, so a filter and a mode look identical. */
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.seg.wrap {
+  flex-wrap: wrap;
+}
+
+.seg label {
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.seg input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.seg .face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 3px;
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.seg label:hover .face {
+  color: var(--fg);
+}
+
+.seg input:checked + .face {
+  background: var(--panel-3);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+
+.seg input:focus-visible + .face {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.seg .face .n {
+  font: 600 10.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+.seg input:checked + .face .n {
+  color: var(--fg-2);
+}
+
+/* Additive facet value. Carries its count; carries an x once it is on. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--fg-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--line-3);
+  color: var(--fg);
+}
+
+.chip .n {
+  font: 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+.chip.on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chip.on .n {
+  color: var(--accent);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.switch .track {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--panel-3);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition: background 0.12s ease;
+}
+
+.switch .track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--fg-3);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.switch input:checked + .track {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(13px);
+  background: var(--accent);
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A real checkbox, so it focuses and ticks without a span and an inline SVG. */
+.chk {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  display: grid;
+  place-content: center;
+  border: 1px solid var(--line-3);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.chk::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid var(--on-accent);
+  border-bottom: 2px solid var(--on-accent);
+  transform: rotate(-45deg) translate(1px, -1px);
+  opacity: 0;
+}
+
+.chk:checked,
+.chk:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.chk:checked::after {
+  opacity: 1;
+}
+
+.chk:indeterminate::after {
+  width: 8px;
+  height: 0;
+  border-left: 0;
+  border-bottom: 2px solid var(--on-accent);
+  transform: none;
+  opacity: 1;
+}
+
+.chk.bad {
+  border-color: var(--bad-line);
+}
+
+.radio {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--fg-2);
+  line-height: 16px;
+}
+
+.radio input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px 0 0;
+  flex: none;
+  display: grid;
+  place-content: center;
+  border: 1px solid var(--line-3);
+  border-radius: 50%;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.radio input::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--on-accent);
+  opacity: 0;
+}
+
+.radio input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.radio input:checked::after {
+  opacity: 1;
+}
+
+.radio.on {
+  color: var(--fg);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--fg-3);
+}
+
+.field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: 12.5px/1 var(--sans);
+  outline: none;
+}
+
+.field input::placeholder {
+  color: var(--fg-3);
+}
+
+.field.mono input {
+  font: 11.5px/1 var(--mono);
+}
+
+.field.grow {
+  flex: 1;
+}
+
+.field.w-sm {
+  width: 92px;
+}
+
+.field.w-md {
+  width: 200px;
+}
+
+.field.w-lg {
+  width: 340px;
+}
+
+.field .unit {
+  color: var(--fg-3);
+  font-size: 11px;
+}
+
+.select {
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--fg);
+  font: 12.5px/1 var(--sans);
+  cursor: pointer;
+}
+
+.lbl {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-2);
+}
+
+.help {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--fg-3);
+  max-width: 62ch;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 17px;
+  padding: 1px 4px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--fg-3);
+  font: 600 10px/14px var(--mono);
+  text-align: center;
+}
+
+/* Draft-only control. Documented in notes.html; the product keeps this in Settings. */
+.theme {
+  display: inline-flex;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+}
+
+.theme label {
+  cursor: pointer;
+}
+
+.theme input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.theme span {
+  display: grid;
+  place-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--fg-3);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.theme input:checked + span {
+  background: var(--panel-3);
+  color: var(--fg-2);
+}
+
+.theme input:focus-visible + span {
+  outline: 2px solid var(--accent);
+}
+
+/* == 6  data display ====================================================================== */
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.panel > .panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--fg-2);
+  font-size: 12px;
+}
+
+.panel > .panel-head .grow {
+  flex: 1;
+}
+
+.panel > .panel-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--fg-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel > .panel-foot .grow {
+  flex: 1;
+}
+
+.stack {
+  display: grid;
+  gap: 10px;
+}
+
+.stack-lg {
+  display: grid;
+  gap: 22px;
+}
+
+.card {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.card > h3 {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.card > p {
+  margin-top: 5px;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ---- the release row ----
+   Five fixed tracks. The state column and the action column have fixed widths, so 2,000
+   rows read as columns rather than as a ragged right edge. A row with nothing to do has
+   no button at all, which is the distinction the current list cannot express — it renders
+   a disabled one instead. */
+
+.list {
+  display: grid;
+}
+
+.list-head,
+.row {
+  display: grid;
+  grid-template-columns:
+    var(--col-check) var(--col-cover) minmax(0, 1fr)
+    var(--col-state) var(--col-act);
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.list-head {
+  height: 28px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--fg-3);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.list-head .r {
+  text-align: right;
+}
+
+.row {
+  min-height: var(--row-h);
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row:hover {
+  background: var(--panel-2);
+}
+
+.row.on {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.row.blocking {
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+
+/* Without a checkbox and without a cover, for incident rows and compact boards. */
+.row.plain {
+  grid-template-columns: minmax(0, 1fr) var(--col-state) var(--col-act);
+}
+
+.row.nocheck {
+  grid-template-columns: var(--col-cover) minmax(0, 1fr) var(--col-state) var(--col-act);
+}
+
+.cover {
+  width: var(--col-cover);
+  height: var(--col-cover);
+  border-radius: 3px;
+  background: var(--panel-3);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  overflow: hidden;
+}
+
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Flat stand-in art. Solid, never a gradient; a record collector's list should read as
+   records even before the covers load. */
+.cover.a {
+  background: #3a4a63;
+}
+
+.cover.b {
+  background: #5a4257;
+}
+
+.cover.c {
+  background: #3f5450;
+}
+
+.cover.d {
+  background: #5b4c38;
+}
+
+.cover.e {
+  background: #42405f;
+}
+
+.cover.f {
+  background: #4a4a4a;
+}
+
+.cover.lg {
+  width: 84px;
+  height: 84px;
+  border-radius: 5px;
+}
+
+/* line 1: what the record is. line 2: what the app knows about it. */
+.rec {
+  min-width: 0;
+}
+
+.rec .what {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.rec .what .artist {
+  font-weight: 600;
+  flex: none;
+  max-width: 44%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec .what .title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec .meta {
+  margin-top: 2px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec .meta b {
+  color: var(--fg-2);
+  font-weight: 550;
+}
+
+/* The state column: a sentence, not a pill. Colour plus words, never colour alone. */
+.state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+.state .txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state .sub {
+  color: var(--fg-3);
+  font-size: 11px;
+}
+
+.state.two {
+  display: block;
+}
+
+.state.two .txt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.state.two .sub {
+  display: block;
+  margin-top: 2px;
+  padding-left: 14px;
+}
+
+/* The action column is fixed-width and right-aligned, so every button in the list
+   shares one right edge. */
+.act {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* An attribute, not a state: FLAC, 2x12", below floor. Never used for status. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--fg-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.tag.ok {
+  border-color: var(--ok-line);
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.tag.warn {
+  border-color: var(--warn-line);
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.tag.bad {
+  border-color: var(--bad-line);
+  color: var(--bad);
+  background: var(--bad-soft);
+}
+
+.tag.info {
+  border-color: var(--info-line);
+  color: var(--info);
+  background: var(--info-soft);
+}
+
+.tag.accent {
+  border-color: var(--accent-line);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.bar {
+  flex: 0 1 140px;
+  min-width: 60px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.bar.ok > span {
+  background: var(--ok);
+}
+
+.bar.warn > span {
+  background: var(--warn);
+}
+
+.bar.bad > span {
+  background: var(--bad);
+}
+
+.bar.tall {
+  height: 5px;
+}
+
+.w5 > span {
+  width: 5%;
+}
+
+.w11 > span {
+  width: 11%;
+}
+
+.w24 > span {
+  width: 24%;
+}
+
+.w38 > span {
+  width: 38%;
+}
+
+.w52 > span {
+  width: 52%;
+}
+
+.w62 > span {
+  width: 62%;
+}
+
+.w68 > span {
+  width: 68%;
+}
+
+.w75 > span {
+  width: 75%;
+}
+
+.w88 > span {
+  width: 88%;
+}
+
+.w100 > span {
+  width: 100%;
+}
+
+/* A statement with a fix attached. Flat, bordered; no gradient tiles. */
+.callout {
+  display: flex;
+  gap: 11px;
+  padding: 11px 13px;
+  border: 1px solid var(--line-2);
+  border-left-width: 3px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.callout .glyph {
+  margin-top: 1px;
+  color: var(--fg-3);
+}
+
+.callout .body {
+  flex: 1;
+  min-width: 0;
+}
+
+.callout h4 {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.callout p {
+  margin-top: 3px;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.callout .fix {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+
+.callout.accent {
+  border-color: var(--line-2);
+  border-left-color: var(--accent);
+}
+
+.callout.accent .glyph {
+  color: var(--accent);
+}
+
+.callout.warn {
+  border-color: var(--warn-line);
+  border-left-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.callout.warn .glyph {
+  color: var(--warn);
+}
+
+.callout.bad {
+  border-color: var(--bad-line);
+  border-left-color: var(--bad);
+  background: var(--bad-soft);
+}
+
+.callout.bad .glyph {
+  color: var(--bad);
+}
+
+/* Server notices: what happened, what it means, what to do. Never a bare string. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.notice .i {
+  margin-top: 1px;
+  color: var(--fg-3);
+}
+
+.notice b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.notice.bad {
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+}
+
+.notice.bad .i {
+  color: var(--bad);
+}
+
+.notice.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.notice.warn .i {
+  color: var(--warn);
+}
+
+/* One line, left-aligned, where a list has nothing in it. No centred icon circles. */
+.empty {
+  padding: 14px 12px;
+  color: var(--fg-3);
+  font-size: 12.5px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 14px;
+  font-size: 12px;
+}
+
+.kv dt {
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+
+.kv dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ---- dense table ----
+   The Hunt board and the download table. Same vocabulary as the list, more columns. */
+
+.tbl-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.tbl th {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--fg-3);
+  font: 550 11px/1 var(--sans);
+  text-align: left;
+}
+
+.tbl td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.tbl tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tbl tbody tr:hover td {
+  background: var(--panel-2);
+}
+
+/* The reason column is the point of this table, so the record name yields width to it. */
+.tbl .rel {
+  width: 26%;
+  max-width: 0;
+}
+
+.tbl .rel b {
+  font-weight: 600;
+}
+
+.tbl .rel span {
+  color: var(--fg-3);
+}
+
+.tbl .c-state {
+  width: 118px;
+}
+
+.tbl .c-files {
+  width: 86px;
+}
+
+.tbl .c-speed {
+  width: 74px;
+  text-align: right;
+}
+
+.tbl .c-peer {
+  width: 116px;
+  max-width: 116px;
+}
+
+.tbl .c-why {
+  color: var(--fg-3);
+  max-width: 0;
+}
+
+.tbl .c-act {
+  width: 78px;
+  text-align: right;
+}
+
+.tbl .mono {
+  white-space: nowrap;
+}
+
+.tbl .bar {
+  margin-top: 4px;
+}
+
+.tbl tr.grp td {
+  padding: 5px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--fg-2);
+  font: 650 11px/1.3 var(--sans);
+}
+
+.tbl tr.grp .n {
+  margin-left: 6px;
+  color: var(--fg-3);
+  font: 650 10px/1 var(--mono);
+}
+
+/* == 7  screens =========================================================================== */
+
+/* ---- 02 library ---- */
+
+.lib {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+/* An index, not a filter: it moves you through the catalogue. */
+.index {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 1px;
+  font: 600 10px/1 var(--mono);
+}
+
+.index span {
+  display: grid;
+  place-items: center;
+  height: 17px;
+  border-radius: 3px;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+
+.index span:hover {
+  background: var(--panel-2);
+  color: var(--fg);
+}
+
+.index span.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Facets fold away; a facet that holds a value never hides. */
+.facets {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.facet {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+
+.facet > .eyebrow {
+  padding-top: 4px;
+}
+
+/* Selection lives in the flow, under the toolbar — not floating over the status bar. */
+.selbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 11px;
+  margin-bottom: 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+
+.selbar .n {
+  font: 650 12px/1 var(--mono);
+  color: var(--accent);
+}
+
+.selbar .grow {
+  flex: 1;
+}
+
+/* Compact density: 36px rows, no second line, smaller art. 2,000 rows earn this.
+   The Density control really switches it; the kit page applies .dense directly. */
+.dense,
+:root:has(.seg input[value="compact"]:checked) .lib {
+  --row-h: 36px;
+  --col-cover: 24px;
+}
+
+:root:has(.seg input[value="compact"]:checked) .lib .rec .meta,
+:root:has(.seg input[value="compact"]:checked) .lib .state .sub,
+.dense .rec .meta,
+.dense .state .sub {
+  display: none;
+}
+
+:root:has(.seg input[value="compact"]:checked) .lib .row,
+.dense .row {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* ---- 03 review ---- */
+
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  min-height: 0;
+  height: 100%;
+}
+
+.review .main {
+  overflow: auto;
+  padding: 14px 18px 24px;
+  border-right: 1px solid var(--line);
+}
+
+.review .side {
+  overflow: auto;
+  padding: 14px 16px 24px;
+  background: var(--chrome);
+}
+
+.rec-head {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.rec-head h1 {
+  font: 600 19px/1.25 var(--display);
+  letter-spacing: -0.015em;
+}
+
+.rec-head .by {
+  margin-top: 2px;
+  color: var(--fg-2);
+  font-size: 13px;
+}
+
+/* A candidate is a card whose job is one sentence. */
+.cand {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.cand + .cand {
+  margin-top: 8px;
+}
+
+.cand.best {
+  border-color: var(--accent-line);
+}
+
+.cand.below {
+  border-color: var(--bad-line);
+}
+
+.cand .top {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: start;
+  padding: 10px 12px;
+}
+
+.cand .rank {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--panel-3);
+  color: var(--fg-2);
+  font: 650 11px/1 var(--mono);
+}
+
+.cand.best .rank {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.cand .folder {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cand .peer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 3px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cand .peer b {
+  color: var(--fg-2);
+  font-weight: 550;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.cand .side-acts {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+/* The one line that decides it, written out instead of inferred from badges. */
+.verdict {
+  padding: 0 12px 10px 49px;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.verdict b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.tracks {
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.tracks-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 49px;
+  color: var(--fg-3);
+  font-size: 11px;
+}
+
+.tracks-head .grow {
+  flex: 1;
+}
+
+.track {
+  display: grid;
+  grid-template-columns: 15px 22px minmax(0, 1fr) 56px 62px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px 5px 49px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.track .no {
+  color: var(--fg-3);
+  font: 500 11px/1 var(--mono);
+  text-align: right;
+}
+
+.track .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track .spec {
+  color: var(--fg-3);
+  font: 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.track.missing {
+  background: var(--bad-soft);
+}
+
+.track.missing .name,
+.track.missing .spec {
+  color: var(--bad);
+}
+
+/* One track from several peers. The app can do this; no screen showed it. */
+.mix {
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.mix .mix-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+}
+
+.mix .mix-head .grow {
+  flex: 1;
+}
+
+.mix-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 70px 110px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.mix-row:last-child {
+  border-bottom: 0;
+}
+
+.side-group {
+  margin-top: 18px;
+}
+
+.side-group > .eyebrow {
+  display: block;
+  margin-bottom: 7px;
+}
+
+.chosen {
+  padding: 11px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.chosen b {
+  font-weight: 650;
+}
+
+.side-acts-stack {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.side-acts-stack .btns .btn {
+  flex: 1;
+}
+
+/* ---- 05 hunt ---- */
+
+/* A batch is a banner, not a column. Fifty records is two waves, not fifty cards. */
+.batch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.batch + .batch {
+  margin-top: 7px;
+}
+
+.batch .bar {
+  flex: 1;
+  max-width: 260px;
+}
+
+.batch .grow {
+  flex: 1;
+}
+
+.slots {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.slot {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.slot .tagline {
+  color: var(--fg-3);
+  font: 10.5px/1 var(--mono);
+}
+
+/* ---- 04 needs you ----
+   One segmented control picks one queue; exactly one list is visible. Each queue states
+   who is in it and what its bulk action does, because that sentence is what makes the
+   button safe to press. */
+
+.queues > .queue {
+  display: none;
+}
+
+:root:has(.qnav input[value="blocking"]:checked) .queue[data-q="blocking"],
+:root:has(.qnav input[value="ready"]:checked) .queue[data-q="ready"],
+:root:has(.qnav input[value="contested"]:checked) .queue[data-q="contested"],
+:root:has(.qnav input[value="floor"]:checked) .queue[data-q="floor"],
+:root:has(.qnav input[value="stopped"]:checked) .queue[data-q="stopped"],
+:root:has(.qnav input[value="nomatch"]:checked) .queue[data-q="nomatch"] {
+  display: block;
+}
+
+.qbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.qbar .say {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.qbar .say b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* The terms editor opens in place, the way the Failed view already does it. */
+.inline-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 10px 60px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* A reason group: 106 rows that say the same thing are one row and one action. */
+.incident {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--col-state) var(--col-act);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+
+/* ---- 06 first run ---- */
+
+.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  gap: 22px;
+  padding: 18px 0 32px;
+  align-items: start;
+}
+
+.setup h1 {
+  font: 600 23px/1.2 var(--display);
+  letter-spacing: -0.018em;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.check:last-child {
+  border-bottom: 0;
+}
+
+.check .mark {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  color: var(--fg-3);
+}
+
+.check .mark .i {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.5;
+}
+
+.check.ok .mark {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.check.busy .mark {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.check.miss .mark {
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.check .name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.check .note {
+  margin-top: 2px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+  max-width: 62ch;
+}
+
+.check .note b {
+  color: var(--fg-2);
+  font-weight: 550;
+}
+
+.check .after {
+  margin-top: 8px;
+}
+
+.fieldrow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.fieldrow:last-child {
+  border-bottom: 0;
+}
+
+.fieldrow > .lbl {
+  margin: 0;
+}
+
+/* The wizard's port-forwarding copy is the best writing in the app. It moves; it is
+   not rewritten. */
+.steps {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+  counter-reset: s;
+}
+
+/* A step is a paragraph with a number beside it. The number is positioned, not a grid
+   column: a grid here would make every text run between the <b> tags its own cell. */
+.steps li {
+  position: relative;
+  padding-left: 26px;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.steps li::before {
+  counter-increment: s;
+  content: counter(s);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--panel-3);
+  color: var(--fg-2);
+  font: 650 9.5px/1 var(--mono);
+}
+
+.steps li b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.steps code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--panel-3);
+  color: var(--fg);
+}
+
+.aside-card {
+  position: sticky;
+  top: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.aside-card ol {
+  display: grid;
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.aside-card li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.aside-card li b {
+  display: block;
+  color: var(--fg-2);
+  font-weight: 600;
+}
+
+.footer-bar {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.footer-bar .say {
+  flex: 1;
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---- 07 settings ---- */
+
+.settings {
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  gap: 20px;
+  padding-top: 6px;
+  align-items: start;
+}
+
+.subnav {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.subnav a,
+.subnav .face {
+  display: block;
+  padding: 6px 9px;
+  border-radius: var(--r-sm);
+  color: var(--fg-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.subnav a:hover,
+.subnav label:hover .face {
+  background: var(--panel-2);
+  color: var(--fg);
+}
+
+.subnav a[aria-current="page"],
+.subnav input:checked + .face {
+  background: var(--panel);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.subnav input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.subnav input:focus-visible + .face {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Each settings page is authored; the sub-nav shows exactly one. */
+.spages > .spage {
+  display: none;
+}
+
+:root:has(.subnav input[value="connections"]:checked) .spage[data-s="connections"],
+:root:has(.subnav input[value="collection"]:checked) .spage[data-s="collection"],
+:root:has(.subnav input[value="hunting"]:checked) .spage[data-s="hunting"],
+:root:has(.subnav input[value="quality"]:checked) .spage[data-s="quality"],
+:root:has(.subnav input[value="library"]:checked) .spage[data-s="library"],
+:root:has(.subnav input[value="lists"]:checked) .spage[data-s="lists"] {
+  display: block;
+}
+
+.subnav .div {
+  margin: 9px 0 3px;
+  padding: 0 9px;
+  color: var(--fg-3);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.sub-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sub-head h2 {
+  font: 600 16px/1.3 var(--display);
+  letter-spacing: -0.014em;
+}
+
+.sub-head h3 {
+  flex: none;
+  font: 600 13px/1.3 var(--display);
+}
+
+.sub-head p {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+/* A second sub-head on the same page is a new section, not a new page. */
+* + .sub-head {
+  margin-top: 22px;
+}
+
+.sub-head + * {
+  margin-top: 10px;
+}
+
+.lede {
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.lede b {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.pad {
+  padding: 4px 12px;
+}
+
+/* Spacing utilities. A kit that cannot express its own screens is not a kit, so the
+   handful of gaps the layouts need live here rather than in a style attribute. */
+.mt-1 { margin-top: 8px; }
+.mt-2 { margin-top: 10px; }
+.mt-3 { margin-top: 12px; }
+.mt-4 { margin-top: 14px; }
+.mt-6 { margin-top: 32px; }
+.mb-2 { margin-bottom: 10px; }
+.my-3 { margin: 12px 0; }
+
+/* A rule reads as a sentence; its control sits beside it; and it says when it applies
+   next to the control, not in a toast after the fact. */
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 282px;
+  gap: 20px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: start;
+}
+
+/* A control that is itself a list — the quality ranking — needs more than a column of labels. */
+.rule.wide {
+  grid-template-columns: minmax(0, 1fr) 352px;
+}
+
+.rule:last-child {
+  border-bottom: 0;
+}
+
+.rule h3 {
+  font: 600 13px/1.35 var(--display);
+  letter-spacing: -0.008em;
+}
+
+.rule p {
+  margin-top: 4px;
+  max-width: 54ch;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rule .ctrls {
+  display: grid;
+  gap: 9px;
+  justify-items: start;
+}
+
+.applies {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+}
+
+/* Quality is a ranking plus a cutoff, not a four-way switch. The app models six tiers
+   and lets you reorder them; a segmented control would delete that. */
+.tiers {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.tier {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr) auto 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.tier:last-child {
+  border-bottom: 0;
+}
+
+.tier .rank {
+  color: var(--fg-3);
+  font: 600 11px/1 var(--mono);
+}
+
+.tier .tag {
+  justify-self: start;
+}
+
+.tier .nudge {
+  display: flex;
+  gap: 2px;
+}
+
+.tier.cut {
+  background: var(--warn-soft);
+}
+
+.tier.under {
+  color: var(--fg-3);
+}
+
+.logline {
+  display: grid;
+  grid-template-columns: 62px 54px 64px minmax(0, 1fr);
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px;
+}
+
+.logline:last-child {
+  border-bottom: 0;
+}
+
+.logline .t {
+  color: var(--fg-3);
+  font: 11px/1.5 var(--mono);
+}
+
+.logline .lvl {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--fg-3);
+}
+
+.logline .lvl.warn {
+  color: var(--warn);
+}
+
+.logline .lvl.err {
+  color: var(--bad);
+}
+
+.logline .scope {
+  color: var(--fg-3);
+  font: 10.5px/1.5 var(--mono);
+}
+
+.logline .msg {
+  color: var(--fg-2);
+  line-height: 1.5;
+}
+
+.logline .msg b {
+  color: var(--fg);
+  font-weight: 550;
+}
+
+/* ---- 08 search ---- */
+
+.search-hero {
+  display: grid;
+  gap: 9px;
+  padding: 14px 0 12px;
+}
+
+.result {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 13px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.result .cover {
+  width: 64px;
+  height: 64px;
+  border-radius: 4px;
+}
+
+.cand-mini {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.cand-mini .rank {
+  color: var(--fg-3);
+  font: 600 11px/1 var(--mono);
+}
+
+/* == 8  gallery =========================================================================== */
+
+.page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 32px 24px 80px;
+}
+
+.page > header {
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.page > header h1 {
+  margin-top: 8px;
+  font: 600 25px/1.2 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.page > header p {
+  margin-top: 8px;
+  max-width: 70ch;
+  color: var(--fg-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.theme-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.page-foot {
+  display: flex;
+  gap: 8px;
+  margin-top: 44px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.page section {
+  margin-top: 38px;
+}
+
+.page h2 {
+  font: 600 15px/1.3 var(--display);
+  letter-spacing: -0.012em;
+}
+
+.page section > p {
+  margin-top: 6px;
+  max-width: 74ch;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.page section > p b {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.page p a,
+.page .eyebrow {
+  color: var(--accent);
+}
+
+/* A specimen sits on a panel so it is judged against the surface it will live on. */
+.demo {
+  display: grid;
+  gap: 11px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.demo.bare {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cap {
+  color: var(--fg-3);
+  font: 550 10.5px/1.4 var(--sans);
+}
+
+/* Type is judged next to the reason it exists, not on a lorem ipsum ladder. */
+.type-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.type-row .why {
+  flex: none;
+  color: var(--fg-3);
+  font: 11px/1.5 var(--mono);
+  text-align: right;
+}
+
+/* 01 shows pieces of chrome on their own, out of a running window. */
+.strip-demo {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.strip-demo .titlebar,
+.strip-demo .statusbar {
+  border: 0;
+}
+
+.rail-demo {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  height: 340px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.rail-demo .filler {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--fg-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.tile {
+  display: block;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+
+.tile:hover {
+  border-color: var(--line-3);
+  background: var(--panel-2);
+}
+
+.tile .n {
+  color: var(--accent);
+  font: 650 11px/1 var(--mono);
+}
+
+.tile h3 {
+  margin-top: 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.tile p {
+  margin-top: 4px;
+  color: var(--fg-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 8px;
+}
+
+.swatch {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.swatch .chip-fill {
+  height: 40px;
+}
+
+.swatch .meta {
+  padding: 5px 7px;
+  color: var(--fg-2);
+  font: 600 10px/1.4 var(--mono);
+}
+
+.swatch .meta span {
+  display: block;
+  color: var(--fg-3);
+  font-weight: 400;
+}
+
+.fill-bg {
+  background: var(--bg);
+}
+
+.fill-chrome {
+  background: var(--chrome);
+}
+
+.fill-panel {
+  background: var(--panel);
+}
+
+.fill-panel-2 {
+  background: var(--panel-2);
+}
+
+.fill-panel-3 {
+  background: var(--panel-3);
+}
+
+.fill-line-2 {
+  background: var(--line-2);
+}
+
+.fill-accent {
+  background: var(--accent);
+}
+
+.fill-accent-soft {
+  background: var(--accent-soft);
+}
+
+.fill-ok {
+  background: var(--ok);
+}
+
+.fill-warn {
+  background: var(--warn);
+}
+
+.fill-bad {
+  background: var(--bad);
+}
+
+.fill-info {
+  background: var(--info);
+}
+
+.spec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.spec-table th {
+  padding: 0 10px 8px 0;
+  color: var(--fg-3);
+  font: 550 11px/1 var(--sans);
+  text-align: left;
+}
+
+.spec-table td {
+  padding: 7px 10px 7px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.spec-table td:last-child {
+  color: var(--fg-2);
+}
+
+.notes {
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 30px 24px 72px;
+}
+
+.notes h1 {
+  font: 600 21px/1.25 var(--display);
+  letter-spacing: -0.015em;
+}
+
+.notes section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.notes h2 {
+  margin-bottom: 7px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.notes p,
+.notes li {
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.notes ul {
+  margin-top: 7px;
+  padding-left: 17px;
+  list-style: disc;
+}
+
+.notes li {
+  margin-top: 3px;
+}
+
+.notes a {
+  color: var(--accent);
+}
+
+/* == 9  narrow window =====================================================================
+   The Electron window's minWidth is 900, so 940 is the narrowest real case: the rail
+   collapses to icons, side panes drop under the content, and the action column shrinks
+   rather than pushing the row into a horizontal scroll. */
+
+@media (max-width: 1180px) {
+  /* The rail gives back 160px here, so the state column keeps its width — the longest real
+     state sentence is 164px and truncating it defeats the column. */
+  :root {
+    --col-act: 118px;
+  }
+
+  .window > .body {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .rail .group,
+  .rail .engine,
+  .rail .nav .label,
+  .rail .nav .n {
+    display: none;
+  }
+
+  .rail .nav {
+    grid-template-columns: 22px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .titlebar .crumbs,
+  .titlebar .field {
+    display: none;
+  }
+
+  .review,
+  .setup,
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .review .main {
+    border-right: 0;
+  }
+
+  .review .side {
+    background: var(--bg);
+  }
+
+  .subnav {
+    position: static;
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: 3px;
+    overflow-x: auto;
+  }
+
+  .subnav .div {
+    display: none;
+  }
+
+  .rule {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tbl .c-why {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  :root {
+    --col-state: 0px;
+    --col-act: 112px;
+  }
+
+  .list-head,
+  .row {
+    grid-template-columns: var(--col-check) var(--col-cover) minmax(0, 1fr) var(--col-act);
+    gap: 10px;
+  }
+
+  .row.plain {
+    grid-template-columns: minmax(0, 1fr) var(--col-act);
+  }
+
+  .row.nocheck {
+    grid-template-columns: var(--col-cover) minmax(0, 1fr) var(--col-act);
+  }
+
+  /* Below the state column's own width there is no honest way to show it, so it goes
+     rather than truncating. .state.two needs naming too — a media query adds no specificity. */
+  .state,
+  .state.two {
+    display: none;
+  }
+
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tbl .c-peer,
+  .tbl .c-speed {
+    display: none;
+  }
+
+  .mix-row {
+    grid-template-columns: 22px minmax(0, 1fr) 70px;
+  }
+
+  .mix-row .from {
+    display: none;
+  }
+}
+
+/* == 10  motion ===========================================================================
+   Motion exists to explain a change of place, nothing else. Nothing loops. */
+
+.btn,
+.chip,
+.nav,
+.row {
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

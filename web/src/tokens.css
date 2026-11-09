@@ -1,0 +1,161 @@
+/* Design tokens — phase 0 of docs/research/plan.md §9.
+   Both palettes are declared once, then pointed at by neutral names. Legacy names (--text, --muted, …)
+   alias the new tokens so existing components keep working while the shell migrates. */
+
+:root {
+  --l-bg: #f4f6fa;
+  --l-chrome: #e9edf3;
+  --l-panel: #ffffff;
+  --l-panel-2: #f3f6fb;
+  --l-panel-3: #e8edf6;
+  --l-line: #e4e8ee;
+  --l-line-2: #d3d9e2;
+  --l-line-3: #bcc4d1;
+  --l-fg: #1b1f26;
+  --l-fg-2: #4b5563;
+  --l-fg-3: #6b7280;
+  --l-accent: #2f63b8;
+  --l-accent-hi: #27559f;
+  --l-accent-soft: #e9f1fd;
+  --l-accent-line: #bcd4f3;
+  --l-on-accent: #ffffff;
+  --l-ok: #1f6b44;
+  --l-ok-soft: #e7f4ec;
+  --l-ok-line: #bbe0ca;
+  --l-warn: #7d5200;
+  --l-warn-soft: #fdf3dd;
+  --l-warn-line: #eed8a4;
+  --l-bad: #a8352a;
+  --l-bad-soft: #fcebe9;
+  --l-bad-line: #f0c2bb;
+  --l-info: #44567a;
+  --l-info-soft: #edf1f8;
+  --l-info-line: #c6d2e7;
+
+  --d-bg: #0b0c0f;
+  --d-chrome: #111318;
+  --d-panel: #161a21;
+  --d-panel-2: #1b2029;
+  --d-panel-3: #222835;
+  --d-line: #232833;
+  --d-line-2: #2f3644;
+  --d-line-3: #3d4658;
+  --d-fg: #e9ecf2;
+  --d-fg-2: #a6aebd;
+  --d-fg-3: #7d8699;
+  --d-accent: #6ea8e8;
+  --d-accent-hi: #8cbcf2;
+  --d-accent-soft: #15223a;
+  --d-accent-line: #2d5078;
+  --d-on-accent: #081320;
+  --d-ok: #6fd39a;
+  --d-ok-soft: #10251a;
+  --d-ok-line: #205134;
+  --d-warn: #f0c05a;
+  --d-warn-soft: #2a2110;
+  --d-warn-line: #55431a;
+  --d-bad: #ff8178;
+  --d-bad-soft: #2b1514;
+  --d-bad-line: #5c2824;
+  --d-info: #9fb2da;
+  --d-info-soft: #192132;
+  --d-info-line: #35486c;
+
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  --r-sm: 5px;
+  --r-md: 8px;
+  --rail: 216px;
+  --row-h: 52px;
+  --col-check: 26px;
+  --col-cover: 36px;
+  --col-state: 176px;
+  --col-act: 136px;
+
+  color-scheme: dark;
+  --bg: var(--d-bg);
+  --chrome: var(--d-chrome);
+  --panel: var(--d-panel);
+  --panel-2: var(--d-panel-2);
+  --panel-3: var(--d-panel-3);
+  --line: var(--d-line);
+  --line-2: var(--d-line-2);
+  --line-3: var(--d-line-3);
+  --fg: var(--d-fg);
+  --fg-2: var(--d-fg-2);
+  --fg-3: var(--d-fg-3);
+  --accent: var(--d-accent);
+  --accent-hi: var(--d-accent-hi);
+  --accent-soft: var(--d-accent-soft);
+  --accent-line: var(--d-accent-line);
+  --on-accent: var(--d-on-accent);
+  --ok: var(--d-ok);
+  --ok-soft: var(--d-ok-soft);
+  --ok-line: var(--d-ok-line);
+  --warn: var(--d-warn);
+  --warn-soft: var(--d-warn-soft);
+  --warn-line: var(--d-warn-line);
+  --bad: var(--d-bad);
+  --bad-soft: var(--d-bad-soft);
+  --bad-line: var(--d-bad-line);
+  --info: var(--d-info);
+  --info-soft: var(--d-info-soft);
+  --info-line: var(--d-info-line);
+
+  /* Legacy aliases used across the existing Vue components */
+  --text: var(--fg);
+  --muted: var(--fg-2);
+  --border: var(--line);
+  --border-strong: var(--line-2);
+  --surface: var(--panel);
+  --page-bg: var(--bg);
+  --hover: var(--panel-2);
+  --accent-text: var(--accent);
+  --accent-bg: var(--accent-soft);
+  --accent-border: var(--accent-line);
+  --link: var(--accent);
+  --success: var(--ok);
+  --success-bg: var(--ok-soft);
+  --success-border: var(--ok-line);
+  --warning: var(--warn);
+  --warning-bg: var(--warn-soft);
+  --warning-border: var(--warn-line);
+  --danger: var(--bad);
+  --danger-bg: var(--bad-soft);
+  --danger-border: var(--bad-line);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: var(--l-bg);
+    --chrome: var(--l-chrome);
+    --panel: var(--l-panel);
+    --panel-2: var(--l-panel-2);
+    --panel-3: var(--l-panel-3);
+    --line: var(--l-line);
+    --line-2: var(--l-line-2);
+    --line-3: var(--l-line-3);
+    --fg: var(--l-fg);
+    --fg-2: var(--l-fg-2);
+    --fg-3: var(--l-fg-3);
+    --accent: var(--l-accent);
+    --accent-hi: var(--l-accent-hi);
+    --accent-soft: var(--l-accent-soft);
+    --accent-line: var(--l-accent-line);
+    --on-accent: var(--l-on-accent);
+    --ok: var(--l-ok);
+    --ok-soft: var(--l-ok-soft);
+    --ok-line: var(--l-ok-line);
+    --warn: var(--l-warn);
+    --warn-soft: var(--l-warn-soft);
+    --warn-line: var(--l-warn-line);
+    --bad: var(--l-bad);
+    --bad-soft: var(--l-bad-soft);
+    --bad-line: var(--l-bad-line);
+    --info: var(--l-info);
+    --info-soft: var(--l-info-soft);
+    --info-line: var(--l-info-line);
+  }
+}
