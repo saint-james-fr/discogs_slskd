@@ -218,6 +218,10 @@ const identityLine = computed(() => {
 
 <template>
   <section class="manual">
+    <p class="muted intro">
+      Words go to Soulseek exactly as typed. Discogs only names what comes back — it never changes the search.
+      Earlier searches stay on this page; they do not appear in Library or in Hunt everything shown.
+    </p>
     <!-- Release or track. Part of the query, not a filter: it changes what is asked for and how answers are grouped. -->
     <div class="mode-row">
       <div class="mode-switch" role="radiogroup" aria-label="Search for">

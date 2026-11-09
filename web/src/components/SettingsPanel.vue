@@ -15,7 +15,29 @@ import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, upload
 import { TIER_LABELS } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 
+const props = defineProps<{
+  openDiagnostics?: boolean;
+}>();
+
 const emit = defineEmits<{ saved: [settings: SettingsResponse] }>();
+
+const settingsSections = [
+  { id: "connections", label: "Connections" },
+  { id: "collection", label: "Your collection" },
+  { id: "hunting", label: "Hunting rules" },
+  { id: "quality", label: "Quality" },
+  { id: "library", label: "Library files" },
+  { id: "lists", label: "Lists & appearance" },
+] as const;
+
+type SettingsSectionId = (typeof settingsSections)[number]["id"];
+
+const activeSection = ref<SettingsSectionId>("connections");
+
+const jumpSection = (id: SettingsSectionId): void => {
+  activeSection.value = id;
+  document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+};
 
 // The CSV import. One job at a time, so the button cannot be double-fired.
 const importFile = ref<File | null>(null);
@@ -308,8 +330,24 @@ onUnmounted(stopCoversPoll);
   <section class="settings">
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
 
+    <nav class="settings-subnav" aria-label="Settings sections">
+      <button
+        v-for="entry in settingsSections"
+        :key="entry.id"
+        type="button"
+        :class="{ active: activeSection === entry.id }"
+        :aria-current="activeSection === entry.id ? 'true' : undefined"
+        @click="jumpSection(entry.id)"
+      >
+        {{ entry.label }}
+      </button>
+    </nav>
+    <p v-if="props.openDiagnostics" class="muted">
+      Diagnostics are open below. Batches, slots and the activity log live there now.
+    </p>
+
     <template v-if="settings">
-      <h2><AppIcon name="link" /> Connections</h2>
+      <h2 id="settings-connections"><AppIcon name="link" /> Connections</h2>
       <div class="block">
         <dl class="facts">
           <dt>slskd</dt>
@@ -350,7 +388,7 @@ onUnmounted(stopCoversPoll);
         </p>
       </div>
 
-      <h2><AppIcon name="library" /> Collection</h2>
+      <h2 id="settings-collection"><AppIcon name="library" /> Your collection</h2>
       <p class="when">Runs now. Nothing in this section is part of Save.</p>
       <div class="block">
         <template v-if="settings.discogsConfigured">
@@ -408,7 +446,7 @@ onUnmounted(stopCoversPoll);
         <p v-if="discogsError" class="error" role="alert">{{ discogsError }}</p>
       </div>
 
-      <h2><AppIcon name="sliders" /> Search</h2>
+      <h2 id="settings-hunting"><AppIcon name="sliders" /> Hunting rules</h2>
       <p class="when">The next search uses this. A search already running keeps the rules it started with.</p>
       <fieldset class="choices">
         <legend>How a folder matches</legend>
@@ -443,7 +481,7 @@ onUnmounted(stopCoversPoll);
       </label>
       <p class="when">{{ catalogHint }}</p>
 
-      <h2><AppIcon name="music" /> Quality</h2>
+      <h2 id="settings-quality"><AppIcon name="music" /> Quality</h2>
       <p class="when">
         Applies as soon as you save, including candidates already found. Download best takes the top row whose source
         is available, and skips a release whose best match is under the cutoff.
@@ -531,7 +569,7 @@ onUnmounted(stopCoversPoll);
         sources first, then the same peer again. Retry by hand starts the count over. A failed search is not retried.
       </p>
 
-      <h2><AppIcon name="list" /> Lists</h2>
+      <h2 id="settings-lists"><AppIcon name="list" /> Lists &amp; appearance</h2>
       <p class="when">Collection and Downloads use this as soon as you save.</p>
       <label class="field">
         <span>Releases per page</span>
@@ -540,7 +578,7 @@ onUnmounted(stopCoversPoll);
         </select>
       </label>
 
-      <h2><AppIcon name="folder" /> Library</h2>
+      <h2 id="settings-library"><AppIcon name="folder" /> Library files</h2>
       <p class="when">Finished albums are filed here as Artist - Title. Restart after saving. The mover reads this path at startup.</p>
       <label class="field">
         <span>Folder</span>
@@ -912,6 +950,21 @@ legend {
   list-style: none;
   color: var(--muted);
   font-size: 13px;
+}
+.settings-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.settings-subnav button {
+  border-radius: var(--r-sm, 5px);
+}
+.settings-subnav button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+  font-weight: 600;
 }
 @media (max-width: 640px) {
   .choices,

@@ -53,7 +53,18 @@ export const huntStageForPath = (pathname: string): HuntStage => {
 // Null when the path is not a known view, so the caller can send the browser back to the root.
 export const parseRoute = (pathname: string): AppView | null => {
   const path = normalize(pathname);
+  if (parseReleaseId(path) !== null) return null;
   const legacy = LEGACY_PATHS[path];
   if (legacy !== undefined) return legacy;
   return VIEW_BY_PATH.get(path) ?? null;
 };
+
+export const parseReleaseId = (pathname: string): number | null => {
+  const path = normalize(pathname);
+  const match = /^\/release\/(\d+)$/.exec(path);
+  if (match === null) return null;
+  const id = Number(match[1]);
+  return Number.isFinite(id) ? id : null;
+};
+
+export const releasePath = (releaseId: number): string => `/release/${releaseId}`;

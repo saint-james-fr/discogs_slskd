@@ -27,6 +27,8 @@ import StatusPill from "./StatusPill.vue";
 
 const props = defineProps<{
   releaseId: number;
+  /** Full-page review route instead of a slide-over drawer. */
+  fullPage?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -36,7 +38,13 @@ const emit = defineEmits<{
 
 const panelRef = ref<HTMLElement | null>(null);
 // Clicks on a review trigger are left to the trigger, which opens or closes the panel itself.
-onClickOutside(panelRef, () => emit("close"), { ignore: ["[data-review-trigger]"] });
+onClickOutside(
+  panelRef,
+  () => {
+    if (!props.fullPage) emit("close");
+  },
+  { ignore: ["[data-review-trigger]"] },
+);
 
 const detail = ref<ReleaseDetail | null>(null);
 const loadError = ref<string | null>(null);
@@ -249,7 +257,13 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
 </script>
 
 <template>
-  <aside ref="panelRef" class="panel" role="dialog" aria-label="Release candidates">
+  <aside
+    ref="panelRef"
+    class="panel"
+    :class="{ 'panel-page': fullPage }"
+    :role="fullPage ? 'main' : 'dialog'"
+    aria-label="Release review"
+  >
     <header class="panel-header">
       <div class="heading">
         <img
@@ -438,6 +452,15 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   font-size: 14px;
   color: var(--text);
   z-index: 10;
+}
+.panel.panel-page {
+  position: static;
+  width: 100%;
+  max-width: none;
+  border-left: 0;
+  box-shadow: none;
+  padding: 0 0 48px;
+  z-index: 0;
 }
 .panel-header {
   display: flex;

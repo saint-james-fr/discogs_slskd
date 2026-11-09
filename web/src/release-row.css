@@ -1,0 +1,103 @@
+/* Shared list row grid — header, body rows and footers line up (plan §5.1). */
+
+.release-grid {
+  --row-h: 52px;
+  display: grid;
+  grid-template-columns:
+    var(--col-check, 26px)
+    var(--col-cover, 36px)
+    minmax(0, 1fr)
+    var(--col-state, 176px)
+    var(--col-act, 136px);
+  align-items: center;
+  column-gap: 10px;
+  min-height: var(--row-h);
+  padding: 0 6px;
+}
+
+.release-grid.compact {
+  --row-h: 36px;
+  --col-cover: 24px;
+}
+
+.release-grid.compact .rec-meta,
+.release-grid.compact .state-detail {
+  display: none;
+}
+
+.release-grid .state {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.release-grid .state-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.release-grid .state-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-3);
+}
+
+.release-grid .state-dot.ok {
+  background: var(--ok);
+}
+.release-grid .state-dot.warn {
+  background: var(--warn);
+}
+.release-grid .state-dot.bad {
+  background: var(--bad);
+}
+.release-grid .state-dot.info {
+  background: var(--info);
+}
+
+.release-grid .state-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.release-grid .state-detail {
+  color: var(--fg-3);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.release-grid .rec-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.release-grid .rec-meta {
+  color: var(--fg-3);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.release-grid .act {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.release-grid .act .btn-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

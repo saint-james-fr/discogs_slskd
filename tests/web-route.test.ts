@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { huntStageForPath, parseRoute, pathOf, type AppView } from "../web/src/route.ts";
+import { huntStageForPath, parseReleaseId, parseRoute, pathOf, releasePath, type AppView } from "../web/src/route.ts";
 
 const VIEWS: AppView[] = ["library", "hunt", "needs-you", "search", "settings"];
 
@@ -25,6 +25,13 @@ describe("parseRoute", () => {
   it("returns null for a path that is not a page", () => {
     expect(parseRoute("/nope")).toBeNull();
     expect(parseRoute("/releases/42")).toBeNull();
+  });
+});
+
+describe("release review route", () => {
+  it("round-trips a release id", () => {
+    expect(parseReleaseId(releasePath(42))).toBe(42);
+    expect(parseRoute(releasePath(42))).toBeNull();
   });
 });
 

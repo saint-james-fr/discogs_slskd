@@ -11,6 +11,7 @@ import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
 import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
+import { computeNextAction, type NextAction } from "./next-action.ts";
 
 // A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
 export type DecadeFilter = number | "unknown";
@@ -59,6 +60,7 @@ export type ReleaseListItem = {
   movesOn: MovesOn | null;
   // Set only for failed releases: a download error or a search error. Null for every other status.
   failureKind: FailureKind | null;
+  next: NextAction;
 };
 
 export type ListReleasesQuery = {
@@ -479,6 +481,22 @@ const toItem = (  row: ReleaseRow,
         ? FAILURE_KIND.download
         : FAILURE_KIND.search
       : null,
+  next: computeNextAction({
+    status: row.status,
+    statusMessage: row.status_message,
+    hasCandidates: row.has_candidates === 1,
+    allCandidatesBelowFloor: allCandidatesBelowFloor.has(row.release_id),
+    hasContestedCandidates: contested.has(row.release_id),
+    failureKind:
+      row.status === RELEASE_STATUS.failed
+        ? row.is_download_error === 1
+          ? FAILURE_KIND.download
+          : FAILURE_KIND.search
+        : null,
+    libraryPath: row.library_path,
+    filesDone: progress?.filesDone ?? null,
+    filesTotal: progress?.filesTotal ?? null,
+  }),
 });
 
 // The filter half of a release query. Shared by the list and by the "search everything matching" selector,

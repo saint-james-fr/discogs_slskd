@@ -1,8 +1,8 @@
-import { type ComputedRef, computed, type Ref } from "vue";
+import { type ComputedRef, computed, type Ref, toValue } from "vue";
 import { useWindowScroll } from "@vueuse/core";
 
 type Options = {
-  itemHeight: number;
+  itemHeight: number | Ref<number> | ComputedRef<number>;
   overscan?: number;
 };
 
@@ -23,11 +23,11 @@ export const useVirtualWindowList = <T>(
   itemHeight: number;
   rowOffset: (index: number) => number;
 } => {
-  const itemHeight = options.itemHeight;
+  const itemHeight = computed(() => toValue(options.itemHeight));
   const overscan = options.overscan ?? 8;
   const { y: scrollY } = useWindowScroll();
 
-  const totalHeight = computed(() => items.value.length * itemHeight);
+  const totalHeight = computed(() => items.value.length * itemHeight.value);
 
   const range = computed(() => {
     const count = items.value.length;
@@ -49,8 +49,9 @@ export const useVirtualWindowList = <T>(
     const endPx = Math.min(height, viewHeight - listTopInView);
     if (endPx <= startPx) return { from: 0, to: 0 };
 
-    const from = Math.max(0, Math.floor(startPx / itemHeight) - overscan);
-    const to = Math.min(count, Math.ceil(endPx / itemHeight) + overscan);
+    const h = itemHeight.value;
+    const from = Math.max(0, Math.floor(startPx / h) - overscan);
+    const to = Math.min(count, Math.ceil(endPx / h) + overscan);
     return { from, to: Math.max(from, to) };
   });
 
@@ -61,7 +62,7 @@ export const useVirtualWindowList = <T>(
     })),
   );
 
-  const rowOffset = (index: number): number => index * itemHeight;
+  const rowOffset = (index: number): number => index * itemHeight.value;
 
-  return { slice, totalHeight, itemHeight, rowOffset };
+  return { slice, totalHeight, itemHeight: itemHeight.value, rowOffset };
 };

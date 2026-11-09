@@ -40,6 +40,8 @@ import {
   isSetupPath,
   setupPath,
   huntStageForPath,
+  parseReleaseId,
+  releasePath,
   type AppView,
   type HuntStage,
 } from "./route.ts";
@@ -60,10 +62,20 @@ import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
+import TransportBar from "./components/TransportBar.vue";
 import { useVirtualWindowList } from "./use-virtual-window-list.ts";
 
-// Release rows on Waiting (no inline editor) and Collection (most rows) share one band height in the list.
-const VIRTUAL_ROW_HEIGHT = 64;
+const DENSITY_KEY = "discogs_slskd.library_density";
+const libraryCompact = ref(
+  typeof localStorage !== "undefined" && localStorage.getItem(DENSITY_KEY) === "compact",
+);
+const collectionRowHeight = computed(() => (libraryCompact.value ? 36 : 52));
+const setLibraryDensity = (compact: boolean): void => {
+  libraryCompact.value = compact;
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(DENSITY_KEY, compact ? "compact" : "comfortable");
+  }
+};
 
 // Decades present in the collection, oldest first. "unknown" covers releases without a year.
 const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020, "unknown"];
@@ -98,6 +110,10 @@ const normalizePath = (pathname: string): string =>
 const view = ref<AppView>(initialView ?? "library");
 const huntStage = ref<HuntStage>(huntStageForPath(window.location.pathname));
 const showDiagnostics = ref(normalizePath(window.location.pathname) === "/monitor");
+if (!isSetup.value) {
+  const initialRelease = parseReleaseId(window.location.pathname);
+  if (initialRelease !== null) reviewReleaseId.value = initialRelease;
+}
 const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
 const page = ref(initialQuery.query.page);
@@ -133,7 +149,7 @@ const {
   slice: collectionSlice,
   totalHeight: collectionListHeight,
   rowOffset: collectionRowOffset,
-} = useVirtualWindowList(items, collectionList, { itemHeight: VIRTUAL_ROW_HEIGHT });
+} = useVirtualWindowList(items, collectionList, { itemHeight: collectionRowHeight });
 
 const virtualRowStyle = (topPx: number): Record<string, string> => ({
   position: "absolute",
@@ -163,8 +179,14 @@ const isNeedsYouView = computed(() => view.value === "needs-you");
 const isSearchView = computed(() => view.value === "search");
 
 // Opening the release that is already open closes its panel.
+const closeReview = (): void => {
+  reviewReleaseId.value = null;
+  window.history.replaceState(null, "", `${pathOf(view.value)}${window.location.search}`);
+};
+
 const openReview = (releaseId: number): void => {
-  reviewReleaseId.value = reviewReleaseId.value === releaseId ? null : releaseId;
+  reviewReleaseId.value = releaseId;
+  window.history.pushState(null, "", releasePath(releaseId));
 };
 
 // What the search queue is doing: the batch running, and how many more are waiting behind it.
@@ -808,6 +830,12 @@ const showView = (next: AppView): void => {
 
 // Back, forward and a hand-edited URL land here. The history already holds the new path, so this never pushes.
 const applyRoute = (): void => {
+  const releaseId = parseReleaseId(window.location.pathname);
+  if (releaseId !== null) {
+    reviewReleaseId.value = releaseId;
+    return;
+  }
+  reviewReleaseId.value = null;
   const next = parseRoute(window.location.pathname);
   if (next === null) {
     // An unknown path is not a page. Replace it in place rather than leaving a bad entry in the history.
@@ -907,6 +935,30 @@ const openFolderOfRelease = async (releaseId: number): Promise<void> => {
   }
 };
 
+useEventListener(window, "keydown", (event: KeyboardEvent) => {
+  if (reviewReleaseId.value !== null && event.key === "Escape") {
+    event.preventDefault();
+    closeReview();
+    return;
+  }
+  const mod = event.metaKey || event.ctrlKey;
+  if (!mod) return;
+  const key = event.key;
+  if (key === "1") {
+    event.preventDefault();
+    showView("library");
+  } else if (key === "2") {
+    event.preventDefault();
+    showView("hunt");
+  } else if (key === "3") {
+    event.preventDefault();
+    showView("needs-you");
+  } else if (key === "4") {
+    event.preventDefault();
+    showView("search");
+  }
+});
+
 onMounted(async () => {
   // The wizard is a page of its own. It is reached from the server's answer, not from the nav.
   if (isSetup.value) return;
@@ -980,6 +1032,14 @@ const leaveSetup = async (): Promise<void> => {
       <div class="main">
     <p v-if="headerNotice" class="error" role="alert">{{ headerNotice }}</p>
 
+    <ReleasePanel
+      v-if="reviewReleaseId !== null"
+      :release-id="reviewReleaseId"
+      full-page
+      @close="closeReview"
+      @changed="refreshAll()"
+    />
+    <template v-else>
     <header class="page-header">
       <div class="page-title">
         <h1>{{ viewTitle }}</h1>
@@ -991,19 +1051,33 @@ const leaveSetup = async (): Promise<void> => {
       <aside class="page-aside">
         <p v-if="isHuntQueue" class="page-meta muted" role="status">{{ queueLabel }}</p>
         <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
+        <div v-if="isLibraryView" class="density" role="radiogroup" aria-label="Density">
+          <button
+            type="button"
+            :class="{ active: !libraryCompact }"
+            :aria-pressed="!libraryCompact"
+            @click="setLibraryDensity(false)"
+          >
+            Comfortable
+          </button>
+          <button
+            type="button"
+            :class="{ active: libraryCompact }"
+            :aria-pressed="libraryCompact"
+            @click="setLibraryDensity(true)"
+          >
+            Compact
+          </button>
+        </div>
         <button type="button" class="folder-button" @click="openDownloadFolder">
           <AppIcon name="folder" />
-          Download folder
+          Open library folder
         </button>
       </aside>
     </header>
 
     <template v-if="view === 'settings'">
-      <SettingsPanel @saved="applyPageSize" />
-      <p v-if="!showDiagnostics" class="muted">
-        <button type="button" class="link" @click="showDiagnostics = true">Open diagnostics</button>
-        (batches, search slots, activity log — formerly Monitor).
-      </p>
+      <SettingsPanel :open-diagnostics="showDiagnostics" @saved="applyPageSize" />
       <MonitorView v-if="showDiagnostics" />
     </template>
     <FailedView
@@ -1254,7 +1328,7 @@ const leaveSetup = async (): Promise<void> => {
             @click="searchAllMatching"
           >
             <AppIcon name="search" />
-            Search all {{ total }}
+            Hunt everything shown · {{ total }}
           </button>
         </div>
       </div>
@@ -1276,11 +1350,13 @@ const leaveSetup = async (): Promise<void> => {
           :selectable="isLibraryView"
           :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
+          :compact="libraryCompact"
           @toggle="toggleSelect(entry.data.releaseId)"
           @search="searchRow(entry.data.releaseId)"
           @manual-search="(query) => searchManually(entry.data.releaseId, query)"
           @review="openReview(entry.data.releaseId)"
           @open-folder="openFolderOfRelease(entry.data.releaseId)"
+          @retry="retryRow(entry.data.releaseId)"
         />
       </ul>
 
@@ -1301,15 +1377,6 @@ const leaveSetup = async (): Promise<void> => {
       </nav>
 
     </template>
-
-    <Transition name="release-panel">
-      <ReleasePanel
-        v-if="reviewReleaseId !== null"
-        :release-id="reviewReleaseId"
-        @close="reviewReleaseId = null"
-        @changed="refreshAll()"
-      />
-    </Transition>
 
     <ResolutionModal
       v-if="resolutionReleaseId !== null"
@@ -1343,6 +1410,9 @@ const leaveSetup = async (): Promise<void> => {
         {{ searchSelectedLabel }}
       </button>
     </div>
+    </template>
+
+    <TransportBar :rows="activeDownloads" @expand="showView('hunt'); pickHuntStage('transfers')" />
       </div>
     </div>
   </div>
@@ -1355,6 +1425,26 @@ const leaveSetup = async (): Promise<void> => {
 .folder-button {
   flex-shrink: 0;
   padding: 6px 12px;
+}
+.density {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm, 5px);
+  background: var(--panel-2);
+}
+.density button {
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+}
+.density button.active {
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  font-weight: 600;
 }
 .page-header {
   display: flex;

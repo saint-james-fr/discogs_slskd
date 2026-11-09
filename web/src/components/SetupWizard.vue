@@ -240,7 +240,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
   <main class="page setup">
     <AppBrand />
     <header class="page-header">
-      <h1>First-time setup</h1>
+      <h1>Ready to hunt?</h1>
       <p class="muted">
         About five minutes. This checks the one thing you have to install yourself (Docker), asks where your music
         should go, sets up the Soulseek account, then writes the config and starts everything for you — nothing has
@@ -269,7 +269,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
       <div class="actions">
         <button v-if="canRestart && result.slskdReachable" type="button" class="primary" :disabled="isRestarting" @click="restartNow">
           <AppIcon name="refresh" />
-          {{ isRestarting ? "Restarting…" : "Restart and open the app" }}
+          {{ isRestarting ? "Starting…" : "Start hunting" }}
         </button>
         <button type="button" :disabled="isChecking || isRestarting" @click="recheck">
           <AppIcon name="refresh" />
