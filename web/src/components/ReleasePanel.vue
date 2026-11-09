@@ -207,6 +207,16 @@ const speedText = (row: DownloadView): string => {
 const RANKING_NOTE =
   "Possible transcodes go last. Otherwise ranked by your quality preference (Settings), then size check, then completeness within a tier, match score, upload speed, free slot, and shorter queue. #1 is the best.";
 
+// The real bitrate, because a tier label alone hides a VBR V0 rip (220-280 kbps average, a legitimately good MP3)
+// behind the same "Low MP3" badge as a 128 kbps folder. A range means the tracks disagree, which is what VBR looks like.
+const bitrateText = (candidate: CandidateView): string => {
+  const rates = candidate.files.map((file) => file.bitRate).filter((rate): rate is number => rate !== null);
+  if (rates.length === 0) return "";
+  const low = Math.min(...rates);
+  const high = Math.max(...rates);
+  return low === high ? `${low} kbps` : `${low}-${high} kbps`;
+};
+
 // Says what the size check found, and how much of the folder it could check. Lossless files that look small are not suspect; they only add a note.
 const checkNote = (candidate: CandidateView): string => {
   const { verdict, checkedFiles, suspectFiles } = candidate.check;
@@ -335,6 +345,9 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
             <strong class="folder" :title="candidate.folder">{{ candidate.folderName }}</strong>
             <span class="badge tier" :class="{ 'tier-low': candidate.isBelowFloor }">
               {{ TIER_LABELS[candidate.tier] ?? candidate.tier }}
+            </span>
+            <span v-if="bitrateText(candidate)" class="badge" :title="`Bitrates reported by slskd: ${bitrateText(candidate)}`">
+              {{ bitrateText(candidate) }}
             </span>
             <span class="badge" :class="`check-${candidate.check.verdict}`" :title="checkNote(candidate)">
               {{ CHECK_LABELS[candidate.check.verdict] }}

@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { build } from "esbuild";
@@ -11,6 +11,14 @@ const out = join(root, "dist");
 
 rmSync(join(out, "server"), { recursive: true, force: true });
 rmSync(join(out, "electron"), { recursive: true, force: true });
+rmSync(join(out, "ffmpeg"), { recursive: true, force: true });
+
+// Cover art shells out to this, so it ships as a resource and the user is never asked to install ffmpeg. Copied
+// rather than referenced in node_modules, which a packaged app does not carry. ffmpeg-static installs a
+// platform-specific build (and ".exe" on Windows), so this copies whatever npm put there under the same name.
+const ffmpegName = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+mkdirSync(join(out, "ffmpeg"), { recursive: true });
+copyFileSync(join(root, "node_modules", "ffmpeg-static", ffmpegName), join(out, "ffmpeg", ffmpegName));
 
 await build({
   entryPoints: [join(root, "src", "server.ts")],

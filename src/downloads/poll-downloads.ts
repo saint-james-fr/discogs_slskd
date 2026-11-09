@@ -228,6 +228,6 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
     const settled = deps.db
       .prepare("SELECT status FROM releases WHERE release_id = ?")
       .get(release.release_id) as { status: string } | undefined;
-    if (settled?.status === "downloaded") void ensureCoverArt(deps.db, release.release_id).catch(() => false);
+    if (settled?.status === "downloaded") void ensureCoverArt(deps.db, release.release_id, fetch, deps.libraryDir).catch(() => false);
   }
 };

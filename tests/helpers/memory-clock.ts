@@ -35,6 +35,7 @@ export const createMemoryClock = (): MemoryClock => {
     },
     remainingSkipMs: async (username) => (clock.down ? 0 : (remaining.get(username) ?? 0)),
     isSkipped: async (username) => (clock.down ? false : (remaining.get(username) ?? 0) > 0),
+    skippedUsernames: async () => (clock.down ? [] : [...remaining.keys()]),
     tick: async () => undefined,
   };
   return clock;

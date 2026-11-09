@@ -556,7 +556,7 @@ onUnmounted(stopCoversPoll);
       <p class="when">
         The cover from Discogs is written inside the audio files, so a track copied on its own still shows its
         album. A folder whose format cannot hold a picture (WAV, AIFF, AAC, Ogg) gets a <code>cover.jpg</code>
-        beside the music instead. Needs <code>ffmpeg</code>.
+        beside the music instead.
       </p>
       <div class="cleanup-actions">
         <button type="button" :disabled="isFillingCovers" @click="runCovers">

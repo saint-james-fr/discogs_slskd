@@ -29,6 +29,14 @@ import { listReleases, SORT_KEYS, isSortKey, type DecadeFilter, type SelectionFi
 import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
+import {
+  discogsReleaseDetail,
+  recentManualSearches,
+  resolveManualTarget,
+  searchDiscogs,
+  targetFromDiscogsId,
+  targetOfStoredRelease,
+} from "./search/manual-target.ts";
 import { removeFromSearch } from "./search/remove-from-search.ts";
 import { getResolution } from "./search/resolution.ts";
 import {
@@ -322,6 +330,115 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     return sendStartResult(reply, runner.startManual(releaseId, query));
   });
 
+  // The manual search page: what Discogs thinks a typed query names. Read-only, so the page shows the match before
+  // anything is searched.
+  app.get("/api/manual-search/lookup", async (request, reply) => {
+    const client = options.discogsClient ?? null;
+    if (client === null) {
+      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+    }
+    const query = (request.query as Record<string, unknown>)["q"];
+    if (typeof query !== "string" || query.trim() === "" || query.length > MAX_SEARCH_LENGTH) {
+      return reply.code(400).send({ error: `q must be 1-${MAX_SEARCH_LENGTH} characters.` });
+    }
+    try {
+      return { suggestions: await searchDiscogs(client, query.trim()) };
+    } catch (error) {
+      if (error instanceof DiscogsError) {
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // The manual searches that are not in the collection. They live nowhere else in the UI, so this is what lets the
+  // page list them again after a reload.
+  app.get("/api/manual-search/recent", async () => ({ searches: recentManualSearches(db) }));
+
+  // One Discogs release, for the manual search page's left column: its tracklist, its credits and where to open it.
+  // Read only. Nothing is written, so reading a release never puts it anywhere near the collection.
+  app.get("/api/manual-search/discogs/:id", async (request, reply) => {
+    const client = options.discogsClient ?? null;
+    if (client === null) {
+      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+    }
+    const discogsReleaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (discogsReleaseId === null) {
+      return reply.code(400).send({ error: "Release id must be a positive integer." });
+    }
+    try {
+      return await discogsReleaseDetail({ db, client }, discogsReleaseId);
+    } catch (error) {
+      if (error instanceof DiscogsError) {
+        return reply.code(error.status === 404 ? 404 : error.status === 401 ? 400 : 502).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  // Runs a manual search. The release is resolved from the typed text through Discogs, or named outright by a pick.
+  // Nothing is added to the collection: a release it does not hold gets a tracking row, so its candidates have
+  // somewhere to live. When Discogs has no answer the typed words are used as they are and the search still runs.
+  app.post("/api/manual-search", async (request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+    }
+    const body = (request.body ?? {}) as { query?: unknown; discogsReleaseId?: unknown; releaseId?: unknown };
+    if (body.discogsReleaseId !== undefined && !isPositiveInt(body.discogsReleaseId)) {
+      return reply.code(400).send({ error: "discogsReleaseId must be a positive integer." });
+    }
+    if (body.releaseId !== undefined && !isPositiveInt(body.releaseId)) {
+      return reply.code(400).send({ error: "releaseId must be a positive integer." });
+    }
+    const query = typeof body.query === "string" ? body.query.trim() : "";
+    if (query.length > MAX_SEARCH_LENGTH) {
+      return reply.code(400).send({ error: `Search terms must be 1-${MAX_SEARCH_LENGTH} characters.` });
+    }
+    // A pick needs no text. Typed text with no pick is resolved through Discogs.
+    const isPick = body.releaseId !== undefined || body.discogsReleaseId !== undefined;
+    if (query === "" && !isPick) {
+      return reply.code(400).send({ error: "Type what to search for, or pick a release." });
+    }
+
+    const deps = { db, client: options.discogsClient ?? null };
+    let target;
+    try {
+      if (body.releaseId !== undefined) {
+        const stored = targetOfStoredRelease(db, body.releaseId);
+        if (stored === null) return reply.code(404).send({ error: "Release not found." });
+        target = stored;
+      } else if (body.discogsReleaseId !== undefined) {
+        target = await targetFromDiscogsId(deps, body.discogsReleaseId);
+      } else {
+        target = await resolveManualTarget(deps, query);
+      }
+    } catch (error) {
+      if (error instanceof DiscogsError) {
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+      }
+      throw error;
+    }
+
+    const result = runner.startManual(target.releaseId, isPick ? target.searchText : query);
+    switch (result.kind) {
+      case "started":
+        return reply.code(202).send({ target, searchText: isPick ? target.searchText : query, batchId: result.batchId, batchesAhead: result.batchesAhead });
+      case "nothing_eligible":
+        // The row was resolved, and possibly created, before the queue refused it. That is normal: the release is
+        // already being searched, or has a transfer running.
+        return reply.code(409).send({
+          error: "That release is already in the search queue or downloading.",
+          target,
+          skipped: result.skipped,
+        });
+      default: {
+        const unhandled: never = result;
+        throw new Error(`Unhandled batch result: ${JSON.stringify(unhandled)}`);
+      }
+    }
+  });
+
   app.post("/api/batches", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
@@ -588,10 +705,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   });
 
   // Embeds the Discogs cover inside the audio files of every downloaded release, then drops stray images there.
-  // Safe to run twice: art already inside a file is left alone.
+  // A release whose folder was never recorded is matched to its "Artist - Title" directory. Safe to run twice:
+  // art already inside a file is left alone.
   app.post("/api/library/covers", async (_request, reply) => {
     try {
-      return await fillMissingCovers(db);
+      return await fillMissingCovers(db, { libraryDir: runtimeConfig().libraryDir });
     } catch (error) {
       return reply.code(503).send({ error: error instanceof Error ? error.message : "Cover pass failed." });
     }
@@ -885,6 +1003,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const includeFacets = query["facets"] !== "0";
 
     const telemetry = await readPendingTelemetry(db, options.telemetry);
+    // The row's quality flag must name the source Download best would really send, so the peers the bulk skips as
+    // offline are skipped here too. One Redis set read per page; no clock means nobody is skipped.
+    const offlinePeers = new Set(await (options.clock?.skippedUsernames() ?? []));
     const result = listReleases(
       db,
       {
@@ -902,6 +1023,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       },
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),
+      offlinePeers,
     );
     // A row the peer median flagged as short cannot be settled without the release's own track count. Fetch those
     // once, in the background; each one emits a release change, so the row corrects itself without a reload. The

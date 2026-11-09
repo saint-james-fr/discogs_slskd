@@ -13,6 +13,7 @@ import type { MatchSettings } from "../../src/settings/match-settings.ts";
 import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
+import type { DiscogsReleaseDetail, DiscogsSuggestion, ManualTarget, RecentManualSearch } from "../../src/search/manual-target.ts";
 
 export type AppConfigResponse = {
   batchSize: number;
@@ -115,6 +116,51 @@ export const startBatchByFilter = (filter: BatchFilter): Promise<StartBatchRespo
 // Searches one release with the terms the user typed.
 export const startReleaseSearch = (releaseId: number, query: string): Promise<StartBatchResponse> =>
   postStart(`/api/releases/${releaseId}/search`, { query });
+
+// What Discogs thinks a typed query names. Read-only: nothing is added until the search runs.
+export const lookupDiscogs = (query: string): Promise<{ suggestions: DiscogsSuggestion[] }> =>
+  getJson(`/api/manual-search/lookup?q=${encodeURIComponent(query)}`);
+
+// The manual searches that are not in the collection. Nothing else in the app lists them.
+export const fetchRecentManualSearches = (): Promise<{ searches: RecentManualSearch[] }> =>
+  getJson("/api/manual-search/recent");
+
+// One Discogs release, read only. The left column of the manual search page.
+export const fetchDiscogsRelease = (discogsReleaseId: number): Promise<DiscogsReleaseDetail> =>
+  getJson(`/api/manual-search/discogs/${discogsReleaseId}`);
+
+export type ManualSearchRequest = {
+  // Typed words, resolved through Discogs. Empty when a release is picked instead.
+  query?: string;
+  // A release picked from the Discogs suggestions.
+  discogsReleaseId?: number;
+  // A release already in the collection.
+  releaseId?: number;
+};
+
+export type ManualSearchResponse = {
+  target: ManualTarget;
+  searchText: string;
+  batchId: string;
+  batchesAhead: number;
+};
+
+// Runs a manual search. Nothing is added to the collection: a release it does not hold is searched and tracked on a
+// row of its own. A refusal carries the target too, so the page can still say which release it was about.
+export const startManualSearch = async (
+  request: ManualSearchRequest,
+): Promise<ManualSearchResponse & { target: ManualTarget }> => {
+  const response = await fetch("/api/manual-search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const body = (await response.json()) as Partial<ManualSearchResponse> & { error?: string };
+  if (!response.ok) {
+    throw Object.assign(new Error(body.error ?? `Request failed with ${response.status}`), { target: body.target });
+  }
+  return body as ManualSearchResponse;
+};
 
 export const fetchSearchQueue = (): Promise<SearchQueueSummary> => getJson("/api/search-queue");
 

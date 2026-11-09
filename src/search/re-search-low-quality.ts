@@ -15,7 +15,7 @@ const LAST_RUN_SETTING = "low_quality_research_date";
 const lowQualityReleaseIds = (db: DatabaseSync): number[] => {
   const waiting = (
     db
-      .prepare("SELECT release_id FROM releases WHERE status = ? ORDER BY release_id")
+      .prepare("SELECT release_id FROM releases WHERE status = ? AND in_collection = 1 ORDER BY release_id")
       .all(RELEASE_STATUS.candidates_found) as { release_id: number }[]
   ).map((row) => row.release_id);
   const below = belowFloorOnly(db, waiting);

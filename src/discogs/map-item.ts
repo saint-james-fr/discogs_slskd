@@ -1,12 +1,19 @@
 import type { CollectionRecord } from "../import/parse-collection-csv.ts";
-import type { DiscogsCollectionField, DiscogsCollectionItem } from "./client.ts";
+import type {
+  DiscogsArtistRef,
+  DiscogsCollectionField,
+  DiscogsCollectionItem,
+  DiscogsFormatRef,
+  DiscogsLabelRef,
+} from "./client.ts";
 
 // Discogs writes an empty string when a record has no cover.
 const urlOrNull = (value: string): string | null => (value.trim() === "" ? null : value.trim());
 
 // "Vinyl" + ["LP", "Album"] reads as "Vinyl, LP, Album". A double LP keeps its count as "2xVinyl, LP, Album".
-const formatOf = (item: DiscogsCollectionItem): string | null => {
-  const parts = (item.basic_information.formats ?? []).map((format) => {
+// Takes the array, not a collection item, so a database release is mapped by the same rule.
+export const formatLine = (formats: readonly DiscogsFormatRef[]): string | null => {
+  const parts = formats.map((format) => {
     const fields = [format.name, ...(format.descriptions ?? [])].filter((part) => part.trim() !== "");
     const copies = Number(format.qty ?? "1");
     if (fields.length === 0) return "";
@@ -18,23 +25,20 @@ const formatOf = (item: DiscogsCollectionItem): string | null => {
 };
 
 // The CSV joins several labels with ", ". Matched here so a synced row reads like an imported one.
-const labelsOf = (item: DiscogsCollectionItem): string | null => {
-  const names = item.basic_information.labels.map((label) => label.name.trim()).filter((name) => name !== "");
+export const labelLine = (labels: readonly DiscogsLabelRef[]): string | null => {
+  const names = labels.map((label) => label.name.trim()).filter((name) => name !== "");
   return names.length === 0 ? null : names.join(", ");
 };
 
-const catalogNumberOf = (item: DiscogsCollectionItem): string => {
-  const numbers = item.basic_information.labels
-    .map((label) => label.catno.trim())
-    .filter((catno) => catno !== "");
+export const catalogLine = (labels: readonly DiscogsLabelRef[]): string => {
+  const numbers = labels.map((label) => label.catno.trim()).filter((catno) => catno !== "");
   return numbers.join(", ");
 };
 
 // "Domu Feat. Face" from [{Domu, join:"Feat."}, {Face}]. The CSV writes the same string, so the join text goes
 // between the names rather than after each one.
-const artistOf = (item: DiscogsCollectionItem): string => {
-  const artists = item.basic_information.artists;
-  return artists.reduce((text, artist, index) => {
+export const artistLine = (artists: readonly DiscogsArtistRef[]): string =>
+  artists.reduce((text, artist, index) => {
     const name = artist.name.trim();
     if (index === 0) return name;
     const join = (artists[index - 1]?.join ?? "").trim();
@@ -42,7 +46,6 @@ const artistOf = (item: DiscogsCollectionItem): string => {
     // "," and ";" already read as a separator; every other join ("Feat.", "&", "/", "Vs") needs a space.
     return /^[,;]$/.test(join) ? `${text}${join} ${name}` : `${text} ${join} ${name}`;
   }, "");
-};
 
 // Discogs stores 2020-01-19T14:19:11-08:00; the CSV and the app use "YYYY-MM-DD HH:MM:SS".
 const dateAddedOf = (item: DiscogsCollectionItem): string | null => {
@@ -90,11 +93,11 @@ export const toCollectionRecord = (
   const info = item.basic_information;
   return {
     releaseId: info.id,
-    catalogNumber: catalogNumberOf(item),
-    artist: artistOf(item),
+    catalogNumber: catalogLine(item.basic_information.labels),
+    artist: artistLine(item.basic_information.artists),
     title: info.title.trim(),
-    label: labelsOf(item),
-    format: formatOf(item),
+    label: labelLine(item.basic_information.labels),
+    format: formatLine(item.basic_information.formats ?? []),
     // Discogs uses 0 for "year unknown", like the CSV.
     releasedYear: Number.isInteger(info.year) && info.year > 0 ? info.year : null,
     // 0 means the copy is unrated.

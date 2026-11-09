@@ -71,6 +71,7 @@ const fakeClient = (pages: DiscogsCollectionPage[], folders = { id: 1, name: "Un
       return response;
     },
     fetchRelease: async (releaseId) => ({ id: releaseId, tracklist: [] }),
+    searchReleases: async () => [],
     fetchFolders: async () => [folders],
     fetchFields: async () => [
       { id: 1, name: "Media Condition" },
@@ -353,6 +354,7 @@ describe("Discogs enrichment and sync", () => {
           throw new DiscogsError("Discogs GET failed with HTTP 401", 401);
         },
         fetchRelease: async (releaseId) => ({ id: releaseId, tracklist: [] }),
+    searchReleases: async () => [],
         fetchFolders: async () => [],
         fetchFields: async () => [],
       };

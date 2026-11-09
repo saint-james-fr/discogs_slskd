@@ -377,12 +377,17 @@ const progressFor = (
 // Asking "is every candidate below the floor" instead let one single-file wav from a demoted peer clear the flag,
 // and the row then offered a Download button the bulk refused (Juniper - Theories EP). A release with no candidates
 // is left out: there is nothing to flag. Empty when no floor is set.
-export const belowFloorOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
+// offlinePeers are skipped exactly as the bulk skips them, so the flag names the source the bulk would really send.
+export const belowFloorOnly = (
+  db: DatabaseSync,
+  releaseIds: number[],
+  offlinePeers: ReadonlySet<string> = new Set(),
+): Set<number> => {
   const { tierOrder, floorTier } = loadMatchSettings(db);
   if (releaseIds.length === 0 || floorTier === null) return new Set();
   const below = new Set<number>();
   for (const [releaseId, ranked] of rankedRowsByRelease(db, releaseIds)) {
-    const best = ranked[0];
+    const best = ranked.find((candidate) => !offlinePeers.has(candidate.peer_username));
     if (best !== undefined && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) below.add(releaseId);
   }
   return below;
@@ -489,8 +494,13 @@ const baseClausesOf = (query: SelectionFilter): Clause[] => [
   ...letterClause(query.letter),
 ];
 
+// A manual search can name a release the collection does not hold. Its row exists so candidates and downloads have
+// somewhere to live, but it is not part of the library: never listed, counted, filtered or bulk-searched.
+const IN_COLLECTION = { sql: "in_collection = 1", params: [] } satisfies Clause;
+
 export const selectionWhere = (filter: SelectionFilter): { where: string; params: (string | number)[] } =>
   whereOf([
+    IN_COLLECTION,
     ...baseClausesOf(filter),
     ...decadeClause(filter.decades),
     ...tagClause("genres", filter.genres),
@@ -499,13 +509,17 @@ export const selectionWhere = (filter: SelectionFilter): { where: string; params
 
 // telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
 // movesOn holds the countdown of each queued download (see movesOnByDownload).
+// offlinePeers holds the peers currently skipped as offline (see skippedPeersAmong), so the row's quality flag asks
+// about the same source Download best would pick: the bulk skips those peers, and a flag that ignored them showed a
+// Download button on a release the bulk then refused (Various - The Lords Of Svek, rank 1 offline).
 export const listReleases = (
   db: DatabaseSync,
   query: ListReleasesQuery,
   telemetry: Map<number, Telemetry>,
   movesOn: Map<number, QueuedMovesOn> = new Map(),
+  offlinePeers: ReadonlySet<string> = new Set(),
 ): ListReleasesResult => {
-  const baseClauses = baseClausesOf(query);
+  const baseClauses = [IN_COLLECTION, ...baseClausesOf(query)];
   const base = whereOf(baseClauses);
   // The genre counts ignore their own filter, like the decade counts ignore theirs.
   const withoutGenres = whereOf([...baseClauses, ...decadeClause(query.decades)]);
@@ -531,6 +545,7 @@ export const listReleases = (
   const belowFloor = belowFloorOnly(
     db,
     rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
+    offlinePeers,
   );
   // Only a release waiting with candidates can ask a question; the rest have nothing to choose from.
   const { contested, missingTracklists } = contestedOnly(
@@ -540,7 +555,7 @@ export const listReleases = (
 
   const counts = emptyStatusCounts();
   const statusRows = db
-    .prepare("SELECT status, COUNT(*) AS n FROM releases GROUP BY status")
+    .prepare("SELECT status, COUNT(*) AS n FROM releases WHERE in_collection = 1 GROUP BY status")
     .all() as { status: ReleaseStatus; n: number }[];
   for (const row of statusRows) {
     counts[row.status] = row.n;

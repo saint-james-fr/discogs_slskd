@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { DEFAULT_TIER_ORDER } from "../search/audio.ts";
+import { DEFAULT_TIER_ORDER, MP3_GOOD_KBPS } from "../search/audio.ts";
 import { checkCandidate } from "../search/transcode-check.ts";
 import { readSetting, writeSetting } from "../settings/store.ts";
 import { withTransaction } from "./transaction.ts";
@@ -228,9 +228,31 @@ export const createSchema = (db: DatabaseSync): void => {
   // The Discogs tracklist as a JSON array. Fetched on demand by the resolution modal, never by the sync:
   // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.
   addColumnIfMissing(db, "releases", "tracklist", "TEXT");
+  // 1 for every release the collection holds. A manual search that is not in the collection gets a row of its own
+  // so its candidates and downloads have somewhere to live, but 0 here keeps it out of the library: not in the
+  // Collection list, the counts, the filters or "search all matching". The sync sets it back to 1 if the record is
+  // ever added to the Discogs collection.
+  addColumnIfMissing(db, "releases", "in_collection", "INTEGER NOT NULL DEFAULT 1");
   dedupePeerQueueExpiries(db);
   migrateDefaultTierOrder(db);
+  refreshMp3Tiers(db);
   refreshCandidateChecks(db);
+};
+
+// Candidates stored before MP3_GOOD_KBPS existed were filed by a 320-only rule, so a VBR V0 folder sits at mp3_low and
+// a 320 floor refuses to send it unattended. The tier comes from the files (dominantTier), so recompute it at startup
+// rather than asking for a new search. Only the mp3_low direction can be wrong: the old rule never said mp3_320 unless
+// a file really held 320, so a row already there stays. Same majority as dominantTier, ties going to the better tier.
+const refreshMp3Tiers = (db: DatabaseSync): void => {
+  db.prepare(
+    `UPDATE candidates SET quality_tier = 'mp3_320'
+     WHERE quality_tier = 'mp3_low'
+       AND (
+         SELECT SUM(CASE WHEN f.bit_rate >= ? THEN 1 ELSE 0 END) >= SUM(CASE WHEN f.bit_rate < ? THEN 1 ELSE 0 END)
+         FROM candidate_files f
+         WHERE f.candidate_id = candidates.id AND f.extension = 'mp3' AND f.bit_rate IS NOT NULL
+       )`,
+  ).run(MP3_GOOD_KBPS, MP3_GOOD_KBPS);
 };
 
 // Older databases recorded one expiry row per poll for the same download. Keep the first row and enforce one per file.

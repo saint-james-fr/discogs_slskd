@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseRoute, pathOf, type AppView } from "../web/src/route.ts";
 
-const VIEWS: AppView[] = ["collection", "waiting", "downloads", "failed", "monitor", "settings"];
+const VIEWS: AppView[] = ["collection", "waiting", "downloads", "failed", "manual", "monitor", "settings"];
 
 describe("parseRoute", () => {
   it("round-trips every view through its path", () => {

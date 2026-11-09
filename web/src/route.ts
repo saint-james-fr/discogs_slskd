@@ -1,12 +1,13 @@
 // Each view has its own URL, so refresh, back and forward land on the same page. Kept free of Vue so it can be tested alone.
 
-export type AppView = "collection" | "waiting" | "downloads" | "failed" | "monitor" | "settings";
+export type AppView = "collection" | "waiting" | "downloads" | "failed" | "manual" | "monitor" | "settings";
 
 export const VIEW_TITLES: Record<AppView, string> = {
   collection: "Collection",
   waiting: "Waiting for download",
   downloads: "Downloads",
   failed: "Failed",
+  manual: "Manual search",
   monitor: "Monitor",
   settings: "Settings",
 };
@@ -17,6 +18,7 @@ const VIEW_PATHS: Record<AppView, string> = {
   waiting: "/waiting",
   downloads: "/downloads",
   failed: "/failed",
+  manual: "/manual",
   monitor: "/monitor",
   settings: "/settings",
 };

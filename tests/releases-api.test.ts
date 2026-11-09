@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.ts";
 import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
+import { createMemoryClock } from "./helpers/memory-clock.ts";
 import type { AppConfig } from "../src/config.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
@@ -31,6 +32,13 @@ const config: AppConfig = {
 };
 
 type App = ReturnType<typeof buildApp>;
+
+// A clock whose given peers are skipped as offline, so the list reads them the way the bulk action does.
+const skippedClock = (...usernames: string[]) => {
+  const clock = createMemoryClock();
+  for (const username of usernames) void clock.skipPeer(username, 60 * 60_000);
+  return clock;
+};
 
 describe("releases API", () => {
   let db: DatabaseSync;
@@ -165,6 +173,41 @@ describe("releases API", () => {
 
     const body = (await app.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
     expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(true);
+  });
+
+  // The bulk skips a peer flagged offline and sends the next source (R1). The flag must skip it too, or a row shows a
+  // Download button for a release the bulk then refuses: Various - The Lords Of Svek [Part 3] on a real collection,
+  // whose rank 1 sat at 320 while offline and whose next source was a low MP3.
+  it("ignores an offline peer exactly as the bulk does when deciding the flag", async () => {
+    const releaseId = 1690915;
+    const searchId = Number(
+      db
+        .prepare(
+          "INSERT INTO searches (release_id, slskd_search_id, query, state, started_at) VALUES (?, 'seed', 'q', 'completed', '2026-10-21T00:00:00.000Z')",
+        )
+        .run(releaseId).lastInsertRowid,
+    );
+    const seed = (peer: string, tier: string, speed: number): void => {
+      db.prepare(
+        `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, upload_speed, score, match_strength)
+         VALUES (?, ?, ?, 'dir', 4, 1000, ?, ?, 1, 'strict')`,
+      ).run(searchId, releaseId, peer, tier, speed);
+    };
+    db.prepare("UPDATE releases SET status = 'candidates_found' WHERE release_id = ?").run(releaseId);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'mp3_320')").run();
+    // The 320 peer is rank 1 on upload speed; the low MP3 is rank 2. With nobody skipped the release is downloadable.
+    seed("fast-peer", "mp3_320", 9000);
+    seed("slow-peer", "mp3_low", 10);
+
+    let body = (await app.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
+    expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(false);
+
+    // Same database, but the 320 peer is skipped as offline: the bulk would now land on the low MP3 and refuse.
+    const offline = buildApp(db, { config, telemetry: createMemoryTelemetry(), clock: skippedClock("fast-peer") });
+    await offline.ready();
+    body = (await offline.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
+    expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(true);
+    await offline.close();
   });
 
   it("rejects an unknown status filter", async () => {    const response = await app.inject({ method: "GET", url: "/api/releases?status=nope" });

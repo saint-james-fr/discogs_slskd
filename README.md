@@ -149,6 +149,52 @@ yarn start
 
 Then open `http://127.0.0.1:3000`.
 
+## Packaging as a desktop app
+
+`yarn build` produces three things in `dist/`: the bundled server (`dist/server`), the built UI (`dist/web`), and
+the shell's two CommonJS files (`dist/electron`). `yarn dist:mac` then wraps them in an unsigned `.app` and a zip
+under `release/`.
+
+```bash
+yarn dist:mac    # release/mac-arm64/darksoulseek.app + a zip, unsigned
+yarn electron:dev  # build, then run the shell against that bundle
+```
+
+The bundle also carries the media binaries it shells out to. **Cover art uses a bundled `ffmpeg`**, not one on the
+system: `build-electron` copies `node_modules/ffmpeg-static/<binary>` to `dist/ffmpeg/`, and `electron-builder`
+packs that directory as a resource. `src/library/cover-art.ts` looks for it at `<resources>/ffmpeg/` first, then
+`node_modules/ffmpeg-static/` for a dev checkout, then a bare `ffmpeg` on `PATH`. Nothing asks the user to install
+it, and `ffprobe` is not needed: the picture check runs `ffmpeg -map 0:v -f null -`, whose exit status is the answer.
+
+### Windows and Linux
+
+The ffmpeg side is already portable. `ffmpeg-static` downloads the build for whichever platform `yarn install` ran
+on, and names it `ffmpeg.exe` on Windows, so both the copy in `build-electron.ts` and the lookup in
+`cover-art.ts` pick the name per platform. Tests take the same binary from `node_modules`, so they need no system
+install either. On Linux, `ffmpeg-static` ships a glibc build; an Alpine or musl-based dev container is the one
+case that will not start it.
+
+What is macOS-only today is the shell, not the media:
+
+- **Packaging.** Only `dist:mac` exists, and `electron-builder.json` has a `mac` block alone. Windows needs
+  `--win nsis` and Linux `--linux AppImage` (or `deb`) added to the scripts and a matching config block. The
+  `extraResources` entry for `dist/ffmpeg` is platform-neutral, so the binary follows the bundle as is.
+- **Data directory.** `defaultDataDir()` hardcodes `~/Library/Application Support/darksoulseek`. Electron's
+  `app.getPath("userData")` already resolves the right place per platform, so a Windows or Linux build should be
+  pointed at that instead.
+- **Docker on `PATH`.** `ensureDockerOnPath()` appends macOS locations
+  (`/opt/homebrew/bin`, `/usr/local/bin`, Docker.app). A Windows build usually gets `docker` from an ordinary
+  `PATH` entry; Docker Desktop on Linux puts it in `/usr/bin`, which is already there.
+- **Tray and menu.** `createTray` sets a macOS template image, which only tints on macOS; elsewhere it renders
+  untinted, which is fine. The `appMenu` role in `main.ts` is macOS-only, so a Windows/Linux build needs an
+  explicit menu template or none. `window-all-closed` is a no-op there, so the app keeps running with no window:
+  that is the intent, but Windows and Linux users expect to quit from the menu, so give the tray a Quit entry or
+  handle that event.
+
+The server itself does not care about the platform: every OS-specific call already branches (`open` / `explorer` /
+`xdg-open` for folders, PowerShell / `zenity` / `osascript` for the folder dialog). A Windows or Linux user can run
+it today with `yarn dev` or `yarn build:web && yarn start`, and gets cover art from the bundled binary.
+
 ## Importing your collection
 
 **Settings → Discogs → Sync collection** reads your whole collection straight from the Discogs API. No CSV, no
@@ -223,13 +269,15 @@ curl -X POST http://127.0.0.1:3000/api/library/covers
   cover (`cover_url`, falling back to `thumb_url`) into every FLAC, MP3 and M4A of the folder with `ffmpeg` stream
   copy, so a track copied on its own still shows its album. A folder whose format cannot carry a picture (WAV,
   AIFF, AAC, Ogg) gets a `cover.jpg` beside the audio instead, and a folder that already has an image keeps it.
+  The binary ships with the app (`ffmpeg-static`, copied to `dist/ffmpeg` by `build-electron`), so nothing is
+  installed by hand; a dev checkout resolves the same package under `node_modules`.
   **Settings → Cover art → Fill missing covers** runs the same pass over everything already downloaded.
 - Without a token the app runs normally: the buttons are disabled and the endpoints answer 503.
 - Country is not read. It exists only on the per-release endpoint, so getting it would cost one request per record.
 
 ## Using it
 
-The app has six pages, each with its own URL:
+The app has seven pages, each with its own URL:
 
 | Page | URL | What it owns |
 | --- | --- | --- |
@@ -237,6 +285,7 @@ The app has six pages, each with its own URL:
 | Waiting | `/waiting` | Releases queued for search, searching, or waiting for you to pick a candidate |
 | Downloads | `/downloads` | Transfers in flight, with the reason each one is where it is |
 | Failed | `/failed` | Failures grouped by cause, with the retry that fits each |
+| Manual search | `/manual` | Search Soulseek for any words, whether or not the release is in your collection |
 | Monitor | `/monitor` | Searches, queue position, and the activity log |
 | Settings | `/settings` | Import, page size, matching rules, quality order, auto-retry, Discogs |
 
@@ -248,6 +297,19 @@ Filters live in the URL, so a filtered view is a link and reload keeps it: `/?ge
 4. Open a release to review its candidates. They are ranked by quality (FLAC, WAV, ALAC, MP3 320, Low MP3, other), then size check, then completeness within a tier (a single track ranks below a full folder of the same release), then match score, upload speed, free slot, and queue length. Nothing downloads without an explicit click. The panel also shows the cover, genres, styles, condition and any collection note.
 5. Download a whole folder or chosen tracks. **Downloads** shows the transfer set with file counts, speed, peer queue depth, the reason it is waiting, and Retry / Choose / Cancel per row. When all files finish, the release moves to `LIBRARY_DIR/Artist - Title/` and leaves this page; it is then findable under the Collection's **Downloaded** tab.
 6. A finished release can take another source from its candidates. The new files are added next to the earlier ones in the album folder, so an album can mix sources. Name clashes get a ` (2)` suffix.
+
+### Manual search
+
+`/manual` searches Soulseek for anything, not only what is already in your collection. Type a name and Discogs is asked what you meant: the matches appear with a year, label and format, and **Search this** runs the search against the release you pick. Typing a track name, an album, or a half-remembered artist all work, since Discogs does the naming. Nothing here changes your collection.
+
+- A release Discogs knows and your collection does not is searched and tracked on its own: a row exists so its
+  candidates and downloads have somewhere to live, but it is **never part of the collection** (`in_collection = 0`),
+  so it is never listed, counted, filtered, bulk-searched or re-searched. The card says "Not in your collection".
+  If the record later really enters your collection (a sync or CSV import), that same row becomes a library row and
+  fills in its catalog number, folder and condition — a sync never inserts a duplicate.
+- **Search as typed** skips the match and sends your words to Soulseek unchanged. If Discogs has no answer, that is what happens automatically, so nothing is ever blocked by a release Discogs lacks. Those rows get an id above 10,000,000,000, so they can never collide with a Discogs id.
+- The search joins the same queue as everything else, so it waits its turn and shows the same pill, the same countdown and the same candidate panel. **Review candidates** opens that panel.
+- The page needs the Discogs token for the lookup. Without one it says so and searches your words as typed.
 
 ## Source failover
 

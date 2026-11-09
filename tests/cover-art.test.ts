@@ -15,25 +15,30 @@ const JPEG = Buffer.from(
   "base64",
 );
 
-const hasFfmpeg = (): boolean => {
+// The binary the app ships, taken from the same package: this suite needs no system ffmpeg. ffmpeg-static
+// downloads the build for the platform npm is installed on, and names it "ffmpeg.exe" on Windows.
+const FFMPEG = join(
+  import.meta.dirname,
+  "..",
+  "node_modules",
+  "ffmpeg-static",
+  process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg",
+);
+
+const makeAudio = (path: string): void => {
+  mkdirSync(join(path, ".."), { recursive: true });
+  execFileSync(FFMPEG, ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-metadata", "title=T", "-c:a", "flac", path]);
+};
+
+// Mapping the picture stream into a null sink succeeds for a file carrying one and fails for audio-only.
+const pictureOf = (path: string): boolean => {
   try {
-    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    execFileSync(FFMPEG, ["-v", "error", "-i", path, "-map", "0:v", "-c", "copy", "-f", "null", "-"], { stdio: "ignore" });
     return true;
   } catch {
     return false;
   }
 };
-
-const makeAudio = (path: string): void => {
-  mkdirSync(join(path, ".."), { recursive: true });
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-metadata", "title=T", "-c:a", "flac", path]);
-};
-
-// ffprobe prints the codec of the picture stream, or an empty line for a file without one.
-const pictureOf = (path: string): string =>
-  execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name", "-of", "csv=p=0", path])
-    .toString()
-    .trim();
 
 const fakeFetch = (missing: string[] = []) =>
   (async (url: string) =>
@@ -49,7 +54,7 @@ const insertRelease = (db: DatabaseSync, releaseId: number, folder: string | nul
   ).run(releaseId, folder, coverUrl);
 };
 
-describe.skipIf(!hasFfmpeg())("cover art", () => {
+describe("cover art", () => {
   let tmp: string;
   let db: DatabaseSync;
 
@@ -70,8 +75,8 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
     insertRelease(db, 42, folder, "https://i.discogs.com/cover.jpg");
 
     expect(await ensureCoverArt(db, 42, fakeFetch())).toBe(true);
-    expect(pictureOf(first)).toBe("mjpeg");
-    expect(pictureOf(second)).toBe("mjpeg");
+    expect(pictureOf(first)).toBe(true);
+    expect(pictureOf(second)).toBe(true);
     expect(readdirSync(folder).sort()).toEqual(["01 - T1.flac", "02 - T2.flac"]);
   });
 
@@ -83,7 +88,7 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
     insertRelease(db, 7, folder, null);
 
     expect(await ensureCoverArt(db, 7, fakeFetch())).toBe(true);
-    expect(pictureOf(track)).toBe("mjpeg");
+    expect(pictureOf(track)).toBe(true);
     expect(existsSync(join(folder, "cover.jpg"))).toBe(false);
   });
 
@@ -100,7 +105,7 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
   it("writes a cover.jpg beside audio that cannot hold a picture", async () => {
     const folder = join(tmp, "Wav only");
     mkdirSync(folder);
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", join(folder, "01.wav")]);
+    execFileSync(FFMPEG, ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", join(folder, "01.wav")]);
     insertRelease(db, 9, folder, "https://i.discogs.com/cover.jpg");
 
     expect(await ensureCoverArt(db, 9, fakeFetch())).toBe(true);
@@ -111,7 +116,7 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
   it("leaves an image already beside a folder it cannot fill alone", async () => {
     const folder = join(tmp, "Wav only");
     mkdirSync(folder);
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", join(folder, "01.wav")]);
+    execFileSync(FFMPEG, ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", join(folder, "01.wav")]);
     writeFileSync(join(folder, "cover.jpg"), "mine");
     insertRelease(db, 9, folder, "https://i.discogs.com/cover.jpg");
 
@@ -130,9 +135,40 @@ describe.skipIf(!hasFfmpeg())("cover art", () => {
     insertRelease(db, 11, folder, "https://i.discogs.com/cover.jpg");
 
     expect(await ensureCoverArt(db, 11, fakeFetch())).toBe(true);
-    expect(pictureOf(good)).toBe("mjpeg");
+    expect(pictureOf(good)).toBe(true);
     // The garbage track cannot hold it, so the folder keeps a visible image instead of losing the cover.
     expect(existsSync(join(folder, "cover.jpg"))).toBe(true);
+  });
+
+  it("finds the folder of a release that never recorded one, by Artist - Title", async () => {
+    const folder = join(tmp, "Kraftwerk - Radioactivity");
+    const track = join(folder, "01 - T1.flac");
+    makeAudio(track);
+    // A row from an older download: files on disk, no library_path.
+    insertRelease(db, 21, null, "https://i.discogs.com/cover.jpg");
+
+    expect(await fillMissingCovers(db, { fetchImpl: fakeFetch(), libraryDir: tmp })).toEqual({
+      embedded: 1,
+      written: 0,
+      skipped: 0,
+      failed: 0,
+    });
+    expect(pictureOf(track)).toBe(true);
+  });
+
+  it("leaves a folder another release already recorded alone", async () => {
+    // Two releases with the same artist and title: one records the plain folder, the other never recorded one.
+    // The guess would land on the same directory, which is owned — so the second is skipped, not filled.
+    const folder = join(tmp, "Kraftwerk - Radioactivity");
+    const track = join(folder, "01 - T1.flac");
+    makeAudio(track);
+    insertRelease(db, 21, folder, "https://i.discogs.com/cover.jpg");
+    insertRelease(db, 1, null, "https://i.discogs.com/other.jpg");
+
+    // Release 1 is visited first and must not touch 21's folder. 21 still gets its own cover.
+    const summary = await fillMissingCovers(db, { fetchImpl: fakeFetch(), libraryDir: tmp });
+    expect(summary).toEqual({ embedded: 1, written: 0, skipped: 1, failed: 0 });
+    expect(pictureOf(track)).toBe(true);
   });
 
   it("counts folders as it goes, and reports not running once it ends", async () => {

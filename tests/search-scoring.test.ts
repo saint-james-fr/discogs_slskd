@@ -56,6 +56,17 @@ describe("classifyAudio", () => {
     expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: null }))).toBe("other");
   });
 
+  // slskd reports an average bitrate and cannot tell CBR from VBR, so a V0 rip lands in 220-280 kbps. Judging that as
+  // "low" filed real V0 albums under Low quality and a 320 floor then refused to send them unattended.
+  it("treats a VBR V0/V1 average as 320-grade, not low", () => {
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 244 }))).toBe("mp3_320");
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 280 }))).toBe("mp3_320");
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 220 }))).toBe("mp3_320");
+    // A 128 or 192 rip keeps its place below the floor.
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 219 }))).toBe("mp3_low");
+    expect(classifyAudio(file({ filename: "a\\01.mp3", extension: "mp3", bitRate: 128 }))).toBe("mp3_low");
+  });
+
   it("returns null for non-audio files", () => {
     expect(classifyAudio(file({ filename: "a\\cover.jpg", extension: "jpg" }))).toBeNull();
     expect(classifyAudio(file({ filename: "a\\album.log", extension: "log" }))).toBeNull();

@@ -41,6 +41,7 @@ import ReleasePanel from "./components/ReleasePanel.vue";
 import ResolutionModal from "./components/ResolutionModal.vue";
 import FailedView from "./components/FailedView.vue";
 import LiveStatus from "./components/LiveStatus.vue";
+import ManualSearchView from "./components/ManualSearchView.vue";
 import MonitorView from "./components/MonitorView.vue";
 import AppBrand from "./components/AppBrand.vue";
 import AppIcon from "./components/AppIcon.vue";
@@ -144,6 +145,7 @@ const isDownloadsView = computed(() => view.value === "downloads");
 const isCollectionView = computed(() => view.value === "collection");
 const isWaitingView = computed(() => view.value === "waiting");
 const isFailedView = computed(() => view.value === "failed");
+const isManualView = computed(() => view.value === "manual");
 
 // Opening the release that is already open closes its panel.
 const openReview = (releaseId: number): void => {
@@ -462,6 +464,7 @@ const NAV = computed<NavEntry[]>(() => [
   { view: "waiting", label: "Waiting", icon: "clock", count: waitingTotal.value },
   { view: "downloads", label: "Downloads", icon: "download", count: activeDownloadsTotal.value },
   { view: "failed", label: "Failed", icon: "alert", count: failedCount.value },
+  { view: "manual", label: "Manual search", icon: "search" },
   { view: "monitor", label: "Monitor", icon: "activity" },
   { view: "settings", label: "Settings", icon: "sliders" },
 ]);
@@ -494,6 +497,7 @@ const viewSubtitle = computed(() => {
   if (view.value === "failed") return `${countFor("failed")} releases, by error type, each with the retry it needs`;
   if (view.value === "monitor") return "Searches, queue position, downloads and what the app did, with the reasons.";
   if (view.value === "settings") return "Connections, the collection, and the rules for search, quality and retries.";
+  if (view.value === "manual") return "Search Soulseek for anything: Discogs names the release, or the words are used as typed.";
   return `${collectionTotal.value} releases`;
 });
 
@@ -567,6 +571,12 @@ const searchSelectedLabel = computed(() => {
 });
 
 const searchRow = (releaseId: number): Promise<boolean> => searchReleases([releaseId]);
+
+// A manual search was accepted: the release may be new, so the collection counts and the queue both need a read.
+const manualSearchStarted = (): void => {
+  void refreshAll();
+  followQueue();
+};
 
 // How many releases the current filter matches. Drives the "search all" button and its cap explanation.
 const MATCH_LIMIT = 2000;
@@ -964,6 +974,13 @@ const leaveSetup = async (): Promise<void> => {
       @search-again="searchAgainAction"
     />
     <MonitorView v-else-if="view === 'monitor'" />
+    <ManualSearchView
+      v-else-if="isManualView"
+      :queue-label="queueLabel"
+      :discogs-configured="discogsConfigured"
+      @review="openReview"
+      @started="manualSearchStarted"
+    />
 
     <!-- Downloads is about work in flight. A finished record is collection state, which the Collection filters on. -->
     <template v-else-if="isDownloadsView">
@@ -1229,7 +1246,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <div
-      v-if="view !== 'settings' && !isWaitingView && (isCollectionView || isFailedView || isQueueBusy)"
+      v-if="view !== 'settings' && !isWaitingView && !isManualView && (isCollectionView || isFailedView || isQueueBusy)"
       class="selection-bar"
       :class="{ active: selectedCount > 0 || isQueueBusy }"
       role="region"

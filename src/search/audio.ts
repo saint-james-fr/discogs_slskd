@@ -56,6 +56,12 @@ export const extensionOf = (file: Pick<SlskdFile, "filename" | "extension">): st
   return dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
 };
 
+// slskd reports one average bitrate per file and cannot tell CBR from VBR (see LOSSY_FLOOR in transcode-check.ts).
+// A VBR V0 rip averages 220-280 kbps across its tracks, so a 320-only threshold filed real V0 albums under "low" and
+// a 320 floor then refused to send them unattended. 220 kbps is the floor of a genuine V1 encode, well above the
+// 128-192 kbps most "low" folders actually hold.
+export const MP3_GOOD_KBPS = 220;
+
 // Returns the quality tier for an audio file, or null for non-audio files (covers, logs, cue sheets).
 export const classifyAudio = (
   file: Pick<SlskdFile, "filename" | "extension" | "bitRate">,
@@ -74,7 +80,7 @@ export const classifyAudio = (
     case "mp3":
       // An MP3 with no bitrate reported stays "other": we cannot tell how good it is.
       if (file.bitRate === null) return "other";
-      return file.bitRate >= 320 ? "mp3_320" : "mp3_low";
+      return file.bitRate >= MP3_GOOD_KBPS ? "mp3_320" : "mp3_low";
     default:
       // m4a can hold AAC or ALAC and is not distinguishable from the file list, so it ranks as other.
       return "other";

@@ -38,11 +38,13 @@ type RetryRow = { status: ReleaseStatus; is_download_error: number };
 
 const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : "Unknown error");
 
+// Bulk actions are collection actions: a manual search's tracking row is never downloaded unattended. The row stays
+// out of in_collection, so "download best" cannot pick a release the library does not hold.
 const releaseIdsWithStatus = (db: DatabaseSync, status: ReleaseStatus): number[] =>
   (
-    db.prepare("SELECT release_id FROM releases WHERE status = ? ORDER BY release_id").all(status) as {
-      release_id: number;
-    }[]
+    db
+      .prepare("SELECT release_id FROM releases WHERE status = ? AND in_collection = 1 ORDER BY release_id")
+      .all(status) as { release_id: number }[]
   ).map((row) => row.release_id);
 
 // Downloads the rank-1 candidate of the latest search for each release waiting with candidates: every such release,

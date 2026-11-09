@@ -21,6 +21,14 @@ export const SEARCHABLE_STATUSES: readonly ReleaseStatus[] = [
   RELEASE_STATUS.failed,
 ];
 
+// A release already being worked on. A manual search does not cut in on one of these.
+const BUSY_STATUSES: readonly ReleaseStatus[] = [
+  RELEASE_STATUS.search_queued,
+  RELEASE_STATUS.searching,
+  RELEASE_STATUS.queued,
+  RELEASE_STATUS.downloading,
+];
+
 export type BatchState = "queued" | "running" | "completed" | "failed" | "interrupted" | "cancelled";
 
 export type BatchRecord = {
@@ -193,6 +201,19 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       }
     }
     return { accepted, skipped };
+  };
+
+  // A manual search names one release on purpose, so it does not need an unsearched status. It is refused only
+  // while that release is already moving: a search of its own, or a transfer.
+  const partitionManual = (releaseId: number) => {
+    const release = findRelease(releaseId);
+    if (release === undefined) {
+      return { accepted: [] as number[], skipped: [{ releaseId, reason: "not in the collection" }] };
+    }
+    if (BUSY_STATUSES.includes(release.status)) {
+      return { accepted: [] as number[], skipped: [{ releaseId, reason: `status is ${release.status}` }] };
+    }
+    return { accepted: [releaseId], skipped: [] as SkippedRelease[] };
   };
 
   const processRelease = async (
@@ -368,7 +389,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
 
     // One release, searched with the exact text the user typed instead of "artist title".
     startManual: (releaseId: number, query: string): StartBatchResult => {
-      const { accepted, skipped } = partition([releaseId]);
+      const { accepted, skipped } = partitionManual(releaseId);
       if (accepted.length === 0) {
         return { kind: "nothing_eligible", skipped };
       }
@@ -420,9 +441,11 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     describeQueue,
 
     summary: (): SearchQueueSummary => {
-      const waiting = db.prepare("SELECT COUNT(*) AS n FROM releases WHERE status = ?").get(RELEASE_STATUS.search_queued) as {
-        n: number;
-      };
+      // in_collection keeps a manual search's tracking row out: the Waiting list only ever shows library rows, so
+      // counting one here would make the badge disagree with the list under it.
+      const waiting = db
+        .prepare("SELECT COUNT(*) AS n FROM releases WHERE status = ? AND in_collection = 1")
+        .get(RELEASE_STATUS.search_queued) as { n: number };
       const { running, queued } = describeQueue();
       return {
         running: running[0] ?? null,

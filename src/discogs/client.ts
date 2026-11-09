@@ -70,9 +70,25 @@ export type FetchPageInput = {
   sortOrder?: "asc" | "desc";
 };
 
-// GET /releases/{id}. Only the tracklist is read: the collection endpoint already carries everything else.
+// GET /releases/{id}. The tracklist is what the resolution modal needs; the rest names a release a manual search
+// adds to the collection, so that row looks exactly like a synced one.
+export type DiscogsArtistRef = { name: string; join?: string };
+export type DiscogsLabelRef = { name: string; catno: string };
+export type DiscogsFormatRef = { name: string; qty?: string; descriptions?: string[] };
+// uri is the full image and uri150 its thumbnail.
+export type DiscogsImage = { uri: string; uri150: string };
+
 export type DiscogsRelease = {
   id: number;
+  // Present on every real answer. Optional because a caller that only reads the tracklist need not carry it.
+  title?: string;
+  year?: number;
+  artists?: DiscogsArtistRef[];
+  labels?: DiscogsLabelRef[];
+  formats?: DiscogsFormatRef[];
+  genres?: string[];
+  styles?: string[];
+  images?: DiscogsImage[];
   tracklist: {
     // "track" for a track, "heading" for a section title, "index" for a grouped entry.
     type_: string;
@@ -80,6 +96,21 @@ export type DiscogsRelease = {
     title: string;
     duration: string;
   }[];
+};
+
+// A row of GET /database/search, reduced to what the manual search page reads. Its year is text, and its title
+// arrives as "Artist - Title".
+export type DiscogsSearchRaw = {
+  id: number;
+  type?: string;
+  title?: string;
+  year?: string;
+  label?: string[];
+  format?: string[];
+  catno?: string;
+  thumb?: string;
+  cover_image?: string;
+  uri?: string;
 };
 
 const API_BASE = "https://api.discogs.com";
@@ -103,6 +134,8 @@ export type DiscogsClient = {
   // One release, for its tracklist. The collection endpoint does not carry tracklists, so this is one
   // request per release and only worth it when a candidate choice is genuinely open.
   fetchRelease: (releaseId: number) => Promise<DiscogsRelease>;
+  // The public database, not the user's collection: how a manual search names a release they do not own.
+  searchReleases: (query: string, limit?: number) => Promise<DiscogsSearchRaw[]>;
 };
 
 const rateLimitWaitMs = (response: Response): number => {
@@ -158,6 +191,11 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
       return requestJson<DiscogsCollectionPage>(url);
     },
     fetchRelease: (releaseId) => requestJson<DiscogsRelease>(`${API_BASE}/releases/${releaseId}`),
+    searchReleases: async (query, limit = 10) => {
+      const params = new URLSearchParams({ q: query, type: "release", per_page: String(limit) });
+      const response = await requestJson<{ results?: DiscogsSearchRaw[] }>(`${API_BASE}/database/search?${params}`);
+      return response.results ?? [];
+    },
     fetchFolders: async () => {
       const url = `${API_BASE}/users/${encodeURIComponent(options.username)}/collection/folders`;
       const response = await requestJson<{ folders: DiscogsFolder[] }>(url);

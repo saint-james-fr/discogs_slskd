@@ -30,6 +30,9 @@ export type ClockStore = {
   // Time left on a peer's skip, 0 when it is not skipped.
   remainingSkipMs: (username: string) => Promise<number>;
   isSkipped: (username: string) => Promise<boolean>;
+  // Every peer skipped right now, in one read. A Redis failure yields an empty list, so callers fall open and treat
+  // nobody as skipped (R17), exactly as remainingSkipMs does.
+  skippedUsernames: () => Promise<string[]>;
   tick: () => Promise<void>;
 };
 
@@ -82,6 +85,7 @@ export const createClockStore = (deps: ClockStoreDeps): ClockStore => {
 
     remainingSkipMs,
     isSkipped: async (username) => (await remainingSkipMs(username)) > 0,
+    skippedUsernames: () => attempt<string[]>([], async () => redis.smembers(SKIP_SET)),
 
     tick: async () => {
       const current = now();

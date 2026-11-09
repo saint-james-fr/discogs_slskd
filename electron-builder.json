@@ -12,6 +12,7 @@
   "extraResources": [
     { "from": "dist/server", "to": "server" },
     { "from": "dist/web", "to": "web" },
+    { "from": "dist/ffmpeg", "to": "ffmpeg" },
     { "from": "docker-compose.yml", "to": "docker-compose.yml" },
     { "from": "electron/assets/darksoulseek", "to": "darksoulseek" }
   ],
