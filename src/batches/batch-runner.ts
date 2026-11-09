@@ -6,6 +6,7 @@ import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { removeFromSearch } from "../search/remove-from-search.ts";
+import { isSearchMode, SEARCH_MODE, type SearchMode } from "../search/search-mode.ts";
 import { loadMatchSettings, type MatchSettings } from "../settings/match-settings.ts";
 import {
   searchRelease,
@@ -89,6 +90,8 @@ type Job = {
   batchId: string;
   releaseIds: number[];
   overrides: ReadonlyMap<number, string>;
+  // Manual searches can aim at a whole release or at one track. Every other batch searches releases.
+  modes: ReadonlyMap<number, SearchMode>;
 };
 
 const nowIso = (): string => new Date().toISOString();
@@ -221,6 +224,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     releaseId: number,
     settings: MatchSettings,
     overrideText: string | undefined,
+    mode: SearchMode,
   ): Promise<void> => {
     const row = findRelease(releaseId);
     if (row === undefined) {
@@ -240,7 +244,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       title: row.title,
       catalogNumber: row.catalog_number,
     };
-    const outcome = await searchRelease({ db, ...deps.search }, release, batchId, settings, overrideText);
+    const outcome = await searchRelease({ db, ...deps.search }, release, batchId, settings, overrideText, mode);
     const failedDelta = outcome.status === RELEASE_STATUS.failed ? 1 : 0;
     db.prepare("UPDATE batches SET completed = completed + 1, failed = failed + ? WHERE id = ?").run(
       failedDelta,
@@ -272,7 +276,13 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
           runInSlot(async () => {
             if (cancelled.has(job.batchId)) return;
             markRunning();
-            await processRelease(job.batchId, releaseId, settings, job.overrides.get(releaseId));
+            await processRelease(
+              job.batchId,
+              releaseId,
+              settings,
+              job.overrides.get(releaseId),
+              job.modes.get(releaseId) ?? SEARCH_MODE.release,
+            );
           }),
         );
       }
@@ -310,7 +320,12 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     }
   };
 
-  const enqueue = (accepted: number[], skipped: SkippedRelease[], overrides: ReadonlyMap<number, string>): StartBatchResult => {
+  const enqueue = (
+    accepted: number[],
+    skipped: SkippedRelease[],
+    overrides: ReadonlyMap<number, string>,
+    modes: ReadonlyMap<number, SearchMode> = new Map(),
+  ): StartBatchResult => {
     const batchId = randomUUID();
     const batchesAhead = jobs.size;
     const now = nowIso();
@@ -319,10 +334,12 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
         "INSERT INTO batches (id, state, total, completed, failed, created_at) VALUES (?, 'queued', ?, 0, 0, ?)",
       ).run(batchId, accepted.length, now);
       const mark = db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?");
-      const addRelease = db.prepare("INSERT INTO batch_releases (batch_id, release_id, query) VALUES (?, ?, ?)");
+      const addRelease = db.prepare(
+        "INSERT INTO batch_releases (batch_id, release_id, query, mode) VALUES (?, ?, ?, ?)",
+      );
       for (const releaseId of accepted) {
         mark.run(RELEASE_STATUS.search_queued, now, releaseId);
-        addRelease.run(batchId, releaseId, overrides.get(releaseId) ?? null);
+        addRelease.run(batchId, releaseId, overrides.get(releaseId) ?? null, modes.get(releaseId) ?? SEARCH_MODE.release);
       }
     });
     emitChange({ kind: "batch", batchId });
@@ -336,7 +353,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       releaseId: null,
       message: `Batch ${shortBatch(batchId)} queued: ${accepted.length} releases${sharing}${skippedNote}`,
     });
-    const job: Job = { batchId, releaseIds: accepted, overrides };
+    const job: Job = { batchId, releaseIds: accepted, overrides, modes };
     jobs.set(batchId, job);
     void run(job);
     return { kind: "started", batchId, accepted, skipped, batchesAhead };
@@ -387,13 +404,14 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       return enqueue(accepted, skipped, new Map());
     },
 
-    // One release, searched with the exact text the user typed instead of "artist title".
-    startManual: (releaseId: number, query: string): StartBatchResult => {
+    // One release, searched with the exact text the user typed instead of "artist title". A manual search can aim at
+    // the whole release or at one track, and the mode decides how the answers are grouped and matched.
+    startManual: (releaseId: number, query: string, mode: SearchMode = SEARCH_MODE.release): StartBatchResult => {
       const { accepted, skipped } = partitionManual(releaseId);
       if (accepted.length === 0) {
         return { kind: "nothing_eligible", skipped };
       }
-      return enqueue(accepted, skipped, new Map([[releaseId, query]]));
+      return enqueue(accepted, skipped, new Map([[releaseId, query]]), new Map([[releaseId, mode]]));
     },
 
     getBatch,
@@ -406,23 +424,30 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
         .prepare("SELECT id FROM batches WHERE state IN ('queued', 'running') ORDER BY created_at")
         .all() as { id: string }[];
       const pending = db.prepare(
-        `SELECT br.release_id, br.query FROM batch_releases br
+        `SELECT br.release_id, br.query, br.mode FROM batch_releases br
          JOIN releases r ON r.release_id = br.release_id
          WHERE br.batch_id = ? AND r.status = ? ORDER BY br.rowid`,
       );
       let resumed = 0;
       for (const { id: batchId } of open) {
-        const rows = pending.all(batchId, RELEASE_STATUS.search_queued) as { release_id: number; query: string | null }[];
+        const rows = pending.all(batchId, RELEASE_STATUS.search_queued) as {
+          release_id: number;
+          query: string | null;
+          mode: string | null;
+        }[];
         if (rows.length === 0) {
           db.prepare("UPDATE batches SET state = 'completed', finished_at = ? WHERE id = ?").run(nowIso(), batchId);
           emitChange({ kind: "batch", batchId });
           continue;
         }
         const overrides = new Map<number, string>();
+        const modes = new Map<number, SearchMode>();
         for (const row of rows) {
           if (row.query !== null) overrides.set(row.release_id, row.query);
+          // A batch queued before modes existed has no mode stored, and was a release search.
+          if (isSearchMode(row.mode) && row.mode === SEARCH_MODE.track) modes.set(row.release_id, row.mode);
         }
-        const job: Job = { batchId, releaseIds: rows.map((row) => row.release_id), overrides };
+        const job: Job = { batchId, releaseIds: rows.map((row) => row.release_id), overrides, modes };
         jobs.set(batchId, job);
         void run(job);
         resumed += 1;

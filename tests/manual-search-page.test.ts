@@ -10,6 +10,7 @@ import type { DiscogsClient, DiscogsRelease } from "../src/discogs/client.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import type { ManualTarget } from "../src/search/manual-target.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
+import { buildTrackCandidates } from "../src/search/group-candidates.ts";
 import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
 import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 
@@ -115,7 +116,10 @@ describe("manual search page", () => {
 
   const post = async (payload: Record<string, unknown>) => {
     const response = await app.inject({ method: "POST", url: "/api/manual-search", payload });
-    return { status: response.statusCode, body: response.json() as { target?: ManualTarget; searchText?: string; error?: string } };
+    return {
+      status: response.statusCode,
+      body: response.json() as { target?: ManualTarget; searchText?: string; mode?: string; error?: string },
+    };
   };
 
   const waitForIdle = async (): Promise<void> => {
@@ -384,6 +388,73 @@ describe("manual search page", () => {
     await app.ready();
     const response = await app.inject({ method: "GET", url: "/api/manual-search/discogs/555" });
     expect(response.statusCode).toBe(503);
+  });
+
+  // Track mode is not a label: a track lives in a file, so each file is its own candidate and its file name is
+  // matched, inside whatever folder the peer keeps it in.
+  it("searches a single track when mode is track", async () => {
+    app = makeApp(fakeDiscogs(null).client);
+    await app.ready();
+
+    const { status, body } = await post({ query: "kraftwerk radioactivity", mode: "track" });
+    expect(status).toBe(202);
+    expect(body.mode).toBe("track");
+    await waitForIdle();
+
+    // Three files in one folder become three candidates, one per track, rather than one folder candidate.
+    const rows = db
+      .prepare("SELECT c.file_count, cf.remote_filename FROM candidates c JOIN candidate_files cf ON cf.candidate_id = c.id")
+      .all() as { file_count: number; remote_filename: string }[];
+    expect(rows.length).toBe(3);
+    expect(rows.every((row) => row.file_count === 1)).toBe(true);
+  });
+
+  it("groups a folder into one candidate when mode is release", async () => {
+    app = makeApp(fakeDiscogs(null).client);
+    await app.ready();
+
+    await post({ query: "kraftwerk radioactivity", mode: "release" });
+    await waitForIdle();
+
+    const rows = db.prepare("SELECT file_count FROM candidates").all() as { file_count: number }[];
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.file_count).toBe(3);
+  });
+
+  it("refuses an unknown mode", async () => {
+    app = makeApp(null);
+    await app.ready();
+    const { status } = await post({ query: "anything", mode: "album" });
+    expect(status).toBe(400);
+  });
+
+  it("matches a file name the folder name would not", () => {
+    // The folder says the album, the file says the track: release matching looks at the folder, track matching at both.
+    const drafts = buildTrackCandidates([
+      {
+        username: "peer",
+        token: 1,
+        files: [
+          {
+            filename: "Music\\V/A - 1975-2010\\01 Radioactivity.flac",
+            size: 20_000_000,
+            extension: "flac",
+            bitRate: null,
+            bitDepth: 16,
+            sampleRate: 44100,
+            length: 240,
+            isLocked: false,
+          },
+        ],
+        lockedFiles: [],
+        hasFreeUploadSlot: true,
+        queueLength: 0,
+        uploadSpeed: 1000,
+      },
+    ]);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.folderText).toContain("radioactivity");
+    expect(drafts[0]?.fileCount).toBe(1);
   });
 
   // The one way a tracking row becomes a library row: the record actually shows up in the collection. A sync is the

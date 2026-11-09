@@ -300,16 +300,28 @@ Filters live in the URL, so a filtered view is a link and reload keeps it: `/?ge
 
 ### Manual search
 
-`/manual` searches Soulseek for anything, not only what is already in your collection. Type a name and Discogs is asked what you meant: the matches appear with a year, label and format, and **Search this** runs the search against the release you pick. Typing a track name, an album, or a half-remembered artist all work, since Discogs does the naming. Nothing here changes your collection.
+`/manual` searches Soulseek for anything, not only what is already in your collection. One box, one result, and a
+**Release / Track** switch that changes what the search is actually looking for.
 
-- A release Discogs knows and your collection does not is searched and tracked on its own: a row exists so its
-  candidates and downloads have somewhere to live, but it is **never part of the collection** (`in_collection = 0`),
-  so it is never listed, counted, filtered, bulk-searched or re-searched. The card says "Not in your collection".
-  If the record later really enters your collection (a sync or CSV import), that same row becomes a library row and
-  fills in its catalog number, folder and condition — a sync never inserts a duplicate.
-- **Search as typed** skips the match and sends your words to Soulseek unchanged. If Discogs has no answer, that is what happens automatically, so nothing is ever blocked by a release Discogs lacks. Those rows get an id above 10,000,000,000, so they can never collide with a Discogs id.
-- The search joins the same queue as everything else, so it waits its turn and shows the same pill, the same countdown and the same candidate panel. **Review candidates** opens that panel.
-- The page needs the Discogs token for the lookup. Without one it says so and searches your words as typed.
+- **Release** (the default): whole folders. An album or a single, matched on the folder name, with one candidate per
+  peer — so a peer's other albums do not fill the list.
+- **Track**: one file. Matched on the file name *and* the folder, because a peer often puts only the track title in
+  the file (`02 Radioactivity.flac`) and leaves the artist to the folder. Every file is its own candidate, so the same
+  peer can hold several songs.
+- Type anything you would type into Soulseek — an album, one track, half a name — and press **Search**. Discogs names
+  the release so answers can be judged. If it has no answer the typed words are searched as they are, which is fine.
+- The result card shows what Discogs calls it (year, label, catalog number), the status, and the top three candidates
+  in the usual order. A single-file candidate is named by its file, not its folder. **Pick a candidate** opens the
+  full panel; nothing downloads without an explicit click.
+- **Not the release you meant?** opens the other Discogs matches. Picking one re-runs the search against it, keeping
+  the words you typed as the query.
+- Nothing here is added to your collection. A release you do not own is searched on a tracking row
+  (`in_collection = 0`), so it is never listed, counted, filtered, bulk-searched or re-searched. If the record later
+  really enters your collection, that same row becomes a library row and fills in its catalog number, folder and
+  condition — a sync never inserts a duplicate.
+- **Earlier manual searches** lists those rows, because no other page does. Opening one brings its candidates back.
+- Discogs is a catalogue, not a store for files: its API has no download endpoint, so the audio always comes from
+  Soulseek. The Discogs release page opens in a new tab if you want to buy the record.
 
 ## Source failover
 

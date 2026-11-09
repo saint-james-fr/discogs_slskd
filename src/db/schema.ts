@@ -191,6 +191,8 @@ export const createSchema = (db: DatabaseSync): void => {
 
   // Columns added after the first schema. Older databases get them here.
   addColumnIfMissing(db, "searches", "batch_id", "TEXT");
+  // "release" or "track". A manual search can aim at one track, and a restart must resume it the same way.
+  addColumnIfMissing(db, "batch_releases", "mode", "TEXT");
   addColumnIfMissing(db, "downloads", "slskd_batch_id", "TEXT");
   addColumnIfMissing(db, "downloads", "staging_dir", "TEXT");
   addColumnIfMissing(db, "downloads", "error_message", "TEXT");

@@ -45,3 +45,14 @@ export const formatSpeed = (bytesPerSecond: number): string => {
   if (bytesPerSecond < 1024 * 1024) return `${Math.round(bytesPerSecond / 1024)} KB/s`;
   return `${(bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`;
 };
+
+// A candidate's own line: "12 files" for a folder, or the file name for a single track, where "1 files" reads wrong
+// and hides the one thing that identifies it.
+export const candidateLabel = (candidate: { folderName: string; fileCount: number; files: { name: string }[] }): string =>
+  candidate.fileCount === 1
+    ? (candidate.files[0]?.name ?? candidate.folderName)
+    : candidate.folderName;
+
+// "12 files", "one file".
+export const candidateFileCount = (fileCount: number): string =>
+  fileCount === 1 ? "1 file" : `${fileCount} files`;

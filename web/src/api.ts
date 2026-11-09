@@ -13,6 +13,7 @@ import type { MatchSettings } from "../../src/settings/match-settings.ts";
 import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
+import type { SearchMode } from "../../src/search/search-mode.ts";
 import type { DiscogsReleaseDetail, DiscogsSuggestion, ManualTarget, RecentManualSearch } from "../../src/search/manual-target.ts";
 
 export type AppConfigResponse = {
@@ -136,11 +137,14 @@ export type ManualSearchRequest = {
   discogsReleaseId?: number;
   // A release already in the collection.
   releaseId?: number;
+  // Release (whole folders) or track (one file). Defaults to release.
+  mode?: SearchMode;
 };
 
 export type ManualSearchResponse = {
   target: ManualTarget;
   searchText: string;
+  mode: SearchMode;
   batchId: string;
   batchesAhead: number;
 };

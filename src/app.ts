@@ -29,6 +29,7 @@ import { listReleases, SORT_KEYS, isSortKey, type DecadeFilter, type SelectionFi
 import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
+import { isSearchMode, SEARCH_MODE, SEARCH_MODES } from "./search/search-mode.ts";
 import {
   discogsReleaseDetail,
   recentManualSearches,
@@ -384,13 +385,17 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (!runner) {
       return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
     }
-    const body = (request.body ?? {}) as { query?: unknown; discogsReleaseId?: unknown; releaseId?: unknown };
+    const body = (request.body ?? {}) as { query?: unknown; discogsReleaseId?: unknown; releaseId?: unknown; mode?: unknown };
     if (body.discogsReleaseId !== undefined && !isPositiveInt(body.discogsReleaseId)) {
       return reply.code(400).send({ error: "discogsReleaseId must be a positive integer." });
     }
     if (body.releaseId !== undefined && !isPositiveInt(body.releaseId)) {
       return reply.code(400).send({ error: "releaseId must be a positive integer." });
     }
+    if (body.mode !== undefined && !isSearchMode(body.mode)) {
+      return reply.code(400).send({ error: `mode must be one of ${SEARCH_MODES.join(", ")}.` });
+    }
+    const mode = isSearchMode(body.mode) ? body.mode : SEARCH_MODE.release;
     const query = typeof body.query === "string" ? body.query.trim() : "";
     if (query.length > MAX_SEARCH_LENGTH) {
       return reply.code(400).send({ error: `Search terms must be 1-${MAX_SEARCH_LENGTH} characters.` });
@@ -420,10 +425,16 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       throw error;
     }
 
-    const result = runner.startManual(target.releaseId, isPick ? target.searchText : query);
+    const result = runner.startManual(target.releaseId, isPick ? target.searchText : query, mode);
     switch (result.kind) {
       case "started":
-        return reply.code(202).send({ target, searchText: isPick ? target.searchText : query, batchId: result.batchId, batchesAhead: result.batchesAhead });
+        return reply.code(202).send({
+          target,
+          searchText: isPick ? target.searchText : query,
+          mode,
+          batchId: result.batchId,
+          batchesAhead: result.batchesAhead,
+        });
       case "nothing_eligible":
         // The row was resolved, and possibly created, before the queue refused it. That is normal: the release is
         // already being searched, or has a transfer running.

@@ -146,6 +146,9 @@ export const evaluateCandidates = (
   drafts: CandidateDraft[],
   release: ReleaseForMatch,
   settings: MatchSettings,
+  // One candidate per peer keeps a release search from listing the same peer's other albums. A track search wants
+  // them: the same peer holds several files, and each one is a different song.
+  onePerPeer = true,
 ): ScoredCandidate[] => {
   const matched = drafts
     .map((draft) => {
@@ -154,6 +157,12 @@ export const evaluateCandidates = (
     })
     .filter((entry) => entry.passes)
     .map(({ draft, score, matchStrength }) => ({ draft, score, matchStrength }));
+
+  if (!onePerPeer) {
+    return matched
+      .sort((a, b) => compareCandidates(a, b, settings.tierOrder))
+      .slice(0, MAX_CANDIDATES_PER_RELEASE);
+  }
 
   const bestByPeer = new Map<string, ScoredCandidate>();
   for (const entry of matched) {

@@ -103,3 +103,35 @@ export const buildCandidates = (responses: SlskdSearchResponse[]): CandidateDraf
 
   return drafts;
 };
+
+// One candidate per file. A track lives in a file, so matching a track against a folder name would find the album
+// and not the song. The folder is kept for the download, and its name is matched too, because peers often put only
+// the track title in the file name ("01 Radioactivity.flac") and leave the artist to the folder.
+export const buildTrackCandidates = (responses: SlskdSearchResponse[]): CandidateDraft[] => {
+  const drafts: CandidateDraft[] = [];
+
+  for (const response of responses) {
+    for (const file of response.files) {
+      if (file.isLocked) continue;
+      const tier = classifyAudio(file);
+      if (tier === null) continue;
+      const { directory, baseName } = splitPath(file.filename);
+      const draft = toFileDraft(file, tier);
+      drafts.push({
+        username: response.username,
+        directory,
+        files: [draft],
+        fileCount: 1,
+        totalBytes: draft.size,
+        tier,
+        check: checkCandidate([draft]),
+        uploadSpeed: response.uploadSpeed ?? 0,
+        hasFreeUploadSlot: response.hasFreeUploadSlot === true,
+        queueLength: response.queueLength ?? 0,
+        folderText: foldText(`${directory} ${baseName}`),
+      });
+    }
+  }
+
+  return drafts;
+};

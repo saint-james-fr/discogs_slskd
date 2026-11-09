@@ -8,9 +8,10 @@ import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import type { SlskdClient } from "../slskd/client.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
-import { buildCandidates } from "./group-candidates.ts";
+import { buildCandidates, buildTrackCandidates } from "./group-candidates.ts";
 import { buildSearchText } from "./build-query.ts";
 import { evaluateCandidates, type ReleaseForMatch } from "./match.ts";
+import { SEARCH_MODE, type SearchMode } from "./search-mode.ts";
 
 export type SearchableRelease = ReleaseForMatch & {
   releaseId: number;
@@ -81,6 +82,7 @@ export const searchRelease = async (
   batchId: string,
   settings: MatchSettings,
   overrideText?: string,
+  mode: SearchMode = SEARCH_MODE.release,
 ): Promise<SearchOutcome> => {
   const { db, client } = deps;
   const searchId = randomUUID();
@@ -131,7 +133,11 @@ export const searchRelease = async (
 
     const responses = await client.getResponses(searchId);
     await deps.clock?.clearSkips(responses.map((response) => response.username));
-    const candidates = evaluateCandidates(buildCandidates(responses), release, settings);
+    // A track search returns files, so each file becomes its own candidate. A release search returns folders, and
+    // keeps one candidate per peer so the same peer's other albums do not fill the list.
+    const isTrack = mode === SEARCH_MODE.track;
+    const drafts = isTrack ? buildTrackCandidates(responses) : buildCandidates(responses);
+    const candidates = evaluateCandidates(drafts, release, settings, !isTrack);
     const status: ReleaseStatus =
       candidates.length > 0 ? RELEASE_STATUS.candidates_found : RELEASE_STATUS.no_good_match;
     const finishedAt = nowIso();

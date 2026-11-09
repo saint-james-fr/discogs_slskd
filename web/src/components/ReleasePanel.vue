@@ -9,7 +9,15 @@ import type {
   DownloadView,
 } from "../../../src/releases/release-detail.ts";
 import { fetchReleaseDetail, queueDownload, retryDownloads } from "../api.ts";
-import { CHECK_LABELS, TIER_LABELS, formatBytes, formatDuration, formatSpeed } from "../format.ts";
+import {
+  CHECK_LABELS,
+  TIER_LABELS,
+  candidateFileCount,
+  candidateLabel,
+  formatBytes,
+  formatDuration,
+  formatSpeed,
+} from "../format.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import type { MovesOn } from "../../../src/downloads/moves-on.ts";
 import AppIcon from "./AppIcon.vue";
@@ -342,7 +350,9 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
             :title="openCandidateId === candidate.id ? 'Hide tracks' : 'Show tracks'"
           >
             <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
-            <strong class="folder" :title="candidate.folder">{{ candidate.folderName }}</strong>
+            <strong class="folder" :title="candidate.files.length === 1 ? candidate.folder : candidate.folderName">
+              {{ candidateLabel(candidate) }}
+            </strong>
             <span class="badge tier" :class="{ 'tier-low': candidate.isBelowFloor }">
               {{ TIER_LABELS[candidate.tier] ?? candidate.tier }}
             </span>
@@ -367,7 +377,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           </div>
         </div>
         <p class="meta">
-          {{ candidate.username }} · {{ candidate.fileCount }} files · {{ formatBytes(candidate.totalBytes) }} ·
+          {{ candidate.username }} · {{ candidateFileCount(candidate.fileCount) }} · {{ formatBytes(candidate.totalBytes) }} ·
           {{ formatSpeed(candidate.uploadSpeed) }} ·
           {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }} · queue {{ candidate.queueLength }}
         </p>
