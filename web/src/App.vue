@@ -110,10 +110,6 @@ const normalizePath = (pathname: string): string =>
 const view = ref<AppView>(initialView ?? "library");
 const huntStage = ref<HuntStage>(huntStageForPath(window.location.pathname));
 const showDiagnostics = ref(normalizePath(window.location.pathname) === "/monitor");
-if (!isSetup.value) {
-  const initialRelease = parseReleaseId(window.location.pathname);
-  if (initialRelease !== null) reviewReleaseId.value = initialRelease;
-}
 const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
 const page = ref(initialQuery.query.page);
@@ -166,7 +162,9 @@ const isQueueBusy = computed(() => queue.value.running !== null || queue.value.q
 const isStartingBatch = ref(false);
 
 // The release whose candidates panel is open.
-const reviewReleaseId = ref<number | null>(null);
+const reviewReleaseId = ref<number | null>(
+  !isSetup.value ? parseReleaseId(window.location.pathname) : null,
+);
 // The release whose candidates disagree on quality and completeness, so the resolution dialog asks instead of sending.
 const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
