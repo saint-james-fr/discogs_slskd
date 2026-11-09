@@ -47,15 +47,8 @@ const rowsForList = computed(() =>
 );
 
 const listRef = useTemplateRef<HTMLUListElement>("handlingList");
-const { slice: visibleSlice, totalHeight: listHeight, rowOffset } = useVirtualWindowList(rowsForList, listRef, {
+const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(rowsForList, listRef, {
   itemHeight: listRowHeight,
-});
-
-const virtualRowStyle = (topPx: number): Record<string, string> => ({
-  position: "absolute",
-  top: `${topPx}px`,
-  left: "0",
-  right: "0",
 });
 
 const load = async (): Promise<void> => {
@@ -98,12 +91,12 @@ onMounted(load);
       v-if="items.length > 0"
       ref="handlingList"
       class="releases virtual-list"
-      :style="{ height: `${listHeight}px` }"
+      :style="listStyle"
     >
       <ReleaseRow
         v-for="entry in visibleSlice"
         :key="entry.data.releaseId"
-        :style="virtualRowStyle(rowOffset(entry.index))"
+        :style="rowStyle(entry.index)"
         :item="entry.data"
         :selectable="false"
         :selected="false"

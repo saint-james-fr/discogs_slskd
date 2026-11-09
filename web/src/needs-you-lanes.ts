@@ -15,10 +15,10 @@ export type NeedsYouLaneConfig = {
 export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
   {
     lane: "library",
-    label: "Can't file",
+    label: "Library move failed",
     icon: "alert",
     tone: "failed",
-    hint: "Finished downloads could not be filed in the library.",
+    hint: "Finished downloads could not be moved into your library folder.",
     rowClick: "review",
     empty: "Nothing is blocked on the library folder.",
   },

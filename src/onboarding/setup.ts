@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { saveDiskSpaceSettings } from "../settings/disk-space-settings.ts";
 import { saveMatchSettings } from "../settings/match-settings.ts";
 import { saveRuntimeSettings } from "../settings/runtime-settings.ts";
 import { markInitialSyncPending } from "../settings/startup-sync.ts";
@@ -91,6 +92,8 @@ export type SetupPreferences = {
   // Bring the Discogs collection in at the first launch after setup. A one-shot, not a standing policy:
   // afterwards the collection is updated from Settings, when the user asks.
   syncDiscogsNow?: boolean;
+  // Gigabytes that must stay free before a download starts. The wizard prefills the default.
+  minFreeDiskGb?: number;
 };
 
 export type SetupResult = {
@@ -260,6 +263,9 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   saveRuntimeSettings(db, { libraryDir, discogs: input.discogs });
   if (input.preferences?.floorTier !== undefined) {
     saveMatchSettings(db, { floorTier: input.preferences.floorTier });
+  }
+  if (input.preferences?.minFreeDiskGb !== undefined) {
+    saveDiskSpaceSettings(db, { minFreeGb: input.preferences.minFreeDiskGb });
   }
   if (input.preferences?.syncDiscogsNow === true) {
     // Not a sync here: the Discogs client does not exist yet in this process. The next boot reads the flag.

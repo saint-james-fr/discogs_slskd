@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { SlskdClient } from "../slskd/client.ts";
 import type { ClockStore } from "./clock-store.ts";
+import type { FreeSpaceReader } from "./disk-guard.ts";
 import type { TelemetryStore } from "./telemetry-store.ts";
 import type { TransferTimeouts } from "./transfer-progress.ts";
 
@@ -22,4 +23,6 @@ export type DownloadDeps = {
   timeouts?: TransferTimeouts;
   // How long a queued file waits before a hedge is sent to a second source. Defaults to HEDGE_AFTER_MS.
   hedgeAfterMs?: number;
+  // Free space per volume. Defaults to statfs on the real folders; tests inject a fixed answer.
+  freeSpace?: FreeSpaceReader;
 };

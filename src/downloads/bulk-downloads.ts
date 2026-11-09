@@ -26,6 +26,12 @@ export type BulkQueueResult = {
   skipped: SkippedRelease[];
 };
 
+export type BulkQueueOptions = {
+  // A single row's own "Take anyway": the floor is the user's to overrule, once they chose that row.
+  // Bulk actions never set it, so "Download best" keeps holding below-floor releases back.
+  allowBelowFloor?: boolean;
+};
+
 export type RetryResult = {
   // Download errors sent through retry: their failed files re-queued, or their library move tried again.
   redownloading: number;
@@ -53,6 +59,7 @@ export const queueBestCandidates = async (
   db: DatabaseSync,
   downloads: DownloadService,
   releaseIds?: number[],
+  options: BulkQueueOptions = {},
 ): Promise<BulkQueueResult> => {
   const result: BulkQueueResult = { queued: 0, belowFloor: 0, incomplete: [], skipped: [] };
   const waiting = new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
@@ -83,7 +90,7 @@ export const queueBestCandidates = async (
     }
     // A release whose only sources are below the floor is not downloaded unattended. It stays waiting, so the user
     // listens to the fallback themselves or searches again.
-    if (isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
+    if (!options.allowBelowFloor && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
       result.belowFloor += 1;
       continue;
     }

@@ -316,4 +316,34 @@ describe("bulk download actions", () => {
     expect(releaseStatus(release)).toBe("queued");
     await app.close();
   });
+
+  // The row's own "Take anyway" overrules the floor. A bulk request may not, or the floor would stop guarding anything.
+  it("allowBelowFloor sends a below-floor row only when one release asks for it", async () => {
+    const [singleRelease = 0, batchReleaseA = 0, batchReleaseB = 0] = releaseIdsInOrder(3);
+    await searchRelease(singleRelease);
+    await searchRelease(batchReleaseA);
+    await searchRelease(batchReleaseB);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'flac')").run();
+    db.prepare("UPDATE candidates SET quality_tier = 'mp3_320'").run();
+    const app = buildApp(db, { config, batchRunner: runner, downloadService: service, telemetry });
+    await app.ready();
+
+    const single = await app.inject({
+      method: "POST",
+      url: "/api/downloads/best",
+      payload: { releaseIds: [singleRelease], allowBelowFloor: true },
+    });
+    expect(single.json().queued).toBe(1);
+    expect(releaseStatus(singleRelease)).toBe("queued");
+
+    // More than one release is a bulk action: the flag is ignored and both stay in the list.
+    const batch = await app.inject({
+      method: "POST",
+      url: "/api/downloads/best",
+      payload: { releaseIds: [batchReleaseA, batchReleaseB], allowBelowFloor: true },
+    });
+    expect(batch.json()).toEqual({ queued: 0, belowFloor: 2, incomplete: [], skipped: [] });
+    expect(releaseStatus(batchReleaseA)).toBe("candidates_found");
+    await app.close();
+  });
 });

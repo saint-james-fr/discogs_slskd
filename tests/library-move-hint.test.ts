@@ -7,7 +7,7 @@ describe("libraryMoveUserHint", () => {
     const hint = libraryMoveUserHint(3, [
       "Could not move files to the library: Downloaded file not found on disk: 01.flac",
     ]);
-    expect(hint.lead).toBe("3 releases could not be filed");
+    expect(hint.lead).toBe("3 releases could not be moved into the library");
     expect(hint.detail).toContain("missing on disk");
     expect(hint.detail).not.toContain("library folder could not be written");
   });

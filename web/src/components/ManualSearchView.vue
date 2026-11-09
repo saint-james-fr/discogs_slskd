@@ -25,6 +25,7 @@ import { candidateFileCount, candidateLabel } from "../format.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import AppIcon from "./AppIcon.vue";
 import StatusPill from "./StatusPill.vue";
+import TierPill from "./TierPill.vue";
 
 // Same limit as the server. Longer terms are rejected there.
 const MAX_QUERY_LENGTH = 200;

@@ -117,15 +117,8 @@ const visibleItems = computed(() => {
 });
 
 const waitingList = useTemplateRef<HTMLUListElement>("waitingList");
-const { slice: visibleSlice, totalHeight: listHeight, rowOffset } = useVirtualWindowList(visibleItems, waitingList, {
+const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(visibleItems, waitingList, {
   itemHeight: listRowHeight,
-});
-
-const virtualRowStyle = (topPx: number): Record<string, string> => ({
-  position: "absolute",
-  top: `${topPx}px`,
-  left: "0",
-  right: "0",
 });
 
 // Per-row behaviour follows the row's own group.
@@ -209,7 +202,7 @@ const removeSelected = (): void => {
       <button
         v-if="hasDownloadable"
         type="button"
-        class="primary"
+        class="primary compact"
         :disabled="bulkBusy"
         @click="emit('downloadBest')"
       >
@@ -225,12 +218,12 @@ const removeSelected = (): void => {
       v-if="visibleItems.length > 0"
       ref="waitingList"
       class="releases virtual-list"
-      :style="{ height: `${listHeight}px` }"
+      :style="listStyle"
     >
       <ReleaseRow
         v-for="entry in visibleSlice"
         :key="entry.data.releaseId"
-        :style="virtualRowStyle(rowOffset(entry.index))"
+        :style="rowStyle(entry.index)"
         :item="entry.data"
         :selectable="isSelectable(entry.data)"
         :selected="selected.has(entry.data.releaseId)"

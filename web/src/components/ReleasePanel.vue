@@ -21,6 +21,7 @@ import {
 import { useLiveSubscription } from "../live/use-live.ts";
 import type { MovesOn } from "../../../src/downloads/moves-on.ts";
 import AppIcon from "./AppIcon.vue";
+import TierPill from "./TierPill.vue";
 import DownloadStatePill from "./DownloadStatePill.vue";
 import MovesOnCountdown from "./MovesOnCountdown.vue";
 import StatusPill from "./StatusPill.vue";
@@ -354,90 +355,98 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
         No candidates from the latest search. Search this release again from the list.
       </p>
 
-      <article
-        v-for="candidate in candidates"
-        :key="candidate.id"
-        class="candidate"
-        :class="{ chosen: candidate.isChosen, 'below-floor': candidate.isBelowFloor }"
-        @click="toggleTracks(candidate)"
-      >
-        <div class="candidate-head">
-          <button
-            type="button"
-            class="candidate-toggle"
-            :aria-expanded="openCandidateId === candidate.id"
-            :aria-controls="`tracks-${candidate.id}`"
-            :title="openCandidateId === candidate.id ? 'Hide tracks' : 'Show tracks'"
-          >
-            <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
-            <strong class="folder" :title="candidate.files.length === 1 ? candidate.folder : candidate.folderName">
-              {{ candidateLabel(candidate) }}
-            </strong>
-            <span class="badge tier" :class="{ 'tier-low': candidate.isBelowFloor }">
-              {{ TIER_LABELS[candidate.tier] ?? candidate.tier }}
+      <ol v-if="candidates.length > 0" class="candidates">
+        <li
+          v-for="candidate in candidates"
+          :key="candidate.id"
+          class="candidate"
+          :class="{ chosen: candidate.isChosen, 'below-floor': candidate.isBelowFloor, best: candidate.rank === 1 }"
+        >
+          <div class="candidate-main" @click="toggleTracks(candidate)">
+            <span class="rank" :title="`Rank ${candidate.rank} of ${candidates.length}`">
+              <template v-if="candidate.rank === 1">Best</template>
+              <template v-else>#{{ candidate.rank }}</template>
             </span>
-            <span v-if="bitrateText(candidate)" class="badge" :title="`Bitrates reported by slskd: ${bitrateText(candidate)}`">
-              {{ bitrateText(candidate) }}
-            </span>
-            <span class="badge" :class="`check-${candidate.check.verdict}`" :title="checkNote(candidate)">
-              {{ CHECK_LABELS[candidate.check.verdict] }}
-            </span>
-          </button>
-          <div class="head-actions" @click.stop>
+            <div class="candidate-body">
+              <div class="candidate-head">
+                <button
+                  type="button"
+                  class="candidate-toggle"
+                  :aria-expanded="openCandidateId === candidate.id"
+                  :aria-controls="`tracks-${candidate.id}`"
+                  :title="openCandidateId === candidate.id ? 'Hide tracks' : 'Show tracks'"
+                >
+                  <strong class="folder" :title="candidate.files.length === 1 ? candidate.folder : candidate.folderName">
+                    {{ candidateLabel(candidate) }}
+                  </strong>
+                </button>
+                <div class="head-actions" @click.stop>
+                  <button
+                    type="button"
+                    class="icon-button"
+                    aria-label="Queue whole folder"
+                    title="Queue whole folder"
+                    :disabled="!canQueue"
+                    @click="queueFolder(candidate)"
+                  >
+                    <AppIcon name="download" />
+                  </button>
+                </div>
+              </div>
+              <p class="meta">
+                {{ candidate.username }} · {{ candidateFileCount(candidate.fileCount) }} ·
+                {{ formatBytes(candidate.totalBytes) }} · {{ formatSpeed(candidate.uploadSpeed) }} ·
+                {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }} · queue {{ candidate.queueLength }}
+              </p>
+              <div class="tags">
+                <TierPill :tier="candidate.tier" :below-floor="candidate.isBelowFloor" />
+                <span v-if="bitrateText(candidate)" class="badge" :title="`Bitrates reported by slskd: ${bitrateText(candidate)}`">
+                  {{ bitrateText(candidate) }}
+                </span>
+                <span class="badge" :class="`check-${candidate.check.verdict}`" :title="checkNote(candidate)">
+                  {{ CHECK_LABELS[candidate.check.verdict] }}
+                </span>
+                <span v-if="candidate.isBelowFloor" class="badge below-floor-badge">
+                  Below quality floor
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="openCandidateId === candidate.id" :id="`tracks-${candidate.id}`" class="tracks" @click.stop>
+            <div class="actions">
+              <button type="button" class="link" :disabled="!canQueue" @click="selectAllTracks(candidate)">
+                Select all
+              </button>
+            </div>
+            <label v-for="file in candidate.files" :key="file.id" class="track">
+              <input
+                type="checkbox"
+                :checked="chosenFileIds.has(file.id)"
+                :disabled="!canQueue"
+                @change="toggleFile(file.id)"
+              />
+              <span class="name">{{ file.name }}</span>
+              <span class="meta">
+                {{ formatBytes(file.size) }}
+                <span v-if="file.bitRate !== null">· {{ file.bitRate }} kbps</span>
+                <span v-if="fileCheckNote(file)" :class="file.check === 'contradicted' ? 'suspect-text' : 'warning-text'">
+                  · {{ fileCheckNote(file) }}
+                </span>
+              </span>
+            </label>
             <button
               type="button"
-              class="icon-button"
-              aria-label="Queue whole folder"
-              title="Queue whole folder"
-              :disabled="!canQueue"
-              @click="queueFolder(candidate)"
+              class="primary"
+              :disabled="!canQueue || chosenFileIds.size === 0"
+              @click="queueTracks(candidate)"
             >
               <AppIcon name="download" />
+              Queue {{ chosenFileIds.size }} selected {{ chosenFileIds.size === 1 ? "track" : "tracks" }}
             </button>
           </div>
-        </div>
-        <p class="meta">
-          {{ candidate.username }} · {{ candidateFileCount(candidate.fileCount) }} · {{ formatBytes(candidate.totalBytes) }} ·
-          {{ formatSpeed(candidate.uploadSpeed) }} ·
-          {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }} · queue {{ candidate.queueLength }}
-        </p>
-        <p v-if="candidate.isBelowFloor" class="warning small">
-          Below your quality floor. Downloadable only as a fallback.
-        </p>
-
-        <div v-if="openCandidateId === candidate.id" :id="`tracks-${candidate.id}`" class="tracks" @click.stop>
-          <div class="actions">
-            <button type="button" class="link" :disabled="!canQueue" @click="selectAllTracks(candidate)">
-              Select all
-            </button>
-          </div>
-          <label v-for="file in candidate.files" :key="file.id" class="track">
-            <input
-              type="checkbox"
-              :checked="chosenFileIds.has(file.id)"
-              :disabled="!canQueue"
-              @change="toggleFile(file.id)"
-            />
-            <span class="name">{{ file.name }}</span>
-            <span class="meta">
-              {{ formatBytes(file.size) }}
-              <span v-if="file.bitRate !== null">· {{ file.bitRate }} kbps</span>
-              <span v-if="fileCheckNote(file)" :class="file.check === 'contradicted' ? 'suspect-text' : 'warning-text'">
-                · {{ fileCheckNote(file) }}
-              </span>
-            </span>
-          </label>
-          <button
-            type="button"
-            class="primary"
-            :disabled="!canQueue || chosenFileIds.size === 0"
-            @click="queueTracks(candidate)"
-          >
-            <AppIcon name="download" />
-            Queue {{ chosenFileIds.size }} selected {{ chosenFileIds.size === 1 ? "track" : "tracks" }}
-          </button>
-        </div>
-      </article>
+        </li>
+      </ol>
     </section>
   </aside>
 </template>
@@ -583,20 +592,39 @@ h3 {
   gap: 6px;
   margin: 6px 0;
 }
-.candidate {
-  border: 0.5px solid var(--hairline);
-  border-radius: 8px;
-  box-shadow: var(--shadow-sm);
-  padding: 12px;
-  margin: 8px 0;
-  cursor: pointer;
+/* One list, one card per source. No inner card: the rank lives in its own gutter on the card's left edge,
+   so #1 can be loud without a second border wrapped around it. */
+.candidates {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
 }
-.candidate .tracks {
-  cursor: default;
+.candidate {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: start;
+  border: 0.5px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.candidate-main {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  gap: 0 10px;
+  padding: 10px 12px 10px 0;
+  cursor: pointer;
 }
 .candidate.chosen {
   border-color: var(--success-border);
   background: var(--success-bg);
+}
+.candidate.best {
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--accent-soft) 60%, var(--panel));
 }
 .candidate.below-floor {
   border-color: var(--danger-border);
@@ -613,16 +641,40 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
 }
 .rank {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 18px;
-  padding: 0 6px;
+  grid-column: 1;
+  justify-self: center;
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 20px;
+  margin-top: 1px;
   border-radius: 999px;
   background: var(--panel-3);
-  color: var(--muted);
+  color: var(--fg-2);
+  font-size: 11px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+.candidate.best .rank {
+  background: var(--accent-button);
+  color: var(--on-accent);
+}
+.candidate-body {
+  grid-column: 2;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 .head-actions {
   display: flex;
@@ -661,7 +713,7 @@ h3 {
 .meta {
   color: var(--muted);
   font-size: 12px;
-  margin: 4px 0 0;
+  margin: 0;
 }
 .badge {
   font-size: 12px;
@@ -670,15 +722,10 @@ h3 {
   padding: 1px 8px;
   white-space: nowrap;
 }
-.badge.tier {
-  background: var(--panel-3);
-  border-color: var(--hairline-strong);
-  color: var(--fg-2);
-}
-.badge.tier.tier-low {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
+.badge.below-floor-badge {
   color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
 }
 .badge.check-clean {
   background: var(--success-bg);
@@ -700,9 +747,11 @@ h3 {
   color: var(--warning);
 }
 .tracks {
-  margin-top: 8px;
-  border-top: 1px dashed var(--border);
-  padding-top: 6px;
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-top: 0.5px solid var(--hairline);
+  background: var(--panel);
 }
 .track {
   display: grid;

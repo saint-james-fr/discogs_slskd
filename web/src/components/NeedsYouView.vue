@@ -67,15 +67,8 @@ const visibleItems = computed(() => {
 });
 
 const needsList = useTemplateRef<HTMLUListElement>("needsList");
-const { slice: visibleSlice, totalHeight: listHeight, rowOffset } = useVirtualWindowList(visibleItems, needsList, {
+const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(visibleItems, needsList, {
   itemHeight: listRowHeight,
-});
-
-const virtualRowStyle = (topPx: number): Record<string, string> => ({
-  position: "absolute",
-  top: `${topPx}px`,
-  left: "0",
-  right: "0",
 });
 
 const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
@@ -119,8 +112,10 @@ const onManualSearch = (releaseId: number, query: string): void => {
   emit("search", releaseId, query);
 };
 
+// Selecting rows only pays off where a bulk action beats the row's own button. Below floor has its own
+// "Hunt again" over the whole list, so its rows stay clickable and open the sources instead.
 const selectableOnLane = (lane: InboxLane): boolean =>
-  lane === "download_gave_up" || lane === "search_failed" || lane === "below_floor";
+  lane === "download_gave_up" || lane === "search_failed";
 
 const libraryMessages = ref<(string | null)[]>([]);
 
@@ -148,7 +143,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
     <div v-if="libraryIncident && lane === 'library'" class="library-incident-banner" role="status">
-      <span class="filter-label">File</span>
+      <span class="filter-label">Library move</span>
       <div class="library-incident-main">
         <p class="library-incident-lead">
           <span class="tab-icon tone-failed" aria-hidden="true"><AppIcon name="alert" /></span>
@@ -178,7 +173,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
       <button
         v-if="lane === 'below_floor' && visibleItems.length > 0"
         type="button"
-        class="primary"
+        class="primary compact"
         :disabled="bulkBusy"
         @click="emit('searchAgain', visibleItems.map((item) => item.releaseId))"
       >
@@ -199,12 +194,12 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
       v-if="visibleItems.length > 0"
       ref="needsList"
       class="releases virtual-list"
-      :style="{ height: `${listHeight}px` }"
+      :style="listStyle"
     >
       <ReleaseRow
         v-for="entry in visibleSlice"
         :key="entry.data.releaseId"
-        :style="virtualRowStyle(rowOffset(entry.index))"
+        :style="rowStyle(entry.index)"
         :item="entry.data"
         :selectable="selectableOnLane(lane)"
         :selected="selected.has(entry.data.releaseId)"
@@ -238,6 +233,8 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
 <style scoped>
 .cause-filter select {
   max-width: min(280px, 100%);
-  font-size: 13px;
+  min-height: var(--control-h);
+  padding: 0 var(--control-pad-x);
+  font-size: var(--control-font);
 }
 </style>

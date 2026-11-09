@@ -1,10 +1,12 @@
 import { RELEASE_STATUS } from "../db/schema.ts";
+import { logActivity } from "../monitor/activity-log.ts";
 import { FAILURE_REASON } from "../releases/failure-reason.ts";
 import { autoRetryFailedReleases, resetAutoRetryAttempts } from "./auto-retry.ts";
 import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 import { settleRelease } from "./settle-release.ts";
 import { cancelDownloads, type CancelResult } from "./cancel-downloads.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { diskSpaceMessage, readDiskSpace, requireFreeSpace, type DiskSpaceReport } from "./disk-guard.ts";
 import { createLinkMonitor } from "./link-check.ts";
 import { skippedPeersAmong } from "./offline-peers.ts";
 import { markInterruptedDownloads, pollDownloads } from "./poll-downloads.ts";
@@ -37,16 +39,33 @@ export type DownloadService = {
   recover: () => number;
   // Remaining offline skip time for each of these peers that is skipped now.
   skippedPeers: (usernames: string[]) => Promise<Map<string, number>>;
+  // Both guarded volumes, with how much room is left right now. Read on demand, never cached.
+  diskSpace: () => DiskSpaceReport;
 };
 
 export const createDownloadService = (deps: DownloadDeps): DownloadService => {
   const linkMonitor = createLinkMonitor({ db: deps.db, client: deps.client, clock: deps.clock });
+  // The disk guard reads both folders, so a release staged on one volume and moved to another is checked twice.
+  const dirs = { downloadsDir: deps.downloadsDir, libraryDir: deps.libraryDir };
+  const guard = (): void => requireFreeSpace(deps.db, dirs, deps.freeSpace);
+  // One line per outage, not one per poll: auto-retry runs every few seconds and would otherwise repeat it.
+  let diskFullLogged = false;
+  const noteDiskFull = (): void => {
+    if (diskFullLogged) return;
+    diskFullLogged = true;
+    logActivity(deps.db, { level: "warn", scope: "download", releaseId: null, message: diskSpaceMessage(readDiskSpace(deps.db, dirs, deps.freeSpace)) });
+  };
+  const clearDiskFull = (): void => {
+    diskFullLogged = false;
+  };
 
   // Other sources first. The failed source is tried again only when no other source has the files.
   // `freshBudget` is set by a user action: their click starts the attempts over. The timer must not pass it.
   const retryRelease = async (releaseId: number, freshBudget: boolean): Promise<RetryOutcome> => {
     await adoptFailedDownloads(deps, releaseId);
     if (freshBudget) resetAutoRetryAttempts(deps.db, releaseId);
+    // A retry writes the same bytes back to the same volume, so it is gated exactly like a first queue.
+    guard();
     await failOverRelease(deps, releaseId);
     let heldForSkippedPeers = 0;
     if (requireReleaseStatus(deps, releaseId).status === RELEASE_STATUS.failed) {
@@ -59,6 +78,8 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
     skippedPeers: (usernames) => skippedPeersAmong(deps.clock, usernames),
     // A source that fails at once (offline, refused by slskd) hands its files to the next source right away.
     queue: async (releaseId, input) => {
+      guard();
+      clearDiskFull();
       await queueCandidate(deps, releaseId, input);
       // After the call, so a rejected queue leaves the budget of an exhausted release alone.
       resetAutoRetryAttempts(deps.db, releaseId);
@@ -67,6 +88,8 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
     },
     // Pressed by the user, so the release gets a fresh budget of automatic attempts.
     mix: async (releaseId, picks) => {
+      guard();
+      clearDiskFull();
       await queueMix(deps, releaseId, picks);
       resetAutoRetryAttempts(deps.db, releaseId);
       await failOverRelease(deps, releaseId);
@@ -78,9 +101,17 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
     pollOnce: async () => {
       await linkMonitor.check();
       await pollDownloads(deps);
-      // After the poll, so a release that just failed is settled and in the list of candidates for a retry.
-      await autoRetryFailedReleases(deps.db, (releaseId) => retryRelease(releaseId, false));
+      // Auto-retry is a timer, so a full disk must pause it rather than make it fail loudly every few seconds.
+      const space = readDiskSpace(deps.db, dirs, deps.freeSpace);
+      if (!space.ok) {
+        noteDiskFull();
+      } else {
+        clearDiskFull();
+        // After the poll, so a release that just failed is settled and in the list of candidates for a retry.
+        await autoRetryFailedReleases(deps.db, (releaseId) => retryRelease(releaseId, false));
+      }
     },
+    diskSpace: () => readDiskSpace(deps.db, dirs, deps.freeSpace),
     recover: () => {
       const interrupted = markInterruptedDownloads(deps);
       const stuck = deps.db

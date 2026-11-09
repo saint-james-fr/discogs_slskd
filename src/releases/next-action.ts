@@ -88,7 +88,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "compare",
         headline: "Sources disagree",
-        detail: "Neither source is perfect — compare before you take one.",
+        detail: "Quality vs. completeness.",
         label: "Compare",
         tone: "warn",
       };
@@ -97,7 +97,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "take_anyway",
         headline: "Under your floor",
-        detail: "Only sources below your quality floor were offered.",
+        detail: "No source meets your floor.",
         label: "Take anyway",
         tone: "warn",
       };
@@ -126,7 +126,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "review",
         headline: "Could not file",
-        detail: statusMessage ?? "Finished download could not be moved into the library.",
+        detail: statusMessage ?? "Not moved into the library.",
         label: "See details",
         tone: "bad",
       };
@@ -136,7 +136,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     return {
       kind: isSearch ? "fix_terms" : "try_peer",
       headline: shortHeadline,
-      detail: statusMessage ?? (isSearch ? "Change the terms and hunt again." : "Try another peer or hunt again."),
+      detail: statusMessage ?? (isSearch ? "Terms need a change." : "Another peer may work."),
       label: isSearch ? "Fix the terms" : "Try another peer",
       tone: "bad",
     };

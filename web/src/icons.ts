@@ -16,6 +16,7 @@ export const ICON_PATHS = {
   "minus-circle": [CIRCLE, "M8 12h8"],
   refresh: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"],
   list: ["M8 6h13", "M8 12h13", "M8 18h13", "M3 6h.01", "M3 12h.01", "M3 18h.01"],
+  menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
   check: ["M20 6L9 17l-5-5"],
   music: ["M9 18V5l12-2v13", "M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z"],
   plus: ["M12 5v14", "M5 12h14"],

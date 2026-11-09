@@ -13,9 +13,42 @@
   top: 8px;
 }
 
+/* The subnav is a rail, not a column of buttons: no page-button chrome (styles.css gives every button a
+   border and a surface), the same hover/current treatment as the rail's own subnav. */
 .settings-subnav .menu-subnav a,
 .settings-subnav .menu-subnav button {
-  padding-inline-start: 9px;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg-2);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: start;
+  box-shadow: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .settings-subnav .menu-subnav a:hover,
+  .settings-subnav .menu-subnav button:not(:disabled):hover {
+    background: var(--panel-2);
+    border: 0;
+    color: var(--fg);
+  }
+}
+
+.settings-subnav .menu-subnav a[aria-current="page"],
+.settings-subnav .menu-subnav button[aria-current="page"] {
+  background: var(--panel);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 0.5px var(--line-2);
 }
 
 .settings-main {

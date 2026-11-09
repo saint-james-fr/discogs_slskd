@@ -104,6 +104,8 @@
   --control-h: 24px;
   --control-font: 12px;
   --control-pad-x: 10px;
+  /* Standalone buttons, inputs and selects. The only other control height. */
+  --control-h-md: 28px;
   /* Motion — Emil-style curves; use these instead of CSS keyword easings in UI. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

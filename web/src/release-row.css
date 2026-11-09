@@ -1,5 +1,14 @@
 /* Shared list row grid — header, body rows and footers line up (plan §5.1). */
 
+/* Every release list, in whichever view owns it. Kept here because a component's <style scoped> never
+   reaches a list rendered by another view. */
+.releases {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 0.5px solid var(--hairline);
+}
+
 .release-grid .thumb-cell {
   flex-shrink: 0;
 }
@@ -125,17 +134,23 @@
   white-space: nowrap;
 }
 
+/* Stacked rows always run compact: a phone has no room for the metadata line, and the row is what the
+   user scrolls past. Two lines — title, then state beside its action. */
 @media (max-width: 640px) {
   .release-grid {
-    grid-template-columns: var(--col-check, 26px) var(--col-cover, 36px) minmax(0, 1fr);
+    grid-template-columns: var(--col-check, 26px) var(--col-cover, 36px) minmax(0, 1fr) auto;
     grid-template-areas:
-      "check cover rec"
-      "state state state"
-      "act act act";
+      "check cover rec rec"
+      "check cover state act";
     column-gap: 8px;
-    row-gap: 6px;
-    padding: 8px 4px;
+    row-gap: 2px;
+    padding: 6px 4px;
     align-items: center;
+  }
+
+  .release-grid .rec-meta,
+  .release-grid .state-detail {
+    display: none;
   }
 
   .release-grid > input[type="checkbox"],
@@ -168,7 +183,10 @@
   }
 }
 
-/* Fixed-height virtual rows: never paint outside the slot. */
-.virtual-list > .release {
-  overflow: hidden;
+/* Fixed-height virtual rows: never paint outside the slot. Stacked mobile rows are in normal flow
+   (use-virtual-window-list.ts renders them unpositioned), so the row's own editor may grow. */
+@media (min-width: 641px) {
+  .virtual-list > .release {
+    overflow: hidden;
+  }
 }

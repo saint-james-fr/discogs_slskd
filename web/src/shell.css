@@ -1,4 +1,4 @@
-/* Window shell — rail + main. The native Electron title bar stays outside this. */
+/* Window shell — rail + main. Matches docs/research/drafts/assets/draft.css (.rail, .nav, .subnav). */
 
 .app {
   min-height: 100vh;
@@ -28,19 +28,29 @@
 }
 
 .rail {
+  --rail-pad-x: 9px;
+  --rail-leading-w: 16px;
+  --rail-gap: 9px;
+  /* Submenu labels align with branch titles (icon + gap). */
+  --rail-subnav-inset: calc(var(--rail-pad-x) + var(--rail-leading-w) + var(--rail-gap));
+  /* Fits 4-digit counts; shared by section headers and submenu rows */
+  --rail-count-w: 2.75rem;
+
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 10px;
+  gap: 2px;
+  padding: 8px;
   border-right: 0.5px solid var(--line);
   min-width: 0;
   overflow-x: clip;
 }
 
+/* Grows to fill the rail so `.rail-foot`'s `margin-top: auto` has a box to push against. */
 .rail-nav {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
@@ -48,47 +58,66 @@
   min-width: 0;
 }
 
-.rail-parent {
+.rail-branch + .rail-branch {
+  margin-top: 2px;
+}
+
+/* Section header — labels + counts; navigation is only on submenu rows. */
+.rail-branch-head {
   display: grid;
-  grid-template-columns: 14px 18px minmax(0, 1fr) auto auto;
+  grid-template-columns: var(--rail-leading-w) minmax(0, 1fr) var(--rail-count-w);
   align-items: center;
-  gap: 8px;
+  gap: var(--rail-gap);
+  box-sizing: border-box;
   width: 100%;
+  min-height: 28px;
   margin: 0;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--fg-2);
-  font-size: 13px;
-  font-weight: 400;
-  text-align: start;
-  cursor: pointer;
-  box-shadow: none;
-  transition:
-    background-color var(--duration-fast, 150ms) var(--ease-out, ease),
-    color var(--duration-fast, 150ms) var(--ease-out, ease);
-}
-
-.rail-parent svg {
-  width: 16px;
-  height: 16px;
-}
-
-.rail-chevron {
-  width: 12px !important;
-  height: 12px !important;
+  padding: 4px var(--rail-pad-x) 2px;
   color: var(--fg-3);
-  transition: transform var(--duration-fast) var(--ease-out);
+  font-size: 11px;
+  font-weight: 550;
+  user-select: none;
+  pointer-events: none;
 }
 
-.rail-branch.open .rail-chevron {
-  transform: rotate(90deg);
+.rail-leading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--rail-leading-w);
+  flex-shrink: 0;
 }
 
-.rail-branch.active > .rail-parent {
-  color: var(--fg);
-  font-weight: 600;
+.rail-icon {
+  width: 14px !important;
+  height: 14px !important;
+  flex-shrink: 0;
+  color: var(--fg-3);
+  opacity: 0.9;
+}
+
+.rail-branch.active > .rail-branch-head {
+  color: var(--fg-2);
+}
+
+.rail-branch.active > .rail-branch-head .rail-icon {
+  color: var(--accent);
+}
+
+.rail-branch-head .rail-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.rail .menu-subnav .rail-label {
+  text-transform: none;
+  font-size: 13px;
+  font-weight: inherit;
+  letter-spacing: normal;
 }
 
 .rail-label {
@@ -98,26 +127,26 @@
   white-space: nowrap;
 }
 
-/* draft.css: .subnav — children sit under the parent disclosure column */
 .menu-subnav {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 0 0 2px;
+  margin: 1px 0 3px;
+  padding: 0;
   min-width: 0;
 }
 
-.menu-subnav a,
-.menu-subnav button {
+.rail .menu-subnav a,
+.rail .menu-subnav button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(0, 1fr) var(--rail-count-w);
+  column-gap: var(--rail-gap);
   align-items: center;
-  gap: 8px;
   width: 100%;
-  max-width: 100%;
   box-sizing: border-box;
   margin: 0;
-  padding: 6px 8px 6px 40px;
+  padding: 5px var(--rail-pad-x) 5px var(--rail-subnav-inset);
+  min-height: 28px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -133,9 +162,24 @@
     color var(--duration-fast, 150ms) var(--ease-out, ease);
 }
 
+.rail .menu-subnav a > .rail-label,
+.rail .menu-subnav button > .rail-label {
+  grid-column: 1;
+  min-width: 0;
+  text-align: start;
+}
+
+.rail .menu-subnav a > .count,
+.rail .menu-subnav button > .count {
+  grid-column: 2;
+  justify-self: stretch;
+  margin: 0;
+  text-align: end;
+}
+
 .menu-subheading {
   margin: 9px 0 3px;
-  padding: 0 40px;
+  padding: 0 var(--rail-subnav-inset);
   color: var(--fg-3);
   font-size: 10.5px;
   font-weight: 650;
@@ -145,7 +189,7 @@
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  padding: 0 0 8px;
+  padding: 2px 0 10px;
 }
 
 .rail-brand-wrap .brand {
@@ -153,20 +197,16 @@
   max-width: 100%;
 }
 
-.rail-dest {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .rail-foot a,
-.rail-foot button,
-.rail-brand-wrap a {
+.rail-foot button {
   display: grid;
-  grid-template-columns: 18px 1fr auto;
+  grid-template-columns: 22px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  box-sizing: border-box;
+  column-gap: 9px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 9px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -182,78 +222,72 @@
     color var(--duration-fast, 150ms) var(--ease-out, ease);
 }
 
-.rail-foot button {
-  box-sizing: border-box;
-  width: 100%;
-}
-
 .rail-foot a svg,
-.rail-foot button svg,
-.rail-brand-wrap a svg {
+.rail-foot button svg {
   width: 16px;
   height: 16px;
+  color: var(--fg-3);
 }
 
-/* Must beat the foot link rule — submenu rows are label + count only (no icon column). */
-.rail .menu-subnav a,
-.rail .menu-subnav button {
-  grid-template-columns: minmax(0, 1fr) max-content;
-  padding: 6px 8px 6px 40px;
-}
-
-.rail .menu-subnav a > .rail-label,
-.rail .menu-subnav button > .rail-label {
-  grid-column: 1;
-  min-width: 0;
-}
-
-.rail .menu-subnav a > .count,
-.rail .menu-subnav button > .count {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  display: block;
-}
-
+/* Counts are facts — grey tabular numbers (draft .nav .n). Needs you alone is accented. */
 .rail .count {
-  min-width: 0;
-  padding: 0 6px;
-  border-radius: 4px;
-  border: 0.5px solid var(--hairline);
-  background: var(--panel);
-  color: var(--fg);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-3);
   font-size: 11px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-weight: 500;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
-.rail-parent > .count,
-.rail-foot a > .count,
-.rail-foot button > .count {
-  display: block;
-  justify-self: end;
+.rail-branch-head > .count {
+  grid-column: 3;
+  justify-self: stretch;
+  text-align: end;
+  font-weight: 600;
 }
 
-.rail-foot a[aria-current="page"] .count {
+.rail .count.live,
+.rail .menu-subnav a[aria-current="page"] > .count {
+  color: var(--accent);
+  font-weight: 650;
+  background: transparent;
+}
+
+/* Menu button: only the narrow top bar uses it (responsive.css decides when it shows).
+   styles.css excludes it from the global `button:not(.rail-parent)` chrome. */
+.rail-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--fg-2);
+  box-shadow: none;
+  cursor: pointer;
 }
 
-.rail .count.live {
-  color: var(--accent-on-soft);
-  background: var(--accent-soft);
+/* `.rail` prefix: AppIcon's own scoped rule (`width: 1em`) is more specific than `.rail-toggle svg`.
+   No `color` here — the icon inherits the button's, so hover and focus tint it. */
+.rail .rail-toggle svg {
+  width: 18px;
+  height: 18px;
 }
-
 .rail-foot {
   margin-top: auto;
   padding-top: 8px;
   border-top: 0.5px solid var(--line);
-}
-
-.rail-palette-hint {
-  padding: 8px;
-  color: var(--fg-2);
-  font-size: 12px;
+  /* `grid` + a gap: without it the two rows stack flush and their hover fills fuse into one
+     block. 4px is half the group's own 8px inset — a visible break, still one group. */
+  display: grid;
+  gap: 4px;
 }
 
 .main {
@@ -264,61 +298,13 @@
   padding: 16px 20px 88px;
 }
 
-/* hunt-stages sizing lives in macos-native.css with other segmented controls */
-
+/* Below the labelled rail the shell is a single column: the bar takes its content height and the page
+   fills the rest. `auto` alone would stretch the bar to fill the row, leaving the icons floating in a
+   tall header. */
 @media (max-width: 1180px) {
-  :root {
-    --rail: 56px;
-  }
-
-  .rail-foot a,
-  .rail-foot button {
-    grid-template-columns: 1fr;
-    justify-items: center;
-    padding: 8px;
-    font-size: 0;
-  }
-
-  .rail-foot a svg,
-  .rail-foot button svg {
-    width: 18px;
-    height: 18px;
-  }
-
-  .rail .count {
-    display: none;
-  }
-
-  .rail-brand-wrap .brand-name {
-    display: none;
-  }
-
-  .rail-palette-hint {
-    display: none;
-  }
-
-  .rail-nav .menu-subnav {
-    display: none;
-  }
-
-  .rail-branch .rail-parent {
-    grid-template-columns: 1fr;
-    justify-items: center;
-    padding: 8px;
-    font-size: 0;
-  }
-
-  .rail-branch .rail-chevron,
-  .rail-branch .rail-label,
-  .rail-branch .rail-kbd,
-  .rail-branch .count {
-    display: none;
-  }
-}
-
-@media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .rail {

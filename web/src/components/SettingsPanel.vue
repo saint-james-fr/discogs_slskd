@@ -10,9 +10,11 @@ import {
   MIN_AUTO_RETRY_MINUTES,
 } from "../../../src/settings/auto-retry-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
+import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
+import type { DiskSpaceReport } from "../../../src/downloads/disk-guard.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
-import { TIER_LABELS } from "../format.ts";
+import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
+import { TIER_LABELS, formatBytes } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import MonitorView from "./MonitorView.vue";
 import { useToast } from "../composables/use-toast.ts";
@@ -168,6 +170,12 @@ const dragOver = ref<number | null>(null);
 // Failed downloads retried on a timer.
 const draftAutoRetry = ref(false);
 const draftAutoRetryMinutes = ref(30);
+const draftDiskGuard = ref(true);
+const draftMinFreeGb = ref(50);
+// Read live from /api/disk-space, so the bar follows the disk instead of a number frozen at page load.
+const diskReport = ref<DiskSpaceReport | null>(null);
+const isCheckingDisk = ref(false);
+const diskCheckError = ref<string | null>(null);
 // Read at startup by the mover. A save here does nothing until the next boot.
 const draftLibraryDir = ref("");
 const connectionCheck = ref<SetupCheck | null>(null);
@@ -178,7 +186,6 @@ const saveError = ref<string | null>(null);
 const checkError = ref<string | null>(null);
 const pickError = ref<string | null>(null);
 const isSaving = ref(false);
-const savedNotice = ref(false);
 const settingsHydrated = ref(false);
 
 const tierLabel = (tier: QualityTier): string => TIER_LABELS[tier] ?? tier;
@@ -216,9 +223,21 @@ const pageDirty = computed(
 const libraryDirty = computed(
   () => settings.value !== null && draftLibraryDir.value.trim() !== settings.value.libraryDir,
 );
+const diskDirty = computed(
+  () =>
+    settings.value !== null &&
+    (draftDiskGuard.value !== settings.value.diskSpace.enabled ||
+      draftMinFreeGb.value !== settings.value.diskSpace.minFreeGb),
+);
 
 const isDirty = computed(
-  () => matchDirty.value || qualityDirty.value || retryDirty.value || pageDirty.value || libraryDirty.value,
+  () =>
+    matchDirty.value ||
+    qualityDirty.value ||
+    retryDirty.value ||
+    pageDirty.value ||
+    libraryDirty.value ||
+    diskDirty.value,
 );
 
 // Said at save time, and only for what actually changed. Each setting takes effect on a different clock.
@@ -229,7 +248,49 @@ const pendingNotes = computed(() => {
   if (retryDirty.value) notes.push("Auto-retry applies on the next check.");
   if (pageDirty.value) notes.push("Page size applies to Collection and Downloads now.");
   if (libraryDirty.value) notes.push("The library folder applies after a restart.");
+  if (diskDirty.value) notes.push("The disk limit applies to the next download.");
   return notes;
+});
+
+const GB = 1024 ** 3;
+
+// How far each volume is from the limit, as a percentage of what the bar shows (0 = full, 100 = empty).
+// The bar's scale is the volume's own size, with the limit drawn as a line on it, so a 50 GB reserve on a 1 TB
+// disk sits near the left and a nearly empty disk reads as nearly full width.
+const diskVolumes = computed(() => {
+  const report = diskReport.value;
+  if (report === null) return [];
+  return report.volumes.map((volume) => {
+    const total = volume.totalBytes ?? 0;
+    const free = volume.freeBytes;
+    const usedPct = total > 0 && free !== null ? Math.min(100, Math.max(0, ((total - free) / total) * 100)) : 0;
+    const limitPct = total > 0 ? Math.min(100, (report.minFreeGb * GB) / total * 100) : 0;
+    return {
+      ...volume,
+      usedPct,
+      // The limit line, measured from the left edge like usedPct, so both share one axis.
+      limitPct,
+      isShort: free !== null && free < report.minFreeGb * GB,
+      freeLabel: free === null ? "unknown" : formatBytes(free),
+      totalLabel: total === 0 ? "unknown" : formatBytes(total),
+    };
+  });
+});
+
+const diskHeadroom = computed(() => {
+  const report = diskReport.value;
+  if (report === null || report.tightest === null || report.tightest.freeBytes === null) return null;
+  const spare = report.tightest.freeBytes - draftMinFreeGb.value * GB;
+  return { spareBytes: spare, label: report.tightest.label.toLowerCase(), short: spare < 0 };
+});
+
+const diskHint = computed(() => {
+  const headroom = diskHeadroom.value;
+  if (headroom === null) return "This folder could not be read, so nothing is blocked.";
+  if (headroom.short) {
+    return `Below the limit by ${formatBytes(Math.abs(headroom.spareBytes))} — downloads wait until ${headroom.label} frees up.`;
+  }
+  return `${formatBytes(headroom.spareBytes)} spare — downloads start normally.`;
 });
 
 const catalogHint = computed(() =>
@@ -248,6 +309,10 @@ const applySettings = (next: SettingsResponse): void => {
   draftAutoRetry.value = next.autoRetry.enabled;
   draftAutoRetryMinutes.value = next.autoRetry.minutes;
   draftLibraryDir.value = next.libraryDir;
+  draftDiskGuard.value = next.diskSpace.enabled;
+  draftMinFreeGb.value = next.diskSpace.minFreeGb;
+  // The settings read carries a fresh report, so the bar is correct the moment the screen opens.
+  diskReport.value = next.diskSpace.report;
 };
 
 const reorderTier = (from: number, to: number): void => {
@@ -304,10 +369,6 @@ const load = async (): Promise<void> => {
   }
 };
 
-watch(isDirty, (dirty) => {
-  if (dirty) savedNotice.value = false;
-});
-
 watchDebounced(
   isDirty,
   (dirty) => {
@@ -320,7 +381,6 @@ watchDebounced(
 const save = async (): Promise<void> => {
   isSaving.value = true;
   saveError.value = null;
-  savedNotice.value = false;
   try {
     const next = await saveSettings({
       mode: draftMode.value,
@@ -329,17 +389,31 @@ const save = async (): Promise<void> => {
       tierOrder: draftTierOrder.value,
       floorTier: draftFloorTier.value,
       autoRetry: { enabled: draftAutoRetry.value, minutes: draftAutoRetryMinutes.value },
+      diskSpace: { enabled: draftDiskGuard.value, minFreeGb: draftMinFreeGb.value },
       libraryDir: draftLibraryDir.value.trim(),
     });
     applySettings(next);
     emit("saved", next);
-    savedNotice.value = true;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     saveError.value = message;
     toast.push(message, "error", 4500);
   } finally {
     isSaving.value = false;
+  }
+};
+
+// The disk fills while the app runs, so this is asked again on demand rather than polled.
+const refreshDisk = async (): Promise<void> => {
+  if (isCheckingDisk.value) return;
+  isCheckingDisk.value = true;
+  diskCheckError.value = null;
+  try {
+    diskReport.value = await fetchDiskSpace();
+  } catch (error) {
+    diskCheckError.value = error instanceof Error ? error.message : "The disk could not be read.";
+  } finally {
+    isCheckingDisk.value = false;
   }
 };
 
@@ -446,7 +520,7 @@ onUnmounted(stopCoversPoll);
             v-for="entry in settingsSections"
             :key="entry.id"
             type="button"
-            :aria-current="activeSection === entry.id ? 'page' : undefined"
+            :aria-current="activeSection === entry.id && !props.openDiagnostics ? 'page' : undefined"
             @click="jumpSection(entry.id)"
           >
             {{ entry.label }}
@@ -589,37 +663,38 @@ onUnmounted(stopCoversPoll);
       <section v-show="activeSection === 'hunting'" class="settings-page">
       <h2 id="settings-hunting"><AppIcon name="sliders" /> Hunting rules</h2>
       <p class="when">The next search uses this. A search already running keeps the rules it started with.</p>
-      <fieldset class="choices">
-        <legend>How a folder matches</legend>
-        <label class="choice" :class="{ active: draftMode === 'strict' }">
-          <input
-            type="radio"
-            name="match-mode"
-            :checked="draftMode === 'strict'"
-            @change="draftMode = 'strict'"
-          />
-          <span>
-            <strong>Strict</strong>
-            Artist and title must both appear, as whole phrases, in the folder name. Fewer results, fewer wrong albums.
-          </span>
+      <div class="block">
+        <fieldset class="choices">
+          <legend>How a folder matches</legend>          <label class="choice">
+            <input
+              type="radio"
+              name="match-mode"
+              :checked="draftMode === 'strict'"
+              @change="draftMode = 'strict'"
+            />
+            <span>
+              <strong>Strict</strong>
+              Artist and title must both appear, as whole phrases, in the folder name. Fewer results, fewer wrong albums.
+            </span>
+          </label>
+          <label class="choice">
+            <input
+              type="radio"
+              name="match-mode"
+              :checked="draftMode === 'loose'"
+              @change="draftMode = 'loose'"
+            />
+            <span>
+              <strong>Loose</strong>
+              Most of the artist and title words are enough. More results, more wrong albums.
+            </span>
+          </label>
+        </fieldset>
+        <label class="option">
+          <input v-model="draftCatalogSignal" type="checkbox" />
+          <span>Let a catalog number in the folder name raise the score.</span>
         </label>
-        <label class="choice" :class="{ active: draftMode === 'loose' }">
-          <input
-            type="radio"
-            name="match-mode"
-            :checked="draftMode === 'loose'"
-            @change="draftMode = 'loose'"
-          />
-          <span>
-            <strong>Loose</strong>
-            Most of the artist and title words are enough. More results, more wrong albums.
-          </span>
-        </label>
-      </fieldset>
-      <label class="option">
-        <input v-model="draftCatalogSignal" type="checkbox" />
-        <span>Count a catalog number found in the folder name.</span>
-      </label>
+      </div>
       <p class="when">{{ catalogHint }}</p>
       </section>
 
@@ -629,8 +704,8 @@ onUnmounted(stopCoversPoll);
         Applies as soon as you change it, including candidates already found. Download best takes the top row whose source
         is available, and skips a release whose best match is under the cutoff.
       </p>
-      <fieldset class="group">
-        <legend>Preference</legend>
+      <h3 class="block-title">Preference</h3>
+      <div class="block">
         <label class="field">
           <span>Cutoff</span>
           <select
@@ -669,7 +744,7 @@ onUnmounted(stopCoversPoll);
             </span>
           </li>
         </ol>
-      </fieldset>
+      </div>
       <p class="when">
         The cutoff is the worst quality Download best will send on its own. Lower rows stay in the list, marked, and
         you send them yourself. Drag a row to change the order; that changes what sits under the cutoff.
@@ -677,22 +752,24 @@ onUnmounted(stopCoversPoll);
 
       <h2><AppIcon name="refresh" /> Failed downloads</h2>
       <p class="when">Applies on the next check. No restart.</p>
-      <label class="option">
-        <input v-model="draftAutoRetry" type="checkbox" />
-        <span>Retry failed downloads on a timer.</span>
-      </label>
-      <label class="field" :class="{ dim: !draftAutoRetry }">
-        <span>First wait</span>
-        <input
-          v-model.number="draftAutoRetryMinutes"
-          type="number"
-          :min="MIN_AUTO_RETRY_MINUTES"
-          :max="MAX_AUTO_RETRY_MINUTES"
-          :disabled="!draftAutoRetry"
-          class="minutes"
-        />
-        <span>minutes</span>
-      </label>
+      <div class="block">
+        <label class="option">
+          <input v-model="draftAutoRetry" type="checkbox" />
+          <span>Retry failed downloads on a timer.</span>
+        </label>
+        <label class="field" :class="{ dim: !draftAutoRetry }">
+          <span>First wait</span>
+          <input
+            v-model.number="draftAutoRetryMinutes"
+            type="number"
+            :min="MIN_AUTO_RETRY_MINUTES"
+            :max="MAX_AUTO_RETRY_MINUTES"
+            :disabled="!draftAutoRetry"
+            class="minutes"
+          />
+          <span>minutes</span>
+        </label>
+      </div>
       <p class="when">
         Then twice as long each try, up to a day, and stop after {{ MAX_AUTO_RETRY_ATTEMPTS }}. Each try asks other
         sources first, then the same peer again. Retry by hand starts the count over. A failed search is not retried.
@@ -702,42 +779,109 @@ onUnmounted(stopCoversPoll);
       <section v-show="activeSection === 'lists'" class="settings-page">
       <h2 id="settings-lists"><AppIcon name="list" /> Lists &amp; appearance</h2>
       <p class="when">Page size applies when you save. Appearance changes right away and stays on this browser.</p>
-      <div class="field">
-        <span>Appearance</span>
-        <div class="appearance" role="radiogroup" aria-label="Appearance">
-          <button
-            v-for="option in THEME_OPTIONS"
-            :key="option.id"
-            type="button"
-            :class="{ active: theme === option.id }"
-            :aria-pressed="theme === option.id"
-            @click="setTheme(option.id)"
-          >
-            <AppIcon :name="option.icon" />
-            {{ option.label }}
-          </button>
+      <div class="block">
+        <div class="field">
+          <span>Appearance</span>
+          <div class="appearance" role="radiogroup" aria-label="Appearance">
+            <button
+              v-for="option in THEME_OPTIONS"
+              :key="option.id"
+              type="button"
+              :class="{ active: theme === option.id }"
+              :aria-pressed="theme === option.id"
+              @click="setTheme(option.id)"
+            >
+              <AppIcon :name="option.icon" />
+              {{ option.label }}
+            </button>
+          </div>
         </div>
+        <label class="field">
+          <span>Releases per page</span>
+          <select v-model.number="draftPageSize">
+            <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
+          </select>
+        </label>
       </div>
-      <label class="field">
-        <span>Releases per page</span>
-        <select v-model.number="draftPageSize">
-          <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
-        </select>
-      </label>
       </section>
 
       <section v-show="activeSection === 'library'" class="settings-page">
       <h2 id="settings-library"><AppIcon name="folder" /> Library files</h2>
       <p class="when">Finished albums are filed here as Artist - Title. Restart after saving. The mover reads this path at startup.</p>
-      <label class="field">
-        <span>Folder</span>
-        <input v-model="draftLibraryDir" type="text" spellcheck="false" class="path-input" />
-        <button type="button" :disabled="isPicking" @click="browseLibrary">
-          <AppIcon name="folder" />
-          {{ isPicking ? "Choosing…" : "Browse" }}
-        </button>
-      </label>
+      <div class="block">
+        <label class="field">
+          <span>Folder</span>
+          <input v-model="draftLibraryDir" type="text" spellcheck="false" class="path-input" />
+          <button type="button" :disabled="isPicking" @click="browseLibrary">
+            <AppIcon name="folder" />
+            {{ isPicking ? "Choosing…" : "Browse" }}
+          </button>
+        </label>
+      </div>
       <p v-if="pickError" class="error" role="alert">{{ pickError }}</p>
+
+      <h2><AppIcon name="save" /> Disk space</h2>
+      <p class="when">
+        Downloads are held back before they start when the disk gets tight. The check watches both the folder slskd
+        writes to and the library it moves into, because they can be different disks.
+      </p>
+      <div class="block">
+        <label class="field check-row">
+          <input v-model="draftDiskGuard" type="checkbox" />
+          <span>
+            Keep some space free
+            <span class="muted">
+              With this off, a download starts whatever the disk says. Turning it back on applies to the next one.
+            </span>
+          </span>
+        </label>
+        <label class="field">
+          <span>Keep free</span>
+          <input
+            v-model.number="draftMinFreeGb"
+            type="number"
+            :min="MIN_FREE_DISK_GB"
+            :max="MAX_FREE_DISK_GB"
+            step="1"
+            :disabled="!draftDiskGuard"
+            class="gb-input"
+          />
+          <span class="muted">GB</span>
+        </label>
+        <p v-if="draftDiskGuard" :class="diskHeadroom?.short ? 'error' : 'notice success'" role="status">{{ diskHint }}</p>
+
+        <div v-if="diskVolumes.length > 0" class="disk-volumes">
+          <div v-for="volume in diskVolumes" :key="volume.id" class="disk-volume">
+            <div class="disk-head">
+              <strong>{{ volume.label }}</strong>
+              <span :class="volume.isShort && draftDiskGuard ? 'disk-short' : 'muted'">
+                {{ volume.freeLabel }} free of {{ volume.totalLabel }}
+              </span>
+            </div>
+            <!-- Two layers on one axis: used space as the filled part, the reserve as the line it must not cross. -->
+            <div
+              class="disk-bar"
+              role="img"
+              :aria-label="`${volume.label}: ${volume.freeLabel} free of ${volume.totalLabel}, keeping ${draftMinFreeGb} GB free`"
+            >
+              <span
+                class="disk-used"
+                :class="{ short: volume.isShort && draftDiskGuard }"
+                :style="{ transform: `scaleX(${volume.usedPct / 100})` }"
+              ></span>
+              <span class="disk-limit" :style="{ left: `${100 - volume.limitPct}%` }"></span>
+            </div>
+            <p class="disk-path">{{ volume.path }}</p>
+          </div>
+        </div>
+        <div class="cleanup-actions">
+          <button type="button" :disabled="isCheckingDisk" @click="refreshDisk">
+            <AppIcon name="refresh" />
+            {{ isCheckingDisk ? "Reading…" : "Check disk now" }}
+          </button>
+        </div>
+      </div>
+      <p v-if="diskCheckError" class="error" role="alert">{{ diskCheckError }}</p>
 
       <h2><AppIcon name="music" /> Cover art</h2>
       <p class="when">
@@ -818,19 +962,11 @@ onUnmounted(stopCoversPoll);
       </div>
       </section>
 
-      <div
-        v-if="isSaving || pendingNotes.length > 0 || savedNotice"
-        class="save-footer"
-        role="status"
-      >
+      <div v-if="isSaving || pendingNotes.length > 0" class="save-footer" role="status">
         <p v-if="isSaving" class="notice">Saving…</p>
-        <ul v-else-if="pendingNotes.length > 0" class="pending">
+        <ul v-else class="pending">
           <li v-for="note in pendingNotes" :key="note">{{ note }}</li>
         </ul>
-        <p v-else class="notice success">
-          <AppIcon name="check" />
-          Saved.
-        </p>
       </div>
       <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
       </div>
@@ -857,7 +993,6 @@ h2 {
   color: var(--muted);
   font-size: 13px;
 }
-.group,
 .block {
   border: 0.5px solid var(--hairline);
   border-radius: 8px;
@@ -866,54 +1001,65 @@ h2 {
   padding: 12px;
   margin: 0 0 8px;
 }
-legend {
-  font-size: 13px;
+/* A heading that names the card below it, instead of a legend that rides the card's own top border. */
+.block-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
-  padding: 0 8px;
 }
+/* Radio rows, not cards: the card already frames the group, so a second border inside it is the
+   "cards in cards" look. Same row rhythm as .field and .option below it. */
 .choices {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 0 16px;
   border: none;
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   padding: 0;
+}
+.choices legend {
+  grid-column: 1 / -1;
+  margin: 0 0 4px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 .choice {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  padding: 12px;
-  border: 0.5px solid var(--hairline);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  box-sizing: border-box;
+  padding: 6px 0;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
   cursor: pointer;
-}
-.choice.active {
-  border-color: var(--accent-border);
-  background: var(--accent-bg);
 }
 .choice strong {
   display: block;
-  font-size: 14px;
   margin-bottom: 2px;
 }
+.choice:has(input:checked) strong {
+  color: var(--accent-on-soft);
+}
 .choice input {
-  margin-top: 3px;
+  margin: 2px 0 0;
+  flex-shrink: 0;
 }
 .option {
   display: flex;
   gap: 8px;
   align-items: flex-start;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 0;
   font-size: 13px;
-  padding: 8px 0;
   cursor: pointer;
 }
 .option input {
-  margin-top: 3px;
+  margin: 2px 0 0;
+  flex-shrink: 0;
 }
 .field + .tiers {
   margin-top: 8px;
@@ -923,8 +1069,8 @@ legend {
   align-items: center;
   gap: 16px;
   box-sizing: border-box;
-  min-height: 44px;
-  padding: 8px 0;
+  min-height: 40px;
+  padding: 6px 0;
   border-bottom: 0.5px solid var(--hairline);
   font-size: 13px;
 }
@@ -934,13 +1080,16 @@ legend {
 .field > :first-child {
   flex: 0 0 11rem;
 }
-.appearance {
-  display: inline-flex;
+/* A checkbox row is not a label/control row: the box is the control, so it must not take the label column. */
+.field.check-row {
+  align-items: flex-start;
+  gap: 8px;
 }
-.appearance button {
-  gap: 6px;
-  font-size: 13px;
+.field.check-row > :first-child {
+  flex: 0 0 auto;
+  margin-top: 2px;
 }
+/* .appearance is a global segmented control (macos-native.css); only the icon size is local. */
 .appearance button svg {
   width: 16px;
   height: 16px;
@@ -1022,6 +1171,62 @@ legend {
 .cleanup-report ul {
   margin: 4px 0;
   padding-left: 18px;
+}
+/* Two layers on one axis: the used part grows from the left, the reserve line sits where free space runs out. */
+.disk-volumes {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+}
+.disk-volume {
+  display: grid;
+  gap: 4px;
+}
+.disk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.disk-short {
+  color: var(--danger);
+  font-weight: 500;
+}
+.disk-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--hover);
+  overflow: hidden;
+}
+.disk-used {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent-text);
+  transform-origin: left center;
+  transition: transform 220ms linear;
+}
+.disk-used.short {
+  background: var(--danger);
+}
+.disk-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--fg);
+  opacity: 0.55;
+}
+.disk-path {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.gb-input {
+  width: 6.5rem;
 }
 .notice.success {
   display: inline-flex;

@@ -124,7 +124,9 @@ const liveTotalsFor = (
   return totals;
 };
 
-// One row per release with an active or failed transfer, most urgent first.
+// One row per release with an active or failed transfer, newest release id first within each status.
+// Not ordered by r.updated_at: a poll's settle rewrites that column every few seconds for every in-progress release,
+// so the order moved on each refetch and anything naming the first row (the footer) flipped between transfers.
 // telemetry holds the live progress of the pending downloads (see readPendingTelemetry).
 export const readActiveDownloads = (db: DatabaseSync, telemetry: Map<number, Telemetry>): ActiveDownload[] => {
   const marks = DOWNLOAD_STATUSES.map(() => "?").join(", ");
@@ -143,7 +145,7 @@ export const readActiveDownloads = (db: DatabaseSync, telemetry: Map<number, Tel
        JOIN candidates c ON c.id = cf.candidate_id
        WHERE r.status IN (${marks})
        GROUP BY r.release_id
-       ORDER BY CASE r.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, r.updated_at DESC
+       ORDER BY CASE r.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, r.release_id DESC
        LIMIT ?`,
     )
     .all(...DOWNLOAD_STATUSES, DOWNLOAD_LIMIT) as DownloadRow[];

@@ -18,7 +18,7 @@ export const FAILURE_REASON = {
 export type FailureReason = (typeof FAILURE_REASON)[keyof typeof FAILURE_REASON];
 
 const REASON_LABELS: Record<FailureReason, string> = {
-  library_move: "Could not file in library",
+  library_move: "Move to library failed",
   fetch_failed: "Fetch failed",
   peer_offline: "Peer offline",
   slskd_unreachable: "Engine unreachable",
@@ -51,7 +51,7 @@ export const libraryMoveUserHint = (count: number, messages: (string | null)[]):
 
   if (lower.includes("downloaded file not found on disk")) {
     return {
-      lead: `${leadBase} could not be filed`,
+      lead: `${leadBase} could not be moved into the library`,
       detail:
         "Downloads finished, but one or more files were missing on disk before the move. Retry or hunt again for a fresh copy.",
     };
@@ -64,20 +64,20 @@ export const libraryMoveUserHint = (count: number, messages: (string | null)[]):
     lower.includes(" denied")
   ) {
     return {
-      lead: `${leadBase} cannot be filed`,
+      lead: `${leadBase} cannot be moved into the library`,
       detail: "The library folder could not be written. Fix the folder in Settings, then retry.",
     };
   }
 
   if (messages.length === 0) {
     return {
-      lead: `${leadBase} could not be filed`,
+      lead: `${leadBase} could not be moved into the library`,
       detail: "Finished downloads could not be moved into the library.",
     };
   }
 
   return {
-    lead: `${leadBase} could not be filed`,
+    lead: `${leadBase} could not be moved into the library`,
     detail: "Open a release to see why the move failed, then retry or fix the library folder in Settings.",
   };
 };

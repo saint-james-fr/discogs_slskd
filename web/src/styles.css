@@ -98,7 +98,7 @@ input:where(:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([
 select,
 textarea {
   box-sizing: border-box;
-  min-height: 28px;
+  min-height: var(--control-h-md);
   padding: 0 12px;
   border: 0.5px solid var(--hairline-strong);
   border-radius: 6px;
@@ -112,14 +112,18 @@ textarea::placeholder {
   opacity: 1;
 }
 
-button {
+/* `:where()` keeps the opt-outs out of the specificity count: this stays a plain type selector, so
+   `.rail-foot button` still beats it. Without it the rule climbed to (0,3,1) and the rail's footer
+   button wore page-button chrome. */
+button:where(:not(.rail-parent, .rail-toggle)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   box-sizing: border-box;
-  min-height: 28px;
-  padding: 6px 12px;
+  min-height: var(--control-h-md);
+  /* Vertical padding never drives the height at one line; it only keeps wrapped labels off the edge. */
+  padding: 4px 12px;
   font: inherit;
   font-size: 13px;
   color: var(--text);
@@ -133,12 +137,12 @@ button {
     border-color var(--duration-fast) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  button:not(:disabled):hover {
+  button:not(:disabled):where(:not(.rail-parent, .rail-toggle)):hover {
     background: var(--hover);
     border-color: var(--hairline-strong);
   }
 }
-button:not(:disabled):not(.link):active {
+button:not(:disabled, .link):where(:not(.rail-parent, .rail-toggle)):active {
   transform: scale(0.97);
 }
 button:disabled {
@@ -154,12 +158,9 @@ button.link {
 }
 /* Button variants. Use these instead of restyling buttons in a component. */
 button.compact {
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 12px;
-}
-button.compact.primary {
-  font-size: 13px;
+  min-height: var(--control-h);
+  padding: 2px var(--control-pad-x);
+  font-size: var(--control-font);
 }
 button.primary {
   background: var(--accent-button);
@@ -530,12 +531,6 @@ progress {
 }
 .list-head .list-density {
   flex-shrink: 0;
-}
-.list-head .list-density button {
-  min-height: 24px;
-  height: 24px;
-  padding: 0 10px;
-  font-size: 12px;
 }
 .list-head .hint.tone-attention {
   color: var(--warning);

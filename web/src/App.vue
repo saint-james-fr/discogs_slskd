@@ -98,6 +98,8 @@ const toast = createToastApi();
 provideToast(toast);
 
 const commandPaletteOpen = ref(false);
+// Narrow windows only: the rail is a top bar there, and its menu opens as a panel.
+const isNavOpen = ref(false);
 const librarySearchRef = ref<HTMLInputElement | null>(null);
 const libraryCsvDragDepth = ref(0);
 const isLibraryCsvDrag = computed(() => libraryCsvDragDepth.value > 0);
@@ -168,18 +170,6 @@ const needsYouLane = ref<InboxLane>(
 
 type RailBranch = "library" | "hunt" | "handling" | "needsYou" | "search";
 
-const railOpen = ref<Record<RailBranch, boolean>>({
-  library: (initialView ?? "library") === "library",
-  hunt: (initialView ?? "library") === "hunt",
-  handling: (initialView ?? "library") === "handling",
-  needsYou: (initialView ?? "library") === "needs-you",
-  search: (initialView ?? "library") === "search",
-});
-
-const toggleRail = (branch: RailBranch): void => {
-  railOpen.value[branch] = !railOpen.value[branch];
-};
-
 const railBranchActive = (branch: RailBranch): boolean => {
   switch (branch) {
     case "library":
@@ -199,13 +189,6 @@ const railBranchActive = (branch: RailBranch): boolean => {
   }
 };
 
-watch(view, (next) => {
-  if (next === "library") railOpen.value.library = true;
-  if (next === "hunt") railOpen.value.hunt = true;
-  if (next === "handling") railOpen.value.handling = true;
-  if (next === "needs-you") railOpen.value.needsYou = true;
-  if (next === "search") railOpen.value.search = true;
-});
 const inboxCounts = ref<InboxCounts>({
   library: 0,
   contested: 0,
@@ -227,8 +210,8 @@ const selectedCount = computed(() => selected.value.size);
 const collectionList = useTemplateRef<HTMLUListElement>("collectionList");
 const {
   slice: collectionSlice,
-  totalHeight: collectionListHeight,
-  rowOffset: collectionRowOffset,
+  listStyle: collectionListStyle,
+  rowStyle: collectionRowStyle,
 } = useVirtualWindowList(items, collectionList, { itemHeight: collectionRowHeight });
 
 const transferItems = computed(() => {
@@ -241,16 +224,9 @@ const transferItems = computed(() => {
 const transferList = useTemplateRef<HTMLUListElement>("transferList");
 const {
   slice: transferSlice,
-  totalHeight: transferListHeight,
-  rowOffset: transferRowOffset,
+  listStyle: transferListStyle,
+  rowStyle: transferRowStyle,
 } = useVirtualWindowList(transferItems, transferList, { itemHeight: collectionRowHeight });
-
-const virtualRowStyle = (topPx: number): Record<string, string> => ({
-  position: "absolute",
-  top: `${topPx}px`,
-  left: "0",
-  right: "0",
-});
 
 // What is searching now and what waits behind it. New searches join the queue, so buttons stay usable.
 const queue = ref<SearchQueueSummary>({ running: null, queued: 0, waitingReleases: 0 });
@@ -315,7 +291,24 @@ const queueLabel = computed(() => {
   return "";
 });
 
+// The bulk action the current view can honestly run. A lane whose rows are `candidates_found` cannot be retried
+// (retry skips them all), so it re-hunts instead. Handling has no selection at all.
+const bulkSelectionAction = computed((): "search" | "retry" | "none" => {
+  if (isHandlingView.value || view.value === "settings") return "none";
+  if (isNeedsYouView.value) {
+    if (needsYouLane.value === "search_failed" || needsYouLane.value === "download_gave_up") return "retry";
+    return "none";
+  }
+  return "search";
+});
+
 const selectionLabel = computed(() => (isQueueBusy.value ? queueLabel.value : `${selectedCount.value} selected`));
+
+// Icon matches the action: a retry is a refresh, a search is a search.
+const bulkSelectionIcon = computed((): IconName => {
+  if (bulkSelectionAction.value === "retry") return "refresh";
+  return isQueueBusy.value ? "plus" : "search";
+});
 
 const decadeLabel = (decade: DecadeFilter): string =>
   decade === "unknown" ? "Unknown year" : `${decade}s`;
@@ -527,13 +520,10 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "added", label: "Recently added" },
 ];
 
-// The Collection's status tabs. "No match" gets its own tab because it is the group that still needs a decision:
-// the search ran, nothing passed, and the terms are what to change.
+// The Library's status tabs: the whole collection, what is still untouched, and what is on disk.
 const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
   { value: "not_searched", label: "Never hunted" },
-  { value: "candidates_found", label: "Source ready" },
-  { value: "no_good_match", label: "No source" },
   { value: "downloaded", label: "In library" },
 ];
 
@@ -847,7 +837,7 @@ const searchSelected = async (): Promise<void> => {
 
 // The Failed view runs the same bulk search, but its releases are already searched once, so the label says so.
 const searchSelectedLabel = computed(() => {
-  if (isNeedsYouView.value) return "Retry selected";
+  if (bulkSelectionAction.value === "retry") return "Retry selected";
   return isQueueBusy.value ? "Add to queue" : "Hunt selected";
 });
 
@@ -969,15 +959,14 @@ const downloadBest = (): Promise<void> =>
 
 const downloadBestRelease = (releaseId: number): Promise<void> =>
   runBulk(async () => {
-    const result = await queueBestCandidates([releaseId]);
+    // The row's own button overrules the floor: the user pointed at this release and read its warning.
+    const result = await queueBestCandidates([releaseId], true);
     const sent =
       result.queued > 0
         ? "Sent the best candidate."
-              : result.belowFloor > 0
-                ? "Not sent: the best candidate is below your quality floor. Pick one by hand."
-                : result.incomplete.length > 0
-                  ? "The best candidate is missing tracks. Pick one in the dialog."
-                  : "Nothing sent.";
+        : result.incomplete.length > 0
+          ? "The best candidate is missing tracks. Pick one in the dialog."
+          : "Nothing sent.";
     batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
   });
 
@@ -1007,10 +996,20 @@ const searchAgainAction = async (releaseIds: number[]): Promise<void> => {
 };
 
 // The Failed view retries its selection. Every other view searches it.
-const runSelected = (): Promise<void> =>
-  isNeedsYouView.value || isHandlingView.value
-    ? retryReleasesAction([...selected.value])
-    : searchSelected();
+const runSelected = (): Promise<void> => {
+  switch (bulkSelectionAction.value) {
+    case "retry":
+      return retryReleasesAction([...selected.value]);
+    case "search":
+      return searchSelected();
+    case "none":
+      return Promise.resolve();
+    default: {
+      const _exhaustive: never = bulkSelectionAction.value;
+      return Promise.resolve(_exhaustive);
+    }
+  }
+};
 
 // Cancels the files still waiting or transferring for one release. Files already downloaded stay.
 const isCancelling = ref(false);
@@ -1299,6 +1298,11 @@ const openFolderOfRelease = async (releaseId: number): Promise<void> => {
 };
 
 useEventListener(window, "keydown", (event: KeyboardEvent) => {
+  if (isNavOpen.value && event.key === "Escape") {
+    event.preventDefault();
+    isNavOpen.value = false;
+    return;
+  }
   if (reviewReleaseId.value !== null && event.key === "Escape") {
     event.preventDefault();
     closeReview();
@@ -1383,19 +1387,26 @@ const leaveSetup = async (): Promise<void> => {
   <SetupWizard v-if="isSetup" @done="leaveSetup" />
   <div v-else class="app">
     <div class="shell">
-      <aside class="rail" aria-label="Destinations">
+      <aside class="rail" aria-label="Destinations" :class="{ 'nav-open': isNavOpen }">
         <div class="rail-brand-wrap">
-          <AppBrand @home="showView('library')" />
+          <AppBrand />
         </div>
-        <nav class="rail-nav" aria-label="Destinations">
+        <button
+          type="button"
+          class="rail-toggle"
+          :aria-expanded="isNavOpen"
+          aria-controls="rail-nav"
+          aria-label="Menu"
+          @click="isNavOpen = !isNavOpen"
+        >
+          <AppIcon :name="isNavOpen ? 'x' : 'menu'" />
+        </button>
+        <nav id="rail-nav" class="rail-nav" aria-label="Destinations" @click="isNavOpen = false">
           <RailMenuBranch
-            :open="railOpen.library"
             icon="library"
             label="Library"
             :count="collectionTotal"
-            shortcut="⌘1"
             :active="railBranchActive('library')"
-            @toggle="toggleRail('library')"
           >
             <a
               :href="pathOf('library')"
@@ -1407,13 +1418,10 @@ const leaveSetup = async (): Promise<void> => {
           </RailMenuBranch>
 
           <RailMenuBranch
-            :open="railOpen.hunt"
             icon="download"
             label="Hunt"
             :count="huntCount"
-            shortcut="⌘2"
             :active="railBranchActive('hunt')"
-            @toggle="toggleRail('hunt')"
           >
             <a
               :href="pathOfHuntStage('queue')"
@@ -1434,14 +1442,10 @@ const leaveSetup = async (): Promise<void> => {
           </RailMenuBranch>
 
           <RailMenuBranch
-            :open="railOpen.needsYou"
             icon="alert"
             label="Needs you"
             :count="needsYouCount"
-            live
-            shortcut="⌘3"
             :active="railBranchActive('needsYou')"
-            @toggle="toggleRail('needsYou')"
           >
             <a
               v-for="lane in NEEDS_YOU_LANES"
@@ -1453,19 +1457,17 @@ const leaveSetup = async (): Promise<void> => {
               <span class="rail-label">{{ lane.label }}</span>
               <span
                 v-if="countForNeedsYouLane(inboxCounts, lane.lane) > 0"
-                class="count live"
+                class="count"
+                :class="{ live: view === 'needs-you' && needsYouLane === lane.lane }"
               >{{ countForNeedsYouLane(inboxCounts, lane.lane).toLocaleString() }}</span>
             </a>
           </RailMenuBranch>
 
           <RailMenuBranch
-            :open="railOpen.handling"
             icon="refresh"
             label="Handling"
             :count="handlingCount"
-            shortcut="⌘4"
             :active="railBranchActive('handling')"
-            @toggle="toggleRail('handling')"
           >
             <a
               :href="pathOf('handling')"
@@ -1478,12 +1480,9 @@ const leaveSetup = async (): Promise<void> => {
           </RailMenuBranch>
 
           <RailMenuBranch
-            :open="railOpen.search"
             icon="search"
             label="Manual search"
-            shortcut="⌘5"
             :active="railBranchActive('search')"
-            @toggle="toggleRail('search')"
           >
             <a
               :href="pathOf('search')"
@@ -1493,24 +1492,23 @@ const leaveSetup = async (): Promise<void> => {
               <span class="rail-label">Soulseek lookup</span>
             </a>
           </RailMenuBranch>
-        </nav>
 
-        <div class="rail-foot">
-          <button type="button" title="Open library folder" @click="openDownloadFolder">
-            <AppIcon name="folder" />
-            Open library folder
-          </button>
-          <a
-            href="/settings"
-            :aria-current="view === 'settings' ? 'page' : undefined"
-            @click.prevent="showView('settings')"
-          >
-            <AppIcon name="sliders" />
-            Settings
-            <span class="rail-kbd" aria-hidden="true">⌘,</span>
-          </a>
-          <p class="rail-palette-hint"><span class="rail-kbd">⌘K</span> Command palette</p>
-        </div>
+          <!-- Inside the nav so the narrow sheet carries it too; `margin-top: auto` pins it to the rail's foot. -->
+          <div class="rail-foot">
+            <button type="button" title="Open library folder" @click="openDownloadFolder">
+              <AppIcon name="folder" />
+              Open library folder
+            </button>
+            <a
+              href="/settings"
+              :aria-current="view === 'settings' ? 'page' : undefined"
+              @click.prevent="showView('settings')"
+            >
+              <AppIcon name="sliders" />
+              Settings
+            </a>
+          </div>
+        </nav>
       </aside>
       <div class="main-column">
       <div
@@ -1639,20 +1637,19 @@ const leaveSetup = async (): Promise<void> => {
         v-if="transferItems.length > 0"
         ref="transferList"
         class="releases virtual-list"
-        :style="{ height: `${transferListHeight}px` }"
+        :style="transferListStyle"
       >
         <ReleaseRow
           v-for="entry in transferSlice"
           :key="entry.data.releaseId"
-          :style="virtualRowStyle(transferRowOffset(entry.index))"
+          :style="transferRowStyle(entry.index)"
           :item="entry.data"
-          selectable
-          :selected="selected.has(entry.data.releaseId)"
+          :selectable="false"
+          :selected="false"
           :search-busy="false"
           :compact="listCompact"
           :cancelable="entry.data.status === 'queued' || entry.data.status === 'downloading'"
           :review-on-row-click="true"
-          @toggle="toggleSelect(entry.data.releaseId)"
           @review="openReview(entry.data.releaseId)"
           @cancel-download="cancelTransferAction(entry.data.releaseId)"
           @retry="retryRow(entry.data.releaseId)"
@@ -1848,7 +1845,7 @@ const leaveSetup = async (): Promise<void> => {
         </template>
         <button
           type="button"
-          class="primary"
+          class="primary compact"
           :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
           @click="searchAllMatching"
         >
@@ -1862,12 +1859,12 @@ const leaveSetup = async (): Promise<void> => {
         v-if="items.length > 0"
         ref="collectionList"
         class="releases virtual-list"
-        :style="{ height: `${collectionListHeight}px` }"
+        :style="collectionListStyle"
       >
         <ReleaseRow
           v-for="entry in collectionSlice"
           :key="entry.data.releaseId"
-          :style="virtualRowStyle(collectionRowOffset(entry.index))"
+          :style="collectionRowStyle(entry.index)"
           :item="entry.data"
           selectable
           :selected="selected.has(entry.data.releaseId)"
@@ -1914,7 +1911,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <div
-      v-if="view !== 'settings' && !isHuntQueue && !isSearchView && (isLibraryView || isNeedsYouView || isHandlingView || isQueueBusy)"
+      v-if="bulkSelectionAction !== 'none' && !isHuntQueue && !isSearchView && (isLibraryView || isNeedsYouView || isQueueBusy)"
       class="selection-bar"
       :class="{ active: selectedCount > 0 || isQueueBusy }"
       role="region"
@@ -1932,16 +1929,14 @@ const leaveSetup = async (): Promise<void> => {
         :disabled="selectedCount === 0 || isStartingBatch || isBulkRunning"
         @click="runSelected"
       >
-        <AppIcon
-          :name="isNeedsYouView || isHandlingView ? 'refresh' : isQueueBusy ? 'plus' : 'search'"
-        />
+        <AppIcon :name="bulkSelectionIcon" />
         {{ searchSelectedLabel }}
       </button>
     </div>
     </template>
 
       </div>
-    <TransportBar :rows="activeDownloads" @expand="showHuntStage('transfers')" />
+    <TransportBar :rows="activeDownloads" />
       </div>
     </div>
     <ToastHost />
@@ -2010,12 +2005,6 @@ const leaveSetup = async (): Promise<void> => {
 .small {
   font-size: 12px;
   margin: 4px 0 0;
-}
-.releases {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  border-top: 0.5px solid var(--hairline);
 }
 .footer {
   display: flex;

@@ -175,8 +175,8 @@ const actionDisabled = computed(() => {
       </span>
 
       <span class="rec">
-        <span class="rec-title"><strong>{{ item.artist }}</strong> — {{ item.title }}</span>
-        <span v-if="discogsLine" class="rec-meta">{{ discogsLine }}</span>
+        <span class="rec-title" :title="`${item.artist} — ${item.title}`"><strong>{{ item.artist }}</strong> — {{ item.title }}</span>
+        <span v-if="discogsLine" class="rec-meta" :title="discogsLine">{{ discogsLine }}</span>
       </span>
 
       <span class="state">

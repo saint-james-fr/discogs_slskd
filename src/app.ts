@@ -19,6 +19,8 @@ import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.t
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
+import type { DiskSpaceReport } from "./downloads/disk-guard.ts";
+import { readDiskSpace, type FreeSpaceReader } from "./downloads/disk-guard.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
 import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
 import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
@@ -56,6 +58,14 @@ import {
   saveAutoRetrySettings,
   type AutoRetrySettings,
 } from "./settings/auto-retry-settings.ts";
+import {
+  MAX_FREE_DISK_GB,
+  MIN_FREE_DISK_GB,
+  isMinFreeGb,
+  loadDiskSpaceSettings,
+  saveDiskSpaceSettings,
+  type DiskSpaceSettings,
+} from "./settings/disk-space-settings.ts";
 import {
   isTierOrder,
   loadMatchSettings,
@@ -113,11 +123,17 @@ export type BuildAppOptions = {
   // Whether the live-event Redis is connected. The launcher polls /api/health, so it needs this to say
   // "starting" instead of "broken". Absent in tests, which then report "unknown".
   redisStatus?: () => "up" | "down" | "unknown";
+  // Free space per folder. Defaults to the real disk; tests inject a fixed answer so they never depend on the host.
+  freeSpace?: FreeSpaceReader;
 };
 
 export type SettingsResponse = MatchSettings & {
   pageSize: PageSize;
   autoRetry: AutoRetrySettings;
+  diskSpace: DiskSpaceSettings & {
+    // Filled in by the route, never stored: what is left right now, per volume.
+    report: DiskSpaceReport;
+  };
   batchSize: number;
   searchConcurrency: number;
   searchTimeoutMs: number;
@@ -262,6 +278,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       ...loadMatchSettings(db),
       pageSize: loadPageSize(db),
       autoRetry: loadAutoRetrySettings(db),
+      // The stored limit and what is left right now, in one object: the screen shows both together.
+      diskSpace: {
+        ...loadDiskSpaceSettings(db),
+        report: readDiskSpace(db, { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir }, options.freeSpace),
+      },
       batchSize: runtime.batchSize,
       searchConcurrency: runtime.searchConcurrency,
       searchTimeoutMs: runtime.searchTimeoutMs,
@@ -678,8 +699,10 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (!downloads) {
       return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
     }
-    const body = (request.body ?? {}) as { releaseIds?: unknown };
+    const body = (request.body ?? {}) as { releaseIds?: unknown; allowBelowFloor?: unknown };
     const releaseIds = body.releaseIds;
+    // One row's own button may overrule the floor. A bulk request may not: that is the guard the floor exists for.
+    const allowBelowFloor = body.allowBelowFloor === true && Array.isArray(releaseIds) && releaseIds.length === 1;
     if (releaseIds === undefined) return queueBestCandidates(db, downloads);
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
@@ -687,7 +710,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseIds.length > MAX_BATCH_REQUEST) {
       return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
     }
-    return queueBestCandidates(db, downloads, releaseIds);
+    return queueBestCandidates(db, downloads, releaseIds, { allowBelowFloor });
   });
 
   // Retries the releases picked in the Failed view. Each one gets the retry for its own error.
@@ -709,6 +732,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   });
 
   app.get("/api/settings", async () => readSettings());
+
+  // Read on demand: the disk fills while the app runs, so Settings asks again when the screen is opened
+  // or the button is pressed. Never polled, because nothing in the browser listens for a disk getting full.
+  app.get("/api/disk-space", async () => {
+    const runtime = runtimeConfig();
+    return readDiskSpace(db, { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir }, options.freeSpace);
+  });
 
   // Tidies the library this app already wrote. A dry run unless apply is true, since it moves real files.
   app.post("/api/library/cleanup", async (request, reply) => {
@@ -745,6 +775,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       tierOrder?: unknown;
       floorTier?: unknown;
       autoRetry?: unknown;
+      diskSpace?: unknown;
       batchSize?: unknown;
       searchConcurrency?: unknown;
       searchTimeoutMs?: unknown;
@@ -754,6 +785,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const patch: Partial<MatchSettings> = {};
     let pageSize: PageSize | undefined;
     let autoRetry: Partial<AutoRetrySettings> | undefined;
+    let diskSpace: Partial<DiskSpaceSettings> | undefined;
     if (body.mode !== undefined) {
       if (body.mode !== "strict" && body.mode !== "loose") {
         return reply.code(400).send({ error: "mode must be 'strict' or 'loose'." });
@@ -801,9 +833,26 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       }
       autoRetry = { enabled: enabled as boolean | undefined, minutes: minutes as number | undefined };
     }
+    if (body.diskSpace !== undefined) {
+      const raw = body.diskSpace;
+      if (typeof raw !== "object" || raw === null) {
+        return reply.code(400).send({ error: "diskSpace must be an object with enabled and minFreeGb." });
+      }
+      const { enabled, minFreeGb } = raw as { enabled?: unknown; minFreeGb?: unknown };
+      if (enabled !== undefined && typeof enabled !== "boolean") {
+        return reply.code(400).send({ error: "diskSpace.enabled must be true or false." });
+      }
+      if (minFreeGb !== undefined && !isMinFreeGb(minFreeGb)) {
+        return reply
+          .code(400)
+          .send({ error: `diskSpace.minFreeGb must be a whole number from ${MIN_FREE_DISK_GB} to ${MAX_FREE_DISK_GB}.` });
+      }
+      diskSpace = { enabled: enabled as boolean | undefined, minFreeGb: minFreeGb as number | undefined };
+    }
     saveMatchSettings(db, patch);
     if (pageSize !== undefined) savePageSize(db, pageSize);
     if (autoRetry !== undefined) saveAutoRetrySettings(db, autoRetry);
+    if (diskSpace !== undefined) saveDiskSpaceSettings(db, diskSpace);
 
     // Numbers and folders validated in one place, so a bad value is rejected before it is stored.
     let runtimePatch: RuntimePatch = {};
@@ -888,6 +937,26 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       startContainers: body.startContainers !== false,
       confirmReplace: body.confirmReplace === true,
     };
+    // The last step's choices. Dropped silently before this, so the wizard's quality floor never reached the database.
+    const preferences = body.preferences as { floorTier?: unknown; syncDiscogsNow?: unknown; minFreeDiskGb?: unknown } | undefined;
+    if (preferences !== undefined && preferences !== null) {
+      if (typeof preferences !== "object") {
+        return reply.code(400).send({ error: "preferences must be an object." });
+      }
+      if (preferences.floorTier !== undefined && preferences.floorTier !== null && !isQualityTier(preferences.floorTier)) {
+        return reply.code(400).send({ error: "preferences.floorTier must be a quality tier or null." });
+      }
+      if (preferences.minFreeDiskGb !== undefined && !isMinFreeGb(preferences.minFreeDiskGb)) {
+        return reply
+          .code(400)
+          .send({ error: `preferences.minFreeDiskGb must be a whole number from ${MIN_FREE_DISK_GB} to ${MAX_FREE_DISK_GB}.` });
+      }
+      setup.preferences = {
+        floorTier: (preferences.floorTier ?? null) as QualityTier | null,
+        syncDiscogsNow: preferences.syncDiscogsNow === true,
+        minFreeDiskGb: preferences.minFreeDiskGb as number | undefined,
+      };
+    }
     const discogs = body.discogs as { username?: unknown; token?: unknown } | null | undefined;
     if (discogs !== null && discogs !== undefined) {
       if (typeof discogs.username !== "string" || typeof discogs.token !== "string") {

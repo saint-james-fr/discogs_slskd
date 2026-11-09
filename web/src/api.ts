@@ -12,6 +12,8 @@ import type { BulkQueueResult, RetryResult } from "../../src/downloads/bulk-down
 import type { RemoveFromSearchResult } from "../../src/search/remove-from-search.ts";
 import type { MatchSettings } from "../../src/settings/match-settings.ts";
 import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.ts";
+import type { DiskSpaceSettings } from "../../src/settings/disk-space-settings.ts";
+import type { DiskSpaceReport } from "../../src/downloads/disk-guard.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
 import type { SearchMode } from "../../src/search/search-mode.ts";
@@ -253,6 +255,8 @@ export type SetupRequest = {
     floorTier?: QualityTier | null;
     // A one-shot: sync the collection at the first launch after setup. Not a standing policy.
     syncDiscogsNow?: boolean;
+    // Gigabytes that must stay free before a download starts. The wizard prefills the shipped default.
+    minFreeDiskGb?: number;
   };
   startContainers: boolean;
   // Sent only when the user confirmed replacing a different account already in .env.
@@ -344,9 +348,15 @@ export type RuntimeSettingsPatch = {
   discogs?: { username: string; token: string } | null;
 };
 
+export const fetchDiskSpace = (): Promise<DiskSpaceReport> => getJson("/api/disk-space");
+
 export const saveSettings = async (
   patch: Partial<MatchSettings> &
-    RuntimeSettingsPatch & { pageSize?: PageSize; autoRetry?: Partial<AutoRetrySettings> },
+    RuntimeSettingsPatch & {
+      pageSize?: PageSize;
+      autoRetry?: Partial<AutoRetrySettings>;
+      diskSpace?: Partial<DiskSpaceSettings>;
+    },
 ): Promise<SettingsResponse> => {
   const response = await fetch("/api/settings", {
     method: "PUT",
@@ -430,8 +440,16 @@ export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
 
 // Sends the top-ranked candidate of the given releases, or of every release waiting with candidates when no ids are given.
 // A release whose best candidate is missing tracks a peer proves exist is left in the list and reported in `incomplete`.
-export const queueBestCandidates = (releaseIds?: number[]): Promise<BulkQueueResult> =>
-  postJson("/api/downloads/best", releaseIds === undefined ? undefined : { releaseIds });
+export const queueBestCandidates = (
+  releaseIds?: number[],
+  allowBelowFloor = false,
+): Promise<BulkQueueResult> =>
+  postJson(
+    "/api/downloads/best",
+    releaseIds === undefined && !allowBelowFloor
+      ? undefined
+      : { ...(releaseIds === undefined ? {} : { releaseIds }), ...(allowBelowFloor ? { allowBelowFloor } : {}) },
+  );
 
 // Retries each release by its own error: a download error re-queues its failed files, a search error is searched again.
 export const retryReleases = (releaseIds: number[]): Promise<RetryResult> => postJson("/api/retry", { releaseIds });

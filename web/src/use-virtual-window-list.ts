@@ -1,5 +1,9 @@
 import { type ComputedRef, computed, type Ref, shallowRef, toValue, watch } from "vue";
-import { useScroll } from "@vueuse/core";
+import { useMediaQuery, useScroll } from "@vueuse/core";
+
+// Below this width `.release-grid` stacks into several lines (release-row.css), so rows no longer share
+// one height. Pixels are the only thing this list can position by, so narrow layouts render every row.
+const STACKED_LAYOUT_QUERY = "(max-width: 640px)";
 
 type Options = {
   itemHeight: number | Ref<number> | ComputedRef<number>;
@@ -41,19 +45,23 @@ const visibleSliceInList = (listEl: HTMLElement, height: number): { startPx: num
 };
 
 // Renders only the rows that overlap the viewport while the page scrolls. The list element keeps the full
-// scroll height so layout and “scroll to bottom” stay honest.
+// scroll height so layout and “scroll to bottom” stay honest. On the stacked mobile layout rows have no
+// shared height, so every row is rendered in normal flow instead (see STACKED_LAYOUT_QUERY).
 export const useVirtualWindowList = <T>(
   items: Ref<readonly T[]> | ComputedRef<readonly T[]>,
   anchor: Ref<HTMLElement | null>,
   options: Options,
 ): {
   slice: ComputedRef<SliceEntry<T>[]>;
-  totalHeight: ComputedRef<number>;
-  itemHeight: number;
-  rowOffset: (index: number) => number;
+  listStyle: ComputedRef<Record<string, string> | undefined>;
+  rowStyle: (index: number) => Record<string, string> | undefined;
 } => {
   const itemHeight = computed(() => toValue(options.itemHeight));
   const overscan = options.overscan ?? 8;
+  // Stacked rows have no shared height, so absolute offsets would make them overlap. Render them all and
+  // let the list size itself instead.
+  // ponytail: mobile renders every row (up to the 500-row fetch cap); measure per-row heights if that stutters.
+  const isStacked = useMediaQuery(STACKED_LAYOUT_QUERY);
 
   const scrollRoot = shallowRef<HTMLElement | Window>(
     typeof window !== "undefined" ? window : (undefined as unknown as Window),
@@ -73,6 +81,7 @@ export const useVirtualWindowList = <T>(
   const range = computed(() => {
     const count = items.value.length;
     if (count === 0) return { from: 0, to: 0 };
+    if (isStacked.value) return { from: 0, to: count };
 
     scrollY.value;
     const el = anchor.value;
@@ -97,5 +106,14 @@ export const useVirtualWindowList = <T>(
 
   const rowOffset = (index: number): number => index * itemHeight.value;
 
-  return { slice, totalHeight, itemHeight: itemHeight.value, rowOffset };
+  const listStyle = computed<Record<string, string> | undefined>(() =>
+    isStacked.value ? undefined : { height: `${totalHeight.value}px` },
+  );
+
+  const rowStyle = (index: number): Record<string, string> | undefined =>
+    isStacked.value
+      ? undefined
+      : { position: "absolute", top: `${rowOffset(index)}px`, left: "0", right: "0" };
+
+  return { slice, listStyle, rowStyle };
 };

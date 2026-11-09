@@ -4,6 +4,7 @@ import { useIntervalFn } from "@vueuse/core";
 
 import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type PullState, type SetupCheck, type SetupState } from "../api.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
+import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import AppBrand from "./AppBrand.vue";
 import AppIcon from "./AppIcon.vue";
 
@@ -35,6 +36,8 @@ const discogsToken = ref("");
 // Step 4. Both are optional: the floor defaults to "anything", and the sync is a one-shot the user opts into.
 const floorTier = ref<QualityTier | null>(null);
 const syncDiscogsNow = ref(false);
+// Prefilled at the default the app ships with, so the choice is a review rather than a blank box.
+const minFreeDiskGb = ref(50);
 // Whether the previous step collected Discogs details, so the startup-sync choice is not offered when it cannot work.
 const discogsConfigured = computed(() => discogsUsername.value.trim() !== "" && discogsToken.value.trim() !== "");
 // Which field has a dialog open, so its button can say so. One at a time: the dialog is modal.
@@ -179,7 +182,7 @@ const submit = async (confirmReplace = false): Promise<void> => {
       soulseekUsername: soulseekUsername.value.trim(),
       soulseekPassword: soulseekPassword.value,
       discogs,
-      preferences: { floorTier: floorTier.value, syncDiscogsNow: syncDiscogsNow.value },
+      preferences: { floorTier: floorTier.value, syncDiscogsNow: syncDiscogsNow.value, minFreeDiskGb: minFreeDiskGb.value },
       startContainers: state.value?.composeAvailable === true,
       confirmReplace,
     });
@@ -486,6 +489,15 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
             downloadable, but flagged, and "download best" skips it. "Anything" is fine if you take what you get.
           </p>
         </div>
+        <label class="field stack">
+          <span>Keep this much free on the disk</span>
+          <input v-model.number="minFreeDiskGb" type="number" :min="MIN_FREE_DISK_GB" :max="MAX_FREE_DISK_GB" step="1" />
+          <span class="muted">
+            Downloads wait while less than <strong>{{ minFreeDiskGb }} GB</strong> is free. A record is a few hundred
+            megabytes, so this is headroom for a big box set rather than a limit on one album. Change it any time in
+            Settings → Library files.
+          </span>
+        </label>
         <label class="field stack check-row">
           <input v-model="syncDiscogsNow" type="checkbox" :disabled="!discogsConfigured" />
           <span>

@@ -73,6 +73,17 @@ describe("settings, downloads view filter and library folder", () => {
       floorTier: null,
       pageSize: 100,
       autoRetry: { enabled: true, minutes: 30 },
+      // The real disk is read here: only the stored part and the shape are asserted, never free bytes.
+      diskSpace: {
+        enabled: true,
+        minFreeGb: 50,
+        report: expect.objectContaining({
+          ok: expect.any(Boolean),
+          minFreeGb: 50,
+          requiredBytes: 50 * 1024 ** 3,
+          volumes: expect.any(Array),
+        }),
+      },
       batchSize: 25,
       searchConcurrency: 2,
       searchTimeoutMs: 30_000,

@@ -7,6 +7,7 @@ import type { Resolution, ResolutionCandidate, ResolutionFile } from "../../../s
 import { fetchResolution, fetchTracklist, queueMix, queueDownload } from "../api.ts";
 import { FILE_CHECK_LABELS, TIER_LABELS, formatBytes } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
+import TierPill from "./TierPill.vue";
 
 // The resolution modal: when two candidates disagree on quality and completeness, this shows what each one
 // actually holds against the release tracklist, and lets the user pick. It never decides for them.
@@ -185,7 +186,11 @@ const fileMeta = (file: ResolutionFile): string =>
           <li v-for="pick in picks" :key="pick.position">
             <span class="position">{{ pick.position }}</span>
             <span class="title" :title="pick.title">{{ pick.title }}</span>
-            <span class="badge tier">{{ tierLabel(pick.tier) }}</span>
+            <TierPill
+              :tier="pick.tier"
+              :tier-order="resolution?.tierOrder"
+              :floor-tier="resolution?.floorTier"
+            />
             <span class="muted small nowrap">{{ qualityText(pick.file) }}</span>
             <span class="muted small by" :title="pick.username">{{ pick.username }}</span>
           </li>
@@ -196,7 +201,7 @@ const fileMeta = (file: ResolutionFile): string =>
         </p>
         <button
           type="button"
-          class="choose"
+          class="choose primary"
           :disabled="isBusy || !canQueueMix"
           @click="mix"
         >
@@ -214,7 +219,7 @@ const fileMeta = (file: ResolutionFile): string =>
         >
           <header class="column-head">
             <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
-            <span class="badge tier">{{ tierLabel(candidate.tier) }}</span>
+            <TierPill :tier="candidate.tier" :below-floor="candidate.isBelowFloor" />
           </header>
           <strong class="folder" :title="candidate.folderName">{{ candidate.folderName }}</strong>
           <p class="muted small">
@@ -253,8 +258,7 @@ const fileMeta = (file: ResolutionFile): string =>
 
           <button
             type="button"
-            class="choose"
-            :class="{ primary: candidate.rank === 1 }"
+            class="choose primary"
             :disabled="isBusy"
             @click="choose(candidate)"
           >

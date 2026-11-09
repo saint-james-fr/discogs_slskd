@@ -208,6 +208,36 @@ describe("monitor snapshot", () => {
 
     expect(downloads).toEqual([]);
   });
+
+  // The footer names the transfers it is summarizing, so the order must not move under it between polls. A poll's
+  // settle rewrites releases.updated_at for every in-progress release, so ordering by it reshuffled the list.
+  it("keeps the order when a poll touches updated_at between reads", async () => {
+    const releaseIds = pickReleaseIds(3);
+    for (const releaseId of releaseIds) seedQueuedDownload(releaseId, "Queued, Remotely");
+    db.prepare("UPDATE releases SET updated_at = '2026-10-21T10:00:00.000Z' WHERE release_id IN (?, ?, ?)").run(...releaseIds);
+    const app = buildApp(db, { config, batchRunner: null, telemetry });
+    await app.ready();
+
+    const read = async (): Promise<number[]> =>
+      (await app.inject({ method: "GET", url: "/api/downloads" }))
+        .json<MonitorSnapshot["downloads"]>()
+        .map((row) => row.releaseId);
+
+    const first = await read();
+    // What a poll's settle does: rewrites updated_at for every in-progress release, a few milliseconds apart, in
+    // whatever order the rows come back. Ordering by that column reordered the list on each refetch.
+    releaseIds.forEach((releaseId, index) => {
+      db.prepare("UPDATE releases SET updated_at = ? WHERE release_id = ?").run(
+        `2026-10-21T10:0${5 + index}:00.000Z`,
+        releaseId,
+      );
+    });
+    const second = await read();
+    await app.close();
+
+    expect(second).toEqual(first);
+    expect([...second].sort()).toEqual([...releaseIds].sort());
+  });
 });
 
 describe("monitor against a fake slskd", () => {

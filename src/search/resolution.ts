@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { coverTracklist, type TracklistEntry } from "../discogs/tracklist.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
-import { classifyAudio, type QualityTier } from "./audio.ts";
+import { classifyAudio, isBelowFloor, type QualityTier } from "./audio.ts";
 import { expectedFileCount, isIncomplete } from "./completeness.ts";
 import { latestCompletedSearchId } from "./latest-search.ts";
 import { planMix, type MixPlan, type TrackCandidates } from "./mix-plan.ts";
@@ -51,6 +51,8 @@ export type ResolutionCandidate = {
   coveredCount: number | null;
   // Fewer files than a complete copy of this release holds, whatever the tracklist says.
   isIncomplete: boolean;
+  // Below the quality floor from Settings; the tier pill uses warning, not neutral.
+  isBelowFloor: boolean;
 };
 
 export type Resolution = {
@@ -60,6 +62,9 @@ export type Resolution = {
   candidates: ResolutionCandidate[];
   // Null until the Discogs tracklist has been fetched for this release.
   tracklist: TracklistEntry[] | null;
+  // Quality preferences, so mix picks can use the same floor semantics as candidate rows.
+  tierOrder: QualityTier[];
+  floorTier: QualityTier | null;
   // What a complete copy looks like, judged by the peers that answered. Null when nobody offered an album.
   expectedFiles: number | null;
   // True when the top candidate is short of files another candidate has, in another quality tier. The row shows
@@ -238,6 +243,8 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
     };
   });
 
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+
   const candidates = planInputs.slice(0, RESOLUTION_COLUMNS).map(
     (input): ResolutionCandidate => ({
       id: input.row.id,
@@ -251,16 +258,18 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
       tracks: input.tracks,
       coveredCount: tracklist === null ? null : input.tracks.filter((track) => track.covered).length,
       isIncomplete: isIncomplete(input.row.file_count, expectedFiles),
+      isBelowFloor: isBelowFloor(tierOrder, input.row.quality_tier as QualityTier, floorTier),
     }),
   );
 
-  const { tierOrder } = loadMatchSettings(db);
   return {
     releaseId,
     artist: release.artist,
     title: release.title,
     candidates,
     tracklist,
+    tierOrder: [...tierOrder],
+    floorTier,
     expectedFiles,
     isContested: isContested(ranked[0], ranked, tracklist === null ? null : tracklist.length),
     mix: tracklist === null ? null : planMix(trackCandidatesOf(planInputs, tracklist), tierOrder),

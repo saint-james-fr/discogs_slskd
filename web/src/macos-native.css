@@ -35,44 +35,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rail-parent {
-  grid-template-columns: 14px 18px minmax(0, 1fr) auto auto;
-  min-height: 0;
-}
-
-.rail-parent > .count {
-  grid-column: 4;
-}
-
-.rail-parent > .rail-kbd {
-  grid-column: 5;
-}
-
-.rail-foot a,
+/* Beat global `button { display: inline-flex }` in styles.css (imported before this file). */
 .rail-foot button {
-  grid-template-columns: 18px 1fr auto auto;
-  min-height: 0;
+  display: grid;
+  justify-content: initial;
+  align-items: center;
+  min-height: 30px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
 }
 
-.rail-foot a > .count,
-.rail-foot button > .count {
-  grid-column: 3;
+.rail-foot button {
+  text-align: start;
 }
 
-.rail-parent .rail-kbd,
 .rail-foot .rail-kbd {
   justify-self: end;
   color: var(--fg);
   background: var(--panel-2);
   opacity: 1;
-}
-
-.rail-parent > .rail-kbd {
-  grid-column: 5;
-}
-
-.rail-foot .rail-kbd {
-  grid-column: 4;
 }
 
 @media (max-width: 1180px) {
@@ -91,12 +74,16 @@
 @media (hover: hover) and (pointer: fine) {
   .rail-foot a:hover,
   .rail-foot button:not(:disabled):hover,
-  .rail-parent:hover,
-  .menu-subnav a:hover,
-  .menu-subnav button:hover {
-    background: var(--surface-hover);
-    border-color: transparent;
+  .rail .rail-toggle:not(:disabled):hover,
+  .rail .menu-subnav a:hover,
+  .rail .menu-subnav button:hover {
+    background: var(--panel-2);
     color: var(--fg);
+  }
+
+  .rail .menu-subnav a[aria-current="page"]:hover,
+  .rail .menu-subnav button[aria-current="page"]:hover {
+    background: var(--surface-active);
   }
 }
 
@@ -107,12 +94,20 @@
   font-weight: 600;
 }
 
-.menu-subnav a[aria-current="page"],
-.menu-subnav button[aria-current="page"] {
-  background: var(--surface-active);
+.rail .menu-subnav a[aria-current="page"],
+.rail .menu-subnav button[aria-current="page"] {
+  background: var(--panel);
   color: var(--fg);
   font-weight: 600;
   box-shadow: inset 0 0 0 0.5px var(--line-2);
+}
+
+.rail .menu-subnav a:focus-visible,
+.rail .rail-toggle:focus-visible,
+.rail-foot a:focus-visible,
+.rail-foot button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .header-notice {
@@ -293,9 +288,7 @@
 :root[data-shell="electron"] .page-header-top button,
 :root[data-shell="electron"] .page-header-top input,
 :root[data-shell="electron"] .page-header-top select,
-:root[data-shell="electron"] .page-header-top .shell-search,
-:root[data-shell="electron"] .rail-brand-wrap a,
-:root[data-shell="electron"] .rail-brand-wrap button {
+:root[data-shell="electron"] .page-header-top .shell-search {
   -webkit-app-region: no-drag;
 }
 
@@ -315,7 +308,7 @@ button {
   }
 }
 
-button:not(:disabled):not(.link):not(.command-backdrop):active {
+button:not(:disabled):not(.link):active {
   transform: scale(0.97);
 }
 

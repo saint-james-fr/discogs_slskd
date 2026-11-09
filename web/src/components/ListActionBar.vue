@@ -19,7 +19,7 @@ const hasBar = computed(() => hasActions.value || props.density);
   <div class="list-head">
     <div v-if="hasHint" class="list-head-hint">
       <slot name="hint">
-        <p v-if="hint" class="hint" :class="hintClass">{{ hint }}</p>
+        <p v-if="hint" class="hint" :class="hintClass" :title="hint">{{ hint }}</p>
       </slot>
     </div>
     <div v-if="hasBar" class="list-head-bar">

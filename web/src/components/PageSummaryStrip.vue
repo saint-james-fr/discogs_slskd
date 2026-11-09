@@ -59,6 +59,7 @@ const emit = defineEmits<{
   overflow: hidden;
 }
 .summary-cell {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -67,15 +68,25 @@ const emit = defineEmits<{
   margin: 0;
   padding: 10px 16px;
   border: 0;
-  border-right: 0.5px solid var(--hairline);
   background: transparent;
+  /* Square cells inside the rounded strip: the strip's own radius and overflow clip the outside corners,
+     so a hover fill never curves against the inner divider. */
+  border-radius: 0;
   font: inherit;
   color: inherit;
   text-align: left;
   box-sizing: border-box;
 }
-.summary-cell:last-child {
-  border-right: 0;
+/* The divider is a drawn line, not a cell border, so it stays straight: a border on a rounded box
+   bends at both ends. Full height meets the card's top and bottom edges at a square corner. */
+.summary-cell:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 0.5px;
+  background: var(--hairline);
 }
 .summary-cell.is-action {
   cursor: pointer;
@@ -163,11 +174,15 @@ const emit = defineEmits<{
   }
   .summary-cell {
     width: 100%;
-    border-right: 0;
-    border-bottom: 0.5px solid var(--hairline);
   }
-  .summary-cell:last-child {
-    border-bottom: 0;
+  /* Same drawn line, turned horizontal for the stacked layout. */
+  .summary-cell:not(:last-child)::after {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: 0.5px;
   }
 }
 </style>

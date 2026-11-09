@@ -96,47 +96,43 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
 
 <template>
   <Teleport to="body">
-    <button
-      v-if="open"
-      type="button"
-      class="command-backdrop"
-      aria-label="Close command palette"
-      @click="close"
-    />
-    <div v-if="open" class="command-palette" role="dialog" aria-modal="true" aria-label="Command palette">
-      <label class="command-search">
-        <AppIcon name="search" />
-        <input
-          ref="inputRef"
-          v-model="query"
-          type="search"
-          placeholder="Jump to a page or run an action…"
-          autocomplete="off"
-          spellcheck="false"
-          @keydown="onKeydown"
-        />
-        <span class="kbd">Esc</span>
-      </label>
-      <ul v-if="filtered.length > 0" class="command-list" role="listbox">
-        <li v-for="(item, index) in filtered" :key="item.id" role="option" :aria-selected="index === activeIndex">
-          <button
-            type="button"
-            :class="{ active: index === activeIndex }"
-            @click="
-              () => {
-                close();
-                item.run();
-              }
-            "
-          >
-            <AppIcon v-if="item.icon" :name="item.icon" />
-            <span class="command-label">{{ item.label }}</span>
-            <span v-if="item.detail" class="command-detail">{{ item.detail }}</span>
-            <span v-if="item.shortcut" class="rail-kbd">{{ item.shortcut }}</span>
-          </button>
-        </li>
-      </ul>
-      <p v-else class="command-empty muted">No matching commands.</p>
+    <!-- Same overlay as the resolution modal: always painted, however the palette got focus. -->
+    <div v-if="open" class="command-backdrop" role="presentation" @click.self="close">
+      <div class="command-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+        <label class="command-search">
+          <AppIcon name="search" />
+          <input
+            ref="inputRef"
+            v-model="query"
+            type="search"
+            placeholder="Jump to a page or run an action…"
+            autocomplete="off"
+            spellcheck="false"
+            @keydown="onKeydown"
+          />
+          <span class="kbd">Esc</span>
+        </label>
+        <ul v-if="filtered.length > 0" class="command-list" role="listbox">
+          <li v-for="(item, index) in filtered" :key="item.id" role="option" :aria-selected="index === activeIndex">
+            <button
+              type="button"
+              :class="{ active: index === activeIndex }"
+              @click="
+                () => {
+                  close();
+                  item.run();
+                }
+              "
+            >
+              <AppIcon v-if="item.icon" :name="item.icon" />
+              <span class="command-label">{{ item.label }}</span>
+              <span v-if="item.detail" class="command-detail">{{ item.detail }}</span>
+              <span v-if="item.shortcut" class="rail-kbd">{{ item.shortcut }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-else class="command-empty muted">No matching commands.</p>
+      </div>
     </div>
   </Teleport>
 </template>
@@ -146,20 +142,22 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   position: fixed;
   inset: 0;
   z-index: 70;
-  border: none;
-  margin: 0;
-  padding: 0;
-  background: color-mix(in srgb, var(--fg) 28%, transparent);
-  cursor: default;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 18vh 16px 24px;
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  backdrop-filter: saturate(150%) blur(20px);
+  -webkit-backdrop-filter: saturate(150%) blur(20px);
 }
 
 /* Opened via ⌘K — no enter/exit motion (high-frequency keyboard action). */
 .command-palette {
-  position: fixed;
-  top: 18%;
-  left: 50%;
+  position: relative;
   z-index: 71;
-  width: min(520px, calc(100vw - 32px));
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow: auto;
   padding: 8px;
   border: 0.5px solid var(--hairline-strong);
   border-radius: var(--r-lg);
@@ -167,7 +165,6 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
   box-shadow: var(--shadow-lg);
-  transform: translateX(-50%);
 }
 
 .command-search {

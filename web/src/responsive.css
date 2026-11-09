@@ -1,94 +1,84 @@
 /* Narrow windows — prevent horizontal bleed on every list screen. */
 
-/* Icon rail: labels are hidden with font-size: 0, but icons are 1em, so they vanish too.
-   .app-icon is scoped, so the size has to beat that selector. */
+/* Below the labelled rail (1180px) the shell is one column: the rail becomes a top bar with a menu
+   button, and the same labelled menu opens underneath it as a sheet. Nothing here restyles the rows
+   themselves — that is the desktop menu, shown or hidden. */
 @media (max-width: 1180px) {
-  .rail-parent,
-  .rail-foot a,
-  .rail-foot button {
-    grid-template-columns: 1fr;
-  }
-
-  .rail-parent .app-icon,
-  .rail-foot a .app-icon,
-  .rail-foot button .app-icon {
-    width: 18px;
-    height: 18px;
-  }
-}
-
-/* Top bar: brand + compact actions on one row, page links in a horizontal strip below. */
-@media (max-width: 900px) {
-  .rail-nav .menu-subnav {
-    display: none;
-  }
-
   .rail {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "brand actions"
-      "nav nav";
+    position: relative;
+    /* The rail's backdrop-filter already makes it a stacking context; the sheet inside it can only
+       paint above the page if the rail itself is raised. */
+    z-index: 20;
+    /* The desktop rail is a column; the bar is one row. Without this the brand and the menu button
+       stack and the bar grows twice as tall. */
+    display: flex;
+    flex-direction: row;
     align-items: center;
-    gap: 8px 12px;
-    padding: 10px 12px;
+    gap: 8px;
+    padding: 6px 10px;
+    /* The sheet hangs below the bar, so it must not be clipped by the rail. */
+    overflow: visible;
   }
 
   .rail-brand-wrap {
-    grid-area: brand;
+    display: flex;
+    min-width: 0;
+    padding: 0;
+  }
+
+  /* The rail stacks the wordmark on the logo's baseline, which reads as off-centre next to the icon
+     row. In the bar the lockup is centred on the same line as the button. */
+  .rail-brand-wrap .brand {
+    align-items: center;
     padding: 0;
   }
 
   .rail-brand-wrap .brand-name {
     display: inline;
+    padding-bottom: 0;
   }
 
-  .rail-dest {
-    grid-area: nav;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    gap: 4px;
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
+  /* The one control in the bar. */
+  .rail-toggle {
+    display: inline-flex;
+    margin-left: auto;
   }
 
-  .rail-dest::-webkit-scrollbar {
+  .rail-nav {
     display: none;
   }
 
-  .rail-foot {
-    grid-area: actions;
+  /* Opens as a sheet under the bar, so the page underneath does not move. It carries the foot actions
+     too — one menu, no icon row in the bar. */
+  .rail.nav-open .rail-nav {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    z-index: 30;
     display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-    width: auto;
-    margin: 0;
-    padding: 0;
-    border-top: 0;
+    flex-direction: column;
+    max-height: min(70vh, 34rem);
+    padding: 6px 10px 10px;
+    overflow-y: auto;
+    border-bottom: 0.5px solid var(--line);
+    background: var(--panel);
+    box-shadow: var(--shadow-lg);
   }
 
-  .rail-dest a {
-    flex-shrink: 0;
-    font-size: 13px;
-    grid-template-columns: 16px auto;
-    justify-items: start;
-    width: auto;
-    padding: 6px 10px;
-    white-space: nowrap;
-    color: var(--fg-2);
+  .rail .rail-foot {
+    margin-top: 6px;
   }
 
-  .rail-foot button,
-  .rail-foot > a {
-    flex-shrink: 0;
-    width: auto;
-    padding: 8px;
-    font-size: 0;
-    grid-template-columns: 1fr;
-    justify-items: center;
+  .rail-kbd {
+    display: none;
+  }
+
+  /* The palette affordance only exists for ⌘K. Below the labelled rail there is no keyboard to
+     press it with, and the header stacks — where its `flex: 1 1 16rem` becomes a 16rem *height*
+     box, which is the tall slab tablets were getting. */
+  .shell-search {
+    display: none;
   }
 
   .library-toolbar {
@@ -96,23 +86,19 @@
     max-width: 100%;
   }
 
+  /* Tabs wrap to a second line rather than scrolling: a hidden tab with no visible scrollbar is a
+     dead end. They share the row width so a short row does not leave a gap on the right. */
   .status-seg {
     display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
+    flex-wrap: wrap;
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    scrollbar-width: none;
-  }
-
-  .status-seg::-webkit-scrollbar {
-    display: none;
   }
 
   .status-seg button {
-    flex-shrink: 0;
+    flex: 1 1 auto;
+    min-width: 0;
   }
 }
 
@@ -127,15 +113,22 @@
     overflow-x: clip;
   }
 
+  .page-header {
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
   .page-header-top {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
   }
 
-  .page-header-top .shell-search {
-    margin-left: 0;
-    width: 100%;
-    max-width: none;
+  .page-title .page-intro-card {
+    margin-top: 4px;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.35;
   }
 
   .page-header-top .hunt-batch {
@@ -203,6 +196,11 @@
     max-width: 100%;
   }
 
+  /* Rows always render compact at this width (release-row.css), so the toggle would do nothing. */
+  .list-density {
+    display: none;
+  }
+
   .manual .search-bar {
     flex-direction: column;
     align-items: stretch;
@@ -214,7 +212,8 @@
   }
 
   .page-header h1 {
-    font-size: 20px;
+    font-size: var(--type-title-2);
+    line-height: var(--type-title-2-lh);
   }
 
   .page-intro-card {
@@ -335,11 +334,21 @@
   }
 
   .rail {
-    padding: 8px 10px;
-    gap: 6px 8px;
+    padding: 4px 8px;
+    gap: 4px 6px;
   }
 
-  .rail-dest a {
+  .rail-brand-wrap .brand-mark {
+    width: 22px;
+    height: 22px;
+  }
+
+  .rail .rail-toggle {
+    width: 36px;
+    height: 36px;
+  }
+
+  .rail .menu-subnav a {
     padding: 6px 8px;
     font-size: 12px;
   }
