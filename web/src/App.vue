@@ -46,15 +46,26 @@ import {
 import {
   VIEW_TITLES,
   parseRoute,
+  parseNeedsYouLane,
   pathOf,
+  pathOfNeedsYouLane,
   isSetupPath,
   setupPath,
   huntStageForPath,
+  HUNT_STAGE_LABELS,
+  parseHuntStage,
   parseReleaseId,
+  pathOfHuntStage,
   releasePath,
   type AppView,
   type HuntStage,
 } from "./route.ts";
+import {
+  NEEDS_YOU_LANES,
+  countForNeedsYouLane,
+  defaultNeedsYouLane,
+  needsYouLaneLabel,
+} from "./needs-you-lanes.ts";
 import { parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
@@ -69,7 +80,6 @@ import MonitorView from "./components/MonitorView.vue";
 import AppBrand from "./components/AppBrand.vue";
 import AppIcon from "./components/AppIcon.vue";
 import ReleaseRow from "./components/ReleaseRow.vue";
-import DownloadTable from "./components/DownloadTable.vue";
 import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import SetupWizard from "./components/SetupWizard.vue";
@@ -82,6 +92,7 @@ import { createToastApi, provideToast } from "./composables/use-toast.ts";
 import { useVirtualWindowList } from "./use-virtual-window-list.ts";
 import { useListDensity } from "./use-list-density.ts";
 import ListActionBar from "./components/ListActionBar.vue";
+import RailMenuBranch from "./components/RailMenuBranch.vue";
 
 const toast = createToastApi();
 provideToast(toast);
@@ -103,6 +114,7 @@ const TRANSFER_FILTER_STATUSES = new Set<ReleaseStatus | "all">([...TRANSFER_STA
 // nothing broke, and the genre and style filters are how you find better terms for it.
 const COLLECTION_STATUSES: ReleaseStatus[] = [...STATUS_ORDER];
 const WAITING_LIMIT = 500;
+const TRANSFER_LIMIT = 500;
 
 // The setup wizard owns its own path and is shown instead of a view, not as one of them.
 const isSetup = ref(isSetupPath(window.location.pathname));
@@ -125,7 +137,9 @@ const normalizePath = (pathname: string): string =>
   pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 
 const view = ref<AppView>(initialView ?? "library");
-const huntStage = ref<HuntStage>(huntStageForPath(window.location.pathname));
+const huntStage = ref<HuntStage>(
+  parseHuntStage(window.location.pathname) ?? huntStageForPath(window.location.pathname),
+);
 const showDiagnostics = ref(normalizePath(window.location.pathname) === "/monitor");
 const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
@@ -148,8 +162,50 @@ const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
 const styleCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
-const needsYouLanePref = ref<InboxLane | null>(null);
+const needsYouLane = ref<InboxLane>(
+  parseNeedsYouLane(window.location.pathname) ?? "contested",
+);
 
+type RailBranch = "library" | "hunt" | "handling" | "needsYou" | "search";
+
+const railOpen = ref<Record<RailBranch, boolean>>({
+  library: (initialView ?? "library") === "library",
+  hunt: (initialView ?? "library") === "hunt",
+  handling: (initialView ?? "library") === "handling",
+  needsYou: (initialView ?? "library") === "needs-you",
+  search: (initialView ?? "library") === "search",
+});
+
+const toggleRail = (branch: RailBranch): void => {
+  railOpen.value[branch] = !railOpen.value[branch];
+};
+
+const railBranchActive = (branch: RailBranch): boolean => {
+  switch (branch) {
+    case "library":
+      return view.value === "library";
+    case "hunt":
+      return view.value === "hunt";
+    case "handling":
+      return view.value === "handling";
+    case "needsYou":
+      return view.value === "needs-you";
+    case "search":
+      return view.value === "search";
+    default: {
+      const _never: never = branch;
+      return _never;
+    }
+  }
+};
+
+watch(view, (next) => {
+  if (next === "library") railOpen.value.library = true;
+  if (next === "hunt") railOpen.value.hunt = true;
+  if (next === "handling") railOpen.value.handling = true;
+  if (next === "needs-you") railOpen.value.needsYou = true;
+  if (next === "search") railOpen.value.search = true;
+});
 const inboxCounts = ref<InboxCounts>({
   library: 0,
   contested: 0,
@@ -174,6 +230,20 @@ const {
   totalHeight: collectionListHeight,
   rowOffset: collectionRowOffset,
 } = useVirtualWindowList(items, collectionList, { itemHeight: collectionRowHeight });
+
+const transferItems = computed(() => {
+  if (statusFilter.value === "all") {
+    return items.value.filter((row) => TRANSFER_STATUSES.includes(row.status) || row.status === "failed");
+  }
+  return items.value.filter((row) => row.status === statusFilter.value);
+});
+
+const transferList = useTemplateRef<HTMLUListElement>("transferList");
+const {
+  slice: transferSlice,
+  totalHeight: transferListHeight,
+  rowOffset: transferRowOffset,
+} = useVirtualWindowList(transferItems, transferList, { itemHeight: collectionRowHeight });
 
 const virtualRowStyle = (topPx: number): Record<string, string> => ({
   position: "absolute",
@@ -215,11 +285,18 @@ const isLibraryView = computed(() => view.value === "library");
 const isNeedsYouView = computed(() => view.value === "needs-you");
 const isHandlingView = computed(() => view.value === "handling");
 const isSearchView = computed(() => view.value === "search");
+const isLibraryEmpty = computed(() => isLibraryView.value && collectionTotal.value === 0 && !loading.value);
 
 // Opening the release that is already open closes its panel.
 const closeReview = (): void => {
   reviewReleaseId.value = null;
-  window.history.replaceState(null, "", `${pathOf(view.value)}${window.location.search}`);
+  window.history.replaceState(null, "", `${pathForView()}${window.location.search}`);
+};
+
+const pathForView = (): string => {
+  if (view.value === "needs-you") return pathOfNeedsYouLane(needsYouLane.value);
+  if (view.value === "hunt") return pathOfHuntStage(huntStage.value);
+  return pathOf(view.value);
 };
 
 const openReview = (releaseId: number): void => {
@@ -275,6 +352,10 @@ const buildQuery = (): ReleasesQuery => {
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
   if (isLibraryView.value) query.facets = true;
   else query.facets = false;
+  if (isHuntTransfers.value) {
+    query.limit = TRANSFER_LIMIT;
+    query.offset = 0;
+  }
   return query;
 };
 
@@ -294,24 +375,36 @@ const currentQuery = (): ListQuery => ({
 // Only writes when the string actually changed, which is what keeps a keystroke from adding an entry.
 const writeUrl = (): void => {
   const params = new URLSearchParams();
-  if (view.value === "hunt" && huntStage.value === "transfers") params.set("stage", "transfers");
   const filterSearch = toSearch(currentQuery());
   if (filterSearch.startsWith("?")) {
     const extra = new URLSearchParams(filterSearch.slice(1));
     extra.forEach((value, key) => params.set(key, value));
   }
   const qs = params.toString();
-  const next = `${pathOf(view.value)}${qs === "" ? "" : `?${qs}`}`;
+  const basePath = pathForView();
+  const next = `${basePath}${qs === "" ? "" : `?${qs}`}`;
   const current = `${window.location.pathname}${window.location.search}`;
   if (next !== current) window.history.replaceState(null, "", next);
 };
 
-const pickHuntStage = (stage: HuntStage): void => {
+const showHuntStage = (stage: HuntStage): void => {
   huntStage.value = stage;
   if (stage === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
     statusFilter.value = "all";
   }
+  const path = pathOfHuntStage(stage);
+  if (view.value !== "hunt") {
+    window.history.pushState(null, "", path);
+    activate("hunt");
+    syncDocumentTitle();
+    return;
+  }
+  if (normalizePath(window.location.pathname) !== path) {
+    window.history.pushState(null, "", path);
+  }
   writeUrl();
+  syncDocumentTitle();
+  void load();
 };
 
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
@@ -541,19 +634,9 @@ const DOWNLOAD_TABS: { value: ReleaseStatus | "all"; label: string; icon: IconNa
   { value: "failed", label: "Failed", icon: STATUS_ICONS.failed, tone: STATUS_TONES.failed },
 ];
 
-// Counts come from the active set, not the collection: this page never lists a finished record.
+// Tab counts follow collection status totals so they stay right when the list is paginated off-screen.
 const downloadTabCount = (value: ReleaseStatus | "all"): number =>
-  value === "all"
-    ? activeDownloads.value.filter((row) => TRANSFER_STATUSES.includes(row.status)).length
-    : activeDownloads.value.filter((row) => row.status === value).length;
-
-// Filtering happens here, not on the server: the active set is bounded (it only holds unfinished work).
-// "Active" is queued plus downloading only. Failed has its own tab — same rows, different slice.
-const visibleDownloads = computed(() =>
-  statusFilter.value === "all"
-    ? activeDownloads.value.filter((row) => TRANSFER_STATUSES.includes(row.status))
-    : activeDownloads.value.filter((row) => row.status === statusFilter.value),
-);
+  value === "all" ? countFor("queued") + countFor("downloading") : countFor(value);
 
 const emptyDownloadsMessage = computed(() => {
   if (statusFilter.value !== "all") {
@@ -578,16 +661,8 @@ const activeDownloadsTotal = computed(() => activeDownloads.value.length);
 const failedCount = computed(() => countFor("failed"));
 const needsYouCount = computed(() => inboxCounts.value.needsYou);
 const handlingCount = computed(() => inboxCounts.value.handling);
-const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value);
 
-type NavEntry = { view: AppView; label: string; icon: IconName; count?: number; live?: boolean; shortcut?: string };
-const DESTINATIONS = computed<NavEntry[]>(() => [
-  { view: "library", label: "Library", icon: "library", count: collectionTotal.value, shortcut: "⌘1" },
-  { view: "hunt", label: "Hunt", icon: "download", count: huntCount.value, shortcut: "⌘2" },
-  { view: "needs-you", label: "Needs you", icon: "alert", count: needsYouCount.value, live: true, shortcut: "⌘3" },
-  { view: "handling", label: "Handling", icon: "refresh", count: handlingCount.value, shortcut: "⌘4" },
-  { view: "search", label: "Manual search", icon: "search", shortcut: "⌘5" },
-]);
+const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value);
 
 // Bumped whenever statuses may have changed, so views that keep their own list reload.
 const refreshToken = ref(0);
@@ -605,11 +680,22 @@ const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
   await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts()]);
 };
-const viewTitle = computed(() => VIEW_TITLES[view.value]);
+const viewTitle = computed(() => {
+  if (view.value === "needs-you") return needsYouLaneLabel(needsYouLane.value);
+  if (view.value === "hunt") return HUNT_STAGE_LABELS[huntStage.value];
+  return VIEW_TITLES[view.value];
+});
+const syncDocumentTitle = (): void => {
+  document.title = `${viewTitle.value} · darksoulseek`;
+};
 // The tab title follows the page, so several open pages are told apart.
-watch(view, (next) => {
-  document.title = `${VIEW_TITLES[next]} · darksoulseek`;
-}, { immediate: true });
+watch(view, () => syncDocumentTitle(), { immediate: true });
+watch(needsYouLane, () => {
+  if (view.value === "needs-you") syncDocumentTitle();
+});
+watch(huntStage, () => {
+  if (view.value === "hunt") syncDocumentTitle();
+});
 // The API page cap: the list can hold fewer rows than the total waiting count.
 const waitingListCap = computed(() =>
   waitingTotal.value > waitingItems.value.length
@@ -626,56 +712,6 @@ const pageBlurb = computed(() => {
 
 // KPI strip under the title — Library keeps its strip above the list; other views use the header.
 const headerPageSummary = computed((): PageSummaryItem[] => {
-  if (view.value === "needs-you") {
-    const c = inboxCounts.value;
-    const items: PageSummaryItem[] = [];
-    if (c.library > 0) {
-      items.push({
-        label: "Can't file",
-        value: c.library,
-        icon: "alert",
-        tone: "failed",
-        target: { view: "needs-you", lane: "library" },
-      });
-    }
-    if (c.contested > 0) {
-      items.push({
-        label: "Sources disagree",
-        value: c.contested,
-        icon: "sliders",
-        tone: "attention",
-        target: { view: "needs-you", lane: "contested" },
-      });
-    }
-    if (c.below_floor > 0) {
-      items.push({
-        label: "Under your floor",
-        value: c.below_floor,
-        icon: "minus-circle",
-        tone: "attention",
-        target: { view: "needs-you", lane: "below_floor" },
-      });
-    }
-    if (c.search_failed > 0) {
-      items.push({
-        label: "Search errored",
-        value: c.search_failed,
-        icon: "search",
-        tone: "failed",
-        target: { view: "needs-you", lane: "search_failed" },
-      });
-    }
-    if (c.download_gave_up > 0) {
-      items.push({
-        label: "Download gave up",
-        value: c.download_gave_up,
-        icon: "x-circle",
-        tone: "failed",
-        target: { view: "needs-you", lane: "download_gave_up" },
-      });
-    }
-    return items;
-  }
   if (view.value === "handling") {
     const total = handlingCount.value;
     return total > 0 ? [{ label: "Auto-retrying", value: total, icon: "refresh", tone: "waiting" }] : [];
@@ -709,15 +745,26 @@ const headerPageSummary = computed((): PageSummaryItem[] => {
   return [];
 });
 
-const openNeedsYouLane = (lane: InboxLane): void => {
-  needsYouLanePref.value = lane;
-  if (view.value === "needs-you") return;
-  window.history.pushState(null, "", pathOf("needs-you"));
-  activate("needs-you");
+const showNeedsYouLane = (lane: InboxLane): void => {
+  needsYouLane.value = lane;
+  const path = pathOfNeedsYouLane(lane);
+  if (view.value !== "needs-you") {
+    window.history.pushState(null, "", path);
+    activate("needs-you");
+    return;
+  }
+  if (normalizePath(window.location.pathname) !== path) {
+    window.history.pushState(null, "", path);
+  }
+  syncDocumentTitle();
+};
+
+const showNeedsYouDefault = (): void => {
+  showNeedsYouLane(defaultNeedsYouLane(inboxCounts.value));
 };
 
 const onPageSummaryActivate = (item: PageSummaryItem): void => {
-  if (item.target?.view === "needs-you") openNeedsYouLane(item.target.lane);
+  if (item.target?.view === "needs-you") showNeedsYouLane(item.target.lane);
 };
 
 const pageSummary = computed((): PageSummaryItem[] => {
@@ -993,7 +1040,6 @@ const pickSort = (sort: SortKey): void => {
 // Switching views resets the status tab, the selection and the page, and the address bar follows.
 const activate = (next: AppView): void => {
   if (next === view.value && next !== "hunt") return;
-  if (next === "hunt" && view.value !== "hunt") huntStage.value = "queue";
   view.value = next;
   showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   clearSelection();
@@ -1005,8 +1051,15 @@ const activate = (next: AppView): void => {
 
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
 const showView = (next: AppView): void => {
-  if (next === view.value) return;
-  if (next !== "needs-you") needsYouLanePref.value = null;
+  if (next === view.value && next !== "hunt") return;
+  if (next === "needs-you") {
+    showNeedsYouDefault();
+    return;
+  }
+  if (next === "hunt") {
+    showHuntStage("queue");
+    return;
+  }
   window.history.pushState(null, "", `${pathOf(next)}`);
   activate(next);
 };
@@ -1023,8 +1076,22 @@ const closeSettingsDiagnostics = (): void => {
 
 const paletteCommands = computed<CommandItem[]>(() => [
   { id: "library", label: "Library", icon: "library", shortcut: "⌘1", keywords: "collection home", run: () => showView("library") },
-  { id: "hunt", label: "Hunt", icon: "download", shortcut: "⌘2", keywords: "queue transfers", run: () => showView("hunt") },
-  { id: "needs", label: "Needs you", icon: "alert", shortcut: "⌘3", keywords: "failed inbox", run: () => showView("needs-you") },
+  { id: "hunt", label: "Hunt", icon: "download", shortcut: "⌘2", keywords: "queue transfers", run: () => showHuntStage("queue") },
+  {
+    id: "needs",
+    label: "Needs you",
+    icon: "alert",
+    shortcut: "⌘3",
+    keywords: "failed inbox",
+    run: () => showNeedsYouDefault(),
+  },
+  ...NEEDS_YOU_LANES.map((lane) => ({
+    id: `needs-${lane.lane}`,
+    label: `Needs you · ${lane.label}`,
+    icon: lane.icon,
+    keywords: `inbox ${lane.label}`,
+    run: () => showNeedsYouLane(lane.lane),
+  })),
   { id: "handling", label: "Handling", icon: "refresh", shortcut: "⌘4", keywords: "auto retry", run: () => showView("handling") },
   { id: "search", label: "Manual search", icon: "search", shortcut: "⌘5", keywords: "search soulseek", run: () => showView("search") },
   { id: "settings", label: "Settings", icon: "sliders", shortcut: "⌘,", keywords: "preferences", run: () => showView("settings") },
@@ -1033,20 +1100,14 @@ const paletteCommands = computed<CommandItem[]>(() => [
     label: "Hunt · Queue",
     icon: "clock",
     keywords: "waiting searching",
-    run: () => {
-      showView("hunt");
-      pickHuntStage("queue");
-    },
+    run: () => showHuntStage("queue"),
   },
   {
     id: "hunt-transfers",
     label: "Hunt · Transfers",
     icon: "download",
     keywords: "downloads active",
-    run: () => {
-      showView("hunt");
-      pickHuntStage("transfers");
-    },
+    run: () => showHuntStage("transfers"),
   },
   {
     id: "find-library",
@@ -1128,12 +1189,30 @@ const applyRoute = (): void => {
     return;
   }
   // Back and forward restore the filters as well as the page, so a filtered view is a real history entry (R17).
-  huntStage.value = huntStageForPath(window.location.pathname);
-  const stage = new URLSearchParams(window.location.search).get("stage");
-  if (stage === "transfers") huntStage.value = "transfers";
   showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
-  const { query } = parseListQuery(window.location.search);
+  const routeSearch = window.location.search;
+  const { query } = parseListQuery(routeSearch);
   applyQuery(query);
+  if (next === "hunt") {
+    const legacyStage = new URLSearchParams(routeSearch).get("stage") === "transfers" ? "transfers" : null;
+    huntStage.value =
+      parseHuntStage(window.location.pathname) ?? legacyStage ?? huntStageForPath(window.location.pathname);
+    const huntPath = pathOfHuntStage(huntStage.value);
+    const pathNow = normalizePath(window.location.pathname);
+    if (pathNow !== huntPath || legacyStage !== null) {
+      const params = new URLSearchParams(routeSearch);
+      params.delete("stage");
+      const qs = params.toString();
+      window.history.replaceState(null, "", `${huntPath}${qs === "" ? "" : `?${qs}`}`);
+    }
+  }
+  if (next === "needs-you") {
+    const laneFromPath = parseNeedsYouLane(window.location.pathname);
+    needsYouLane.value = laneFromPath ?? defaultNeedsYouLane(inboxCounts.value);
+    if (laneFromPath === null) {
+      window.history.replaceState(null, "", pathOfNeedsYouLane(needsYouLane.value));
+    }
+  }
   activate(next);
 };
 
@@ -1232,6 +1311,11 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
     commandPaletteOpen.value = !commandPaletteOpen.value;
     return;
   }
+  if (mod && key.toLowerCase() === "f" && view.value === "library") {
+    event.preventDefault();
+    void nextTick(() => librarySearchRef.value?.focus());
+    return;
+  }
   if (commandPaletteOpen.value) return;
   if (!mod) return;
   if (key === "1") {
@@ -1239,13 +1323,13 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
     showView("library");
   } else if (key === "2") {
     event.preventDefault();
-    showView("hunt");
+    showHuntStage("queue");
   } else if (key === "3") {
     event.preventDefault();
-    showView("needs-you");
+    showNeedsYouDefault();
   } else if (key === "4") {
     event.preventDefault();
-    showView("search");
+    showView("handling");
   } else if (key === ",") {
     event.preventDefault();
     showView("settings");
@@ -1303,20 +1387,114 @@ const leaveSetup = async (): Promise<void> => {
         <div class="rail-brand-wrap">
           <AppBrand @home="showView('library')" />
         </div>
-        <nav class="rail-dest">
-          <a
-            v-for="entry in DESTINATIONS"
-            :key="entry.view"
-            :href="pathOf(entry.view)"
-            :aria-current="view === entry.view ? 'page' : undefined"
-            @click.prevent="showView(entry.view)"
+        <nav class="rail-nav" aria-label="Destinations">
+          <RailMenuBranch
+            :open="railOpen.library"
+            icon="library"
+            label="Library"
+            :count="collectionTotal"
+            shortcut="⌘1"
+            :active="railBranchActive('library')"
+            @toggle="toggleRail('library')"
           >
-            <AppIcon :name="entry.icon" />
-            {{ entry.label }}
-            <span v-if="entry.count !== undefined" class="count" :class="{ live: entry.live }">{{ entry.count.toLocaleString() }}</span>
-            <span v-if="entry.shortcut" class="rail-kbd" aria-hidden="true">{{ entry.shortcut }}</span>
-          </a>
+            <a
+              :href="pathOf('library')"
+              :aria-current="view === 'library' ? 'page' : undefined"
+              @click.prevent="showView('library')"
+            >
+              <span class="rail-label">Collection</span>
+            </a>
+          </RailMenuBranch>
+
+          <RailMenuBranch
+            :open="railOpen.hunt"
+            icon="download"
+            label="Hunt"
+            :count="huntCount"
+            shortcut="⌘2"
+            :active="railBranchActive('hunt')"
+            @toggle="toggleRail('hunt')"
+          >
+            <a
+              :href="pathOfHuntStage('queue')"
+              :aria-current="isHuntQueue ? 'page' : undefined"
+              @click.prevent="showHuntStage('queue')"
+            >
+              <span class="rail-label">Search queue</span>
+              <span v-if="waitingTotal > 0" class="count">{{ waitingTotal.toLocaleString() }}</span>
+            </a>
+            <a
+              :href="pathOfHuntStage('transfers')"
+              :aria-current="isHuntTransfers ? 'page' : undefined"
+              @click.prevent="showHuntStage('transfers')"
+            >
+              <span class="rail-label">Transfers</span>
+              <span v-if="activeDownloadsTotal > 0" class="count">{{ activeDownloadsTotal.toLocaleString() }}</span>
+            </a>
+          </RailMenuBranch>
+
+          <RailMenuBranch
+            :open="railOpen.needsYou"
+            icon="alert"
+            label="Needs you"
+            :count="needsYouCount"
+            live
+            shortcut="⌘3"
+            :active="railBranchActive('needsYou')"
+            @toggle="toggleRail('needsYou')"
+          >
+            <a
+              v-for="lane in NEEDS_YOU_LANES"
+              :key="lane.lane"
+              :href="pathOfNeedsYouLane(lane.lane)"
+              :aria-current="view === 'needs-you' && needsYouLane === lane.lane ? 'page' : undefined"
+              @click.prevent="showNeedsYouLane(lane.lane)"
+            >
+              <span class="rail-label">{{ lane.label }}</span>
+              <span
+                v-if="countForNeedsYouLane(inboxCounts, lane.lane) > 0"
+                class="count live"
+              >{{ countForNeedsYouLane(inboxCounts, lane.lane).toLocaleString() }}</span>
+            </a>
+          </RailMenuBranch>
+
+          <RailMenuBranch
+            :open="railOpen.handling"
+            icon="refresh"
+            label="Handling"
+            :count="handlingCount"
+            shortcut="⌘4"
+            :active="railBranchActive('handling')"
+            @toggle="toggleRail('handling')"
+          >
+            <a
+              :href="pathOf('handling')"
+              :aria-current="view === 'handling' ? 'page' : undefined"
+              @click.prevent="showView('handling')"
+            >
+              <span class="rail-label">Auto-retrying</span>
+              <span v-if="handlingCount > 0" class="count">{{ handlingCount.toLocaleString() }}</span>
+            </a>
+          </RailMenuBranch>
+
+          <RailMenuBranch
+            :open="railOpen.search"
+            icon="search"
+            label="Manual search"
+            shortcut="⌘5"
+            :active="railBranchActive('search')"
+            @toggle="toggleRail('search')"
+          >
+            <a
+              :href="pathOf('search')"
+              :aria-current="view === 'search' ? 'page' : undefined"
+              @click.prevent="showView('search')"
+            >
+              <span class="rail-label">Soulseek lookup</span>
+            </a>
+          </RailMenuBranch>
         </nav>
+
         <div class="rail-foot">
           <button type="button" title="Open library folder" @click="openDownloadFolder">
             <AppIcon name="folder" />
@@ -1366,30 +1544,20 @@ const leaveSetup = async (): Promise<void> => {
           <h1>{{ viewTitle }}</h1>
           <p v-if="pageBlurb" class="page-intro-card">{{ pageBlurb }}</p>
         </div>
+        <button
+          type="button"
+          class="shell-search"
+          aria-label="Search or run a command"
+          @click="commandPaletteOpen = true"
+        >
+          <AppIcon name="search" />
+          <span>Search or run a command…</span>
+          <span class="kbd">⌘K</span>
+        </button>
         <p v-if="huntBatchLabel" class="hunt-batch pill tone-active" role="status">
           <AppIcon name="search" />
           {{ huntBatchLabel }}
         </p>
-      </div>
-      <div v-if="isHuntView" class="hunt-stages" role="tablist" aria-label="Hunt stage">
-        <button
-          type="button"
-          :aria-pressed="huntStage === 'queue'"
-          @click="pickHuntStage('queue')"
-        >
-          <AppIcon name="search" />
-          Search queue
-          <span class="count">{{ waitingTotal }}</span>
-        </button>
-        <button
-          type="button"
-          :aria-pressed="huntStage === 'transfers'"
-          @click="pickHuntStage('transfers')"
-        >
-          <AppIcon name="download" />
-          Transfers
-          <span class="count">{{ activeDownloadsTotal }}</span>
-        </button>
       </div>
       <div v-if="headerPageSummary.length > 0" class="page-summary-wrap">
         <PageSummaryStrip :items="headerPageSummary" @activate="onPageSummaryActivate" />
@@ -1409,7 +1577,7 @@ const leaveSetup = async (): Promise<void> => {
 
     <NeedsYouView
       v-else-if="view === 'needs-you'"
-      :initial-lane="needsYouLanePref"
+      :lane="needsYouLane"
       :counts="inboxCounts"
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
@@ -1464,22 +1632,47 @@ const leaveSetup = async (): Promise<void> => {
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
       <ListActionBar
-        v-if="visibleDownloads.length > 0"
+        v-if="transferItems.length > 0"
         hint="Open a row to review sources and files. Cancel stops a queued or in-progress transfer."
       />
-      <DownloadTable
-        v-if="visibleDownloads.length > 0"
-        :rows="visibleDownloads"
-        :busy="isCancelling || isBulkRunning"
-        :selected="selected"
-        @cancel="cancelTransferAction"
-        @retry="retryRow"
-        @review="openReview"
-        @toggle="toggleSelect"
-      />
-      <p v-else-if="!activeDownloadsLoading" class="muted">
-        {{ emptyDownloadsMessage }}
-      </p>
+      <ul
+        v-if="transferItems.length > 0"
+        ref="transferList"
+        class="releases virtual-list"
+        :style="{ height: `${transferListHeight}px` }"
+      >
+        <ReleaseRow
+          v-for="entry in transferSlice"
+          :key="entry.data.releaseId"
+          :style="virtualRowStyle(transferRowOffset(entry.index))"
+          :item="entry.data"
+          selectable
+          :selected="selected.has(entry.data.releaseId)"
+          :search-busy="false"
+          :compact="listCompact"
+          :cancelable="entry.data.status === 'queued' || entry.data.status === 'downloading'"
+          :review-on-row-click="true"
+          @toggle="toggleSelect(entry.data.releaseId)"
+          @review="openReview(entry.data.releaseId)"
+          @cancel-download="cancelTransferAction(entry.data.releaseId)"
+          @retry="retryRow(entry.data.releaseId)"
+        />
+      </ul>
+      <div v-else-if="!loading" class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">
+          <AppIcon name="download" />
+        </div>
+        <p class="empty-state-title">No active transfers</p>
+        <p class="empty-state-body muted">{{ emptyDownloadsMessage }}</p>
+        <button
+          v-if="statusFilter !== 'all'"
+          type="button"
+          class="compact"
+          @click="pickStatus('all')"
+        >
+          Show active transfers
+        </button>
+      </div>
     </template>
 
     <template v-else-if="view === 'hunt'">
@@ -1498,6 +1691,21 @@ const leaveSetup = async (): Promise<void> => {
 
     <template v-else-if="view === 'library'">
       <p v-if="isLibraryCsvDrag" class="drop-hint" role="status">Drop a Discogs collection CSV to import</p>
+      <div v-if="isLibraryEmpty" class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">
+          <AppIcon name="library" />
+        </div>
+        <p class="empty-state-title">No releases yet</p>
+        <p class="empty-state-body muted">
+          Import your Discogs collection to start hunting sources on Soulseek. You can also drop a collection CSV
+          anywhere on this page.
+        </p>
+        <button type="button" class="primary" @click="showView('settings')">
+          <AppIcon name="sliders" />
+          Open Settings
+        </button>
+      </div>
+      <template v-else>
       <div class="library-toolbar">
         <label class="search-field">
           <AppIcon name="search" />
@@ -1693,6 +1901,7 @@ const leaveSetup = async (): Promise<void> => {
           <AppIcon name="chevron-right" />
         </button>
       </nav>
+      </template>
     </template>
 
     <ResolutionModal
@@ -1732,7 +1941,7 @@ const leaveSetup = async (): Promise<void> => {
     </template>
 
       </div>
-    <TransportBar :rows="activeDownloads" @expand="showView('hunt'); pickHuntStage('transfers')" />
+    <TransportBar :rows="activeDownloads" @expand="showHuntStage('transfers')" />
       </div>
     </div>
     <ToastHost />
@@ -1824,9 +2033,11 @@ const leaveSetup = async (): Promise<void> => {
   opacity: 0.5;
   cursor: default;
 }
-.release-panel-enter-active,
+.release-panel-enter-active {
+  transition: transform var(--duration-normal) var(--ease-drawer);
+}
 .release-panel-leave-active {
-  transition: transform 0.18s ease;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 .release-panel-enter-from,
 .release-panel-leave-to {

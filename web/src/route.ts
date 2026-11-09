@@ -1,5 +1,7 @@
 // Each view has its own URL, so refresh, back and forward land on the same page. Kept free of Vue so it can be tested alone.
 
+import { isInboxLaneName, type InboxLane } from "../../src/releases/inbox-lanes.ts";
+
 export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "settings";
 
 export type HuntStage = "queue" | "transfers";
@@ -41,15 +43,48 @@ const normalize = (pathname: string): string =>
 
 export const pathOf = (view: AppView): string => VIEW_PATHS[view];
 
+const NEEDS_YOU_LANE_PATH = /^\/needs-you\/([^/]+)$/;
+
+export const pathOfNeedsYouLane = (lane: InboxLane): string => `/needs-you/${lane}`;
+
+// Handling has its own sidebar destination; only the five inbox lanes live under /needs-you/.
+export const parseNeedsYouLane = (pathname: string): InboxLane | null => {
+  const path = normalize(pathname);
+  const match = NEEDS_YOU_LANE_PATH.exec(path);
+  if (match === null) return null;
+  const slug = match[1]!;
+  if (slug === "handling" || !isInboxLaneName(slug)) return null;
+  return slug;
+};
+
 export const setupPath = (): string => SETUP_PATH;
 
 export const isSetupPath = (pathname: string): boolean => normalize(pathname) === SETUP_PATH;
 
-// Which Hunt tab an old URL implied. Canonical /hunt uses ?stage= when needed.
+const HUNT_STAGE_PATH = /^\/hunt\/(queue|transfers)$/;
+
+export const pathOfHuntStage = (stage: HuntStage): string =>
+  stage === "transfers" ? "/hunt/transfers" : "/hunt/queue";
+
+export const parseHuntStage = (pathname: string): HuntStage | null => {
+  const path = normalize(pathname);
+  if (path === "/hunt/transfers") return "transfers";
+  if (path === "/hunt" || path === "/hunt/queue") return "queue";
+  const match = HUNT_STAGE_PATH.exec(path);
+  if (match !== null) return match[1] as HuntStage;
+  return null;
+};
+
+// Legacy URLs and bare /hunt before path-based stages are normalized in applyRoute.
 export const huntStageForPath = (pathname: string): HuntStage => {
   const path = normalize(pathname);
   if (path === "/downloads") return "transfers";
-  return "queue";
+  return parseHuntStage(pathname) ?? "queue";
+};
+
+export const HUNT_STAGE_LABELS: Record<HuntStage, string> = {
+  queue: "Search queue",
+  transfers: "Transfers",
 };
 
 // Null when the path is not a known view, so the caller can send the browser back to the root.
@@ -58,6 +93,8 @@ export const parseRoute = (pathname: string): AppView | null => {
   if (parseReleaseId(path) !== null) return null;
   const legacy = LEGACY_PATHS[path];
   if (legacy !== undefined) return legacy;
+  if (path === VIEW_PATHS["needs-you"] || parseNeedsYouLane(pathname) !== null) return "needs-you";
+  if (path === "/hunt" || parseHuntStage(pathname) !== null) return "hunt";
   return VIEW_BY_PATH.get(path) ?? null;
 };
 

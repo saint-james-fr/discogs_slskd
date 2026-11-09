@@ -81,8 +81,10 @@ const emit = defineEmits<{
   cursor: pointer;
   transition: background-color var(--duration-fast, 150ms) var(--ease-out, ease);
 }
-.summary-cell.is-action:hover {
-  background: var(--surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .summary-cell.is-action:hover {
+    background: var(--surface-hover);
+  }
 }
 .summary-cell.is-action:focus-visible {
   outline-offset: -2px;
@@ -147,6 +149,10 @@ const emit = defineEmits<{
   font-weight: 500;
   color: var(--fg-2);
   line-height: 1.15;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {

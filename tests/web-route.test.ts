@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { huntStageForPath, parseReleaseId, parseRoute, pathOf, releasePath, type AppView } from "../web/src/route.ts";
+import {
+  huntStageForPath,
+  parseHuntStage,
+  parseNeedsYouLane,
+  parseReleaseId,
+  parseRoute,
+  pathOf,
+  pathOfHuntStage,
+  pathOfNeedsYouLane,
+  releasePath,
+  type AppView,
+} from "../web/src/route.ts";
 
 const VIEWS: AppView[] = ["library", "hunt", "needs-you", "handling", "search", "settings"];
 
@@ -32,6 +43,32 @@ describe("release review route", () => {
   it("round-trips a release id", () => {
     expect(parseReleaseId(releasePath(42))).toBe(42);
     expect(parseRoute(releasePath(42))).toBeNull();
+  });
+});
+
+describe("hunt stages", () => {
+  it("round-trips each hunt stage through its path", () => {
+    expect(pathOfHuntStage("queue")).toBe("/hunt/queue");
+    expect(pathOfHuntStage("transfers")).toBe("/hunt/transfers");
+    expect(parseHuntStage("/hunt/queue")).toBe("queue");
+    expect(parseHuntStage("/hunt/transfers")).toBe("transfers");
+    expect(parseHuntStage("/hunt")).toBe("queue");
+    expect(parseRoute("/hunt/transfers")).toBe("hunt");
+  });
+});
+
+describe("needs-you lanes", () => {
+  it("round-trips each inbox lane through its path", () => {
+    const lanes = ["library", "contested", "below_floor", "search_failed", "download_gave_up"] as const;
+    for (const lane of lanes) {
+      expect(pathOfNeedsYouLane(lane)).toBe(`/needs-you/${lane}`);
+      expect(parseNeedsYouLane(pathOfNeedsYouLane(lane))).toBe(lane);
+      expect(parseRoute(pathOfNeedsYouLane(lane))).toBe("needs-you");
+    }
+  });
+
+  it("rejects handling under needs-you", () => {
+    expect(parseNeedsYouLane("/needs-you/handling")).toBeNull();
   });
 });
 

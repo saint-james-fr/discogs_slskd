@@ -483,8 +483,10 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   font-weight: 500;
   color: var(--fg-2);
 }
-.page-bar .back:hover {
-  color: var(--fg);
+@media (hover: hover) and (pointer: fine) {
+  .page-bar .back:hover {
+    color: var(--fg);
+  }
 }
 .panel-header {
   display: flex;
@@ -648,11 +650,13 @@ h3 {
   color: inherit;
   text-align: left;
 }
-.candidate-toggle:hover {
-  background: none;
-}
-.candidate-toggle:hover .folder {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .candidate-toggle:hover {
+    background: none;
+  }
+  .candidate-toggle:hover .folder {
+    text-decoration: underline;
+  }
 }
 .meta {
   color: var(--muted);

@@ -11,4 +11,10 @@ import "./drag-drop.css";
 import "./macos-native.css";
 import "./responsive.css";
 
+const shell = (window as Window & { darksoulseek?: { platform?: string } }).darksoulseek;
+if (shell?.platform !== undefined) {
+  document.documentElement.dataset.shell = "electron";
+  document.documentElement.dataset.platform = shell.platform;
+}
+
 createApp(App).mount("#app");

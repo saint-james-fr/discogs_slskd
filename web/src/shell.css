@@ -30,9 +30,115 @@
 .rail {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px;
+  gap: 4px;
+  padding: 12px 10px;
   border-right: 0.5px solid var(--line);
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rail-branch {
+  min-width: 0;
+}
+
+.rail-parent {
+  display: grid;
+  grid-template-columns: 14px 18px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: start;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    background-color var(--duration-fast, 150ms) var(--ease-out, ease),
+    color var(--duration-fast, 150ms) var(--ease-out, ease);
+}
+
+.rail-parent svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rail-chevron {
+  width: 12px !important;
+  height: 12px !important;
+  color: var(--fg-3);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.rail-branch.open .rail-chevron {
+  transform: rotate(90deg);
+}
+
+.rail-branch.active > .rail-parent {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.rail-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* draft.css: .subnav — children sit under the parent disclosure column */
+.menu-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 2px;
+  min-width: 0;
+}
+
+.menu-subnav a,
+.menu-subnav button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 8px 6px 40px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    background-color var(--duration-fast, 150ms) var(--ease-out, ease),
+    color var(--duration-fast, 150ms) var(--ease-out, ease);
+}
+
+.menu-subheading {
+  margin: 9px 0 3px;
+  padding: 0 40px;
+  color: var(--fg-3);
+  font-size: 10.5px;
+  font-weight: 650;
 }
 
 .rail-brand-wrap {
@@ -53,8 +159,9 @@
   gap: 2px;
 }
 
-.rail a,
-.rail button {
+.rail-foot a,
+.rail-foot button,
+.rail-brand-wrap a {
   display: grid;
   grid-template-columns: 18px 1fr auto;
   align-items: center;
@@ -75,19 +182,40 @@
     color var(--duration-fast, 150ms) var(--ease-out, ease);
 }
 
-.rail button {
+.rail-foot button {
   box-sizing: border-box;
   width: 100%;
 }
 
-.rail a svg,
-.rail button svg {
+.rail-foot a svg,
+.rail-foot button svg,
+.rail-brand-wrap a svg {
   width: 16px;
   height: 16px;
 }
 
-.rail .count {
+/* Must beat the foot link rule — submenu rows are label + count only (no icon column). */
+.rail .menu-subnav a,
+.rail .menu-subnav button {
+  grid-template-columns: minmax(0, 1fr) max-content;
+  padding: 6px 8px 6px 40px;
+}
+
+.rail .menu-subnav a > .rail-label,
+.rail .menu-subnav button > .rail-label {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.rail .menu-subnav a > .count,
+.rail .menu-subnav button > .count {
+  grid-column: 2;
+  grid-row: 1;
   justify-self: end;
+  display: block;
+}
+
+.rail .count {
   min-width: 0;
   padding: 0 6px;
   border-radius: 4px;
@@ -100,7 +228,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rail a[aria-current="page"] .count {
+.rail-parent > .count,
+.rail-foot a > .count,
+.rail-foot button > .count {
+  display: block;
+  justify-self: end;
+}
+
+.rail-foot a[aria-current="page"] .count {
   color: var(--fg-2);
 }
 
@@ -136,16 +271,16 @@
     --rail: 56px;
   }
 
-  .rail a,
-  .rail button {
+  .rail-foot a,
+  .rail-foot button {
     grid-template-columns: 1fr;
     justify-items: center;
     padding: 8px;
     font-size: 0;
   }
 
-  .rail a svg,
-  .rail button svg {
+  .rail-foot a svg,
+  .rail-foot button svg {
     width: 18px;
     height: 18px;
   }
@@ -159,6 +294,24 @@
   }
 
   .rail-palette-hint {
+    display: none;
+  }
+
+  .rail-nav .menu-subnav {
+    display: none;
+  }
+
+  .rail-branch .rail-parent {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 8px;
+    font-size: 0;
+  }
+
+  .rail-branch .rail-chevron,
+  .rail-branch .rail-label,
+  .rail-branch .rail-kbd,
+  .rail-branch .count {
     display: none;
   }
 }

@@ -30,12 +30,18 @@ const onClick = (): void => {
   flex-shrink: 0;
   cursor: pointer;
   transition:
-    background-color var(--duration-fast, 150ms) var(--ease-out, ease),
-    color var(--duration-fast, 150ms) var(--ease-out, ease);
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
-.brand:hover {
-  background: var(--surface-hover);
-  color: var(--fg);
+@media (hover: hover) and (pointer: fine) {
+  .brand:hover {
+    background: var(--surface-hover);
+    color: var(--fg);
+  }
+}
+.brand:active {
+  transform: scale(0.97);
 }
 .brand:focus-visible {
   outline: 2px solid var(--accent);

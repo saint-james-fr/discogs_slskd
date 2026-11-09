@@ -441,23 +441,25 @@ onUnmounted(stopCoversPoll);
 
     <div class="settings-layout">
       <nav class="settings-subnav" aria-label="Settings sections">
-        <button
-          v-for="entry in settingsSections"
-          :key="entry.id"
-          type="button"
-          :aria-current="activeSection === entry.id ? 'page' : undefined"
-          @click="jumpSection(entry.id)"
-        >
-          {{ entry.label }}
-        </button>
-        <span class="settings-subnav-divider">Advanced</span>
-        <button
-          type="button"
-          :aria-current="props.openDiagnostics ? 'page' : undefined"
-          @click="emit('openDiagnostics')"
-        >
-          Diagnostics
-        </button>
+        <div class="menu-subnav">
+          <button
+            v-for="entry in settingsSections"
+            :key="entry.id"
+            type="button"
+            :aria-current="activeSection === entry.id ? 'page' : undefined"
+            @click="jumpSection(entry.id)"
+          >
+            {{ entry.label }}
+          </button>
+          <span class="menu-subheading">Advanced</span>
+          <button
+            type="button"
+            :aria-current="props.openDiagnostics ? 'page' : undefined"
+            @click="emit('openDiagnostics')"
+          >
+            Diagnostics
+          </button>
+        </div>
       </nav>
 
       <MonitorView v-if="props.openDiagnostics" />
@@ -758,7 +760,9 @@ onUnmounted(stopCoversPoll);
         :aria-valuemax="coversProgress?.total ?? 0"
       >
         <span
-          :style="{ width: `${coversProgress === null || coversProgress.total === 0 ? 5 : Math.round((coversProgress.done / coversProgress.total) * 100)}%` }"
+          :style="{
+            transform: `scaleX(${(coversProgress === null || coversProgress.total === 0 ? 5 : Math.round((coversProgress.done / coversProgress.total) * 100)) / 100})`,
+          }"
         ></span>
       </div>
       <p v-if="isFillingCovers" class="muted">
@@ -1009,9 +1013,11 @@ legend {
 }
 .bar span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--accent-text);
-  transition: width 0.4s ease;
+  transform-origin: left center;
+  transition: transform 220ms linear;
 }
 .cleanup-report ul {
   margin: 4px 0;

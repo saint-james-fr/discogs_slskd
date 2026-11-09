@@ -359,7 +359,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
               </ol>
               <!-- The image downloads on its own, so it gets a bar instead of an ✕ that never changes. -->
               <div v-if="item.id === 'image' && pull.state === 'pulling'" class="bar" role="progressbar" :aria-valuenow="pull.percent ?? undefined" aria-valuemin="0" aria-valuemax="100">
-                <span :style="{ width: `${pull.percent ?? 5}%` }"></span>
+                <span :style="{ transform: `scaleX(${(pull.percent ?? 5) / 100})` }"></span>
               </div>
               <!-- A failing check that needs installing says where. Opens in a new tab. -->
               <a v-if="!item.ok && item.url" :href="item.url" target="_blank" rel="noreferrer noopener">
@@ -652,9 +652,11 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
 }
 .bar span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--accent-text);
-  transition: width 0.4s ease;
+  transform-origin: left center;
+  transition: transform 220ms linear;
 }
 /* Quality floor: one button per choice, the chosen one filled. */
 .floor-row {

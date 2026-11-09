@@ -5,6 +5,7 @@ import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { fetchReleases } from "../api.ts";
 import { useListDensity } from "../use-list-density.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
+import AppIcon from "./AppIcon.vue";
 import ListActionBar from "./ListActionBar.vue";
 import ReleaseRow from "./ReleaseRow.vue";
 
@@ -114,7 +115,13 @@ onMounted(load);
         @review="emit('review', entry.data.releaseId)"
       />
     </ul>
-    <p v-else-if="!loading" class="muted empty">Nothing is on auto-retry right now.</p>
+    <div v-else-if="!loading" class="empty-state" role="status">
+      <div class="empty-state-icon" aria-hidden="true">
+        <AppIcon name="refresh" />
+      </div>
+      <p class="empty-state-title">Nothing to handle</p>
+      <p class="empty-state-body muted">No releases are on auto-retry right now.</p>
+    </div>
   </section>
 </template>
 

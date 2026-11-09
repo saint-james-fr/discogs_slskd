@@ -1,5 +1,9 @@
 /* Shared list row grid — header, body rows and footers line up (plan §5.1). */
 
+.release-grid .thumb-cell {
+  flex-shrink: 0;
+}
+
 .release-grid {
   --row-h: 52px;
   display: grid;
@@ -105,6 +109,8 @@
 .release-grid .act {
   display: flex;
   justify-content: flex-end;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .release.is-selected .rec-meta,

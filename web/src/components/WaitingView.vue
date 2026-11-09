@@ -92,6 +92,16 @@ const countsByGroup = computed(() => {
   return counts;
 });
 
+// Group tabs only help when more than one bucket has rows. Otherwise the Search queue badge already says the total.
+const showGroupTabs = computed(() => {
+  let withRows = 0;
+  for (let index = 0; index < GROUPS.length; index += 1) {
+    const count = countsByGroup.value[index] ?? 0;
+    if (count > 0) withRows += 1;
+  }
+  return withRows > 1;
+});
+
 const DEFAULT_KEY = "candidates_found";
 const activeKey = ref(DEFAULT_KEY);
 const activeGroup = computed(() => GROUPS.find((group) => group.key === activeKey.value) ?? GROUPS[0]!);
@@ -172,7 +182,7 @@ const removeSelected = (): void => {
   <section class="waiting">
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <div class="filter-toolbar hunt-filters">
+    <div v-if="showGroupTabs" class="filter-toolbar hunt-filters">
       <span id="waiting-filter" class="filter-label">Group</span>
       <nav class="status-seg" aria-labelledby="waiting-filter">
         <template v-for="(group, index) in GROUPS" :key="group.key">
@@ -239,7 +249,13 @@ const removeSelected = (): void => {
         @resolve="emit('resolve', entry.data.releaseId)"
       />
     </ul>
-    <p v-else class="muted empty">Nothing here.</p>
+    <div v-else class="empty-state" role="status">
+      <div class="empty-state-icon" aria-hidden="true">
+        <AppIcon name="clock" />
+      </div>
+      <p class="empty-state-title">Queue is clear</p>
+      <p class="empty-state-body muted">Nothing is waiting to be searched or downloaded.</p>
+    </div>
 
     <div v-if="selectedCount > 0" class="selection-bar active" role="region" aria-label="Selected releases">
       <span class="selection-count">{{ selectedCount }} selected</span>

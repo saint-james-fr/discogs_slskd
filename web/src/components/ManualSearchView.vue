@@ -516,9 +516,11 @@ const identityLine = computed(() => {
   text-align: left;
   font-size: 13px;
 }
-.alternative:hover {
-  background: var(--hover);
-  border-color: transparent;
+@media (hover: hover) and (pointer: fine) {
+  .alternative:hover {
+    background: var(--hover);
+    border-color: transparent;
+  }
 }
 .alternative-main {
   min-width: 0;
@@ -560,9 +562,11 @@ const identityLine = computed(() => {
   text-align: left;
   font-size: 14px;
 }
-.match:hover {
-  background: var(--hover);
-  border-color: transparent;
+@media (hover: hover) and (pointer: fine) {
+  .match:hover {
+    background: var(--hover);
+    border-color: transparent;
+  }
 }
 .thumb-cell {
   display: block;

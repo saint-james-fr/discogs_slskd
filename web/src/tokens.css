@@ -79,6 +79,24 @@
     "Segoe UI", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
+  /* Apple type scale — body stays 13px; headings pull from these tokens. */
+  --type-title-1: 22px;
+  --type-title-1-lh: 28px;
+  --type-title-2: 17px;
+  --type-title-2-lh: 22px;
+  --type-title-3: 15px;
+  --type-title-3-lh: 20px;
+  --type-body: 13px;
+  --type-body-lh: 18px;
+  --type-callout: 12px;
+  --type-callout-lh: 16px;
+  --type-caption: 11px;
+  --type-caption-lh: 14px;
+
+  /* Top chrome height when the shell draws its own title row (browser dev). Native Electron frame uses 0. */
+  --shell-titlebar: 0px;
+  --shell-drag-h: 50px;
+
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 10px;
@@ -86,7 +104,15 @@
   --control-h: 24px;
   --control-font: 12px;
   --control-pad-x: 10px;
-  --rail: 216px;
+  /* Motion — Emil-style curves; use these instead of CSS keyword easings in UI. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-press: 100ms;
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+
+  --rail: 272px;
   --row-h: 52px;
   --col-check: 26px;
   --col-cover: 36px;

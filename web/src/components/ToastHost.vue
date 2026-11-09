@@ -81,16 +81,22 @@ const toneIcon = (tone: ToastTone): "check" | "alert" | "activity" => {
   opacity: 0.7;
 }
 
-.toast-enter-active,
-.toast-leave-active {
+.toast-enter-active {
   transition:
-    transform var(--duration-normal, 250ms) var(--ease-out, ease),
-    opacity 200ms ease;
+    transform var(--duration-normal) var(--ease-out),
+    opacity var(--duration-normal) var(--ease-out);
+}
+
+.toast-leave-active {
+  position: absolute;
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
 }
 
 .toast-enter-from,
 .toast-leave-to {
-  transform: translateX(12px);
+  transform: translateX(12px) scale(0.97);
   opacity: 0;
 }
 

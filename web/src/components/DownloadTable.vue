@@ -151,13 +151,21 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
   width: 24px;
 }
 .release {
-  min-width: 180px;
+  min-width: 0;
+  max-width: 280px;
 }
 .release .link {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: left;
 }
 .mono {
   font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 .nowrap {
   white-space: nowrap;
@@ -173,6 +181,8 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 }
 .peer-name {
   display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .peer-detail {
   display: block;
@@ -180,7 +190,9 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
   color: var(--fg-2);
 }
 .reason {
+  min-width: 0;
   max-width: 260px;
+  overflow-wrap: anywhere;
 }
 .small {
   font-size: 12px;
@@ -188,6 +200,10 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 .actions {
   width: 1%;
   white-space: nowrap;
+  vertical-align: top;
+}
+.actions button {
+  flex-shrink: 0;
 }
 .actions > * + * {
   margin-left: 6px;

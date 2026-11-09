@@ -13,8 +13,14 @@
 }
 
 .library-toolbar .search-field {
-  flex: 1 1 280px;
-  min-width: 200px;
+  flex: 1 1 320px;
+  min-width: 220px;
+}
+
+.library-toolbar .search-field input[type="search"] {
+  min-height: 28px;
+  height: 28px;
+  font-size: var(--type-body);
 }
 
 .library-toolbar .sort-field {

@@ -58,6 +58,12 @@ const percent = computed(() => {
   return Math.floor((progress.bytesDone / progress.bytesTotal) * 100);
 });
 
+const showTransferProgress = computed(() => {
+  const { progress, status } = props.item;
+  if (progress === null || progress.bytesTotal === 0) return false;
+  return status === "downloading" || status === "queued";
+});
+
 const transferDetail = computed(() => {
   const { next, progress, movesOn, status } = props.item;
   if (next.detail !== "") return next.detail;
@@ -180,6 +186,13 @@ const actionDisabled = computed(() => {
         </span>
         <span v-if="transferDetail" class="state-detail" :title="transferDetail">{{ transferDetail }}</span>
         <span v-else-if="item.next.detail" class="state-detail" :title="item.next.detail">{{ item.next.detail }}</span>
+        <progress
+          v-if="showTransferProgress"
+          class="bar transfer-bar"
+          :value="percent"
+          max="100"
+          :aria-label="`${percent}% downloaded`"
+        />
       </span>
 
       <span class="act">
@@ -216,10 +229,12 @@ const actionDisabled = computed(() => {
 <style scoped>
 .release {
   border-bottom: 1px solid var(--border);
-  transition: background-color 0.12s ease;
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
-.release:hover {
-  background: var(--surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .release:hover {
+    background: var(--surface-hover);
+  }
 }
 .release.is-selected {
   background: var(--accent-soft);
@@ -258,5 +273,9 @@ const actionDisabled = computed(() => {
 }
 .editor {
   padding: 0 6px 10px calc(var(--col-check, 26px) + var(--col-cover, 36px) + 16px);
+}
+.transfer-bar {
+  margin-top: 4px;
+  max-width: 220px;
 }
 </style>

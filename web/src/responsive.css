@@ -3,13 +3,15 @@
 /* Icon rail: labels are hidden with font-size: 0, but icons are 1em, so they vanish too.
    .app-icon is scoped, so the size has to beat that selector. */
 @media (max-width: 1180px) {
-  .rail a,
-  .rail button {
+  .rail-parent,
+  .rail-foot a,
+  .rail-foot button {
     grid-template-columns: 1fr;
   }
 
-  .rail a .app-icon,
-  .rail button .app-icon {
+  .rail-parent .app-icon,
+  .rail-foot a .app-icon,
+  .rail-foot button .app-icon {
     width: 18px;
     height: 18px;
   }
@@ -17,6 +19,10 @@
 
 /* Top bar: brand + compact actions on one row, page links in a horizontal strip below. */
 @media (max-width: 900px) {
+  .rail-nav .menu-subnav {
+    display: none;
+  }
+
   .rail {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -124,6 +130,12 @@
   .page-header-top {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .page-header-top .shell-search {
+    margin-left: 0;
+    width: 100%;
+    max-width: none;
   }
 
   .page-header-top .hunt-batch {

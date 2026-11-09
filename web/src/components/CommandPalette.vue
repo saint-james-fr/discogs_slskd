@@ -153,6 +153,7 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   cursor: default;
 }
 
+/* Opened via ⌘K — no enter/exit motion (high-frequency keyboard action). */
 .command-palette {
   position: fixed;
   top: 18%;
@@ -217,10 +218,16 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   cursor: pointer;
 }
 
-.command-list button:hover,
 .command-list button.active {
   background: var(--surface-hover);
   color: var(--fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .command-list button:hover {
+    background: var(--surface-hover);
+    color: var(--fg);
+  }
 }
 
 .command-detail {
