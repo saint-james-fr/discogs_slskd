@@ -160,6 +160,30 @@ yarn dist:mac    # release/mac-arm64/darksoulseek.app + a zip, unsigned
 yarn electron:dev  # build, then run the shell against that bundle
 ```
 
+### Installing on macOS (unsigned build)
+
+The zip is not code-signed. macOS blocks the first launch until you clear the quarantine flag or use **Open** once.
+
+1. Unzip `release/darksoulseek-*-arm64-mac.zip` (double-click, or expand it in Finder).
+2. Drag **darksoulseek.app** into the **Applications** folder in Finder (open **Applications** from the sidebar, or choose **Go → Applications**).
+
+**Option A — Terminal (copy and paste)**
+
+1. Open **Terminal**: press **⌘Space**, type `Terminal`, press **Return**. Or open **Applications → Utilities → Terminal**.
+2. Copy this line, paste it into Terminal, press **Return**:
+
+   ```bash
+   xattr -cr /Applications/darksoulseek.app
+   ```
+
+3. Open **darksoulseek** from **Applications** like any other app (Spotlight, Launchpad, or double-click in Finder).
+
+**Option B — no Terminal**
+
+Right-click **darksoulseek** in **Applications** → **Open** → **Open** in the dialog. You only need to do this once; later launches work with a normal double-click.
+
+To update, replace **darksoulseek.app** in **Applications** with the new copy from the zip. Your data under `~/Library/Application Support/darksoulseek` is unchanged.
+
 The bundle also carries the media binaries it shells out to. **Cover art uses a bundled `ffmpeg`**, not one on the
 system: `build-electron` copies `node_modules/ffmpeg-static/<binary>` to `dist/ffmpeg/`, and `electron-builder`
 packs that directory as a resource. `src/library/cover-art.ts` looks for it at `<resources>/ffmpeg/` first, then
