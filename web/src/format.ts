@@ -1,19 +1,19 @@
+import { TIER_LABELS, tierLabelOf } from "../../src/search/audio.ts";
+import { userFacingFailure } from "../../src/releases/failure-reason.ts";
 import type { CheckVerdict, FileVerdict } from "../../src/search/transcode-check.ts";
 
-export const TIER_LABELS: Record<string, string> = {
-  flac: "FLAC",
-  wav: "WAV",
-  alac: "ALAC",
-  mp3_320: "MP3 320",
-  mp3_low: "Low MP3",
-  other: "Other",
-};
+export { TIER_LABELS, tierLabelOf };
+
+// Thrown errors reach labels and banners as-is unless they are cleaned first. The server sometimes still names
+// hosts or HTTP; this is the one place the UI normalises them before the reader sees them.
+export const errorMessageFor = (error: unknown, fallback = "Something went wrong."): string =>
+  error instanceof Error ? userFacingFailure(error.message) : fallback;
 
 // Worded as evidence, never as a verdict on the file.
 export const CHECK_LABELS: Record<CheckVerdict, string> = {
-  clean: "Size checks out",
-  unverified: "Not verified",
-  suspect: "Possible transcode",
+  clean: "Looks genuine",
+  unverified: "Unchecked",
+  suspect: "Possibly re-encoded",
 };
 
 // The same for one file. A small lossless file is a question, not an accusation, so it is worded softer.

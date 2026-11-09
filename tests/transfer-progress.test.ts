@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -311,6 +311,9 @@ describe("poll records progress and the release detail exposes it", () => {
   it("clears speed and ETA once the file is complete", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "progress-test-"));
     try {
+      // The finished track has to be where the staging row says it is, or the poll fails it as lost on disk.
+      mkdirSync(join(tmp, "d"), { recursive: true });
+      writeFileSync(join(tmp, "d", "01.flac"), "audio");
       await pollDownloads({ db, client: client(), telemetry, downloadsDir: tmp, libraryDir: join(tmp, "library") });
       vi.setSystemTime(at("2026-10-20T10:00:02.000Z"));
       transfer = { ...transfer, state: "Completed, Succeeded", bytesTransferred: 10_000, percentComplete: 100 };

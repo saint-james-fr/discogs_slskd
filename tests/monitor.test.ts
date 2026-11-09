@@ -113,7 +113,7 @@ describe("monitor snapshot", () => {
     db.prepare("UPDATE releases SET status = 'queued' WHERE release_id = ?").run(releaseId);
   };
 
-  it("explains a waiting download with the peer's queue and slskd's state", async () => {
+  it("explains a waiting download with the source's queue and the transfer state", async () => {
     const [releaseId = 0] = pickReleaseIds(1);
     seedQueuedDownload(releaseId, "Queued, Remotely");
     const app = buildApp(db, { config, batchRunner: null, telemetry });
@@ -133,11 +133,11 @@ describe("monitor snapshot", () => {
       filesTotal: 1,
       slskdState: "Queued, Remotely",
       peer: { username: "peer-a", hasFreeUploadSlot: false, queueLength: 7 },
-      reason: "Waiting in the peer's upload queue",
+      reason: "Waiting in this user's upload queue",
     });
   });
 
-  it("explains a waiting download that slskd holds for a free local slot", async () => {
+  it("explains a waiting download held back for a free local slot", async () => {
     const [releaseId = 0] = pickReleaseIds(1);
     seedQueuedDownload(releaseId, "Queued, Locally");
     const app = buildApp(db, { config, batchRunner: null, telemetry });
@@ -146,7 +146,7 @@ describe("monitor snapshot", () => {
     const body = (await app.inject({ method: "GET", url: "/api/monitor" })).json<MonitorSnapshot>();
     await app.close();
 
-    expect(body.downloads[0]?.reason).toBe("Waiting for a free download slot in slskd");
+    expect(body.downloads[0]?.reason).toBe("Waiting for a free download slot");
   });
 
   it("does not count a superseded file in the release's file total", async () => {

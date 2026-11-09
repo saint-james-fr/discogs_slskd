@@ -37,23 +37,29 @@
 @media (hover: hover) and (pointer: fine) {
   .settings-subnav .menu-subnav a:hover,
   .settings-subnav .menu-subnav button:not(:disabled):hover {
-    background: var(--panel-2);
+    background: var(--surface-hover);
     border: 0;
     color: var(--fg);
+  }
+
+  .settings-subnav .menu-subnav a[aria-current="page"]:hover,
+  .settings-subnav .menu-subnav button[aria-current="page"]:hover {
+    background: var(--surface-pressed);
   }
 }
 
 .settings-subnav .menu-subnav a[aria-current="page"],
 .settings-subnav .menu-subnav button[aria-current="page"] {
-  background: var(--panel);
+  background: var(--surface-active);
   color: var(--fg);
   font-weight: 600;
   box-shadow: inset 0 0 0 0.5px var(--line-2);
 }
 
+/* Prose and forms, not a list: a reading measure keeps a three-line panel from spanning a 1440px window. */
 .settings-main {
   min-width: 0;
-  max-width: none;
+  max-width: 760px;
 }
 
 .settings-page > h2:first-child {
@@ -85,5 +91,14 @@
   .settings-subnav .menu-subnav button {
     width: auto;
     padding: 6px 10px;
+  }
+
+  /* The nav is a wrapped row here, so a group heading has to claim its own line: inline it reads as a stray word
+     beside the section before it rather than as a label for the one after. */
+  .settings-subnav .menu-subnav .menu-subheading {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    margin: 8px 0 0;
+    padding: 0 10px;
   }
 }

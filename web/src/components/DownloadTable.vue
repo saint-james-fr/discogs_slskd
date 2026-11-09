@@ -24,15 +24,15 @@ const isCancelable = (status: string): boolean => status === "queued" || status 
 
 const peerDetail = (peer: ActiveDownload["peer"]): string => {
   if (peer === null) return "";
-  const slot = peer.hasFreeUploadSlot ? "free slot" : "no free slot";
-  const queue = peer.queueLength === null ? "" : ` · queue ${peer.queueLength}`;
+  const slot = peer.hasFreeUploadSlot ? "ready now" : "busy";
+  const queue = peer.queueLength === null ? "" : ` · ${peer.queueLength} waiting`;
   return `${slot}${queue}`;
 };
 
 // Retry applies to a failed download. A failed search is retried from the Failed page, where the terms live.
 const canRetry = (row: ActiveDownload): boolean => row.status === "failed" && row.filesFailed > 0;
 
-// A release mid-download has candidates to look at, so Choose is useful there too.
+// A release mid-download has other sources to look at, so Choose is useful there too.
 const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 </script>
 
@@ -46,7 +46,7 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
           <th>Status</th>
           <th>Files</th>
           <th>Speed</th>
-          <th>Peer</th>
+          <th>Source</th>
           <th>Why</th>
           <th></th>
         </tr>
@@ -62,7 +62,7 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
             />
           </td>
           <td class="release">
-            <!-- Opens the release panel, so peer and file detail is one click from the row (R35). -->
+            <!-- Opens the release panel, so source and track detail is one click from the row (R35). -->
             <button type="button" class="link" @click="emit('review', row.releaseId)">{{ row.label }}</button>
           </td>
           <td><StatusPill :status="row.status" /></td>
@@ -96,7 +96,7 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
             <button
               type="button"
               class="compact"
-              :aria-label="`Choose a candidate for ${row.label}`"
+              :aria-label="`Choose a source for ${row.label}`"
               @click="emit('review', row.releaseId)"
             >
               <AppIcon name="list" />

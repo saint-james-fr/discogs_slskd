@@ -42,6 +42,16 @@ export const isStalled = (state: DownloadState, changedAt: string | null, now: D
   changedAt !== null &&
   now.getTime() - Date.parse(changedAt) >= STALL_AFTER_MS;
 
+// Waiting times are read by people, so they are said in minutes rather than in seconds since an epoch.
+const waitedFor = (ms: number): string => {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "under a minute";
+  if (minutes === 1) return "a minute";
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? "an hour" : `${hours} hours`;
+};
+
 // Why a file in this state must be given up, or null when it may keep going.
 export const staleReasonOf = (
   state: DownloadState,
@@ -51,12 +61,11 @@ export const staleReasonOf = (
 ): string | null => {
   if (changedAt === null) return null;
   const idleMs = now.getTime() - Date.parse(changedAt);
-  const idleSeconds = Math.round(idleMs / 1000);
   if (state === DOWNLOAD_STATE.downloading && idleMs >= timeouts.stallAfterMs) {
-    return `Stalled: no bytes for ${idleSeconds} s`;
+    return `The transfer stopped after ${waitedFor(idleMs)} without sending anything`;
   }
   if (state === DOWNLOAD_STATE.queued && idleMs >= timeouts.queueWaitLimitMs) {
-    return `Still queued at the peer after ${idleSeconds} s`;
+    return `Still waiting in this user's queue after ${waitedFor(idleMs)}`;
   }
   return null;
 };

@@ -42,7 +42,7 @@ const logFileChange = (deps: DownloadDeps, row: PendingRow, next: DownloadState,
       level: "error",
       scope,
       releaseId: row.release_id,
-      message: `Failed ${fileNameOf(row)}: ${message ?? "unknown error"}`,
+      message: `${fileNameOf(row)} did not arrive. ${message ?? "The transfer stopped without saying why."}`,
     });
   }
 };
@@ -105,7 +105,7 @@ export const markInterruptedDownloads = (deps: DownloadDeps): number => {
        WHERE state = 'queued' AND slskd_batch_id IS NULL
        RETURNING release_id`,
     )
-    .all("Interrupted before slskd accepted it. Retry.", nowIso()) as { release_id: number }[];
+    .all("The app stopped before this track started. Retry.", nowIso()) as { release_id: number }[];
   const count = failed.length;
   for (const releaseId of new Set(failed.map((row) => row.release_id))) {
     emitChange({ kind: "release", releaseId });
@@ -190,7 +190,7 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
       batch = await deps.client.getBatch(batchId);
     } catch (error) {
       if (error instanceof SlskdError && error.status === 404) {
-        for (const row of batchRows) setRowState(deps, row, DOWNLOAD_STATE.failed, "slskd no longer has this transfer. Retry.");
+        for (const row of batchRows) setRowState(deps, row, DOWNLOAD_STATE.failed, "This transfer was lost. Retry.");
       }
       continue;
     }
@@ -199,7 +199,7 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
     for (const row of batchRows) {
       const transfer = row.transfer_id === null ? undefined : transfers.get(row.transfer_id);
       if (transfer === undefined) {
-        setRowState(deps, row, DOWNLOAD_STATE.failed, "slskd no longer has this transfer. Retry.");
+        setRowState(deps, row, DOWNLOAD_STATE.failed, "This transfer was lost. Retry.");
         continue;
       }
       const mapped = mapTransferState(transfer);

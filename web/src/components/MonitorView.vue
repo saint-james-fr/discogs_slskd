@@ -5,6 +5,7 @@ import { useDebounceFn, useDocumentVisibility } from "@vueuse/core";
 import type { ActivityLevel } from "../../../src/monitor/activity-log.ts";
 import type { MonitorSnapshot, PeerInfo } from "../../../src/monitor/monitor-snapshot.ts";
 import { cancelBatch, fetchMonitor } from "../api.ts";
+import { errorMessageFor } from "../format.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import AppIcon from "./AppIcon.vue";
 import StatusPill from "./StatusPill.vue";
@@ -19,7 +20,7 @@ const load = async (): Promise<void> => {
     snapshot.value = await fetchMonitor();
     errorMessage.value = null;
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Unknown error";
+    errorMessage.value = errorMessageFor(error);
   }
 };
 
@@ -33,7 +34,7 @@ const runCancel = async (key: string, cancel: () => Promise<unknown>): Promise<v
   try {
     await cancel();
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : "Unknown error";
+    actionError.value = errorMessageFor(error);
   } finally {
     cancelingKey.value = null;
     await load();
@@ -71,10 +72,10 @@ const shortId = (batchId: string): string => batchId.slice(0, 8);
 const timeOf = (at: string): string =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-// Slot and queue position for a peer. The username gets its own line in the table.
+// How ready a source is to send. The username gets its own line in the table.
 const peerDetail = (peer: PeerInfo): string => {
-  const slot = peer.hasFreeUploadSlot ? "free slot" : "no free slot";
-  const queue = peer.queueLength === null ? "" : ` · queue ${peer.queueLength}`;
+  const slot = peer.hasFreeUploadSlot ? "ready now" : "busy";
+  const queue = peer.queueLength === null ? "" : ` · ${peer.queueLength} waiting`;
   return `${slot}${queue}`;
 };
 
@@ -117,7 +118,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
       </span>
       <a class="chip" :class="{ on: (snapshot?.candidatesFound ?? 0) > 0 }" href="/waiting">
         <AppIcon name="list" />
-        Candidates {{ snapshot?.candidatesFound ?? 0 }}
+        Sources found {{ snapshot?.candidatesFound ?? 0 }}
       </a>
     </div>
 
@@ -162,7 +163,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
           </template>
         </p>
       </template>
-      <p v-else class="muted small">slskd is not configured. Searches are off.</p>
+      <p v-else class="muted small">Soulseek is not set up, so nothing can be searched or downloaded.</p>
     </section>
 
     <!-- The transfer table moved to Downloads. Monitor keeps the log and the queue, which only it has (R33). -->
@@ -230,12 +231,19 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
 .chip.on {
   border-color: var(--accent-border);
   background: var(--accent-bg);
-  color: var(--accent-text);
+  /* Accent text on the accent tint, not on the page: --accent reads at 4.0:1 against that fill. */
+  color: var(--accent-on-soft);
 }
 .chip.bad {
   border-color: var(--danger-border);
   background: var(--danger-bg);
   color: var(--danger);
+}
+/* Some chips are links. On a touch screen they need the same room as every other control. */
+@media (pointer: coarse) {
+  .chip {
+    padding: 7px 11px;
+  }
 }
 .block {
   margin-top: 16px;
@@ -384,9 +392,10 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
 .log time {
   flex-shrink: 0;
 }
+/* A column, not a clamp: "download" is wider than 56px in this font and used to spill into the release name. */
 .log .scope {
   flex-shrink: 0;
-  width: 56px;
+  min-width: 64px;
   color: var(--muted);
 }
 .log .release-name {

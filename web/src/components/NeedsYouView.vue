@@ -9,6 +9,7 @@ import {
   type FailureReason,
 } from "../../../src/releases/failure-reason.ts";
 import { fetchReleases } from "../api.ts";
+import { errorMessageFor } from "../format.ts";
 import { NEEDS_YOU_LANES } from "../needs-you-lanes.ts";
 import { useListDensity } from "../use-list-density.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
@@ -87,7 +88,7 @@ const load = async (): Promise<void> => {
     loadError.value = null;
     reasonFilter.value = "all";
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Unknown error";
+    loadError.value = errorMessageFor(error);
   } finally {
     loading.value = false;
   }
@@ -143,7 +144,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
     <div v-if="libraryIncident && lane === 'library'" class="library-incident-banner" role="status">
-      <span class="filter-label">Library move</span>
+      <span class="filter-label">Filing</span>
       <div class="library-incident-main">
         <p class="library-incident-lead">
           <span class="tab-icon tone-failed" aria-hidden="true"><AppIcon name="alert" /></span>
@@ -162,9 +163,9 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
       :density="true"
     >
       <label v-if="lane === 'download_gave_up' && reasonGroups.length > 1" class="cause-filter">
-        <span class="visually-hidden">Failure cause</span>
+        <span class="visually-hidden">Filter by what went wrong</span>
         <select v-model="reasonFilter">
-          <option value="all">All causes ({{ items.length }})</option>
+          <option value="all">Everything ({{ items.length }})</option>
           <option v-for="[reason, count] in reasonGroups" :key="reason" :value="reason">
             {{ failureReasonLabel(reason) }} ({{ count }})
           </option>
@@ -224,7 +225,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
       <div class="empty-state-icon" aria-hidden="true">
         <AppIcon :name="laneConfig.icon" />
       </div>
-      <p class="empty-state-title">Inbox clear</p>
+      <p class="empty-state-title">{{ laneConfig.emptyTitle }}</p>
       <p class="empty-state-body muted">{{ laneConfig.empty }}</p>
     </div>
   </section>

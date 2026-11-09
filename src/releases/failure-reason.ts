@@ -17,18 +17,19 @@ export const FAILURE_REASON = {
 
 export type FailureReason = (typeof FAILURE_REASON)[keyof typeof FAILURE_REASON];
 
+// Said the way the rest of the app says it: a "peer" is a source, and the download engine is just "Soulseek".
 const REASON_LABELS: Record<FailureReason, string> = {
-  library_move: "Move to library failed",
-  fetch_failed: "Fetch failed",
-  peer_offline: "Peer offline",
-  slskd_unreachable: "Engine unreachable",
-  transfer_missing: "Transfer lost",
-  stall: "Timed out",
-  enqueue: "Not accepted by the engine",
-  search_error: "Search error",
-  search_stopped: "Search stopped",
-  other_download: "Download error",
-  other_search: "Search error",
+  library_move: "Could not be filed",
+  fetch_failed: "Could not reach Soulseek",
+  peer_offline: "Source went offline",
+  slskd_unreachable: "Could not reach Soulseek",
+  transfer_missing: "Transfer was lost",
+  stall: "Took too long",
+  enqueue: "Source refused the request",
+  search_error: "Search did not finish",
+  search_stopped: "Search stopped early",
+  other_download: "Download stopped",
+  other_search: "Search did not finish",
 };
 
 export const failureReasonLabel = (reason: FailureReason | null): string =>
@@ -82,6 +83,55 @@ export const libraryMoveUserHint = (count: number, messages: (string | null)[]):
   };
 };
 
+// What a release row says when something broke. Raw errors name hosts, HTTP verbs and status codes; that detail
+// belongs in the activity log, which is what Diagnostics shows. Anything already written for people passes through.
+export const userFacingFailure = (message: string): string => {
+  const text = message.toLowerCase();
+  if (text.includes("slskd is not configured") || text.includes("slskd_api_key") || text.includes("in .env")) {
+    return "Soulseek is not set up yet. Open Settings and finish Connections.";
+  }
+  if (text.includes("discogs is not configured")) {
+    return "Discogs is not connected yet. Add your username and token in Settings.";
+  }
+  if (text.includes("release not found") || text.includes("release id must be")) {
+    return "That release is not in your collection.";
+  }
+  if (text.includes("batch not found")) return "That batch is no longer running.";
+  if (text.includes("fetch failed") || text.includes("econnrefused") || text.includes("enotfound")) {
+    return "Could not reach Soulseek";
+  }
+  if (text.includes("aborted") || text.includes("timeout")) return "Soulseek took too long to answer";
+  if (text.includes("http 401") || text.includes("http 403")) return "Soulseek refused the connection";
+  if (/http \d{3}/.test(text) || text.startsWith("slskd ")) return "Soulseek did not answer";
+  if (/slskd|\/api\/|econn|\bpost\b|\bget\b/i.test(message)) return "Something went wrong.";
+  return message;
+};
+
+// Anything still naming internals after the pass above. Messages written before this release are already in the
+// database, so the reason label stands in for them rather than the raw text reaching a row.
+const namesInternals = (message: string): boolean => /slskd|http|\/api|econn|\bpost\b|\bget\b/i.test(message);
+
+// How many tracks a settle message was about, whichever wording wrote it.
+const FILE_COUNT = /^(\d+) of (\d+) (?:files? failed|tracks? did not arrive)/i;
+
+// The evidence line under a failed release's headline. Built from the stored reason so it reads the same whether
+// the failure happened today or under an older version that wrote a rawer message.
+export const failureDetail = (statusMessage: string | null, reason: FailureReason | null): string => {
+  // The generic reasons restate the headline the row already shows, so they add nothing to the line under it.
+  const isGeneric = reason === FAILURE_REASON.other_download || reason === FAILURE_REASON.other_search;
+  const label = reason === null || isGeneric ? "" : REASON_LABELS[reason];
+  if (statusMessage === null || statusMessage.trim() === "") return label;
+  const counts = FILE_COUNT.exec(statusMessage);
+  if (counts !== null) {
+    const failed = Number(counts[1]);
+    const total = Number(counts[2]);
+    const what = failed === total ? "Nothing arrived" : `${failed} of ${total} tracks missing`;
+    return label === "" ? what : `${what} · ${label}`;
+  }
+  const shown = userFacingFailure(statusMessage);
+  return namesInternals(shown) ? (label === "" ? "Something went wrong" : label) : shown;
+};
+
 export const classifyDownloadFailure = (message: string | null): FailureReason => {
   const text = (message ?? "").toLowerCase();
   if (text.includes("could not move files to the library")) return FAILURE_REASON.library_move;
@@ -89,12 +139,24 @@ export const classifyDownloadFailure = (message: string | null): FailureReason =
     return FAILURE_REASON.fetch_failed;
   }
   if (text.includes("offline") || text.includes("appears to be offline")) return FAILURE_REASON.peer_offline;
-  if (text.includes("unreachable") || text.includes("could not reach slskd")) return FAILURE_REASON.slskd_unreachable;
-  if (text.includes("no longer has this transfer")) return FAILURE_REASON.transfer_missing;
-  if (text.includes("waited too long") || text.includes("stalled") || text.includes("timed out")) {
+  if (text.includes("unreachable") || text.includes("could not reach")) return FAILURE_REASON.slskd_unreachable;
+  if (text.includes("no longer has this transfer") || text.includes("transfer was lost")) {
+    return FAILURE_REASON.transfer_missing;
+  }
+  // Both the wording written today and the older phrasings already stored on existing rows.
+  if (
+    text.includes("waited too long") ||
+    text.includes("stalled") ||
+    text.includes("timed out") ||
+    text.includes("the transfer stopped after") ||
+    text.includes("still waiting in this user's queue") ||
+    text.includes("still queued at the peer")
+  ) {
     return FAILURE_REASON.stall;
   }
-  if (text.includes("not accepted") || text.includes("not yet accepted")) return FAILURE_REASON.enqueue;
+  if (text.includes("not accepted") || text.includes("not yet accepted") || text.includes("refused the transfer")) {
+    return FAILURE_REASON.enqueue;
+  }
   return FAILURE_REASON.other_download;
 };
 

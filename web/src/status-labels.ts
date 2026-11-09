@@ -2,16 +2,18 @@ import type { DownloadState, ReleaseStatus } from "../../src/db/schema.ts";
 import type { IconName } from "./icons.ts";
 
 // Record forces a label for every status, so adding a status fails to compile until it is labeled.
+// Wording matches the headlines in src/releases/next-action.ts: a release must not be called one thing in a pill
+// and another in the row next to it.
 export const STATUS_LABELS: Record<ReleaseStatus, string> = {
-  not_searched: "Not searched",
+  not_searched: "Never hunted",
   search_queued: "Queued for search",
-  searching: "Searching",
-  candidates_found: "Candidates found",
-  queued: "Queued",
+  searching: "Hunting",
+  candidates_found: "Sources found",
+  queued: "Waiting to start",
   downloading: "Downloading",
-  downloaded: "Downloaded",
-  no_good_match: "No good match",
-  failed: "Failed",
+  downloaded: "In library",
+  no_good_match: "No source found",
+  failed: "Stopped",
 };
 
 export const STATUS_ORDER = Object.keys(STATUS_LABELS) as ReleaseStatus[];
@@ -50,7 +52,7 @@ export type DownloadStatePill = { label: string; tone: StatusTone; icon: IconNam
 export const DOWNLOAD_STATE_PILL: Record<DownloadState, DownloadStatePill> = {
   queued: { label: STATUS_LABELS.queued, tone: STATUS_TONES.queued, icon: STATUS_ICONS.queued },
   downloading: { label: STATUS_LABELS.downloading, tone: STATUS_TONES.downloading, icon: STATUS_ICONS.downloading },
-  completed: { label: STATUS_LABELS.downloaded, tone: STATUS_TONES.downloaded, icon: STATUS_ICONS.downloaded },
+  completed: { label: "Downloaded", tone: STATUS_TONES.downloaded, icon: STATUS_ICONS.downloaded },
   failed: { label: STATUS_LABELS.failed, tone: STATUS_TONES.failed, icon: STATUS_ICONS.failed },
-  superseded: { label: "Replaced by another peer", tone: "neutral", icon: "minus-circle" },
+  superseded: { label: "Taken from another source", tone: "neutral", icon: "minus-circle" },
 };

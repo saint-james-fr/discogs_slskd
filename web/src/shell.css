@@ -73,7 +73,7 @@
   min-height: 28px;
   margin: 0;
   padding: 4px var(--rail-pad-x) 2px;
-  color: var(--fg-3);
+  color: var(--fg-2);
   font-size: 11px;
   font-weight: 550;
   user-select: none;
@@ -97,7 +97,7 @@
 }
 
 .rail-branch.active > .rail-branch-head {
-  color: var(--fg-2);
+  color: var(--fg);
 }
 
 .rail-branch.active > .rail-branch-head .rail-icon {
@@ -180,8 +180,8 @@
 .menu-subheading {
   margin: 9px 0 3px;
   padding: 0 var(--rail-subnav-inset);
-  color: var(--fg-3);
-  font-size: 10.5px;
+  color: var(--fg-2);
+  font-size: 11px;
   font-weight: 650;
 }
 
@@ -235,7 +235,8 @@
   border: none;
   border-radius: 0;
   background: transparent;
-  color: var(--fg-3);
+  /* 11px navigation text. --fg-3 is the tone for hints nobody has to read; a count is not one of those. */
+  color: var(--fg-2);
   font-size: 11px;
   font-weight: 500;
   line-height: 1;
@@ -249,9 +250,11 @@
   font-weight: 600;
 }
 
+/* --accent is tuned to sit on the page background; the selected row puts a lighter surface under it, where that
+   blue drops to 3.2:1. --accent-on-soft is the same hue picked for exactly this case. */
 .rail .count.live,
 .rail .menu-subnav a[aria-current="page"] > .count {
-  color: var(--accent);
+  color: var(--accent-on-soft);
   font-weight: 650;
   background: transparent;
 }

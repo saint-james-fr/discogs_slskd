@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useIntervalFn } from "@vueuse/core";
 
 import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type PullState, type SetupCheck, type SetupState } from "../api.ts";
+import { errorMessageFor } from "../format.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import AppBrand from "./AppBrand.vue";
@@ -90,7 +91,7 @@ const loadPrerequisites = async (): Promise<void> => {
     pull.value = checked.pull;
     if (checked.pull.state === "pulling") startPullPoll();
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Could not check the prerequisites.";
+    loadError.value = errorMessageFor(error, "Could not check the prerequisites.");
   } finally {
     isCheckingPrerequisites.value = false;
   }
@@ -106,7 +107,7 @@ onMounted(async () => {
     incompleteDir.value = loaded.defaults.incompleteDir;
     libraryDir.value = loaded.defaults.libraryDir;
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Could not read the setup state.";
+    loadError.value = errorMessageFor(error, "Could not read the setup state.");
   }
   await loadPrerequisites();
 });
@@ -160,7 +161,7 @@ const browse = async (field: "downloads" | "incomplete" | "library", start: stri
     }
     if (picked.kind === "unavailable") pickerUnavailable.value = picked.reason;
   } catch (error) {
-    pickerUnavailable.value = error instanceof Error ? error.message : "The folder dialog could not be opened.";
+    pickerUnavailable.value = errorMessageFor(error, "The folder dialog could not be opened.");
   } finally {
     picking.value = null;
   }
@@ -187,26 +188,26 @@ const submit = async (confirmReplace = false): Promise<void> => {
       confirmReplace,
     });
     needsReplaceConfirm.value = false;
-    // Run the slskd/port check straight away, so the port walkthrough is on screen without hunting for a button.
+    // Run the connection and port check straight away, so the walkthrough is on screen without hunting for a button.
     await recheck();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Setup failed.";
+    const raw = error instanceof Error ? error.message : "";
     // The server refuses to overwrite a live install with another account. Offer the explicit choice.
-    needsReplaceConfirm.value = message.includes("already configured");
-    submitError.value = message;
+    needsReplaceConfirm.value = raw.includes("already set up");
+    submitError.value = errorMessageFor(error, "Setup failed.");
   } finally {
     isSubmitting.value = false;
   }
 };
 
-// Re-checks slskd and the forwarded port, so the user can fix one thing and see the tick without reloading.
+// Re-checks the connection and the forwarded port, so the user can fix one thing and see the tick without reloading.
 const recheck = async (): Promise<void> => {
   if (isChecking.value) return;
   isChecking.value = true;
   try {
     check.value = await checkSetup();
   } catch (error) {
-    submitError.value = error instanceof Error ? error.message : "The check failed.";
+    submitError.value = errorMessageFor(error, "The check failed.");
   } finally {
     isChecking.value = false;
   }
@@ -244,29 +245,27 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
     <AppBrand />
     <header class="page-header">
       <h1>Ready to hunt?</h1>
-      <p class="muted">
-        About five minutes. This checks the one thing you have to install yourself (Docker), asks where your music
-        should go, sets up the Soulseek account, then writes the config and starts everything for you — nothing has
-        to be typed in a terminal.
+      <p class="muted intro">
+        About five minutes. Docker is the one piece you install yourself; the app handles the rest. You pick folders,
+        sign in to Soulseek, and set a few preferences. Nothing goes in a terminal.
       </p>
     </header>
 
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
 
-    <!-- Finished: slskd either answered or it did not. Both are shown, with what to do next. -->
+    <!-- Finished: Soulseek either answered or it did not. Both are shown, with what to do next. -->
     <section v-if="result" class="block">
       <p :class="result.slskdReachable ? 'notice success' : 'notice'" role="status">{{ result.message }}</p>
       <p v-if="!result.slskdReachable" class="muted">
-        The configuration is saved either way. Fixing Docker and pressing Check again is enough; there is no need to
-        redo this form.
+        Everything you typed is saved. Start Docker, then press Check again. You will not have to fill this in twice.
       </p>
-      <!-- The server read .env before the wizard wrote it. Restarting is what connects it to slskd; the button
+      <!-- The server read .env before the wizard wrote it. Restarting is what connects it; the button
            does the whole thing, so there is nothing for the user to remember. -->
       <p v-if="result.slskdReachable && !restartFailed" class="muted">
         {{
           canRestart
-            ? "One click connects it: the app restarts its server so it can read the settings just written."
-            : "Restart the app to connect it. Closing the window is not enough; use Quit in the menu bar."
+            ? "One more click and you are ready to go."
+            : "Quit darksoulseek from the menu bar and open it again to finish. Closing the window is not enough."
         }}
       </p>
       <div class="actions">
@@ -284,23 +283,23 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
         </button>
       </div>
       <p v-if="restartFailed" class="error" role="alert">
-        The server did not come back. Quit darksoulseek from the menu bar and open it again; the setup above is saved.
+darksoulseek did not come back. Quit it from the menu bar and open it again. Your setup is saved.
       </p>
       <div v-if="check" class="checks">
         <p :class="check.slskd ? 'notice success' : 'error'">
-          slskd: {{ check.slskd ? "reachable and logged in" : "not answering yet" }}
+          Soulseek: {{ check.slskd ? "connected" : "not answering yet" }}
         </p>
         <p :class="check.port.reachable ? 'notice success' : 'error'">{{ check.port.detail }}</p>
       </div>
 
       <!-- The one step no program can do for you. Written out in full, because "forward a port" means nothing
-           to someone who has never opened a router page. Only once slskd answers: a dead port while slskd is also
+           to someone who has never opened a router page. Only once Soulseek answers: a dead port while it is also
            down says nothing about the router, and pointing at it then sends the user to the wrong place. -->
       <template v-if="result.slskdReachable && check && !check.port.reachable">
         <h2 class="howto-title">One last thing: let Soulseek reach you</h2>
         <p class="muted">
-          Soulseek works by peers connecting <em>to</em> you, not the other way round. Your router does not let that
-          through unless you ask it to, once. It sounds technical; it is really just five clicks in a web page.
+          On Soulseek, other people connect <em>to</em> you, not the other way round. Your router blocks that until
+          you tell it not to, once. It sounds technical; it is five clicks in a web page.
         </p>
         <ol class="howto">
           <li>
@@ -346,9 +345,8 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
       <!-- Step 0: what has to exist first. Checked up front so a missing Docker is not found after the passwords. -->
       <section v-if="step === 0" class="block">
         <p class="muted">
-          darksoulseek plays music through slskd, and slskd needs Docker to run. You install Docker once, and after
-          that the app opens and closes it for you — it just has to be installed and running. Checked first so
-          nothing gets typed twice.
+          darksoulseek needs Docker to reach Soulseek. Install it once and the app handles the rest. Checking now so
+          nothing is typed twice.
         </p>
         <ul class="checks-list">
           <li v-for="item in prerequisites" :key="item.id">
@@ -387,8 +385,8 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
       <!-- Step 1: the folders. Docker creates a missing bind source as root, so they must exist first. -->
       <section v-else-if="step === 1" class="block">
         <p class="muted">
-          Where slskd writes downloads and where finished albums are moved to. The defaults work on macOS; change them
-          if you keep music elsewhere.
+          Where downloads arrive and where finished albums are filed. The defaults are fine on a Mac. Change them if
+          you keep your music somewhere else.
         </p>
         <div class="field stack">
           <span>Downloads</span>
@@ -424,14 +422,14 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
         <p v-if="pickerUnavailable" class="muted">
           The folder dialog is not available here ({{ pickerUnavailable }}). Type the path instead.
         </p>
-        <p v-if="!foldersValid" class="error" role="alert">All three folders must be absolute paths.</p>
+        <p v-if="!foldersValid" class="error" role="alert">Each folder needs a full path, starting with a slash.</p>
       </section>
 
-      <!-- Step 2: the Soulseek account slskd logs in with. A new username creates a new account. -->
+      <!-- Step 2: the Soulseek account the app signs in with. A new username creates a new account. -->
       <section v-else-if="step === 2" class="block">
         <p class="muted">
-          slskd logs in to Soulseek with its own account. Use a new username, not the one you use in SoulseekQt: the
-          password you set here becomes that account's password.
+          darksoulseek signs in to Soulseek with its own account. Pick a username you are not already using
+          elsewhere. Whatever you type here becomes that account's password.
         </p>
         <label class="field stack">
           <span>Soulseek username</span>
@@ -441,18 +439,15 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
           <span>Soulseek password</span>
           <input v-model="soulseekPassword" type="password" autocomplete="new-password" />
         </label>
-        <p class="muted">
-          The slskd API key is generated for you. It never reaches the browser or the database: it goes into
-          <code>.env</code>, which is the one file Docker needs before this app runs.
-        </p>
-        <p v-if="!soulseekValid" class="error" role="alert">Both a username and a password are required.</p>
+        <p class="muted">Your sign-in is stored on this Mac and is never sent to the browser.</p>
+        <p v-if="!soulseekValid" class="error" role="alert">Enter a username and a password.</p>
       </section>
 
       <!-- Step 3: Discogs, optional. Skipping is a normal choice, not a failure. -->
       <section v-else-if="step === 3" class="block">
         <p class="muted">
-          Optional. A read-only personal access token (Discogs → Settings → Developers) lets the app fill genres,
-          styles and covers, and add records new to your collection. Leave both blank to skip.
+          Optional. Connecting Discogs fills in genres, styles and cover art, and keeps your collection up to date.
+          Create a token under Discogs → Settings → Developers. Leave both blank to skip.
         </p>
         <label class="field stack">
           <span>Discogs username</span>
@@ -468,8 +463,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
       <section v-else class="block">
         <h2 class="howto-title">Preferences</h2>
         <p class="muted">
-          Two choices that are annoying to discover later. Everything else has a sensible default and lives in
-          Settings, which you can open any time.
+          Two things worth deciding now. Everything else has a sensible default and can be changed in Settings.
         </p>
         <div class="field stack">
           <span>Lowest quality worth downloading</span>
@@ -485,17 +479,16 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
             </button>
           </div>
           <p class="muted">
-            Peers offer everything from MP3 rips to WAV. Anything below the choice is still listed and still
-            downloadable, but flagged, and "download best" skips it. "Anything" is fine if you take what you get.
+            People share everything from MP3 rips to WAV. Anything below your choice still shows up and can still be
+            downloaded, but it waits for you to say yes. Pick "Anything" to take whatever is available.
           </p>
         </div>
         <label class="field stack">
           <span>Keep this much free on the disk</span>
           <input v-model.number="minFreeDiskGb" type="number" :min="MIN_FREE_DISK_GB" :max="MAX_FREE_DISK_GB" step="1" />
           <span class="muted">
-            Downloads wait while less than <strong>{{ minFreeDiskGb }} GB</strong> is free. A record is a few hundred
-            megabytes, so this is headroom for a big box set rather than a limit on one album. Change it any time in
-            Settings → Library files.
+            Downloads wait while less than <strong>{{ minFreeDiskGb }} GB</strong> is free. An album is a few hundred
+            megabytes, so this is room for a box set rather than a limit on one record.
           </span>
         </label>
         <label class="field stack check-row">
@@ -539,15 +532,36 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
 </template>
 
 <style scoped>
+/* The wizard renders instead of the shell, so it has no `.main` to inherit padding from: it draws its own
+   page. A centred column keeps the first-run screen readable on a wide window instead of pinned to the corner. */
 .setup {
+  box-sizing: border-box;
+  width: 100%;
   max-width: 640px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.38;
+}
+@media (max-width: 640px) {
+  .setup {
+    padding: 20px 16px 48px;
+  }
 }
 .setup :deep(.brand) {
   margin-bottom: 12px;
 }
+/* Long lines on a wide wizard are fine; on a phone the column is as wide as the screen, so cap the measure. */
+.setup .muted {
+  max-width: 42ch;
+}
 .steps {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   font-size: 13px;
   color: var(--muted);
   margin: 8px 0 16px;

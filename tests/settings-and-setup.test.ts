@@ -204,7 +204,7 @@ describe("applySetup", () => {
   it("refuses a relative path before touching anything", async () => {
     await expect(
       applySetup(db, { ...input(repoRoot), downloadsDir: "relative/downloads" }, { repoRoot }),
-    ).rejects.toThrow(/absolute path/);
+    ).rejects.toThrow(/full path starting with \//);
     expect(existsSync(join(repoRoot, ".env"))).toBe(false);
   });
 
@@ -229,7 +229,7 @@ describe("applySetup", () => {
 
     await expect(
       applySetup(db, { ...input(dirs), soulseekUsername: "someone-else" }, { repoRoot }),
-    ).rejects.toThrow(/already configured/);
+    ).rejects.toThrow(/already set up/);
     // Nothing was written, so the running container keeps working.
     expect(readFileSync(join(repoRoot, ".env"), "utf8")).toBe(before);
   });

@@ -44,14 +44,14 @@ type Group = {
   matches: (item: ReleaseListItem) => boolean;
 };
 
-// One list, one group at a time. Candidates found is the page you land on.
+// One list, one group at a time. Ready is the page you land on.
 const GROUPS: Group[] = [
   {
     key: "candidates_found",
-    label: "Candidates found",
+    label: "Ready",
     icon: "list",
     tone: "candidates",
-    hint: "Download best takes the top-ranked candidate of each release. Click a row to pick another source, or remove it from search.",
+    hint: "These releases found a source. Download the best one for each, or open a row to choose yourself.",
     rowClick: "review",
     matches: (item) =>
       item.status === "candidates_found" && !item.allCandidatesBelowFloor && !item.hasContestedCandidates,
@@ -61,7 +61,7 @@ const GROUPS: Group[] = [
     label: "Queued",
     icon: "clock",
     tone: "waiting",
-    hint: "Waiting for its turn in the search queue. Removing one stops its search before it starts.",
+    hint: "Waiting their turn. Remove one to take it out of the queue.",
     rowClick: "review",
     matches: (item) => item.status === "search_queued",
   },
@@ -70,7 +70,7 @@ const GROUPS: Group[] = [
     label: "Searching",
     icon: "search",
     tone: "active",
-    hint: "Asking peers on the network. Removing one stops its search.",
+    hint: "Looking for these on Soulseek now. Remove one to stop it.",
     rowClick: "review",
     matches: (item) => item.status === "searching",
   },
@@ -105,7 +105,7 @@ const showGroupTabs = computed(() => {
 const DEFAULT_KEY = "candidates_found";
 const activeKey = ref(DEFAULT_KEY);
 const activeGroup = computed(() => GROUPS.find((group) => group.key === activeKey.value) ?? GROUPS[0]!);
-// A group that emptied out after a refresh falls back to Candidates found.
+// A group that emptied out after a refresh falls back to Ready.
 watch(countsByGroup, (counts) => {
   const index = GROUPS.findIndex((group) => group.key === activeKey.value);
   if (index !== -1 && counts[index] === 0 && activeKey.value !== DEFAULT_KEY) activeKey.value = DEFAULT_KEY;
@@ -125,7 +125,7 @@ const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(visibl
 const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
   GROUPS[groupIndexByRelease.value.get(item.releaseId) ?? 0]?.rowClick ?? "review";
 
-// Download best sends every plain candidate at once, whatever the tab shows. It is offered while any exist.
+// Download best sends every uncontested source at once, whatever the tab shows. It is offered while any exist.
 const hasDownloadable = computed(() => (countsByGroup.value[0] ?? 0) > 0);
 
 const hasSelectable = computed(() =>
@@ -188,7 +188,7 @@ const removeSelected = (): void => {
             <span class="tab-icon" :class="`tone-${group.tone}`" aria-hidden="true">
               <AppIcon :name="group.icon" />
             </span>
-            {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
+            {{ group.label }} <span class="count">{{ (countsByGroup[index] ?? 0).toLocaleString() }}</span>
           </button>
         </template>
       </nav>
@@ -207,7 +207,7 @@ const removeSelected = (): void => {
         @click="emit('downloadBest')"
       >
         <AppIcon name="download" />
-        Download best candidates
+        Download the best source for each
       </button>
       <button v-if="hasSelectable" type="button" class="compact" @click="selectAll(visibleItems.filter(isSelectable))">
         Select all

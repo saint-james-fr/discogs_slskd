@@ -14,7 +14,7 @@ import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-s
 import type { DiskSpaceReport } from "../../../src/downloads/disk-guard.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
 import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
-import { TIER_LABELS, formatBytes } from "../format.ts";
+import { errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import MonitorView from "./MonitorView.vue";
 import { useToast } from "../composables/use-toast.ts";
@@ -120,10 +120,10 @@ const runImport = async (): Promise<void> => {
       (summary.duplicateRows > 0 ? `, ${summary.duplicateRows} duplicate rows` : "") +
       ".";
     importNotice.value = line;
-    toast.push(`Collection imported — ${line}`, "success", 4000);
+    toast.push(`Collection imported. ${line}`, "success", 4000);
     importFile.value = null;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Import failed.";
+    const message = errorMessageFor(error, "Import failed.");
     importError.value = message;
     toast.push(message, "error", 4500);
   } finally {
@@ -152,7 +152,7 @@ const runDiscogs = async (job: "enrich" | "sync" | "sync-full"): Promise<void> =
         `${summary.updated} with new metadata, over ${summary.requests} request(s).`;
     }
   } catch (error) {
-    discogsError.value = error instanceof Error ? error.message : "Discogs request failed.";
+    discogsError.value = errorMessageFor(error, "Discogs request failed.");
   } finally {
     discogsJob.value = null;
   }
@@ -188,7 +188,7 @@ const pickError = ref<string | null>(null);
 const isSaving = ref(false);
 const settingsHydrated = ref(false);
 
-const tierLabel = (tier: QualityTier): string => TIER_LABELS[tier] ?? tier;
+const tierLabel = tierLabelOf;
 
 const sameOrder = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((tier, index) => tier === b[index]);
@@ -240,15 +240,16 @@ const isDirty = computed(
     diskDirty.value,
 );
 
-// Said at save time, and only for what actually changed. Each setting takes effect on a different clock.
+// Nothing here has a Save button: a change is written on its own after a pause. The footer says when each one
+// starts to count, and only for what actually changed.
 const pendingNotes = computed(() => {
   const notes: string[] = [];
-  if (matchDirty.value) notes.push("Match rules apply to the next search.");
-  if (qualityDirty.value) notes.push("Quality applies as soon as this changes, including candidates you already have.");
-  if (retryDirty.value) notes.push("Auto-retry applies on the next check.");
-  if (pageDirty.value) notes.push("Page size applies to Collection and Downloads now.");
-  if (libraryDirty.value) notes.push("The library folder applies after a restart.");
-  if (diskDirty.value) notes.push("The disk limit applies to the next download.");
+  if (matchDirty.value) notes.push("Match rules will apply to your next hunt.");
+  if (qualityDirty.value) notes.push("Quality applies straight away, including to sources already found.");
+  if (retryDirty.value) notes.push("Retries will apply to the next attempt.");
+  if (pageDirty.value) notes.push("Page size applies straight away.");
+  if (libraryDirty.value) notes.push("The library folder applies after you restart the app.");
+  if (diskDirty.value) notes.push("The space limit applies to your next download.");
   return notes;
 });
 
@@ -286,11 +287,11 @@ const diskHeadroom = computed(() => {
 
 const diskHint = computed(() => {
   const headroom = diskHeadroom.value;
-  if (headroom === null) return "This folder could not be read, so nothing is blocked.";
+  if (headroom === null) return "This folder could not be read, so nothing is being held back.";
   if (headroom.short) {
-    return `Below the limit by ${formatBytes(Math.abs(headroom.spareBytes))} — downloads wait until ${headroom.label} frees up.`;
+    return `${formatBytes(Math.abs(headroom.spareBytes))} short — downloads wait until ${headroom.label} frees up.`;
   }
-  return `${formatBytes(headroom.spareBytes)} spare — downloads start normally.`;
+  return `${formatBytes(headroom.spareBytes)} to spare — downloads start normally.`;
 });
 
 const catalogHint = computed(() =>
@@ -363,7 +364,7 @@ const load = async (): Promise<void> => {
     applySettings(await fetchSettings());
     loadError.value = null;
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Unknown error";
+    loadError.value = errorMessageFor(error);
   } finally {
     settingsHydrated.value = true;
   }
@@ -395,7 +396,7 @@ const save = async (): Promise<void> => {
     applySettings(next);
     emit("saved", next);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
+    const message = errorMessageFor(error);
     saveError.value = message;
     toast.push(message, "error", 4500);
   } finally {
@@ -411,7 +412,7 @@ const refreshDisk = async (): Promise<void> => {
   try {
     diskReport.value = await fetchDiskSpace();
   } catch (error) {
-    diskCheckError.value = error instanceof Error ? error.message : "The disk could not be read.";
+    diskCheckError.value = errorMessageFor(error, "The disk could not be read.");
   } finally {
     isCheckingDisk.value = false;
   }
@@ -426,7 +427,7 @@ const runCheck = async (): Promise<void> => {
   try {
     connectionCheck.value = await checkSetup();
   } catch (error) {
-    checkError.value = error instanceof Error ? error.message : "The check failed.";
+    checkError.value = errorMessageFor(error, "The check failed.");
   } finally {
     isChecking.value = false;
   }
@@ -446,7 +447,7 @@ const runCleanup = async (apply: boolean): Promise<void> => {
   try {
     cleanupReport.value = await cleanupLibrary(apply);
   } catch (error) {
-    cleanupError.value = error instanceof Error ? error.message : "Cleanup failed.";
+    cleanupError.value = errorMessageFor(error, "Cleanup failed.");
   } finally {
     cleanupJob.value = null;
   }
@@ -483,7 +484,7 @@ const runCovers = async (): Promise<void> => {
     startCoversPoll();
     coversSummary.value = await running;
   } catch (error) {
-    coversError.value = error instanceof Error ? error.message : "Cover pass failed.";
+    coversError.value = errorMessageFor(error, "Cover pass failed.");
   } finally {
     stopCoversPoll();
     isFillingCovers.value = false;
@@ -499,7 +500,7 @@ const browseLibrary = async (): Promise<void> => {
     if (result.kind === "picked") draftLibraryDir.value = result.path;
     else if (result.kind === "unavailable") pickError.value = result.reason;
   } catch (error) {
-    pickError.value = error instanceof Error ? error.message : "Could not open the folder dialog.";
+    pickError.value = errorMessageFor(error, "Could not open the folder dialog.");
   } finally {
     isPicking.value = false;
   }
@@ -542,12 +543,12 @@ onUnmounted(stopCoversPoll);
       <h2 id="settings-connections"><AppIcon name="link" /> Connections</h2>
       <div class="block">
         <dl class="facts">
-          <dt>slskd</dt>
+          <dt>Soulseek</dt>
           <dd>
             <span class="pill" :class="settings.slskdConfigured ? 'tone-done' : 'tone-failed'">
               {{ settings.slskdConfigured ? "Connected" : "Not set up" }}
             </span>
-            <span>{{ settings.slskdConfigured ? settings.slskdUrl : "Run the setup wizard." }}</span>
+            <span>{{ settings.slskdConfigured ? "Ready to search and download" : "Not set up yet" }}</span>
           </dd>
           <dt>Discogs</dt>
           <dd>
@@ -558,7 +559,7 @@ onUnmounted(stopCoversPoll);
               {{
                 settings.discogsConfigured
                   ? `Signed in as ${settings.discogsUsername}`
-                  : "Without it, the collection comes from a CSV."
+                  : "Not connected. Import your collection from a CSV instead."
               }}
             </span>
           </dd>
@@ -570,20 +571,19 @@ onUnmounted(stopCoversPoll);
           </button>
         </div>
         <p v-if="connectionCheck" :class="connectionCheck.slskd ? 'notice success' : 'error'" role="status">
-          slskd {{ connectionCheck.slskd ? "is reachable and logged in" : "is not answering" }}.
+          Soulseek {{ connectionCheck.slskd ? "is connected" : "is not answering" }}.
           {{ connectionCheck.port.detail }}
         </p>
         <p v-if="checkError" class="error" role="alert">{{ checkError }}</p>
         <p class="muted">
-          The Soulseek account and the slskd API key stay in <code>.env</code>. Docker reads them before this app
-          starts. The setup wizard writes them.
+          Your Soulseek sign-in is stored on this machine and never sent to the browser. To change it, run setup again.
         </p>
       </div>
       </section>
 
       <section v-show="activeSection === 'collection'" class="settings-page">
       <h2 id="settings-collection"><AppIcon name="library" /> Your collection</h2>
-      <p class="when">Runs now. Nothing here waits on the settings below.</p>
+      <p class="when">These run straight away. Nothing here needs saving.</p>
       <div class="block">
         <template v-if="settings.discogsConfigured">
           <div class="action-row">
@@ -594,28 +594,28 @@ onUnmounted(stopCoversPoll);
               @click="runDiscogs('sync-full')"
             >
               <AppIcon name="download" />
-              {{ discogsJob === "sync-full" ? "Reading all pages…" : "Sync collection" }}
+              {{ discogsJob === "sync-full" ? "Syncing…" : "Sync collection" }}
             </button>
-            <p>Every page. Adds what is missing and refreshes what changed. About 20 seconds for 2,000 records.</p>
+            <p>Brings in everything from Discogs and updates what has changed. Takes about 20 seconds for 2,000 records.</p>
           </div>
           <div class="action-row">
             <button type="button" :disabled="discogsJob !== null" @click="runDiscogs('sync')">
               <AppIcon name="refresh" />
-              {{ discogsJob === "sync" ? "Checking Discogs…" : "Check for new records" }}
+              {{ discogsJob === "sync" ? "Checking…" : "Check for new records" }}
             </button>
-            <p>Newest pages only. Stops at the first record already here, so it usually costs one request.</p>
+            <p>Just the records you have added since the last sync. Quick.</p>
           </div>
           <div class="action-row">
             <button type="button" :disabled="discogsJob !== null" @click="runDiscogs('enrich')">
               <AppIcon name="music" />
-              {{ discogsJob === "enrich" ? "Reading Discogs…" : "Fill metadata only" }}
+              {{ discogsJob === "enrich" ? "Filling in…" : "Fill in missing details" }}
             </button>
-            <p>Genres, styles and covers on records already in the list. Does not add or remove any.</p>
+            <p>Fills in genres, styles and cover art. Adds and removes nothing.</p>
           </div>
-          <p class="muted">Search progress and downloads are left alone.</p>
+          <p class="muted">Your downloads and hunting progress are never touched.</p>
         </template>
         <p v-else class="muted">
-          Discogs is not connected. The setup wizard stores the username and token. Until then, use a CSV.
+          Discogs is not connected. Run setup to connect it, or import your collection from a CSV below.
         </p>
 
         <div
@@ -626,8 +626,8 @@ onUnmounted(stopCoversPoll);
           @dragover.prevent
           @drop.prevent="onCsvDrop"
         >
-          <p class="drop-hint">Drop CSV here to import</p>
-          <p>A Discogs CSV writes the same fields. A release you already have is updated, not duplicated.</p>
+          <p class="drop-hint">Drop to import</p>
+          <p>Export your collection from Discogs as a CSV and drop it here. Records you already have are updated, not duplicated.</p>
           <div class="actions">
             <button
               type="button"
@@ -662,10 +662,10 @@ onUnmounted(stopCoversPoll);
 
       <section v-show="activeSection === 'hunting'" class="settings-page">
       <h2 id="settings-hunting"><AppIcon name="sliders" /> Hunting rules</h2>
-      <p class="when">The next search uses this. A search already running keeps the rules it started with.</p>
+      <p class="when">Applies to your next hunt. Anything already running finishes under the old rules.</p>
       <div class="block">
         <fieldset class="choices">
-          <legend>How a folder matches</legend>          <label class="choice">
+          <legend>How closely a folder must match</legend>          <label class="choice">
             <input
               type="radio"
               name="match-mode"
@@ -674,7 +674,7 @@ onUnmounted(stopCoversPoll);
             />
             <span>
               <strong>Strict</strong>
-              Artist and title must both appear, as whole phrases, in the folder name. Fewer results, fewer wrong albums.
+              The artist and the title must both appear in full. Fewer results, but fewer wrong albums.
             </span>
           </label>
           <label class="choice">
@@ -686,13 +686,13 @@ onUnmounted(stopCoversPoll);
             />
             <span>
               <strong>Loose</strong>
-              Most of the artist and title words are enough. More results, more wrong albums.
+              Most of the words are enough. More results, but more wrong albums.
             </span>
           </label>
         </fieldset>
         <label class="option">
           <input v-model="draftCatalogSignal" type="checkbox" />
-          <span>Let a catalog number in the folder name raise the score.</span>
+          <span>Prefer folders that mention the catalog number.</span>
         </label>
       </div>
       <p class="when">{{ catalogHint }}</p>
@@ -701,10 +701,9 @@ onUnmounted(stopCoversPoll);
       <section v-show="activeSection === 'quality'" class="settings-page">
       <h2 id="settings-quality"><AppIcon name="music" /> Quality</h2>
       <p class="when">
-        Applies as soon as you change it, including candidates already found. Download best takes the top row whose source
-        is available, and skips a release whose best match is under the cutoff.
+        Applies straight away, including to sources already found.
       </p>
-      <h3 class="block-title">Preference</h3>
+      <h3 class="block-title">Best to worst</h3>
       <div class="block">
         <label class="field">
           <span>Cutoff</span>
@@ -716,7 +715,7 @@ onUnmounted(stopCoversPoll);
             <option v-for="tier in draftTierOrder" :key="tier" :value="tier">{{ tierLabel(tier) }}</option>
           </select>
         </label>
-        <ol class="tiers" aria-label="Quality preference, best first">
+        <ol class="tiers" aria-label="Quality order, best first">
           <li
             v-for="(tier, index) in draftTierOrder"
             :key="tier"
@@ -739,23 +738,23 @@ onUnmounted(stopCoversPoll);
             <span class="rank">{{ index + 1 }}</span>
             <span class="name">
               {{ tierLabel(tier) }}
-              <span v-if="draftFloorTier === tier" class="tag">worst auto-download</span>
-              <span v-else-if="isDraftBelow(tier)" class="tag">left for you</span>
+              <span v-if="draftFloorTier === tier" class="tag">lowest accepted</span>
+              <span v-else-if="isDraftBelow(tier)" class="tag">ask me first</span>
             </span>
           </li>
         </ol>
       </div>
       <p class="when">
-        The cutoff is the worst quality Download best will send on its own. Lower rows stay in the list, marked, and
-        you send them yourself. Drag a row to change the order; that changes what sits under the cutoff.
+        Anything below the cutoff waits for you under Needs you instead of downloading on its own.
+        Drag to reorder.
       </p>
 
       <h2><AppIcon name="refresh" /> Failed downloads</h2>
-      <p class="when">Applies on the next check. No restart.</p>
+      <p class="when">Applies straight away.</p>
       <div class="block">
         <label class="option">
           <input v-model="draftAutoRetry" type="checkbox" />
-          <span>Retry failed downloads on a timer.</span>
+          <span>Try failed downloads again automatically.</span>
         </label>
         <label class="field" :class="{ dim: !draftAutoRetry }">
           <span>First wait</span>
@@ -771,14 +770,14 @@ onUnmounted(stopCoversPoll);
         </label>
       </div>
       <p class="when">
-        Then twice as long each try, up to a day, and stop after {{ MAX_AUTO_RETRY_ATTEMPTS }}. Each try asks other
-        sources first, then the same peer again. Retry by hand starts the count over. A failed search is not retried.
+        Each try waits twice as long as the last, up to a day, and gives up after {{ MAX_AUTO_RETRY_ATTEMPTS }}
+        attempts. Other sources are tried first. Searches are never retried automatically.
       </p>
       </section>
 
       <section v-show="activeSection === 'lists'" class="settings-page">
       <h2 id="settings-lists"><AppIcon name="list" /> Lists &amp; appearance</h2>
-      <p class="when">Page size applies when you save. Appearance changes right away and stays on this browser.</p>
+      <p class="when">Both apply straight away.</p>
       <div class="block">
         <div class="field">
           <span>Appearance</span>
@@ -807,7 +806,7 @@ onUnmounted(stopCoversPoll);
 
       <section v-show="activeSection === 'library'" class="settings-page">
       <h2 id="settings-library"><AppIcon name="folder" /> Library files</h2>
-      <p class="when">Finished albums are filed here as Artist - Title. Restart after saving. The mover reads this path at startup.</p>
+      <p class="when">Finished albums are filed here, one folder per release. Restart the app after changing this.</p>
       <div class="block">
         <label class="field">
           <span>Folder</span>
@@ -822,17 +821,15 @@ onUnmounted(stopCoversPoll);
 
       <h2><AppIcon name="save" /> Disk space</h2>
       <p class="when">
-        Downloads are held back before they start when the disk gets tight. The check watches both the folder slskd
-        writes to and the library it moves into, because they can be different disks.
+        Downloads wait rather than start when a disk is nearly full. Both the download folder and your library are
+        watched, in case they sit on different drives.
       </p>
       <div class="block">
         <label class="field check-row">
           <input v-model="draftDiskGuard" type="checkbox" />
           <span>
             Keep some space free
-            <span class="muted">
-              With this off, a download starts whatever the disk says. Turning it back on applies to the next one.
-            </span>
+            <span class="muted">Turn this off to let downloads start however full the disk is.</span>
           </span>
         </label>
         <label class="field">
@@ -885,9 +882,8 @@ onUnmounted(stopCoversPoll);
 
       <h2><AppIcon name="music" /> Cover art</h2>
       <p class="when">
-        The cover from Discogs is written inside the audio files, so a track copied on its own still shows its
-        album. A folder whose format cannot hold a picture (WAV, AIFF, AAC, Ogg) gets a <code>cover.jpg</code>
-        beside the music instead.
+        Cover art from Discogs is written into the audio files, so a track still shows its album wherever it goes.
+        Formats that cannot hold a picture get a cover image saved next to the music instead.
       </p>
       <div class="cleanup-actions">
         <button type="button" :disabled="isFillingCovers" @click="runCovers">
@@ -910,23 +906,23 @@ onUnmounted(stopCoversPoll);
         ></span>
       </div>
       <p v-if="isFillingCovers" class="muted">
-        <template v-if="(coversProgress?.total ?? 0) === 0">Checking the library…</template>
+        <template v-if="(coversProgress?.total ?? 0) === 0">Looking through your library…</template>
         <template v-else>
-          {{ coversProgress?.done ?? 0 }} of {{ coversProgress?.total }} folders. Each track is copied with the art
-          added, so a big one takes a moment.
+          {{ coversProgress?.done ?? 0 }} of {{ coversProgress?.total }} albums. Large albums take a moment.
         </template>
       </p>
       <p v-if="coversError" class="error" role="alert">{{ coversError }}</p>
       <p v-if="coversSummary" class="notice success" role="status">
-        {{ coversSummary.embedded }} embedded, {{ coversSummary.written }} written beside,
-        {{ coversSummary.skipped }} already there, {{ coversSummary.failed }} failed.
+        Added art to {{ coversSummary.embedded }} {{ coversSummary.embedded === 1 ? "album" : "albums" }}, saved a
+        cover image for {{ coversSummary.written }}, skipped {{ coversSummary.skipped }} that already had one{{
+          coversSummary.failed > 0 ? `, and could not do ${coversSummary.failed}` : ""
+        }}.
       </p>
 
       <h2><AppIcon name="refresh" /> Tidy the library</h2>
       <p class="when">
-        Merges the "Artist - Title [id]" folders this app used to create into their plain "Artist - Title" folder,
-        and strips website tags, underscores and stray spaces from file names. Files are moved, not copied. Nothing is
-        deleted except a file the target folder already has under the same name and size.
+        Cleans up folder and file names in your library: merges duplicate folders for the same release and strips
+        website tags, underscores and stray spaces from track names. Preview it first. Nothing is deleted.
       </p>
       <div class="cleanup-actions">
         <button type="button" :disabled="cleanupJob !== null" @click="runCleanup(false)">
@@ -942,21 +938,24 @@ onUnmounted(stopCoversPoll);
       </div>
       <p v-if="cleanupError" class="error" role="alert">{{ cleanupError }}</p>
       <div v-if="cleanupReport !== null" class="cleanup-report">
-        <p v-if="cleanupReport.dryRun" class="notice">Preview only. Nothing has changed yet.</p>
+        <p v-if="cleanupReport.dryRun" class="notice">This is a preview. Nothing has changed yet.</p>
         <p v-else class="notice success"><AppIcon name="check" /> Library tidied.</p>
         <ul>
           <li>
-            {{ cleanupReport.merged.length }} folder(s) merged
+            {{ cleanupReport.merged.length }} {{ cleanupReport.merged.length === 1 ? "folder" : "folders" }} merged
             <template v-if="!cleanupReport.dryRun">
-              ({{ mergedMoved }} files moved, {{ mergedRemoved }} duplicates dropped)
+              ({{ mergedMoved }} tracks moved, {{ mergedRemoved }} duplicates removed)
             </template>
           </li>
-          <li>{{ cleanupReport.renamed.length }} file name(s) cleaned</li>
+          <li>{{ cleanupReport.renamed.length }} {{ cleanupReport.renamed.length === 1 ? "track name" : "track names" }} tidied</li>
           <li v-if="cleanupReport.untracked.length > 0">
-            {{ cleanupReport.untracked.length }} folder(s) no release points at, left alone
+            {{ cleanupReport.untracked.length }} unrecognised
+            {{ cleanupReport.untracked.length === 1 ? "folder" : "folders" }} left untouched
           </li>
           <li v-if="cleanupReport.dangling.length > 0">
-            {{ cleanupReport.dangling.length }} release(s) whose folder is gone, left alone
+            {{ cleanupReport.dangling.length }}
+            {{ cleanupReport.dangling.length === 1 ? "release whose folder is" : "releases whose folders are" }}
+            missing
           </li>
         </ul>
       </div>
@@ -1087,6 +1086,11 @@ h2 {
 }
 .field.check-row > :first-child {
   flex: 0 0 auto;
+  margin-top: 2px;
+}
+/* The helper belongs under its label, not trailing off the end of it. */
+.field.check-row > span .muted {
+  display: block;
   margin-top: 2px;
 }
 /* .appearance is a global segmented control (macos-native.css); only the icon size is local. */
@@ -1299,7 +1303,8 @@ h2 {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 8px 16px;
-  align-items: center;
+  /* Not centred: on a narrow screen the value wraps to two lines and a centred label floats beside the wrong one. */
+  align-items: baseline;
   font-size: 14px;
   margin: 0;
 }

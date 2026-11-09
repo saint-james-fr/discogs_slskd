@@ -153,8 +153,8 @@ describe("downloads from a candidate", () => {
 
     const failed = releaseStatus(release.releaseId);
     expect(failed.status).toBe("failed");
-    expect(failed.message).toContain("1 of 3 files failed");
-    expect(failed.message).toContain("Remote peer closed the connection");
+    expect(failed.message).toContain("1 of 3 tracks did not arrive");
+    expect(failed.message).toContain("remote peer closed the connection");
 
     fake.failingFiles.clear();
     const retried = await service.retry(release.releaseId);
@@ -226,7 +226,7 @@ describe("downloads from a candidate", () => {
     expect(result).toEqual({ queued: 0, failed: 3 });
     const status = releaseStatus(release.releaseId);
     expect(status.status).toBe("failed");
-    expect(status.message).toContain("slskd unreachable");
+    expect(status.message).toContain("could not reach Soulseek");
   });
 
   it("fails downloads whose batch slskd no longer knows", async () => {
@@ -239,7 +239,7 @@ describe("downloads from a candidate", () => {
     await service.pollOnce();
 
     expect(releaseStatus(release.releaseId).status).toBe("failed");
-    expect(releaseStatus(release.releaseId).message).toContain("3 of 3 files failed");
+    expect(releaseStatus(release.releaseId).message).toContain("3 of 3 tracks did not arrive");
   });
 
   it("recovery fails downloads that were never accepted, and the release can then be retried", async () => {
@@ -343,6 +343,7 @@ describe("downloads from a candidate", () => {
     await app.ready();
     const response = await app.inject({ method: "POST", url: `/api/releases/${release.releaseId}/cancel` });
     expect(response.statusCode).toBe(503);
+    expect(response.json<{ error: string }>().error).toContain("Soulseek is not set up");
     await app.close();
   });
 

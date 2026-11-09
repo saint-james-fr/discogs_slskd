@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 
+import { failureDetail } from "../../../src/releases/failure-reason.ts";
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
+import { MAX_AUTO_RETRY_ATTEMPTS } from "../../../src/settings/auto-retry-settings.ts";
 import { fetchReleases } from "../api.ts";
+import { errorMessageFor } from "../format.ts";
 import { useListDensity } from "../use-list-density.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
 import AppIcon from "./AppIcon.vue";
@@ -28,12 +31,12 @@ const items = ref<ReleaseListItem[]>([]);
 const loadError = ref<string | null>(null);
 const loading = ref(false);
 
+// The row already says the download stopped, so this line only adds how far the automatic retries have got and
+// why. The message goes through failureDetail so a row never shows the raw error the server stored.
 const handlingDetail = (item: ReleaseListItem): string => {
-  const attempt = item.autoRetryCount;
-  const parts = [`Auto-retry attempt ${attempt} of 5`];
-  if (item.autoRetriedAt !== null) parts.push("waiting for the next try");
-  if (item.statusMessage !== null && item.statusMessage.trim() !== "") parts.push(item.statusMessage);
-  return parts.join(" · ");
+  const why = failureDetail(item.statusMessage, item.failureReason);
+  const tries = `Try ${item.autoRetryCount} of ${MAX_AUTO_RETRY_ATTEMPTS}`;
+  return why === "" ? tries : `${tries} · ${why}`;
 };
 
 const rowsForList = computed(() =>
@@ -63,7 +66,7 @@ const load = async (): Promise<void> => {
     items.value = result.items;
     loadError.value = null;
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Unknown error";
+    loadError.value = errorMessageFor(error);
   } finally {
     loading.value = false;
   }
@@ -83,7 +86,7 @@ onMounted(load);
 
     <ListActionBar
       v-if="items.length > 0"
-      hint="Failed downloads the timer will retry on its own. Retry now starts the attempt budget over."
+      hint="These are retrying on their own, with a longer wait each time. Try now to start one immediately."
       :density="true"
     />
 
@@ -112,8 +115,8 @@ onMounted(load);
       <div class="empty-state-icon" aria-hidden="true">
         <AppIcon name="refresh" />
       </div>
-      <p class="empty-state-title">Nothing to handle</p>
-      <p class="empty-state-body muted">No releases are on auto-retry right now.</p>
+      <p class="empty-state-title">Nothing retrying</p>
+      <p class="empty-state-body muted">No download is waiting for another go.</p>
     </div>
   </section>
 </template>

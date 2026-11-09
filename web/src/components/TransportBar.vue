@@ -20,7 +20,7 @@ const headline = computed(() => {
     const total = active.value.reduce((sum, row) => sum + row.filesTotal, 0);
     parts.push(`${active.value.length} downloading · ${done} of ${total} files`);
   }
-  if (queued.value.length > 0) parts.push(`${queued.value.length} waiting at peers`);
+  if (queued.value.length > 0) parts.push(`${queued.value.length} waiting to start`);
   return parts.join(" · ");
 });
 

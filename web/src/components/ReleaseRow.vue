@@ -52,6 +52,16 @@ const onRowClick = (): void => {
   emit("review");
 };
 
+// A selectable row is a <label>, so a click anywhere in it ticks the checkbox. The release name is the exception:
+// it opens the release, which is what every list that says "open a row" is pointing at. Without it those lists
+// have no way in at all.
+const onTitleClick = (event: MouseEvent): void => {
+  if (!props.selectable || props.reviewOnRowClick !== true) return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit("review");
+};
+
 const percent = computed(() => {
   const progress = props.item.progress;
   if (progress === null || progress.bytesTotal === 0) return 0;
@@ -74,7 +84,7 @@ const transferDetail = computed(() => {
   parts.push(progress.speedBps > 0 ? formatSpeed(progress.speedBps) : "starting…");
   if (progress.etaSeconds !== null) parts.push(`about ${formatDuration(progress.etaSeconds)} left`);
   let line = parts.join(" · ");
-  if (movesOn !== null) line += " · tries another peer soon";
+  if (movesOn !== null) line += " · trying another source soon";
   return line;
 });
 
@@ -158,7 +168,14 @@ const actionDisabled = computed(() => {
       :data-review-trigger="reviewOnRowClick || undefined"
       @click="onRowClick"
     >
-      <input v-if="selectable" type="checkbox" :checked="selected" @change="emit('toggle')" />
+      <!-- The label wraps the whole row, so without a name of its own the box is read out as every word in it. -->
+      <input
+        v-if="selectable"
+        type="checkbox"
+        :checked="selected"
+        :aria-label="`Select ${item.artist} — ${item.title}`"
+        @change="emit('toggle')"
+      />
       <span v-else class="check-pad" aria-hidden="true" />
 
       <span v-if="SHOW_ROW_THUMBS" class="thumb-cell">
@@ -174,7 +191,7 @@ const actionDisabled = computed(() => {
         />
       </span>
 
-      <span class="rec">
+      <span class="rec" :class="{ 'opens-review': selectable && reviewOnRowClick }" @click="onTitleClick">
         <span class="rec-title" :title="`${item.artist} — ${item.title}`"><strong>{{ item.artist }}</strong> — {{ item.title }}</span>
         <span v-if="discogsLine" class="rec-meta" :title="discogsLine">{{ discogsLine }}</span>
       </span>
@@ -249,15 +266,45 @@ const actionDisabled = computed(() => {
 .release-grid.opens-review {
   cursor: pointer;
 }
+/* The one part of a selectable row that opens the release instead of ticking it. Underlining on hover is what
+   says so, since nothing else in the row behaves this way. */
+.rec.opens-review {
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rec.opens-review:hover .rec-title {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
 .check-pad {
   width: 1px;
 }
+/* A release without cover art still fills its slot. Left empty the cell reads as a rendering fault, so the gap is
+   drawn on purpose: the same square the art would occupy, with a disc mark in it. */
 .thumb-cell {
+  position: relative;
   display: block;
   width: var(--col-cover, 36px);
   height: var(--col-cover, 36px);
+  border-radius: var(--r-sm, 5px);
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+}
+.thumb-cell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 32%;
+  height: 32%;
+  margin: auto;
+  border: 1px solid var(--fg-3);
+  border-radius: 50%;
+  opacity: 0.4;
 }
 .thumb {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;

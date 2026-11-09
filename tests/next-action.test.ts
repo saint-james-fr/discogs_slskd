@@ -12,6 +12,7 @@ describe("computeNextAction", () => {
       statusMessage: null,
       hasCandidates: true,
       allCandidatesBelowFloor: false,
+      candidateNote: null,
       hasContestedCandidates: true,
       failureKind: null,
       failureReason: null,
@@ -29,6 +30,7 @@ describe("computeNextAction", () => {
       statusMessage: null,
       hasCandidates: false,
       allCandidatesBelowFloor: false,
+      candidateNote: null,
       hasContestedCandidates: false,
       failureKind: null,
       failureReason: null,
@@ -46,6 +48,7 @@ describe("computeNextAction", () => {
       statusMessage: "Could not move files to the library: file missing",
       hasCandidates: true,
       allCandidatesBelowFloor: false,
+      candidateNote: null,
       hasContestedCandidates: false,
       failureKind: FAILURE_KIND.download,
       failureReason: FAILURE_REASON.library_move,
@@ -54,7 +57,7 @@ describe("computeNextAction", () => {
       filesTotal: 12,
     });
     expect(next.kind).toBe("review");
-    expect(next.label).toBe("See details");
+    expect(next.label).toBe("See why");
     expect(next.headline).toBe("Could not file");
   });
 });

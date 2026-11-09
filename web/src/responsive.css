@@ -124,12 +124,6 @@
     gap: 8px;
   }
 
-  .page-title .page-intro-card {
-    margin-top: 4px;
-    padding: 6px 10px;
-    font-size: 12px;
-    line-height: 1.35;
-  }
 
   .page-header-top .hunt-batch {
     margin-left: 0;
@@ -214,10 +208,6 @@
   .page-header h1 {
     font-size: var(--type-title-2);
     line-height: var(--type-title-2-lh);
-  }
-
-  .page-intro-card {
-    max-width: none;
   }
 
   .page-summary-wrap {
@@ -358,5 +348,36 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* Touch targets. The desktop control heights are sized for a cursor; a finger needs more. Raising the two control
+   tokens moves every button, select and segmented filter at once, so nothing is left at cursor size, and the
+   layouts above are unaffected because they are driven by the same tokens. */
+@media (pointer: coarse) {
+  :root {
+    --control-h: 32px;
+    --control-h-md: 36px;
+  }
+
+  .release-grid > input[type="checkbox"],
+  .list-head-bar input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* The box stays small so the row stays dense; the target around it does not. The overlay is invisible and sits
+     under the row's own click area, so tapping just beside the box selects instead of opening the release. */
+  .release-grid > input[type="checkbox"] {
+    position: relative;
+  }
+  .release-grid > input[type="checkbox"]::before {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
+
+  .release-grid {
+    --col-check: 30px;
   }
 }

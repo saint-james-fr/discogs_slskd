@@ -12,8 +12,10 @@
   --l-line-2: #c7c7cc;
   --l-line-3: #aeaeb2;
   --l-fg: #1d1d1f;
-  --l-fg-2: #6e6e73;
+  --l-fg-2: #5f5f64;
   --l-fg-3: #86868b;
+  /* Secondary text on --panel-3. That surface is light enough that --fg-2 drops under 4.5:1 on it. */
+  --l-fg-on-raised: #5c5c61;
   --l-accent: #007aff;
   --l-accent-hi: #0066d6;
   --l-accent-soft: #e8f2ff;
@@ -48,8 +50,9 @@
   --d-line-2: #48484a;
   --d-line-3: #636366;
   --d-fg: #f5f5f7;
-  --d-fg-2: #98989d;
+  --d-fg-2: #a8a8ad;
   --d-fg-3: #8e8e93;
+  --d-fg-on-raised: #c7c7cc;
   --d-accent: #0a84ff;
   --d-accent-hi: #409cff;
   --d-accent-soft: #1a2a3d;
@@ -132,6 +135,7 @@
   --line-3: light-dark(var(--l-line-3), var(--d-line-3));
   --fg: light-dark(var(--l-fg), var(--d-fg));
   --fg-2: light-dark(var(--l-fg-2), var(--d-fg-2));
+  --fg-on-raised: light-dark(var(--l-fg-on-raised), var(--d-fg-on-raised));
   --fg-3: light-dark(var(--l-fg-3), var(--d-fg-3));
   --accent: light-dark(var(--l-accent), var(--d-accent));
   --accent-hi: light-dark(var(--l-accent-hi), var(--d-accent-hi));
@@ -162,7 +166,9 @@
   --accent-text: var(--accent);
   --accent-bg: var(--accent-soft);
   --accent-border: var(--accent-line);
-  --link: var(--accent);
+  /* Link text, not a fill. The light accent is 4.0:1 on a white panel, so light mode takes the darker blue that
+     already exists for accent text; the dark accent clears 4.5:1 on its own. */
+  --link: light-dark(var(--l-accent-on-soft), var(--d-accent));
   --success: var(--ok);
   --success-bg: var(--ok-soft);
   --success-border: var(--ok-line);

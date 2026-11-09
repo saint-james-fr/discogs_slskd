@@ -70,9 +70,14 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
       .get(releaseId) as { error_message: string } | undefined;
     // Row errors carry their own "Retry." hint (they are shown alone in the release panel). Here the sentence
     // continues with what happens next, so that trailing hint and the final period are dropped first.
-    const reason = firstError ? `: ${firstError.error_message.replace(/(?:\.\s*)?Retry\.?$/, "")}` : "";
-    const next = loadAutoRetrySettings(deps.db).enabled ? "Auto-retry re-queues them." : "Retry to re-queue them.";
-    const message = `${counts.failed} of ${counts.total} files failed${reason}. ${next}`;
+    // The summary already opens with "did not arrive", so the cause continues that sentence in lower case rather
+    // than starting a second one that says the same thing again.
+    const because = firstError?.error_message.replace(/(?:\.\s*)?Retry\.?$/, "") ?? "";
+    const reason = because === "" ? "" : `: ${because.charAt(0).toLowerCase()}${because.slice(1)}`;
+    const next = loadAutoRetrySettings(deps.db).enabled ? "Trying again on its own." : "Retry to start them again.";
+    // "1 of 3 tracks": the noun agrees with the total, not with the number that failed.
+    const track = counts.total === 1 ? "track" : "tracks";
+    const message = `${counts.failed} of ${counts.total} ${track} did not arrive${reason}. ${next}`;
     setStatus(
       deps,
       releaseId,

@@ -21,7 +21,7 @@ import {
   type SearchMode,
 } from "../../../src/search/search-mode.ts";
 import { fetchRecentManualSearches, fetchReleaseDetail, lookupDiscogs, startManualSearch } from "../api.ts";
-import { candidateFileCount, candidateLabel } from "../format.ts";
+import { candidateFileCount, candidateLabel, errorMessageFor } from "../format.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import AppIcon from "./AppIcon.vue";
 import StatusPill from "./StatusPill.vue";
@@ -95,7 +95,7 @@ const showAlternatives = async (): Promise<void> => {
   try {
     alternatives.value = (await lookupDiscogs(searchText.value || trimmed.value)).suggestions;
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Could not ask Discogs.";
+    errorMessage.value = errorMessageFor(error, "Could not reach Discogs.");
   } finally {
     isLoadingAlternatives.value = false;
   }
@@ -169,7 +169,7 @@ const run = async (request: { query?: string; discogsReleaseId?: number }): Prom
     // A refusal carries the release it was about, so the result card can still name it.
     const refused = (error as { target?: ManualTarget }).target;
     if (refused !== undefined) target.value = refused;
-    errorMessage.value = error instanceof Error ? error.message : "Unknown error";
+    errorMessage.value = errorMessageFor(error);
   } finally {
     isSearching.value = false;
   }
@@ -179,15 +179,15 @@ const search = (): Promise<void> => run({ query: trimmed.value });
 
 // One line per status. A Record is exhaustive by type, so a new status cannot be forgotten here.
 const STATUS_LINES: Record<ReleaseStatus, string> = {
-  not_searched: "Not searched.",
-  search_queued: "Waiting for a free search slot.",
-  searching: "Asking peers on the network…",
-  candidates_found: "Folders found.",
-  queued: "Download queued.",
+  not_searched: "Not searched yet.",
+  search_queued: "Waiting for its turn.",
+  searching: "Looking on Soulseek…",
+  candidates_found: "Sources found.",
+  queued: "Waiting to start.",
   downloading: "Downloading.",
-  downloaded: "Downloaded.",
-  no_good_match: "Nothing on Soulseek matched. Peers name their folders their own way: try other words.",
-  failed: "The search failed.",
+  downloaded: "In your library.",
+  no_good_match: "Nothing on Soulseek matched. People name their folders their own way, so try different words.",
+  failed: "The search did not finish.",
 };
 
 const statusLine = computed(() => {
@@ -195,7 +195,7 @@ const statusLine = computed(() => {
   if (current === null) return "";
   if (current === "candidates_found") {
     const count = candidates.value.length;
-    return count > 0 ? `${count} ${count === 1 ? "candidate" : "candidates"}, best first` : "";
+    return count > 0 ? `${count} ${count === 1 ? "source" : "sources"}, best first` : "";
   }
   if (current === "failed") return detail.value?.release.statusMessage ?? STATUS_LINES.failed;
   if (
@@ -247,7 +247,7 @@ const identityLine = computed(() => {
           v-model="query"
           type="search"
           :maxlength="MAX_QUERY_LENGTH"
-          placeholder="Artist, album, track…"
+          placeholder="Artist, album or track"
           aria-label="Search query"
         />
       </label>
@@ -276,19 +276,19 @@ const identityLine = computed(() => {
           <h2>{{ target.artist }} — {{ target.title }}</h2>
           <p class="muted small">
             <template v-if="identityLine">{{ identityLine }} · </template>
-            asked for "{{ searchText }}"
+            searched for “{{ searchText }}”
           </p>
           <p class="state">
             <StatusPill v-if="status" :status="status" />
             <span v-if="statusLine" class="muted small">{{ statusLine }}</span>
             <span v-if="batchesAhead > 0" class="muted small">
-              · queued behind {{ batchesAhead }} {{ batchesAhead === 1 ? "batch" : "batches" }}
+              · {{ batchesAhead }} {{ batchesAhead === 1 ? "search" : "searches" }} ahead of it
             </span>
           </p>
         </div>
         <button v-if="candidates.length > 0" type="button" class="primary" @click="emit('review', target.releaseId)">
           <AppIcon name="list" />
-          Pick a candidate
+          Pick a source
         </button>
       </header>
 
@@ -300,12 +300,12 @@ const identityLine = computed(() => {
             <strong>{{ candidateLabel(candidate) }}</strong>
             <span class="meta">
               {{ candidate.username }} · {{ candidateFileCount(candidate.fileCount) }} · {{ candidate.tier }} ·
-              {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }}
+              {{ candidate.hasFreeUploadSlot ? "ready now" : "busy" }}
             </span>
           </span>
         </li>
         <li v-if="candidates.length > 3" class="more muted small">
-          {{ candidates.length - 3 }} more in the candidate panel.
+          {{ candidates.length - 3 }} more. Open the release to see them all.
         </li>
       </ol>
 
@@ -322,9 +322,9 @@ const identityLine = computed(() => {
       </footer>
 
       <div v-if="wrongPickOpen" class="alternatives">
-        <p v-if="isLoadingAlternatives" class="muted small">Asking Discogs…</p>
+        <p v-if="isLoadingAlternatives" class="muted small">Looking on Discogs…</p>
         <p v-else-if="alternatives.length === 0" class="muted small">
-          Discogs has no other release for those words.
+          Discogs has nothing else for those words.
         </p>
         <ul v-else>
           <li v-for="suggestion in alternatives" :key="suggestion.discogsReleaseId">
@@ -347,7 +347,7 @@ const identityLine = computed(() => {
     <p v-if="isSearching && target === null" class="empty muted" role="status">Searching…</p>
 
     <section v-if="recent.length > 0" class="recent">
-      <h2>Earlier searches</h2>
+      <h2>Recent searches</h2>
       <ul class="matches">
         <li v-for="entry in recent" :key="entry.releaseId">
           <button type="button" class="match" @click="openRecent(entry)">

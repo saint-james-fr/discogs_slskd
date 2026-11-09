@@ -57,15 +57,15 @@ type LiveTotals = {
 // slskd's state flags say where a file waits. Checked in the order slskd reaches them.
 const waitingReason = (slskdState: string | null): string => {
   const flags = (slskdState ?? "").split(",").map((flag) => flag.trim());
-  if (flags.includes("Remotely")) return "Waiting in the peer's upload queue";
-  if (flags.includes("Locally")) return "Waiting for a free download slot in slskd";
-  if (flags.includes("Requested")) return "Request sent to the peer, waiting for an answer";
-  return "Queued in slskd";
+  if (flags.includes("Remotely")) return "Waiting in this user's upload queue";
+  if (flags.includes("Locally")) return "Waiting for a free download slot";
+  if (flags.includes("Requested")) return "Asked this user for the files";
+  return "Waiting to start";
 };
 
 const downloadReason = (row: DownloadRow, slskdState: string | null): string => {
-  if (row.status === RELEASE_STATUS.failed) return row.status_message ?? "Failed";
-  if (row.status === RELEASE_STATUS.downloading) return "Downloading from the peer";
+  if (row.status === RELEASE_STATUS.failed) return row.status_message ?? "Stopped";
+  if (row.status === RELEASE_STATUS.downloading) return "Downloading";
   return waitingReason(slskdState);
 };
 

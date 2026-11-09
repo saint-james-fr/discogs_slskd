@@ -6,7 +6,7 @@ import { withTransaction } from "../db/transaction.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
-import { classifySearchFailure } from "../releases/failure-reason.ts";
+import { classifySearchFailure, userFacingFailure } from "../releases/failure-reason.ts";
 import type { SlskdClient } from "../slskd/client.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
 import { buildCandidates, buildTrackCandidates } from "./group-candidates.ts";
@@ -124,7 +124,7 @@ export const searchRelease = async (
     const finished = await waitForCompletion(deps, searchId, isRemoved);
     if (isRemoved()) return removedOutcome;
     if (finished.state.includes("Errored")) {
-      throw new Error("slskd reported an error for this search");
+      throw new Error("Soulseek could not finish this search");
     }
     // slskd returns no responses while a search is still running. Stop it first, so the results it has are readable.
     if (!finished.isComplete) {
@@ -221,6 +221,8 @@ export const searchRelease = async (
   } catch (error) {
     if (isRemoved()) return removedOutcome;
     const message = error instanceof Error ? error.message : "Unknown error";
+    // The row says it in plain words; the raw message is kept for the activity log below.
+    const shown = userFacingFailure(message);
     const failedAt = nowIso();
     withTransaction(db, () => {
       db.prepare("UPDATE searches SET state = 'errored', finished_at = ? WHERE id = ?").run(
@@ -229,7 +231,7 @@ export const searchRelease = async (
       );
       db.prepare(
         "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
-      ).run(RELEASE_STATUS.failed, message, classifySearchFailure(message), failedAt, release.releaseId);
+      ).run(RELEASE_STATUS.failed, shown, classifySearchFailure(message), failedAt, release.releaseId);
     });
     emitChange({ kind: "release", releaseId: release.releaseId });
     logActivity(db, {

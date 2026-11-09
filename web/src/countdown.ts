@@ -10,9 +10,9 @@ export const formatRemaining = (remainingMs: number): string => {
 // The text under a queued file or release: when it moves on and what happens then. The server sends only the
 // deadline; the browser counts down from it. At zero the server has not yet acted, so the text says it is checking.
 export const movesOnText = (movesOn: MovesOn, nowMs: number): string => {
-  if (movesOn.kind === "paused" || movesOn.at === null) return "Paused while Redis is down";
+  if (movesOn.kind === "paused" || movesOn.at === null) return "Paused";
   const remainingMs = Date.parse(movesOn.at) - nowMs;
-  if (remainingMs <= 0) return "Checking for another peer…";
+  if (remainingMs <= 0) return "Looking for another source…";
   const when = formatRemaining(remainingMs);
-  return movesOn.kind === "hedge" ? `tries another peer in ${when}` : `gives up in ${when}`;
+  return movesOn.kind === "hedge" ? `tries another source in ${when}` : `gives up in ${when}`;
 };

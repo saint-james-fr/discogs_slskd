@@ -67,7 +67,7 @@ export const requireReleaseStatus = (deps: DownloadDeps, releaseId: number): { s
     | { status: string }
     | undefined;
   if (row === undefined) {
-    throw new DownloadError("Release not found.", 404);
+    throw new DownloadError("That release is not in your collection.", 404);
   }
   return row;
 };
@@ -134,7 +134,7 @@ const recordBatchResponse = (
       offline = offline || refusedAsOffline;
       const reason = refusedAsOffline
         ? offlineErrorMessage(username)
-        : (rejection ?? `slskd did not accept ${baseNameOf(file.remoteFilename)}`);
+        : (rejection ?? `${username} did not accept ${baseNameOf(file.remoteFilename)}`);
       db.prepare(
         "UPDATE downloads SET state = 'failed', slskd_batch_id = ?, error_message = ?, updated_at = ? WHERE id = ?",
       ).run(batchId, reason, now, file.id);
@@ -182,7 +182,8 @@ const submitFiles = async (
     const now = new Date().toISOString();
     const message = error instanceof Error ? error.message : "Unknown error";
     const offline = isOfflineError(error);
-    const reason = offline ? offlineErrorMessage(username) : `slskd unreachable: ${message}`;
+    // The underlying message names internals, so it goes to the log, not to the release row.
+    const reason = offline ? offlineErrorMessage(username) : "Could not reach Soulseek";
     for (const file of files) {
       db.prepare("UPDATE downloads SET state = 'failed', error_message = ?, updated_at = ? WHERE id = ?").run(
         reason,
@@ -229,7 +230,7 @@ export const queueMix = async (
     );
   }
   if (picks.length === 0) {
-    throw new DownloadError("A mixed download needs at least one track.", 400);
+    throw new DownloadError("Pick at least one track.", 400);
   }
 
   const searchId = latestCompletedSearchId(db, releaseId);
@@ -257,7 +258,7 @@ export const queueMix = async (
   for (const pick of picks) {
     const file = fileById.get(pick.fileId);
     if (file === undefined || file.candidate_id !== pick.candidateId) {
-      throw new DownloadError("Each pick must name a file of the candidate it comes from.", 400);
+      throw new DownloadError("Each track must come from the source it was picked from.", 400);
     }
     const files = byCandidate.get(file.candidate_id) ?? [];
     files.push({ id: file.id, remote_filename: file.remote_filename, size: file.size });
@@ -321,7 +322,7 @@ export const queueCandidate = async (
     .prepare("SELECT id, peer_username FROM candidates WHERE id = ? AND release_id = ? AND search_id = ?")
     .get(input.candidateId, releaseId, searchId ?? -1) as { id: number; peer_username: string } | undefined;
   if (candidate === undefined) {
-    throw new DownloadError("That candidate is not from the latest search for this release.", 400);
+    throw new DownloadError("That source is from an older hunt. Hunt again to refresh the list.", 400);
   }
 
   const allFiles = db
@@ -333,11 +334,11 @@ export const queueCandidate = async (
     const wanted = new Set(input.fileIds);
     chosen = allFiles.filter((file) => wanted.has(file.id));
     if (wanted.size === 0 || chosen.length !== wanted.size) {
-      throw new DownloadError("fileIds must be files of this candidate.", 400);
+      throw new DownloadError("Those tracks are not part of this source.", 400);
     }
   }
   if (chosen.length === 0) {
-    throw new DownloadError("This candidate has no files to queue.", 400);
+    throw new DownloadError("This source has no tracks to download.", 400);
   }
 
   return startDownload(deps, releaseId, candidate, chosen, "all");
@@ -440,7 +441,7 @@ const failedRowsOf = (deps: DownloadDeps, releaseId: number): FailedRow[] =>
 export const adoptFailedDownloads = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
   const release = requireReleaseStatus(deps, releaseId);
   if (release.status !== RELEASE_STATUS.failed) {
-    throw new DownloadError(`This release is ${release.status}. Only failed releases can be retried.`, 409);
+    throw new DownloadError("Only a release that stopped can be started again.", 409);
   }
 
   const failed = failedRowsOf(deps, releaseId);

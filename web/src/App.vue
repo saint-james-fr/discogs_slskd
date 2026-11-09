@@ -13,6 +13,7 @@ import type {
   SortKey,
 } from "../../src/releases/list-releases.ts";
 import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from "../../src/settings/page-size.ts";
+import { errorMessageFor } from "./format.ts";
 import {
   cancelDownloads,
   fetchActiveDownloads,
@@ -143,7 +144,6 @@ const huntStage = ref<HuntStage>(
   parseHuntStage(window.location.pathname) ?? huntStageForPath(window.location.pathname),
 );
 const showDiagnostics = ref(normalizePath(window.location.pathname) === "/monitor");
-const batchSize = ref(25);
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
 const page = ref(initialQuery.query.page);
 const statusFilter = ref<ReleaseStatus | "all">(initialQuery.query.status);
@@ -200,8 +200,10 @@ const inboxCounts = ref<InboxCounts>({
 });
 
 const loading = ref(false);
+// True until the first list response lands. Without it the Library paints "No releases yet" for a frame on every
+// cold load, because the collection total is still 0 and nothing is in flight yet.
+const hasLoadedOnce = ref(false);
 const errorMessage = ref<string | null>(null);
-// Selection has no cap. Searches run in waves of batchSize.
 const selected = ref<Set<number>>(new Set());
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
@@ -235,18 +237,18 @@ const isQueueBusy = computed(() => queue.value.running !== null || queue.value.q
 // True only while a start request is in flight, so a double click cannot start two requests.
 const isStartingBatch = ref(false);
 
-// The release whose candidates panel is open.
+// The release whose sources panel is open.
 const reviewReleaseId = ref<number | null>(
   !isSetup.value ? parseReleaseId(window.location.pathname) : null,
 );
-// The release whose candidates disagree on quality and completeness, so the resolution dialog asks instead of sending.
+// The release whose sources disagree on quality and completeness, so the resolution dialog asks instead of sending.
 const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 
 watch(batchNotice, (message) => {
   if (message === null) return;
-  const error = message === "Unknown error" || message.toLowerCase().includes("failed");
+  const error = message === "Something went wrong." || message.toLowerCase().includes("failed");
   toast.push(message, error ? "error" : "success", error ? 4500 : 3200);
 });
 
@@ -261,7 +263,9 @@ const isLibraryView = computed(() => view.value === "library");
 const isNeedsYouView = computed(() => view.value === "needs-you");
 const isHandlingView = computed(() => view.value === "handling");
 const isSearchView = computed(() => view.value === "search");
-const isLibraryEmpty = computed(() => isLibraryView.value && collectionTotal.value === 0 && !loading.value);
+const isLibraryEmpty = computed(
+  () => isLibraryView.value && hasLoadedOnce.value && collectionTotal.value === 0 && !loading.value,
+);
 
 // Opening the release that is already open closes its panel.
 const closeReview = (): void => {
@@ -272,6 +276,9 @@ const closeReview = (): void => {
 const pathForView = (): string => {
   if (view.value === "needs-you") return pathOfNeedsYouLane(needsYouLane.value);
   if (view.value === "hunt") return pathOfHuntStage(huntStage.value);
+  // Diagnostics sits inside Settings but has its own address, so a filter write must not send /monitor back to
+  // /settings underneath the reader and leave the page unlinkable.
+  if (view.value === "settings" && showDiagnostics.value) return "/monitor";
   return pathOf(view.value);
 };
 
@@ -367,6 +374,8 @@ const currentQuery = (): ListQuery => ({
 // Replaces the address bar instead of pushing, so typing in the search box does not fill the history (R16).
 // Only writes when the string actually changed, which is what keeps a keystroke from adding an entry.
 const writeUrl = (): void => {
+  // A release has its own address and no filters of its own. Writing the list's URL here would close it.
+  if (reviewReleaseId.value !== null) return;
   const params = new URLSearchParams();
   const filterSearch = toSearch(currentQuery());
   if (filterSearch.startsWith("?")) {
@@ -409,7 +418,7 @@ const loadWaiting = async (): Promise<void> => {
     counts.value = result.counts;
     collectionTotal.value = result.collectionTotal;
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : "Unknown error";
+    errorMessage.value = errorMessageFor(error);
   }
 };
 
@@ -437,9 +446,12 @@ const load = async (): Promise<void> => {
       await load();
     }
   } catch (error) {
-    if (requestId === latestRequest) errorMessage.value = error instanceof Error ? error.message : "Unknown error";
+    if (requestId === latestRequest) errorMessage.value = errorMessageFor(error);
   } finally {
-    if (requestId === latestRequest) loading.value = false;
+    if (requestId === latestRequest) {
+      loading.value = false;
+      hasLoadedOnce.value = true;
+    }
   }
 };
 
@@ -576,6 +588,13 @@ const clearAllFilters = (): void => {
   letterFilter.value = "all";
 };
 
+// The empty result also offers to drop the search box and the status tab, which the facet row's own button leaves.
+const clearSearchAndFilters = (): void => {
+  clearAllFilters();
+  searchText.value = "";
+  statusFilter.value = "all";
+};
+
 const toggleSelect = (releaseId: number): void => {
   const next = new Set(selected.value);
   if (next.has(releaseId)) {
@@ -610,7 +629,7 @@ const loadActiveDownloads = async (): Promise<void> => {
     activeDownloads.value = await fetchActiveDownloads();
     activeDownloadsError.value = null;
   } catch (error) {
-    activeDownloadsError.value = error instanceof Error ? error.message : "Unknown error";
+    activeDownloadsError.value = errorMessageFor(error);
   } finally {
     activeDownloadsLoading.value = false;
   }
@@ -629,23 +648,26 @@ const downloadTabCount = (value: ReleaseStatus | "all"): number =>
   value === "all" ? countFor("queued") + countFor("downloading") : countFor(value);
 
 const emptyDownloadsMessage = computed(() => {
-  if (statusFilter.value !== "all") {
-    return `Nothing is ${statusFilter.value === "queued" ? "queued" : statusFilter.value}.`;
+  if (statusFilter.value === "queued") return "Nothing is waiting to start.";
+  if (statusFilter.value === "downloading") return "Nothing is downloading right now.";
+  if (statusFilter.value === "failed") return "Nothing has stopped. Every download either finished or is still going.";
+  // The same number the Failed tab shows, so the two cannot disagree.
+  if (failedCount.value > 0) {
+    const noun = failedCount.value === 1 ? "release" : "releases";
+    return `Downloads you start will show up here. ${failedCount.value} ${noun} stopped — open the Failed tab to deal with them.`;
   }
-  const failedCount = activeDownloads.value.filter((row) => row.status === "failed").length;
-  if (failedCount > 0) {
-    const noun = failedCount === 1 ? "transfer" : "transfers";
-    return `Nothing is queued or downloading. ${failedCount} failed ${noun} — use the Failed tab.`;
-  }
-  return "Nothing is downloading or queued. Finished releases are in the Collection, under Downloaded.";
+  return "Downloads you start will show up here. Finished albums are in your library.";
 });
 
 // Cancelling from the table needs the release id, which the row already has.
 const cancelTransferAction = (releaseId: number): Promise<void> => cancelDownloadAction(releaseId);
 
 const downloadsTotal = computed(() => TRANSFER_STATUSES.reduce((sum, status) => sum + countFor(status), 0));
-// What the Downloads page lists, which is its whole active set. The badge matches the page (R32).
-const activeDownloadsTotal = computed(() => activeDownloads.value.length);
+// The rail badge counts what is actually moving. Failures have their own destinations (Needs you, Handling), so
+// counting them here made the badge disagree with both the page title and the Failed tab (R32).
+const activeDownloadsTotal = computed(
+  () => activeDownloads.value.filter((row) => row.status !== "failed").length,
+);
 // The badge counts failures only, like the Monitor chip's "Failed". The Failed page also lists no-good-match
 // releases, and its own subtitle breaks that count down, so a badge of 16 and a page of 66 rows reads correctly.
 const failedCount = computed(() => countFor("failed"));
@@ -673,13 +695,16 @@ const refreshAll = async (): Promise<void> => {
 const viewTitle = computed(() => {
   if (view.value === "needs-you") return needsYouLaneLabel(needsYouLane.value);
   if (view.value === "hunt") return HUNT_STAGE_LABELS[huntStage.value];
+  // Diagnostics lives under Settings but is its own destination in the rail, so the tab says which one is open.
+  if (view.value === "settings" && showDiagnostics.value) return "Diagnostics";
   return VIEW_TITLES[view.value];
 });
 const syncDocumentTitle = (): void => {
   document.title = `${viewTitle.value} · darksoulseek`;
 };
-// The tab title follows the page, so several open pages are told apart.
-watch(view, () => syncDocumentTitle(), { immediate: true });
+// The tab title follows the page, so several open pages are told apart. Watching the title rather than the view
+// catches the destinations that share one: Diagnostics and Settings are both view "settings".
+watch(viewTitle, () => syncDocumentTitle(), { immediate: true });
 watch(needsYouLane, () => {
   if (view.value === "needs-you") syncDocumentTitle();
 });
@@ -692,13 +717,6 @@ const waitingListCap = computed(() =>
     ? `Showing ${waitingItems.value.length} of ${waitingTotal.value} in the list`
     : null,
 );
-
-const pageBlurb = computed(() => {
-  if (view.value === "settings") {
-    return "Connections, the collection, and the rules for search, quality and retries.";
-  }
-  return null;
-});
 
 // KPI strip under the title — Library keeps its strip above the list; other views use the header.
 const headerPageSummary = computed((): PageSummaryItem[] => {
@@ -778,7 +796,7 @@ const refreshQueue = async (): Promise<void> => {
   try {
     queue.value = await fetchSearchQueue();
   } catch (error) {
-    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    batchNotice.value = noticeFor(error);
     return;
   }
   if (wasBusy && !isQueueBusy.value) await refreshAll();
@@ -798,10 +816,11 @@ const runStart = async (start: () => Promise<StartBatchResponse>): Promise<boole
     const started = await start();
     const notes: string[] = [];
     if (started.skipped.length > 0) {
-      notes.push(`${started.skipped.length} skipped (not searchable right now, for example already queued or downloaded).`);
+      const count = started.skipped.length;
+      notes.push(`${count} ${count === 1 ? "was" : "were"} skipped — already queued, downloading or in your library.`);
     }
     if (started.batchesAhead > 0) {
-      notes.push(`Queued behind ${started.batchesAhead} ${started.batchesAhead === 1 ? "batch" : "batches"}.`);
+      notes.push(`${started.batchesAhead} ${started.batchesAhead === 1 ? "hunt is" : "hunts are"} ahead of this one.`);
     }
     batchNotice.value = notes.length > 0 ? notes.join(" ") : null;
     followQueue();
@@ -809,7 +828,7 @@ const runStart = async (start: () => Promise<StartBatchResponse>): Promise<boole
     await refreshAll();
     return true;
   } catch (error) {
-    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    batchNotice.value = noticeFor(error);
     return false;
   } finally {
     isStartingBatch.value = false;
@@ -885,13 +904,15 @@ const removeFromSearchAction = async (releaseIds: number[]): Promise<void> => {
   try {
     const result = await removeFromSearch(releaseIds);
     const notes: string[] = [];
-    if (result.removed.length > 0) notes.push(`${result.removed.length} back in the collection.`);
+    if (result.removed.length > 0) {
+      notes.push(`${result.removed.length} back in your collection.`);
+    }
     if (result.skipped.length > 0) {
-      notes.push(`${result.skipped.length} skipped, their status changed first.`);
+      notes.push(`${result.skipped.length} could not be removed — they had already moved on.`);
     }
     batchNotice.value = notes.length > 0 ? notes.join(" ") : null;
   } catch (error) {
-    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    batchNotice.value = noticeFor(error);
   } finally {
     isRemoving.value = false;
     await refreshAll();
@@ -907,7 +928,7 @@ const runBulk = async (run: () => Promise<void>): Promise<void> => {
   try {
     await run();
   } catch (error) {
-    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    batchNotice.value = noticeFor(error);
   } finally {
     isBulkRunning.value = false;
     await refreshAll();
@@ -916,10 +937,13 @@ const runBulk = async (run: () => Promise<void>): Promise<void> => {
 
 const skippedNote = (skipped: SkippedRelease[]): string => {
   const [first] = skipped;
-  return first === undefined ? "" : ` ${skipped.length} skipped. First: ${first.reason}`;
+  if (first === undefined) return "";
+  return skipped.length === 1 ? ` One was skipped: ${first.reason}` : ` ${skipped.length} were skipped, the first because ${first.reason}`;
 };
 
-// The resolution dialog, for a release whose candidates disagree. Queuing a choice in it closes it.
+const noticeFor = errorMessageFor;
+
+// The resolution dialog, for a release whose sources disagree. Queuing a choice in it closes it.
 const openResolution = (releaseId: number): void => {
   resolutionReleaseId.value = releaseId;
 };
@@ -931,11 +955,11 @@ const finishResolution = (): void => {
 
 // The choice was queued: say so, then refresh the list the release left.
 const onResolutionQueued = (): void => {
-  batchNotice.value = "Sent the candidate you picked.";
+  batchNotice.value = "Downloading the source you picked.";
   finishResolution();
 };
 
-// Every candidate, with per-track ticking: the panel. The dialog only compares the top three.
+// Every source, with per-track ticking: the panel. The dialog only compares the top three.
 const showAllCandidates = (): void => {
   reviewReleaseId.value = resolutionReleaseId.value;
   finishResolution();
@@ -947,14 +971,14 @@ const downloadBest = (): Promise<void> =>
     const plural = result.queued === 1 ? "release" : "releases";
     const low =
       result.belowFloor > 0
-        ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality floor and stayed in the list to pick by hand.`
+        ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality cutoff — they are waiting under Needs you.`
         : "";
-    // A release whose best candidate is missing tracks is left in the list, for its row's dialog.
+    // A release whose best source is missing tracks is left in the list, for its row's dialog.
     const ask =
       result.incomplete.length > 0
-        ? ` ${result.incomplete.length} left to pick: ${result.incomplete.length === 1 ? "its best candidate is" : "their best candidates are"} missing tracks.`
+        ? ` ${result.incomplete.length} ${result.incomplete.length === 1 ? "has no complete source" : "have no complete source"} — open ${result.incomplete.length === 1 ? "it" : "them"} to choose.`
         : "";
-    batchNotice.value = `Sent the best candidate of ${result.queued} ${plural}.${low}${ask}${skippedNote(result.skipped)}`;
+    batchNotice.value = `Downloading the best source for ${result.queued} ${plural}.${low}${ask}${skippedNote(result.skipped)}`;
   });
 
 const downloadBestRelease = (releaseId: number): Promise<void> =>
@@ -963,10 +987,10 @@ const downloadBestRelease = (releaseId: number): Promise<void> =>
     const result = await queueBestCandidates([releaseId], true);
     const sent =
       result.queued > 0
-        ? "Sent the best candidate."
+        ? "Downloading the best source."
         : result.incomplete.length > 0
-          ? "The best candidate is missing tracks. Pick one in the dialog."
-          : "Nothing sent.";
+          ? "No source has every track. Open the release to choose."
+          : "Nothing to download.";
     batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
   });
 
@@ -978,9 +1002,9 @@ const retryReleasesAction = (releaseIds: number[]): Promise<void> =>
         const result = await retryReleases(releaseIds);
         const parts: string[] = [];
         if (result.redownloading > 0) {
-          parts.push(`Re-queued ${result.redownloading} failed ${result.redownloading === 1 ? "download" : "downloads"}.`);
+          parts.push(`Starting ${result.redownloading} ${result.redownloading === 1 ? "download" : "downloads"} again.`);
         }
-        if (result.searching > 0) parts.push(`Searching again: ${result.searching}.`);
+        if (result.searching > 0) parts.push(`Hunting again for ${result.searching}.`);
         batchNotice.value = (parts.join(" ") || "Nothing to retry.") + skippedNote(result.skipped);
         if (result.searching > 0) followQueue();
         const skippedIds = new Set(result.skipped.map((release) => release.releaseId));
@@ -1019,9 +1043,9 @@ const cancelDownloadAction = async (releaseId: number): Promise<void> => {
   batchNotice.value = null;
   try {
     const result = await cancelDownloads(releaseId);
-    batchNotice.value = `Cancelled ${result.cancelled} ${result.cancelled === 1 ? "file" : "files"}.`;
+    batchNotice.value = `Stopped ${result.cancelled} ${result.cancelled === 1 ? "track" : "tracks"}.`;
   } catch (error) {
-    batchNotice.value = error instanceof Error ? error.message : "Unknown error";
+    batchNotice.value = noticeFor(error);
   } finally {
     isCancelling.value = false;
     await refreshAll();
@@ -1037,13 +1061,17 @@ const pickSort = (sort: SortKey): void => {
 };
 
 // Switching views resets the status tab, the selection and the page, and the address bar follows.
-const activate = (next: AppView): void => {
+// `restore` is for back, forward and a cold load: the filters have just been read out of the URL, so the reset a
+// nav click wants would throw them away and writeUrl would then erase them from the address bar too.
+const activate = (next: AppView, restore = false): void => {
   if (next === view.value && next !== "hunt") return;
   view.value = next;
   showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   clearSelection();
-  statusFilter.value = "all";
-  page.value = 1;
+  if (!restore) {
+    statusFilter.value = "all";
+    page.value = 1;
+  }
   writeUrl();
   if (next !== "settings") void refreshAll();
 };
@@ -1160,15 +1188,15 @@ const onMainCsvDrop = async (event: DragEvent): Promise<void> => {
   if (!isLibraryView.value) return;
   const file = [...(event.dataTransfer?.files ?? [])].find((item) => item.name.toLowerCase().endsWith(".csv"));
   if (file === undefined) {
-    toast.push("Drop a Discogs collection .csv file", "error");
+    toast.push("That is not a CSV file.", "error");
     return;
   }
   try {
     const summary = await uploadCollectionCsv(file);
-    toast.push(`Imported ${summary.recordsNew} new, ${summary.recordsUpdated} updated`, "success", 4000);
+    toast.push(`Added ${summary.recordsNew} ${summary.recordsNew === 1 ? "record" : "records"}, updated ${summary.recordsUpdated}.`, "success", 4000);
     await refreshAll();
   } catch (error) {
-    toast.push(error instanceof Error ? error.message : "Import failed", "error", 4500);
+    toast.push(errorMessageFor(error, "Could not read that file."), "error", 4500);
   }
 };
 
@@ -1212,7 +1240,11 @@ const applyRoute = (): void => {
       window.history.replaceState(null, "", pathOfNeedsYouLane(needsYouLane.value));
     }
   }
-  activate(next);
+  // Transfers only lists the active stages; a status the page cannot show falls back to its default tab.
+  if (next === "hunt" && huntStage.value === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
+    statusFilter.value = "all";
+  }
+  activate(next, true);
 };
 
 // Writes a parsed URL state into the refs. Does not touch the address bar.
@@ -1284,7 +1316,7 @@ const openDownloadFolder = async (): Promise<void> => {
   try {
     await openLibraryFolder();
   } catch (error) {
-    headerNotice.value = error instanceof Error ? error.message : "Could not open the folder.";
+    headerNotice.value = errorMessageFor(error, "Could not open the folder.");
   }
 };
 
@@ -1293,7 +1325,7 @@ const openFolderOfRelease = async (releaseId: number): Promise<void> => {
   try {
     await openReleaseFolder(releaseId);
   } catch (error) {
-    headerNotice.value = error instanceof Error ? error.message : "Could not open the folder.";
+    headerNotice.value = errorMessageFor(error, "Could not open the folder.");
   }
 };
 
@@ -1356,18 +1388,14 @@ onMounted(async () => {
   }
   try {
     const config = await fetchConfig();
-    batchSize.value = config.batchSize;
     discogsConfigured.value = config.discogsConfigured === true;
     // An older server may not send pageSize. Keep the default rather than sending undefined to the API.
     if (isPageSize(config.pageSize)) pageSize.value = config.pageSize;
   } catch {
     // Keep the default batch and page sizes if the config endpoint is unreachable.
   }
-  if (isHuntTransfers.value && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
-    statusFilter.value = "all";
-    writeUrl();
-  }
   // Both lists, so the Waiting badge is right on a cold load of any page, not only after visiting the Collection.
+  // applyRoute restores the filters the URL carries, including the Transfers stage guard.
   applyRoute();
   await refreshAll();
   // A search may already be running from an earlier visit. The queue is read now, and changes arrive by socket.
@@ -1540,7 +1568,6 @@ const leaveSetup = async (): Promise<void> => {
       <div class="page-header-top">
         <div class="page-title">
           <h1>{{ viewTitle }}</h1>
-          <p v-if="pageBlurb" class="page-intro-card">{{ pageBlurb }}</p>
         </div>
         <button
           type="button"
@@ -1722,7 +1749,7 @@ const leaveSetup = async (): Promise<void> => {
             :aria-pressed="statusFilter === tab.value"
             @click="pickStatus(tab.value)"
           >
-            {{ tab.label }} <span class="count">{{ countFor(tab.value) }}</span>
+            {{ tab.label }} <span class="count">{{ countFor(tab.value).toLocaleString() }}</span>
           </button>
         </nav>
         <label class="sort-field">
@@ -1870,6 +1897,7 @@ const leaveSetup = async (): Promise<void> => {
           :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
           :compact="listCompact"
+          :review-on-row-click="true"
           @toggle="toggleSelect(entry.data.releaseId)"
           @search="searchRow(entry.data.releaseId)"
           @manual-search="(query) => searchManually(entry.data.releaseId, query)"
@@ -1879,13 +1907,18 @@ const leaveSetup = async (): Promise<void> => {
         />
       </ul>
 
-      <p v-if="!loading && items.length === 0" class="muted">
-        {{
-          total === 0
-            ? "No releases yet. Import your collection in Settings, from Discogs or from a CSV."
-            : "Nothing matches this filter."
-        }}
-      </p>
+      <!-- The collection is not empty here (that is the empty state above), so an empty page is always a filter
+           that matched nothing. -->
+      <div v-if="hasLoadedOnce && !loading && items.length === 0" class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">
+          <AppIcon name="search" />
+        </div>
+        <p class="empty-state-title">No matches</p>
+        <p class="empty-state-body muted">Nothing in your collection matches. Try a shorter search or fewer filters.</p>
+        <button v-if="hasActiveFacet || searchText !== ''" type="button" class="compact" @click="clearSearchAndFilters">
+          Show everything
+        </button>
+      </div>
 
       <nav v-if="totalPages > 1" class="footer" aria-label="Pages">
         <button type="button" :disabled="loading || page <= 1" @click="goToPage(page - 1)">
@@ -1918,7 +1951,6 @@ const leaveSetup = async (): Promise<void> => {
       aria-label="Selection"
     >
       <span class="selection-count">{{ selectionLabel }}</span>
-      <span class="muted">searches run in waves of {{ batchSize }}</span>
       <button type="button" :disabled="selectedCount === 0 || isStartingBatch" @click="clearSelection">
         <AppIcon name="x" />
         Clear
@@ -1950,18 +1982,6 @@ const leaveSetup = async (): Promise<void> => {
 }
 .page-header h1 {
   margin: 0;
-}
-.page-intro-card {
-  margin: 8px 0 0;
-  max-width: 36rem;
-  padding: 8px 14px;
-  border: 0.5px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--panel-2) 88%, var(--bg));
-  box-shadow: var(--shadow-sm);
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--fg-2);
 }
 .page-summary-wrap {
   width: 100%;

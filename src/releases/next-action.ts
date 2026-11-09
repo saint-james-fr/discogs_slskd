@@ -1,6 +1,6 @@
 import type { ReleaseStatus } from "../db/schema.ts";
 import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
-import { FAILURE_REASON, type FailureReason } from "./failure-reason.ts";
+import { FAILURE_REASON, failureDetail, type FailureReason } from "./failure-reason.ts";
 
 export type NextActionKind =
   | "none"
@@ -35,6 +35,8 @@ type NextActionInput = {
   hasCandidates: boolean;
   allCandidatesBelowFloor: boolean;
   hasContestedCandidates: boolean;
+  /** Why this release in particular is flagged, so the row does not just repeat its lane's title. */
+  candidateNote: string | null;
   failureKind: FailureKind | null;
   failureReason: FailureReason | null;
   libraryPath: string | null;
@@ -51,7 +53,7 @@ const headlineForStatus = (status: ReleaseStatus, statusMessage: string | null):
     case "search_queued":
       return "Queued for search";
     case "queued":
-      return "Waiting for the peer";
+      return "Waiting to start";
     case "downloading":
       return "Downloading";
     case "downloaded":
@@ -73,9 +75,9 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
   const {
     status,
     statusMessage,
-    hasCandidates,
     allCandidatesBelowFloor,
     hasContestedCandidates,
+    candidateNote,
     failureKind,
     failureReason,
     libraryPath,
@@ -88,7 +90,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "compare",
         headline: "Sources disagree",
-        detail: "Quality vs. completeness.",
+        detail: candidateNote ?? "The best quality and the most complete are not the same one.",
         label: "Compare",
         tone: "warn",
       };
@@ -97,7 +99,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "take_anyway",
         headline: "Under your floor",
-        detail: "No source meets your floor.",
+        detail: candidateNote ?? "Every source is below the quality you asked for.",
         label: "Take anyway",
         tone: "warn",
       };
@@ -105,8 +107,8 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     return {
       kind: "take_copy",
       headline: "A source is ready",
-      detail: hasCandidates ? "A complete source is waiting." : "",
-      label: "Take this source",
+      detail: "",
+      label: "Download it",
       tone: "ok",
     };
   }
@@ -126,18 +128,18 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "review",
         headline: "Could not file",
-        detail: statusMessage ?? "Not moved into the library.",
-        label: "See details",
+        detail: "It downloaded, but could not be moved into your library.",
+        label: "See why",
         tone: "bad",
       };
     }
     const isSearch = failureKind === FAILURE_KIND.search;
-    const shortHeadline = isSearch ? "Search stopped" : "Download stopped";
+    const detail = failureDetail(statusMessage, failureReason);
     return {
       kind: isSearch ? "fix_terms" : "try_peer",
-      headline: shortHeadline,
-      detail: statusMessage ?? (isSearch ? "Terms need a change." : "Another peer may work."),
-      label: isSearch ? "Fix the terms" : "Try another peer",
+      headline: isSearch ? "Search stopped" : "Download stopped",
+      detail: detail === "" ? (isSearch ? "Try different words." : "Another source may work.") : detail,
+      label: isSearch ? "Edit the search" : "Try another source",
       tone: "bad",
     };
   }
@@ -164,7 +166,9 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
 
   if (status === "queued" || status === "downloading") {
     const progress =
-      filesDone !== null && filesTotal !== null && filesTotal > 0 ? `${filesDone} of ${filesTotal} files` : "";
+      filesDone !== null && filesTotal !== null && filesTotal > 0
+        ? `${filesDone} of ${filesTotal} ${filesTotal === 1 ? "track" : "tracks"}`
+        : "";
     return {
       kind: "cancel",
       headline: headlineForStatus(status, statusMessage),
@@ -175,10 +179,14 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
   }
 
   if (status === "downloaded") {
+    // "8 of 8 tracks" is the normal case and says nothing; the count alone is the fact worth showing. A short
+    // release is the exception, and there the fraction is the point.
     const inLibrary =
       filesTotal !== null && filesDone !== null && filesTotal > 0
-        ? `${filesDone} of ${filesTotal} files in library`
-        : "In library";
+        ? filesDone === filesTotal
+          ? `${filesTotal} ${filesTotal === 1 ? "track" : "tracks"}`
+          : `${filesDone} of ${filesTotal} tracks`
+        : "";
     return {
       kind: libraryPath !== null ? "open_folder" : "none",
       headline: "In library",

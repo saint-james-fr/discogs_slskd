@@ -109,7 +109,7 @@ export type SetupResult = {
 const requireAbsoluteDir = (label: string, value: string): string => {
   const trimmed = value.trim();
   if (trimmed === "") throw new Error(`${label} cannot be empty.`);
-  if (!isAbsolute(trimmed)) throw new Error(`${label} must be an absolute path, got "${trimmed}".`);
+  if (!isAbsolute(trimmed)) throw new Error(`${label} must be a full path starting with /.`);
   return trimmed;
 };
 
@@ -235,8 +235,8 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
       (previousValues.get("SLSKD_SLSK_PASSWORD") ?? "") !== input.soulseekPassword);
   if (changesExistingConnection && input.confirmReplace !== true) {
     throw new Error(
-      "This install is already configured with a different Soulseek account. Setup would stop the running slskd " +
-        "and log in as someone else. Confirm to replace it.",
+      "This install is already set up with a different Soulseek account. Continuing would sign out the running " +
+        "connection and use the new sign-in. Confirm to replace it.",
     );
   }
 
@@ -276,7 +276,6 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   const probe = options.probe ?? ((target: SlskdConnection) => probeSlskd(target, 20, 1_500));
 
   let slskdReachable = false;
-  let composeNote = "";
   if (input.startContainers) {
     const compose = options.compose ?? ((args: string[]) => runCompose(options.repoRoot, args, envPath));
     const up = await compose(["up", "-d"]);
@@ -285,7 +284,7 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
       return {
         ok: false,
         slskdReachable: false,
-        message: `Could not start the containers. Is Docker running? ${up.output}`.trim(),
+        message: "Could not get things started. Make sure Docker is running, then press Check again.",
         envPath,
       };
     }
@@ -294,17 +293,18 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
       // A new API key only reaches the container when it is recreated, not when Compose thinks
       // nothing changed. This is the re-run case, and it costs one recreate.
       const forced = await compose(["up", "-d", "--force-recreate", "slskd"]);
-      composeNote = forced.ok ? "" : ` Docker said: ${forced.output}`;
       slskdReachable = forced.ok && (await probe(connection));
     }
   }
 
   writeSetting(db, ONBOARDING_DONE_KEY, "1");
+  // What Docker said belongs in the server log, which is where it already goes. The sentence the user reads says
+  // what happened and what to do about it.
   const message = input.startContainers
     ? slskdReachable
-      ? "slskd answered and is logged in to Soulseek. Restart to connect it: the server read its settings before they were written."
-      : `The containers started but slskd did not answer yet. Check \`docker compose logs slskd\`, then use Retry in Settings.${composeNote}`
-    : "Settings saved. Start the containers with `docker compose up -d`, then restart the app.";
+      ? "You are connected to Soulseek. One restart and you are ready to go."
+      : "Almost there \u2014 Soulseek has not answered yet. Give it a moment, then press Check again."
+    : "Saved. Start Docker, then restart darksoulseek.";
   return { ok: true, slskdReachable, message, envPath };
 };
 
@@ -322,12 +322,18 @@ export const checkListenPort = async (port = 50300): Promise<{ reachable: boolea
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return { reachable: false, detail: `The check itself failed (HTTP ${response.status}). Press Check again in a moment.` };
+    if (!response.ok) {
+      return { reachable: false, detail: "The port check did not finish. Press Check again in a moment." };
+    }
     const body = (await response.json()) as { reachable?: unknown };
     return body.reachable === true
-      ? { reachable: true, detail: "Port 50300 is reachable from the internet. Nothing left to do." }
-      : { reachable: false, detail: "Not reachable from the outside yet — that is normal until the router is set up. The steps below are the whole job." };
+      ? { reachable: true, detail: "Your Mac is reachable on port 50300 from the internet." }
+      : {
+          reachable: false,
+          detail:
+            "Not reachable from outside yet. That is normal until your router is set up; the steps below are the whole job.",
+        };
   } catch {
-    return { reachable: false, detail: "The reachability check could not be reached. Check your internet connection, then press Check again." };
+    return { reachable: false, detail: "Could not run the port check. Check your internet connection, then press Check again." };
   }
 };

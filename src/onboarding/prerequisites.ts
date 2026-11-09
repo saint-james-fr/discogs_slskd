@@ -123,16 +123,16 @@ export const startImagePull = (): void => {
   };
   child.stdout?.on("data", onLine);
   child.stderr?.on("data", onLine);
-  child.on("error", (error) => {
+  child.on("error", () => {
     pullChild = null;
-    pull = { state: "failed", percent: null, detail: error.message };
+    pull = { state: "failed", percent: null, detail: "The download could not start." };
   });
   child.on("close", (code) => {
     pullChild = null;
     pull =
       code === 0
-        ? { state: "done", percent: 100, detail: `${IMAGE} is ready.` }
-        : { state: "failed", percent: null, detail: `The download stopped (exit code ${String(code)}). Setup will fetch it instead.` };
+        ? { state: "done", percent: 100, detail: "The download package is ready." }
+        : { state: "failed", percent: null, detail: "The download stopped. Setup will fetch it instead." };
   });
 };
 
@@ -142,7 +142,7 @@ const stopImagePull = (): void => {
   pullChild.kill();
   pullChild = null;
   layerBytes.clear();
-  pull = { state: "done", percent: 100, detail: `${IMAGE} is already downloaded.` };
+  pull = { state: "done", percent: 100, detail: "The download package is already on this Mac." };
 };
 
 // Only for tests: forget the last pull.
@@ -153,15 +153,15 @@ export const resetImagePull = (): void => {
 
 const imageCheck = (downloaded: boolean): Prerequisite => ({
   id: "image",
-  label: "slskd image",
+  label: "Soulseek download",
   ok: downloaded,
   detail: downloaded
-    ? `${IMAGE} is already downloaded.`
+    ? "The download package is already on this Mac."
     : pull.state === "pulling"
-      ? `Downloading in the background${pull.percent === null ? "" : ` — ${pull.percent}%`}. You can keep going; setup waits for it at the end.`
+      ? `Downloading in the background${pull.percent === null ? "" : ` (${pull.percent}%)`}. You can keep going; setup waits for it at the end.`
       : pull.state === "failed"
-        ? `${IMAGE} could not be downloaded. ${pull.detail}`
-        : `${IMAGE} is not downloaded yet. Setup fetches it on the first start; a minute or two of silence is normal.`,
+        ? `The download could not finish. ${pull.detail}`
+        : "The download has not started yet. Setup fetches it on the first start; a minute or two of silence is normal.",
   steps: [],
   ...(downloaded ? {} : { url: "https://github.com/slskd/slskd" }),
 });

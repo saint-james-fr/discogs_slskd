@@ -12,6 +12,18 @@ export const QUALITY_TIERS = {
 
 export type QualityTier = keyof typeof QUALITY_TIERS;
 
+// How a tier is named wherever it is shown. Kept beside the tiers so a new one cannot be added without a name.
+export const TIER_LABELS: Record<QualityTier, string> = {
+  wav: "WAV",
+  flac: "FLAC",
+  alac: "ALAC",
+  mp3_320: "MP3 320",
+  mp3_low: "Low MP3",
+  other: "Other",
+};
+
+export const tierLabelOf = (tier: string): string => TIER_LABELS[tier as QualityTier] ?? tier;
+
 // The built-in preference, best first. Settings can put these in another order.
 export const DEFAULT_TIER_ORDER: readonly QualityTier[] = Object.keys(QUALITY_TIERS) as QualityTier[];
 

@@ -2,7 +2,7 @@
 import { computed } from "vue";
 
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { TIER_LABELS } from "../format.ts";
+import { tierLabelOf } from "../format.ts";
 import { isTierBelowFloor } from "../tier-floor.ts";
 
 const props = defineProps<{
@@ -19,7 +19,7 @@ const below = computed(() => {
   return isTierBelowFloor(props.tierOrder, props.tier as QualityTier, props.floorTier);
 });
 
-const label = computed(() => TIER_LABELS[props.tier] ?? props.tier);
+const label = computed(() => tierLabelOf(props.tier));
 </script>
 
 <template>

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 
 import fastifyStatic from "@fastify/static";
+import { API_ERROR } from "./http/api-errors.ts";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 
 import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
@@ -340,7 +341,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/search", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -365,7 +366,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/manual-search/lookup", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
-      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+      return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
     }
     const query = (request.query as Record<string, unknown>)["q"];
     if (typeof query !== "string" || query.trim() === "" || query.length > MAX_SEARCH_LENGTH) {
@@ -390,7 +391,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/manual-search/discogs/:id", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
-      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+      return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
     }
     const discogsReleaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (discogsReleaseId === null) {
@@ -412,7 +413,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/manual-search", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const body = (request.body ?? {}) as { query?: unknown; discogsReleaseId?: unknown; releaseId?: unknown; mode?: unknown };
     if (body.discogsReleaseId !== undefined && !isPositiveInt(body.discogsReleaseId)) {
@@ -440,7 +441,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     try {
       if (body.releaseId !== undefined) {
         const stored = targetOfStoredRelease(db, body.releaseId);
-        if (stored === null) return reply.code(404).send({ error: "Release not found." });
+        if (stored === null) return reply.code(404).send({ error: API_ERROR.releaseNotFound });
         target = stored;
       } else if (body.discogsReleaseId !== undefined) {
         target = await targetFromDiscogsId(deps, body.discogsReleaseId);
@@ -482,7 +483,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/batches", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const body = (request.body ?? {}) as { releaseIds?: unknown; filter?: unknown };
 
@@ -535,7 +536,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/search-queue", async (_request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
-      return reply.code(503).send({ error: "slskd is not configured." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     return runner.summary();
   });
@@ -555,7 +556,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/batches/:id", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
-      return reply.code(503).send({ error: "slskd is not configured." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const { id } = request.params as { id: string };
     const batch = runner.getBatch(id);
@@ -569,7 +570,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/batches/:id/cancel", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
-      return reply.code(503).send({ error: "slskd is not configured." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const { id } = request.params as { id: string };
     const result = runner.cancelBatch(id);
@@ -595,7 +596,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const telemetry = await readPendingTelemetry(db, options.telemetry);
     const detail = getReleaseDetail(db, releaseId, telemetry, await movesOnByDownload(db, options.clock, telemetry));
     if (detail === null) {
-      return reply.code(404).send({ error: "Release not found." });
+      return reply.code(404).send({ error: API_ERROR.releaseNotFound });
     }
     return detail;
   });
@@ -603,7 +604,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/queue", async (request, reply) => {
     const downloads = options.downloadService;
     if (!downloads) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -634,7 +635,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/mix", async (request, reply) => {
     const downloads = options.downloadService;
     if (!downloads) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -657,7 +658,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/retry", async (request, reply) => {
     const downloads = options.downloadService;
     if (!downloads) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -677,7 +678,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/cancel", async (request, reply) => {
     const downloads = options.downloadService;
     if (!downloads) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -697,7 +698,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/downloads/best", async (request, reply) => {
     const downloads = options.downloadService;
     if (!downloads) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const body = (request.body ?? {}) as { releaseIds?: unknown; allowBelowFloor?: unknown };
     const releaseIds = body.releaseIds;
@@ -718,7 +719,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const downloads = options.downloadService;
     const runner = options.batchRunner;
     if (!downloads || !runner) {
-      return reply.code(503).send({ error: "slskd is not configured. Set SLSKD_API_KEY in .env." });
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const body = (request.body ?? {}) as { releaseIds?: unknown };
     const releaseIds = body.releaseIds;
@@ -745,7 +746,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const body = (request.body ?? {}) as { apply?: unknown };
     const libraryDir = runtimeConfig().libraryDir;
     if (libraryDir.trim() === "") {
-      return reply.code(400).send({ error: "LIBRARY_DIR is not set." });
+      return reply.code(400).send({ error: API_ERROR.libraryFolderNotSet });
     }
     if (body.apply !== undefined && typeof body.apply !== "boolean") {
       return reply.code(400).send({ error: "apply must be true or false." });
@@ -987,7 +988,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/library/open", async (_request, reply) => {
     const libraryDir = runtimeConfig().libraryDir;
     if (libraryDir.trim() === "") {
-      return reply.code(400).send({ error: "LIBRARY_DIR is not set." });
+      return reply.code(400).send({ error: API_ERROR.libraryFolderNotSet });
     }
     // Awaited, not sync: this is a request handler, and a busy library volume would otherwise stall every
     // other request for the length of the mkdir.
@@ -1006,7 +1007,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       | { library_path: string | null }
       | undefined;
     if (row === undefined) {
-      return reply.code(404).send({ error: "Release not found." });
+      return reply.code(404).send({ error: API_ERROR.releaseNotFound });
     }
     if (row.library_path === null || !(await pathExistsAsync(row.library_path))) {
       return reply.code(404).send({ error: "Folder not found on disk." });
@@ -1148,7 +1149,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const resolution = getResolution(db, releaseId);
     if (resolution === null) {
-      return reply.code(404).send({ error: "Release not found." });
+      return reply.code(404).send({ error: API_ERROR.releaseNotFound });
     }
     return resolution;
   });
@@ -1158,7 +1159,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/tracklist", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
-      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+      return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -1166,7 +1167,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const exists = db.prepare("SELECT 1 AS found FROM releases WHERE release_id = ?").get(releaseId);
     if (exists === undefined) {
-      return reply.code(404).send({ error: "Release not found." });
+      return reply.code(404).send({ error: API_ERROR.releaseNotFound });
     }
     try {
       await resolveTracklist(db, client, releaseId);
@@ -1184,7 +1185,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/discogs/enrich", async (_request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
-      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+      return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
     }
     try {
       return await enrichReleases(db, { client });
@@ -1201,7 +1202,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/discogs/sync", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
-      return reply.code(503).send({ error: "Discogs is not configured. Set DISCOGS_USERNAME and DISCOGS_TOKEN." });
+      return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
     }
     const full = (request.body as { full?: unknown } | null)?.full === true;
     try {

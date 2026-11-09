@@ -242,7 +242,7 @@ progress {
   padding: 0 6px;
   border-radius: 999px;
   background: var(--panel-3);
-  color: var(--fg-2);
+  color: var(--fg-on-raised);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.6;
@@ -263,7 +263,7 @@ progress {
 }
 .tone-neutral {
   background: var(--panel-3);
-  color: var(--fg-2);
+  color: var(--fg-on-raised);
 }
 .tone-waiting {
   background: var(--pill-waiting-soft);
@@ -496,6 +496,14 @@ progress {
   border-top: 0.5px solid var(--hairline);
   padding-top: 8px;
   margin-top: 8px;
+}
+
+/* Search queue: hunt header already ends with a hairline — do not stack another on the action row. */
+.waiting > .list-head:first-child,
+.waiting > .notice + .list-head {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 10px;
 }
 
 .filter-panel .filter-row:last-child {

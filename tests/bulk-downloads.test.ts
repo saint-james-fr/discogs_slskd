@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -244,10 +244,12 @@ describe("bulk download actions", () => {
     await searchRelease(release);
     const [candidate] = candidatesOf(release);
     const [file] = candidate?.files ?? [];
-    // Every file finished, but the release was marked failed when moving them into the library.
+    // Every file finished and is on disk, but the release was marked failed when moving them into the library.
+    const staged = join(downloadsDir, "staged.mp3");
+    writeFileSync(staged, "audio");
     db.prepare(
-      "INSERT INTO downloads (release_id, candidate_file_id, state, updated_at) VALUES (?, ?, 'completed', '2026-10-20T00:00:00.000Z')",
-    ).run(release, file?.id ?? 0);
+      "INSERT INTO downloads (release_id, candidate_file_id, state, staging_dir, local_path, updated_at) VALUES (?, ?, 'completed', ?, ?, '2026-10-20T00:00:00.000Z')",
+    ).run(release, file?.id ?? 0, downloadsDir, staged);
     db.prepare(
       "UPDATE releases SET status = 'failed', status_message = 'Could not move files to the library' WHERE release_id = ?",
     ).run(release);

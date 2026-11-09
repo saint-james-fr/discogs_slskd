@@ -1,6 +1,6 @@
 import { RELEASE_STATUS } from "../db/schema.ts";
 import { logActivity } from "../monitor/activity-log.ts";
-import { FAILURE_REASON } from "../releases/failure-reason.ts";
+import { classifyDownloadFailure, FAILURE_REASON } from "../releases/failure-reason.ts";
 import { autoRetryFailedReleases, resetAutoRetryAttempts } from "./auto-retry.ts";
 import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 import { settleRelease } from "./settle-release.ts";
@@ -43,6 +43,15 @@ export type DownloadService = {
   diskSpace: () => DiskSpaceReport;
 };
 
+// Rows written before failure_reason existed only carry the message, so it stands in when the column is empty.
+const isLibraryMoveFailure = (deps: DownloadDeps, releaseId: number): boolean => {
+  const row = deps.db
+    .prepare("SELECT status, failure_reason AS reason, status_message AS message FROM releases WHERE release_id = ?")
+    .get(releaseId) as { status: string; reason: string | null; message: string | null } | undefined;
+  if (row === undefined || row.status !== RELEASE_STATUS.failed) return false;
+  return (row.reason ?? classifyDownloadFailure(row.message)) === FAILURE_REASON.library_move;
+};
+
 export const createDownloadService = (deps: DownloadDeps): DownloadService => {
   const linkMonitor = createLinkMonitor({ db: deps.db, client: deps.client, clock: deps.clock });
   // The disk guard reads both folders, so a release staged on one volume and moved to another is checked twice.
@@ -62,6 +71,14 @@ export const createDownloadService = (deps: DownloadDeps): DownloadService => {
   // Other sources first. The failed source is tried again only when no other source has the files.
   // `freshBudget` is set by a user action: their click starts the attempts over. The timer must not pass it.
   const retryRelease = async (releaseId: number, freshBudget: boolean): Promise<RetryOutcome> => {
+    // The tracks arrived; only the move into the library failed. Re-filing them is the retry — asking for them
+    // again would send a second copy of files already on disk, and the source would refuse the finished transfer.
+    if (isLibraryMoveFailure(deps, releaseId)) {
+      if (freshBudget) resetAutoRetryAttempts(deps.db, releaseId);
+      reconcileCompletedCopies(deps, releaseId);
+      settleRelease(deps, releaseId);
+      return { ...summarize(deps, releaseId), heldForSkippedPeers: 0 };
+    }
     await adoptFailedDownloads(deps, releaseId);
     if (freshBudget) resetAutoRetryAttempts(deps.db, releaseId);
     // A retry writes the same bytes back to the same volume, so it is gated exactly like a first queue.

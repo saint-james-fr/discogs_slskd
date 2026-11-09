@@ -9,54 +9,63 @@ export type NeedsYouLaneConfig = {
   tone: StatusTone;
   hint: string;
   rowClick: "review" | "resolve";
+  // Headline and body of the lane's empty state. Said in the lane's own words rather than one shared line.
+  emptyTitle: string;
   empty: string;
 };
 
+// Labels match the headline a row shows for the same situation (src/releases/next-action.ts), so a release is
+// never called one thing in the sidebar and another on its own row.
 export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
   {
     lane: "library",
-    label: "Library move failed",
+    label: "Could not file",
     icon: "alert",
     tone: "failed",
-    hint: "Finished downloads could not be moved into your library folder.",
+    hint: "These finished downloading, but could not be moved into your library folder.",
     rowClick: "review",
-    empty: "Nothing is blocked on the library folder.",
+    emptyTitle: "Everything is filed",
+    empty: "Every finished download made it into your library.",
   },
   {
     lane: "contested",
     label: "Sources disagree",
     icon: "sliders",
     tone: "attention",
-    hint: "Compare sources before you take one. There is no safe bulk action here.",
+    hint: "For these, the best-sounding source and the most complete one are not the same. Open a row to compare them.",
     rowClick: "resolve",
-    empty: "No sources need a side-by-side choice.",
+    emptyTitle: "Nothing to compare",
+    empty: "No release is waiting on you to choose between two sources.",
   },
   {
     lane: "below_floor",
     label: "Under your floor",
     icon: "minus-circle",
     tone: "attention",
-    hint: "Only sources below your quality floor were offered. Hunt again for better ones, or take one anyway.",
+    hint: "Every source found is below the quality you asked for. Hunt again for something better, or take one anyway.",
     rowClick: "review",
-    empty: "Nothing is waiting below your quality floor.",
+    emptyTitle: "Nothing under your floor",
+    empty: "Every source found so far meets the quality you asked for.",
   },
   {
     lane: "search_failed",
-    label: "Search errored",
+    label: "Search stopped",
     icon: "search",
     tone: "failed",
-    hint: "Fix the search terms and hunt again.",
+    hint: "These searches did not finish. Edit the words and hunt again.",
     rowClick: "review",
-    empty: "No searches are waiting on new terms.",
+    emptyTitle: "No stopped searches",
+    empty: "Every search finished without a problem.",
   },
   {
     lane: "download_gave_up",
-    label: "Download gave up",
+    label: "Out of retries",
     icon: "x-circle",
     tone: "failed",
-    hint: "Auto-retry spent its attempts. Retry by hand or hunt for another source.",
+    hint: "These stopped downloading and ran out of automatic retries. Try again, or hunt for another source.",
     rowClick: "review",
-    empty: "No downloads are waiting on you after auto-retry stopped.",
+    emptyTitle: "Nothing stuck",
+    empty: "No download has run out of retries.",
   },
 ];
 

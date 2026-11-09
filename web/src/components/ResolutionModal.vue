@@ -5,11 +5,11 @@ import { onClickOutside, useEventListener } from "@vueuse/core";
 import type { MixPick, PlanFile } from "../../../src/search/mix-plan.ts";
 import type { Resolution, ResolutionCandidate, ResolutionFile } from "../../../src/search/resolution.ts";
 import { fetchResolution, fetchTracklist, queueMix, queueDownload } from "../api.ts";
-import { FILE_CHECK_LABELS, TIER_LABELS, formatBytes } from "../format.ts";
+import { FILE_CHECK_LABELS, errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import TierPill from "./TierPill.vue";
 
-// The resolution modal: when two candidates disagree on quality and completeness, this shows what each one
+// The resolution modal: when two sources disagree on quality and completeness, this shows what each one
 // actually holds against the release tracklist, and lets the user pick. It never decides for them.
 const props = defineProps<{
   releaseId: number;
@@ -21,7 +21,7 @@ const emit = defineEmits<{
   close: [];
   // A choice was queued and the release left the waiting list.
   queued: [];
-  // The user wants every candidate of the search, not just the columns shown here.
+  // The user wants every source the search turned up, not just the columns shown here.
   all: [];
 }>();
 
@@ -47,7 +47,7 @@ const loadTracklist = async (): Promise<void> => {
     resolution.value = await fetchTracklist(props.releaseId);
   } catch (error) {
     // The columns still show the file counts; only the per-track breakdown is missing.
-    actionError.value = error instanceof Error ? error.message : "Unknown error";
+    actionError.value = errorMessageFor(error);
   } finally {
     isFetchingTracklist.value = false;
   }
@@ -58,7 +58,7 @@ const load = async (): Promise<void> => {
     resolution.value = await fetchResolution(props.releaseId);
     loadError.value = null;
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Unknown error";
+    loadError.value = errorMessageFor(error);
     return;
   }
   // Nothing to compare per track without it, so a release that has no stored tracklist fetches one on open.
@@ -69,7 +69,8 @@ watch(() => props.releaseId, load, { immediate: true });
 
 const finish = (result: { failed: number }): void => {
   if (result.failed > 0) {
-    actionError.value = `${result.failed} files were not accepted by slskd.`;
+    actionError.value =
+      result.failed === 1 ? "One track was turned down." : `${result.failed} tracks were turned down.`;
     return;
   }
   emit("queued");
@@ -84,7 +85,7 @@ const choose = async (candidate: ResolutionCandidate): Promise<void> => {
     // The whole folder, as the rank-1 button would send it: the modal picks the source, not the tracks.
     finish(await queueDownload(props.releaseId, { candidateId: candidate.id }));
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : "Unknown error";
+    actionError.value = errorMessageFor(error);
   } finally {
     isQueueing.value = false;
   }
@@ -105,7 +106,7 @@ const mix = async (): Promise<void> => {
   try {
     finish(await queueMix(props.releaseId, picks.value.map((pick) => ({ candidateId: pick.candidateId, fileId: pick.file.id }))));
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : "Unknown error";
+    actionError.value = errorMessageFor(error);
   } finally {
     isQueueing.value = false;
   }
@@ -116,16 +117,37 @@ const heading = computed(() => {
   return release === null ? "Resolving…" : `${release.artist} — ${release.title}`;
 });
 
-// "4 of 11 tracks", or the file count alone when the tracklist has not been fetched.
+const trackCount = (count: number): string => `${count} ${count === 1 ? "track" : "tracks"}`;
+
+// What the folder holds, then how much of the album that covers. The two are not the same number — a folder can
+// hold five files and still match none of the tracklist — and the button below says "this folder" for that reason.
 const coverageText = (candidate: ResolutionCandidate): string => {
   const total = resolution.value?.tracklist?.length ?? 0;
-  if (candidate.coveredCount === null || total === 0) {
-    return `${candidate.fileCount} files`;
-  }
-  return `${candidate.coveredCount} of ${total} tracks`;
+  const held = trackCount(candidate.fileCount);
+  if (candidate.coveredCount === null || total === 0) return held;
+  return `${held} · ${candidate.coveredCount} of ${total} matched`;
 };
 
-const tierLabel = (tier: string): string => TIER_LABELS[tier] ?? tier;
+// Two different shortfalls, and the sharper one wins. Coverage counts how much of the album a folder actually
+// holds; isIncomplete only weighs its file count, which a big folder passes while holding none of the right
+// tracks. Warning on the file count alone left the worst source on the row as the only one with no warning.
+const shortfall = (candidate: ResolutionCandidate): string | null => {
+  const total = resolution.value?.tracklist?.length ?? 0;
+  if (candidate.coveredCount !== null && total > 0) {
+    const missing = total - candidate.coveredCount;
+    if (missing <= 0) return null;
+    return missing === total
+      ? "None of the album's tracks are in this folder."
+      : `Missing ${missing} of the ${total} tracks.`;
+  }
+  if (!candidate.isIncomplete) return null;
+  const expected = resolution.value?.expectedFiles ?? null;
+  return expected === null
+    ? "Missing some of the album."
+    : `Missing some of the album, which runs to about ${trackCount(expected)}.`;
+};
+
+const tierLabel = tierLabelOf;
 
 // "320 kbps", "1411 kbps", "16-bit / 44.1 kHz". What tells two folders of the same tier apart.
 const qualityText = (file: ResolutionFile | PlanFile): string => {
@@ -148,11 +170,11 @@ const fileMeta = (file: ResolutionFile): string =>
         <div>
           <h2 id="resolution-title">{{ heading }}</h2>
           <p class="muted small">
-            These candidates disagree. One has the better quality, another has more of the album.
+            These sources disagree. One has the better quality, another has more of the album.
           </p>
         </div>
         <div class="header-actions">
-          <button type="button" class="link" @click="emit('all')">See all candidates</button>
+          <button type="button" class="link" @click="emit('all')">See every source</button>
           <button type="button" class="close" aria-label="Close" @click="emit('close')">
             <AppIcon name="x" />
           </button>
@@ -179,7 +201,7 @@ const fileMeta = (file: ResolutionFile): string =>
         <div class="mix-head">
           <h3>Best of each</h3>
           <span class="muted small">
-            One track from {{ mixCandidates }} sources, {{ picks.length }} tracks in total.
+            Taking tracks from {{ mixCandidates }} sources, {{ picks.length }} in total.
           </span>
         </div>
         <ul class="mix-tracks">
@@ -196,7 +218,7 @@ const fileMeta = (file: ResolutionFile): string =>
           </li>
         </ul>
         <p v-if="resolution.mix.missing.length > 0" class="warning small">
-          No candidate has {{ resolution.mix.missing.length }}
+          No source has {{ resolution.mix.missing.length }}
           {{ resolution.mix.missing.length === 1 ? "track" : "tracks" }}, so a mix would be incomplete.
         </p>
         <button
@@ -226,10 +248,7 @@ const fileMeta = (file: ResolutionFile): string =>
             {{ coverageText(candidate) }} · {{ formatBytes(candidate.totalBytes) }}
           </p>
           <p class="muted small by">{{ candidate.username }}</p>
-          <p v-if="candidate.isIncomplete" class="warning small">
-            Fewer files than a complete source
-            <template v-if="resolution.expectedFiles !== null"> (~{{ resolution.expectedFiles }})</template>.
-          </p>
+          <p v-if="shortfall(candidate) !== null" class="warning small">{{ shortfall(candidate) }}</p>
 
           <ul v-if="candidate.tracks.length > 0" class="tracks">
             <li
@@ -263,12 +282,12 @@ const fileMeta = (file: ResolutionFile): string =>
             @click="choose(candidate)"
           >
             <AppIcon name="download" />
-            Download {{ candidate.fileCount }} {{ candidate.fileCount === 1 ? "file" : "files" }}
+            Download this folder
           </button>
         </article>
       </div>
 
-      <p v-else-if="resolution" class="muted">No candidates in the latest search.</p>
+      <p v-else-if="resolution" class="muted">The last hunt turned up nothing.</p>
       </section>
     </div>
   </Teleport>
@@ -403,7 +422,7 @@ h3 {
   font-weight: 500;
   border: 0.5px solid var(--hairline-strong);
   background: var(--panel-3);
-  color: var(--fg-2);
+  color: var(--fg-on-raised);
   white-space: nowrap;
 }
 .folder {
@@ -484,6 +503,34 @@ h3 {
 @media (max-width: 760px) {
   .columns {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  /* "See every source" cannot share the title's row here: squeezed beside the close button it wraps to three
+     lines. Close stays in the corner where a dialog's close belongs; the link drops below the blurb. */
+  .modal-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: start;
+  }
+  .header-actions {
+    display: contents;
+  }
+  .header-actions > .link {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    padding-left: 0;
+  }
+  .header-actions > .close {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* The heading and the summary stack rather than each wrapping inside half a row. */
+  .mix-head {
+    display: block;
   }
 }
 </style>

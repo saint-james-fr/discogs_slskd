@@ -8,7 +8,7 @@ import type {
   CandidateFileView,
   DownloadView,
 } from "../../../src/releases/release-detail.ts";
-import { fetchReleaseDetail, queueDownload, retryDownloads } from "../api.ts";
+import { fetchReleaseDetail, openReleaseFolder, queueDownload, retryDownloads } from "../api.ts";
 import {
   CHECK_LABELS,
   TIER_LABELS,
@@ -17,6 +17,7 @@ import {
   formatBytes,
   formatDuration,
   formatSpeed,
+  errorMessageFor,
 } from "../format.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import type { MovesOn } from "../../../src/downloads/moves-on.ts";
@@ -61,6 +62,24 @@ const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded"]
 const canQueue = computed(() => QUEUEABLE_STATUSES.includes(status.value) && !isBusy.value);
 const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
 const hasFailedDownloads = computed(() => detail.value?.downloads.some((row) => row.state === "failed") ?? false);
+
+// The last segment of the library path. The rest of it is the same on every release and says nothing about this one.
+const libraryFolderName = computed<string | null>(() => {
+  const path = detail.value?.release.libraryPath ?? null;
+  if (path === null || path.trim() === "") return null;
+  return path.split("/").filter((part) => part !== "").pop() ?? null;
+});
+
+const showInFinder = async (): Promise<void> => {
+  const releaseId = detail.value?.release.releaseId;
+  if (releaseId === undefined) return;
+  actionError.value = null;
+  try {
+    await openReleaseFolder(releaseId);
+  } catch (error) {
+    actionError.value = errorMessageFor(error, "Could not open the folder.");
+  }
+};
 
 type DownloadEntry = { row: DownloadView; nested: boolean; movesOn: MovesOn | null };
 
@@ -114,8 +133,9 @@ const conditionLine = computed(() => {
 const searchSummary = computed(() => {
   const search = detail.value?.latestSearch;
   if (!search) return "Not searched yet.";
-  const when = new Date(search.startedAt).toLocaleString();
-  return `Last search ${search.state} at ${when}, ${search.responseCount} peer responses.`;
+  const when = new Date(search.startedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const answers = search.responseCount === 1 ? "1 answer" : `${search.responseCount} answers`;
+  return `Last hunted ${when} · ${answers} from Soulseek`;
 });
 
 const loadDetail = async (): Promise<void> => {
@@ -128,7 +148,7 @@ const loadDetail = async (): Promise<void> => {
       emit("changed");
     }
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "Unknown error";
+    loadError.value = errorMessageFor(error);
   }
 };
 
@@ -161,7 +181,7 @@ const runAction = async (action: () => Promise<unknown>): Promise<void> => {
     await loadDetail();
     emit("changed");
   } catch (error) {
-    actionError.value = error instanceof Error ? error.message : "Unknown error";
+    actionError.value = errorMessageFor(error);
     await loadDetail();
   } finally {
     isBusy.value = false;
@@ -219,10 +239,14 @@ const speedText = (row: DownloadView): string => {
   return row.etaSeconds === null ? speed : `${speed} · about ${formatDuration(row.etaSeconds)} left`;
 };
 
-// Same order as the search: possible transcodes last, then the quality preference from Settings, size check, a partial
-// copy below the fuller folder in the same tier, match score, speed, free slot, and shorter queue. #1 is the best.
-const RANKING_NOTE =
-  "Possible transcodes go last. Otherwise ranked by your quality preference (Settings), then size check, then completeness within a tier, match score, upload speed, free slot, and shorter queue. #1 is the best.";
+// The ordering rules are long and only matter to someone who disagrees with the result, so the list says the
+// outcome and leaves the reasoning to Settings, where the preference that drives it lives.
+const RANKING_NOTE = "Best match first, using the quality order you set in Settings.";
+
+// Per-track errors were written to stand alone and end in "Retry." Here the button above says that, so the
+// instruction is dropped and only the fact is left.
+const trackError = (message: string): string =>
+  message.replace(/(?:\.\s*)?Retry\.?$/, "").replace(/^Downloaded file not found on disk$/, "This track is no longer on disk");
 
 // The real bitrate, because a tier label alone hides a VBR V0 rip (220-280 kbps average, a legitimately good MP3)
 // behind the same "Low MP3" badge as a 128 kbps folder. A range means the tracks disagree, which is what VBR looks like.
@@ -238,15 +262,15 @@ const bitrateText = (candidate: CandidateView): string => {
 const checkNote = (candidate: CandidateView): string => {
   const { verdict, checkedFiles, suspectFiles } = candidate.check;
   if (verdict === "suspect") {
-    return `${suspectFiles} of ${checkedFiles} checked files are too small for their claimed quality. Size is evidence, not proof.`;
+    return `${suspectFiles} of ${checkedFiles} tracks are smaller than their quality claims. Often a sign of a re-encode.`;
   }
   if (verdict === "clean") {
-    return `Size fits the claimed quality in ${checkedFiles} of ${candidate.fileCount} files.`;
+    return `${checkedFiles} of ${candidate.fileCount} tracks are the size their quality suggests.`;
   }
   if (suspectFiles > 0) {
-    return `${suspectFiles} of ${checkedFiles} checked lossless files are small for their format. Quiet music compresses well too, so this is not conclusive.`;
+    return `${suspectFiles} of ${checkedFiles} tracks are small for lossless. Quiet music compresses well, so this may be fine.`;
   }
-  return "Not enough data to check the size: a file has no duration, or no bitrate.";
+  return "These files do not say enough about themselves to check.";
 };
 
 // Only a lossy file whose size contradicts its bitrate is called out as a mismatch. A small lossless file is a softer note.
@@ -302,18 +326,27 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
       <StatusPill :status="status" />
       <span v-if="detail?.release.statusMessage" class="message"> {{ detail.release.statusMessage }}</span>
     </p>
-    <p v-if="detail?.release.libraryPath" class="muted path">In library: {{ detail.release.libraryPath }}</p>
+    <!-- The folder is somewhere the reader can actually go, so it is a button rather than a path to copy out by
+         hand. The whole path stays on the title for anyone who wants it. -->
+    <p v-if="libraryFolderName !== null" class="path">
+      <button type="button" class="compact link" :title="detail?.release.libraryPath ?? ''" @click="showInFinder">
+        <AppIcon name="folder" />
+        Show "{{ libraryFolderName }}" in Finder
+      </button>
+    </p>
     <p v-if="libraryFileCount > 0" class="warning" role="note">
-      {{ libraryFileCount }} file(s) from an earlier download are in the library. New downloads are added next to
-      them.
+      {{ libraryFileCount }} {{ libraryFileCount === 1 ? "track is" : "tracks are" }} already in your library from
+      an earlier download. Anything new is added alongside them.
     </p>
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
 
-    <div v-if="status === 'failed' && hasFailedDownloads" class="actions">
+    <!-- Tied to the tracks, not to the release's status: a release can be back on "Sources found" after a new hunt
+         and still have stopped tracks listed below, and without this the page shows eight problems and no way out. -->
+    <div v-if="hasFailedDownloads" class="actions">
       <button type="button" :disabled="isBusy" @click="retry">
         <AppIcon name="refresh" />
-        Retry failed files
+        Try the missing tracks again
       </button>
     </div>
 
@@ -341,18 +374,18 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
             <span class="small muted">{{ progressText(entry.row) }}</span>
             <span class="small muted">{{ speedText(entry.row) }}</span>
           </div>
-          <span v-if="entry.row.stalled" class="warning small">Stalled: no new data for a while.</span>
-          <span v-if="entry.row.errorMessage" class="error small">{{ entry.row.errorMessage }}</span>
+          <span v-if="entry.row.stalled" class="warning small">Nothing has arrived for a while.</span>
+          <span v-if="entry.row.errorMessage" class="error small">{{ trackError(entry.row.errorMessage) }}</span>
         </li>
       </ul>
     </section>
 
     <section>
-      <h3>Candidates</h3>
+      <h3>Sources</h3>
       <p class="muted small">{{ searchSummary }}</p>
       <p v-if="candidates.length > 0" class="muted small">{{ RANKING_NOTE }}</p>
       <p v-if="detail && candidates.length === 0" class="muted">
-        No candidates from the latest search. Search this release again from the list.
+        The last hunt turned up nothing. Try again, or search by hand with different words.
       </p>
 
       <ol v-if="candidates.length > 0" class="candidates">
@@ -384,8 +417,8 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
                   <button
                     type="button"
                     class="icon-button"
-                    aria-label="Queue whole folder"
-                    title="Queue whole folder"
+                    aria-label="Download this source"
+                    title="Download this source"
                     :disabled="!canQueue"
                     @click="queueFolder(candidate)"
                   >
@@ -396,11 +429,11 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
               <p class="meta">
                 {{ candidate.username }} · {{ candidateFileCount(candidate.fileCount) }} ·
                 {{ formatBytes(candidate.totalBytes) }} · {{ formatSpeed(candidate.uploadSpeed) }} ·
-                {{ candidate.hasFreeUploadSlot ? "free slot" : "no free slot" }} · queue {{ candidate.queueLength }}
+                {{ candidate.hasFreeUploadSlot ? "ready now" : `${candidate.queueLength} waiting` }}
               </p>
               <div class="tags">
                 <TierPill :tier="candidate.tier" :below-floor="candidate.isBelowFloor" />
-                <span v-if="bitrateText(candidate)" class="badge" :title="`Bitrates reported by slskd: ${bitrateText(candidate)}`">
+                <span v-if="bitrateText(candidate)" class="badge" :title="`Bitrate of the files: ${bitrateText(candidate)}`">
                   {{ bitrateText(candidate) }}
                 </span>
                 <span class="badge" :class="`check-${candidate.check.verdict}`" :title="checkNote(candidate)">
@@ -536,13 +569,13 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--panel-3);
-  color: var(--fg-2);
+  color: var(--fg-on-raised);
   font-size: 11px;
   font-weight: 500;
 }
 .tag.genre {
   background: var(--panel-3);
-  color: var(--fg-2);
+  color: var(--fg-on-raised);
 }
 .notes {
   margin: 6px 0 0;
@@ -576,8 +609,13 @@ h3 {
   color: var(--fg-2);
   font-size: 13px;
 }
+/* A button now, not a path: it has to stay on one line and shorten the folder name rather than break mid-word. */
 .path {
-  word-break: break-all;
+  margin: 6px 0 0;
+  min-width: 0;
+}
+.path > button {
+  max-width: 100%;
 }
 .warning {
   color: var(--warning);
@@ -655,7 +693,7 @@ h3 {
   margin-top: 1px;
   border-radius: 999px;
   background: var(--panel-3);
-  color: var(--fg-2);
+  color: var(--fg-on-raised);
   font-size: 11px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -783,6 +821,13 @@ h3 {
 }
 .meta-line {
   grid-column: 1 / -1;
+}
+/* A short sentence, not a banner: the tinted box hugs its text instead of running the width of the page. */
+.downloads li > .error,
+.downloads li > .warning {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
 }
 .progress {
   grid-column: 1 / -1;

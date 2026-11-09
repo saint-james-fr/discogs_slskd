@@ -6,7 +6,7 @@ import { earliestMovesOnByRelease, type MovesOn, type QueuedMovesOn } from "../d
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf } from "../downloads/transfer-progress.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
-import { isBelowFloor, type QualityTier } from "../search/audio.ts";
+import { isBelowFloor, tierLabelOf, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
@@ -416,15 +416,29 @@ export const belowFloorOnly = (
   db: DatabaseSync,
   releaseIds: number[],
   offlinePeers: ReadonlySet<string> = new Set(),
-): Set<number> => {
+): Set<number> => belowFloorDetail(db, releaseIds, offlinePeers).below;
+
+// The same walk, keeping the tier it found: a row that says "the best is Low MP3" is worth more than one that
+// repeats its lane's title.
+const belowFloorDetail = (
+  db: DatabaseSync,
+  releaseIds: number[],
+  offlinePeers: ReadonlySet<string> = new Set(),
+): { below: Set<number>; details: Map<number, string> } => {
   const { tierOrder, floorTier } = loadMatchSettings(db);
-  if (releaseIds.length === 0 || floorTier === null) return new Set();
   const below = new Set<number>();
+  const details = new Map<number, string>();
+  if (releaseIds.length === 0 || floorTier === null) return { below, details };
   for (const [releaseId, ranked] of rankedRowsByRelease(db, releaseIds)) {
     const best = ranked.find((candidate) => !offlinePeers.has(candidate.peer_username));
-    if (best !== undefined && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) below.add(releaseId);
+    if (best !== undefined && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
+      below.add(releaseId);
+      // The cutoff itself is the same on every row and the lane's hint already names it; only the tier found here
+      // is news.
+      details.set(releaseId, `The best source is ${tierLabelOf(best.quality_tier)}`);
+    }
   }
-  return below;
+  return { below, details };
 };
 
 // Track counts of the given releases, from the tracklists already stored, in one query. A release never fetched is
@@ -455,16 +469,17 @@ const tracklistLengthsOf = (db: DatabaseSync, releaseIds: number[]): Map<number,
 const contestedOnly = (
   db: DatabaseSync,
   releaseIds: number[],
-): { contested: Set<number>; missingTracklists: number[] } => {
+): { contested: Set<number>; details: Map<number, string>; missingTracklists: number[] } => {
   const byRelease = rankedRowsByRelease(db, releaseIds);
   const flagged = [...byRelease].filter(([, ranked]) => isContested(ranked[0], ranked));
-  if (flagged.length === 0) return { contested: new Set(), missingTracklists: [] };
+  if (flagged.length === 0) return { contested: new Set(), details: new Map(), missingTracklists: [] };
 
   const lengths = tracklistLengthsOf(
     db,
     flagged.map(([releaseId]) => releaseId),
   );
   const contested = new Set<number>();
+  const details = new Map<number, string>();
   const missingTracklists: number[] = [];
   for (const [releaseId, ranked] of flagged) {
     const trackCount = lengths.get(releaseId) ?? null;
@@ -476,8 +491,23 @@ const contestedOnly = (
     } else if (isContested(ranked[0], ranked, trackCount)) {
       contested.add(releaseId);
     }
+    if (contested.has(releaseId)) {
+      const detail = contestDetailOf(ranked);
+      if (detail !== null) details.set(releaseId, detail);
+    }
   }
-  return { contested, missingTracklists };
+  return { contested, details, missingTracklists };
+};
+
+// Which two sources disagree, in the row's own terms. Every contested release otherwise reads the same sentence as
+// its lane title, which tells the reader nothing about the release they are looking at.
+const contestDetailOf = (ranked: readonly { quality_tier: string; file_count: number }[]): string | null => {
+  const [top] = ranked;
+  if (top === undefined) return null;
+  const fuller = ranked.find((row) => row.quality_tier !== top.quality_tier && row.file_count > top.file_count);
+  if (fuller === undefined) return null;
+  const tracks = (count: number): string => `${count} ${count === 1 ? "track" : "tracks"}`;
+  return `${tierLabelOf(top.quality_tier)} has ${tracks(top.file_count)}, ${tierLabelOf(fuller.quality_tier)} has ${fuller.file_count}`;
 };
 
 export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): number => {
@@ -506,6 +536,7 @@ const toItem = (  row: ReleaseRow,
   movesOn: MovesOn | null,
   allCandidatesBelowFloor: Set<number>,
   contested: Set<number>,
+  candidateNotes: Map<number, string>,
 ): ReleaseListItem => ({
   releaseId: row.release_id,
   catalogNumber: row.catalog_number,
@@ -543,6 +574,7 @@ const toItem = (  row: ReleaseRow,
     hasCandidates: row.has_candidates === 1,
     allCandidatesBelowFloor: allCandidatesBelowFloor.has(row.release_id),
     hasContestedCandidates: contested.has(row.release_id),
+    candidateNote: candidateNotes.get(row.release_id) ?? null,
     failureKind:
       row.status === RELEASE_STATUS.failed
         ? row.is_download_error === 1
@@ -687,16 +719,14 @@ export const listReleases = (
   }));
   const progress = progressFor(db, rows.map((row) => row.release_id), telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
-  const belowFloor = belowFloorOnly(
-    db,
-    rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
-    offlinePeers,
-  );
+  const waitingIds = rows
+    .filter((row) => row.status === RELEASE_STATUS.candidates_found)
+    .map((row) => row.release_id);
+  const { below: belowFloor, details: floorNotes } = belowFloorDetail(db, waitingIds, offlinePeers);
   // Only a release waiting with candidates can ask a question; the rest have nothing to choose from.
-  const { contested, missingTracklists } = contestedOnly(
-    db,
-    rows.filter((row) => row.status === RELEASE_STATUS.candidates_found).map((row) => row.release_id),
-  );
+  const { contested, details: contestNotes, missingTracklists } = contestedOnly(db, waitingIds);
+  // Contested is the stronger claim, so its note wins where a release is both.
+  const candidateNotes = new Map([...floorNotes, ...contestNotes]);
 
   const counts = emptyStatusCounts();
   const statusRows = db
@@ -731,7 +761,7 @@ export const listReleases = (
   }
 
   let items = rows.map((row) =>
-    toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested),
+    toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested, candidateNotes),
   );
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
     items = items.filter((item) => isInboxLane(listQuery.lane!, item));

@@ -6,6 +6,7 @@
   --hairline-strong: color-mix(in srgb, var(--fg) 16%, transparent);
   --surface-hover: color-mix(in srgb, var(--fg) 4%, transparent);
   --surface-active: color-mix(in srgb, var(--fg) 8%, transparent);
+  --surface-pressed: color-mix(in srgb, var(--fg) 12%, transparent);
   --vibrancy-rail: color-mix(in srgb, var(--chrome) 78%, transparent);
   --vibrancy-bar: color-mix(in srgb, var(--panel) 82%, transparent);
   --shadow-sm:
@@ -77,13 +78,15 @@
   .rail .rail-toggle:not(:disabled):hover,
   .rail .menu-subnav a:hover,
   .rail .menu-subnav button:hover {
-    background: var(--panel-2);
+    background: var(--surface-hover);
     color: var(--fg);
   }
 
+  /* Hovering the open section must stay heavier than hovering its neighbours, or pointing at one row makes two
+     look selected. */
   .rail .menu-subnav a[aria-current="page"]:hover,
   .rail .menu-subnav button[aria-current="page"]:hover {
-    background: var(--surface-active);
+    background: var(--surface-pressed);
   }
 }
 
@@ -96,7 +99,7 @@
 
 .rail .menu-subnav a[aria-current="page"],
 .rail .menu-subnav button[aria-current="page"] {
-  background: var(--panel);
+  background: var(--surface-active);
   color: var(--fg);
   font-weight: 600;
   box-shadow: inset 0 0 0 0.5px var(--line-2);
