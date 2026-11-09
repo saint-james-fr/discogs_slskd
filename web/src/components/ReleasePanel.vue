@@ -36,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   changed: [];
+  titled: [label: string];
 }>();
 
 const panelRef = ref<HTMLElement | null>(null);
@@ -144,6 +145,7 @@ const loadDetail = async (): Promise<void> => {
     const previous = detail.value?.release.status;
     detail.value = next;
     loadError.value = null;
+    emit("titled", `${next.release.artist} — ${next.release.title}`);
     if (previous !== undefined && previous !== next.release.status) {
       emit("changed");
     }

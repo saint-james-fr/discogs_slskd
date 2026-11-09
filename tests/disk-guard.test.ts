@@ -260,7 +260,7 @@ describe("the settings screen sees the free space", () => {
       payload: { diskSpace: { minFreeGb: 0 } },
     });
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toMatchObject({ error: expect.stringContaining("minFreeGb") });
+    expect(response.json()).toMatchObject({ error: expect.stringContaining("Keep between") });
     expect(loadDiskSpaceSettings(db).minFreeGb).toBe(50);
   });
 

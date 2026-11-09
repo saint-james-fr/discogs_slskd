@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.ts";
+import { API_ERROR } from "../src/http/api-errors.ts";
 import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
 import { createMemoryClock } from "./helpers/memory-clock.ts";
 import type { AppConfig } from "../src/config.ts";
@@ -609,7 +610,7 @@ describe("releases API", () => {
     it("rejects an unknown sort instead of interpolating it", async () => {
       const response = await app.inject({ method: "GET", url: "/api/releases?sort=id;DROP TABLE releases" });
       expect(response.statusCode).toBe(400);
-      expect(response.json()).toMatchObject({ error: expect.stringContaining("sort must be one of") });
+      expect(response.json()).toMatchObject({ error: API_ERROR.invalidListSort });
     });
 
     it("returns an empty list for a genre nothing has", async () => {

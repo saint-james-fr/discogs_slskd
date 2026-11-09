@@ -532,5 +532,32 @@ h3 {
   .mix-head {
     display: block;
   }
+
+  .backdrop {
+    align-items: flex-end;
+    padding: 12px 8px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .modal {
+    width: 100%;
+    max-height: calc(100% - 8px);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .mix-tracks li {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 2px 8px;
+    padding: 6px 0;
+    border-bottom: 0.5px solid var(--hairline);
+  }
+  .mix-tracks li > .position {
+    grid-row: 1 / -1;
+    align-self: start;
+  }
+  .mix-tracks li > :not(.position) {
+    grid-column: 2;
+  }
+  .mix-tracks li .nowrap {
+    white-space: normal;
+  }
 }
 </style>

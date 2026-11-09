@@ -291,7 +291,8 @@
 :root[data-shell="electron"] .page-header-top button,
 :root[data-shell="electron"] .page-header-top input,
 :root[data-shell="electron"] .page-header-top select,
-:root[data-shell="electron"] .page-header-top .shell-search {
+:root[data-shell="electron"] .page-header-top .shell-search,
+:root[data-shell="electron"] .page-header-top .shell-command-compact {
   -webkit-app-region: no-drag;
 }
 

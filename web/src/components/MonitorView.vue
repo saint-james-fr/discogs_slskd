@@ -6,6 +6,7 @@ import type { ActivityLevel } from "../../../src/monitor/activity-log.ts";
 import type { MonitorSnapshot, PeerInfo } from "../../../src/monitor/monitor-snapshot.ts";
 import { cancelBatch, fetchMonitor } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
+import { pathOfHuntStage } from "../route.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import AppIcon from "./AppIcon.vue";
 import StatusPill from "./StatusPill.vue";
@@ -83,6 +84,14 @@ const levelLabel: Record<ActivityLevel, string> = { info: "Info", warn: "Warning
 
 // A queued batch has no search slot yet. Slots are shared, so it waits for the next one to free up.
 const queuedSummary = (total: number): string => `${total} releases · waiting for a free search slot`;
+
+const huntQueueHref = pathOfHuntStage("queue");
+
+const openHuntQueue = (event: Event): void => {
+  event.preventDefault();
+  window.history.pushState(null, "", huntQueueHref);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+};
 </script>
 
 <template>
@@ -116,7 +125,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
         <AppIcon name="x-circle" />
         Failed {{ countDownloads("failed") }}
       </span>
-      <a class="chip" :class="{ on: (snapshot?.candidatesFound ?? 0) > 0 }" href="/waiting">
+      <a class="chip" :class="{ on: (snapshot?.candidatesFound ?? 0) > 0 }" :href="huntQueueHref" @click="openHuntQueue">
         <AppIcon name="list" />
         Sources found {{ snapshot?.candidatesFound ?? 0 }}
       </a>
@@ -238,6 +247,13 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
   border-color: var(--danger-border);
   background: var(--danger-bg);
   color: var(--danger);
+}
+a.chip {
+  text-decoration: none;
+}
+a.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 /* Some chips are links. On a touch screen they need the same room as every other control. */
 @media (pointer: coarse) {
@@ -409,5 +425,19 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
 .log .message {
   min-width: 0;
   word-break: break-word;
+}
+@media (max-width: 480px) {
+  .rows li {
+    flex-wrap: wrap;
+  }
+  .rows progress {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+  .block-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 </style>

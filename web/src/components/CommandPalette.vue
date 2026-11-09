@@ -237,4 +237,32 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   margin: 8px 4px 4px;
   font-size: 13px;
 }
+
+@media (max-width: 520px) {
+  .command-backdrop {
+    align-items: flex-end;
+    padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .command-palette {
+    width: 100%;
+    max-height: min(72vh, 520px);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .command-list button {
+    grid-template-columns: 16px minmax(0, 1fr);
+    row-gap: 2px;
+    min-height: 44px;
+    padding: 10px 8px;
+  }
+
+  .command-detail,
+  .command-list button .rail-kbd {
+    grid-column: 2;
+    justify-self: start;
+    font-size: 11px;
+  }
+}
 </style>

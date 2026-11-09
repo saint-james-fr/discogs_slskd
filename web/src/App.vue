@@ -243,6 +243,8 @@ const isStartingBatch = ref(false);
 const reviewReleaseId = ref<number | null>(
   !isSetup.value ? parseReleaseId(window.location.pathname) : null,
 );
+// Set when ReleasePanel loads; used for the tab title on /release/:id deep links.
+const releaseTabTitle = ref<string | null>(null);
 // The release whose sources disagree on quality and completeness, so the resolution dialog asks instead of sending.
 const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
@@ -272,6 +274,7 @@ const isLibraryEmpty = computed(
 // Opening the release that is already open closes its panel.
 const closeReview = (): void => {
   reviewReleaseId.value = null;
+  releaseTabTitle.value = null;
   window.history.replaceState(null, "", `${pathForView()}${window.location.search}`);
 };
 
@@ -694,7 +697,17 @@ const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
   await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts()]);
 };
+const releaseTitleFromLists = (releaseId: number): string | null => {
+  const hit =
+    items.value.find((row) => row.releaseId === releaseId) ??
+    waitingItems.value.find((row) => row.releaseId === releaseId);
+  return hit === undefined ? null : `${hit.artist} — ${hit.title}`;
+};
+
 const viewTitle = computed(() => {
+  if (reviewReleaseId.value !== null) {
+    return releaseTabTitle.value ?? releaseTitleFromLists(reviewReleaseId.value) ?? "Release";
+  }
   if (view.value === "needs-you") return needsYouLaneLabel(needsYouLane.value);
   if (view.value === "hunt") return HUNT_STAGE_LABELS[huntStage.value];
   // Diagnostics lives under Settings but is its own destination in the rail, so the tab says which one is open.
@@ -1243,9 +1256,11 @@ const applyRoute = (): void => {
   const releaseId = parseReleaseId(window.location.pathname);
   if (releaseId !== null) {
     reviewReleaseId.value = releaseId;
+    releaseTabTitle.value = releaseTitleFromLists(releaseId);
     return;
   }
   reviewReleaseId.value = null;
+  releaseTabTitle.value = null;
   const next = parseRoute(window.location.pathname);
   if (next === null) {
     // An unknown path is not a page. Replace it in place rather than leaving a bad entry in the history.
@@ -1601,6 +1616,7 @@ const leaveSetup = async (): Promise<void> => {
       full-page
       @close="closeReview"
       @changed="refreshAll()"
+      @titled="releaseTabTitle = $event"
     />
     <template v-else>
     <header
@@ -1614,6 +1630,15 @@ const leaveSetup = async (): Promise<void> => {
       <div class="page-header-top">
         <div class="page-title">
           <h1>{{ viewTitle }}</h1>
+          <button
+            type="button"
+            class="shell-command-compact"
+            aria-label="Search or run a command"
+            @click="commandPaletteOpen = true"
+          >
+            <AppIcon name="search" />
+            <span>Search</span>
+          </button>
         </div>
         <button
           type="button"
@@ -2026,6 +2051,13 @@ const leaveSetup = async (): Promise<void> => {
 
 <style scoped>
 .page-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.page-title h1 {
+  flex: 1;
   min-width: 0;
 }
 .page-header h1 {

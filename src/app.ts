@@ -345,14 +345,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const body = (request.body ?? {}) as { query?: unknown };
     if (body.query === undefined) {
       return sendStartResult(reply, runner.start([releaseId]));
     }
     if (typeof body.query !== "string") {
-      return reply.code(400).send({ error: "query must be text." });
+      return reply.code(400).send({ error: API_ERROR.searchQueryNotText });
     }
     const query = body.query.trim();
     if (query === "" || query.length > MAX_SEARCH_LENGTH) {
@@ -370,13 +370,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const query = (request.query as Record<string, unknown>)["q"];
     if (typeof query !== "string" || query.trim() === "" || query.length > MAX_SEARCH_LENGTH) {
-      return reply.code(400).send({ error: `q must be 1-${MAX_SEARCH_LENGTH} characters.` });
+      return reply.code(400).send({ error: API_ERROR.searchTooShort(MAX_SEARCH_LENGTH) });
     }
     try {
       return { suggestions: await searchDiscogs(client, query.trim()) };
     } catch (error) {
       if (error instanceof DiscogsError) {
-        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
@@ -395,13 +395,15 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const discogsReleaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (discogsReleaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     try {
       return await discogsReleaseDetail({ db, client }, discogsReleaseId);
     } catch (error) {
       if (error instanceof DiscogsError) {
-        return reply.code(error.status === 404 ? 404 : error.status === 401 ? 400 : 502).send({ error: error.message });
+        return reply
+          .code(error.status === 404 ? 404 : error.status === 401 ? 400 : 502)
+          .send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
@@ -417,13 +419,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const body = (request.body ?? {}) as { query?: unknown; discogsReleaseId?: unknown; releaseId?: unknown; mode?: unknown };
     if (body.discogsReleaseId !== undefined && !isPositiveInt(body.discogsReleaseId)) {
-      return reply.code(400).send({ error: "discogsReleaseId must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     if (body.releaseId !== undefined && !isPositiveInt(body.releaseId)) {
-      return reply.code(400).send({ error: "releaseId must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     if (body.mode !== undefined && !isSearchMode(body.mode)) {
-      return reply.code(400).send({ error: `mode must be one of ${SEARCH_MODES.join(", ")}.` });
+      return reply.code(400).send({ error: API_ERROR.invalidSearchMode });
     }
     const mode = isSearchMode(body.mode) ? body.mode : SEARCH_MODE.release;
     const query = typeof body.query === "string" ? body.query.trim() : "";
@@ -450,7 +452,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       }
     } catch (error) {
       if (error instanceof DiscogsError) {
-        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
@@ -491,7 +493,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (body.releaseIds === undefined && body.filter !== undefined) {
       const filter = parseSelectionFilter(body.filter);
       if (filter === null) {
-        return reply.code(400).send({ error: "filter must hold status, statuses, q, letter, decades or genres." });
+        return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
       }
       const selection = selectReleaseIds(db, filter);
       if (selection.total === 0) {
@@ -510,7 +512,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
-      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+      return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
     if (releaseIds.length > MAX_BATCH_REQUEST) {
       return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
@@ -524,7 +526,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const body = (request.body ?? {}) as { releaseIds?: unknown };
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
-      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+      return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
     if (releaseIds.length > MAX_BATCH_REQUEST) {
       return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
@@ -591,7 +593,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/releases/:id", async (request, reply) => {
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const telemetry = await readPendingTelemetry(db, options.telemetry);
     const detail = getReleaseDetail(db, releaseId, telemetry, await movesOnByDownload(db, options.clock, telemetry));
@@ -608,14 +610,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const body = (request.body ?? {}) as { candidateId?: unknown; fileIds?: unknown };
     if (!isPositiveInt(body.candidateId)) {
-      return reply.code(400).send({ error: "candidateId must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.invalidDownloadPicks });
     }
     if (body.fileIds !== undefined && (!Array.isArray(body.fileIds) || !body.fileIds.every(isPositiveInt))) {
-      return reply.code(400).send({ error: "fileIds must be a list of positive integers." });
+      return reply.code(400).send({ error: API_ERROR.invalidDownloadFiles });
     }
     const input: QueueInput = {
       candidateId: body.candidateId,
@@ -625,7 +627,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(202).send(await downloads.queue(releaseId, input));
     } catch (error) {
       if (error instanceof DownloadError) {
-        return reply.code(error.status).send({ error: error.message });
+        return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
       }
       throw error;
     }
@@ -639,17 +641,17 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const body = (request.body ?? {}) as { picks?: unknown };
     if (!isMixPicks(body.picks)) {
-      return reply.code(400).send({ error: "picks must be a list of { candidateId, fileId } positive integers." });
+      return reply.code(400).send({ error: API_ERROR.invalidDownloadPicks });
     }
     try {
       return reply.code(202).send(await downloads.mix(releaseId, body.picks));
     } catch (error) {
       if (error instanceof DownloadError) {
-        return reply.code(error.status).send({ error: error.message });
+        return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
       }
       throw error;
     }
@@ -662,13 +664,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     try {
       return reply.code(202).send(await downloads.retry(releaseId));
     } catch (error) {
       if (error instanceof DownloadError) {
-        return reply.code(error.status).send({ error: error.message });
+        return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
       }
       throw error;
     }
@@ -682,13 +684,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     try {
       return await downloads.cancel(releaseId);
     } catch (error) {
       if (error instanceof DownloadError) {
-        return reply.code(error.status).send({ error: error.message });
+        return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
       }
       throw error;
     }
@@ -706,7 +708,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const allowBelowFloor = body.allowBelowFloor === true && Array.isArray(releaseIds) && releaseIds.length === 1;
     if (releaseIds === undefined) return queueBestCandidates(db, downloads);
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
-      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+      return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
     if (releaseIds.length > MAX_BATCH_REQUEST) {
       return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
@@ -724,7 +726,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const body = (request.body ?? {}) as { releaseIds?: unknown };
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
-      return reply.code(400).send({ error: "releaseIds must be a non-empty list of release ids." });
+      return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
     if (releaseIds.length > MAX_BATCH_REQUEST) {
       return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
@@ -749,7 +751,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: API_ERROR.libraryFolderNotSet });
     }
     if (body.apply !== undefined && typeof body.apply !== "boolean") {
-      return reply.code(400).send({ error: "apply must be true or false." });
+      return reply.code(400).send({ error: API_ERROR.invalidCoverApplyFlag });
     }
     return cleanupLibrary(db, libraryDir, { apply: body.apply === true });
   });
@@ -789,64 +791,64 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     let diskSpace: Partial<DiskSpaceSettings> | undefined;
     if (body.mode !== undefined) {
       if (body.mode !== "strict" && body.mode !== "loose") {
-        return reply.code(400).send({ error: "mode must be 'strict' or 'loose'." });
+        return reply.code(400).send({ error: API_ERROR.invalidMatchMode });
       }
       patch.mode = body.mode;
     }
     if (body.catalogSignal !== undefined) {
       if (typeof body.catalogSignal !== "boolean") {
-        return reply.code(400).send({ error: "catalogSignal must be true or false." });
+        return reply.code(400).send({ error: API_ERROR.invalidCatalogSignal });
       }
       patch.catalogSignal = body.catalogSignal;
     }
     if (body.tierOrder !== undefined) {
       if (!isTierOrder(body.tierOrder)) {
-        return reply.code(400).send({ error: "tierOrder must list every quality tier exactly once." });
+        return reply.code(400).send({ error: API_ERROR.invalidTierOrder });
       }
       patch.tierOrder = body.tierOrder;
     }
     if (body.floorTier !== undefined) {
       // Null turns the flag off.
       if (body.floorTier !== null && !isQualityTier(body.floorTier)) {
-        return reply.code(400).send({ error: "floorTier must be a quality tier or null." });
+        return reply.code(400).send({ error: API_ERROR.invalidQualityTier });
       }
       patch.floorTier = body.floorTier as QualityTier | null;
     }
     if (body.pageSize !== undefined) {
       if (!isPageSize(body.pageSize)) {
-        return reply.code(400).send({ error: `pageSize must be one of ${PAGE_SIZES.join(", ")}.` });
+        return reply.code(400).send({ error: API_ERROR.pageSizeInvalid(PAGE_SIZES) });
       }
       pageSize = body.pageSize;
     }
     if (body.autoRetry !== undefined) {
       const raw = body.autoRetry;
       if (typeof raw !== "object" || raw === null) {
-        return reply.code(400).send({ error: "autoRetry must be an object with enabled and minutes." });
+        return reply.code(400).send({ error: API_ERROR.invalidAutoRetryShape });
       }
       const { enabled, minutes } = raw as { enabled?: unknown; minutes?: unknown };
       if (enabled !== undefined && typeof enabled !== "boolean") {
-        return reply.code(400).send({ error: "autoRetry.enabled must be true or false." });
+        return reply.code(400).send({ error: API_ERROR.invalidAutoRetryEnabled });
       }
       if (minutes !== undefined && !isAutoRetryMinutes(minutes)) {
         return reply
           .code(400)
-          .send({ error: `autoRetry.minutes must be a whole number from ${MIN_AUTO_RETRY_MINUTES} to ${MAX_AUTO_RETRY_MINUTES}.` });
+          .send({ error: API_ERROR.autoRetryMinutesInvalid(MIN_AUTO_RETRY_MINUTES, MAX_AUTO_RETRY_MINUTES) });
       }
       autoRetry = { enabled: enabled as boolean | undefined, minutes: minutes as number | undefined };
     }
     if (body.diskSpace !== undefined) {
       const raw = body.diskSpace;
       if (typeof raw !== "object" || raw === null) {
-        return reply.code(400).send({ error: "diskSpace must be an object with enabled and minFreeGb." });
+        return reply.code(400).send({ error: API_ERROR.invalidDiskGuardShape });
       }
       const { enabled, minFreeGb } = raw as { enabled?: unknown; minFreeGb?: unknown };
       if (enabled !== undefined && typeof enabled !== "boolean") {
-        return reply.code(400).send({ error: "diskSpace.enabled must be true or false." });
+        return reply.code(400).send({ error: API_ERROR.invalidDiskGuardEnabled });
       }
       if (minFreeGb !== undefined && !isMinFreeGb(minFreeGb)) {
         return reply
           .code(400)
-          .send({ error: `diskSpace.minFreeGb must be a whole number from ${MIN_FREE_DISK_GB} to ${MAX_FREE_DISK_GB}.` });
+          .send({ error: API_ERROR.diskReserveInvalid(MIN_FREE_DISK_GB, MAX_FREE_DISK_GB) });
       }
       diskSpace = { enabled: enabled as boolean | undefined, minFreeGb: minFreeGb as number | undefined };
     }
@@ -862,7 +864,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (body.searchTimeoutMs !== undefined) runtimePatch.searchTimeoutMs = body.searchTimeoutMs as number;
     if (body.libraryDir !== undefined) {
       if (typeof body.libraryDir !== "string") {
-        return reply.code(400).send({ error: "libraryDir must be a string." });
+        return reply.code(400).send({ error: API_ERROR.invalidLibraryFolder });
       }
       runtimePatch.libraryDir = body.libraryDir;
     }
@@ -872,7 +874,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       } else {
         const raw = body.discogs as { username?: unknown; token?: unknown };
         if (typeof raw.username !== "string" || typeof raw.token !== "string") {
-          return reply.code(400).send({ error: "discogs must be { username, token } or null." });
+          return reply.code(400).send({ error: API_ERROR.discogsCredentialsShape });
         }
         if (raw.username.trim() === "" || raw.token.trim() === "") {
           return reply.code(400).send({ error: "Both a Discogs username and token are required." });
@@ -942,15 +944,15 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const preferences = body.preferences as { floorTier?: unknown; syncDiscogsNow?: unknown; minFreeDiskGb?: unknown } | undefined;
     if (preferences !== undefined && preferences !== null) {
       if (typeof preferences !== "object") {
-        return reply.code(400).send({ error: "preferences must be an object." });
+        return reply.code(400).send({ error: API_ERROR.invalidSetupPreferences });
       }
       if (preferences.floorTier !== undefined && preferences.floorTier !== null && !isQualityTier(preferences.floorTier)) {
-        return reply.code(400).send({ error: "preferences.floorTier must be a quality tier or null." });
+        return reply.code(400).send({ error: API_ERROR.invalidQualityTier });
       }
       if (preferences.minFreeDiskGb !== undefined && !isMinFreeGb(preferences.minFreeDiskGb)) {
         return reply
           .code(400)
-          .send({ error: `preferences.minFreeDiskGb must be a whole number from ${MIN_FREE_DISK_GB} to ${MAX_FREE_DISK_GB}.` });
+          .send({ error: API_ERROR.diskReserveInvalid(MIN_FREE_DISK_GB, MAX_FREE_DISK_GB) });
       }
       setup.preferences = {
         floorTier: (preferences.floorTier ?? null) as QualityTier | null,
@@ -961,7 +963,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const discogs = body.discogs as { username?: unknown; token?: unknown } | null | undefined;
     if (discogs !== null && discogs !== undefined) {
       if (typeof discogs.username !== "string" || typeof discogs.token !== "string") {
-        return reply.code(400).send({ error: "discogs must be { username, token } or null." });
+        return reply.code(400).send({ error: API_ERROR.discogsCredentialsShape });
       }
       setup.discogs =
         discogs.username.trim() === "" || discogs.token.trim() === ""
@@ -1001,7 +1003,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.post("/api/releases/:id/open", async (request, reply) => {
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const row = db.prepare("SELECT library_path FROM releases WHERE release_id = ?").get(releaseId) as
       | { library_path: string | null }
@@ -1010,7 +1012,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(404).send({ error: API_ERROR.releaseNotFound });
     }
     if (row.library_path === null || !(await pathExistsAsync(row.library_path))) {
-      return reply.code(404).send({ error: "Folder not found on disk." });
+      return reply.code(404).send({ error: API_ERROR.releaseFolderMissing });
     }
     (options.openFolder ?? openFolder)(row.library_path);
     return { ok: true };
@@ -1039,33 +1041,33 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     let status: ReleaseStatus | undefined;
     if (statusParam !== undefined && statusParam !== "") {
       if (typeof statusParam !== "string" || !isReleaseStatus(statusParam)) {
-        return reply.code(400).send({ error: "Unknown status filter." });
+        return reply.code(400).send({ error: API_ERROR.invalidStatusFilter });
       }
       status = statusParam;
     }
 
     const searchParam = query["q"];
     if (searchParam !== undefined && (typeof searchParam !== "string" || searchParam.length > MAX_SEARCH_LENGTH)) {
-      return reply.code(400).send({ error: `Search must be a string of at most ${MAX_SEARCH_LENGTH} characters.` });
+      return reply.code(400).send({ error: API_ERROR.searchTooLong(MAX_SEARCH_LENGTH) });
     }
 
     const decades = parseDecades(query["decades"]);
     if (decades === null) {
-      return reply.code(400).send({ error: "decades must be a list of decade starts (1960-2020) or 'unknown'." });
+      return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
     }
 
   const genres = parseTagFilter(query["genres"]);
   if (genres === null) {
-    return reply.code(400).send({ error: "genres must be a list of genre names." });
+    return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
   }
 
   const styles = parseTagFilter(query["styles"]);
   if (styles === null) {
-    return reply.code(400).send({ error: "styles must be a list of style names." });
+    return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
   }
     const sortParam = query["sort"];
     if (sortParam !== undefined && sortParam !== "" && !isSortKey(sortParam)) {
-      return reply.code(400).send({ error: `sort must be one of ${SORT_KEYS.join(", ")}.` });
+      return reply.code(400).send({ error: API_ERROR.invalidListSort });
     }
     const sort = isSortKey(sortParam) ? sortParam : undefined;
 
@@ -1073,7 +1075,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     let letter: string | undefined;
     if (letterParam !== undefined && letterParam !== "") {
       if (typeof letterParam !== "string" || !/^[A-Za-z#]$/.test(letterParam)) {
-        return reply.code(400).send({ error: "letter must be A-Z or #." });
+        return reply.code(400).send({ error: API_ERROR.invalidListLetter });
       }
       letter = letterParam.toUpperCase();
     }
@@ -1083,7 +1085,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (statusesParam !== undefined && statusesParam !== "") {
       const tokens = typeof statusesParam === "string" ? statusesParam.split(",") : [];
       if (tokens.length === 0 || !tokens.every((token) => isReleaseStatus(token))) {
-        return reply.code(400).send({ error: "Unknown status in statuses filter." });
+        return reply.code(400).send({ error: API_ERROR.invalidStatusFilter });
       }
       statuses = tokens as ReleaseStatus[];
     }
@@ -1091,7 +1093,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const limit = parseIntParam(query["limit"], DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
     const offset = parseIntParam(query["offset"], 0, 0, Number.MAX_SAFE_INTEGER);
     if (limit === null || offset === null) {
-      return reply.code(400).send({ error: `limit must be 1-${MAX_PAGE_SIZE}, offset must be 0 or more.` });
+      return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
     }
 
     const includeFacets = query["facets"] !== "0";
@@ -1101,7 +1103,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     let lane: InboxLane | undefined;
     if (laneParam !== undefined && laneParam !== "") {
       if (typeof laneParam !== "string" || !isInboxLaneName(laneParam)) {
-        return reply.code(400).send({ error: "Unknown lane filter." });
+        return reply.code(400).send({ error: API_ERROR.invalidLaneFilter });
       }
       lane = laneParam;
     }
@@ -1145,7 +1147,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/releases/:id/resolution", async (request, reply) => {
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const resolution = getResolution(db, releaseId);
     if (resolution === null) {
@@ -1163,7 +1165,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
-      return reply.code(400).send({ error: "Release id must be a positive integer." });
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
     const exists = db.prepare("SELECT 1 AS found FROM releases WHERE release_id = ?").get(releaseId);
     if (exists === undefined) {
@@ -1174,7 +1176,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     } catch (error) {
       if (error instanceof DiscogsError) {
         // A release Discogs does not know is the user's problem to see, not a server error.
-        return reply.code(error.status === 404 ? 404 : 502).send({ error: error.message });
+        return reply.code(error.status === 404 ? 404 : 502).send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
@@ -1191,7 +1193,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return await enrichReleases(db, { client });
     } catch (error) {
       if (error instanceof DiscogsError) {
-        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
@@ -1209,7 +1211,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return await syncCollection(db, { client, full });
     } catch (error) {
       if (error instanceof DiscogsError) {
-        return reply.code(error.status === 401 ? 400 : 502).send({ error: error.message });
+        return reply.code(error.status === 401 ? 400 : 502).send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
@@ -1229,7 +1231,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       });
     } catch (error) {
       if (error instanceof CollectionCsvError) {
-        return reply.code(400).send({ error: error.message });
+        return reply.code(400).send({ error: apiErrorOf(error, "Could not read that file.") });
       }
       throw error;
     }
