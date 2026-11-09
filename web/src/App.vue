@@ -395,9 +395,10 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 // the search ran, nothing passed, and the terms are what to change.
 const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "not_searched", label: "Not searched" },
-  { value: "no_good_match", label: "No match" },
-  { value: "downloaded", label: "Downloaded" },
+  { value: "not_searched", label: "Never hunted" },
+  { value: "candidates_found", label: "Copy ready" },
+  { value: "no_good_match", label: "No copy" },
+  { value: "downloaded", label: "In library" },
 ];
 
 const pickLetter = (letter: string): void => {
@@ -428,6 +429,26 @@ const hasActiveFacet = computed(
     styleFilter.value.length > 0 ||
     letterFilter.value !== "all",
 );
+
+const facetCount = computed(
+  () =>
+    decadeFilter.value.length +
+    genreFilter.value.length +
+    styleFilter.value.length +
+    (letterFilter.value === "all" ? 0 : 1),
+);
+
+const filterSummary = computed(() => {
+  if (!hasActiveFacet.value) return `${total.value.toLocaleString()} of ${collectionTotal.value.toLocaleString()} records`;
+  return `${facetCount.value} filter${facetCount.value === 1 ? "" : "s"} · ${total.value.toLocaleString()} of ${collectionTotal.value.toLocaleString()} records`;
+});
+
+const clearAllFilters = (): void => {
+  decadeFilter.value = [];
+  genreFilter.value = [];
+  styleFilter.value = [];
+  letterFilter.value = "all";
+};
 
 const toggleSelect = (releaseId: number): void => {
   const next = new Set(selected.value);
@@ -550,7 +571,10 @@ const viewSubtitle = computed(() => {
   if (view.value === "search") {
     return "Search Soulseek for anything: Discogs names the release, or the words are used as typed.";
   }
-  return `${collectionTotal.value} releases`;
+  if (!isLibraryView.value) return `${collectionTotal.value} records`;
+  const downloaded = countFor("downloaded");
+  const never = countFor("not_searched");
+  return `${collectionTotal.value.toLocaleString()} records · ${downloaded.toLocaleString()} in library · ${never.toLocaleString()} never hunted`;
 });
 
 // Reads the queue. When the queue drains, the lists reload so the new statuses show.
@@ -619,7 +643,7 @@ const searchSelected = async (): Promise<void> => {
 // The Failed view runs the same bulk search, but its releases are already searched once, so the label says so.
 const searchSelectedLabel = computed(() => {
   if (isNeedsYouView.value) return "Retry selected";
-  return isQueueBusy.value ? "Add to queue" : "Search selected";
+  return isQueueBusy.value ? "Add to queue" : "Hunt selected";
 });
 
 const searchRow = (releaseId: number): Promise<boolean> => searchReleases([releaseId]);
@@ -1038,18 +1062,18 @@ const leaveSetup = async (): Promise<void> => {
       @changed="refreshAll()"
     />
     <template v-else>
-    <header class="page-header">
+    <header class="page-header" :class="{ 'library-header': isLibraryView }">
       <div class="page-title">
         <h1>{{ viewTitle }}</h1>
         <p class="muted">
           {{ viewSubtitle }}
           <LiveStatus />
         </p>
-      </div>
-      <aside class="page-aside">
         <p v-if="isHuntQueue" class="page-meta muted" role="status">{{ queueLabel }}</p>
         <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
-        <div v-if="isLibraryView" class="density" role="radiogroup" aria-label="Density">
+      </div>
+      <div v-if="isLibraryView" class="library-acts">
+        <div class="density" role="radiogroup" aria-label="Row density">
           <button
             type="button"
             :class="{ active: !libraryCompact }"
@@ -1067,17 +1091,18 @@ const leaveSetup = async (): Promise<void> => {
             Compact
           </button>
         </div>
-        <button type="button" class="folder-button" @click="openDownloadFolder">
+        <button type="button" class="compact" @click="openDownloadFolder">
           <AppIcon name="folder" />
           Open library folder
         </button>
-      </aside>
+      </div>
     </header>
 
     <template v-if="view === 'settings'">
       <SettingsPanel :open-diagnostics="showDiagnostics" @saved="applyPageSize" />
       <MonitorView v-if="showDiagnostics" />
     </template>
+
     <FailedView
       v-else-if="view === 'needs-you'"
       :busy="isStartingBatch"
@@ -1091,49 +1116,29 @@ const leaveSetup = async (): Promise<void> => {
       @toggle="toggleSelect"
       @select-all="selectAll"
     />
-    <div v-else-if="isHuntView" class="hunt-stages" role="tablist" aria-label="Hunt stage">
-      <button
-        type="button"
-        :aria-pressed="huntStage === 'queue'"
-        @click="pickHuntStage('queue')"
-      >
-        Search queue
-        <span class="count">{{ waitingTotal }}</span>
-      </button>
-      <button
-        type="button"
-        :aria-pressed="huntStage === 'transfers'"
-        @click="pickHuntStage('transfers')"
-      >
-        Transfers
-        <span class="count">{{ activeDownloadsTotal }}</span>
-      </button>
-    </div>
-    <WaitingView
-      v-if="isHuntQueue"
-      :items="waitingItems"
-      :notice="batchNotice"
-      :bulk-busy="isBulkRunning"
-      @review="openReview"
-      @remove="removeFromSearchAction"
-      @download-best="downloadBest"
-      @download-best-release="downloadBestRelease"
-      @resolve="openResolution"
-      @search-again="searchAgainAction"
-    />
+
     <ManualSearchView
-      v-else-if="isSearchView"
+      v-else-if="view === 'search'"
       :queue-label="queueLabel"
       :discogs-configured="discogsConfigured"
       @review="openReview"
       @started="manualSearchStarted"
     />
 
-    <!-- Downloads is about work in flight. A finished record is collection state, which the Collection filters on. -->
-    <template v-else-if="isHuntTransfers">
+    <template v-else-if="view === 'hunt' && huntStage === 'transfers'">
+      <div class="hunt-stages" role="tablist" aria-label="Hunt stage">
+        <button type="button" :aria-pressed="false" @click="pickHuntStage('queue')">
+          Search queue
+          <span class="count">{{ waitingTotal }}</span>
+        </button>
+        <button type="button" :aria-pressed="true" @click="pickHuntStage('transfers')">
+          Transfers
+          <span class="count">{{ activeDownloadsTotal }}</span>
+        </button>
+      </div>
       <div class="filter-panel">
         <div class="filter-row">
-          <span class="filter-label" id="download-filter-label">Status</span>
+          <span class="filter-label" id="download-filter-label">Stage</span>
           <nav class="tabs" aria-labelledby="download-filter-label">
             <button
               v-for="tab in DOWNLOAD_TABS"
@@ -1148,10 +1153,8 @@ const leaveSetup = async (): Promise<void> => {
           </nav>
         </div>
       </div>
-
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
-
       <DownloadTable
         v-if="visibleDownloads.length > 0"
         :rows="visibleDownloads"
@@ -1167,168 +1170,163 @@ const leaveSetup = async (): Promise<void> => {
       </p>
     </template>
 
-    <template v-else>
-      <!-- One card: the search row, then one labelled row per facet. Rows appear only when they have values to show,
-           so the card grows with the collection instead of stacking anonymous chip strips. -->
-      <div class="filter-panel">
-        <div class="filter-row">
-          <span class="filter-label">Search</span>
-          <div class="toolbar">
-            <label class="search-field">
-              <AppIcon name="search" />
-              <input
-                v-model="searchText"
-                type="search"
-                placeholder="Search artist, title, label, catalog #"
-                aria-label="Search releases"
-              />
-            </label>
-            <label v-if="isLibraryView" class="sort-field">
-              <span class="muted">Sort</span>
-              <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
-                <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
-              </select>
-            </label>
-            <span class="muted shown-count">{{ total }} shown</span>
-          </div>
-        </div>
+    <template v-else-if="view === 'hunt'">
+      <div class="hunt-stages" role="tablist" aria-label="Hunt stage">
+        <button type="button" :aria-pressed="true" @click="pickHuntStage('queue')">
+          Search queue
+          <span class="count">{{ waitingTotal }}</span>
+        </button>
+        <button type="button" :aria-pressed="false" @click="pickHuntStage('transfers')">
+          Transfers
+          <span class="count">{{ activeDownloadsTotal }}</span>
+        </button>
+      </div>
+      <WaitingView
+        :items="waitingItems"
+        :notice="batchNotice"
+        :bulk-busy="isBulkRunning"
+        @review="openReview"
+        @remove="removeFromSearchAction"
+        @download-best="downloadBest"
+        @download-best-release="downloadBestRelease"
+        @resolve="openResolution"
+        @search-again="searchAgainAction"
+      />
+    </template>
 
-        <!-- The Collection lists by status; Failed has its own page and its own grouping. -->
-        <div v-if="isLibraryView" class="filter-row">
-          <span id="filter-status" class="filter-label">Status</span>
-          <nav class="tabs" aria-labelledby="filter-status">
-            <button
-              v-for="tab in COLLECTION_TABS"
-              :key="tab.value"
-              type="button"
-              :class="{ active: statusFilter === tab.value }"
-              :aria-pressed="statusFilter === tab.value"
-              @click="pickStatus(tab.value)"
-            >
-              {{ tab.label }} <span class="count">{{ countFor(tab.value) }}</span>
-            </button>
-          </nav>
+    <template v-else-if="view === 'library'">
+      <div class="library-toolbar">
+        <label class="search-field">
+          <AppIcon name="search" />
+          <input
+            v-model="searchText"
+            type="search"
+            placeholder="Artist, title, label, catalog number"
+            aria-label="Search releases"
+          />
+        </label>
+        <nav class="status-seg" aria-label="Status">
           <button
-            v-if="!hasActiveFacet"
+            v-for="tab in COLLECTION_TABS"
+            :key="tab.value"
             type="button"
-            class="facets-toggle"
-            :aria-expanded="isFacetsOpen"
-            @click="isFacetsOpen = !isFacetsOpen"
+            :aria-pressed="statusFilter === tab.value"
+            @click="pickStatus(tab.value)"
           >
-            <AppIcon :name="isFacetsOpen ? 'chevron-left' : 'sliders'" />
-            {{ isFacetsOpen ? "Hide filters" : "More filters" }}
+            {{ tab.label }} <span class="count">{{ countFor(tab.value) }}</span>
           </button>
-        </div>
-
-        <!-- Facets fold away: the search row is what you need on every visit, the facets are for narrowing. Rows stay
-             open while they hold a selection, so an active filter can never be hidden behind a closed toggle. -->
-        <template v-if="isFacetsOpen || hasActiveFacet">
-          <div class="filter-row">
-            <span id="filter-decade" class="filter-label">Decade</span>
-            <nav class="chips" aria-labelledby="filter-decade">
-              <button
-                v-for="option in visibleDecades"
-                :key="String(option.value)"
-                type="button"
-                :class="{ active: option.active }"
-                :aria-pressed="option.active"
-                @click="toggleDecade(option.value)"
-              >
-                {{ option.label }} <span class="count">{{ option.count }}</span>
-              </button>
-              <button v-if="decadeFilter.length > 0" type="button" class="clear" @click="clearDecades">
-                <AppIcon name="x" />
-                Clear
-              </button>
-            </nav>
-          </div>
-
-          <!-- Only shown once there is something to filter on, which needs a Discogs pass first. -->
-          <div v-if="visibleGenres.length > 0" class="filter-row">
-            <span id="filter-genre" class="filter-label">Genre</span>
-            <nav class="chips" aria-labelledby="filter-genre">
-              <button
-                v-for="option in visibleGenres"
-                :key="option.value"
-                type="button"
-                :class="{ active: option.active }"
-                :aria-pressed="option.active"
-                @click="toggleTag('genre', option.value)"
-              >
-                {{ option.value }} <span class="count">{{ option.count }}</span>
-              </button>
-              <button v-if="genreFilter.length > 0" type="button" class="clear" @click="clearTags('genre')">
-                <AppIcon name="x" />
-                Clear
-              </button>
-            </nav>
-          </div>
-
-          <!-- Styles narrow a genre, so this row only appears once one is picked. 200 styles is not a chip row. -->
-          <div v-if="visibleStyles.length > 0" class="filter-row">
-            <span id="filter-style" class="filter-label">Style</span>
-            <nav class="chips" aria-labelledby="filter-style">
-              <button
-                v-for="option in visibleStyles"
-                :key="option.value"
-                type="button"
-                :class="{ active: option.active }"
-                :aria-pressed="option.active"
-                @click="toggleTag('style', option.value)"
-              >
-                {{ option.value }} <span class="count">{{ option.count }}</span>
-              </button>
-              <button v-if="styleFilter.length > 0" type="button" class="clear" @click="clearTags('style')">
-                <AppIcon name="x" />
-                Clear
-              </button>
-            </nav>
-          </div>
-
-          <div class="filter-row">
-            <span id="filter-letter" class="filter-label">Artist</span>
-            <nav class="chips letters" aria-labelledby="filter-letter">
-              <button
-                type="button"
-                :class="{ active: letterFilter === 'all' }"
-                :aria-pressed="letterFilter === 'all'"
-                @click="pickLetter('all')"
-              >
-                All
-              </button>
-              <button
-                v-for="letter in LETTER_OPTIONS"
-                :key="letter"
-                type="button"
-                :class="{ active: letterFilter === letter }"
-                :aria-pressed="letterFilter === letter"
-                @click="pickLetter(letter)"
-              >
-                {{ letter }}
-              </button>
-            </nav>
-          </div>
-        </template>
+        </nav>
+        <label class="sort-field">
+          <span class="muted">Sort</span>
+          <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
+            <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+        </label>
       </div>
 
-      <div v-if="isLibraryView" class="list-head">
-        <p class="hint">
-          Search all queues every release this filter matches, not only the page on screen.
-          <template v-if="isOverMatchLimit">
-            It matches {{ total }}, over the {{ MATCH_LIMIT }} limit, so narrow the filter first.
-          </template>
-        </p>
-        <div class="list-actions">
-          <button
-            type="button"
-            class="primary"
-            :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
-            @click="searchAllMatching"
-          >
-            <AppIcon name="search" />
-            Hunt everything shown · {{ total }}
+      <div v-if="isFacetsOpen || hasActiveFacet" class="facets-panel">
+        <div class="facet-row">
+          <span id="filter-decade" class="facet-eyebrow">Decade</span>
+          <nav class="chips" aria-labelledby="filter-decade">
+            <button
+              v-for="option in visibleDecades"
+              :key="String(option.value)"
+              type="button"
+              :class="{ active: option.active }"
+              :aria-pressed="option.active"
+              @click="toggleDecade(option.value)"
+            >
+              {{ option.label }} <span class="count">{{ option.count }}</span>
+            </button>
+          </nav>
+        </div>
+        <div v-if="visibleGenres.length > 0" class="facet-row">
+          <span id="filter-genre" class="facet-eyebrow">Genre</span>
+          <nav class="chips" aria-labelledby="filter-genre">
+            <button
+              v-for="option in visibleGenres"
+              :key="option.value"
+              type="button"
+              :class="{ active: option.active }"
+              :aria-pressed="option.active"
+              @click="toggleTag('genre', option.value)"
+            >
+              {{ option.value }} <span class="count">{{ option.count }}</span>
+            </button>
+          </nav>
+        </div>
+        <div v-if="visibleStyles.length > 0" class="facet-row">
+          <span id="filter-style" class="facet-eyebrow">Style</span>
+          <nav class="chips" aria-labelledby="filter-style">
+            <button
+              v-for="option in visibleStyles"
+              :key="option.value"
+              type="button"
+              :class="{ active: option.active }"
+              :aria-pressed="option.active"
+              @click="toggleTag('style', option.value)"
+            >
+              {{ option.value }} <span class="count">{{ option.count }}</span>
+            </button>
+          </nav>
+        </div>
+        <div class="facet-row">
+          <span id="filter-letter" class="facet-eyebrow">Artist index</span>
+          <nav class="chips letters" aria-labelledby="filter-letter">
+            <button
+              type="button"
+              :class="{ active: letterFilter === 'all' }"
+              :aria-pressed="letterFilter === 'all'"
+              @click="pickLetter('all')"
+            >
+              All
+            </button>
+            <button
+              v-for="letter in LETTER_OPTIONS"
+              :key="letter"
+              type="button"
+              :class="{ active: letterFilter === letter }"
+              :aria-pressed="letterFilter === letter"
+              @click="pickLetter(letter)"
+            >
+              {{ letter }}
+            </button>
+          </nav>
+        </div>
+        <div class="facet-foot">
+          <span class="muted">{{ filterSummary }}</span>
+          <button v-if="hasActiveFacet" type="button" class="compact" @click="clearAllFilters">
+            Clear filters
+          </button>
+          <span class="grow"></span>
+          <button type="button" class="compact" @click="isFacetsOpen = false">
+            Hide filters
           </button>
         </div>
+      </div>
+      <div v-else class="facet-foot library-toolbar">
+        <span class="muted">{{ total.toLocaleString() }} shown</span>
+        <button type="button" class="compact" @click="isFacetsOpen = true">
+          <AppIcon name="sliders" />
+          Show filters
+        </button>
+      </div>
+
+      <div class="library-hunt-bar">
+        <button
+          type="button"
+          class="primary"
+          :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
+          @click="searchAllMatching"
+        >
+          <AppIcon name="search" />
+          Hunt everything shown · {{ total.toLocaleString() }}
+        </button>
+        <p class="hunt-hint">
+          Queues every record this filter matches, not only the page on screen.
+          Searches run in waves of {{ batchSize }}; one request can carry at most {{ MATCH_LIMIT }} records.
+          <template v-if="isOverMatchLimit">Narrow the filter first — {{ total.toLocaleString() }} is over the limit.</template>
+        </p>
       </div>
 
       <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
@@ -1345,7 +1343,7 @@ const leaveSetup = async (): Promise<void> => {
           :key="entry.data.releaseId"
           :style="virtualRowStyle(collectionRowOffset(entry.index))"
           :item="entry.data"
-          :selectable="isLibraryView"
+          selectable
           :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
           :compact="libraryCompact"
@@ -1359,7 +1357,11 @@ const leaveSetup = async (): Promise<void> => {
       </ul>
 
       <p v-if="!loading && items.length === 0" class="muted">
-        {{ total === 0 ? "No releases yet. Import your collection in Settings, from Discogs or from a CSV." : "Nothing matches this filter." }}
+        {{
+          total === 0
+            ? "No releases yet. Import your collection in Settings, from Discogs or from a CSV."
+            : "Nothing matches this filter."
+        }}
       </p>
 
       <nav v-if="totalPages > 1" class="footer" aria-label="Pages">
@@ -1373,7 +1375,6 @@ const leaveSetup = async (): Promise<void> => {
           <AppIcon name="chevron-right" />
         </button>
       </nav>
-
     </template>
 
     <ResolutionModal

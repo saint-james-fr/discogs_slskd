@@ -1,0 +1,154 @@
+/* Library screen layout — matches docs/research/drafts/02-collection.html */
+
+.library-header {
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.library-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.library-toolbar .search-field {
+  flex: 1 1 280px;
+  min-width: 200px;
+}
+
+.library-toolbar .sort-field {
+  flex: 0 0 auto;
+}
+
+.status-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm, 5px);
+  background: var(--panel-2);
+}
+
+.status-seg button {
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+.status-seg button .count {
+  margin-left: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+.status-seg button[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.facets-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 8px);
+  background: var(--panel);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.facet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.facet-row:last-child {
+  border-bottom: 0;
+}
+
+.facet-eyebrow {
+  flex: 0 0 72px;
+  padding-top: 5px;
+  color: var(--fg-3);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.facet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.library-hunt-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 8px);
+  background: var(--panel-2);
+}
+
+.library-hunt-bar .hunt-hint {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.library-hunt-bar button.primary {
+  flex-shrink: 0;
+}
+
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.facet-foot.library-toolbar {
+  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
+}
+
+@media (max-width: 900px) {
+  .library-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .library-acts {
+    justify-content: flex-start;
+  }
+
+  .status-seg {
+    width: 100%;
+  }
+}
