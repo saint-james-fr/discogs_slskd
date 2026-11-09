@@ -1,5 +1,6 @@
 import { DOWNLOAD_STATE, type DownloadState } from "../db/schema.ts";
 import { ensureCoverArt } from "../library/cover-art.ts";
+import { ensureFileTags } from "../library/file-tags.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { SlskdError } from "../slskd/client.ts";
@@ -9,6 +10,7 @@ import type { DownloadDeps } from "./deps.ts";
 import { transferTimeoutsOf } from "../settings/transfer-settings.ts";
 import { nextProgressChangedAt, nextSpeedBps, DEFAULT_TRANSFER_TIMEOUTS, staleReasonOf } from "./transfer-progress.ts";
 import { mapTransferState, type MappedTransfer } from "./transfer-state.ts";
+import { batch404ShouldFail, clearBatch404 } from "./batch-404-debounce.ts";
 import { coverCompletedRows } from "./reconcile-completed.ts";
 import { coverFailedRows, removeSupersededFiles, resolveHedgePairs, startHedges } from "./hedge-downloads.ts";
 import { recordQueueExpiry } from "./peer-memory.ts";
@@ -168,9 +170,15 @@ let pausedLastPoll = false;
 
 // Reads slskd's batch state for every pending download and updates the rows. Stale files are given up. Then each
 // release still in progress is settled, and a failed one moves its failed files to other sources.
+export type PollDownloadsOptions = {
+  // While a configured folder cannot be read, slskd state still updates but nothing on disk is judged missing.
+  pathsOffline?: boolean;
+};
+
 // A batch that slskd no longer knows fails its rows. If slskd is unreachable, the rows stay as they are and the next poll tries again.
 // Row states always update. Progress is written to Redis only when Redis is reachable.
-export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
+export const pollDownloads = async (deps: DownloadDeps, options: PollDownloadsOptions = {}): Promise<void> => {
+  const pathsOffline = options.pathsOffline === true;
   const rows = pendingRows(deps);
   // Null when Redis cannot be reached. Then the rows keep their progress and no sample is written.
   const samples = await deps.telemetry.read(rows.map((row) => row.id));
@@ -191,11 +199,17 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
       batch = await deps.client.getBatch(batchId);
     } catch (error) {
       if (error instanceof SlskdError && error.status === 404) {
-        for (const row of batchRows) setRowState(deps, row, DOWNLOAD_STATE.failed, "This transfer was lost. Retry.");
+        if (batch404ShouldFail(batchId)) {
+          for (const row of batchRows) {
+            setRowState(deps, row, DOWNLOAD_STATE.failed, "This transfer was lost. Retry.");
+          }
+          clearBatch404(batchId);
+        }
       }
       continue;
     }
 
+    clearBatch404(batchId);
     const transfers = new Map(batch.transfers.map((transfer) => [transfer.id, transfer]));
     for (const row of batchRows) {
       const transfer = row.transfer_id === null ? undefined : transfers.get(row.transfer_id);
@@ -214,17 +228,21 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
 
   await deps.telemetry.write(written);
   await expireStaleTransfers(deps);
-  await resolveHedgePairs(deps);
-  removeSupersededFiles(deps);
-  coverFailedRows(deps);
-  const healedReleases = coverCompletedRows(deps);
-  for (const releaseId of healedReleases) {
-    const row = deps.db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
-      | { status: string }
-      | undefined;
-    if (row?.status === "failed") settleRelease(deps, releaseId);
+  if (!pathsOffline) {
+    await resolveHedgePairs(deps);
+    removeSupersededFiles(deps);
+    coverFailedRows(deps);
+    const healedReleases = coverCompletedRows(deps);
+    for (const releaseId of healedReleases) {
+      const row = deps.db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
+        | { status: string }
+        | undefined;
+      if (row?.status === "failed") settleRelease(deps, releaseId);
+    }
+    await startHedges(deps);
   }
-  await startHedges(deps);
+
+  if (pathsOffline) return;
 
   const inProgress = deps.db
     .prepare("SELECT release_id FROM releases WHERE status IN ('queued', 'downloading')")
@@ -237,6 +255,9 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
     const settled = deps.db
       .prepare("SELECT status FROM releases WHERE release_id = ?")
       .get(release.release_id) as { status: string } | undefined;
-    if (settled?.status === "downloaded") void ensureCoverArt(deps.db, release.release_id, fetch, deps.libraryDir).catch(() => false);
+    if (settled?.status === "downloaded") {
+      void ensureCoverArt(deps.db, release.release_id, fetch, deps.libraryDir).catch(() => false);
+      void ensureFileTags(deps.db, release.release_id, deps.libraryDir).catch(() => false);
+    }
   }
 };

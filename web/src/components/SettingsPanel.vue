@@ -30,7 +30,7 @@ import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../../src/downloads/disk-guard.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
+import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, fillMissingTags, fetchTagProgress, type CoverProgress, type CoverSummary, type TagProgress, type TagSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
 import { errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import DangerZoneView from "./DangerZoneView.vue";
@@ -631,6 +631,42 @@ const runCovers = async (): Promise<void> => {
   }
 };
 
+const isWritingTags = ref(false);
+const tagsSummary = ref<TagSummary | null>(null);
+const tagsProgress = ref<TagProgress | null>(null);
+const tagsError = ref<string | null>(null);
+
+const { pause: stopTagsPoll, resume: startTagsPoll } = useIntervalFn(
+  async () => {
+    try {
+      const next = await fetchTagProgress();
+      tagsProgress.value = next;
+      if (!next.running) stopTagsPoll();
+    } catch {
+      // A missed poll is not worth a message; the POST below still reports the totals.
+    }
+  },
+  1_000,
+  { immediate: false },
+);
+
+const runTags = async (): Promise<void> => {
+  if (isWritingTags.value) return;
+  isWritingTags.value = true;
+  tagsError.value = null;
+  tagsProgress.value = null;
+  try {
+    const running = fillMissingTags();
+    startTagsPoll();
+    tagsSummary.value = await running;
+  } catch (error) {
+    tagsError.value = errorMessageFor(error, "Tag pass failed.");
+  } finally {
+    stopTagsPoll();
+    isWritingTags.value = false;
+  }
+};
+
 const browseFolder = async (field: "downloads" | "incomplete" | "library"): Promise<void> => {
   if (isPicking.value) return;
   pickingField.value = field;
@@ -1195,6 +1231,46 @@ onUnmounted(stopCoversPoll);
         Added art to {{ coversSummary.embedded }} {{ coversSummary.embedded === 1 ? "album" : "albums" }}, saved a
         cover image for {{ coversSummary.written }}, skipped {{ coversSummary.skipped }} that already had one{{
           coversSummary.failed > 0 ? `, and could not do ${coversSummary.failed}` : ""
+        }}.
+      </p>
+
+      <h2><AppIcon name="sliders" /> Metadata tags</h2>
+      <p class="when">
+        Fills in empty tags only — artist, album, genre, year, label and track titles from your collection and
+        Discogs tracklists. Tuned for Rekordbox (MP3/FLAC/AIFF ID3 or Vorbis; WAV uses RIFF INFO only). Existing
+        tags are left alone. WAV files cannot carry label, album artist or track numbers in tags rekordbox reads.
+      </p>
+      <div class="cleanup-actions">
+        <button type="button" :disabled="isWritingTags" @click="runTags">
+          <AppIcon name="sliders" />
+          {{ isWritingTags ? "Writing tags…" : "Write metadata tags" }}
+        </button>
+      </div>
+      <div
+        v-if="isWritingTags"
+        class="bar"
+        role="progressbar"
+        :aria-valuenow="tagsProgress?.done ?? 0"
+        aria-valuemin="0"
+        :aria-valuemax="tagsProgress?.total ?? 0"
+      >
+        <span
+          :style="{
+            transform: `scaleX(${(tagsProgress === null || tagsProgress.total === 0 ? 5 : Math.round((tagsProgress.done / tagsProgress.total) * 100)) / 100})`,
+          }"
+        ></span>
+      </div>
+      <p v-if="isWritingTags" class="muted">
+        <template v-if="(tagsProgress?.total ?? 0) === 0">Looking through your library…</template>
+        <template v-else>
+          {{ tagsProgress?.done ?? 0 }} of {{ tagsProgress?.total }} albums. Large albums take a moment.
+        </template>
+      </p>
+      <p v-if="tagsError" class="error" role="alert">{{ tagsError }}</p>
+      <p v-if="tagsSummary" class="notice success" role="status">
+        Tagged {{ tagsSummary.tagged }} {{ tagsSummary.tagged === 1 ? "album" : "albums" }}, skipped
+        {{ tagsSummary.skipped }} that needed nothing{{
+          tagsSummary.failed > 0 ? `, and could not tag ${tagsSummary.failed}` : ""
         }}.
       </p>
 

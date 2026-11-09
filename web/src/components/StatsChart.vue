@@ -137,6 +137,8 @@ const buildChart = (): void => {
     return;
   }
 
+  const valueAxisGrace = "8%";
+
   const config: ChartConfiguration<"bar"> = {
     type: "bar",
     data: {
@@ -155,16 +157,21 @@ const buildChart = (): void => {
       maintainAspectRatio: false,
       animation: { duration: 280 },
       indexAxis: props.horizontal ? "y" : "x",
+      layout: {
+        padding: { left: 0, top: 0, bottom: 0, right: props.horizontal ? 6 : 0 },
+      },
       plugins: { legend, tooltip },
       scales: {
         x: {
           stacked: props.stacked,
+          grace: props.horizontal ? valueAxisGrace : undefined,
           ticks: { color: palette.muted, font: { family: font, size: 11 } },
           grid: { color: palette.grid },
           border: { display: false },
         },
         y: {
           stacked: props.stacked,
+          grace: props.horizontal ? undefined : valueAxisGrace,
           ticks: {
             color: palette.muted,
             font: { family: font, size: 11 },

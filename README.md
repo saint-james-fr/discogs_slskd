@@ -296,6 +296,10 @@ curl -X POST http://127.0.0.1:3000/api/library/covers
   The binary ships with the app (`ffmpeg-static`, copied to `dist/ffmpeg` by `build-electron`), so nothing is
   installed by hand; a dev checkout resolves the same package under `node_modules`.
   **Settings → Cover art → Fill missing covers** runs the same pass over everything already downloaded.
+- Metadata tags: when a release settles, empty **artist / album / genre / year / label** fields are filled from the
+  database (existing tags are never overwritten). WAV uses RIFF INFO for Rekordbox; MP3, FLAC and AIFF use their
+  normal tag containers. **Settings → Metadata tags → Write metadata tags** runs the bulk pass (and can fetch
+  tracklists from Discogs when configured). `POST /api/library/tags` is the same operation.
 - Without a token the app runs normally: the buttons are disabled and the endpoints answer 503.
 - Country is not read. It exists only on the per-release endpoint, so getting it would cost one request per record.
 

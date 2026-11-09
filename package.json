@@ -26,6 +26,7 @@
     "ui:detect": "impeccable detect web/"
   },
   "dependencies": {
+    "@akabeko/music-metadata-editor": "^1.2.0",
     "@fastify/static": "^10.1.6",
     "@fastify/websocket": "^11.3.4",
     "@vueuse/core": "^15.0.0",
@@ -33,7 +34,8 @@
     "csv-parse": "^7.0.3",
     "fastify": "^5.12.7",
     "ioredis": "^6.0.0",
-    "vue": "^3.5.44"
+    "vue": "^3.5.44",
+    "wavefile": "^11.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

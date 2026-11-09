@@ -27,6 +27,7 @@ export type AutoHuntCounts = {
   searching: number;
   needDownload: number;
   diskBlocking: boolean;
+  pathsBlocking: boolean;
 };
 
 export type AutoHuntSnapshot = AutoHuntSettings & {
@@ -459,6 +460,19 @@ export const fillMissingCovers = (): Promise<CoverSummary> => postJson("/api/lib
 export const fetchCoverProgress = async (): Promise<CoverProgress> => {
   const response = await fetch("/api/library/covers");
   const data = (await response.json()) as CoverProgress & { error?: string };
+  if (!response.ok) throw new Error(data.error ?? `Request failed with ${response.status}`);
+  return data;
+};
+
+// Fills empty ID3 / Vorbis / RIFF INFO tags from the collection database (fill-empty only).
+export type TagSummary = { tagged: number; skipped: number; failed: number };
+export type TagProgress = TagSummary & { running: boolean; done: number; total: number };
+
+export const fillMissingTags = (): Promise<TagSummary> => postJson("/api/library/tags");
+
+export const fetchTagProgress = async (): Promise<TagProgress> => {
+  const response = await fetch("/api/library/tags");
+  const data = (await response.json()) as TagProgress & { error?: string };
   if (!response.ok) throw new Error(data.error ?? `Request failed with ${response.status}`);
   return data;
 };

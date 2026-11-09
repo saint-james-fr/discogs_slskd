@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { AUDIO_EXTENSIONS } from "../search/audio.ts";
 import { resourcesDir } from "../paths.ts";
-import { safePathSegment } from "./library-path.ts";
+import { audioFilesIn, claimedFolders, folderFor, type LibraryReleaseRow } from "./release-folder.ts";
 
 // The cover goes inside the audio file, never beside it: a folder holds only music, and a track copied
 // anywhere on its own still shows its album. ffmpeg does that.
@@ -50,11 +49,7 @@ const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([".jpg", ".jpeg", ".png", 
 // Where the cover goes when a folder's files cannot carry it.
 const COVER_FILE = "cover.jpg";
 
-type CoverRow = {
-  releaseId: number;
-  folder: string | null;
-  artist: string;
-  title: string;
+type CoverRow = LibraryReleaseRow & {
   coverUrl: string | null;
   thumbUrl: string | null;
 };
@@ -86,25 +81,6 @@ let progress: CoverProgress = { running: false, done: 0, total: 0, embedded: 0, 
 
 export const readCoverProgress = (): CoverProgress => progress;
 
-// Folders other releases already record. A folder with no library_path is matched by name only when nobody else
-// owns it, so art is never written into another release's album. Same rule cleanup follows: an unclaimed folder
-// could be the user's own rip, and a name collision means two releases share one artist and title.
-const claimedFolders = (db: DatabaseSync, exceptReleaseId: number): Set<string> => {
-  const rows = db
-    .prepare("SELECT library_path FROM releases WHERE library_path IS NOT NULL AND release_id != ?")
-    .all(exceptReleaseId) as { library_path: string }[];
-  return new Set(rows.map((row) => row.library_path));
-};
-
-// The folder a row is expected in. A recorded path always wins; without one, "Artist - Title" is used only
-// when that directory really exists and no other release claims it. Anything else is left alone rather than
-// guessed at, which is why this returns null instead of a path.
-const folderFor = (row: CoverRow, libraryDir: string, claimed: ReadonlySet<string>, exists: (path: string) => boolean): string | null => {
-  if (row.folder !== null) return row.folder;
-  const guess = join(libraryDir, safePathSegment(`${row.artist} - ${row.title}`));
-  return claimed.has(guess) || !exists(guess) ? null : guess;
-};
-
 const run = (args: string[]): Promise<{ ok: boolean; output: string }> =>
   new Promise((resolve) => {
     execFile(ffmpeg(), args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
@@ -113,14 +89,6 @@ const run = (args: string[]): Promise<{ ok: boolean; output: string }> =>
   });
 
 const extensionOf = (name: string): string => extname(name).toLowerCase();
-
-// Files of the folder the audio side knows about, so a stray .wav is not mistaken for a cover. A half-written
-// temp from a pass that was killed is not a track either, or it would be embedded instead of the real file.
-const audioFilesIn = (folder: string): string[] =>
-  readdirSync(folder, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && !entry.name.includes(".cover-tmp"))
-    .filter((entry) => AUDIO_EXTENSIONS.has(extensionOf(entry.name).slice(1)))
-    .map((entry) => entry.name);
 
 const imageFilesIn = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true })

@@ -2,6 +2,11 @@
 # yarn lockfile v1
 
 
+"@akabeko/music-metadata-editor@^1.2.0":
+  version "1.2.0"
+  resolved "https://registry.yarnpkg.com/@akabeko/music-metadata-editor/-/music-metadata-editor-1.2.0.tgz#b389eb16644200b2b9ba5e69eabe1e0beba528ae"
+  integrity sha512-o7uYTT/cL8IExKv2I8iuwsOEffpmiT36F3djBQ+SR6qQPGDbr9Wg0yrUgKkyXF2QKofLiDveumIJ4UL4SxqIPg==
+
 "@babel/helper-string-parser@^7.29.7":
   version "7.29.7"
   resolved "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.7.tgz"
@@ -3207,6 +3212,11 @@ vue@^3.5.44:
     "@vue/runtime-dom" "3.5.44"
     "@vue/server-renderer" "3.5.44"
     "@vue/shared" "3.5.44"
+
+wavefile@^11.0.0:
+  version "11.0.0"
+  resolved "https://registry.yarnpkg.com/wavefile/-/wavefile-11.0.0.tgz#9302165874327ff63a704d00b154c753eaa1b8e7"
+  integrity sha512-/OBiAALgWU24IG7sC84cDO/KfFuvajWc5Uec0oV2zrpOOZZDgGdOwHwgEzOrwh8jkubBk7PtZfQBIcI1OaE5Ng==
 
 webcrypto-core@^1.9.2:
   version "1.9.2"

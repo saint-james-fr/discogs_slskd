@@ -27,6 +27,7 @@ import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
 import type { DiskSpaceReport } from "./downloads/disk-guard.ts";
 import { readDiskSpace, type FreeSpaceReader } from "./downloads/disk-guard.ts";
+import { readVolumeReachability, requireReachableVolumes, volumeOutageMessage } from "./downloads/volume-reachability.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
 import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
 import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
@@ -112,6 +113,7 @@ import { pickFolder } from "./onboarding/folder-picker.ts";
 import { readPrerequisites } from "./onboarding/prerequisites.ts";
 import { cleanupLibrary } from "./library/cleanup.ts";
 import { fillMissingCovers, readCoverProgress } from "./library/cover-art.ts";
+import { fillMissingTags, readTagProgress } from "./library/file-tags.ts";
 import { openFolder } from "./system/open-folder.ts";
 
 const MAX_CSV_BYTES = 20 * 1024 * 1024;
@@ -831,7 +833,12 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/auto-hunt", async () => {
     const orchestrator = options.autoHunt;
     if (orchestrator === null || orchestrator === undefined) {
-      return { enabled: false, filter: {}, counts: { needSearch: 0, searching: 0, needDownload: 0, diskBlocking: false }, pausedReason: null };
+      return {
+        enabled: false,
+        filter: {},
+        counts: { needSearch: 0, searching: 0, needDownload: 0, diskBlocking: false, pathsBlocking: false },
+        pausedReason: null,
+      };
     }
     return orchestrator.snapshot();
   });
@@ -890,7 +897,25 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   // or the button is pressed. Never polled, because nothing in the browser listens for a disk getting full.
   app.get("/api/disk-space", async () => {
     const runtime = runtimeConfig();
-    return readDiskSpace(db, { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir }, options.freeSpace);
+    const report = readDiskSpace(
+      db,
+      { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir },
+      options.freeSpace,
+    );
+    const paths = readVolumeReachability(
+      {
+        downloadsDir: runtime.downloadsDir,
+        libraryDir: runtime.libraryDir,
+        incompleteDir: runtime.incompleteDir,
+      },
+      options.freeSpace,
+    );
+    const pathsReachable = paths.ok;
+    return {
+      ...report,
+      pathsReachable,
+      pathOutageMessage: pathsReachable ? null : volumeOutageMessage(paths),
+    } satisfies DiskSpaceReport;
   });
 
   // Tidies the library this app already wrote. A dry run unless apply is true, since it moves real files.
@@ -903,7 +928,26 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (body.apply !== undefined && typeof body.apply !== "boolean") {
       return reply.code(400).send({ error: API_ERROR.invalidCoverApplyFlag });
     }
-    return cleanupLibrary(db, libraryDir, { apply: body.apply === true });
+    const apply = body.apply === true;
+    const runtime = runtimeConfig();
+    if (apply) {
+      try {
+        requireReachableVolumes(
+          {
+            downloadsDir: runtime.downloadsDir,
+            libraryDir: runtime.libraryDir,
+            incompleteDir: runtime.incompleteDir,
+          },
+          options.freeSpace,
+        );
+      } catch (error) {
+        if (error instanceof DownloadError) {
+          return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
+        }
+        throw error;
+      }
+    }
+    return cleanupLibrary(db, libraryDir, { apply });
   });
 
   // Embeds the Discogs cover inside the audio files of every downloaded release, then drops stray images there.
@@ -919,6 +963,19 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   // Progress of that pass, so Settings can show a bar instead of a button that sits there.
   app.get("/api/library/covers", async () => readCoverProgress());
+
+  app.post("/api/library/tags", async (_request, reply) => {
+    try {
+      return await fillMissingTags(db, {
+        libraryDir: runtimeConfig().libraryDir,
+        discogsClient: options.discogsClient ?? null,
+      });
+    } catch (error) {
+      return reply.code(503).send({ error: apiErrorOf(error, "Could not finish the tag pass.") });
+    }
+  });
+
+  app.get("/api/library/tags", async () => readTagProgress());
 
   app.put("/api/settings", async (request, reply) => {
     const body = (request.body ?? {}) as {
