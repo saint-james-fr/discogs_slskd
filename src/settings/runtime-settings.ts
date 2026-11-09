@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { AppConfig, DiscogsConnection } from "../config.ts";
+import { repointLibraryRoot } from "../library/repoint-root.ts";
 import { readSetting, writeSetting } from "./store.ts";
 
 // Config that can change while the app runs, and that is safe to keep in the database.
@@ -94,6 +95,8 @@ export type RuntimePatch = {
 const isValidInt = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 
+const stripForCompare = (path: string): string => path.replace(/\/$/, "");
+
 // Throws on an invalid value rather than storing it, so a bad number cannot break the next search.
 export const saveRuntimeSettings = (db: DatabaseSync, patch: RuntimePatch): void => {
   if (patch.batchSize !== undefined) {
@@ -109,7 +112,11 @@ export const saveRuntimeSettings = (db: DatabaseSync, patch: RuntimePatch): void
   if (patch.libraryDir !== undefined) {
     const trimmed = patch.libraryDir.trim();
     if (trimmed === "") throw new Error("libraryDir cannot be empty.");
+    const previous = readSetting(db, "library_dir") ?? "";
     writeSetting(db, "library_dir", trimmed);
+    if (previous.trim() !== "" && stripForCompare(previous) !== stripForCompare(trimmed)) {
+      repointLibraryRoot(db, previous, trimmed);
+    }
   }
   if (patch.discogs !== undefined) {
     if (patch.discogs === null) {

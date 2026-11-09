@@ -23,6 +23,8 @@ export const API_ERROR = {
     `Retry delay must be a whole number of minutes between ${min} and ${max}.`,
   diskReserveInvalid: (min: number, max: number): string => `Keep between ${min} and ${max} GB of free disk space.`,
   invalidLibraryFolder: "Enter a folder path.",
+  invalidDownloadsFolder: "Enter the downloads folder path.",
+  invalidIncompleteFolder: "Enter the incomplete downloads folder path.",
   discogsCredentialsShape: "Enter a Discogs username and token.",
   releaseFolderMissing: "That folder is not on disk.",
   invalidSearchMode: "Choose how to search: pick a release, search Discogs, or type a query.",

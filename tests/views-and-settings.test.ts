@@ -37,10 +37,12 @@ describe("settings, downloads view filter and library folder", () => {
   let db: DatabaseSync;
   let app: App;
   let libraryDir: string;
+  let settingsDataDir: string;
   const opened: string[] = [];
 
   beforeEach(async () => {
     libraryDir = mkdtempSync(join(tmpdir(), "library-open-"));
+    settingsDataDir = mkdtempSync(join(tmpdir(), "settings-data-"));
     opened.length = 0;
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
@@ -52,6 +54,7 @@ describe("settings, downloads view filter and library folder", () => {
     });
     app = buildApp(db, {
       config: makeConfig(libraryDir),
+      dataDir: settingsDataDir,
       telemetry: createMemoryTelemetry(),
       openFolder: (path) => opened.push(path),
     });
@@ -62,6 +65,7 @@ describe("settings, downloads view filter and library folder", () => {
     await app.close();
     db.close();
     rmSync(libraryDir, { recursive: true, force: true });
+    rmSync(settingsDataDir, { recursive: true, force: true });
   });
 
   it("returns the default match settings with the limits and library folder", async () => {
@@ -91,7 +95,9 @@ describe("settings, downloads view filter and library folder", () => {
       searchConcurrency: 2,
       searchTimeoutMs: 30_000,
       libraryDir,
-      liveRuntime: { batchSize: 25, libraryDir },
+      downloadsDir: "",
+      incompleteDir: "",
+      liveRuntime: { batchSize: 25, libraryDir, downloadsDir: "", incompleteDir: "" },
       slskdConfigured: false,
       discogsConfigured: false,
       discogsUsername: null,
@@ -103,7 +109,10 @@ describe("settings, downloads view filter and library folder", () => {
   it("reports when stored batch size differs from the running process", async () => {
     const saved = await app.inject({ method: "PUT", url: "/api/settings", payload: { batchSize: 40 } });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toMatchObject({ batchSize: 40, liveRuntime: { batchSize: 25, libraryDir } });
+    expect(saved.json()).toMatchObject({
+      batchSize: 40,
+      liveRuntime: { batchSize: 25, libraryDir, downloadsDir: "", incompleteDir: "" },
+    });
   });
 
   it("saves only the fields it receives and the search reads them back", async () => {

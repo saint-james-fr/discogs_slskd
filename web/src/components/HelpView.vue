@@ -74,6 +74,27 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
     </section>
 
     <section class="help-section">
+      <h2><AppIcon name="folder" /> Moving your library or collection</h2>
+      <p>
+        Your Discogs collection stays in the app’s database. The music on disk lives in three folders you set under
+        <a class="help-link" :href="helpNavHref({ kind: 'settings' })" @click="follow({ kind: 'settings' })">
+          Settings → Library files
+        </a>
+        : where slskd drops finished downloads, where it keeps partial ones, and your library (one folder per album).
+      </p>
+      <p>
+        To move an existing library, copy or move the whole tree so each album folder still has the same
+        <em>Artist - Title</em> name, then change the library path in Settings and restart the app. Stored paths in the
+        database are rewritten to sit under the new root. If something still shows “In library” but won’t open, run
+        Tidy the library → Preview to see dangling paths.
+      </p>
+      <p>
+        Moving slskd’s download folders works the same way: set the new paths in Settings, restart so Docker picks up the
+        bind mounts, then move any files from the old locations if you still need them.
+      </p>
+    </section>
+
+    <section class="help-section">
       <h2><AppIcon name="refresh" /> Auto hunt</h2>
       <p>
         <a

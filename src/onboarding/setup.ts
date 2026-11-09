@@ -139,6 +139,37 @@ export const setEnvValues = (text: string, values: Record<string, string>): stri
   return `${lines.join("\n")}\n`;
 };
 
+export const readHostDirsFromEnv = (envDir: string): { downloadsDir: string; incompleteDir: string } => {
+  const envPath = join(envDir, ".env");
+  if (!existsSync(envPath)) return { downloadsDir: "", incompleteDir: "" };
+  const values = readEnvValues(readFileSync(envPath, "utf8"));
+  return {
+    downloadsDir: values.get("SLSKD_DOWNLOADS_HOST_DIR") ?? "",
+    incompleteDir: values.get("SLSKD_INCOMPLETE_HOST_DIR") ?? "",
+  };
+};
+
+// Updates only the slskd bind-mount folders in .env. Docker reads them at container start.
+export const patchSlskdHostDirs = (
+  envDir: string,
+  dirs: { downloadsDir?: string; incompleteDir?: string },
+): void => {
+  const values: Record<string, string> = {};
+  if (dirs.downloadsDir !== undefined) {
+    values.SLSKD_DOWNLOADS_HOST_DIR = requireAbsoluteDir("Downloads folder", dirs.downloadsDir);
+    mkdirSync(values.SLSKD_DOWNLOADS_HOST_DIR, { recursive: true });
+  }
+  if (dirs.incompleteDir !== undefined) {
+    values.SLSKD_INCOMPLETE_HOST_DIR = requireAbsoluteDir("Incomplete folder", dirs.incompleteDir);
+    mkdirSync(values.SLSKD_INCOMPLETE_HOST_DIR, { recursive: true });
+  }
+  if (Object.keys(values).length === 0) return;
+  mkdirSync(envDir, { recursive: true });
+  const envPath = join(envDir, ".env");
+  const previous = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
+  writeFileSync(envPath, setEnvValues(previous, values), { mode: 0o600 });
+};
+
 export const readEnvValues = (text: string): Map<string, string> => {
   const values = new Map<string, string>();
   for (const line of text.split(/\r?\n/)) {

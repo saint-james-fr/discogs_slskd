@@ -28,5 +28,15 @@ const bin = versioBin();
 // VCS none: touch package.json even when the working tree is dirty; stays local.
 execFileSync(bin, ["-l", "none", "-c", "set", "-v", next], { cwd: root, stdio: "inherit" });
 
+execFileSync("git", ["add", "--", "package.json"], { cwd: root, stdio: "inherit" });
+try {
+  execFileSync("git", ["commit", "-m", `chore: release ${next}`, "--", "package.json"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+} catch {
+  // Pre-commit failed or nothing to commit; build still continues.
+}
+
 execFileSync("git", ["tag", "-f", "versio-prev"], { cwd: root, stdio: "inherit" });
 execFileSync("git", ["tag", "-f", next], { cwd: root, stdio: "inherit" });

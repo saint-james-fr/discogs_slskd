@@ -406,6 +406,8 @@ export type RuntimeSettingsPatch = {
   batchSize?: number;
   searchTimeoutMs?: number;
   libraryDir?: string;
+  downloadsDir?: string;
+  incompleteDir?: string;
   discogs?: { username: string; token: string } | null;
 };
 

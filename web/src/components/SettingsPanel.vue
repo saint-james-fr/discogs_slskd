@@ -221,9 +221,12 @@ const isCheckingDisk = ref(false);
 const diskCheckError = ref<string | null>(null);
 // Read at startup by the mover. A save here does nothing until the next boot.
 const draftLibraryDir = ref("");
+const draftDownloadsDir = ref("");
+const draftIncompleteDir = ref("");
+const pickingField = ref<"downloads" | "incomplete" | "library" | null>(null);
 const connectionCheck = ref<SetupCheck | null>(null);
 const isChecking = ref(false);
-const isPicking = ref(false);
+const isPicking = computed(() => pickingField.value !== null);
 const loadError = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const checkError = ref<string | null>(null);
@@ -286,6 +289,12 @@ const pageDirty = computed(
 const libraryDirty = computed(
   () => settings.value !== null && draftLibraryDir.value.trim() !== settings.value.libraryDir,
 );
+const slskdFoldersDirty = computed(
+  () =>
+    settings.value !== null &&
+    (draftDownloadsDir.value.trim() !== settings.value.downloadsDir ||
+      draftIncompleteDir.value.trim() !== settings.value.incompleteDir),
+);
 const diskDirty = computed(
   () =>
     settings.value !== null &&
@@ -302,6 +311,7 @@ const isDirty = computed(
     performanceDirty.value ||
     pageDirty.value ||
     libraryDirty.value ||
+    slskdFoldersDirty.value ||
     diskDirty.value,
 );
 
@@ -316,7 +326,16 @@ const pendingNotes = computed(() => {
   if (batchSizeDirty.value) notes.push("Batch size is saved after the pause — restart the app for it to take effect.");
   if (searchLimitsDirty.value) notes.push("Search timeout and limits apply on the next search after they are saved.");
   if (pageDirty.value) notes.push("Page size applies straight away.");
-  if (libraryDirty.value) notes.push("Library folder is saved after the pause — restart the app for it to take effect.");
+  if (libraryDirty.value) {
+    notes.push(
+      "Library folder is saved after the pause — restart the app. Stored paths under the old root are rewritten to match.",
+    );
+  }
+  if (slskdFoldersDirty.value) {
+    notes.push(
+      "Download folders are saved to your environment file after the pause — restart the app so slskd picks up the new bind mounts.",
+    );
+  }
   if (diskDirty.value) notes.push("The space limit applies to your next download.");
   return notes;
 });
@@ -327,6 +346,8 @@ const restartPending = computed(() => {
   const items: string[] = [];
   if (saved.batchSize !== saved.liveRuntime.batchSize) items.push("batch size");
   if (saved.libraryDir !== saved.liveRuntime.libraryDir) items.push("library folder");
+  if (saved.downloadsDir !== saved.liveRuntime.downloadsDir) items.push("downloads folder");
+  if (saved.incompleteDir !== saved.liveRuntime.incompleteDir) items.push("incomplete folder");
   return items;
 });
 
@@ -403,6 +424,8 @@ const applySettings = (next: SettingsResponse): void => {
   draftResponseLimit.value = next.searchTuning.responseLimit;
   draftFileLimit.value = next.searchTuning.fileLimit;
   draftLibraryDir.value = next.libraryDir;
+  draftDownloadsDir.value = next.downloadsDir;
+  draftIncompleteDir.value = next.incompleteDir;
   draftDiskGuard.value = next.diskSpace.enabled;
   draftMinFreeGb.value = next.diskSpace.minFreeGb;
   // The settings read carries a fresh report, so the bar is correct the moment the screen opens.
@@ -475,7 +498,7 @@ watchDebounced(
 const save = async (): Promise<void> => {
   isSaving.value = true;
   saveError.value = null;
-  const savedRestartField = batchSizeDirty.value || libraryDirty.value;
+  const savedRestartField = batchSizeDirty.value || libraryDirty.value || slskdFoldersDirty.value;
   try {
     const next = await saveSettings({
       mode: draftMode.value,
@@ -502,6 +525,8 @@ const save = async (): Promise<void> => {
       searchTimeoutMs: draftSearchTimeoutSec.value * 1000,
       diskSpace: { enabled: draftDiskGuard.value, minFreeGb: draftMinFreeGb.value },
       libraryDir: draftLibraryDir.value.trim(),
+      downloadsDir: draftDownloadsDir.value.trim(),
+      incompleteDir: draftIncompleteDir.value.trim(),
     });
     applySettings(next);
     emit("saved", next);
@@ -606,18 +631,27 @@ const runCovers = async (): Promise<void> => {
   }
 };
 
-const browseLibrary = async (): Promise<void> => {
+const browseFolder = async (field: "downloads" | "incomplete" | "library"): Promise<void> => {
   if (isPicking.value) return;
-  isPicking.value = true;
+  pickingField.value = field;
   pickError.value = null;
+  const start =
+    field === "downloads"
+      ? draftDownloadsDir.value
+      : field === "incomplete"
+        ? draftIncompleteDir.value
+        : draftLibraryDir.value;
   try {
-    const result = await pickFolder(draftLibraryDir.value);
-    if (result.kind === "picked") draftLibraryDir.value = result.path;
-    else if (result.kind === "unavailable") pickError.value = result.reason;
+    const result = await pickFolder(start);
+    if (result.kind === "picked") {
+      if (field === "downloads") draftDownloadsDir.value = result.path;
+      else if (field === "incomplete") draftIncompleteDir.value = result.path;
+      else draftLibraryDir.value = result.path;
+    } else if (result.kind === "unavailable") pickError.value = result.reason;
   } catch (error) {
     pickError.value = errorMessageFor(error, "Could not open the folder dialog.");
   } finally {
-    isPicking.value = false;
+    pickingField.value = null;
   }
 };
 
@@ -1030,15 +1064,35 @@ onUnmounted(stopCoversPoll);
       </section>
 
       <section v-show="activeSection === 'library'" class="settings-page">
-      <h2 id="settings-library"><AppIcon name="folder" /> Library files</h2>
-      <p class="when">Finished albums are filed here, one folder per release. Restart the app after changing this.</p>
+      <h2 id="settings-library"><AppIcon name="folder" /> Folders</h2>
+      <p class="when">
+        All three folders live in Settings. slskd reads the download paths at container start; your library path is saved
+        here and applied on the next app restart. After you move files on disk, point library at the new root (or move
+        first, then change the path) — saved album paths are rewritten to stay under the new root.
+      </p>
       <div class="block">
         <label class="field">
-          <span>Folder</span>
-          <input v-model="draftLibraryDir" type="text" spellcheck="false" class="path-input" />
-          <button type="button" :disabled="isPicking" @click="browseLibrary">
+          <span>Finished downloads (slskd)</span>
+          <input v-model="draftDownloadsDir" type="text" spellcheck="false" class="path-input" />
+          <button type="button" :disabled="isPicking" @click="browseFolder('downloads')">
             <AppIcon name="folder" />
-            {{ isPicking ? "Choosing…" : "Browse" }}
+            {{ pickingField === "downloads" ? "Choosing…" : "Browse" }}
+          </button>
+        </label>
+        <label class="field">
+          <span>Incomplete downloads (slskd)</span>
+          <input v-model="draftIncompleteDir" type="text" spellcheck="false" class="path-input" />
+          <button type="button" :disabled="isPicking" @click="browseFolder('incomplete')">
+            <AppIcon name="folder" />
+            {{ pickingField === "incomplete" ? "Choosing…" : "Browse" }}
+          </button>
+        </label>
+        <label class="field">
+          <span>Library (your collection on disk)</span>
+          <input v-model="draftLibraryDir" type="text" spellcheck="false" class="path-input" />
+          <button type="button" :disabled="isPicking" @click="browseFolder('library')">
+            <AppIcon name="folder" />
+            {{ pickingField === "library" ? "Choosing…" : "Browse" }}
           </button>
         </label>
       </div>

@@ -101,6 +101,8 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES, isPageSize, loadPageSize, savePageSize, 
 import { loadRuntimeConfig, saveRuntimeSettings, type RuntimePatch } from "./settings/runtime-settings.ts";
 import {
   applySetup,
+  patchSlskdHostDirs,
+  readHostDirsFromEnv,
   checkListenPort,
   checkSlskdHealth,
   readOnboardingState,
@@ -166,8 +168,10 @@ export type SettingsResponse = MatchSettings & {
   searchConcurrency: number;
   searchTimeoutMs: number;
   libraryDir: string;
+  downloadsDir: string;
+  incompleteDir: string;
   // Values the running process was built with. When these differ from the stored fields above, a restart is needed.
-  liveRuntime: { batchSize: number; libraryDir: string };
+  liveRuntime: { batchSize: number; libraryDir: string; downloadsDir: string; incompleteDir: string };
   slskdConfigured: boolean;
   discogsConfigured: boolean;
   // Username only, never the token. Shown so the user can tell which account is connected.
@@ -305,6 +309,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   const readSettings = (): SettingsResponse => {
     const runtime = runtimeConfig();
+    const envDirs = readHostDirsFromEnv(envDir);
+    const downloadsDir = envDirs.downloadsDir.trim() !== "" ? envDirs.downloadsDir : runtime.downloadsDir;
+    const incompleteDir = envDirs.incompleteDir.trim() !== "" ? envDirs.incompleteDir : runtime.incompleteDir;
     return {
       ...loadMatchSettings(db),
       pageSize: loadPageSize(db),
@@ -320,7 +327,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       searchConcurrency: runtime.searchConcurrency,
       searchTimeoutMs: runtime.searchTimeoutMs,
       libraryDir: runtime.libraryDir,
-      liveRuntime: { batchSize: options.config.batchSize, libraryDir: options.config.libraryDir },
+      downloadsDir,
+      incompleteDir,
+      liveRuntime: {
+        batchSize: options.config.batchSize,
+        libraryDir: options.config.libraryDir,
+        downloadsDir: options.config.downloadsDir,
+        incompleteDir: options.config.incompleteDir,
+      },
       slskdConfigured: runtime.slskd !== null,
       discogsConfigured: runtime.discogs !== null,
       discogsUsername: runtime.discogs?.username ?? null,
@@ -918,6 +932,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       batchSize?: unknown;
       searchTimeoutMs?: unknown;
       libraryDir?: unknown;
+      downloadsDir?: unknown;
+      incompleteDir?: unknown;
       discogs?: unknown;
       transfers?: unknown;
       searchTuning?: unknown;
@@ -1085,6 +1101,26 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       saveRuntimeSettings(db, runtimePatch);
     } catch (error) {
       return reply.code(400).send({ error: apiErrorOf(error, "That setting could not be saved.") });
+    }
+    const slskdDirs: { downloadsDir?: string; incompleteDir?: string } = {};
+    if (body.downloadsDir !== undefined) {
+      if (typeof body.downloadsDir !== "string") {
+        return reply.code(400).send({ error: API_ERROR.invalidDownloadsFolder });
+      }
+      slskdDirs.downloadsDir = body.downloadsDir;
+    }
+    if (body.incompleteDir !== undefined) {
+      if (typeof body.incompleteDir !== "string") {
+        return reply.code(400).send({ error: API_ERROR.invalidIncompleteFolder });
+      }
+      slskdDirs.incompleteDir = body.incompleteDir;
+    }
+    if (slskdDirs.downloadsDir !== undefined || slskdDirs.incompleteDir !== undefined) {
+      try {
+        patchSlskdHostDirs(envDir, slskdDirs);
+      } catch (error) {
+        return reply.code(400).send({ error: apiErrorOf(error, "Those folders could not be saved.") });
+      }
     }
     return readSettings();
   });

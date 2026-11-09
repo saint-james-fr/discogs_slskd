@@ -21,6 +21,9 @@ let splash: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let windowReady = false;
+let splashShownAt = 0;
+
+const SPLASH_MIN_MS = 2_200;
 
 const windowBackground = (): string => (nativeTheme.shouldUseDarkColors ? "#1c1c1e" : "#f5f5f7");
 
@@ -37,6 +40,15 @@ const closeSplash = (): void => {
   const current = splash;
   splash = null;
   if (current !== null && !current.isDestroyed()) current.close();
+};
+
+const closeSplashWhenReady = async (): Promise<void> => {
+  const shownAt = splashShownAt;
+  if (shownAt > 0) {
+    const wait = SPLASH_MIN_MS - (Date.now() - shownAt);
+    if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, wait));
+  }
+  closeSplash();
 };
 
 const setSplashStatus = (text: string): void => {
@@ -78,7 +90,10 @@ const createSplash = (): void => {
   };
   splash.webContents.once("did-finish-load", paintSplashVersion);
   splash.once("ready-to-show", () => {
-    if (splash !== null && !splash.isDestroyed() && !windowReady) splash.show();
+    if (splash !== null && !splash.isDestroyed() && !windowReady) {
+      splashShownAt = Date.now();
+      splash.show();
+    }
   });
   void splash.loadFile(join(app.getAppPath(), "dist", "electron", "splash.html"));
 };
@@ -140,7 +155,7 @@ const boot = async (): Promise<void> => {
       await painted;
       windowReady = true;
       showWindow(window);
-      closeSplash();
+      await closeSplashWhenReady();
       opened = true;
     } catch {
       setSplashStatus("Couldn't start");
