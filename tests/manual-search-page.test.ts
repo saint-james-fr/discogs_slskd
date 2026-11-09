@@ -192,6 +192,51 @@ describe("manual search page", () => {
     );
   });
 
+  // The real failure this covers: Discogs' first result for "kerri chandler track 1" was a white-label titled
+  // "Tsiy (Kerri Chandler Instrumental)". Peers name the file the way the user typed it, so nothing matched, even
+  // though 324 real answers came back. The words that were typed have to count.
+  it("finds answers when Discogs names the release quite differently", async () => {
+    const misnamed = { ...discogsRelease(8888, "Risksoundsystem", "Tsiy (Kerri Chandler Instrumental)") };
+    app = makeApp(fakeDiscogs(misnamed).client);
+    await app.ready();
+
+    // The fake peer names its folder after the search text, which is exactly how the real peers behave.
+    const { body } = await post({ query: "kerri chandler track 1", mode: "track" });
+    await waitForIdle();
+
+    const created = body.target;
+    expect(created?.artist).toBe("Risksoundsystem");
+    const candidates = db
+      .prepare("SELECT COUNT(*) AS n FROM candidates WHERE release_id = ?")
+      .get(created?.releaseId ?? 0) as { n: number };
+    expect(candidates.n).toBeGreaterThan(0);
+    const release = db.prepare("SELECT status FROM releases WHERE release_id = ?").get(created?.releaseId ?? 0) as {
+      status: string;
+    };
+    expect(release.status).toBe("candidates_found");
+  });
+
+  // Discogs ranks by its own relevance, and result #0 is often a record that merely mentions the artist. The typed
+  // words are what the search is about, so the suggestion holding most of them names the release.
+  it("picks the Discogs suggestion that matches the typed words, not simply the first", async () => {
+    const client: DiscogsClient = {
+      fetchCollectionPage: async () => ({ pagination: { page: 1, pages: 1, per_page: 100, items: 0 }, releases: [] }),
+      fetchFolders: async () => [],
+      fetchFields: async () => [],
+      fetchRelease: async (releaseId) => discogsRelease(releaseId, "Kerri Chandler", "Track 1 Revisited"),
+      searchReleases: async () => [
+        { id: 11, type: "release", title: "Risksoundsystem - Tsiy (Kerri Chandler Instrumental)", year: "2008" },
+        { id: 22, type: "release", title: "Kerri Chandler - Track 1 Revisited", year: "2009" },
+      ],
+    };
+    app = makeApp(client);
+    await app.ready();
+
+    const { body } = await post({ query: "kerri chandler track 1" });
+    await waitForIdle();
+    expect(body.target?.releaseId).toBe(22);
+  });
+
   // Discogs has no answer: the typed text becomes the target, so the search is not blocked.
   it("falls back to the typed words when Discogs has no match", async () => {
     app = makeApp(fakeDiscogs(null).client);

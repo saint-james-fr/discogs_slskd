@@ -378,9 +378,10 @@ describe("batch search against a fake slskd", () => {
       const row = db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string };
       expect(row.status).toBe("candidates_found");
     }
-    // The fake answers with the query as the folder name, so "custom query" matches nothing. The point is that it was searched with it.
+    // The fake answers with the query as the folder name, so "custom query" matches: a manual search is judged by the
+    // words it was given, which are the words Soulseek was asked for. The point here is that it was searched with them.
     const manualRow = db.prepare("SELECT status FROM releases WHERE release_id = ?").get(manual) as { status: string };
-    expect(manualRow.status).toBe("no_good_match");
+    expect(manualRow.status).toBe("candidates_found");
     const query = db.prepare("SELECT query FROM searches WHERE release_id = ?").get(manual) as { query: string };
     expect(query.query).toBe("custom query");
   });

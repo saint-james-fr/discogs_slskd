@@ -42,13 +42,16 @@ export const matchCandidate = (
   const artist = normalizeForMatch(release.artistNormalized);
   const title = normalizeForMatch(release.title);
   const isVarious = artist === "various";
+  // Nothing to check means unconstrained. A manual search over words with no "Artist - Title" separator has no
+  // artist half, and requiring one would reject every answer.
+  const hasArtist = !isVarious && artist !== "";
   const catalogHit =
     settings.catalogSignal && hasPhrase(draft.folderText, foldText(release.catalogNumber));
   const bonus = catalogHit ? CATALOG_BONUS : 0;
   const matchStrength = `${settings.mode}${catalogHit ? "+catalog" : ""}`;
 
   if (settings.mode === "strict") {
-    const artistHit = isVarious || hasPhrase(draft.folderText, artist);
+    const artistHit = !hasArtist || hasPhrase(draft.folderText, artist);
     const titleHit = hasPhrase(draft.folderText, title);
     const passes = artistHit && titleHit;
     return { passes, score: (passes ? 1 : 0) + bonus, matchStrength };
@@ -149,10 +152,21 @@ export const evaluateCandidates = (
   // One candidate per peer keeps a release search from listing the same peer's other albums. A track search wants
   // them: the same peer holds several files, and each one is a different song.
   onePerPeer = true,
+  // A manual search is judged against a second name as well: the words the user typed, which are also the words
+  // Soulseek was asked for. Discogs' spelling of a release can be nothing like the way peers name the file
+  // ("Tsiy (Kerri Chandler Instrumental)" against "kerri chandler - track 1 - bigga mix"), and a peer answer is
+  // already constrained by the query, so requiring it to also match a catalogue name only loses real answers.
+  alsoMatchOn?: ReleaseForMatch,
 ): ScoredCandidate[] => {
+  const best = (draft: CandidateDraft) => {
+    const primary = matchCandidate(draft, release, settings);
+    if (alsoMatchOn === undefined) return primary;
+    const typed = matchCandidate(draft, alsoMatchOn, settings);
+    return typed.score > primary.score ? typed : primary;
+  };
   const matched = drafts
     .map((draft) => {
-      const result = matchCandidate(draft, release, settings);
+      const result = best(draft);
       return { draft, score: result.score, matchStrength: result.matchStrength, passes: result.passes };
     })
     .filter((entry) => entry.passes)

@@ -8,6 +8,7 @@ import { withTransaction } from "../db/transaction.ts";
 import { stripDiscogsSuffix, foldText } from "../import/normalize.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import { splitArtistTitle } from "./build-query.ts";
 
 // Where a manual search points. Searches, candidates and downloads all hang off a release row, so a release the
 // collection does not hold still gets one. That row is tracking only: it is never part of the collection, never
@@ -45,14 +46,7 @@ export type ResolveDeps = {
   client: DiscogsClient | null;
 };
 
-// "Artist - Title", the shape Discogs writes a release title in, and the shape most people type.
-const splitArtistTitle = (text: string): { artist: string; title: string } => {
-  const match = /^(.+?)\s+[-\u2013\u2014]\s+(.+)$/.exec(text.trim());
-  return match === null
-    ? { artist: "", title: text.trim() }
-    : { artist: (match[1] ?? "").trim(), title: (match[2] ?? "").trim() };
-};
-
+// A year as Discogs reports it: text, and 0 when it does not know.
 const positiveYear = (value: string | number | undefined): number | null => {
   const parsed = Number(value ?? "");
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -74,6 +68,23 @@ export const searchDiscogs = async (client: DiscogsClient, query: string): Promi
         thumbUrl: raw.thumb?.trim() || null,
       };
     });
+};
+
+// Discogs' own ranking puts the marketplace first, so result #0 for "kerri chandler track 1" is a white-label whose
+// title merely mentions the artist. The typed words are the better statement of intent, so the suggestion holding
+// the most of them wins. Ties keep Discogs' order, since its score is still better than nothing.
+const overlapScore = (typed: readonly string[], suggestion: DiscogsSuggestion): number => {
+  const haystack = ` ${foldText(`${suggestion.artist} ${suggestion.title}`)} `;
+  return typed.filter((token) => haystack.includes(` ${token} `)).length;
+};
+
+export const rankSuggestions = (query: string, suggestions: DiscogsSuggestion[]): DiscogsSuggestion[] => {
+  const typed = foldText(query).split(" ").filter((token) => token !== "");
+  if (typed.length === 0) return suggestions;
+  return suggestions
+    .map((suggestion) => ({ suggestion, score: overlapScore(typed, suggestion) }))
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.suggestion);
 };
 
 type NewRow = {
@@ -221,16 +232,17 @@ const matchingRow = (db: DatabaseSync, artist: string, title: string): number | 
 export const resolveManualTarget = async (deps: ResolveDeps, query: string): Promise<ManualTarget> => {
   const { db, client } = deps;
   if (client !== null) {
-    const matches = await client.searchReleases(query, 1).catch((error: unknown) => {
+    const suggestions = await searchDiscogs(client, query).catch((error: unknown) => {
       console.error("Discogs search failed", error);
       return [];
     });
-    const best = matches.find((raw) => raw.id > 0);
+    // One request for ten suggestions rather than one result taken on trust, ranked by the typed words.
+    const best = rankSuggestions(query, suggestions)[0];
     if (best !== undefined) {
-      const stillThere = storedTarget(db, best.id);
+      const stillThere = storedTarget(db, best.discogsReleaseId);
       if (stillThere !== null) return stillThere;
-      const release = await client.fetchRelease(best.id).catch((error: unknown) => {
-        console.error(`Could not read Discogs release ${best.id}`, error);
+      const release = await client.fetchRelease(best.discogsReleaseId).catch((error: unknown) => {
+        console.error(`Could not read Discogs release ${best.discogsReleaseId}`, error);
         return null;
       });
       if (release !== null) return insertTrackingRow(db, fromDiscogs(release));

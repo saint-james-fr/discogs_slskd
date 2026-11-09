@@ -8,7 +8,7 @@ import {
   matchCandidate,
   type ReleaseForMatch,
 } from "../src/search/match.ts";
-import { buildSearchText } from "../src/search/build-query.ts";
+import { buildSearchText, matchBasisFromQuery } from "../src/search/build-query.ts";
 import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from "../src/settings/match-settings.ts";
 import type { SlskdFile, SlskdSearchResponse } from "../src/slskd/types.ts";
 
@@ -268,5 +268,88 @@ describe("buildSearchText", () => {
   it("uses artist and title, and title only for Various", () => {
     expect(buildSearchText({ artistNormalized: "Daft Punk", title: "Discovery" })).toBe("daft punk discovery");
     expect(buildSearchText({ artistNormalized: "Various", title: "Fabric 01" })).toBe("fabric 01");
+  });
+});
+
+// A manual search judges answers by the words that were typed, because those are the words Soulseek was asked for.
+describe("matchBasisFromQuery", () => {
+  it("splits 'Artist - Title' into the two halves matching needs", () => {
+    expect(matchBasisFromQuery("Kerri Chandler - Track 1")).toMatchObject({
+      artistNormalized: "kerri chandler",
+      title: "Track 1",
+    });
+  });
+
+  // Nobody types the dash. The whole query is the title, and no artist is required.
+  it("names no artist when there is no separator", () => {
+    expect(matchBasisFromQuery("kerri chandler track 1")).toMatchObject({
+      artistNormalized: "",
+      title: "kerri chandler track 1",
+    });
+  });
+
+  it("carries no catalog number, since the typed words do not have one", () => {
+    expect(matchBasisFromQuery("Kerri Chandler - Track 1").catalogNumber).toBe("");
+  });
+});
+
+// A query with no artist half must not reject every answer: only the title is required then.
+describe("matchCandidate without an artist", () => {
+  it("matches on the title alone", () => {
+    const result = matchCandidate(
+      draftWith({ folderText: "kerri chandler track 1 bigga mix" }),
+      { artistNormalized: "", title: "kerri chandler track 1", catalogNumber: "" },
+      STRICT,
+    );
+    expect(result.passes).toBe(true);
+  });
+
+  it("still rejects a folder that does not hold the title", () => {
+    const result = matchCandidate(
+      draftWith({ folderText: "someone else entirely" }),
+      { artistNormalized: "", title: "kerri chandler track 1", catalogNumber: "" },
+      STRICT,
+    );
+    expect(result.passes).toBe(false);
+  });
+});
+
+// The real failure: Discogs named a white-label that merely mentions the artist, so every real answer scored zero.
+// Judged against the typed words as well, the answers the user was looking for come back.
+describe("evaluateCandidates with the typed words as a second basis", () => {
+  const answer = draftWith({
+    username: "fx.z",
+    folderText: "kerri chandler kerri chandler track 1 bigga mix",
+  });
+
+  it("finds nothing when the Discogs name is the only basis", () => {
+    const misnamed: ReleaseForMatch = {
+      artistNormalized: "risksoundsystem",
+      title: "Tsiy (Kerri Chandler Instrumental)",
+      catalogNumber: "",
+    };
+    expect(evaluateCandidates([answer], misnamed, STRICT, false)).toHaveLength(0);
+  });
+
+  it("finds it once the typed words count too", () => {
+    const misnamed: ReleaseForMatch = {
+      artistNormalized: "risksoundsystem",
+      title: "Tsiy (Kerri Chandler Instrumental)",
+      catalogNumber: "",
+    };
+    const typed = matchBasisFromQuery("kerri chandler track 1");
+    const ranked = evaluateCandidates([answer], misnamed, STRICT, false, typed);
+    expect(ranked).toHaveLength(1);
+  });
+
+  it("keeps the better of the two scores, so a correct Discogs name still ranks its answer first", () => {
+    const correct: ReleaseForMatch = {
+      artistNormalized: "kerri chandler",
+      title: "track 1",
+      catalogNumber: "",
+    };
+    const typed = matchBasisFromQuery("kerri chandler track 1");
+    const ranked = evaluateCandidates([answer], correct, STRICT, false, typed);
+    expect(ranked[0]?.matchStrength).toBe("strict");
   });
 });

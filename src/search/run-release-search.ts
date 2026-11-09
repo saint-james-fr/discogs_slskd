@@ -9,7 +9,7 @@ import { logActivity } from "../monitor/activity-log.ts";
 import type { SlskdClient } from "../slskd/client.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
 import { buildCandidates, buildTrackCandidates } from "./group-candidates.ts";
-import { buildSearchText } from "./build-query.ts";
+import { buildSearchText, matchBasisFromQuery } from "./build-query.ts";
 import { evaluateCandidates, type ReleaseForMatch } from "./match.ts";
 import { SEARCH_MODE, type SearchMode } from "./search-mode.ts";
 
@@ -137,7 +137,10 @@ export const searchRelease = async (
     // keeps one candidate per peer so the same peer's other albums do not fill the list.
     const isTrack = mode === SEARCH_MODE.track;
     const drafts = isTrack ? buildTrackCandidates(responses) : buildCandidates(responses);
-    const candidates = evaluateCandidates(drafts, release, settings, !isTrack);
+    // A manual search is judged by the typed words too. A collection batch sends "artist title" built from the row,
+    // so the release name already is those words and a second basis would say nothing new.
+    const typedBasis = overrideText === undefined ? undefined : matchBasisFromQuery(overrideText);
+    const candidates = evaluateCandidates(drafts, release, settings, !isTrack, typedBasis);
     const status: ReleaseStatus =
       candidates.length > 0 ? RELEASE_STATUS.candidates_found : RELEASE_STATUS.no_good_match;
     const finishedAt = nowIso();
