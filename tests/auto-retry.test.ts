@@ -25,7 +25,7 @@ const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("autoRetryDelayMs", () => {
-  const settings = { enabled: true, minutes: 30, escalateOnExhaust: true };
+  const settings = { enabled: true, minutes: 30, escalateOnExhaust: true, maxAttempts: 5 };
 
   it("starts at the setting and doubles per attempt", () => {
     expect([0, 1, 2, 3].map((count) => autoRetryDelayMs(settings, count) / 60_000)).toEqual([30, 60, 120, 240]);
@@ -150,7 +150,7 @@ describe("auto-retry of failed downloads", () => {
   };
 
   it("is on by default", () => {
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 30, escalateOnExhaust: true });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 30, escalateOnExhaust: true, maxAttempts: 5 });
   });
 
   it("re-sends only the failed files once the interval has passed", async () => {

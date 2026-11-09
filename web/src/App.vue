@@ -17,6 +17,7 @@ import { errorMessageFor } from "./format.ts";
 import {
   cancelDownloads,
   fetchActiveDownloads,
+  fetchAutoHunt,
   fetchConfig,
   fetchOnboarding,
   fetchInboxCounts,
@@ -69,6 +70,7 @@ import {
   needsYouLaneLabel,
 } from "./needs-you-lanes.ts";
 import { helpNavHref, type HelpNavTarget } from "./help-nav.ts";
+import { statisticsNavHref, type StatisticsNavTarget } from "./statistics-nav.ts";
 import { EMPTY_QUERY, parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
@@ -86,6 +88,7 @@ import ReleaseRow from "./components/ReleaseRow.vue";
 import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import HelpView from "./components/HelpView.vue";
+import StatisticsView from "./components/StatisticsView.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 import AutoHuntView from "./components/AutoHuntView.vue";
@@ -309,7 +312,8 @@ const queueLabel = computed(() => {
 // The bulk action the current view can honestly run. A lane whose rows are `candidates_found` cannot be retried
 // (retry skips them all), so it re-hunts instead. Handling has no selection at all.
 const bulkSelectionAction = computed((): "search" | "retry" | "none" => {
-  if (isHandlingView.value || view.value === "settings" || view.value === "help") return "none";
+  if (isHandlingView.value || view.value === "settings" || view.value === "help" || view.value === "stats")
+    return "none";
   if (isNeedsYouView.value) {
     if (needsYouLane.value === "search_failed" || needsYouLane.value === "download_gave_up") return "retry";
     return "none";
@@ -699,6 +703,17 @@ const handlingCount = computed(() => inboxCounts.value.handling);
 
 const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value);
 
+const autoHuntEnabled = ref(false);
+
+const loadAutoHuntStatus = async (): Promise<void> => {
+  try {
+    const status = await fetchAutoHunt();
+    autoHuntEnabled.value = status.enabled;
+  } catch {
+    autoHuntEnabled.value = false;
+  }
+};
+
 // Bumped whenever statuses may have changed, so views that keep their own list reload.
 const refreshToken = ref(0);
 
@@ -713,7 +728,7 @@ const loadInboxCounts = async (): Promise<void> => {
 
 const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
-  await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts()]);
+  await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts(), loadAutoHuntStatus()]);
 };
 const releaseTitleFromLists = (releaseId: number): string | null => {
   const hit =
@@ -1111,6 +1126,25 @@ const activate = (next: AppView, restore = false): void => {
 };
 
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
+const navigateFromStatistics = (target: StatisticsNavTarget): void => {
+  if (target.kind !== "library") return;
+  const query: ListQuery = {
+    ...EMPTY_QUERY,
+    status: target.status ?? "all",
+    genres: target.genres ?? [],
+    page: 1,
+  };
+  statusFilter.value = query.status;
+  genreFilter.value = query.genres;
+  page.value = 1;
+  view.value = "library";
+  showDiagnostics.value = false;
+  clearSelection();
+  window.history.pushState(null, "", statisticsNavHref(target));
+  syncDocumentTitle();
+  void refreshAll();
+};
+
 const navigateFromHelp = (target: HelpNavTarget): void => {
   switch (target.kind) {
     case "library": {
@@ -1191,6 +1225,7 @@ const paletteCommands = computed<CommandItem[]>(() => [
   })),
   { id: "handling", label: "Handling", icon: "refresh", shortcut: "⌘4", keywords: "auto retry", run: () => showView("handling") },
   { id: "search", label: "Manual search", icon: "search", shortcut: "⌘5", keywords: "search soulseek", run: () => showView("search") },
+  { id: "stats", label: "Statistics", icon: "chart", keywords: "metrics genre", run: () => showView("stats") },
   { id: "settings", label: "Settings", icon: "sliders", shortcut: "⌘,", keywords: "preferences", run: () => showView("settings") },
   {
     id: "hunt-queue",
@@ -1370,7 +1405,7 @@ const refreshLive = async (): Promise<void> => {
     do {
       liveAgain = false;
       const previousCounts = JSON.stringify(counts.value);
-      await Promise.all([load(), loadWaiting(), loadActiveDownloads()]);
+      await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadAutoHuntStatus()]);
       // A status change can move a release into or out of another view, so the Failed view reloads too.
       if (JSON.stringify(counts.value) !== previousCounts) refreshToken.value += 1;
     } while (liveAgain);
@@ -1569,6 +1604,7 @@ const leaveSetup = async (): Promise<void> => {
               @click.prevent="showHuntStage('auto')"
             >
               <span class="rail-label">Auto</span>
+              <span v-if="autoHuntEnabled" class="count auto-on live">On</span>
             </a>
           </RailMenuBranch>
 
@@ -1630,6 +1666,14 @@ const leaveSetup = async (): Promise<void> => {
               <AppIcon name="folder" />
               Open library folder
             </button>
+            <a
+              href="/stats"
+              :aria-current="view === 'stats' ? 'page' : undefined"
+              @click.prevent="showView('stats')"
+            >
+              <AppIcon name="chart" />
+              Statistics
+            </a>
             <a
               href="/help"
               :aria-current="view === 'help' ? 'page' : undefined"
@@ -1723,6 +1767,8 @@ const leaveSetup = async (): Promise<void> => {
 
     <HelpView v-else-if="view === 'help'" @navigate="navigateFromHelp" />
 
+    <StatisticsView v-else-if="view === 'stats'" @navigate="navigateFromStatistics" />
+
     <NeedsYouView
       v-else-if="view === 'needs-you'"
       :lane="needsYouLane"
@@ -1738,6 +1784,7 @@ const leaveSetup = async (): Promise<void> => {
       @resolve="openResolution"
       @download-best-release="downloadBestRelease"
       @search-again="searchAgainAction"
+      @retry-all="retryReleasesAction"
       @toggle="toggleSelect"
       @select-all="selectAll"
       @open-settings="showView('settings')"
@@ -1823,7 +1870,7 @@ const leaveSetup = async (): Promise<void> => {
     </template>
 
     <template v-else-if="view === 'hunt' && huntStage === 'auto'">
-      <AutoHuntView :refresh-token="refreshToken" />
+      <AutoHuntView :refresh-token="refreshToken" @enabled-change="autoHuntEnabled = $event" />
     </template>
 
     <template v-else-if="view === 'hunt'">

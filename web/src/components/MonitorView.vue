@@ -4,15 +4,19 @@ import { useDebounceFn, useDocumentVisibility } from "@vueuse/core";
 
 import type { ActivityLevel } from "../../../src/monitor/activity-log.ts";
 import type { MonitorSnapshot, PeerInfo } from "../../../src/monitor/monitor-snapshot.ts";
-import { cancelBatch, fetchMonitor } from "../api.ts";
+import type { MonitorSuggestion } from "../../../src/monitor/monitor-snapshot.ts";
+import { cancelBatch, fetchMonitor, recoverStuckSearches } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import { pathOfHuntStage } from "../route.ts";
 import { useLiveSubscription } from "../live/use-live.ts";
 import AppIcon from "./AppIcon.vue";
 import StatusPill from "./StatusPill.vue";
 
+const emit = defineEmits<{ openConnections: [] }>();
+
 const snapshot = ref<MonitorSnapshot | null>(null);
 const errorMessage = ref<string | null>(null);
+const suggestionBusy = ref(false);
 // Off shows every line. On shows only warnings and errors.
 const problemsOnly = ref(false);
 
@@ -92,6 +96,38 @@ const openHuntQueue = (event: Event): void => {
   window.history.pushState(null, "", huntQueueHref);
   window.dispatchEvent(new PopStateEvent("popstate"));
 };
+
+const suggestions = computed(() => snapshot.value?.suggestions ?? []);
+
+const runSuggestion = async (suggestion: MonitorSuggestion): Promise<void> => {
+  suggestionBusy.value = true;
+  actionError.value = null;
+  try {
+    switch (suggestion.action) {
+      case "open_connections":
+        emit("openConnections");
+        break;
+      case "recover_stuck":
+        await recoverStuckSearches();
+        await load();
+        break;
+      case "cancel_batch":
+        if (suggestion.batchId !== undefined) {
+          await cancelQueuedBatch(suggestion.batchId);
+        }
+        break;
+      default: {
+        const _exhaustive: never = suggestion.action;
+        return _exhaustive;
+      }
+    }
+  } catch (error) {
+    actionError.value = errorMessageFor(error);
+  } finally {
+    suggestionBusy.value = false;
+  }
+};
+
 </script>
 
 <template>
@@ -99,6 +135,21 @@ const openHuntQueue = (event: Event): void => {
     <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
     <p v-if="!snapshot && !errorMessage" class="muted">Loading…</p>
+
+    <ul v-if="suggestions.length > 0" class="suggestions" aria-label="Suggested next steps">
+      <li v-for="entry in suggestions" :key="entry.id" :class="entry.tone">
+        <p>{{ entry.message }}</p>
+        <button
+          type="button"
+          class="compact"
+          :class="{ primary: entry.tone === 'warn' }"
+          :disabled="suggestionBusy || cancelingKey !== null"
+          @click="runSuggestion(entry)"
+        >
+          {{ entry.actionLabel }}
+        </button>
+      </li>
+    </ul>
 
     <div v-if="snapshot" class="chips" aria-label="Summary">
       <span class="chip" :class="{ on: (searches?.searchingCount ?? 0) > 0 }">
@@ -209,6 +260,31 @@ const openHuntQueue = (event: Event): void => {
 <style scoped>
 .monitor {
   margin-top: 16px;
+}
+.suggestions {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  display: grid;
+  gap: 10px;
+}
+.suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated, var(--bg));
+}
+.suggestions li.warn {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+}
+.suggestions p {
+  margin: 0;
+  flex: 1 1 220px;
 }
 .small {
   font-size: 12px;

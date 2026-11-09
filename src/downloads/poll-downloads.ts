@@ -6,6 +6,7 @@ import { SlskdError } from "../slskd/client.ts";
 import type { SlskdBatch, SlskdTransfer } from "../slskd/types.ts";
 import { autoRetryFailedReleases } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { transferTimeoutsOf } from "../settings/transfer-settings.ts";
 import { nextProgressChangedAt, nextSpeedBps, DEFAULT_TRANSFER_TIMEOUTS, staleReasonOf } from "./transfer-progress.ts";
 import { mapTransferState, type MappedTransfer } from "./transfer-state.ts";
 import { coverCompletedRows } from "./reconcile-completed.ts";
@@ -139,7 +140,7 @@ const pendingRows = (deps: DownloadDeps): PendingRow[] =>
 // It is cancelled in slskd first, so the peer stops holding it. A file that cannot be cancelled is tried again next poll.
 // The stall clock lives in Redis. If Redis cannot be reached, nothing is given up (the clock is paused).
 const expireStaleTransfers = async (deps: DownloadDeps): Promise<void> => {
-  const timeouts = deps.timeouts ?? DEFAULT_TRANSFER_TIMEOUTS;
+  const timeouts = deps.timeouts ?? transferTimeoutsOf(deps.db);
   const now = new Date();
   const rows = pendingRows(deps);
   const samples = await deps.telemetry.read(rows.map((row) => row.id));

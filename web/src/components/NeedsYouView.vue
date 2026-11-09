@@ -6,9 +6,10 @@ import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import {
   failureReasonLabel,
   libraryMoveUserHint,
+  searchStoppedUserHint,
   type FailureReason,
 } from "../../../src/releases/failure-reason.ts";
-import { fetchReleases } from "../api.ts";
+import { fetchMonitor, fetchReleases, recoverStuckSearches } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import { NEEDS_YOU_LANES } from "../needs-you-lanes.ts";
 import { useListDensity } from "../use-list-density.ts";
@@ -38,6 +39,7 @@ const emit = defineEmits<{
   resolve: [releaseId: number];
   downloadBestRelease: [releaseId: number];
   searchAgain: [releaseIds: number[]];
+  retryAll: [releaseIds: number[]];
   toggle: [releaseId: number];
   selectAll: [releaseIds: number[]];
   openSettings: [];
@@ -97,7 +99,10 @@ const load = async (): Promise<void> => {
 watch(() => props.lane, () => void load());
 watch(
   () => props.refreshToken,
-  () => void load(),
+  () => {
+    void load();
+    void refreshStuckFlag();
+  },
 );
 watch(
   () => props.counts,
@@ -107,6 +112,7 @@ watch(
 onMounted(() => {
   void load();
   void loadLibraryIncidentMessages();
+  void refreshStuckFlag();
 });
 
 const onManualSearch = (releaseId: number, query: string): void => {
@@ -119,6 +125,9 @@ const selectableOnLane = (lane: InboxLane): boolean =>
   lane === "download_gave_up" || lane === "search_failed";
 
 const libraryMessages = ref<(string | null)[]>([]);
+const stuckSearches = ref(false);
+const recoverBusy = ref(false);
+const recoverNotice = ref<string | null>(null);
 
 const libraryIncident = computed(() => {
   if (props.counts.library === 0) return null;
@@ -126,6 +135,43 @@ const libraryIncident = computed(() => {
     props.lane === "library" ? items.value.map((item) => item.statusMessage) : libraryMessages.value;
   return libraryMoveUserHint(props.counts.library, messages);
 });
+
+const searchIncident = computed(() => {
+  if (props.lane !== "search_failed" || props.counts.search_failed === 0) return null;
+  return searchStoppedUserHint(
+    props.counts.search_failed,
+    items.value.map((item) => item.statusMessage),
+  );
+});
+
+const refreshStuckFlag = async (): Promise<void> => {
+  if (props.lane !== "search_failed") return;
+  try {
+    const monitor = await fetchMonitor();
+    stuckSearches.value = monitor.stuckSearches;
+  } catch {
+    stuckSearches.value = false;
+  }
+};
+
+const clearStuckSearches = async (): Promise<void> => {
+  recoverBusy.value = true;
+  recoverNotice.value = null;
+  try {
+    const result = await recoverStuckSearches();
+    const parts: string[] = [];
+    if (result.resetSearching > 0) parts.push(`${result.resetSearching} reset`);
+    if (result.markedFailed > 0) parts.push(`${result.markedFailed} marked failed`);
+    recoverNotice.value =
+      parts.length > 0 ? `Cleared stuck searches (${parts.join(", ")}).` : "Nothing was stuck.";
+    await refreshStuckFlag();
+    await load();
+  } catch (error) {
+    recoverNotice.value = errorMessageFor(error);
+  } finally {
+    recoverBusy.value = false;
+  }
+};
 
 const loadLibraryIncidentMessages = async (): Promise<void> => {
   if (props.counts.library === 0) return;
@@ -142,6 +188,39 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
   <section class="needs-you">
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="recoverNotice" class="notice" role="status">{{ recoverNotice }}</p>
+
+    <div v-if="searchIncident && lane === 'search_failed'" class="library-incident-banner" role="status">
+      <span class="filter-label">Search</span>
+      <div class="library-incident-main">
+        <p class="library-incident-lead">
+          <span class="tab-icon tone-failed" aria-hidden="true"><AppIcon name="search" /></span>
+          {{ searchIncident.lead }}
+        </p>
+        <p class="muted library-incident-detail">{{ searchIncident.detail }}</p>
+      </div>
+      <div class="library-incident-actions">
+        <button
+          v-if="visibleItems.length > 0"
+          type="button"
+          class="primary compact"
+          :disabled="bulkBusy"
+          @click="emit('retryAll', visibleItems.map((item) => item.releaseId))"
+        >
+          <AppIcon name="refresh" />
+          Retry all ({{ visibleItems.length }})
+        </button>
+        <button
+          v-if="stuckSearches"
+          type="button"
+          class="compact"
+          :disabled="recoverBusy"
+          @click="clearStuckSearches"
+        >
+          Clear stuck searches
+        </button>
+      </div>
+    </div>
 
     <div v-if="libraryIncident && lane === 'library'" class="library-incident-banner" role="status">
       <span class="filter-label">Filing</span>
@@ -159,7 +238,13 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
 
     <ListActionBar
       v-if="visibleItems.length > 0 || (lane === 'download_gave_up' && reasonGroups.length > 1)"
-      :hint="lane === 'library' ? (libraryIncident?.detail ?? laneConfig.hint) : laneConfig.hint"
+      :hint="
+        lane === 'library'
+          ? (libraryIncident?.detail ?? laneConfig.hint)
+          : lane === 'search_failed'
+            ? (searchIncident?.detail ?? laneConfig.hint)
+            : laneConfig.hint
+      "
       :density="true"
     >
       <label v-if="lane === 'download_gave_up' && reasonGroups.length > 1" class="cause-filter">

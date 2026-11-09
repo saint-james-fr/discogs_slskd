@@ -40,6 +40,9 @@ const readPositiveInt = (value: string | null, fallback: number, name: string): 
 const intOr = (db: DatabaseSync, key: RuntimeKey, fallback: number, name: string): number =>
   readPositiveInt(readSetting(db, key), fallback, name);
 
+export const loadSearchTimeoutMs = (db: DatabaseSync, fallback: number): number =>
+  intOr(db, "search_timeout_ms", fallback, "search_timeout_ms");
+
 export const loadRuntimeConfig = (db: DatabaseSync, base: AppConfig): RuntimeConfig => {
   const discogsUsername = readSetting(db, "discogs_username") ?? base.discogs?.username ?? "";
   const discogsToken = readSetting(db, "discogs_token") ?? base.discogs?.token ?? "";
@@ -82,7 +85,6 @@ export const seedRuntimeSettings = (db: DatabaseSync, base: AppConfig): void => 
 
 export type RuntimePatch = {
   batchSize?: number;
-  searchConcurrency?: number;
   searchTimeoutMs?: number;
   libraryDir?: string;
   // `null` clears both Discogs fields, turning enrichment and sync back off.
@@ -97,12 +99,6 @@ export const saveRuntimeSettings = (db: DatabaseSync, patch: RuntimePatch): void
   if (patch.batchSize !== undefined) {
     if (!isValidInt(patch.batchSize, 1, 200)) throw new Error("batchSize must be an integer from 1 to 200.");
     writeSetting(db, "batch_size", String(patch.batchSize));
-  }
-  if (patch.searchConcurrency !== undefined) {
-    if (!isValidInt(patch.searchConcurrency, 1, 8)) {
-      throw new Error("searchConcurrency must be an integer from 1 to 8.");
-    }
-    writeSetting(db, "search_concurrency", String(patch.searchConcurrency));
   }
   if (patch.searchTimeoutMs !== undefined) {
     if (!isValidInt(patch.searchTimeoutMs, 1_000, 300_000)) {

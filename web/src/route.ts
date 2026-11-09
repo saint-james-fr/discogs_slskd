@@ -2,7 +2,7 @@
 
 import { isInboxLaneName, type InboxLane } from "../../src/releases/inbox-lanes.ts";
 
-export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "help" | "settings";
+export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "help" | "stats" | "settings";
 
 export type HuntStage = "queue" | "transfers" | "auto";
 
@@ -13,6 +13,7 @@ export const VIEW_TITLES: Record<AppView, string> = {
   handling: "Handling",
   search: "Manual search",
   help: "Help",
+  stats: "Statistics",
   settings: "Settings",
 };
 
@@ -23,6 +24,7 @@ const VIEW_PATHS: Record<AppView, string> = {
   handling: "/handling",
   search: "/search",
   help: "/help",
+  stats: "/stats",
   settings: "/settings",
 };
 
@@ -150,6 +152,8 @@ export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
         return pathOf("handling");
       case "help":
         return pathOf("help");
+      case "stats":
+        return pathOf("stats");
       default: {
         const _never: never = legacy;
         return path;

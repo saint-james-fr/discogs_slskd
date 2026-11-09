@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { BatchRunner } from "../batches/batch-runner.ts";
+import type { BatchRunner, FlushSearchQueueResult } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import type { DownloadService } from "../downloads/download-service.ts";
 import { queueBestCandidates } from "../downloads/bulk-downloads.ts";
@@ -10,7 +10,7 @@ import { loadAutoHuntSettings, type AutoHuntSettings } from "../settings/auto-hu
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
 import {
   autoHuntCounts,
-  releaseMatchesFilter,
+  releaseMatchesScope,
   selectIdsForDownloadStatuses,
   selectIdsForHuntStatuses,
 } from "./eligibility.ts";
@@ -28,6 +28,7 @@ export type AutoHuntOrchestrator = {
   snapshot: () => AutoHuntSettings & { counts: AutoHuntCounts; pausedReason: string | null };
   onBoot: () => void;
   onEnabledTurnedOn: () => void;
+  onEnabledTurnedOff: () => FlushSearchQueueResult;
   onReleaseSearchSettled: (releaseId: number, status: ReleaseStatus) => void;
   maybeTopUpHunts: () => void;
 };
@@ -140,9 +141,26 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       runTopUp();
     },
 
+    onEnabledTurnedOff: () => {
+      const runner = deps.getRunner();
+      if (runner === null) {
+        return { cancelledBatches: 0, removedReleases: 0, flushedReleases: 0 };
+      }
+      const flush = runner.flushSearchQueue();
+      if (flush.cancelledBatches > 0 || flush.flushedReleases > 0) {
+        logActivity(deps.db, {
+          level: "info",
+          scope: "search",
+          releaseId: null,
+          message: `Auto off: flushed ${flush.flushedReleases} ${flush.flushedReleases === 1 ? "release" : "releases"} from the search queue${flush.cancelledBatches > 0 ? ` (${flush.cancelledBatches} waiting ${flush.cancelledBatches === 1 ? "batch" : "batches"} cancelled)` : ""}.`,
+        });
+      }
+      return flush;
+    },
+
     onReleaseSearchSettled: (releaseId, status) => {
       const current = settings();
-      if (!current.enabled || !releaseMatchesFilter(deps.db, releaseId, current.filter)) return;
+      if (!current.enabled || !releaseMatchesScope(deps.db, releaseId, current.filter)) return;
       if (status === RELEASE_STATUS.candidates_found) {
         tryDownloadOne(releaseId);
         return;

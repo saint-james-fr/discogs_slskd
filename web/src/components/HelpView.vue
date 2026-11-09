@@ -11,7 +11,7 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
 </script>
 
 <template>
-  <article class="help-main">
+  <article class="help-main page-surface">
     <section class="help-section">
       <h2><AppIcon name="search" /> Hunting from your collection</h2>
       <p>
@@ -82,7 +82,8 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
           @click="follow({ kind: 'hunt', stage: 'auto' })"
         >Hunt → Auto</a>
         runs the same hunt and download-best steps for a filtered slice of your collection without clicking each time.
-        Set the scope, turn it on, and the server queues searches, then downloads the top source when a hunt succeeds.
+        Set the scope with the same filters as the collection (search, decades, genres, styles, artist index), turn it
+        on, and the server queues searches, then downloads the top source when a hunt succeeds.
       </p>
       <p>
         Releases that need a decision—below your quality floor, contested track lists, or similar—are skipped and stay in
@@ -126,8 +127,6 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
 
 <style scoped>
 .help-main {
-  min-width: 0;
-  max-width: 760px;
   display: flex;
   flex-direction: column;
   gap: 28px;

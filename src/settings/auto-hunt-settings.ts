@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { RELEASE_STATUS } from "../db/schema.ts";
 import type { SelectionFilter } from "../releases/list-releases.ts";
 import { readSetting, writeSetting } from "./store.ts";
 
@@ -13,12 +14,28 @@ const FILTER_KEY = "auto_hunt_filter";
 
 const emptyFilter = (): SelectionFilter => ({});
 
+/** Older auto UI always saved `not_searched`; that blocked failed and no-good-match from auto top-up. */
+const normalizeAutoHuntFilter = (filter: SelectionFilter): SelectionFilter => {
+  if (
+    filter.status === RELEASE_STATUS.not_searched &&
+    filter.statuses === undefined &&
+    filter.q === undefined &&
+    filter.letter === undefined &&
+    filter.decades === undefined &&
+    filter.genres === undefined &&
+    filter.styles === undefined
+  ) {
+    return {};
+  }
+  return filter;
+};
+
 const parseFilterJson = (raw: string | null): SelectionFilter => {
   if (raw === null || raw.trim() === "") return emptyFilter();
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return emptyFilter();
-    return parsed as SelectionFilter;
+    return normalizeAutoHuntFilter(parsed as SelectionFilter);
   } catch {
     return emptyFilter();
   }
@@ -26,7 +43,7 @@ const parseFilterJson = (raw: string | null): SelectionFilter => {
 
 export const loadAutoHuntSettings = (db: DatabaseSync): AutoHuntSettings => ({
   enabled: readSetting(db, ENABLED_KEY) === "on",
-  filter: parseFilterJson(readSetting(db, FILTER_KEY)),
+  filter: normalizeAutoHuntFilter(parseFilterJson(readSetting(db, FILTER_KEY))),
 });
 
 export const saveAutoHuntSettings = (

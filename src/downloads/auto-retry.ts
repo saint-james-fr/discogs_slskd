@@ -5,7 +5,6 @@ import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
 import { FAILURE_REASON } from "../releases/failure-reason.ts";
 import {
   loadAutoRetrySettings,
-  MAX_AUTO_RETRY_ATTEMPTS,
   MAX_AUTO_RETRY_BACKOFF_MINUTES,
   type AutoRetrySettings,
 } from "../settings/auto-retry-settings.ts";
@@ -15,8 +14,7 @@ import { sleep } from "./sleep.ts";
 const AUTO_RETRY_PER_TICK = 5;
 // Same spacing as a bulk retry, so slskd is not asked to enqueue everything at the same moment.
 const AUTO_RETRY_PACE_MS = 1_000;
-// One past the cap, so the "stopped" line is written once instead of on every poll.
-const EXHAUSTED = MAX_AUTO_RETRY_ATTEMPTS + 1;
+const exhaustedCount = (settings: AutoRetrySettings): number => settings.maxAttempts + 1;
 
 type FailedRow = {
   release_id: number;
@@ -33,7 +31,7 @@ export const autoRetryDelayMs = (settings: AutoRetrySettings, count: number): nu
 // A failure restarts the wait but keeps the count: a file that fails again right after an attempt is the same
 // dead peer, so the wait keeps growing and the cap still counts it.
 const isDue = (row: FailedRow, settings: AutoRetrySettings, now: number): boolean => {
-  if (row.auto_retry_count >= MAX_AUTO_RETRY_ATTEMPTS) return false;
+  if (row.auto_retry_count >= settings.maxAttempts) return false;
   const since = Math.max(Date.parse(row.auto_retried_at ?? row.updated_at), Date.parse(row.updated_at));
   return now - since >= autoRetryDelayMs(settings, row.auto_retry_count);
 };
@@ -67,20 +65,20 @@ export const autoRetryFailedReleases = async (
 
   const markExhausted = db.prepare("UPDATE releases SET auto_retry_count = ? WHERE release_id = ?");
   for (const row of rows) {
-    if (row.auto_retry_count !== MAX_AUTO_RETRY_ATTEMPTS) continue;
-    markExhausted.run(EXHAUSTED, row.release_id);
+    if (row.auto_retry_count !== settings.maxAttempts) continue;
+    markExhausted.run(exhaustedCount(settings), row.release_id);
     logActivity(db, {
       level: "warn",
       scope: "download",
       releaseId: row.release_id,
-      message: `Auto-retry stopped after ${MAX_AUTO_RETRY_ATTEMPTS} attempts. Retry by hand to give it another go.`,
+      message: `Auto-retry stopped after ${settings.maxAttempts} attempts. Retry by hand to give it another go.`,
     });
     onExhausted?.(row.release_id);
   }
 
   const now = Date.now();
   const due = rows
-    .filter((row) => row.auto_retry_count < MAX_AUTO_RETRY_ATTEMPTS && isDue(row, settings, now))
+    .filter((row) => row.auto_retry_count < settings.maxAttempts && isDue(row, settings, now))
     .slice(0, AUTO_RETRY_PER_TICK);
   if (due.length === 0) return 0;
 

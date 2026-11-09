@@ -274,6 +274,39 @@ describe("batch search against a fake slskd", () => {
     expect(runner.cancelBatch(queued.batchId)).toEqual({ kind: "not_queued", state: "cancelled" });
   });
 
+  it("cancelAllQueuedBatches removes every batch still waiting for a slot", async () => {
+    fake = await startFakeSlskd({ respond: flacFor, pendingPolls: 20 });
+    const runner = makeRunner(fake.baseUrl, 1);
+    const ids = pickReleaseIds(3);
+    const running = runner.start([ids[0]!]);
+    if (running.kind !== "started") throw new Error("expected batch to start");
+    const queuedA = runner.start([ids[1]!]);
+    const queuedB = runner.start([ids[2]!]);
+    if (queuedA.kind !== "started" || queuedB.kind !== "started") throw new Error("expected batches to queue");
+
+    expect(runner.cancelAllQueuedBatches()).toEqual({ cancelledBatches: 2, removedReleases: 2 });
+    expect(runner.describeQueue().queued).toHaveLength(0);
+
+    expect(await waitForBatch(runner, running.batchId)).toMatchObject({ state: "completed", failed: 0 });
+  });
+
+  it("flushSearchQueue returns waiting and in-flight search releases to the collection", async () => {
+    fake = await startFakeSlskd({ respond: flacFor, pendingPolls: 100_000 });
+    const runner = makeRunner(fake.baseUrl, 1);
+    const [first = 0, second = 0] = pickReleaseIds(2);
+    const started = runner.start([first, second]);
+    if (started.kind !== "started") throw new Error("expected batch to start");
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const row = db.prepare("SELECT status FROM releases WHERE release_id = ?").get(first) as { status: string };
+      if (row.status === "searching") break;
+      await sleep(10);
+    }
+
+    expect(runner.flushSearchQueue().flushedReleases).toBe(2);
+    expect(runner.summary().waitingReleases).toBe(0);
+    expect(await waitForBatch(runner, started.batchId)).toMatchObject({ state: "completed", failed: 0 });
+  });
+
   it("does not cancel a batch that already started searching", async () => {
     fake = await startFakeSlskd({ respond: flacFor, pendingPolls: 20 });
     const runner = makeRunner(fake.baseUrl, 1);

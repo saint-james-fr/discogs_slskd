@@ -73,7 +73,9 @@ describe("settings, downloads view filter and library folder", () => {
       tierOrder: ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"],
       floorTier: null,
       pageSize: 100,
-      autoRetry: { enabled: true, minutes: 30, escalateOnExhaust: true },
+      autoRetry: { enabled: true, minutes: 30, escalateOnExhaust: true, maxAttempts: 5 },
+      transfers: { stallMinutes: 2, queueWaitMinutes: 5, offlineSkipMinutes: 60 },
+      searchTuning: { responseLimit: 100, fileLimit: 10_000 },
       // The real disk is read here: only the stored part and the shape are asserted, never free bytes.
       diskSpace: {
         enabled: true,
@@ -89,12 +91,19 @@ describe("settings, downloads view filter and library folder", () => {
       searchConcurrency: 2,
       searchTimeoutMs: 30_000,
       libraryDir,
+      liveRuntime: { batchSize: 25, libraryDir },
       slskdConfigured: false,
       discogsConfigured: false,
       discogsUsername: null,
       appVersion: readBuildInfo().version,
       commitSha: readBuildInfo().commitSha,
     });
+  });
+
+  it("reports when stored batch size differs from the running process", async () => {
+    const saved = await app.inject({ method: "PUT", url: "/api/settings", payload: { batchSize: 40 } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ batchSize: 40, liveRuntime: { batchSize: 25, libraryDir } });
   });
 
   it("saves only the fields it receives and the search reads them back", async () => {
@@ -157,8 +166,8 @@ describe("settings, downloads view filter and library folder", () => {
       payload: { autoRetry: { enabled: true, minutes: 45 } },
     });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toMatchObject({ autoRetry: { enabled: true, minutes: 45, escalateOnExhaust: true } });
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 45, escalateOnExhaust: true });
+    expect(saved.json()).toMatchObject({ autoRetry: { enabled: true, minutes: 45, escalateOnExhaust: true, maxAttempts: 5 } });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 45, escalateOnExhaust: true, maxAttempts: 5 });
 
     // One field at a time changes, like the other settings.
     const onlyEnabled = await app.inject({
@@ -166,7 +175,9 @@ describe("settings, downloads view filter and library folder", () => {
       url: "/api/settings",
       payload: { autoRetry: { enabled: false } },
     });
-    expect(onlyEnabled.json()).toMatchObject({ autoRetry: { enabled: false, minutes: 45, escalateOnExhaust: true } });
+    expect(onlyEnabled.json()).toMatchObject({
+      autoRetry: { enabled: false, minutes: 45, escalateOnExhaust: true, maxAttempts: 5 },
+    });
 
     for (const minutes of [0, 1.5, -5, 10_000, "30"]) {
       const bad = await app.inject({ method: "PUT", url: "/api/settings", payload: { autoRetry: { minutes } } });
@@ -178,7 +189,7 @@ describe("settings, downloads view filter and library folder", () => {
       payload: { autoRetry: { enabled: "yes" } },
     });
     expect(badEnabled.statusCode).toBe(400);
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: false, minutes: 45, escalateOnExhaust: true });
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: false, minutes: 45, escalateOnExhaust: true, maxAttempts: 5 });
   });
 
   it("rejects an unknown mode or a non-boolean catalog flag", async () => {    const badMode = await app.inject({ method: "PUT", url: "/api/settings", payload: { mode: "fuzzy" } });

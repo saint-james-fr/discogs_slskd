@@ -118,7 +118,10 @@ const FILE_COUNT = /^(\d+) of (\d+) (?:files? failed|tracks? did not arrive)/i;
 // the failure happened today or under an older version that wrote a rawer message.
 export const failureDetail = (statusMessage: string | null, reason: FailureReason | null): string => {
   // The generic reasons restate the headline the row already shows, so they add nothing to the line under it.
-  const isGeneric = reason === FAILURE_REASON.other_download || reason === FAILURE_REASON.other_search;
+  const isGeneric =
+    reason === FAILURE_REASON.other_download ||
+    reason === FAILURE_REASON.other_search ||
+    reason === FAILURE_REASON.search_error;
   const label = reason === null || isGeneric ? "" : REASON_LABELS[reason];
   if (statusMessage === null || statusMessage.trim() === "") return label;
   const counts = FILE_COUNT.exec(statusMessage);
@@ -161,9 +164,83 @@ export const classifyDownloadFailure = (message: string | null): FailureReason =
 };
 
 export const classifySearchFailure = (message: string | null): FailureReason => {
-  const text = message ?? "";
+  const text = (message ?? "").toLowerCase();
+  if (text.includes("interrupted") || text.includes("restart") || text.includes("stuck")) {
+    return FAILURE_REASON.search_stopped;
+  }
   if (text.includes("stopped unexpectedly")) return FAILURE_REASON.search_stopped;
+  if (text.includes("fetch failed") || text.includes("econnrefused") || text.includes("network")) {
+    return FAILURE_REASON.fetch_failed;
+  }
+  if (
+    text.includes("unreachable") ||
+    text.includes("could not reach") ||
+    text.includes("took too long") ||
+    text.includes("timeout") ||
+    text.includes("aborted")
+  ) {
+    return FAILURE_REASON.slskd_unreachable;
+  }
   return FAILURE_REASON.search_error;
+};
+
+const searchReasonIsSpecific = (reason: FailureReason | null): boolean =>
+  reason === FAILURE_REASON.search_stopped ||
+  reason === FAILURE_REASON.fetch_failed ||
+  reason === FAILURE_REASON.slskd_unreachable;
+
+export const searchFailurePresentation = (
+  statusMessage: string | null,
+  reason: FailureReason | null,
+): { headline: string; detail: string } => {
+  const label = reason === null ? "Search stopped" : failureReasonLabel(reason);
+  const evidence = failureDetail(statusMessage, reason);
+
+  if (searchReasonIsSpecific(reason)) {
+    return {
+      headline: label,
+      detail: evidence !== "" && evidence !== label ? evidence : "",
+    };
+  }
+
+  if (evidence !== "" && evidence !== "Search did not finish" && evidence !== "Something went wrong") {
+    return { headline: evidence, detail: "" };
+  }
+
+  return {
+    headline: "Search stopped",
+    detail: evidence !== "" && evidence !== label ? evidence : "Try different words, or check Soulseek in Settings.",
+  };
+};
+
+export const searchStoppedUserHint = (count: number, messages: (string | null)[]): LibraryMoveUserHint => {
+  const lower = messages.map((message) => (message ?? "").toLowerCase()).join("\n");
+  const lead = `${releaseCountLabel(count)} stopped during search`;
+
+  if (lower.includes("interrupted") || lower.includes("restart") || lower.includes("stuck")) {
+    return {
+      lead,
+      detail: "These were interrupted or left searching with nothing running. Retry all, or clear stuck searches first.",
+    };
+  }
+  if (
+    lower.includes("could not reach") ||
+    lower.includes("soulseek") ||
+    lower.includes("fetch failed") ||
+    lower.includes("took too long")
+  ) {
+    return {
+      lead,
+      detail: "Soulseek did not answer. Check Connections in Settings, then retry.",
+    };
+  }
+  if (messages.length === 0) {
+    return { lead, detail: "Open a row to see why the search stopped, then retry or edit the words." };
+  }
+  return {
+    lead,
+    detail: "Retry all to search again, or open a row to edit the search words.",
+  };
 };
 
 export const setReleaseFailureReason = (db: DatabaseSync, releaseId: number, reason: FailureReason): void => {

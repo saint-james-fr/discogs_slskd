@@ -139,7 +139,6 @@ describe("runtime settings", () => {  let db: DatabaseSync;
 
   it("rejects an invalid number instead of storing it", () => {
     expect(() => saveRuntimeSettings(db, { batchSize: 0 })).toThrow(/batchSize/);
-    expect(() => saveRuntimeSettings(db, { searchConcurrency: 99 })).toThrow(/searchConcurrency/);
     // Nothing was written, so the previous value still stands.
     expect(loadRuntimeConfig(db, BASE).batchSize).toBe(25);
   });

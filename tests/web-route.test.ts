@@ -16,7 +16,7 @@ import {
   type AppView,
 } from "../web/src/route.ts";
 
-const VIEWS: AppView[] = ["library", "hunt", "needs-you", "handling", "search", "help", "settings"];
+const VIEWS: AppView[] = ["library", "hunt", "needs-you", "handling", "search", "help", "stats", "settings"];
 
 describe("parseRoute", () => {
   it("round-trips every view through its path", () => {

@@ -1,6 +1,11 @@
 import type { ReleaseStatus } from "../db/schema.ts";
 import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
-import { FAILURE_REASON, failureDetail, type FailureReason } from "./failure-reason.ts";
+import {
+  FAILURE_REASON,
+  failureDetail,
+  searchFailurePresentation,
+  type FailureReason,
+} from "./failure-reason.ts";
 
 export type NextActionKind =
   | "none"
@@ -134,12 +139,22 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       };
     }
     const isSearch = failureKind === FAILURE_KIND.search;
+    if (isSearch) {
+      const presentation = searchFailurePresentation(statusMessage, failureReason);
+      return {
+        kind: "fix_terms",
+        headline: presentation.headline,
+        detail: presentation.detail,
+        label: "Edit the search",
+        tone: "bad",
+      };
+    }
     const detail = failureDetail(statusMessage, failureReason);
     return {
-      kind: isSearch ? "fix_terms" : "try_peer",
-      headline: isSearch ? "Search stopped" : "Download stopped",
-      detail: detail === "" ? (isSearch ? "Try different words." : "Another source may work.") : detail,
-      label: isSearch ? "Edit the search" : "Try another source",
+      kind: "try_peer",
+      headline: "Download stopped",
+      detail: detail === "" ? "Another source may work." : detail,
+      label: "Try another source",
       tone: "bad",
     };
   }

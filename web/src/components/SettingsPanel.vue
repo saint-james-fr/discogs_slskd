@@ -5,10 +5,27 @@ import { useIntervalFn, watchDebounced } from "@vueuse/core";
 import type { SettingsResponse } from "../../../src/app.ts";
 import type { MatchMode } from "../../../src/settings/match-settings.ts";
 import {
-  MAX_AUTO_RETRY_ATTEMPTS,
   MAX_AUTO_RETRY_MINUTES,
+  MAX_MAX_AUTO_RETRY_ATTEMPTS,
   MIN_AUTO_RETRY_MINUTES,
+  MIN_MAX_AUTO_RETRY_ATTEMPTS,
 } from "../../../src/settings/auto-retry-settings.ts";
+import {
+  MAX_QUEUE_WAIT_MINUTES,
+  MAX_STALL_MINUTES,
+  MIN_QUEUE_WAIT_MINUTES,
+  MIN_STALL_MINUTES,
+} from "../../../src/settings/transfer-settings.ts";
+import {
+  MAX_OFFLINE_SKIP_MINUTES,
+  MIN_OFFLINE_SKIP_MINUTES,
+} from "../../../src/settings/offline-skip-settings.ts";
+import {
+  MAX_SEARCH_FILE_LIMIT,
+  MAX_SEARCH_RESPONSE_LIMIT,
+  MIN_SEARCH_FILE_LIMIT,
+  MIN_SEARCH_RESPONSE_LIMIT,
+} from "../../../src/settings/search-tuning-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../../src/downloads/disk-guard.ts";
@@ -16,12 +33,15 @@ import type { QualityTier } from "../../../src/search/audio.ts";
 import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
 import { errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
+import DangerZoneView from "./DangerZoneView.vue";
 import MonitorView from "./MonitorView.vue";
+import { useServerRestart } from "../composables/use-server-restart.ts";
 import { useToast } from "../composables/use-toast.ts";
 import type { IconName } from "../icons.ts";
 import { applyTheme, readThemeChoice, type ThemeChoice } from "../theme.ts";
 
 const toast = useToast();
+const { canRestart, isRestarting, restartFailed, restartNow } = useServerRestart();
 
 const props = defineProps<{
   openDiagnostics?: boolean;
@@ -34,6 +54,8 @@ const settingsSections = [
   { id: "collection", label: "Your collection" },
   { id: "hunting", label: "Hunting rules" },
   { id: "quality", label: "Quality" },
+  { id: "transfers", label: "Transfers" },
+  { id: "performance", label: "Performance" },
   { id: "library", label: "Library files" },
   { id: "lists", label: "Lists & appearance" },
 ] as const;
@@ -41,6 +63,7 @@ const settingsSections = [
 type SettingsSectionId = (typeof settingsSections)[number]["id"];
 
 const activeSection = ref<SettingsSectionId>("connections");
+const showDangerZone = ref(false);
 
 const THEME_OPTIONS: readonly { id: ThemeChoice; label: string; icon: IconName }[] = [
   { id: "system", label: "Auto", icon: "monitor" },
@@ -54,8 +77,19 @@ const setTheme = (choice: ThemeChoice): void => {
 };
 
 const jumpSection = (id: SettingsSectionId): void => {
+  showDangerZone.value = false;
   activeSection.value = id;
   if (props.openDiagnostics) emit("closeDiagnostics");
+};
+
+const openDangerZone = (): void => {
+  showDangerZone.value = true;
+  emit("closeDiagnostics");
+};
+
+const openDiagnosticsPanel = (): void => {
+  showDangerZone.value = false;
+  emit("openDiagnostics");
 };
 
 // The CSV import. One job at a time, so the button cannot be double-fired.
@@ -171,6 +205,14 @@ const dragOver = ref<number | null>(null);
 const draftAutoRetry = ref(false);
 const draftAutoRetryMinutes = ref(30);
 const draftEscalateOnExhaust = ref(true);
+const draftAutoRetryMaxAttempts = ref(5);
+const draftStallMinutes = ref(2);
+const draftQueueWaitMinutes = ref(5);
+const draftOfflineSkipMinutes = ref(60);
+const draftBatchSize = ref(25);
+const draftSearchTimeoutSec = ref(60);
+const draftResponseLimit = ref(100);
+const draftFileLimit = ref(10_000);
 const draftDiskGuard = ref(true);
 const draftMinFreeGb = ref(50);
 // Read live from /api/disk-space, so the bar follows the disk instead of a number frozen at page load.
@@ -217,8 +259,27 @@ const retryDirty = computed(
     settings.value !== null &&
     (draftAutoRetry.value !== settings.value.autoRetry.enabled ||
       draftAutoRetryMinutes.value !== settings.value.autoRetry.minutes ||
-      draftEscalateOnExhaust.value !== settings.value.autoRetry.escalateOnExhaust),
+      draftEscalateOnExhaust.value !== settings.value.autoRetry.escalateOnExhaust ||
+      draftAutoRetryMaxAttempts.value !== settings.value.autoRetry.maxAttempts),
 );
+const transfersDirty = computed(
+  () =>
+    settings.value !== null &&
+    (draftStallMinutes.value !== settings.value.transfers.stallMinutes ||
+      draftQueueWaitMinutes.value !== settings.value.transfers.queueWaitMinutes ||
+      draftOfflineSkipMinutes.value !== settings.value.transfers.offlineSkipMinutes),
+);
+const batchSizeDirty = computed(
+  () => settings.value !== null && draftBatchSize.value !== settings.value.batchSize,
+);
+const searchLimitsDirty = computed(
+  () =>
+    settings.value !== null &&
+    (draftSearchTimeoutSec.value !== Math.round(settings.value.searchTimeoutMs / 1000) ||
+      draftResponseLimit.value !== settings.value.searchTuning.responseLimit ||
+      draftFileLimit.value !== settings.value.searchTuning.fileLimit),
+);
+const performanceDirty = computed(() => batchSizeDirty.value || searchLimitsDirty.value);
 const pageDirty = computed(
   () => settings.value !== null && draftPageSize.value !== settings.value.pageSize,
 );
@@ -237,6 +298,8 @@ const isDirty = computed(
     matchDirty.value ||
     qualityDirty.value ||
     retryDirty.value ||
+    transfersDirty.value ||
+    performanceDirty.value ||
     pageDirty.value ||
     libraryDirty.value ||
     diskDirty.value,
@@ -249,10 +312,29 @@ const pendingNotes = computed(() => {
   if (matchDirty.value) notes.push("Match rules will apply to your next hunt.");
   if (qualityDirty.value) notes.push("Quality applies straight away, including to sources already found.");
   if (retryDirty.value) notes.push("Retries will apply to the next attempt.");
+  if (transfersDirty.value) notes.push("Transfer timeouts apply on the next download poll.");
+  if (batchSizeDirty.value) notes.push("Batch size is saved after the pause — restart the app for it to take effect.");
+  if (searchLimitsDirty.value) notes.push("Search timeout and limits apply on the next search after they are saved.");
   if (pageDirty.value) notes.push("Page size applies straight away.");
-  if (libraryDirty.value) notes.push("The library folder applies after you restart the app.");
+  if (libraryDirty.value) notes.push("Library folder is saved after the pause — restart the app for it to take effect.");
   if (diskDirty.value) notes.push("The space limit applies to your next download.");
   return notes;
+});
+
+const restartPending = computed(() => {
+  const saved = settings.value;
+  if (saved === null) return [] as string[];
+  const items: string[] = [];
+  if (saved.batchSize !== saved.liveRuntime.batchSize) items.push("batch size");
+  if (saved.libraryDir !== saved.liveRuntime.libraryDir) items.push("library folder");
+  return items;
+});
+
+const restartPendingLabel = computed(() => {
+  const items = restartPending.value;
+  if (items.length === 0) return "";
+  if (items.length === 1) return `Restart the app to apply the new ${items[0]}.`;
+  return `Restart the app to apply the new ${items.slice(0, -1).join(", ")} and ${items.at(-1)}.`;
 });
 
 const GB = 1024 ** 3;
@@ -312,6 +394,14 @@ const applySettings = (next: SettingsResponse): void => {
   draftAutoRetry.value = next.autoRetry.enabled;
   draftAutoRetryMinutes.value = next.autoRetry.minutes;
   draftEscalateOnExhaust.value = next.autoRetry.escalateOnExhaust;
+  draftAutoRetryMaxAttempts.value = next.autoRetry.maxAttempts;
+  draftStallMinutes.value = next.transfers.stallMinutes;
+  draftQueueWaitMinutes.value = next.transfers.queueWaitMinutes;
+  draftOfflineSkipMinutes.value = next.transfers.offlineSkipMinutes;
+  draftBatchSize.value = next.batchSize;
+  draftSearchTimeoutSec.value = Math.round(next.searchTimeoutMs / 1000);
+  draftResponseLimit.value = next.searchTuning.responseLimit;
+  draftFileLimit.value = next.searchTuning.fileLimit;
   draftLibraryDir.value = next.libraryDir;
   draftDiskGuard.value = next.diskSpace.enabled;
   draftMinFreeGb.value = next.diskSpace.minFreeGb;
@@ -379,12 +469,13 @@ watchDebounced(
     if (!settingsHydrated.value || !dirty || isSaving.value) return;
     void save();
   },
-  { debounce: 600 },
+  { debounce: 2000 },
 );
 
 const save = async (): Promise<void> => {
   isSaving.value = true;
   saveError.value = null;
+  const savedRestartField = batchSizeDirty.value || libraryDirty.value;
   try {
     const next = await saveSettings({
       mode: draftMode.value,
@@ -396,12 +487,29 @@ const save = async (): Promise<void> => {
         enabled: draftAutoRetry.value,
         minutes: draftAutoRetryMinutes.value,
         escalateOnExhaust: draftEscalateOnExhaust.value,
+        maxAttempts: draftAutoRetryMaxAttempts.value,
       },
+      transfers: {
+        stallMinutes: draftStallMinutes.value,
+        queueWaitMinutes: draftQueueWaitMinutes.value,
+        offlineSkipMinutes: draftOfflineSkipMinutes.value,
+      },
+      searchTuning: {
+        responseLimit: draftResponseLimit.value,
+        fileLimit: draftFileLimit.value,
+      },
+      batchSize: draftBatchSize.value,
+      searchTimeoutMs: draftSearchTimeoutSec.value * 1000,
       diskSpace: { enabled: draftDiskGuard.value, minFreeGb: draftMinFreeGb.value },
       libraryDir: draftLibraryDir.value.trim(),
     });
     applySettings(next);
     emit("saved", next);
+    if (savedRestartField && restartPending.value.length > 0) {
+      toast.push(`Saved. ${restartPendingLabel.value}`, "success", 6500);
+    } else if (!savedRestartField) {
+      toast.push("Settings saved.", "success", 2500);
+    }
   } catch (error) {
     const message = errorMessageFor(error);
     saveError.value = message;
@@ -528,7 +636,7 @@ onUnmounted(stopCoversPoll);
             v-for="entry in settingsSections"
             :key="entry.id"
             type="button"
-            :aria-current="activeSection === entry.id && !props.openDiagnostics ? 'page' : undefined"
+            :aria-current="activeSection === entry.id && !props.openDiagnostics && !showDangerZone ? 'page' : undefined"
             @click="jumpSection(entry.id)"
           >
             {{ entry.label }}
@@ -537,14 +645,22 @@ onUnmounted(stopCoversPoll);
           <button
             type="button"
             :aria-current="props.openDiagnostics ? 'page' : undefined"
-            @click="emit('openDiagnostics')"
+            @click="openDiagnosticsPanel"
           >
             Diagnostics
+          </button>
+          <button
+            type="button"
+            :aria-current="showDangerZone ? 'page' : undefined"
+            @click="openDangerZone"
+          >
+            Danger zone
           </button>
         </div>
       </nav>
 
-      <MonitorView v-if="props.openDiagnostics" />
+      <DangerZoneView v-if="showDangerZone" />
+      <MonitorView v-else-if="props.openDiagnostics" @open-connections="jumpSection('connections')" />
       <div v-else-if="settings" class="settings-main">
       <section v-show="activeSection === 'connections'" class="settings-page">
       <h2 id="settings-connections"><AppIcon name="link" /> Connections</h2>
@@ -779,10 +895,105 @@ onUnmounted(stopCoversPoll);
           <input v-model="draftEscalateOnExhaust" type="checkbox" name="escalateOnExhaust" />
           <span>After those attempts, hunt once more and send only still-missing tracks at or above your floor.</span>
         </label>
+        <label class="field" :class="{ dim: !draftAutoRetry }">
+          <span>Attempt limit</span>
+          <input
+            v-model.number="draftAutoRetryMaxAttempts"
+            type="number"
+            :min="MIN_MAX_AUTO_RETRY_ATTEMPTS"
+            :max="MAX_MAX_AUTO_RETRY_ATTEMPTS"
+            :disabled="!draftAutoRetry"
+            class="minutes"
+          />
+          <span>tries per failure</span>
+        </label>
       </div>
       <p class="when">
-        Each try waits twice as long as the last, up to a day, and gives up after {{ MAX_AUTO_RETRY_ATTEMPTS }}
-        attempts. Alternate sources during retries respect your floor too. Ordinary searches are never retried automatically.
+        Each try waits twice as long as the last, up to a day. Alternate sources during retries respect your floor too.
+        Ordinary searches are never retried automatically.
+      </p>
+      </section>
+
+      <section v-show="activeSection === 'transfers'" class="settings-page">
+      <h2 id="settings-transfers"><AppIcon name="download" /> Transfers</h2>
+      <p class="when">Applies on the next transfer check. Gives up or switches sources when a download stalls or waits too long.</p>
+      <div class="block">
+        <label class="field">
+          <span>Stall timeout</span>
+          <input
+            v-model.number="draftStallMinutes"
+            type="number"
+            :min="MIN_STALL_MINUTES"
+            :max="MAX_STALL_MINUTES"
+            class="minutes"
+          />
+          <span>minutes without progress while downloading</span>
+        </label>
+        <label class="field">
+          <span>Queue timeout</span>
+          <input
+            v-model.number="draftQueueWaitMinutes"
+            type="number"
+            :min="MIN_QUEUE_WAIT_MINUTES"
+            :max="MAX_QUEUE_WAIT_MINUTES"
+            class="minutes"
+          />
+          <span>minutes waiting in a peer's upload queue</span>
+        </label>
+        <label class="field">
+          <span>Offline skip</span>
+          <input
+            v-model.number="draftOfflineSkipMinutes"
+            type="number"
+            :min="MIN_OFFLINE_SKIP_MINUTES"
+            :max="MAX_OFFLINE_SKIP_MINUTES"
+            class="minutes"
+          />
+          <span>minutes to skip a peer that answered offline</span>
+        </label>
+      </div>
+      <p class="when">Raise these if your peers are slow but reliable. Lower them if transfers hang for too long.</p>
+      </section>
+
+      <section v-show="activeSection === 'performance'" class="settings-page">
+      <h2 id="settings-performance"><AppIcon name="activity" /> Performance</h2>
+      <p class="when">
+        How hard each hunt works. Search limits apply on the next search; batch size needs a restart. Parallel searches stay
+        at the fixed limit Soulseek tolerates.
+      </p>
+      <div class="block">
+        <label class="field">
+          <span>Releases per hunt batch</span>
+          <input v-model.number="draftBatchSize" type="number" min="1" max="200" class="minutes" />
+        </label>
+        <label class="field">
+          <span>Search timeout</span>
+          <input v-model.number="draftSearchTimeoutSec" type="number" min="5" max="300" class="minutes" />
+          <span>seconds on Soulseek</span>
+        </label>
+        <label class="field">
+          <span>Responses per search</span>
+          <input
+            v-model.number="draftResponseLimit"
+            type="number"
+            :min="MIN_SEARCH_RESPONSE_LIMIT"
+            :max="MAX_SEARCH_RESPONSE_LIMIT"
+            class="minutes"
+          />
+        </label>
+        <label class="field">
+          <span>Files per search</span>
+          <input
+            v-model.number="draftFileLimit"
+            type="number"
+            :min="MIN_SEARCH_FILE_LIMIT"
+            :max="MAX_SEARCH_FILE_LIMIT"
+            class="minutes"
+          />
+        </label>
+      </div>
+      <p class="when">
+        Larger limits bring in more Soulseek answers per release. If searches time out or feel slow, try lowering them.
       </p>
       </section>
 
@@ -975,11 +1186,32 @@ onUnmounted(stopCoversPoll);
       </div>
       </section>
 
-      <div v-if="isSaving || pendingNotes.length > 0" class="save-footer" role="status">
+      <div
+        v-if="isSaving || pendingNotes.length > 0 || restartPending.length > 0"
+        class="save-footer"
+        role="status"
+      >
         <p v-if="isSaving" class="notice">Saving…</p>
-        <ul v-else class="pending">
-          <li v-for="note in pendingNotes" :key="note">{{ note }}</li>
-        </ul>
+        <template v-else>
+          <ul v-if="pendingNotes.length > 0" class="pending">
+            <li v-for="note in pendingNotes" :key="note">{{ note }}</li>
+          </ul>
+          <div v-if="restartPending.length > 0" class="restart-callout">
+            <p class="notice tone-attention">{{ restartPendingLabel }}</p>
+            <div class="restart-actions">
+              <button v-if="canRestart" type="button" class="primary" :disabled="isRestarting" @click="restartNow">
+                <AppIcon name="refresh" />
+                {{ isRestarting ? "Restarting…" : "Restart now" }}
+              </button>
+              <p v-else class="muted restart-hint">
+                Quit darksoulseek from the menu bar and open it again. In dev, restart <code>yarn dev</code>.
+              </p>
+            </div>
+            <p v-if="restartFailed" class="error" role="alert">
+              Restart did not finish. Quit the app from the menu bar and open it again — your settings are saved.
+            </p>
+          </div>
+        </template>
       </div>
       <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
       </div>
@@ -1362,6 +1594,22 @@ h2 {
 }
 .save-footer {
   margin-top: 16px;
+}
+.restart-callout {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--hairline);
+}
+.restart-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: 8px;
+}
+.restart-hint {
+  margin: 0;
+  font-size: 13px;
 }
 .pending {
   margin: 0;

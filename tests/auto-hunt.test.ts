@@ -120,6 +120,49 @@ describe("auto hunt", () => {
     await app.close();
   });
 
+  it("turning auto off cancels queued batches waiting for a search slot", async () => {
+    await fake.close();
+    fake = await startFakeSlskd({ respond: albumFor, pendingPolls: 40 });
+    const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
+    runner = createBatchRunner({
+      db,
+      batchSize: 25,
+      concurrency: 1,
+      onBatchCompleted: () => orchestrator.maybeTopUpHunts(),
+      search: {
+        client,
+        searchTimeoutMs: 1000,
+        responseLimit: 100,
+        fileLimit: 1000,
+        pollIntervalMs: 5,
+        afterReleaseSearch: (releaseId, status) => orchestrator.onReleaseSearchSettled(releaseId, status),
+      },
+    });
+    const rows = db
+      .prepare("SELECT release_id FROM releases WHERE status = 'not_searched' LIMIT 2")
+      .all() as { release_id: number }[];
+    const first = rows[0]?.release_id;
+    const second = rows[1]?.release_id;
+    if (first === undefined || second === undefined) throw new Error("expected two releases");
+    const started = runner.start([first]);
+    const queued = runner.start([second]);
+    if (started.kind !== "started" || queued.kind !== "started") throw new Error("expected batches");
+    expect(runner.describeQueue().queued).toHaveLength(1);
+
+    const app = buildTestApp();
+    await app.ready();
+    saveAutoHuntSettings(db, { enabled: true });
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/auto-hunt",
+      payload: { enabled: false },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(runner.describeQueue().queued).toHaveLength(0);
+    await waitForOpenBatches(db);
+    await app.close();
+  });
+
   it("enabling auto queues a hunt batch for not_searched releases", async () => {
     const app = buildTestApp();
     await app.ready();
@@ -134,6 +177,19 @@ describe("auto hunt", () => {
     const after = db.prepare("SELECT COUNT(*) AS n FROM batches").get() as { n: number };
     expect(after.n).toBeGreaterThan(before.n);
     await waitForOpenBatches(db);
+    await app.close();
+  });
+
+  it("saves decade and genre filters in scope", async () => {
+    const app = buildTestApp();
+    await app.ready();
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/auto-hunt",
+      payload: { filter: { decades: [1980], genres: ["Electronic"] } },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().filter).toEqual({ decades: [1980], genres: ["Electronic"] });
     await app.close();
   });
 

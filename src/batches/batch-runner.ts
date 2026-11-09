@@ -6,9 +6,12 @@ import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { FAILURE_REASON } from "../releases/failure-reason.ts";
+import { recoverStuckSearches } from "./recover-stuck-searches.ts";
 import { removeFromSearch } from "../search/remove-from-search.ts";
 import { isSearchMode, SEARCH_MODE, type SearchMode } from "../search/search-mode.ts";
 import { loadMatchSettings, type MatchSettings } from "../settings/match-settings.ts";
+import { loadSearchTuningSettings } from "../settings/search-tuning-settings.ts";
+import { loadSearchTimeoutMs } from "../settings/runtime-settings.ts";
 import {
   searchRelease,
   type SearchDeps,
@@ -71,6 +74,17 @@ export type CancelBatchResult =
   | { kind: "cancelled"; removed: number }
   | { kind: "not_queued"; state: BatchState }
   | { kind: "not_found" };
+
+export type CancelAllQueuedBatchesResult = {
+  cancelledBatches: number;
+  removedReleases: number;
+};
+
+export type FlushSearchQueueResult = CancelAllQueuedBatchesResult & {
+  flushedReleases: number;
+};
+
+const FLUSH_CHUNK = 2000;
 
 export type BatchRunnerDeps = {
   db: DatabaseSync;
@@ -246,7 +260,15 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       title: row.title,
       catalogNumber: row.catalog_number,
     };
-    const outcome = await searchRelease({ db, ...deps.search }, release, batchId, settings, overrideText, mode);
+    const tuning = loadSearchTuningSettings(db);
+    const searchDeps = {
+      db,
+      ...deps.search,
+      searchTimeoutMs: loadSearchTimeoutMs(db, deps.search.searchTimeoutMs),
+      responseLimit: tuning.responseLimit,
+      fileLimit: tuning.fileLimit,
+    };
+    const outcome = await searchRelease(searchDeps, release, batchId, settings, overrideText, mode);
     const failedDelta = outcome.status === RELEASE_STATUS.failed ? 1 : 0;
     db.prepare("UPDATE batches SET completed = completed + 1, failed = failed + ? WHERE id = ?").run(
       failedDelta,
@@ -397,6 +419,45 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     return { kind: "cancelled", removed: removed.length };
   };
 
+  const cancelAllQueuedBatches = (): CancelAllQueuedBatchesResult => {
+    const ids = describeQueue()
+      .queued.map((batch) => batch.id)
+      .slice();
+    let cancelledBatches = 0;
+    let removedReleases = 0;
+    for (const batchId of ids) {
+      const result = cancelBatch(batchId);
+      if (result.kind === "cancelled") {
+        cancelledBatches += 1;
+        removedReleases += result.removed;
+      }
+    }
+    return { cancelledBatches, removedReleases };
+  };
+
+  const flushSearchQueue = (): FlushSearchQueueResult => {
+    const cancelled = cancelAllQueuedBatches();
+    const rows = db
+      .prepare(
+        `SELECT release_id FROM releases WHERE in_collection = 1 AND status IN (?, ?) ORDER BY release_id`,
+      )
+      .all(RELEASE_STATUS.search_queued, RELEASE_STATUS.searching) as { release_id: number }[];
+    let flushedReleases = 0;
+    for (let offset = 0; offset < rows.length; offset += FLUSH_CHUNK) {
+      const chunk = rows.slice(offset, offset + FLUSH_CHUNK).map((row) => row.release_id);
+      flushedReleases += removeFromSearch(db, chunk).removed.length;
+    }
+    if (flushedReleases > 0) {
+      logActivity(db, {
+        level: "info",
+        scope: "search",
+        releaseId: null,
+        message: `Search queue flushed: ${flushedReleases} ${flushedReleases === 1 ? "release" : "releases"} returned to the collection.`,
+      });
+    }
+    return { ...cancelled, flushedReleases };
+  };
+
   const describeQueue = (): QueueDescription => {
     const open = [...jobs.keys()].flatMap((batchId) => getBatch(batchId) ?? []);
     return {
@@ -427,6 +488,10 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     getBatch,
 
     cancelBatch,
+
+    cancelAllQueuedBatches,
+
+    flushSearchQueue,
 
     // Re-queues what open batches still owe, oldest batch first. Call once at startup, after recoverInterruptedWork.
     resume: (): number => {
@@ -496,27 +561,13 @@ export type BatchRunner = ReturnType<typeof createBatchRunner>;
 // Run at startup before resume(). A search that was in flight starts over, since its slskd search is gone.
 // Waiting releases stay queued when an open batch can resume them. Any others are marked failed so the user can search again.
 export const recoverInterruptedWork = (db: DatabaseSync): void => {
-  const now = nowIso();
-  db.prepare("UPDATE searches SET state = 'interrupted', finished_at = ? WHERE state = 'running'").run(now);
-  db.prepare("UPDATE releases SET status = ?, updated_at = ? WHERE status = ?").run(
-    RELEASE_STATUS.search_queued,
-    now,
-    RELEASE_STATUS.searching,
-  );
-  const orphans = db
-    .prepare(
-      `UPDATE releases SET status = 'failed', status_message = ?, failure_reason = ?, updated_at = ?
-       WHERE status = ? AND release_id NOT IN (
-         SELECT br.release_id FROM batch_releases br JOIN batches b ON b.id = br.batch_id
-         WHERE b.state IN ('queued', 'running'))`,
-    )
-    .run("Interrupted by a restart. Search again.", FAILURE_REASON.search_stopped, now, RELEASE_STATUS.search_queued);
-  if (Number(orphans.changes) > 0) {
+  const result = recoverStuckSearches(db, "Interrupted by a restart. Search again.");
+  if (result.markedFailed > 0) {
     logActivity(db, {
       level: "warn",
       scope: "search",
       releaseId: null,
-      message: `Restart: ${Number(orphans.changes)} releases had no batch to resume and were marked failed. Search again.`,
+      message: `Restart: ${result.markedFailed} releases had no batch to resume and were marked failed. Search again.`,
     });
   }
 };

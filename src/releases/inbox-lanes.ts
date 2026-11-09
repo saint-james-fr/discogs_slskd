@@ -2,7 +2,7 @@ import { IS_DOWNLOAD_ERROR_SQL } from "./failure-kind.ts";
 import { FAILURE_REASON, type FailureReason } from "./failure-reason.ts";
 import type { FailureKind } from "./failure-kind.ts";
 import type { ReleaseStatus } from "../db/schema.ts";
-import { MAX_AUTO_RETRY_ATTEMPTS } from "../settings/auto-retry-settings.ts";
+import { DEFAULT_MAX_AUTO_RETRY_ATTEMPTS } from "../settings/auto-retry-settings.ts";
 
 export type InboxLane =
   | "library"
@@ -39,7 +39,10 @@ type Clause = { sql: string; params: (string | number)[] };
 const LIBRARY_WHERE = `status = 'failed' AND failure_reason = ?`;
 const NOT_LIBRARY = `(failure_reason IS NULL OR failure_reason <> ?)`;
 
-export const inboxLaneClauses = (lane: InboxLane): Clause[] => {
+export const inboxLaneClauses = (
+  lane: InboxLane,
+  maxAutoRetryAttempts = DEFAULT_MAX_AUTO_RETRY_ATTEMPTS,
+): Clause[] => {
   switch (lane) {
     case "library":
       return [{ sql: LIBRARY_WHERE, params: [FAILURE_REASON.library_move] }];
@@ -54,14 +57,14 @@ export const inboxLaneClauses = (lane: InboxLane): Clause[] => {
       return [
         {
           sql: `status = 'failed' AND ${IS_DOWNLOAD_ERROR_SQL} AND auto_retry_count >= ? AND ${NOT_LIBRARY}`,
-          params: [MAX_AUTO_RETRY_ATTEMPTS, FAILURE_REASON.library_move],
+          params: [maxAutoRetryAttempts, FAILURE_REASON.library_move],
         },
       ];
     case "handling":
       return [
         {
           sql: `status = 'failed' AND ${IS_DOWNLOAD_ERROR_SQL} AND auto_retry_count < ? AND ${NOT_LIBRARY}`,
-          params: [MAX_AUTO_RETRY_ATTEMPTS, FAILURE_REASON.library_move],
+          params: [maxAutoRetryAttempts, FAILURE_REASON.library_move],
         },
       ];
     case "contested":
@@ -76,6 +79,7 @@ export const inboxLaneClauses = (lane: InboxLane): Clause[] => {
 
 export const isInboxLane = (
   lane: InboxLane,
+  maxAutoRetryAttempts: number,
   input: {
     status: ReleaseStatus;
     allCandidatesBelowFloor: boolean;
@@ -106,14 +110,14 @@ export const isInboxLane = (
       return (
         input.status === "failed" &&
         input.failureKind === "download" &&
-        input.autoRetryCount >= MAX_AUTO_RETRY_ATTEMPTS &&
+        input.autoRetryCount >= maxAutoRetryAttempts &&
         input.failureReason !== FAILURE_REASON.library_move
       );
     case "handling":
       return (
         input.status === "failed" &&
         input.failureKind === "download" &&
-        input.autoRetryCount < MAX_AUTO_RETRY_ATTEMPTS &&
+        input.autoRetryCount < maxAutoRetryAttempts &&
         input.failureReason !== FAILURE_REASON.library_move
       );
     default: {

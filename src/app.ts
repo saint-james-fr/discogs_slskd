@@ -8,6 +8,10 @@ import { API_ERROR, apiErrorOf } from "./http/api-errors.ts";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 
 import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
+import { recoverStuckSearches } from "./batches/recover-stuck-searches.ts";
+import { cancelAllActiveDownloads } from "./downloads/cancel-all-downloads.ts";
+import { readPendingWork } from "./maintenance/pending-work.ts";
+import { stopAutomation } from "./maintenance/stop-automation.ts";
 import type { AppConfig } from "./config.ts";
 import { dataDir, resourcesDir } from "./paths.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "./db/schema.ts";
@@ -28,7 +32,10 @@ import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
 import { readBuildInfo } from "./build-info.ts";
+import { logActivity } from "./monitor/activity-log.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
+import { emitChange } from "./live/events.ts";
+import { buildStatisticsSnapshot } from "./statistics/build-statistics-snapshot.ts";
 import {
   inboxCounts,
   listReleases,
@@ -58,10 +65,23 @@ import {
   isAutoRetryMinutes,
   loadAutoRetrySettings,
   MAX_AUTO_RETRY_MINUTES,
+  MAX_MAX_AUTO_RETRY_ATTEMPTS,
   MIN_AUTO_RETRY_MINUTES,
+  MIN_MAX_AUTO_RETRY_ATTEMPTS,
   saveAutoRetrySettings,
   type AutoRetrySettings,
 } from "./settings/auto-retry-settings.ts";
+import { loadOfflineSkipMinutes, saveOfflineSkipMinutes } from "./settings/offline-skip-settings.ts";
+import {
+  loadSearchTuningSettings,
+  saveSearchTuningSettings,
+  type SearchTuningSettings,
+} from "./settings/search-tuning-settings.ts";
+import {
+  loadTransferSettings,
+  saveTransferSettings,
+  type TransferSettings,
+} from "./settings/transfer-settings.ts";
 import {
   MAX_FREE_DISK_GB,
   MIN_FREE_DISK_GB,
@@ -139,10 +159,14 @@ export type SettingsResponse = MatchSettings & {
     // Filled in by the route, never stored: what is left right now, per volume.
     report: DiskSpaceReport;
   };
+  transfers: TransferSettings & { offlineSkipMinutes: number };
+  searchTuning: SearchTuningSettings;
   batchSize: number;
   searchConcurrency: number;
   searchTimeoutMs: number;
   libraryDir: string;
+  // Values the running process was built with. When these differ from the stored fields above, a restart is needed.
+  liveRuntime: { batchSize: number; libraryDir: string };
   slskdConfigured: boolean;
   discogsConfigured: boolean;
   // Username only, never the token. Shown so the user can tell which account is connected.
@@ -291,10 +315,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         ...loadDiskSpaceSettings(db),
         report: readDiskSpace(db, { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir }, options.freeSpace),
       },
+      transfers: { ...loadTransferSettings(db), offlineSkipMinutes: loadOfflineSkipMinutes(db) },
+      searchTuning: loadSearchTuningSettings(db),
       batchSize: runtime.batchSize,
       searchConcurrency: runtime.searchConcurrency,
       searchTimeoutMs: runtime.searchTimeoutMs,
       libraryDir: runtime.libraryDir,
+      liveRuntime: { batchSize: options.config.batchSize, libraryDir: options.config.libraryDir },
       slskdConfigured: runtime.slskd !== null,
       discogsConfigured: runtime.discogs !== null,
       discogsUsername: runtime.discogs?.username ?? null,
@@ -563,6 +590,75 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     ),
   );
 
+  app.get("/api/maintenance/pending-work", async () => {
+    const runtime = runtimeConfig();
+    return readPendingWork(db, options.batchRunner?.describeQueue() ?? null, runtime.slskd !== null);
+  });
+
+  app.post("/api/maintenance/clear-search-queue", async (_request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const flush = runner.flushSearchQueue();
+    if (flush.flushedReleases > 0 || flush.cancelledBatches > 0) {
+      logActivity(db, {
+        level: "warn",
+        scope: "search",
+        releaseId: null,
+        message: `Search queue cleared: ${flush.flushedReleases} ${flush.flushedReleases === 1 ? "release" : "releases"} returned to the collection${flush.cancelledBatches > 0 ? `, ${flush.cancelledBatches} waiting ${flush.cancelledBatches === 1 ? "batch" : "batches"} cancelled` : ""}.`,
+      });
+    }
+    return flush;
+  });
+
+  app.post("/api/maintenance/cancel-all-downloads", async (_request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    return cancelAllActiveDownloads(db, downloads);
+  });
+
+  app.post("/api/maintenance/stop-automation", async (request, reply) => {
+    const runner = options.batchRunner;
+    const orchestrator = options.autoHunt;
+    if (!runner || orchestrator === null || orchestrator === undefined) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const body = (request.body ?? {}) as { cancelDownloads?: unknown };
+    return stopAutomation({
+      db,
+      runner,
+      orchestrator,
+      downloads: options.downloadService ?? null,
+      cancelDownloads: body.cancelDownloads === true,
+    });
+  });
+
+  app.post("/api/maintenance/recover-stuck-searches", async (_request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const result = recoverStuckSearches(db, "The search was stuck. Try again.");
+    for (const releaseId of result.affectedReleaseIds) {
+      emitChange({ kind: "release", releaseId });
+    }
+    const resumed = runner.resume();
+    if (result.resetSearching > 0 || result.markedFailed > 0 || result.interruptedSearches > 0) {
+      logActivity(db, {
+        level: "warn",
+        scope: "search",
+        releaseId: null,
+        message: `Cleared stuck searches: ${result.resetSearching} reset, ${result.markedFailed} marked failed, ${result.interruptedSearches} search rows interrupted. Resumed ${resumed} ${resumed === 1 ? "batch" : "batches"}.`,
+      });
+    }
+    return result;
+  });
+
+  app.get("/api/statistics", async () => buildStatisticsSnapshot(db));
+
   app.get("/api/batches/:id", async (request, reply) => {
     const runner = options.batchRunner;
     if (!runner) {
@@ -574,6 +670,15 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(404).send({ error: API_ERROR.batchNotFound });
     }
     return batch;
+  });
+
+  // Drops every batch still waiting for a search slot. Releases go back to the collection; a running batch is untouched.
+  app.post("/api/batches/cancel-queued", async (_request, reply) => {
+    const runner = options.batchRunner;
+    if (!runner) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    return runner.flushSearchQueue();
   });
 
   // Takes a queued batch out of the search queue. A batch that already started searching cannot be cancelled.
@@ -760,6 +865,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       const wasEnabled = current.enabled;
       saveAutoHuntSettings(db, { enabled: record["enabled"] });
       if (record["enabled"] && !wasEnabled) orchestrator.onEnabledTurnedOn();
+      if (!record["enabled"] && wasEnabled) orchestrator.onEnabledTurnedOff();
     }
     return orchestrator.snapshot();
   });
@@ -828,10 +934,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       autoRetry?: unknown;
       diskSpace?: unknown;
       batchSize?: unknown;
-      searchConcurrency?: unknown;
       searchTimeoutMs?: unknown;
       libraryDir?: unknown;
       discogs?: unknown;
+      transfers?: unknown;
+      searchTuning?: unknown;
     };
     const patch: Partial<MatchSettings> = {};
     let pageSize: PageSize | undefined;
@@ -873,10 +980,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       if (typeof raw !== "object" || raw === null) {
         return reply.code(400).send({ error: API_ERROR.invalidAutoRetryShape });
       }
-      const { enabled, minutes, escalateOnExhaust } = raw as {
+      const { enabled, minutes, escalateOnExhaust, maxAttempts } = raw as {
         enabled?: unknown;
         minutes?: unknown;
         escalateOnExhaust?: unknown;
+        maxAttempts?: unknown;
       };
       if (enabled !== undefined && typeof enabled !== "boolean") {
         return reply.code(400).send({ error: API_ERROR.invalidAutoRetryEnabled });
@@ -889,11 +997,62 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       if (escalateOnExhaust !== undefined && typeof escalateOnExhaust !== "boolean") {
         return reply.code(400).send({ error: API_ERROR.invalidAutoRetryEnabled });
       }
+      if (
+        maxAttempts !== undefined &&
+        (typeof maxAttempts !== "number" ||
+          !Number.isInteger(maxAttempts) ||
+          maxAttempts < MIN_MAX_AUTO_RETRY_ATTEMPTS ||
+          maxAttempts > MAX_MAX_AUTO_RETRY_ATTEMPTS)
+      ) {
+        return reply
+          .code(400)
+          .send({
+            error: `maxAttempts must be an integer from ${MIN_MAX_AUTO_RETRY_ATTEMPTS} to ${MAX_MAX_AUTO_RETRY_ATTEMPTS}.`,
+          });
+      }
       autoRetry = {
         enabled: enabled as boolean | undefined,
         minutes: minutes as number | undefined,
         escalateOnExhaust: escalateOnExhaust as boolean | undefined,
+        maxAttempts: maxAttempts as number | undefined,
       };
+    }
+    if (body.transfers !== undefined) {
+      const raw = body.transfers;
+      if (typeof raw !== "object" || raw === null) {
+        return reply.code(400).send({ error: API_ERROR.invalidTransferSettingsShape });
+      }
+      const { stallMinutes, queueWaitMinutes, offlineSkipMinutes } = raw as {
+        stallMinutes?: unknown;
+        queueWaitMinutes?: unknown;
+        offlineSkipMinutes?: unknown;
+      };
+      try {
+        saveTransferSettings(db, {
+          stallMinutes: stallMinutes as number | undefined,
+          queueWaitMinutes: queueWaitMinutes as number | undefined,
+        });
+        if (offlineSkipMinutes !== undefined) {
+          saveOfflineSkipMinutes(db, offlineSkipMinutes as number);
+        }
+      } catch (error) {
+        return reply.code(400).send({ error: apiErrorOf(error, "That transfer setting could not be saved.") });
+      }
+    }
+    if (body.searchTuning !== undefined) {
+      const raw = body.searchTuning;
+      if (typeof raw !== "object" || raw === null) {
+        return reply.code(400).send({ error: API_ERROR.invalidSearchTuningShape });
+      }
+      const { responseLimit, fileLimit } = raw as { responseLimit?: unknown; fileLimit?: unknown };
+      try {
+        saveSearchTuningSettings(db, {
+          responseLimit: responseLimit as number | undefined,
+          fileLimit: fileLimit as number | undefined,
+        });
+      } catch (error) {
+        return reply.code(400).send({ error: apiErrorOf(error, "That search setting could not be saved.") });
+      }
     }
     if (body.diskSpace !== undefined) {
       const raw = body.diskSpace;
@@ -919,7 +1078,6 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     // Numbers and folders validated in one place, so a bad value is rejected before it is stored.
     let runtimePatch: RuntimePatch = {};
     if (body.batchSize !== undefined) runtimePatch.batchSize = body.batchSize as number;
-    if (body.searchConcurrency !== undefined) runtimePatch.searchConcurrency = body.searchConcurrency as number;
     if (body.searchTimeoutMs !== undefined) runtimePatch.searchTimeoutMs = body.searchTimeoutMs as number;
     if (body.libraryDir !== undefined) {
       if (typeof body.libraryDir !== "string") {

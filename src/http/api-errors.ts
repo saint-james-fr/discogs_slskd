@@ -36,6 +36,8 @@ export const API_ERROR = {
   invalidBatchFilter: "That hunt filter is not valid.",
   autoHuntFilterWhileOn: "Turn auto hunt off before changing the filter.",
   invalidAutoHuntShape: "Auto hunt settings are incomplete.",
+  invalidTransferSettingsShape: "Transfer timeout settings are incomplete.",
+  invalidSearchTuningShape: "Search limit settings are incomplete.",
   invalidStatusFilter: "That status filter is not recognized.",
   invalidLaneFilter: "That lane is not recognized.",
   invalidListSort: "That sort order is not recognized.",

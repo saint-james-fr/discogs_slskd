@@ -4,11 +4,21 @@ import { SEARCHABLE_STATUSES } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { selectionWhere, type SelectionFilter } from "../releases/list-releases.ts";
 
-const AUTO_HUNT_DEFAULT_SEARCH: readonly ReleaseStatus[] = [
+/** Same “need search” slice as bulk hunt when the filter has no status tab (scoped auto-hunt spec). */
+const AUTO_HUNT_DEFAULT_HUNT_STATUSES: readonly ReleaseStatus[] = [
   RELEASE_STATUS.not_searched,
   RELEASE_STATUS.no_good_match,
   RELEASE_STATUS.failed,
 ];
+
+/** Collection scope (decades, genres, …) without the status tab — used when a hunt finishes and status moves on. */
+export const scopeWithoutStatus = (filter: SelectionFilter): SelectionFilter => {
+  const { status: _s, statuses: _ss, ...rest } = filter;
+  return rest;
+};
+
+export const releaseMatchesScope = (db: DatabaseSync, releaseId: number, filter: SelectionFilter): boolean =>
+  releaseMatchesFilter(db, releaseId, scopeWithoutStatus(filter));
 
 export const huntStatusesForAuto = (filter: SelectionFilter): ReleaseStatus[] => {
   if (filter.status !== undefined) {
@@ -20,18 +30,15 @@ export const huntStatusesForAuto = (filter: SelectionFilter): ReleaseStatus[] =>
       (status) => status !== RELEASE_STATUS.candidates_found && SEARCHABLE_STATUSES.includes(status),
     );
   }
-  return [...AUTO_HUNT_DEFAULT_SEARCH];
+  return [...AUTO_HUNT_DEFAULT_HUNT_STATUSES];
 };
 
-export const downloadStatusesForAuto = (filter: SelectionFilter): ReleaseStatus[] => {
-  if (filter.status !== undefined) {
-    return filter.status === RELEASE_STATUS.candidates_found ? [filter.status] : [];
-  }
-  if (filter.statuses !== undefined) {
-    return filter.statuses.filter((status) => status === RELEASE_STATUS.candidates_found);
-  }
-  return [RELEASE_STATUS.candidates_found];
-};
+const downloadScopeFilter = (filter: SelectionFilter): SelectionFilter =>
+  filter.status === RELEASE_STATUS.candidates_found || filter.statuses?.includes(RELEASE_STATUS.candidates_found)
+    ? filter
+    : { ...scopeWithoutStatus(filter), statuses: [RELEASE_STATUS.candidates_found] };
+
+export const downloadStatusesForAuto = (filter: SelectionFilter): ReleaseStatus[] => [RELEASE_STATUS.candidates_found];
 
 const filterWithStatuses = (filter: SelectionFilter, statuses: ReleaseStatus[]): SelectionFilter | null => {
   if (statuses.length === 0) return null;
@@ -72,7 +79,8 @@ export const selectIdsForDownloadStatuses = (
   filter: SelectionFilter,
   limit: number,
 ): number[] => {
-  const effective = filterWithStatuses(filter, downloadStatusesForAuto(filter));
+  const scoped = downloadScopeFilter(filter);
+  const effective = filterWithStatuses(scoped, downloadStatusesForAuto(filter));
   if (effective === null) return [];
   const { where, params } = selectionWhere(effective);
   const rows = db
@@ -90,7 +98,7 @@ export const autoHuntCounts = (
   filter: SelectionFilter,
 ): { needSearch: number; searching: number; needDownload: number } => {
   const needSearch = selectIdsForHuntStatuses(db, filter, Number.MAX_SAFE_INTEGER).total;
-  const searchFilter = filterWithStatuses(filter, [
+  const searchFilter = filterWithStatuses(scopeWithoutStatus(filter), [
     RELEASE_STATUS.search_queued,
     RELEASE_STATUS.searching,
   ]);
@@ -99,7 +107,7 @@ export const autoHuntCounts = (
     const { where, params } = selectionWhere(searchFilter);
     searching = (db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
   }
-  const downloadFilter = filterWithStatuses(filter, downloadStatusesForAuto(filter));
+  const downloadFilter = filterWithStatuses(downloadScopeFilter(filter), downloadStatusesForAuto(filter));
   let needDownload = 0;
   if (downloadFilter !== null) {
     const { where, params } = selectionWhere(downloadFilter);

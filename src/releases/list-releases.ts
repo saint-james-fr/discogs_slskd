@@ -9,6 +9,7 @@ import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isBelowFloor, tierLabelOf, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
+import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
 import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
 import { type FailureReason } from "./failure-reason.ts";
@@ -635,6 +636,7 @@ const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<
   ];
 
 export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): InboxCounts => {
+  const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
   const countClause = (clause: { sql: string; params: (string | number)[] }): number =>
     (
       db
@@ -644,8 +646,8 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
 
   const library = countClause(inboxLaneClauses("library")[0]!);
   const search_failed = countClause(inboxLaneClauses("search_failed")[0]!);
-  const download_gave_up = countClause(inboxLaneClauses("download_gave_up")[0]!);
-  const handling = countClause(inboxLaneClauses("handling")[0]!);
+  const download_gave_up = countClause(inboxLaneClauses("download_gave_up", maxAutoRetryAttempts)[0]!);
+  const handling = countClause(inboxLaneClauses("handling", maxAutoRetryAttempts)[0]!);
 
   const ids = (
     db
@@ -683,7 +685,9 @@ export const listReleases = (
   const listQuery: ListReleasesQuery = huntQueue
     ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
     : query;
-  const laneClauses = listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane);
+  const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
+  const laneClauses =
+    listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane, maxAutoRetryAttempts);
   const baseClauses =
     listQuery.lane === undefined
       ? [IN_COLLECTION, ...baseClausesOf(listQuery)]
@@ -764,7 +768,7 @@ export const listReleases = (
     toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested, candidateNotes),
   );
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
-    items = items.filter((item) => isInboxLane(listQuery.lane!, item));
+    items = items.filter((item) => isInboxLane(listQuery.lane!, maxAutoRetryAttempts, item));
   }
   if (huntQueue) {
     items = items.filter(isHuntQueueItem);

@@ -259,6 +259,11 @@
   background: transparent;
 }
 
+/* Auto hunt running: success tone on the Hunt → Auto subnav row. */
+.rail .count.auto-on {
+  color: var(--success);
+}
+
 /* Menu button: only the narrow top bar uses it (responsive.css decides when it shows).
    styles.css excludes it from the global `button:not(.rail-parent)` chrome. */
 .rail-toggle {
@@ -299,6 +304,13 @@
   min-height: 0;
   overflow: auto;
   padding: 16px 20px 88px;
+}
+
+/* Help, Statistics, Auto hunt, etc. — same horizontal span as lists and settings chrome. */
+.page-surface {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 /* Below the labelled rail the shell is a single column: the bar takes its content height and the page

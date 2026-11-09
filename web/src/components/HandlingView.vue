@@ -3,8 +3,8 @@ import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import { failureDetail } from "../../../src/releases/failure-reason.ts";
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
-import { MAX_AUTO_RETRY_ATTEMPTS } from "../../../src/settings/auto-retry-settings.ts";
-import { fetchReleases } from "../api.ts";
+import { DEFAULT_MAX_AUTO_RETRY_ATTEMPTS } from "../../../src/settings/auto-retry-settings.ts";
+import { fetchReleases, fetchSettings } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import { useListDensity } from "../use-list-density.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
@@ -30,12 +30,13 @@ const emit = defineEmits<{
 const items = ref<ReleaseListItem[]>([]);
 const loadError = ref<string | null>(null);
 const loading = ref(false);
+const retryMaxAttempts = ref(DEFAULT_MAX_AUTO_RETRY_ATTEMPTS);
 
 // The row already says the download stopped, so this line only adds how far the automatic retries have got and
 // why. The message goes through failureDetail so a row never shows the raw error the server stored.
 const handlingDetail = (item: ReleaseListItem): string => {
   const why = failureDetail(item.statusMessage, item.failureReason);
-  const tries = `Try ${item.autoRetryCount} of ${MAX_AUTO_RETRY_ATTEMPTS}`;
+  const tries = `Try ${item.autoRetryCount} of ${retryMaxAttempts.value}`;
   return why === "" ? tries : `${tries} · ${why}`;
 };
 
@@ -76,7 +77,14 @@ watch(
   () => props.refreshToken,
   () => void load(),
 );
-onMounted(load);
+onMounted(() => {
+  void load();
+  void fetchSettings()
+    .then((settings) => {
+      retryMaxAttempts.value = settings.autoRetry.maxAttempts;
+    })
+    .catch(() => undefined);
+});
 </script>
 
 <template>

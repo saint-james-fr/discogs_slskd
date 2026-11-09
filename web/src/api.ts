@@ -4,6 +4,7 @@ import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { DecadeFilter, ListReleasesResult, SortKey } from "../../src/releases/list-releases.ts";
 import type { InboxCounts, InboxLane } from "../../src/releases/inbox-lanes.ts";
 import type { MonitorSnapshot } from "../../src/monitor/monitor-snapshot.ts";
+import type { StatisticsSnapshot } from "../../src/statistics/build-statistics-snapshot.ts";
 import type { ReleaseDetail } from "../../src/releases/release-detail.ts";
 import type { Resolution } from "../../src/search/resolution.ts";
 import type { SettingsResponse } from "../../src/app.ts";
@@ -196,6 +197,39 @@ export const fetchSearchQueue = (): Promise<SearchQueueSummary> => getJson("/api
 
 export const fetchMonitor = (): Promise<MonitorSnapshot> => getJson("/api/monitor");
 
+export type RecoverStuckSearchesResult = {
+  interruptedSearches: number;
+  resetSearching: number;
+  markedFailed: number;
+  affectedReleaseIds: number[];
+};
+
+export const recoverStuckSearches = (): Promise<RecoverStuckSearchesResult> =>
+  postJson("/api/maintenance/recover-stuck-searches");
+
+export type { PendingWorkSnapshot } from "../../src/maintenance/pending-work.ts";
+export type { CancelAllDownloadsResult } from "../../src/downloads/cancel-all-downloads.ts";
+export type { StopAutomationResult } from "../../src/maintenance/stop-automation.ts";
+
+export const fetchPendingWork = () =>
+  getJson<import("../../src/maintenance/pending-work.ts").PendingWorkSnapshot>("/api/maintenance/pending-work");
+
+export const clearSearchQueue = () =>
+  postJson<import("../../src/batches/batch-runner.ts").FlushSearchQueueResult>("/api/maintenance/clear-search-queue");
+
+export const cancelAllDownloads = () =>
+  postJson<import("../../src/downloads/cancel-all-downloads.ts").CancelAllDownloadsResult>(
+    "/api/maintenance/cancel-all-downloads",
+  );
+
+export const stopAutomation = (body: { cancelDownloads?: boolean }) =>
+  postJson<import("../../src/maintenance/stop-automation.ts").StopAutomationResult>(
+    "/api/maintenance/stop-automation",
+    body,
+  );
+
+export const fetchStatistics = (): Promise<StatisticsSnapshot> => getJson("/api/statistics");
+
 export const fetchReleases = (query: ReleasesQuery): Promise<ListReleasesResult> =>
   getJson(`/api/releases?${toQueryString(query)}`);
 
@@ -370,7 +404,6 @@ export const pickFolder = async (startDir: string): Promise<PickFolderResult> =>
 // Runtime settings that live in the database, so the wizard and Settings write the same values.
 export type RuntimeSettingsPatch = {
   batchSize?: number;
-  searchConcurrency?: number;
   searchTimeoutMs?: number;
   libraryDir?: string;
   discogs?: { username: string; token: string } | null;
@@ -384,6 +417,8 @@ export const saveSettings = async (
       pageSize?: PageSize;
       autoRetry?: Partial<AutoRetrySettings>;
       diskSpace?: Partial<DiskSpaceSettings>;
+      transfers?: Partial<SettingsResponse["transfers"]>;
+      searchTuning?: Partial<SettingsResponse["searchTuning"]>;
     },
 ): Promise<SettingsResponse> => {
   const response = await fetch("/api/settings", {
