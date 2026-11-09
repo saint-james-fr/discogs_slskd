@@ -92,6 +92,11 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         Moving slskd’s download folders works the same way: set the new paths in Settings, restart so Docker picks up the
         bind mounts, then move any files from the old locations if you still need them.
       </p>
+      <p>
+        If a banner says a library or download folder could not be read, macOS cannot see that path (unmounted NAS, asleep
+        volume, wrong path). Remount the disk or fix the path under Settings → Library files; downloads resume on their own
+        when the folder is readable again.
+      </p>
     </section>
 
     <section class="help-section">

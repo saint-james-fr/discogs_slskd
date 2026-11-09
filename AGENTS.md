@@ -33,6 +33,12 @@ Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/vers
 
 Full rule: `.cursor/rules/live-updates-events.mdc`.
 
+### Volume / folder offline
+
+Before poll-time code marks a download **failed** because a file path is missing, `readVolumeReachability` must be OK (`src/downloads/volume-reachability.ts`). If any configured root (downloads, incomplete, library) is unreadable, do not run `coverCompletedRows`, `settleRelease`, or `failOverRelease` from `pollDownloads`; block new queues with `requireReachableVolumes`. On recovery (or startup `recover()` when paths are readable), run `healVolumeOutage` — same spirit as Redis `pausedLastPoll` when telemetry is down.
+
+**slskd batch 404:** `getBatch` 404 is debounced (`batch-404-debounce.ts`, 3 polls) before rows get `This transfer was lost`; a successful fetch clears the counter.
+
 ## Layers
 
 ```

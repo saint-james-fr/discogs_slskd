@@ -7,6 +7,13 @@ import { settleRelease } from "./settle-release.ts";
 import { cancelDownloads, type CancelResult } from "./cancel-downloads.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { diskSpaceMessage, readDiskSpace, requireFreeSpace, type DiskSpaceReport } from "./disk-guard.ts";
+import { healVolumeOutage } from "./heal-volume-outage.ts";
+import {
+  readVolumeReachability,
+  requireReachableVolumes,
+  volumeOutageMessage,
+  type VolumePaths,
+} from "./volume-reachability.ts";
 import { createLinkMonitor } from "./link-check.ts";
 import { skippedPeersAmong } from "./offline-peers.ts";
 import { markInterruptedDownloads, pollDownloads } from "./poll-downloads.ts";
@@ -60,9 +67,19 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
   const linkMonitor = createLinkMonitor({ db: deps.db, client: deps.client, clock: deps.clock });
   // The disk guard reads both folders, so a release staged on one volume and moved to another is checked twice.
   const dirs = { downloadsDir: deps.downloadsDir, libraryDir: deps.libraryDir };
-  const guard = (): void => requireFreeSpace(deps.db, dirs, deps.freeSpace);
+  const volumePaths = (): VolumePaths => ({
+    downloadsDir: deps.downloadsDir,
+    libraryDir: deps.libraryDir,
+    incompleteDir: deps.incompleteDir,
+  });
+  const guard = (): void => {
+    requireReachableVolumes(volumePaths(), deps.freeSpace);
+    requireFreeSpace(deps.db, dirs, deps.freeSpace);
+  };
   // One line per outage, not one per poll: auto-retry runs every few seconds and would otherwise repeat it.
   let diskFullLogged = false;
+  let pathsOfflineLogged = false;
+  let pathsWereOffline = false;
   const noteDiskFull = (): void => {
     if (diskFullLogged) return;
     diskFullLogged = true;
@@ -120,6 +137,31 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     cancel: (releaseId) => cancelDownloads(deps, releaseId),
     // The link is checked first, so a return from an outage clears the skips before the downloads are polled.
     pollOnce: async () => {
+      const reachability = readVolumeReachability(volumePaths(), deps.freeSpace);
+      const pathsOffline = !reachability.ok;
+
+      if (pathsOffline) {
+        if (!pathsOfflineLogged) {
+          pathsOfflineLogged = true;
+          logActivity(deps.db, {
+            level: "warn",
+            scope: "download",
+            releaseId: null,
+            message: volumeOutageMessage(reachability),
+          });
+        }
+        pathsWereOffline = true;
+        await linkMonitor.check();
+        await pollDownloads(deps, { pathsOffline: true });
+        return;
+      }
+
+      if (pathsWereOffline) {
+        pathsWereOffline = false;
+        pathsOfflineLogged = false;
+        healVolumeOutage(deps);
+      }
+
       await linkMonitor.check();
       await pollDownloads(deps);
       // Auto-retry is a timer, so a full disk must pause it rather than make it fail loudly every few seconds.
@@ -139,12 +181,8 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     diskSpace: () => readDiskSpace(deps.db, dirs, deps.freeSpace),
     recover: () => {
       const interrupted = markInterruptedDownloads(deps);
-      const stuck = deps.db
-        .prepare("SELECT release_id FROM releases WHERE status = 'failed' AND failure_reason = ?")
-        .all(FAILURE_REASON.library_move) as { release_id: number }[];
-      for (const { release_id } of stuck) {
-        reconcileCompletedCopies(deps, release_id);
-        settleRelease(deps, release_id);
+      if (readVolumeReachability(volumePaths(), deps.freeSpace).ok) {
+        healVolumeOutage(deps);
       }
       return interrupted;
     },

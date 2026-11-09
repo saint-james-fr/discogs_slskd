@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync
 import { dirname, join } from "node:path";
 
 import type { DownloadDeps } from "../downloads/deps.ts";
+import { readVolumeReachability, volumeOutageMessage } from "../downloads/volume-reachability.ts";
 import { cleanFileName, pickAlbumFolder, uniqueFilePath } from "./library-path.ts";
 
 type ReleaseRow = {
@@ -57,6 +58,18 @@ const claimedFolders = (db: DownloadDeps["db"], exceptReleaseId: number): Set<st
 // Moves every completed file of a release into its library folder. Files already moved by an
 // earlier attempt are skipped, so a failed move can be retried. The caller sets the release status.
 export const finalizeRelease = (deps: DownloadDeps, releaseId: number): FinalizeResult => {
+  const reachability = readVolumeReachability(
+    {
+      downloadsDir: deps.downloadsDir,
+      libraryDir: deps.libraryDir,
+      incompleteDir: deps.incompleteDir,
+    },
+    deps.freeSpace,
+  );
+  if (!reachability.ok) {
+    throw new Error(volumeOutageMessage(reachability));
+  }
+
   const { db } = deps;
   const release = db
     .prepare("SELECT artist_normalized, title, library_path FROM releases WHERE release_id = ?")

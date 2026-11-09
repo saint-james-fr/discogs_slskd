@@ -16,10 +16,22 @@ type CompletedRow = {
 
 const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
 
-const sourceReady = (deps: DownloadDeps, row: CompletedRow): boolean => {
+type SourceRow = Pick<CompletedRow, "staging_dir" | "local_path" | "remote_filename">;
+
+// Staging, local_path, or a library_files row for this track counts as on disk.
+export const rowSourceReady = (deps: DownloadDeps, releaseId: number, row: SourceRow): boolean => {
   if (row.local_path !== null && existsSync(row.local_path)) return true;
-  if (row.staging_dir === null) return false;
-  return existsSync(join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename)));
+  if (row.staging_dir !== null) {
+    if (existsSync(join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename)))) return true;
+  }
+  const want = baseNameOf(row.remote_filename);
+  const files = deps.db
+    .prepare("SELECT path FROM library_files WHERE release_id = ?")
+    .all(releaseId) as { path: string }[];
+  return files.some((file) => {
+    const name = file.path.split(/[\\/]/).pop() ?? file.path;
+    return name === want && existsSync(file.path);
+  });
 };
 
 // Duplicate completed rows (hedging, failover, re-queue) share a track. Keep one copy that is still on disk;
@@ -53,7 +65,7 @@ export const reconcileCompletedCopies = (deps: DownloadDeps, releaseId: number):
   let changes = 0;
 
   for (const group of byTrack.values()) {
-    const ready = group.filter((row) => sourceReady(deps, row));
+    const ready = group.filter((row) => rowSourceReady(deps, releaseId, row));
     if (ready.length > 0) {
       const keeper = ready.reduce((left, right) => (left.id < right.id ? left : right));
       for (const row of group) {

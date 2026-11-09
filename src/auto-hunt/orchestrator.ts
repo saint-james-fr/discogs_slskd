@@ -5,6 +5,7 @@ import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import type { DownloadService } from "../downloads/download-service.ts";
 import { queueBestCandidates } from "../downloads/bulk-downloads.ts";
 import { readDiskSpace, type DiskGuardDirs, type FreeSpaceReader } from "../downloads/disk-guard.ts";
+import { readVolumeReachability, volumeOutageMessage, type VolumePaths } from "../downloads/volume-reachability.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { loadAutoHuntSettings, type AutoHuntSettings } from "../settings/auto-hunt-settings.ts";
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
@@ -21,6 +22,7 @@ export type AutoHuntCounts = {
   searching: number;
   needDownload: number;
   diskBlocking: boolean;
+  pathsBlocking: boolean;
 };
 
 export type AutoHuntOrchestrator = {
@@ -37,6 +39,7 @@ type AutoHuntDeps = {
   getRunner: () => BatchRunner | null;
   getDownloads: () => DownloadService | null;
   dirs: DiskGuardDirs;
+  incompleteDir?: string;
   freeSpace?: FreeSpaceReader;
 };
 
@@ -45,14 +48,25 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
 
   const settings = (): AutoHuntSettings => loadAutoHuntSettings(deps.db);
 
+  const volumePaths = (): VolumePaths => ({
+    downloadsDir: deps.dirs.downloadsDir,
+    libraryDir: deps.dirs.libraryDir,
+    incompleteDir: deps.incompleteDir,
+  });
+
+  const isPathsBlocking = (): boolean => !readVolumeReachability(volumePaths(), deps.freeSpace).ok;
+
   const isDiskBlocking = (): boolean => {
     const report = readDiskSpace(deps.db, deps.dirs, deps.freeSpace);
     const guard = loadDiskSpaceSettings(deps.db);
     return guard.enabled && !report.ok;
   };
 
+  const isInfrastructureBlocking = (): boolean => isPathsBlocking() || isDiskBlocking();
+
   const pausedReason = (): string | null => {
     if (!settings().enabled) return null;
+    if (isPathsBlocking()) return volumeOutageMessage(readVolumeReachability(volumePaths(), deps.freeSpace));
     if (isDiskBlocking()) return "Disk space guard: not enough free space for auto hunts and downloads.";
     return null;
   };
@@ -60,7 +74,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
   const runTopUp = (): void => {
     if (topUpBusy) return;
     const current = settings();
-    if (!current.enabled || isDiskBlocking()) return;
+    if (!current.enabled || isInfrastructureBlocking()) return;
     const runner = deps.getRunner();
     if (runner === null) return;
     const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, Number.MAX_SAFE_INTEGER);
@@ -83,7 +97,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
 
   const sweepDownloads = (): void => {
     const current = settings();
-    if (!current.enabled || isDiskBlocking()) return;
+    if (!current.enabled || isInfrastructureBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
     const ids = selectIdsForDownloadStatuses(deps.db, current.filter, Number.MAX_SAFE_INTEGER);
@@ -102,7 +116,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
   };
 
   const tryDownloadOne = (releaseId: number): void => {
-    if (!settings().enabled || isDiskBlocking()) return;
+    if (!settings().enabled || isInfrastructureBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
     void queueBestCandidates(deps.db, downloads, [releaseId]).then((result) => {
@@ -123,7 +137,11 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       const current = settings();
       return {
         ...current,
-        counts: { ...autoHuntCounts(deps.db, current.filter), diskBlocking: isDiskBlocking() },
+        counts: {
+          ...autoHuntCounts(deps.db, current.filter),
+          diskBlocking: isDiskBlocking(),
+          pathsBlocking: isPathsBlocking(),
+        },
         pausedReason: pausedReason(),
       };
     },

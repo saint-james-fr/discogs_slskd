@@ -196,11 +196,29 @@ button.danger {
   }
 }
 
-/* Thin transfer bar. Used for every download progress readout. */
+/* Transfer bar — native <progress> with an explicit track and fill (accent-color alone is too faint). */
 progress.bar {
   display: block;
   width: 100%;
-  height: 4px;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--hover);
+}
+progress.bar::-webkit-progress-bar {
+  background: var(--hover);
+  border-radius: 3px;
+}
+progress.bar::-webkit-progress-value {
+  background: var(--accent-text);
+  border-radius: 3px;
+  transition: width 200ms linear;
+}
+progress.bar::-moz-progress-bar {
+  background: var(--accent-text);
+  border-radius: 3px;
 }
 
 :focus-visible {

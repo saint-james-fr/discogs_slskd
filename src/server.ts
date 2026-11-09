@@ -97,6 +97,7 @@ autoHunt = slskdClient
       getRunner: () => batchRunner,
       getDownloads: () => downloadService,
       dirs: { downloadsDir: config.downloadsDir, libraryDir: config.libraryDir },
+      incompleteDir: config.incompleteDir,
     })
   : null;
 

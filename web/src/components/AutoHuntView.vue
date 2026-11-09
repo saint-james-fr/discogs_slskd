@@ -316,6 +316,7 @@ onMounted(() => void load());
           <span class="pill" :class="snapshot.enabled ? 'tone-done' : 'tone-waiting'">
             {{ snapshot.enabled ? "Auto on" : "Auto off" }}
           </span>
+          <span v-if="snapshot.counts.pathsBlocking" class="pill tone-attention">Folders offline</span>
           <span v-if="snapshot.counts.diskBlocking" class="pill tone-attention">Disk guard</span>
         </header>
 

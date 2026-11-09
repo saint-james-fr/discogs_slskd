@@ -18,6 +18,7 @@ import {
   cancelDownloads,
   fetchActiveDownloads,
   fetchAutoHunt,
+  fetchDiskSpace,
   fetchConfig,
   fetchOnboarding,
   fetchInboxCounts,
@@ -254,6 +255,17 @@ const releaseTabTitle = ref<string | null>(null);
 const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
+const volumePathsNotice = ref<string | null>(null);
+
+const loadVolumePaths = async (): Promise<void> => {
+  try {
+    const report = await fetchDiskSpace();
+    volumePathsNotice.value =
+      report.pathsReachable === false ? (report.pathOutageMessage ?? "A library or download folder could not be read.") : null;
+  } catch {
+    volumePathsNotice.value = null;
+  }
+};
 
 watch(batchNotice, (message) => {
   if (message === null) return;
@@ -282,6 +294,18 @@ const closeReview = (): void => {
   reviewReleaseId.value = null;
   releaseTabTitle.value = null;
   window.history.replaceState(null, "", `${pathForView()}${window.location.search}`);
+};
+
+// Sidebar and palette navigation push a new path without popstate; keep the review panel in sync.
+const syncReleaseReviewFromLocation = (): void => {
+  const releaseId = parseReleaseId(window.location.pathname);
+  if (releaseId === null) {
+    reviewReleaseId.value = null;
+    releaseTabTitle.value = null;
+    return;
+  }
+  reviewReleaseId.value = releaseId;
+  releaseTabTitle.value ??= releaseTitleFromLists(releaseId);
 };
 
 const pathForView = (): string => {
@@ -430,6 +454,7 @@ const showHuntStage = (stage: HuntStage): void => {
   }
   if (normalizePath(window.location.pathname) !== path) {
     window.history.pushState(null, "", path);
+    syncReleaseReviewFromLocation();
   }
   writeUrl();
   syncDocumentTitle();
@@ -728,7 +753,7 @@ const loadInboxCounts = async (): Promise<void> => {
 
 const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
-  await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts(), loadAutoHuntStatus()]);
+  await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts(), loadAutoHuntStatus(), loadVolumePaths()]);
 };
 const releaseTitleFromLists = (releaseId: number): string | null => {
   const hit =
@@ -812,6 +837,7 @@ const showNeedsYouLane = (lane: InboxLane): void => {
   }
   if (normalizePath(window.location.pathname) !== path) {
     window.history.pushState(null, "", path);
+    syncReleaseReviewFromLocation();
   }
   syncDocumentTitle();
 };
@@ -1108,6 +1134,7 @@ const pickSort = (sort: SortKey): void => {
 // `restore` is for back, forward and a cold load: the filters have just been read out of the URL, so the reset a
 // nav click wants would throw them away and writeUrl would then erase them from the address bar too.
 const activate = (next: AppView, restore = false): void => {
+  syncReleaseReviewFromLocation();
   if (next === view.value && next !== "hunt") return;
   view.value = next;
   showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
@@ -1136,6 +1163,7 @@ const navigateFromStatistics = (target: StatisticsNavTarget): void => {
   showDiagnostics.value = false;
   clearSelection();
   window.history.pushState(null, "", statisticsNavHref(target));
+  syncReleaseReviewFromLocation();
   syncDocumentTitle();
   void refreshAll();
 };
@@ -1150,6 +1178,7 @@ const navigateFromHelp = (target: HelpNavTarget): void => {
       showDiagnostics.value = false;
       clearSelection();
       window.history.pushState(null, "", helpNavHref(target));
+      syncReleaseReviewFromLocation();
       syncDocumentTitle();
       void refreshAll();
       return;
@@ -1177,7 +1206,14 @@ const navigateFromHelp = (target: HelpNavTarget): void => {
 };
 
 const showView = (next: AppView): void => {
-  if (next === view.value && next !== "hunt") return;
+  if (next === view.value && next !== "hunt") {
+    if (reviewReleaseId.value !== null) {
+      window.history.pushState(null, "", `${pathOf(next)}`);
+      syncReleaseReviewFromLocation();
+      syncDocumentTitle();
+    }
+    return;
+  }
   if (next === "needs-you") {
     showNeedsYouDefault();
     return;
@@ -1400,7 +1436,7 @@ const refreshLive = async (): Promise<void> => {
     do {
       liveAgain = false;
       const previousCounts = JSON.stringify(counts.value);
-      await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadAutoHuntStatus()]);
+      await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadAutoHuntStatus(), loadVolumePaths()]);
       // A status change can move a release into or out of another view, so the Failed view reloads too.
       if (JSON.stringify(counts.value) !== previousCounts) refreshToken.value += 1;
     } while (liveAgain);
@@ -1697,6 +1733,7 @@ const leaveSetup = async (): Promise<void> => {
         @dragover.prevent
         @drop.prevent="onMainCsvDrop"
       >
+    <p v-if="volumePathsNotice" class="header-notice error" role="alert">{{ volumePathsNotice }}</p>
     <p v-if="headerNotice" class="header-notice error" role="alert">{{ headerNotice }}</p>
 
     <ReleasePanel

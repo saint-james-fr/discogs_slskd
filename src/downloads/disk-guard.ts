@@ -45,6 +45,9 @@ export type DiskSpaceReport = {
   ok: boolean;
   // The readable volume with the least space left. What the warning names.
   tightest: VolumeSpace | null;
+  // Filled when the client asks for folder reachability (GET /api/disk-space).
+  pathsReachable?: boolean;
+  pathOutageMessage?: string | null;
 };
 
 const VOLUMES: readonly { id: VolumeSpace["id"]; label: string; key: keyof DiskGuardDirs }[] = [

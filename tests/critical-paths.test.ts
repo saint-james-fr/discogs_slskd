@@ -9,6 +9,7 @@ import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner
 import type { AppConfig } from "../src/config.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
+import { GB_BYTES, type FreeSpaceReader } from "../src/downloads/disk-guard.ts";
 import { parseCollectionCsv } from "../src/import/parse-collection-csv.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import type { ReleaseDetail } from "../src/releases/release-detail.ts";
@@ -144,7 +145,8 @@ describe("critical paths", () => {
       fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
       const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
       telemetry = createMemoryTelemetry();
-      service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir });
+      const freeSpace: FreeSpaceReader = () => ({ freeBytes: 500 * GB_BYTES, totalBytes: 1000 * GB_BYTES });
+      service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir, freeSpace });
       runner = createBatchRunner({
         db,
         batchSize: 25,
@@ -156,6 +158,7 @@ describe("critical paths", () => {
         batchRunner: runner,
         downloadService: service,
         telemetry,
+        freeSpace,
       });
       await app.ready();
     });

@@ -19,6 +19,7 @@
     "build": "yarn build:versio && yarn write-build-info && yarn build:web && tsx scripts/build-electron.ts",
     "electron:dev": "yarn build && electron .",
     "dist:mac": "yarn build && electron-builder --config electron-builder.json --mac",
+    "dist:mac:archive": "bash scripts/dist-mac-archive.sh",
     "test": "vitest run",
     "test:critical": "vitest run tests/critical-paths.test.ts",
     "hooks:install": "git config core.hooksPath .githooks",

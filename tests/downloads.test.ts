@@ -9,6 +9,7 @@ import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner
 import type { AppConfig } from "../src/config.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
+import { GB_BYTES, type FreeSpaceReader } from "../src/downloads/disk-guard.ts";
 import { DownloadError } from "../src/downloads/queue-downloads.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import { safePathSegment } from "../src/library/library-path.ts";
@@ -59,7 +60,8 @@ describe("downloads from a candidate", () => {
     fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
     const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
     telemetry = createMemoryTelemetry();
-    service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir });
+    const freeSpace: FreeSpaceReader = () => ({ freeBytes: 500 * GB_BYTES, totalBytes: 1000 * GB_BYTES });
+    service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir, freeSpace });
     runner = createBatchRunner({
       db,
       batchSize: 25,
@@ -236,6 +238,10 @@ describe("downloads from a candidate", () => {
     await service.queue(release.releaseId, { candidateId: candidate?.id ?? 0 });
 
     db.prepare("UPDATE downloads SET slskd_batch_id = 'missing-batch' WHERE release_id = ?").run(release.releaseId);
+    await service.pollOnce();
+    await service.pollOnce();
+    expect(releaseStatus(release.releaseId).status).not.toBe("failed");
+
     await service.pollOnce();
 
     expect(releaseStatus(release.releaseId).status).toBe("failed");

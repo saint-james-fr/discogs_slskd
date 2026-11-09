@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { onClickOutside, useElementBounding, useEventListener, useMediaQuery } from "@vueuse/core";
 import { computed, ref } from "vue";
 
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { formatDuration, formatSpeed } from "../format.ts";
 import ManualSearchForm from "./ManualSearchForm.vue";
 import MovesOnCountdown from "./MovesOnCountdown.vue";
+
+// Virtual rows share one height on wide layouts; an inline editor would be clipped or overlap the next row.
+const DESKTOP_VIRTUAL_QUERY = "(min-width: 641px)";
 
 const props = defineProps<{
   item: ReleaseListItem;
@@ -33,7 +37,43 @@ const emit = defineEmits<{
 }>();
 
 const isEditing = ref(false);
+const releaseRef = ref<HTMLElement | null>(null);
+const editorRef = ref<HTMLElement | null>(null);
+const isDesktopVirtual = useMediaQuery(DESKTOP_VIRTUAL_QUERY);
+const rowBounds = useElementBounding(releaseRef, { windowScroll: true, windowResize: true });
 const SHOW_ROW_THUMBS = true;
+
+const showSearchEditor = computed(
+  () => isEditing.value && (props.item.status === "no_good_match" || props.item.next.kind === "fix_terms"),
+);
+const floatSearchEditor = computed(() => isDesktopVirtual.value && showSearchEditor.value);
+const inlineSearchEditor = computed(() => !isDesktopVirtual.value && showSearchEditor.value);
+
+const floatedEditorStyle = computed((): Record<string, string> => {
+  const pad = 8;
+  const width = Math.min(Math.max(rowBounds.width.value, 280), 520);
+  let left = rowBounds.left.value;
+  if (typeof window !== "undefined") {
+    left = Math.min(left, window.innerWidth - width - pad);
+    left = Math.max(pad, left);
+  }
+  return {
+    top: `${rowBounds.bottom.value + 4}px`,
+    left: `${left}px`,
+    width: `${width}px`,
+  };
+});
+
+onClickOutside(
+  editorRef,
+  () => {
+    if (floatSearchEditor.value) isEditing.value = false;
+  },
+  { ignore: [releaseRef] },
+);
+useEventListener(window, "keydown", (event: KeyboardEvent) => {
+  if (event.key === "Escape" && floatSearchEditor.value) isEditing.value = false;
+});
 
 const onThumbDragStart = (event: DragEvent): void => {
   const transfer = event.dataTransfer;
@@ -62,30 +102,55 @@ const onTitleClick = (event: MouseEvent): void => {
   emit("review");
 };
 
-const percent = computed(() => {
+const trackPercent = computed(() => {
   const progress = props.item.progress;
-  if (progress === null || progress.bytesTotal === 0) return 0;
+  if (progress === null || progress.filesTotal === 0) return 0;
+  return Math.floor((progress.filesDone / progress.filesTotal) * 100);
+});
+
+const bytePercent = computed(() => {
+  const progress = props.item.progress;
+  if (progress === null || progress.bytesTotal === 0) return null;
   return Math.floor((progress.bytesDone / progress.bytesTotal) * 100);
 });
 
+// Bytes when slskd is reporting them; otherwise finished tracks so the bar matches "2 of 7 tracks".
+const barPercent = computed(() => bytePercent.value ?? trackPercent.value);
+
 const showTransferProgress = computed(() => {
   const { progress, status } = props.item;
-  if (progress === null || progress.bytesTotal === 0) return false;
-  return status === "downloading" || status === "queued";
+  if (progress === null) return false;
+  if (status !== "downloading" && status !== "queued") return false;
+  return progress.filesTotal > 0 || progress.bytesTotal > 0;
 });
 
 const transferDetail = computed(() => {
   const { next, progress, movesOn, status } = props.item;
-  if (next.detail !== "") return next.detail;
-  if (progress === null) return "";
-  if (status === "queued") return `${progress.filesTotal} files waiting for the peer`;
-  if (status !== "downloading") return "";
-  const parts = [`${progress.filesDone} of ${progress.filesTotal} files`, `${percent.value}%`];
-  parts.push(progress.speedBps > 0 ? formatSpeed(progress.speedBps) : "starting…");
-  if (progress.etaSeconds !== null) parts.push(`about ${formatDuration(progress.etaSeconds)} left`);
-  let line = parts.join(" · ");
-  if (movesOn !== null) line += " · trying another source soon";
-  return line;
+  if (progress === null) return next.detail;
+
+  if (status === "queued") {
+    const n = progress.filesTotal;
+    const waiting =
+      n > 0 ? `${n} ${n === 1 ? "track" : "tracks"} waiting for the peer` : "Waiting for the peer";
+    return waiting;
+  }
+
+  if (status === "downloading") {
+    const parts: string[] = [];
+    if (progress.filesTotal > 0) {
+      parts.push(
+        `${progress.filesDone} of ${progress.filesTotal} ${progress.filesTotal === 1 ? "track" : "tracks"}`,
+      );
+    }
+    if (bytePercent.value !== null) parts.push(`${bytePercent.value}%`);
+    parts.push(progress.speedBps > 0 ? formatSpeed(progress.speedBps) : "starting…");
+    if (progress.etaSeconds !== null) parts.push(`about ${formatDuration(progress.etaSeconds)} left`);
+    let line = parts.join(" · ");
+    if (movesOn !== null) line += " · trying another source soon";
+    return line;
+  }
+
+  return next.detail;
 });
 
 const showAction = computed(() => props.item.next.label !== "");
@@ -160,7 +225,7 @@ const actionDisabled = computed(() => {
 </script>
 
 <template>
-  <li class="release" :class="{ 'is-selected': selected }">
+  <li ref="releaseRef" class="release" :class="{ 'is-selected': selected }">
     <component
       :is="selectable ? 'label' : 'div'"
       class="release-grid"
@@ -203,13 +268,15 @@ const actionDisabled = computed(() => {
           <span class="state-text">{{ item.next.headline }}</span>
         </span>
         <span v-if="transferDetail" class="state-detail" :title="transferDetail">{{ transferDetail }}</span>
-        <span v-else-if="item.next.detail" class="state-detail" :title="item.next.detail">{{ item.next.detail }}</span>
         <progress
           v-if="showTransferProgress"
           class="bar transfer-bar"
-          :value="percent"
+          :value="barPercent"
           max="100"
-          :aria-label="`${percent}% downloaded`"
+          :aria-valuenow="barPercent"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-label="`Transfer ${barPercent}% complete`"
         />
       </span>
 
@@ -233,7 +300,7 @@ const actionDisabled = computed(() => {
         </button>
       </span>
     </component>
-    <div v-if="isEditing && (item.status === 'no_good_match' || item.next.kind === 'fix_terms')" class="editor">
+    <div v-if="inlineSearchEditor" class="editor">
       <ManualSearchForm
         :initial-query="item.lastSearchQuery ?? ''"
         :busy="searchBusy"
@@ -242,6 +309,25 @@ const actionDisabled = computed(() => {
       />
     </div>
   </li>
+  <Teleport to="body">
+    <div
+      v-if="floatSearchEditor"
+      ref="editorRef"
+      class="search-editor-popover"
+      :style="floatedEditorStyle"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="`Edit search for ${item.artist} — ${item.title}`"
+    >
+      <p class="search-editor-heading muted">{{ item.artist }} — {{ item.title }}</p>
+      <ManualSearchForm
+        :initial-query="item.lastSearchQuery ?? ''"
+        :busy="searchBusy"
+        @submit="(query) => emit('manualSearch', query)"
+        @cancel="isEditing = false"
+      />
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -322,8 +408,26 @@ const actionDisabled = computed(() => {
 .editor {
   padding: 0 6px 10px calc(var(--col-check, 26px) + var(--col-cover, 36px) + 16px);
 }
+.search-editor-popover {
+  position: fixed;
+  z-index: 50;
+  padding: 10px 12px 12px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md, 8px);
+  background: var(--panel);
+  box-shadow: var(--shadow-popover, 0 8px 24px rgb(0 0 0 / 18%));
+}
+.search-editor-heading {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .transfer-bar {
-  margin-top: 4px;
-  max-width: 220px;
+  margin-top: 5px;
+  width: 100%;
+  min-width: 0;
 }
 </style>
