@@ -20,6 +20,7 @@ import {
 } from "./live/stream.ts";
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
+import { runPendingInitialSync } from "./discogs/startup-sync.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
@@ -127,6 +128,10 @@ startStreamReader({
   onChange: live.broadcast,
   onRecovered: live.resyncAll,
 });
+
+// Runs at most once, and only when the setup wizard asked for it. On request, not on every launch: after this,
+// the collection is updated from Settings.
+runPendingInitialSync(db, discogsClient);
 
 await app.listen({ host: config.host, port: config.port });
 console.log(`Listening on http://${config.host}:${config.port} (db: ${config.dbPath})`);

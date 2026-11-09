@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync
 import { dirname, join } from "node:path";
 
 import type { DownloadDeps } from "../downloads/deps.ts";
-import { pickAlbumFolder, uniqueFilePath } from "./library-path.ts";
+import { cleanFileName, pickAlbumFolder, uniqueFilePath } from "./library-path.ts";
 
 type ReleaseRow = {
   artist_normalized: string;
@@ -44,6 +44,16 @@ export const removeIfEmpty = (path: string): void => {
   }
 };
 
+// Folders other releases already own. An unclaimed folder on disk is the user's, so a download joins it.
+const claimedFolders = (db: DownloadDeps["db"], exceptReleaseId: number): Set<string> =>
+  new Set(
+    (
+      db
+        .prepare("SELECT library_path FROM releases WHERE library_path IS NOT NULL AND release_id != ?")
+        .all(exceptReleaseId) as { library_path: string }[]
+    ).map((row) => row.library_path),
+  );
+
 // Moves every completed file of a release into its library folder. Files already moved by an
 // earlier attempt are skipped, so a failed move can be retried. The caller sets the release status.
 export const finalizeRelease = (deps: DownloadDeps, releaseId: number): FinalizeResult => {
@@ -74,6 +84,7 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
     release.title,
     releaseId,
     release.library_path,
+    claimedFolders(db, releaseId),
   );
   mkdirSync(folder, { recursive: true });
   db.prepare("UPDATE releases SET library_path = ? WHERE release_id = ?").run(folder, releaseId);
@@ -97,7 +108,7 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
   // Files from an earlier source stay in the folder. A name already taken gets " (2)" from uniqueFilePath.
   let moved = 0;
   for (const { row, source } of pending) {
-    const target = uniqueFilePath(folder, baseNameOf(row.remote_filename));
+    const target = uniqueFilePath(folder, cleanFileName(baseNameOf(row.remote_filename)));
     moveFile(source, target);
     db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(
       target,

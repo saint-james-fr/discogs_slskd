@@ -342,9 +342,6 @@ onMounted(load);
 .editor {
   padding: 0 4px 10px 38px;
 }
-.muted {
-  color: var(--muted);
-}
 .empty {
   margin: 10px 0 0;
   font-size: 13px;

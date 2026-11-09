@@ -91,10 +91,34 @@ export const stopServer = (): void => {
   clearPid();
 };
 
+// True once that pid is gone, or after the timeout. Polling rather than an `exit` listener because stopServer
+// clears `child` before the event could be observed: the pid is all that outlives it. Exported so the wait can be
+// tested without Electron, which cannot load under vitest.
+export const waitForExit = async (pid: number | null, timeoutMs: number): Promise<void> => {
+  if (pid === null) return;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && isAlive(pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+};
+
 export const isServerRunning = (): boolean => {
   if (child !== null) return true;
   const pid = readPid();
   return pid !== null && isAlive(pid);
+};
+
+// Stops and restarts the API child. Needed once, right after the wizard: the server reads .env at boot, so
+// the slskd key the wizard just wrote does not exist for the running process, and no amount of reloading the
+// window can fix that. The renderer asks for this through the preload bridge.
+export const restartServer = async (url: string, timeoutMs = 30_000): Promise<boolean> => {
+  // The pid is captured before stopping: it is the only handle left once `child` is cleared, and starting the
+  // new process before the old one releases the port would fail to bind.
+  const previous = child?.pid ?? readPid();
+  stopServer();
+  await waitForExit(previous, 5_000);
+  startServer();
+  return waitForHealth(url, timeoutMs);
 };
 
 export const waitForHealth = async (url: string, timeoutMs: number): Promise<boolean> => {

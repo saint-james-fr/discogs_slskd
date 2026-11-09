@@ -190,7 +190,4 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 .actions > * + * {
   margin-left: 6px;
 }
-.muted {
-  color: var(--muted);
-}
 </style>

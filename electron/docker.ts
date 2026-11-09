@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { composeDir, composeProject, dataDir, envFile } from "./paths.ts";
@@ -7,6 +9,28 @@ import { composeDir, composeProject, dataDir, envFile } from "./paths.ts";
 // the Redis stream and the download clocks are state, not cache.
 
 export type ComposeResult = { ok: boolean; output: string };
+
+// macOS starts a double-clicked app with launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), not the shell's, so a
+// `docker` that works in Terminal is invisible here. Docker Desktop writes its CLI to /usr/local/bin on Intel
+// and /opt/homebrew/bin with Homebrew, and keeps a copy inside the app bundle when the privileged symlink step
+// was declined. Appending the directories that really hold a docker binary makes execFile behave like Terminal.
+const DOCKER_BIN_DIRS = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  join(homedir(), ".docker", "bin"),
+  "/Applications/Docker.app/Contents/Resources/bin",
+  join(homedir(), "Applications", "Docker.app", "Contents", "Resources", "bin"),
+];
+
+export const ensureDockerOnPath = (dirs: string[] = DOCKER_BIN_DIRS): string[] => {
+  const current = process.env.PATH ?? "";
+  const known = new Set(current.split(":"));
+  const missing = dirs.filter((dir) => !known.has(dir) && existsSync(join(dir, "docker")));
+  if (missing.length === 0) return [];
+  // Appended, not prepended: a PATH the user already set keeps its order, Docker is only an addition.
+  process.env.PATH = [...current.split(":").filter((entry) => entry !== ""), ...missing].join(":");
+  return missing;
+};
 
 const run = (args: string[]): Promise<ComposeResult> =>
   new Promise((resolve) => {

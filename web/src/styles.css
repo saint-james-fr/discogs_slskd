@@ -1,6 +1,16 @@
-/* Shared look for every view. Colors are pale tints. Components reference these variables. */
+/* Muted secondary text. Global on purpose: it is used in almost every view, and a scoped copy in each one is
+   why the setup wizard once rendered its helper text at full strength. The margin matches the two panels that
+   relied on it; everything else zeroes it on its own containers. */
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0;
+}
 :root {
   color-scheme: light;
+  /* On the root, not body: a form control does not inherit from body, and a browser that ignores a body
+     declaration falls back to serif. Every element below then inherits one family. */
+  font-family: system-ui, sans-serif;
   --text: #1f2328;
   --muted: #6b7280;
   --border: #e8ebf0;
@@ -27,7 +37,17 @@ body {
   margin: 0;
   background: var(--page-bg);
   color: var(--text);
-  font-family: system-ui, sans-serif;
+  font-family: inherit;
+}
+
+/* Controls get the browser's own font (Arial on Chrome, Times on some Linux builds) unless told otherwise.
+   They never inherit from body, which is why a form could render in a different face than its labels. */
+button,
+input,
+select,
+textarea,
+optgroup {
+  font: inherit;
 }
 
 button {

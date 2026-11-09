@@ -56,6 +56,8 @@ import {
 } from "./onboarding/setup.ts";
 import { pickFolder } from "./onboarding/folder-picker.ts";
 import { readPrerequisites } from "./onboarding/prerequisites.ts";
+import { cleanupLibrary } from "./library/cleanup.ts";
+import { fillMissingCovers, readCoverProgress } from "./library/cover-art.ts";
 import { openFolder } from "./system/open-folder.ts";
 
 const MAX_CSV_BYTES = 20 * 1024 * 1024;
@@ -572,6 +574,32 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   app.get("/api/settings", async () => readSettings());
 
+  // Tidies the library this app already wrote. A dry run unless apply is true, since it moves real files.
+  app.post("/api/library/cleanup", async (request, reply) => {
+    const body = (request.body ?? {}) as { apply?: unknown };
+    const libraryDir = runtimeConfig().libraryDir;
+    if (libraryDir.trim() === "") {
+      return reply.code(400).send({ error: "LIBRARY_DIR is not set." });
+    }
+    if (body.apply !== undefined && typeof body.apply !== "boolean") {
+      return reply.code(400).send({ error: "apply must be true or false." });
+    }
+    return cleanupLibrary(db, libraryDir, { apply: body.apply === true });
+  });
+
+  // Embeds the Discogs cover inside the audio files of every downloaded release, then drops stray images there.
+  // Safe to run twice: art already inside a file is left alone.
+  app.post("/api/library/covers", async (_request, reply) => {
+    try {
+      return await fillMissingCovers(db);
+    } catch (error) {
+      return reply.code(503).send({ error: error instanceof Error ? error.message : "Cover pass failed." });
+    }
+  });
+
+  // Progress of that pass, so Settings can show a bar instead of a button that sits there.
+  app.get("/api/library/covers", async () => readCoverProgress());
+
   app.put("/api/settings", async (request, reply) => {
     const body = (request.body ?? {}) as {
       mode?: unknown;
@@ -690,6 +718,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   // Docker, its daemon, and the slskd image, each with a link when something is missing. Read before the
   // wizard asks anything, so a missing prerequisite is not discovered after both passwords are typed.
+  // The image download starts inside this read, so the first response already reports it moving.
   app.get("/api/onboarding/prerequisites", async (request, reply) => {
     const denied = rejectRemote(request, reply);
     if (denied !== null) return denied;

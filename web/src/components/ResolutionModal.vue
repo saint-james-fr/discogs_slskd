@@ -439,11 +439,6 @@ h3 {
 .choose {
   margin-top: auto;
 }
-.muted {
-  color: var(--muted);
-  font-size: 13px;
-  margin: 4px 0;
-}
 .small {
   font-size: 12px;
 }

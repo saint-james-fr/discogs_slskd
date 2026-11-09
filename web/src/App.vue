@@ -1259,7 +1259,6 @@ const leaveSetup = async (): Promise<void> => {
   max-width: 1280px;
   margin: 0 auto;
   padding: 24px 16px 96px;
-  font-family: system-ui, sans-serif;
   color: var(--text);
 }
 .topbar {
@@ -1329,10 +1328,7 @@ const leaveSetup = async (): Promise<void> => {
   font-size: 12px;
   line-height: 1.35;
 }
-.muted {
-  color: var(--muted);
-  font-size: 13px;
-}
+/* Muted secondary text lives in styles.css: one global rule, because every view uses it. */
 /* Search and sort sit under the filter card, in one row, ending where the list ends. */
 .toolbar {
   display: flex;

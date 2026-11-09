@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 
-import { app, BrowserWindow, Menu, shell, type Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, shell, type Tray } from "electron";
 
-import { dockerAvailable, startStack } from "./docker.ts";
+import { dockerAvailable, ensureDockerOnPath, startStack } from "./docker.ts";
 import { appPort, dataDir, envFile } from "./paths.ts";
-import { isServerRunning, startServer, stopServer, waitForHealth } from "./server.ts";
+import { isServerRunning, restartServer, startServer, stopServer, waitForHealth } from "./server.ts";
 import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./tray.ts";
 
 // One instance. A second launch is almost always a stray double-click while the window is hidden, and a
@@ -55,6 +55,10 @@ const createWindow = (): void => {
 const boot = async (): Promise<void> => {
   if (tray !== null) updateTrayTooltip(tray, "starting");
 
+  // Finder gives this process launchd's PATH, which has no Docker in it. Add it before any check, and pass the
+  // result down: the server child inherits process.env, so its own `docker` calls get the same fix.
+  ensureDockerOnPath();
+
   // Before the wizard has run there is no .env, and compose cannot start a stack from nothing. The wizard
   // starts the containers itself once it has written one.
   let dockerOk = await dockerAvailable();
@@ -78,6 +82,23 @@ app.whenReady().then(() => {
   tray = createTray({ open: openWindow, quit: () => app.quit() });
   createWindow();
   void boot();
+});
+
+// The one request the wizard needs from the shell: the server reads .env at boot, so setup can only take
+// effect after the child process is replaced. The window reloads itself once the API is answering again.
+// One restart at a time: two concurrent calls would stop the server the other just started.
+let isRestarting = false;
+ipcMain.handle("darksoulseek:restart-server", async () => {
+  if (isRestarting) return false;
+  isRestarting = true;
+  if (tray !== null) updateTrayTooltip(tray, "starting");
+  try {
+    const healthy = await restartServer(`${serverUrl}/api/health`);
+    if (tray !== null) updateTrayTooltip(tray, healthy ? "ready" : "starting-failed");
+    return healthy;
+  } finally {
+    isRestarting = false;
+  }
 });
 
 // macOS convention: the app stays alive with no window. Quitting is explicit, from the menu bar or Cmd+Q.

@@ -168,7 +168,7 @@ describe("downloads from a candidate", () => {
     expect(libraryFilesIn(folder)).toHaveLength(3);
   });
 
-  it("adds the release id to the folder when the Artist - Title folder already has files", async () => {
+  it("joins an existing Artist - Title folder no release claims instead of creating a twin", async () => {
     const release = firstRelease();
     const plain = join(libraryDir, safePathSegment(`${release.artist} - ${release.title}`));
     mkdirSync(plain, { recursive: true });
@@ -180,9 +180,8 @@ describe("downloads from a candidate", () => {
     await service.pollOnce();
 
     const folder = getReleaseDetail(db, release.releaseId, new Map())?.release.libraryPath ?? "";
-    expect(folder).toBe(`${plain} [${release.releaseId}]`);
-    expect(libraryFilesIn(plain)).toEqual(["already-here.flac"]);
-    expect(libraryFilesIn(folder)).toHaveLength(3);
+    expect(folder).toBe(plain);
+    expect(libraryFilesIn(plain)).toEqual(["01 One.flac", "02 Two.flac", "03 Three.flac", "already-here.flac"]);
   });
 
   it("rejects queueing a release that has no candidates", async () => {

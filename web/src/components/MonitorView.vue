@@ -196,9 +196,6 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
 .monitor {
   margin-top: 16px;
 }
-.muted {
-  color: var(--muted);
-}
 .small {
   font-size: 12px;
 }

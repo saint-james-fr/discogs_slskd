@@ -1,4 +1,5 @@
 import { DOWNLOAD_STATE, type DownloadState } from "../db/schema.ts";
+import { ensureCoverArt } from "../library/cover-art.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { SlskdError } from "../slskd/client.ts";
@@ -222,5 +223,11 @@ export const pollDownloads = async (deps: DownloadDeps): Promise<void> => {
   for (const release of inProgress) {
     settleRelease(deps, release.release_id);
     await failOverRelease(deps, release.release_id);
+    // A release that just finished gets its cover inside the audio files. Not awaited: ffmpeg copies each file,
+    // and art is a nicety rather than a reason to hold up the poll.
+    const settled = deps.db
+      .prepare("SELECT status FROM releases WHERE release_id = ?")
+      .get(release.release_id) as { status: string } | undefined;
+    if (settled?.status === "downloaded") void ensureCoverArt(deps.db, release.release_id).catch(() => false);
   }
 };

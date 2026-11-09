@@ -296,7 +296,4 @@ const removeSelected = (): void => {
   margin: 10px 0 0;
   font-size: 13px;
 }
-.muted {
-  color: var(--muted);
-}
 </style>

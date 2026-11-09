@@ -412,7 +412,6 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   box-shadow: -8px 0 24px rgba(31, 35, 40, 0.08);
   padding: 20px 18px 96px;
   box-sizing: border-box;
-  font-family: system-ui, sans-serif;
   font-size: 14px;
   color: var(--text);
   z-index: 10;
@@ -472,11 +471,6 @@ h3 {
   margin: 18px 0 6px;
   font-size: 14px;
   font-weight: 600;
-}
-.muted {
-  color: var(--muted);
-  font-size: 13px;
-  margin: 4px 0;
 }
 .small {
   font-size: 12px;

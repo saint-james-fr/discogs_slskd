@@ -5,8 +5,11 @@ import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { saveMatchSettings } from "../settings/match-settings.ts";
 import { saveRuntimeSettings } from "../settings/runtime-settings.ts";
+import { markInitialSyncPending } from "../settings/startup-sync.ts";
 import { readSetting, writeSetting } from "../settings/store.ts";
+import type { QualityTier } from "../search/audio.ts";
 import type { SlskdConnection, AppConfig } from "../config.ts";
 
 // First-launch setup. It does the three things nobody types correctly by hand: create the folders,
@@ -75,9 +78,19 @@ export type SetupInput = {
   soulseekPassword: string;
   // Optional: the app runs without them, with enrichment and sync disabled.
   discogs: { username: string; token: string } | null;
+  // Preferences chosen in the wizard's last step. All optional: the defaults are what a first install wants.
+  preferences?: SetupPreferences;
   startContainers: boolean;
   // Required to overwrite an install that already has a different Soulseek account in .env.
   confirmReplace?: boolean;
+};
+
+export type SetupPreferences = {
+  // Worst quality worth downloading. Null means anything.
+  floorTier?: QualityTier | null;
+  // Bring the Discogs collection in at the first launch after setup. A one-shot, not a standing policy:
+  // afterwards the collection is updated from Settings, when the user asks.
+  syncDiscogsNow?: boolean;
 };
 
 export type SetupResult = {
@@ -245,6 +258,13 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
 
   // Everything the app reads can live in the database from here on.
   saveRuntimeSettings(db, { libraryDir, discogs: input.discogs });
+  if (input.preferences?.floorTier !== undefined) {
+    saveMatchSettings(db, { floorTier: input.preferences.floorTier });
+  }
+  if (input.preferences?.syncDiscogsNow === true) {
+    // Not a sync here: the Discogs client does not exist yet in this process. The next boot reads the flag.
+    markInitialSyncPending(db);
+  }
 
   const connection: SlskdConnection = { baseUrl: slskdUrl, apiKey };
   const probe = options.probe ?? ((target: SlskdConnection) => probeSlskd(target, 20, 1_500));
@@ -276,7 +296,7 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   writeSetting(db, ONBOARDING_DONE_KEY, "1");
   const message = input.startContainers
     ? slskdReachable
-      ? "slskd answered and is logged in to Soulseek. Restart the app to connect it."
+      ? "slskd answered and is logged in to Soulseek. Restart to connect it: the server read its settings before they were written."
       : `The containers started but slskd did not answer yet. Check \`docker compose logs slskd\`, then use Retry in Settings.${composeNote}`
     : "Settings saved. Start the containers with `docker compose up -d`, then restart the app.";
   return { ok: true, slskdReachable, message, envPath };
@@ -296,12 +316,12 @@ export const checkListenPort = async (port = 50300): Promise<{ reachable: boolea
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return { reachable: false, detail: `The check answered HTTP ${response.status}.` };
+    if (!response.ok) return { reachable: false, detail: `The check itself failed (HTTP ${response.status}). Press Check again in a moment.` };
     const body = (await response.json()) as { reachable?: unknown };
     return body.reachable === true
-      ? { reachable: true, detail: "Port 50300 is reachable from the internet." }
-      : { reachable: false, detail: "Port 50300 is not reachable. See the port forwarding step in the README." };
+      ? { reachable: true, detail: "Port 50300 is reachable from the internet. Nothing left to do." }
+      : { reachable: false, detail: "Not reachable from the outside yet — that is normal until the router is set up. The steps below are the whole job." };
   } catch {
-    return { reachable: false, detail: "The reachability check could not be reached. Check your network." };
+    return { reachable: false, detail: "The reachability check could not be reached. Check your internet connection, then press Check again." };
   }
 };

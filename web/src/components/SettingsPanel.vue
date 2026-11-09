@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useIntervalFn } from "@vueuse/core";
 
 import type { SettingsResponse } from "../../../src/app.ts";
 import type { MatchMode } from "../../../src/settings/match-settings.ts";
@@ -10,7 +11,7 @@ import {
 } from "../../../src/settings/auto-retry-settings.ts";
 import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, type SetupCheck } from "../api.ts";
+import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
 import { TIER_LABELS } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 
@@ -226,6 +227,64 @@ const runCheck = async (): Promise<void> => {
   }
 };
 
+// Tidies folders and file names this app already wrote. Preview first, because it moves real files.
+const cleanupReport = ref<LibraryCleanupReport | null>(null);
+const cleanupJob = ref<"preview" | "apply" | null>(null);
+const cleanupError = ref<string | null>(null);
+const mergedMoved = computed(() => (cleanupReport.value?.merged ?? []).reduce((sum, entry) => sum + entry.moved, 0));
+const mergedRemoved = computed(() => (cleanupReport.value?.merged ?? []).reduce((sum, entry) => sum + entry.removed, 0));
+
+const runCleanup = async (apply: boolean): Promise<void> => {
+  if (cleanupJob.value !== null) return;
+  cleanupJob.value = apply ? "apply" : "preview";
+  cleanupError.value = null;
+  try {
+    cleanupReport.value = await cleanupLibrary(apply);
+  } catch (error) {
+    cleanupError.value = error instanceof Error ? error.message : "Cleanup failed.";
+  } finally {
+    cleanupJob.value = null;
+  }
+};
+
+const coversSummary = ref<CoverSummary | null>(null);
+const coversProgress = ref<CoverProgress | null>(null);
+const coversError = ref<string | null>(null);
+const isFillingCovers = ref(false);
+
+// The pass runs on the server, so its progress is read back until it stops. Same shape as the wizard's image
+// pull: a button that sits silent for a whole library is indistinguishable from one that did nothing.
+const { pause: stopCoversPoll, resume: startCoversPoll } = useIntervalFn(
+  async () => {
+    try {
+      const next = await fetchCoverProgress();
+      coversProgress.value = next;
+      if (!next.running) stopCoversPoll();
+    } catch {
+      // A missed poll is not worth a message; the POST below still reports the totals.
+    }
+  },
+  1_000,
+  { immediate: false },
+);
+
+const runCovers = async (): Promise<void> => {
+  if (isFillingCovers.value) return;
+  isFillingCovers.value = true;
+  coversError.value = null;
+  coversProgress.value = null;
+  try {
+    const running = fillMissingCovers();
+    startCoversPoll();
+    coversSummary.value = await running;
+  } catch (error) {
+    coversError.value = error instanceof Error ? error.message : "Cover pass failed.";
+  } finally {
+    stopCoversPoll();
+    isFillingCovers.value = false;
+  }
+};
+
 const browseLibrary = async (): Promise<void> => {
   if (isPicking.value) return;
   isPicking.value = true;
@@ -242,6 +301,7 @@ const browseLibrary = async (): Promise<void> => {
 };
 
 onMounted(load);
+onUnmounted(stopCoversPoll);
 </script>
 
 <template>
@@ -492,6 +552,81 @@ onMounted(load);
       </label>
       <p v-if="pickError" class="error" role="alert">{{ pickError }}</p>
 
+      <h2><AppIcon name="music" /> Cover art</h2>
+      <p class="when">
+        The cover from Discogs is written inside the audio files themselves, so the folder holds nothing but music
+        and a track copied on its own still shows its album. This fills releases already in the library and deletes
+        any loose image left beside them. Needs <code>ffmpeg</code>; folders holding only WAV or AIFF keep their image.
+      </p>
+      <div class="cleanup-actions">
+        <button type="button" :disabled="isFillingCovers" @click="runCovers">
+          <AppIcon name="download" />
+          {{ isFillingCovers ? "Fetching covers…" : "Fill missing covers" }}
+        </button>
+      </div>
+      <div
+        v-if="isFillingCovers"
+        class="bar"
+        role="progressbar"
+        :aria-valuenow="coversProgress?.done ?? 0"
+        aria-valuemin="0"
+        :aria-valuemax="coversProgress?.total ?? 0"
+      >
+        <span
+          :style="{ width: `${coversProgress === null || coversProgress.total === 0 ? 5 : Math.round((coversProgress.done / coversProgress.total) * 100)}%` }"
+        ></span>
+      </div>
+      <p v-if="isFillingCovers" class="muted">
+        <template v-if="(coversProgress?.total ?? 0) === 0">Checking the library…</template>
+        <template v-else>
+          {{ coversProgress?.done ?? 0 }} of {{ coversProgress?.total }} folders. Each track is copied with the art
+          added, so a big one takes a moment.
+        </template>
+      </p>
+      <p v-if="coversError" class="error" role="alert">{{ coversError }}</p>
+      <p v-if="coversSummary" class="notice success" role="status">
+        {{ coversSummary.embedded }} embedded, {{ coversSummary.skipped }} already there, {{ coversSummary.failed }} failed.
+      </p>
+
+      <h2><AppIcon name="refresh" /> Tidy the library</h2>
+      <p class="when">
+        Merges the "Artist - Title [id]" folders this app used to create into their plain "Artist - Title" folder,
+        and strips website tags, underscores and stray spaces from file names. Files are moved, not copied. Nothing is
+        deleted except a file the target folder already has under the same name and size.
+      </p>
+      <div class="cleanup-actions">
+        <button type="button" :disabled="cleanupJob !== null" @click="runCleanup(false)">
+          {{ cleanupJob === "preview" ? "Checking…" : "Preview" }}
+        </button>
+        <button
+          type="button"
+          :disabled="cleanupJob !== null || cleanupReport === null || cleanupReport.dryRun === false"
+          @click="runCleanup(true)"
+        >
+          {{ cleanupJob === "apply" ? "Tidying…" : "Tidy now" }}
+        </button>
+      </div>
+      <p v-if="cleanupError" class="error" role="alert">{{ cleanupError }}</p>
+      <div v-if="cleanupReport !== null" class="cleanup-report">
+        <p v-if="cleanupReport.dryRun" class="notice">Preview only. Nothing has changed yet.</p>
+        <p v-else class="notice success"><AppIcon name="check" /> Library tidied.</p>
+        <ul>
+          <li>
+            {{ cleanupReport.merged.length }} folder(s) merged
+            <template v-if="!cleanupReport.dryRun">
+              ({{ mergedMoved }} files moved, {{ mergedRemoved }} duplicates dropped)
+            </template>
+          </li>
+          <li>{{ cleanupReport.renamed.length }} file name(s) cleaned</li>
+          <li v-if="cleanupReport.untracked.length > 0">
+            {{ cleanupReport.untracked.length }} folder(s) no release points at, left alone
+          </li>
+          <li v-if="cleanupReport.dangling.length > 0">
+            {{ cleanupReport.dangling.length }} release(s) whose folder is gone, left alone
+          </li>
+        </ul>
+      </div>
+
       <div class="savebar">
         <button type="button" class="primary" :disabled="!isDirty || isSaving" @click="save">
           <AppIcon name="save" />
@@ -634,6 +769,29 @@ legend {
 .action-row p,
 .csv > p {
   margin: 0;
+}
+.cleanup-actions {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0;
+}
+/* Same bar as the setup wizard's image pull, kept local because that one is scoped. */
+.bar {
+  height: 4px;
+  margin: 6px 0 2px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent-text);
+  transition: width 0.4s ease;
+}
+.cleanup-report ul {
+  margin: 4px 0;
+  padding-left: 18px;
 }
 .notice.success {
   display: inline-flex;

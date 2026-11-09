@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useIntervalFn } from "@vueuse/core";
 
-import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type SetupCheck, type SetupState } from "../api.ts";
+import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type PullState, type SetupCheck, type SetupState } from "../api.ts";
+import type { QualityTier } from "../../../src/search/audio.ts";
 import AppBrand from "./AppBrand.vue";
 import AppIcon from "./AppIcon.vue";
 
-// First launch. Step 0 checks what must exist, then three steps with only the important values: everything
+// First launch. Step 0 checks what must exist, then four steps with only the important values: everything
 // else has a working default. The one thing it cannot do is forward port 50300, so that step offers a
 // button that checks it instead.
 const emit = defineEmits<{ done: [] }>();
 
-const STEP_TITLES = ["Prerequisites", "Folders", "Soulseek", "Discogs"] as const;
-type Step = 0 | 1 | 2 | 3;
+const STEP_TITLES = ["Prerequisites", "Folders", "Soulseek", "Discogs", "Preferences"] as const;
+type Step = 0 | 1 | 2 | 3 | 4;
 
 const state = ref<SetupState | null>(null);
 const step = ref<Step>(0);
@@ -20,6 +22,8 @@ const loadError = ref<string | null>(null);
 const prerequisites = ref<Prerequisite[]>([]);
 const prerequisitesOk = ref(true);
 const isCheckingPrerequisites = ref(true);
+// The background image download. Polled only while it is moving, so a finished or impossible pull costs nothing.
+const pull = ref<PullState>({ state: "idle", percent: null, detail: "" });
 
 const downloadsDir = ref("");
 const incompleteDir = ref("");
@@ -28,6 +32,11 @@ const soulseekUsername = ref("");
 const soulseekPassword = ref("");
 const discogsUsername = ref("");
 const discogsToken = ref("");
+// Step 4. Both are optional: the floor defaults to "anything", and the sync is a one-shot the user opts into.
+const floorTier = ref<QualityTier | null>(null);
+const syncDiscogsNow = ref(false);
+// Whether the previous step collected Discogs details, so the startup-sync choice is not offered when it cannot work.
+const discogsConfigured = computed(() => discogsUsername.value.trim() !== "" && discogsToken.value.trim() !== "");
 // Which field has a dialog open, so its button can say so. One at a time: the dialog is modal.
 const picking = ref<"downloads" | "incomplete" | "library" | null>(null);
 // Set when no dialog can be shown at all, e.g. a server with no desktop session.
@@ -39,6 +48,35 @@ const needsReplaceConfirm = ref(false);
 const result = ref<{ ok: boolean; slskdReachable: boolean; message: string } | null>(null);
 const check = ref<SetupCheck | null>(null);
 const isChecking = ref(false);
+// True while the shell replaces the server process, so the button can say what is happening.
+const isRestarting = ref(false);
+const restartFailed = ref(false);
+
+// The quality floor, in the order the app ranks tiers. Null is "anything is fine", which is the default.
+const FLOOR_CHOICES: { value: QualityTier | null; label: string }[] = [
+  { value: null, label: "Anything" },
+  { value: "mp3_low", label: "MP3 or better" },
+  { value: "mp3_320", label: "MP3 320 or better" },
+  { value: "alac", label: "Lossless only" },
+];
+
+// The pull is silent from the browser's point of view: the server owns the docker process, so it is read back
+// through the same prerequisites route. Polling stops on its own once the download settles.
+const { pause: stopPullPoll, resume: startPullPoll } = useIntervalFn(
+  async () => {
+    try {
+      const checked = await fetchPrerequisites();
+      prerequisites.value = checked.checks;
+      prerequisitesOk.value = checked.ok;
+      pull.value = checked.pull;
+      if (checked.pull.state !== "pulling") stopPullPoll();
+    } catch {
+      // A failed poll is not worth a message: the next one, or the manual Check again, covers it.
+    }
+  },
+  1_500,
+  { immediate: false },
+);
 
 const loadPrerequisites = async (): Promise<void> => {
   isCheckingPrerequisites.value = true;
@@ -46,12 +84,16 @@ const loadPrerequisites = async (): Promise<void> => {
     const checked = await fetchPrerequisites();
     prerequisites.value = checked.checks;
     prerequisitesOk.value = checked.ok;
+    pull.value = checked.pull;
+    if (checked.pull.state === "pulling") startPullPoll();
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : "Could not check the prerequisites.";
   } finally {
     isCheckingPrerequisites.value = false;
   }
 };
+
+onUnmounted(stopPullPoll);
 
 onMounted(async () => {
   try {
@@ -79,7 +121,7 @@ const soulseekValid = computed(
   () => soulseekUsername.value.trim() !== "" && soulseekPassword.value.trim() !== "",
 );
 
-// Step 0 needs Docker; the rest need their own fields. Discogs is optional.
+// Step 0 needs Docker; the rest need their own fields. Discogs and Preferences are optional.
 const canContinue = computed(() => {
   if (step.value === 0) return prerequisitesOk.value && !isCheckingPrerequisites.value;
   if (step.value === 1) return foldersValid.value;
@@ -87,8 +129,12 @@ const canContinue = computed(() => {
   return true;
 });
 
+// The pull finishes on its own while the remaining steps are filled in. Finishing before then is allowed, but
+// the last step says it is waiting rather than letting `compose up` do the same download with no feedback.
+const isPullPending = computed(() => pull.value.state === "pulling");
+
 const next = (): void => {
-  if (step.value < 3) step.value = (step.value + 1) as Step;
+  if (step.value < 4) step.value = (step.value + 1) as Step;
 };
 
 const back = (): void => {
@@ -133,10 +179,13 @@ const submit = async (confirmReplace = false): Promise<void> => {
       soulseekUsername: soulseekUsername.value.trim(),
       soulseekPassword: soulseekPassword.value,
       discogs,
+      preferences: { floorTier: floorTier.value, syncDiscogsNow: syncDiscogsNow.value },
       startContainers: state.value?.composeAvailable === true,
       confirmReplace,
     });
     needsReplaceConfirm.value = false;
+    // Run the slskd/port check straight away, so the port walkthrough is on screen without hunting for a button.
+    await recheck();
   } catch (error) {
     const message = error instanceof Error ? error.message : "Setup failed.";
     // The server refuses to overwrite a live install with another account. Offer the explicit choice.
@@ -159,6 +208,32 @@ const recheck = async (): Promise<void> => {
     isChecking.value = false;
   }
 };
+
+// The shell owns the server process, so only it can read the fresh .env. In a browser there is no bridge and
+// the same effect comes from restarting `yarn dev`, which the message says instead.
+type ShellBridge = { restartServer?: () => Promise<boolean> };
+
+const restartNow = async (): Promise<void> => {
+  const bridge = (window as unknown as { darksoulseek?: ShellBridge }).darksoulseek;
+  if (bridge?.restartServer === undefined) return;
+  isRestarting.value = true;
+  restartFailed.value = false;
+  try {
+    const healthy = await bridge.restartServer();
+    if (healthy) {
+      // The server is a fresh process; the page it is serving is one reload behind.
+      window.location.reload();
+      return;
+    }
+    restartFailed.value = true;
+  } catch {
+    restartFailed.value = true;
+  } finally {
+    isRestarting.value = false;
+  }
+};
+
+const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBridge }).darksoulseek?.restartServer !== undefined);
 </script>
 
 <template>
@@ -167,8 +242,9 @@ const recheck = async (): Promise<void> => {
     <header class="page-header">
       <h1>First-time setup</h1>
       <p class="muted">
-        Four short steps. It checks Docker and slskd, writes <code>.env</code>, creates the folders, generates the
-        slskd API key and starts the containers, so nothing has to be typed by hand.
+        About five minutes. This checks the one thing you have to install yourself (Docker), asks where your music
+        should go, sets up the Soulseek account, then writes the config and starts everything for you — nothing has
+        to be typed in a terminal.
       </p>
     </header>
 
@@ -181,26 +257,80 @@ const recheck = async (): Promise<void> => {
         The configuration is saved either way. Fixing Docker and pressing Check again is enough; there is no need to
         redo this form.
       </p>
+      <!-- The server read .env before the wizard wrote it. Restarting is what connects it to slskd; the button
+           does the whole thing, so there is nothing for the user to remember. -->
+      <p v-if="result.slskdReachable && !restartFailed" class="muted">
+        {{
+          canRestart
+            ? "One click connects it: the app restarts its server so it can read the settings just written."
+            : "Restart the app to connect it. Closing the window is not enough; use Quit in the menu bar."
+        }}
+      </p>
       <div class="actions">
-        <button type="button" :disabled="isChecking" @click="recheck">
+        <button v-if="canRestart && result.slskdReachable" type="button" class="primary" :disabled="isRestarting" @click="restartNow">
+          <AppIcon name="refresh" />
+          {{ isRestarting ? "Restarting…" : "Restart and open the app" }}
+        </button>
+        <button type="button" :disabled="isChecking || isRestarting" @click="recheck">
           <AppIcon name="refresh" />
           {{ isChecking ? "Checking…" : "Check again" }}
         </button>
-        <button type="button" class="primary" @click="emit('done')">
+        <button v-if="!canRestart || !result.slskdReachable" type="button" class="primary" @click="emit('done')">
           <AppIcon name="download" />
           Open the app
         </button>
       </div>
+      <p v-if="restartFailed" class="error" role="alert">
+        The server did not come back. Quit darksoulseek from the menu bar and open it again; the setup above is saved.
+      </p>
       <div v-if="check" class="checks">
         <p :class="check.slskd ? 'notice success' : 'error'">
           slskd: {{ check.slskd ? "reachable and logged in" : "not answering yet" }}
         </p>
         <p :class="check.port.reachable ? 'notice success' : 'error'">{{ check.port.detail }}</p>
-        <p class="muted">
-          Port 50300 must be forwarded on the router for Soulseek searches to return results. This step cannot be
-          automated: reserve the Mac an IP and forward TCP 50300 to it, then press Check again.
-        </p>
       </div>
+
+      <!-- The one step no program can do for you. Written out in full, because "forward a port" means nothing
+           to someone who has never opened a router page. Only once slskd answers: a dead port while slskd is also
+           down says nothing about the router, and pointing at it then sends the user to the wrong place. -->
+      <template v-if="result.slskdReachable && check && !check.port.reachable">
+        <h2 class="howto-title">One last thing: let Soulseek reach you</h2>
+        <p class="muted">
+          Soulseek works by peers connecting <em>to</em> you, not the other way round. Your router does not let that
+          through unless you ask it to, once. It sounds technical; it is really just five clicks in a web page.
+        </p>
+        <ol class="howto">
+          <li>
+            <strong>Keep this Mac on one address.</strong> Apple menu → System Settings → Wi-Fi → Details, and set
+            <em>Private Wi-Fi address</em> to <em>Fixed</em>. Without this the Mac changes address and the rule below
+            quietly stops working.
+          </li>
+          <li>
+            <strong>Open your router's page.</strong> In a browser, go to <code>192.168.1.1</code> (or the address
+            printed on the router's sticker). The password is usually on that sticker too, unless someone changed it.
+          </li>
+          <li>
+            <strong>Pin the Mac to one address.</strong> Look for <em>DHCP reservation</em>, <em>Static lease</em> or
+            <em>Bind IP</em>, and reserve an address for this Mac, for example <code>192.168.1.36</code>. Every router
+            names this differently; it is the page that lists your devices by name.
+          </li>
+          <li>
+            <strong>Forward the port.</strong> Find <em>Port forwarding</em> (sometimes <em>NAT</em> or
+            <em>Virtual server</em>) and add one rule: protocol <code>TCP</code>, external port <code>50300</code>,
+            internal port <code>50300</code>, destination the address you just reserved. Leave the source empty.
+          </li>
+          <li>
+            <strong>Come back and press Check again.</strong> It can take a minute to apply. This check runs from the
+            internet, not from inside your home, so it reports what a stranger's Soulseek client would see.
+          </li>
+        </ol>
+        <p class="muted">
+          Still closed? Give it two minutes and press again. Then make sure macOS's firewall is not blocking Docker
+          (System Settings → Network → Firewall), and that the Mac is on the same Wi-Fi as when you reserved the
+          address. You can also open the app anyway: everything except search results works, and this can be done
+          later from Settings.
+        </p>
+      </template>
     </section>
 
     <template v-else>
@@ -213,8 +343,9 @@ const recheck = async (): Promise<void> => {
       <!-- Step 0: what has to exist first. Checked up front so a missing Docker is not found after the passwords. -->
       <section v-if="step === 0" class="block">
         <p class="muted">
-          The app drives slskd, which runs in Docker. These are checked before anything else so nothing is typed
-          twice.
+          darksoulseek plays music through slskd, and slskd needs Docker to run. You install Docker once, and after
+          that the app opens and closes it for you — it just has to be installed and running. Checked first so
+          nothing gets typed twice.
         </p>
         <ul class="checks-list">
           <li v-for="item in prerequisites" :key="item.id">
@@ -222,13 +353,26 @@ const recheck = async (): Promise<void> => {
             <span class="check-body">
               <strong>{{ item.label }}</strong>
               <span class="muted">{{ item.detail }}</span>
+              <!-- The walkthrough is only useful while something is wrong, so a green check stays one line. -->
+              <ol v-if="!item.ok && item.steps.length > 0" class="howto">
+                <li v-for="(line, index) in item.steps" :key="index">{{ line }}</li>
+              </ol>
+              <!-- The image downloads on its own, so it gets a bar instead of an ✕ that never changes. -->
+              <div v-if="item.id === 'image' && pull.state === 'pulling'" class="bar" role="progressbar" :aria-valuenow="pull.percent ?? undefined" aria-valuemin="0" aria-valuemax="100">
+                <span :style="{ width: `${pull.percent ?? 5}%` }"></span>
+              </div>
               <!-- A failing check that needs installing says where. Opens in a new tab. -->
               <a v-if="!item.ok && item.url" :href="item.url" target="_blank" rel="noreferrer noopener">
-                Install {{ item.label }}
+                {{ item.id === "docker" ? "Download Docker Desktop" : "Open the download page" }}
               </a>
             </span>
           </li>
         </ul>
+        <!-- Not a blocker: the download continues while the rest of the wizard is filled in. -->
+        <p v-if="isPullPending" class="muted">
+          The Soulseek engine is downloading in the background. Keep filling the next steps — it will be ready by
+          the end.
+        </p>
         <div class="actions">
           <button type="button" :disabled="isCheckingPrerequisites" @click="loadPrerequisites">
             <AppIcon name="refresh" />
@@ -302,7 +446,7 @@ const recheck = async (): Promise<void> => {
       </section>
 
       <!-- Step 3: Discogs, optional. Skipping is a normal choice, not a failure. -->
-      <section v-else class="block">
+      <section v-else-if="step === 3" class="block">
         <p class="muted">
           Optional. A read-only personal access token (Discogs → Settings → Developers) lets the app fill genres,
           styles and covers, and add records new to your collection. Leave both blank to skip.
@@ -317,11 +461,57 @@ const recheck = async (): Promise<void> => {
         </label>
       </section>
 
+      <!-- Step 4: the two settings worth choosing now rather than discovering later. -->
+      <section v-else class="block">
+        <h2 class="howto-title">Preferences</h2>
+        <p class="muted">
+          Two choices that are annoying to discover later. Everything else has a sensible default and lives in
+          Settings, which you can open any time.
+        </p>
+        <div class="field stack">
+          <span>Lowest quality worth downloading</span>
+          <div class="floor-row">
+            <button
+              v-for="choice in FLOOR_CHOICES"
+              :key="choice.label"
+              type="button"
+              :class="{ chosen: floorTier === choice.value }"
+              @click="floorTier = choice.value"
+            >
+              {{ choice.label }}
+            </button>
+          </div>
+          <p class="muted">
+            Peers offer everything from MP3 rips to WAV. Anything below the choice is still listed and still
+            downloadable, but flagged, and "download best" skips it. "Anything" is fine if you take what you get.
+          </p>
+        </div>
+        <label class="field stack check-row">
+          <input v-model="syncDiscogsNow" type="checkbox" :disabled="!discogsConfigured" />
+          <span>
+            Bring my Discogs collection in now
+            <span class="muted">
+              {{
+                discogsConfigured
+                  ? "One sync on the first launch, so the app opens with your records instead of an empty list. It runs in the background; you can start using the app while it fills."
+                  : "Needs the Discogs details from the previous step."
+              }}
+            </span>
+          </span>
+        </label>
+        <!-- Finishing early is allowed: compose waits for the same download, this only says so. -->
+        <p v-if="isPullPending" class="notice">
+          Still downloading the Soulseek engine
+          {{ pull.percent === null ? "" : `(${pull.percent}%)` }}. Finishing now is fine — setup waits for it, and
+          says when it is done.
+        </p>
+      </section>
+
       <p v-if="submitError" class="error" role="alert">{{ submitError }}</p>
 
       <div class="actions">
         <button v-if="step > 0" type="button" :disabled="isSubmitting" @click="back">Back</button>
-        <button v-if="step < 3" type="button" class="primary" :disabled="!canContinue" @click="next">Continue</button>
+        <button v-if="step < 4" type="button" class="primary" :disabled="!canContinue" @click="next">Continue</button>
         <template v-else-if="needsReplaceConfirm">
           <button type="button" class="danger" :disabled="isSubmitting" @click="submit(true)">
             Replace the existing account
@@ -330,9 +520,6 @@ const recheck = async (): Promise<void> => {
         <button v-else type="button" class="primary" :disabled="!canContinue || isSubmitting" @click="submit()">
           <AppIcon name="save" />
           {{ isSubmitting ? "Setting up…" : "Finish setup" }}
-        </button>
-        <button v-if="step === 3 && !needsReplaceConfirm" type="button" :disabled="isSubmitting" @click="submit()">
-          Skip Discogs
         </button>
       </div>
     </template>
@@ -435,6 +622,64 @@ const recheck = async (): Promise<void> => {
 .check-body a {
   color: var(--link);
   font-size: 13px;
+}
+/* A numbered walkthrough: readable line height, and a little air so the numbers do not crowd the text. */
+.howto {
+  margin: 8px 0 2px;
+  padding-left: 22px;
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.howto li::marker {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.howto-title {
+  font-size: 15px;
+  margin: 20px 0 6px;
+}
+/* The image pull: a thin bar that fills as the layers arrive. Width is the only animated part. */
+.bar {
+  height: 4px;
+  margin: 6px 0 2px;
+  border-radius: 2px;
+  background: var(--hover);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent-text);
+  transition: width 0.4s ease;
+}
+/* Quality floor: one button per choice, the chosen one filled. */
+.floor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.floor-row button.chosen {
+  border-color: var(--accent-text);
+  background: var(--accent-text);
+  color: var(--surface);
+}
+/* A checkbox and its explanation, side by side so the label does not run under the box. */
+.check-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+}
+.check-row > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.check-row input {
+  margin-top: 2px;
+  padding: 0;
 }
 .actions {
   display: flex;

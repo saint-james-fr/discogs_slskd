@@ -8,6 +8,8 @@ import { createSchema } from "../src/db/schema.ts";
 import type { AppConfig } from "../src/config.ts";
 import { setEnvValues, readEnvValues, generateApiKey, applySetup, readOnboardingState } from "../src/onboarding/setup.ts";
 import { loadRuntimeConfig, saveRuntimeSettings, seedRuntimeSettings } from "../src/settings/runtime-settings.ts";
+import { clearInitialSync, loadInitialSyncPending, markInitialSyncPending } from "../src/settings/startup-sync.ts";
+import { loadMatchSettings } from "../src/settings/match-settings.ts";
 import { writeSetting } from "../src/settings/store.ts";
 
 const BASE: AppConfig = {
@@ -245,5 +247,40 @@ describe("applySetup", () => {
     const dirs = join(repoRoot, "media");
     await applySetup(db, input(dirs), { repoRoot });
     await expect(applySetup(db, input(dirs), { repoRoot })).resolves.toMatchObject({ ok: true });
+  });
+
+  // The wizard's last step. Both settings are optional, so their absence must leave the defaults alone.
+  it("stores the quality floor and the one-shot sync request chosen in the wizard", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(
+      db,
+      { ...input(dirs), preferences: { floorTier: "mp3_320", syncDiscogsNow: true } },
+      { repoRoot },
+    );
+    expect(loadMatchSettings(db).floorTier).toBe("mp3_320");
+    expect(loadInitialSyncPending(db)).toBe(true);
+  });
+
+  it("leaves both preferences at their defaults when the wizard sends none", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(db, input(dirs), { repoRoot });
+    expect(loadMatchSettings(db).floorTier).toBeNull();
+    // No pending sync: an install that was not asked to sync must not walk Discogs on its own.
+    expect(loadInitialSyncPending(db)).toBe(false);
+  });
+
+  it("accepts an explicit null floor, which is how 'anything' is stored", async () => {
+    const dirs = join(repoRoot, "media");
+    await applySetup(db, { ...input(dirs), preferences: { floorTier: null } }, { repoRoot });
+    expect(loadMatchSettings(db).floorTier).toBeNull();
+  });
+
+  // A one-shot means once: the flag is cleared after the run, so the next launch does not repeat it.
+  it("requests the first sync at most once", () => {
+    const dirs = join(repoRoot, "media");
+    markInitialSyncPending(db);
+    expect(loadInitialSyncPending(db)).toBe(true);
+    clearInitialSync(db);
+    expect(loadInitialSyncPending(db)).toBe(false);
   });
 });

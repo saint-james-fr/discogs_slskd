@@ -12,6 +12,7 @@ import type { RemoveFromSearchResult } from "../../src/search/remove-from-search
 import type { MatchSettings } from "../../src/settings/match-settings.ts";
 import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
+import type { QualityTier } from "../../src/search/audio.ts";
 
 export type AppConfigResponse = {
   batchSize: number;
@@ -188,6 +189,12 @@ export type SetupRequest = {
   soulseekUsername: string;
   soulseekPassword: string;
   discogs: { username: string; token: string } | null;
+  // Chosen in the last step. Optional: the server's defaults apply when a field is absent.
+  preferences?: {
+    floorTier?: QualityTier | null;
+    // A one-shot: sync the collection at the first launch after setup. Not a standing policy.
+    syncDiscogsNow?: boolean;
+  };
   startContainers: boolean;
   // Sent only when the user confirmed replacing a different account already in .env.
   confirmReplace?: boolean;
@@ -228,16 +235,25 @@ export type SetupCheck = { slskd: boolean; port: { reachable: boolean; detail: s
 
 export const checkSetup = (): Promise<SetupCheck> => postJson("/api/onboarding/check");
 
-// One entry per thing that must exist before setup can start. `url` is where to install it.
+// One entry per thing that must exist before setup can start. `url` is where to install it, and
+// `steps` is the same fix as a numbered walkthrough, shown only while the check fails.
 export type Prerequisite = {
   id: "docker" | "daemon" | "image";
   label: string;
   ok: boolean;
   detail: string;
+  steps: string[];
   url?: string;
 };
 
-export type Prerequisites = { ok: boolean; checks: Prerequisite[] };
+// The slskd image download, which the server runs in the background so it overlaps with the wizard.
+export type PullState = {
+  state: "idle" | "pulling" | "done" | "failed";
+  percent: number | null;
+  detail: string;
+};
+
+export type Prerequisites = { ok: boolean; checks: Prerequisite[]; pull: PullState };
 
 export const fetchPrerequisites = (): Promise<Prerequisites> => getJson("/api/onboarding/prerequisites");
 
@@ -286,6 +302,32 @@ export const saveSettings = async (
 };
 
 export const openLibraryFolder = (): Promise<{ ok: true }> => postJson("/api/library/open");
+
+// Tidies folders and file names this app already wrote. A dry run unless apply is true.
+export type LibraryCleanupReport = {
+  merged: { releaseId: number; from: string; to: string; moved: number; removed: number }[];
+  renamed: { releaseId: number; from: string; to: string }[];
+  untracked: string[];
+  dangling: { releaseId: number; path: string }[];
+  dryRun: boolean;
+};
+
+export const cleanupLibrary = (apply: boolean): Promise<LibraryCleanupReport> =>
+  postJson("/api/library/cleanup", { apply });
+
+// Embeds the Discogs cover inside the audio of every downloaded release, then deletes stray image files there.
+export type CoverSummary = { embedded: number; skipped: number; failed: number };
+// The same numbers plus how far the pass has got, read back while it runs.
+export type CoverProgress = CoverSummary & { running: boolean; done: number; total: number };
+
+export const fillMissingCovers = (): Promise<CoverSummary> => postJson("/api/library/covers");
+
+export const fetchCoverProgress = async (): Promise<CoverProgress> => {
+  const response = await fetch("/api/library/covers");
+  const data = (await response.json()) as CoverProgress & { error?: string };
+  if (!response.ok) throw new Error(data.error ?? `Request failed with ${response.status}`);
+  return data;
+};
 
 // Uploads a Discogs collection CSV. The server parses it and answers with the import summary.
 export type ImportSummary = {

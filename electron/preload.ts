@@ -1,5 +1,10 @@
-import { contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 
-// Nothing is exposed yet. The renderer is the same web app a browser loads, and it talks to the API over
-// localhost like it always has. A bridge appears here only when the shell has something the web cannot do.
-contextBridge.exposeInMainWorld("darksoulseek", { platform: process.platform });
+// The renderer is the same web app a browser loads and talks to the API over localhost, so this bridge stays
+// tiny: the one thing the web cannot do is restart the server process it is served by.
+contextBridge.exposeInMainWorld("darksoulseek", {
+  platform: process.platform,
+  // Resolves true once the API answers again, false if it did not come back. Never throws: the wizard shows
+  // the result and the user can restart from the menu bar instead.
+  restartServer: (): Promise<boolean> => ipcRenderer.invoke("darksoulseek:restart-server") as Promise<boolean>,
+});
