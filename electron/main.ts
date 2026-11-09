@@ -6,6 +6,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from
 import { dockerAvailable, ensureDockerOnPath, startStack } from "./docker.ts";
 import { appPort, dataDir, envFile } from "./paths.ts";
 import { isServerRunning, restartServer, startServer, stopServer, waitForHealth } from "./server.ts";
+import { readPackagedBuildInfo } from "./build-info.ts";
 import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./tray.ts";
 
 // One instance. A second launch is almost always a stray double-click while the window is hidden, and a
@@ -67,6 +68,15 @@ const createSplash = (): void => {
   splash.on("closed", () => {
     splash = null;
   });
+  const paintSplashVersion = (): void => {
+    if (splash === null || splash.isDestroyed()) return;
+    const { commitSha } = readPackagedBuildInfo();
+    const label = `${app.getVersion()} · ${commitSha}`;
+    void splash.webContents
+      .executeJavaScript(`document.getElementById("version").textContent = ${JSON.stringify(label)}`)
+      .catch(() => undefined);
+  };
+  splash.webContents.once("did-finish-load", paintSplashVersion);
   splash.once("ready-to-show", () => {
     if (splash !== null && !splash.isDestroyed() && !windowReady) splash.show();
   });

@@ -34,6 +34,8 @@ export const API_ERROR = {
   invalidSetupPreferences: "Check your setup choices and try again.",
   invalidCoverApplyFlag: "Choose whether to apply changes or preview only.",
   invalidBatchFilter: "That hunt filter is not valid.",
+  autoHuntFilterWhileOn: "Turn auto hunt off before changing the filter.",
+  invalidAutoHuntShape: "Auto hunt settings are incomplete.",
   invalidStatusFilter: "That status filter is not recognized.",
   invalidLaneFilter: "That lane is not recognized.",
   invalidListSort: "That sort order is not recognized.",

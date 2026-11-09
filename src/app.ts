@@ -27,6 +27,7 @@ import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
 import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
+import { readBuildInfo } from "./build-info.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
 import {
   inboxCounts,
@@ -37,6 +38,8 @@ import {
   type SelectionFilter,
 } from "./releases/list-releases.ts";
 import { isInboxLaneName, type InboxLane } from "./releases/inbox-lanes.ts";
+import type { AutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
+import { loadAutoHuntSettings, saveAutoHuntSettings } from "./settings/auto-hunt-settings.ts";
 import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
@@ -126,6 +129,7 @@ export type BuildAppOptions = {
   redisStatus?: () => "up" | "down" | "unknown";
   // Free space per folder. Defaults to the real disk; tests inject a fixed answer so they never depend on the host.
   freeSpace?: FreeSpaceReader;
+  autoHunt?: AutoHuntOrchestrator | null;
 };
 
 export type SettingsResponse = MatchSettings & {
@@ -143,6 +147,8 @@ export type SettingsResponse = MatchSettings & {
   discogsConfigured: boolean;
   // Username only, never the token. Shown so the user can tell which account is connected.
   discogsUsername: string | null;
+  appVersion: string;
+  commitSha: string;
 };
 
 const MAX_BATCH_REQUEST = 2000;
@@ -272,6 +278,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   // through the database means the Settings screen shows what is stored, and the next boot applies it.
   const runtimeConfig = () => loadRuntimeConfig(db, options.config);
 
+  const buildInfo = readBuildInfo();
+
   const readSettings = (): SettingsResponse => {
     const runtime = runtimeConfig();
     return {
@@ -290,6 +298,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       slskdConfigured: runtime.slskd !== null,
       discogsConfigured: runtime.discogs !== null,
       discogsUsername: runtime.discogs?.username ?? null,
+      appVersion: buildInfo.version,
+      commitSha: buildInfo.commitSha,
     };
   };
 
@@ -714,6 +724,46 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     return queueBestCandidates(db, downloads, releaseIds, { allowBelowFloor });
   });
 
+  app.get("/api/auto-hunt", async () => {
+    const orchestrator = options.autoHunt;
+    if (orchestrator === null || orchestrator === undefined) {
+      return { enabled: false, filter: {}, counts: { needSearch: 0, searching: 0, needDownload: 0, diskBlocking: false }, pausedReason: null };
+    }
+    return orchestrator.snapshot();
+  });
+
+  app.patch("/api/auto-hunt", async (request, reply) => {
+    const orchestrator = options.autoHunt;
+    if (orchestrator === null || orchestrator === undefined) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const body = request.body;
+    if (typeof body !== "object" || body === null) {
+      return reply.code(400).send({ error: API_ERROR.invalidAutoHuntShape });
+    }
+    const record = body as Record<string, unknown>;
+    const current = loadAutoHuntSettings(db);
+    if (record["filter"] !== undefined) {
+      if (current.enabled) {
+        return reply.code(400).send({ error: API_ERROR.autoHuntFilterWhileOn });
+      }
+      const filter = parseSelectionFilter(record["filter"]);
+      if (filter === null) {
+        return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
+      }
+      saveAutoHuntSettings(db, { filter });
+    }
+    if (record["enabled"] !== undefined) {
+      if (typeof record["enabled"] !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidAutoHuntShape });
+      }
+      const wasEnabled = current.enabled;
+      saveAutoHuntSettings(db, { enabled: record["enabled"] });
+      if (record["enabled"] && !wasEnabled) orchestrator.onEnabledTurnedOn();
+    }
+    return orchestrator.snapshot();
+  });
+
   // Retries the releases picked in the Failed view. Each one gets the retry for its own error.
   app.post("/api/retry", async (request, reply) => {
     const downloads = options.downloadService;
@@ -1040,6 +1090,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       pageSize: loadPageSize(db),
       // The resolution modal only offers to fetch a tracklist when Discogs can answer.
       discogsConfigured: runtime.discogs !== null,
+      autoHunt: options.autoHunt?.snapshot() ?? null,
     };
   });
 

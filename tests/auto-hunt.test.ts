@@ -1,0 +1,150 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { createAutoHuntOrchestrator } from "../src/auto-hunt/orchestrator.ts";
+import { buildApp } from "../src/app.ts";
+import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner.ts";
+import type { AppConfig } from "../src/config.ts";
+import { createSchema } from "../src/db/schema.ts";
+import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
+import { saveAutoHuntSettings } from "../src/settings/auto-hunt-settings.ts";
+import { importCollection } from "../src/import/upsert-releases.ts";
+import { createSlskdClient } from "../src/slskd/client.ts";
+import { FAKE_API_KEY, albumFor, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
+import { createMemoryTelemetry, type MemoryTelemetry } from "./helpers/memory-telemetry.ts";
+
+const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
+const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const waitForOpenBatches = async (database: DatabaseSync): Promise<void> => {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const row = database
+      .prepare("SELECT COUNT(*) AS n FROM batches WHERE state IN ('queued', 'running')")
+      .get() as { n: number };
+    if (row.n === 0) return;
+    await sleep(25);
+  }
+};
+
+const config: AppConfig = {
+  host: "127.0.0.1",
+  port: 0,
+  dbPath: ":memory:",
+  batchSize: 25,
+  searchConcurrency: 2,
+  searchTimeoutMs: 1000,
+  slskd: null,
+  downloadsDir: "",
+  incompleteDir: "",
+  libraryDir: "",
+  discogs: null,
+};
+
+describe("auto hunt", () => {
+  let tmp: string;
+  let downloadsDir: string;
+  let libraryDir: string;
+  let db: DatabaseSync;
+  let fake: FakeSlskd;
+  let runner: BatchRunner;
+  let service: DownloadService;
+  let telemetry: MemoryTelemetry;
+  let orchestrator: ReturnType<typeof createAutoHuntOrchestrator>;
+
+  beforeEach(async () => {
+    tmp = mkdtempSync(join(tmpdir(), "auto-hunt-test-"));
+    downloadsDir = join(tmp, "downloads");
+    libraryDir = join(tmp, "library");
+
+    db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    createSchema(db);
+    importCollection(db, { filename: "collection.csv", text: fixtureText, importedAt: "2026-10-20T20:00:00.000Z" });
+
+    fake = await startFakeSlskd({ respond: albumFor, downloadsDir });
+    const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
+    telemetry = createMemoryTelemetry();
+    service = createDownloadService({ db, client, telemetry, downloadsDir, libraryDir });
+    orchestrator = createAutoHuntOrchestrator({
+      db,
+      getRunner: () => runner,
+      getDownloads: () => service,
+      dirs: { downloadsDir, libraryDir },
+    });
+    runner = createBatchRunner({
+      db,
+      batchSize: 25,
+      concurrency: 2,
+      onBatchCompleted: () => orchestrator.maybeTopUpHunts(),
+      search: {
+        client,
+        searchTimeoutMs: 1000,
+        responseLimit: 100,
+        fileLimit: 1000,
+        pollIntervalMs: 5,
+        afterReleaseSearch: (releaseId, status) => orchestrator.onReleaseSearchSettled(releaseId, status),
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await waitForOpenBatches(db);
+    await fake.close();
+    db.close();
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const buildTestApp = () =>
+    buildApp(db, {
+      config: { ...config, downloadsDir, libraryDir, slskd: { baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY } },
+      batchRunner: runner,
+      downloadService: service,
+      telemetry,
+      autoHunt: orchestrator,
+    });
+
+  it("rejects filter changes while auto is on", async () => {
+    saveAutoHuntSettings(db, { enabled: true, filter: {} });
+    const app = buildTestApp();
+    await app.ready();
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/auto-hunt",
+      payload: { filter: { q: "test" } },
+    });
+    expect(response.statusCode).toBe(400);
+    await app.close();
+  });
+
+  it("enabling auto queues a hunt batch for not_searched releases", async () => {
+    const app = buildTestApp();
+    await app.ready();
+    const before = db.prepare("SELECT COUNT(*) AS n FROM batches").get() as { n: number };
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/auto-hunt",
+      payload: { enabled: true, filter: {} },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().enabled).toBe(true);
+    const after = db.prepare("SELECT COUNT(*) AS n FROM batches").get() as { n: number };
+    expect(after.n).toBeGreaterThan(before.n);
+    await waitForOpenBatches(db);
+    await app.close();
+  });
+
+  it("GET reports counts for the saved filter", async () => {
+    const app = buildTestApp();
+    await app.ready();
+    const response = await app.inject({ method: "GET", url: "/api/auto-hunt" });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { counts: { needSearch: number }; enabled: boolean };
+    expect(body.enabled).toBe(false);
+    expect(body.counts.needSearch).toBeGreaterThan(0);
+    await app.close();
+  });
+});

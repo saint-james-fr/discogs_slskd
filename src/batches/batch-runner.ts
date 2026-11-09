@@ -77,6 +77,7 @@ export type BatchRunnerDeps = {
   search: Omit<SearchDeps, "db">;
   batchSize: number;
   concurrency: number;
+  onBatchCompleted?: (batchId: string) => void;
 };
 
 type ReleaseRow = {
@@ -290,6 +291,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       if (cancelled.has(job.batchId)) return;
       db.prepare("UPDATE batches SET state = 'completed', finished_at = ? WHERE id = ?").run(nowIso(), job.batchId);
       emitChange({ kind: "batch", batchId: job.batchId });
+      deps.onBatchCompleted?.(job.batchId);
       const finished = getBatch(job.batchId);
       logActivity(db, {
         level: finished !== undefined && finished.failed > 0 ? "warn" : "info",

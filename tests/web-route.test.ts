@@ -55,6 +55,7 @@ describe("hunt stages", () => {
     expect(pathOfHuntStage("transfers")).toBe("/hunt/transfers");
     expect(parseHuntStage("/hunt/queue")).toBe("queue");
     expect(parseHuntStage("/hunt/transfers")).toBe("transfers");
+    expect(parseHuntStage("/hunt/auto")).toBe("auto");
     expect(parseHuntStage("/hunt")).toBe("queue");
     expect(parseRoute("/hunt/transfers")).toBe("hunt");
   });

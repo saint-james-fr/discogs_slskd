@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { build } from "esbuild";
@@ -51,6 +51,10 @@ await build({
 // The splash is a file page, so the artwork has to sit beside the html. The master also ships in
 // extraResources for the Dock icon; that copy lives outside the asar, where a relative URL cannot reach it.
 copyFileSync(join(root, "electron", "splash.html"), join(out, "electron", "splash.html"));
+if (existsSync(join(root, "build-info.json"))) {
+  copyFileSync(join(root, "build-info.json"), join(out, "electron", "build-info.json"));
+  copyFileSync(join(root, "build-info.json"), join(out, "server", "build-info.json"));
+}
 copyFileSync(
   join(root, "electron", "assets", "darksoulseek", "darksoulseek.png"),
   join(out, "electron", "darksoulseek.png"),

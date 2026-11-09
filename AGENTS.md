@@ -11,6 +11,10 @@ docker compose up -d            # slskd + Redis. Required before `yarn test`.
 yarn test           # vitest, 31 files. Needs Redis running.
 yarn typecheck      # tsc + vue-tsc. Run before you say done.
 yarn dev            # server :3000 + vite :5173. Open 5173.
+yarn build          # bumps version via versio (local tags), writes build-info, bundles app.
+```
+
+Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/versio` (downloaded macOS binary from releases). Each `yarn build` patches `package.json`, moves `versio-prev`, and tags the commit locally—no push.
 ```
 
 `yarn test` without Redis fails in `live-socket`, `live-stream`, `live-events`, `clock-store` and `telemetry-store` — not because you broke something. Start Redis first: `docker compose up -d redis`.

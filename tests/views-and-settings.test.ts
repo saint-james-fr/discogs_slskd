@@ -12,6 +12,7 @@ import { importCollection } from "../src/import/upsert-releases.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import { loadMatchSettings } from "../src/settings/match-settings.ts";
 import { loadAutoRetrySettings } from "../src/settings/auto-retry-settings.ts";
+import { readBuildInfo } from "../src/build-info.ts";
 
 const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -91,6 +92,8 @@ describe("settings, downloads view filter and library folder", () => {
       slskdConfigured: false,
       discogsConfigured: false,
       discogsUsername: null,
+      appVersion: readBuildInfo().version,
+      commitSha: readBuildInfo().commitSha,
     });
   });
 

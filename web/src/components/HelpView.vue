@@ -74,6 +74,27 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
     </section>
 
     <section class="help-section">
+      <h2><AppIcon name="refresh" /> Auto hunt</h2>
+      <p>
+        <a
+          class="help-link"
+          :href="helpNavHref({ kind: 'hunt', stage: 'auto' })"
+          @click="follow({ kind: 'hunt', stage: 'auto' })"
+        >Hunt → Auto</a>
+        runs the same hunt and download-best steps for a filtered slice of your collection without clicking each time.
+        Set the scope, turn it on, and the server queues searches, then downloads the top source when a hunt succeeds.
+      </p>
+      <p>
+        Releases that need a decision—below your quality floor, contested track lists, or similar—are skipped and stay in
+        <a class="help-link" :href="helpNavHref({ kind: 'needs-you' })" @click="follow({ kind: 'needs-you' })">
+          Needs you
+        </a>.
+        Turn auto off to change the filter. If the disk space guard trips, auto pauses until there is room again; you can
+        still start hunts manually from the collection.
+      </p>
+    </section>
+
+    <section class="help-section">
       <h2><AppIcon name="refresh" /> Auto-retry and when you step in</h2>
       <p>
         Downloads do not always finish on the first try: a peer goes offline, the queue stalls, or the network

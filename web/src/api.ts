@@ -14,10 +14,24 @@ import type { MatchSettings } from "../../src/settings/match-settings.ts";
 import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.ts";
 import type { DiskSpaceSettings } from "../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../src/downloads/disk-guard.ts";
+import type { AutoHuntSettings } from "../../src/settings/auto-hunt-settings.ts";
+import type { SelectionFilter } from "../../src/releases/list-releases.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
 import type { SearchMode } from "../../src/search/search-mode.ts";
 import type { DiscogsReleaseDetail, DiscogsSuggestion, ManualTarget, RecentManualSearch } from "../../src/search/manual-target.ts";
+
+export type AutoHuntCounts = {
+  needSearch: number;
+  searching: number;
+  needDownload: number;
+  diskBlocking: boolean;
+};
+
+export type AutoHuntSnapshot = AutoHuntSettings & {
+  counts: AutoHuntCounts;
+  pausedReason: string | null;
+};
 
 export type AppConfigResponse = {
   batchSize: number;
@@ -25,6 +39,7 @@ export type AppConfigResponse = {
   pageSize: PageSize;
   // True when DISCOGS_USERNAME and DISCOGS_TOKEN are set, so a tracklist can be fetched on demand.
   discogsConfigured: boolean;
+  autoHunt: AutoHuntSnapshot | null;
 };
 
 export type ReleasesQuery = {
@@ -202,6 +217,19 @@ const postJson = async <T>(url: string, body?: unknown): Promise<T> => {
     method: "POST",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? `Request to ${url} failed with ${response.status}`);
+  }
+  return data;
+};
+
+const patchJson = async <T>(url: string, body: unknown): Promise<T> => {
+  const response = await fetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
   const data = (await response.json()) as T & { error?: string };
   if (!response.ok) {
@@ -453,3 +481,8 @@ export const queueBestCandidates = (
 
 // Retries each release by its own error: a download error re-queues its failed files, a search error is searched again.
 export const retryReleases = (releaseIds: number[]): Promise<RetryResult> => postJson("/api/retry", { releaseIds });
+
+export const fetchAutoHunt = (): Promise<AutoHuntSnapshot> => getJson("/api/auto-hunt");
+
+export const patchAutoHunt = (patch: { enabled?: boolean; filter?: SelectionFilter }): Promise<AutoHuntSnapshot> =>
+  patchJson("/api/auto-hunt", patch);

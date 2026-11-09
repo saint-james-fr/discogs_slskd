@@ -22,6 +22,7 @@ import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
 import { runPendingInitialSync } from "./discogs/startup-sync.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
+import { createAutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
 import { finishEscalationAfterSearch, queueEscalationSearch } from "./downloads/post-retry-escalation.ts";
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
@@ -68,6 +69,7 @@ const slskdClient = config.slskd
   : null;
 
 let batchRunner: ReturnType<typeof createBatchRunner> | null = null;
+let autoHunt: ReturnType<typeof createAutoHuntOrchestrator> | null = null;
 
 const downloadDeps = slskdClient
   ? {
@@ -89,11 +91,21 @@ const downloadService = downloadDeps
     })
   : null;
 
+autoHunt = slskdClient
+  ? createAutoHuntOrchestrator({
+      db,
+      getRunner: () => batchRunner,
+      getDownloads: () => downloadService,
+      dirs: { downloadsDir: config.downloadsDir, libraryDir: config.libraryDir },
+    })
+  : null;
+
 batchRunner = slskdClient
   ? createBatchRunner({
       db,
       batchSize: config.batchSize,
       concurrency: config.searchConcurrency,
+      onBatchCompleted: () => autoHunt?.maybeTopUpHunts(),
       search: {
         client: slskdClient,
         searchTimeoutMs: config.searchTimeoutMs,
@@ -102,12 +114,16 @@ batchRunner = slskdClient
         pollIntervalMs: 1_000,
         clock,
         afterReleaseSearch: downloadDeps
-          ? (releaseId, status) => finishEscalationAfterSearch(downloadDeps, releaseId, status)
+          ? async (releaseId, status) => {
+              await finishEscalationAfterSearch(downloadDeps, releaseId, status);
+              autoHunt?.onReleaseSearchSettled(releaseId, status);
+            }
           : undefined,
       },
     })
   : null;
 batchRunner?.resume();
+autoHunt?.onBoot();
 // Once a day, not on every boot: a restart loop must not re-search the whole fallback list each time.
 if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
 
@@ -133,6 +149,7 @@ const app = buildApp(db, {
   telemetry,
   clock,
   discogsClient,
+  autoHunt,
   redisStatus: () => (redis.status === "ready" ? "up" : "down"),
 });
 const live = await registerLiveSocket(app, redis);

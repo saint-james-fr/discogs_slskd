@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build-info.json
+tools/versio
 data/
 .env
 *.csv
@@ -29,3 +31,4 @@ release/
 .impeccable/live/pending-manual-edits.json
 .impeccable/live/deferred-svelte-component-accepts.json
 .impeccable/live/*.png
+/.versio-paused

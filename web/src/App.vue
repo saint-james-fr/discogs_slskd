@@ -88,6 +88,7 @@ import SettingsPanel from "./components/SettingsPanel.vue";
 import HelpView from "./components/HelpView.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
+import AutoHuntView from "./components/AutoHuntView.vue";
 import TransportBar from "./components/TransportBar.vue";
 import CommandPalette from "./components/CommandPalette.vue";
 import type { CommandItem } from "./components/CommandPalette.vue";
@@ -264,6 +265,7 @@ watch(headerNotice, (message) => {
 const isHuntView = computed(() => view.value === "hunt");
 const isHuntQueue = computed(() => isHuntView.value && huntStage.value === "queue");
 const isHuntTransfers = computed(() => isHuntView.value && huntStage.value === "transfers");
+const isHuntAuto = computed(() => isHuntView.value && huntStage.value === "auto");
 const isLibraryView = computed(() => view.value === "library");
 const isNeedsYouView = computed(() => view.value === "needs-you");
 const isHandlingView = computed(() => view.value === "handling");
@@ -1205,6 +1207,13 @@ const paletteCommands = computed<CommandItem[]>(() => [
     run: () => showHuntStage("transfers"),
   },
   {
+    id: "hunt-auto",
+    label: "Hunt · Auto",
+    icon: "refresh",
+    keywords: "automatic unattended",
+    run: () => showHuntStage("auto"),
+  },
+  {
     id: "find-library",
     label: "Find in library",
     icon: "search",
@@ -1554,6 +1563,13 @@ const leaveSetup = async (): Promise<void> => {
               <span class="rail-label">Transfers</span>
               <span v-if="activeDownloadsTotal > 0" class="count">{{ activeDownloadsTotal.toLocaleString() }}</span>
             </a>
+            <a
+              :href="pathOfHuntStage('auto')"
+              :aria-current="isHuntAuto ? 'page' : undefined"
+              @click.prevent="showHuntStage('auto')"
+            >
+              <span class="rail-label">Auto</span>
+            </a>
           </RailMenuBranch>
 
           <RailMenuBranch
@@ -1804,6 +1820,10 @@ const leaveSetup = async (): Promise<void> => {
           Show active transfers
         </button>
       </div>
+    </template>
+
+    <template v-else-if="view === 'hunt' && huntStage === 'auto'">
+      <AutoHuntView :refresh-token="refreshToken" />
     </template>
 
     <template v-else-if="view === 'hunt'">

@@ -4,7 +4,7 @@ import { isInboxLaneName, type InboxLane } from "../../src/releases/inbox-lanes.
 
 export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "help" | "settings";
 
-export type HuntStage = "queue" | "transfers";
+export type HuntStage = "queue" | "transfers" | "auto";
 
 export const VIEW_TITLES: Record<AppView, string> = {
   library: "Library",
@@ -63,14 +63,23 @@ export const setupPath = (): string => SETUP_PATH;
 
 export const isSetupPath = (pathname: string): boolean => normalize(pathname) === SETUP_PATH;
 
-const HUNT_STAGE_PATH = /^\/hunt\/(queue|transfers)$/;
+const HUNT_STAGE_PATH = /^\/hunt\/(queue|transfers|auto)$/;
 
-export const pathOfHuntStage = (stage: HuntStage): string =>
-  stage === "transfers" ? "/hunt/transfers" : "/hunt/queue";
+export const pathOfHuntStage = (stage: HuntStage): string => {
+  switch (stage) {
+    case "transfers":
+      return "/hunt/transfers";
+    case "auto":
+      return "/hunt/auto";
+    default:
+      return "/hunt/queue";
+  }
+};
 
 export const parseHuntStage = (pathname: string): HuntStage | null => {
   const path = normalize(pathname);
   if (path === "/hunt/transfers") return "transfers";
+  if (path === "/hunt/auto") return "auto";
   if (path === "/hunt" || path === "/hunt/queue") return "queue";
   const match = HUNT_STAGE_PATH.exec(path);
   if (match !== null) return match[1] as HuntStage;
@@ -87,6 +96,7 @@ export const huntStageForPath = (pathname: string): HuntStage => {
 export const HUNT_STAGE_LABELS: Record<HuntStage, string> = {
   queue: "Search queue",
   transfers: "Transfers",
+  auto: "Auto",
 };
 
 // Null when the path is not a known view, so the caller can send the browser back to the root.
