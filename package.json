@@ -20,6 +20,8 @@
     "electron:dev": "yarn build && electron .",
     "dist:mac": "yarn build && electron-builder --config electron-builder.json --mac",
     "test": "vitest run",
+    "test:critical": "vitest run tests/critical-paths.test.ts",
+    "hooks:install": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.web.json",
     "ui:detect": "impeccable detect web/"
   },

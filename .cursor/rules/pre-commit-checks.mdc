@@ -1,0 +1,25 @@
+---
+description: Run critical integration tests and typecheck before committing
+alwaysApply: true
+---
+
+# Pre-commit verification
+
+Before you create a git commit (or tell the user work is ready to commit):
+
+1. Run `yarn test:critical` — integration tests for import, list, batch search, and download. **No Redis required.**
+2. Run `yarn typecheck`.
+
+If either fails, fix the failure before committing.
+
+## Git hook (optional, local)
+
+To enforce the same checks on every `git commit`:
+
+```bash
+yarn hooks:install
+```
+
+That sets `core.hooksPath` to `.githooks/`, which runs `yarn test:critical` and `yarn typecheck` in `.githooks/pre-commit`.
+
+The full suite (`yarn test`) still needs Redis: `docker compose up -d redis`.

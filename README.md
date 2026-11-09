@@ -341,8 +341,10 @@ The offline skip and hedge are rows in the `settings` table of the database. The
 ## Checks
 
 ```bash
-yarn test        # Vitest. Needs Redis: docker compose up -d redis
-yarn typecheck   # tsc + vue-tsc
+yarn test:critical   # critical-path integration (no Redis). Pre-commit hook runs this.
+yarn test            # full Vitest. Needs Redis: docker compose up -d redis
+yarn typecheck       # tsc + vue-tsc
+yarn hooks:install   # optional: enforce test:critical + typecheck on git commit
 ```
 
 The suite reads `tests/fixtures/collection.csv`, a trimmed Discogs export, so it runs on a fresh clone with nothing downloaded.

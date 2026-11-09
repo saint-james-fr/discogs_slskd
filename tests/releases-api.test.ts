@@ -224,7 +224,13 @@ describe("releases API", () => {
 
   it("returns the configured batch size and the default page size", async () => {
     const response = await app.inject({ method: "GET", url: "/api/config" });
-    expect(response.json()).toEqual({ batchSize: 25, searchConcurrency: 2, pageSize: 100, discogsConfigured: false });
+    expect(response.json()).toEqual({
+      batchSize: 25,
+      searchConcurrency: 2,
+      pageSize: 100,
+      discogsConfigured: false,
+      autoHunt: null,
+    });
   });
 
   it("filters by the first letter of the artist, and # for artists that do not start with a letter", async () => {

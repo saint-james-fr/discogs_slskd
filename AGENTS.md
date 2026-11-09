@@ -8,8 +8,10 @@ Read this before changing anything. The README explains *how to run it*; this fi
 nvm use             # Node 26 (.nvmrc). Yarn 1 refuses any other major.
 yarn install        # yarn, not npm
 docker compose up -d            # slskd + Redis. Required before `yarn test`.
-yarn test           # vitest, 31 files. Needs Redis running.
+yarn test           # vitest full suite. Needs Redis running.
+yarn test:critical  # import → search → download integration. No Redis. Run before commit.
 yarn typecheck      # tsc + vue-tsc. Run before you say done.
+yarn hooks:install  # optional: git pre-commit runs test:critical + typecheck
 yarn dev            # server :3000 + vite :5173. Open 5173.
 yarn build          # bumps version via versio (local tags), writes build-info, bundles app.
 ```
