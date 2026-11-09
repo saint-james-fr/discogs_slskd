@@ -8,6 +8,7 @@ import { API_ERROR, apiErrorOf } from "./http/api-errors.ts";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 
 import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
+import { startBatchesChunked } from "./batches/start-chunked.ts";
 import { recoverStuckSearches } from "./batches/recover-stuck-searches.ts";
 import { cancelAllActiveDownloads } from "./downloads/cancel-all-downloads.ts";
 import { readPendingWork } from "./maintenance/pending-work.ts";
@@ -174,8 +175,6 @@ export type SettingsResponse = MatchSettings & {
   appVersion: string;
   commitSha: string;
 };
-
-const MAX_BATCH_REQUEST = 2000;
 
 const isPositiveInt = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -534,26 +533,18 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       if (selection.total === 0) {
         return reply.code(400).send({ error: API_ERROR.noFilterMatches });
       }
-      if (selection.total > MAX_BATCH_REQUEST) {
-        return reply.code(400).send({
-          error: `This filter matches ${selection.total} releases. The limit is ${MAX_BATCH_REQUEST}. Narrow it.`,
-        });
-      }
       if (selection.ids.length === 0) {
         return reply.code(400).send({ error: API_ERROR.noFilterMatches });
       }
-      return sendStartResult(reply, runner.start(selection.ids));
+      return sendStartResult(reply, startBatchesChunked(runner, selection.ids));
     }
 
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
-    if (releaseIds.length > MAX_BATCH_REQUEST) {
-      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
-    }
 
-    return sendStartResult(reply, runner.start(releaseIds));
+    return sendStartResult(reply, startBatchesChunked(runner, releaseIds));
   });
 
   // Takes releases out of the search. Their candidates are hidden and they go back to the collection.
@@ -562,9 +553,6 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
-    }
-    if (releaseIds.length > MAX_BATCH_REQUEST) {
-      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
     }
     return removeFromSearch(db, releaseIds);
   });
@@ -823,9 +811,6 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
-    if (releaseIds.length > MAX_BATCH_REQUEST) {
-      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
-    }
     return queueBestCandidates(db, downloads, releaseIds, { allowBelowFloor });
   });
 
@@ -881,9 +866,6 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const releaseIds = body.releaseIds;
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
-    }
-    if (releaseIds.length > MAX_BATCH_REQUEST) {
-      return reply.code(400).send({ error: `At most ${MAX_BATCH_REQUEST} releases per request.` });
     }
     return retryReleases(db, downloads, runner, releaseIds);
   });

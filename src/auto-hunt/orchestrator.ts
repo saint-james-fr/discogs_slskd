@@ -8,14 +8,13 @@ import { readDiskSpace, type DiskGuardDirs, type FreeSpaceReader } from "../down
 import { logActivity } from "../monitor/activity-log.ts";
 import { loadAutoHuntSettings, type AutoHuntSettings } from "../settings/auto-hunt-settings.ts";
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
+import { startBatchesChunked } from "../batches/start-chunked.ts";
 import {
   autoHuntCounts,
   releaseMatchesScope,
   selectIdsForDownloadStatuses,
   selectIdsForHuntStatuses,
 } from "./eligibility.ts";
-
-const MAX_AUTO_TOP_UP = 2000;
 
 export type AutoHuntCounts = {
   needSearch: number;
@@ -64,11 +63,11 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (!current.enabled || isDiskBlocking()) return;
     const runner = deps.getRunner();
     if (runner === null) return;
-    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, MAX_AUTO_TOP_UP);
+    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, Number.MAX_SAFE_INTEGER);
     if (ids.length === 0) return;
     topUpBusy = true;
     try {
-      const result = runner.start(ids);
+      const result = startBatchesChunked(runner, ids);
       if (result.kind === "started" && result.accepted.length > 0) {
         logActivity(deps.db, {
           level: "info",
@@ -87,7 +86,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (!current.enabled || isDiskBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
-    const ids = selectIdsForDownloadStatuses(deps.db, current.filter, MAX_AUTO_TOP_UP);
+    const ids = selectIdsForDownloadStatuses(deps.db, current.filter, Number.MAX_SAFE_INTEGER);
     if (ids.length === 0) return;
     void queueBestCandidates(deps.db, downloads, ids).then((result) => {
       if (result.queued > 0) {

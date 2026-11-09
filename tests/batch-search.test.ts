@@ -546,8 +546,7 @@ describe("batch search against a fake slskd", () => {
       await app.close();
     });
 
-    // R27: over the cap nothing starts.
-    it("refuses a filter that matches more than the limit", async () => {
+    it("chunks a filter that matches more than the per-start limit", async () => {
       const { runner, started } = recordingRunner();
       const app = buildApp(db, { config, batchRunner: runner, telemetry: createMemoryTelemetry() });
       await app.ready();
@@ -560,8 +559,11 @@ describe("batch search against a fake slskd", () => {
       const cap = (
         db.prepare("SELECT COUNT(*) AS n FROM releases WHERE status = 'not_searched'").get() as { n: number }
       ).n;
-      // Past the 2,000 cap whatever the fixture size.
       for (let id = 900_000; id < 900_000 + Math.max(10, 2_001 - cap); id += 1) insert.run(id);
+
+      const matched = (
+        db.prepare("SELECT COUNT(*) AS n FROM releases WHERE status = 'not_searched'").get() as { n: number }
+      ).n;
 
       const response = await app.inject({
         method: "POST",
@@ -569,9 +571,10 @@ describe("batch search against a fake slskd", () => {
         payload: { filter: { statuses: ["not_searched"] } },
       });
 
-      expect(response.statusCode).toBe(400);
-      expect(response.json()).toMatchObject({ error: expect.stringContaining("The limit is 2000") });
-      expect(started).toHaveLength(0);
+      expect(response.statusCode).toBe(202);
+      expect(started.length).toBeGreaterThan(1);
+      expect(started.every((chunk) => chunk.length <= 2000)).toBe(true);
+      expect(started.reduce((sum, chunk) => sum + chunk.length, 0)).toBe(matched);
       await app.close();
     });
 

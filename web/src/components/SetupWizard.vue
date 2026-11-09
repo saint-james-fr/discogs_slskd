@@ -446,8 +446,21 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
       <section v-else-if="step === 3" class="block">
         <p class="muted">
           Optional. Connecting Discogs fills in genres, styles and cover art, and keeps your collection up to date.
-          Create a token under Discogs → Settings → Developers. Leave both blank to skip.
+          Create a personal access token on
+          <a href="https://www.discogs.com/settings/developers" target="_blank" rel="noreferrer noopener">
+            Discogs → Settings → Developers
+          </a>
+          (show the token and copy it). Leave both fields blank to skip.
         </p>
+        <figure class="discogs-token-figure">
+          <img
+            src="/discogs-developers-token.png"
+            width="743"
+            height="204"
+            alt="Discogs developers settings: Personal access token with Show token and Copy token"
+            loading="lazy"
+          />
+        </figure>
         <label class="field stack">
           <span>Discogs username</span>
           <input v-model="discogsUsername" type="text" autocomplete="off" spellcheck="false" />
@@ -649,6 +662,20 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
 .check-body a {
   color: var(--link);
   font-size: 13px;
+}
+.block a {
+  color: var(--link);
+}
+.discogs-token-figure {
+  margin: 10px 0 4px;
+}
+.discogs-token-figure img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: 0.5px solid var(--hairline);
+  border-radius: 6px;
 }
 /* A numbered walkthrough: readable line height, and a little air so the numbers do not crowd the text. */
 .howto {

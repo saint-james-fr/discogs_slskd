@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRunner, SkippedRelease } from "../batches/batch-runner.ts";
+import { startBatchesChunked } from "../batches/start-chunked.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { storedTrackCount } from "../discogs/tracklist-cache.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
@@ -164,7 +165,7 @@ export const retryReleases = async (
     await sleep(BULK_PACE_MS);
   }
   if (searchAgain.length > 0) {
-    const started = runner.start(searchAgain);
+    const started = startBatchesChunked(runner, searchAgain);
     result.skipped.push(...started.skipped);
     if (started.kind === "started") result.searching = started.accepted.length;
   }

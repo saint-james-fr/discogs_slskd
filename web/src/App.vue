@@ -917,10 +917,6 @@ const manualSearchStarted = (): void => {
   followQueue();
 };
 
-// How many releases the current filter matches. Drives the "search all" button and its cap explanation.
-const MATCH_LIMIT = 2000;
-const isOverMatchLimit = computed(() => total.value > MATCH_LIMIT);
-
 // The filter the server should resolve, mirroring buildQuery without paging or sorting.
 const batchFilter = (): BatchFilter => {
   const filter: BatchFilter = {};
@@ -940,7 +936,6 @@ const batchFilter = (): BatchFilter => {
 
 // Queues everything the current filter matches, not only the visible page (R24).
 const searchAllMatching = async (): Promise<void> => {
-  if (isOverMatchLimit.value) return;
   if (await runStart(() => startBatchByFilter(batchFilter()))) clearSelection();
 };
 
@@ -2028,26 +2023,14 @@ const leaveSetup = async (): Promise<void> => {
 
       <div v-if="pageSummary.length > 0 || items.length > 0 || total > 0" class="library-list-head">
         <PageSummaryStrip v-if="pageSummary.length > 0" :items="pageSummary" />
-        <ListActionBar
-          v-if="items.length > 0 || total > 0"
-          :density="items.length > 0"
-          :hint-class="{ 'tone-attention': isOverMatchLimit }"
-        >
+        <ListActionBar v-if="items.length > 0 || total > 0" :density="items.length > 0">
         <template #hint>
-          <p class="hint" :class="{ 'tone-attention': isOverMatchLimit }">
-            <template v-if="isOverMatchLimit">
-              Narrow the filter first: {{ total.toLocaleString() }} matches, but one hunt allows at most
-              {{ MATCH_LIMIT.toLocaleString() }}.
-            </template>
-            <template v-else>
-              Queues every record this filter matches, not only the page on screen.
-            </template>
-          </p>
+          <p class="hint">Queues every record this filter matches, not only the page on screen.</p>
         </template>
         <button
           type="button"
           class="primary compact"
-          :disabled="isStartingBatch || total === 0 || isOverMatchLimit"
+          :disabled="isStartingBatch || total === 0"
           @click="searchAllMatching"
         >
           <AppIcon name="search" />
