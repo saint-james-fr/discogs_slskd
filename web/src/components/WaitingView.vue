@@ -52,7 +52,7 @@ const GROUPS: Group[] = [
   {
     key: "candidates_low_quality",
     label: "Low quality",
-    hint: "Every candidate is below your quality floor in Settings, so Download best leaves these alone. Search again looks for new sources, or pick one as a fallback.",
+    hint: "The best candidate is below your quality floor in Settings, so Download best leaves these alone. Search again looks for new sources, or pick one as a fallback.",
     rowClick: "review",
     matches: (item) => item.status === "candidates_found" && item.allCandidatesBelowFloor,
   },

@@ -139,7 +139,7 @@ const transferLine = computed(() => {
             :alert="item.allCandidatesBelowFloor || item.hasContestedCandidates"
             :alert-note="
               item.allCandidatesBelowFloor
-                ? 'Every candidate is below your quality floor.'
+                ? 'The best candidate is below your quality floor.'
                 : 'Candidates disagree on quality and completeness: pick one by hand.'
             "
           />

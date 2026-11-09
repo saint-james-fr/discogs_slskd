@@ -138,6 +138,35 @@ describe("releases API", () => {
     expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(false);
   });
 
+  // The flag must answer the question the bulk action asks: is the source Download best would send below the floor?
+  // A higher tier that ranks below the top on another criterion (here a suspect size check; on a real collection a
+  // single-file WAV from a demoted peer, Juniper - Theories EP) used to clear the flag while the bulk refused the
+  // release, so the row offered a Download button that left it in the list.
+  it("flags a release whose best candidate is below the floor even when a higher tier ranks below it", async () => {
+    const releaseId = 1690915;
+    const searchId = Number(
+      db
+        .prepare(
+          "INSERT INTO searches (release_id, slskd_search_id, query, state, started_at) VALUES (?, 'seed', 'q', 'completed', '2026-10-21T00:00:00.000Z')",
+        )
+        .run(releaseId).lastInsertRowid,
+    );
+    const seed = (peer: string, tier: string, checkVerdict: string, files: number): void => {
+      db.prepare(
+        `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+         VALUES (?, ?, ?, 'dir', ?, 1000, ?, 1, 'strict', ?)`,
+      ).run(searchId, releaseId, peer, files, tier, checkVerdict);
+    };
+    db.prepare("UPDATE releases SET status = 'candidates_found' WHERE release_id = ?").run(releaseId);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'flac')").run();
+    // Rank 1 is the clean mp3_low folder: the suspect WAV goes last whatever its tier.
+    seed("suspect-peer", "wav", "suspect", 1);
+    seed("clean-peer", "mp3_low", "clean", 4);
+
+    const body = (await app.inject({ method: "GET", url: `/api/releases?status=candidates_found` })).json<ListReleasesResult>();
+    expect(body.items.find((row) => row.releaseId === releaseId)?.allCandidatesBelowFloor).toBe(true);
+  });
+
   it("rejects an unknown status filter", async () => {    const response = await app.inject({ method: "GET", url: "/api/releases?status=nope" });
     expect(response.statusCode).toBe(400);
   });

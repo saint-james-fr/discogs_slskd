@@ -48,7 +48,7 @@ export type ReleaseListItem = {
   lastSearchQuery: string | null;
   // True when the newest completed search found candidates. Review is only useful then.
   hasCandidates: boolean;
-  // Every candidate of the newest search sits below the quality floor from Settings, so the release only has a fallback.
+  // True when the release's best candidate sits below the quality floor from Settings, so Download best leaves it alone.
   allCandidatesBelowFloor: boolean;
   // A candidate in another quality tier holds more files than the best one, so the row must ask which trade-off
   // the user wants instead of sending the best candidate (see src/search/resolution.ts).
@@ -372,30 +372,20 @@ const progressFor = (
   );
 };
 
-// Releases among ids whose every candidate in the newest completed search sits below the quality floor from Settings.
-// A release with no candidates is left out: there is nothing to flag. Empty when no floor is set.
+// Releases among ids whose rank-1 candidate in the newest completed search sits below the quality floor from Settings.
+// Rank 1 is the source Download best would send, so this is exactly the set the bulk action leaves alone on quality.
+// Asking "is every candidate below the floor" instead let one single-file wav from a demoted peer clear the flag,
+// and the row then offered a Download button the bulk refused (Juniper - Theories EP). A release with no candidates
+// is left out: there is nothing to flag. Empty when no floor is set.
 export const belowFloorOnly = (db: DatabaseSync, releaseIds: number[]): Set<number> => {
   const { tierOrder, floorTier } = loadMatchSettings(db);
   if (releaseIds.length === 0 || floorTier === null) return new Set();
-  const marks = releaseIds.map(() => "?").join(", ");
-  const rows = db
-    .prepare(
-      `SELECT c.release_id, c.quality_tier
-       FROM candidates c
-       WHERE c.release_id IN (${marks})
-         AND c.search_id = (
-           SELECT s.id FROM searches s
-           WHERE s.release_id = c.release_id AND s.state = 'completed'
-           ORDER BY s.id DESC LIMIT 1
-         )`,
-    )
-    .all(...releaseIds) as { release_id: number; quality_tier: string }[];
-  const allBelow = new Map<number, boolean>();
-  for (const row of rows) {
-    const below = isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier);
-    allBelow.set(row.release_id, (allBelow.get(row.release_id) ?? true) && below);
+  const below = new Set<number>();
+  for (const [releaseId, ranked] of rankedRowsByRelease(db, releaseIds)) {
+    const best = ranked[0];
+    if (best !== undefined && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) below.add(releaseId);
   }
-  return new Set([...allBelow].filter(([, below]) => below).map(([releaseId]) => releaseId));
+  return below;
 };
 
 // Track counts of the given releases, from the tracklists already stored, in one query. A release never fetched is
