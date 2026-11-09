@@ -67,7 +67,8 @@ import {
   defaultNeedsYouLane,
   needsYouLaneLabel,
 } from "./needs-you-lanes.ts";
-import { parseListQuery, toSearch, type ListQuery } from "./query.ts";
+import { helpNavHref, type HelpNavTarget } from "./help-nav.ts";
+import { EMPTY_QUERY, parseListQuery, toSearch, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
@@ -83,6 +84,7 @@ import AppIcon from "./components/AppIcon.vue";
 import ReleaseRow from "./components/ReleaseRow.vue";
 import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
+import HelpView from "./components/HelpView.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 import TransportBar from "./components/TransportBar.vue";
@@ -301,7 +303,7 @@ const queueLabel = computed(() => {
 // The bulk action the current view can honestly run. A lane whose rows are `candidates_found` cannot be retried
 // (retry skips them all), so it re-hunts instead. Handling has no selection at all.
 const bulkSelectionAction = computed((): "search" | "retry" | "none" => {
-  if (isHandlingView.value || view.value === "settings") return "none";
+  if (isHandlingView.value || view.value === "settings" || view.value === "help") return "none";
   if (isNeedsYouView.value) {
     if (needsYouLane.value === "search_failed" || needsYouLane.value === "download_gave_up") return "retry";
     return "none";
@@ -654,7 +656,7 @@ const emptyDownloadsMessage = computed(() => {
   // The same number the Failed tab shows, so the two cannot disagree.
   if (failedCount.value > 0) {
     const noun = failedCount.value === 1 ? "release" : "releases";
-    return `Downloads you start will show up here. ${failedCount.value} ${noun} stopped — open the Failed tab to deal with them.`;
+    return `Downloads you start will show up here. ${failedCount.value} ${noun} stopped; open the Failed tab to deal with them.`;
   }
   return "Downloads you start will show up here. Finished albums are in your library.";
 });
@@ -817,7 +819,7 @@ const runStart = async (start: () => Promise<StartBatchResponse>): Promise<boole
     const notes: string[] = [];
     if (started.skipped.length > 0) {
       const count = started.skipped.length;
-      notes.push(`${count} ${count === 1 ? "was" : "were"} skipped — already queued, downloading or in your library.`);
+      notes.push(`${count} ${count === 1 ? "was" : "were"} skipped (already queued, downloading, or in your library).`);
     }
     if (started.batchesAhead > 0) {
       notes.push(`${started.batchesAhead} ${started.batchesAhead === 1 ? "hunt is" : "hunts are"} ahead of this one.`);
@@ -908,7 +910,7 @@ const removeFromSearchAction = async (releaseIds: number[]): Promise<void> => {
       notes.push(`${result.removed.length} back in your collection.`);
     }
     if (result.skipped.length > 0) {
-      notes.push(`${result.skipped.length} could not be removed — they had already moved on.`);
+      notes.push(`${result.skipped.length} could not be removed because they had already moved on.`);
     }
     batchNotice.value = notes.length > 0 ? notes.join(" ") : null;
   } catch (error) {
@@ -971,12 +973,12 @@ const downloadBest = (): Promise<void> =>
     const plural = result.queued === 1 ? "release" : "releases";
     const low =
       result.belowFloor > 0
-        ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality cutoff — they are waiting under Needs you.`
+        ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality cutoff and waiting under Needs you.`
         : "";
     // A release whose best source is missing tracks is left in the list, for its row's dialog.
     const ask =
       result.incomplete.length > 0
-        ? ` ${result.incomplete.length} ${result.incomplete.length === 1 ? "has no complete source" : "have no complete source"} — open ${result.incomplete.length === 1 ? "it" : "them"} to choose.`
+        ? ` ${result.incomplete.length} ${result.incomplete.length === 1 ? "has no complete source" : "have no complete source"}. Open ${result.incomplete.length === 1 ? "it" : "them"} to choose.`
         : "";
     batchNotice.value = `Downloading the best source for ${result.queued} ${plural}.${low}${ask}${skippedNote(result.skipped)}`;
   });
@@ -1077,6 +1079,42 @@ const activate = (next: AppView, restore = false): void => {
 };
 
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
+const navigateFromHelp = (target: HelpNavTarget): void => {
+  switch (target.kind) {
+    case "library": {
+      const query: ListQuery = { ...EMPTY_QUERY, status: target.status ?? "all", page: 1 };
+      statusFilter.value = query.status;
+      page.value = 1;
+      view.value = "library";
+      showDiagnostics.value = false;
+      clearSelection();
+      window.history.pushState(null, "", helpNavHref(target));
+      syncDocumentTitle();
+      void refreshAll();
+      return;
+    }
+    case "hunt":
+      showHuntStage(target.stage);
+      return;
+    case "needs-you":
+      showNeedsYouDefault();
+      return;
+    case "handling":
+      showView("handling");
+      return;
+    case "search":
+      showView("search");
+      return;
+    case "settings":
+      showView("settings");
+      return;
+    default: {
+      const _never: never = target;
+      return _never;
+    }
+  }
+};
+
 const showView = (next: AppView): void => {
   if (next === view.value && next !== "hunt") return;
   if (next === "needs-you") {
@@ -1528,6 +1566,14 @@ const leaveSetup = async (): Promise<void> => {
               Open library folder
             </button>
             <a
+              href="/help"
+              :aria-current="view === 'help' ? 'page' : undefined"
+              @click.prevent="showView('help')"
+            >
+              <AppIcon name="help" />
+              Help
+            </a>
+            <a
               href="/settings"
               :aria-current="view === 'settings' ? 'page' : undefined"
               @click.prevent="showView('settings')"
@@ -1599,6 +1645,8 @@ const leaveSetup = async (): Promise<void> => {
         @close-diagnostics="closeSettingsDiagnostics"
       />
     </template>
+
+    <HelpView v-else-if="view === 'help'" @navigate="navigateFromHelp" />
 
     <NeedsYouView
       v-else-if="view === 'needs-you'"
@@ -1862,7 +1910,7 @@ const leaveSetup = async (): Promise<void> => {
         <template #hint>
           <p class="hint" :class="{ 'tone-attention': isOverMatchLimit }">
             <template v-if="isOverMatchLimit">
-              Narrow the filter first — {{ total.toLocaleString() }} matches, but one hunt allows at most
+              Narrow the filter first: {{ total.toLocaleString() }} matches, but one hunt allows at most
               {{ MATCH_LIMIT.toLocaleString() }}.
             </template>
             <template v-else>

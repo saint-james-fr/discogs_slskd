@@ -289,9 +289,9 @@ const diskHint = computed(() => {
   const headroom = diskHeadroom.value;
   if (headroom === null) return "This folder could not be read, so nothing is being held back.";
   if (headroom.short) {
-    return `${formatBytes(Math.abs(headroom.spareBytes))} short — downloads wait until ${headroom.label} frees up.`;
+    return `${formatBytes(Math.abs(headroom.spareBytes))} short; downloads wait until ${headroom.label} frees up.`;
   }
-  return `${formatBytes(headroom.spareBytes)} to spare — downloads start normally.`;
+  return `${formatBytes(headroom.spareBytes)} to spare. Downloads start normally.`;
 });
 
 const catalogHint = computed(() =>
@@ -691,7 +691,7 @@ onUnmounted(stopCoversPoll);
           </label>
         </fieldset>
         <label class="option">
-          <input v-model="draftCatalogSignal" type="checkbox" />
+          <input id="setting-catalog-signal" v-model="draftCatalogSignal" type="checkbox" name="catalogSignal" />
           <span>Prefer folders that mention the catalog number.</span>
         </label>
       </div>
@@ -753,7 +753,7 @@ onUnmounted(stopCoversPoll);
       <p class="when">Applies straight away.</p>
       <div class="block">
         <label class="option">
-          <input v-model="draftAutoRetry" type="checkbox" />
+          <input id="setting-auto-retry" v-model="draftAutoRetry" type="checkbox" name="autoRetry" />
           <span>Try failed downloads again automatically.</span>
         </label>
         <label class="field" :class="{ dim: !draftAutoRetry }">
@@ -826,7 +826,7 @@ onUnmounted(stopCoversPoll);
       </p>
       <div class="block">
         <label class="field check-row">
-          <input v-model="draftDiskGuard" type="checkbox" />
+          <input id="setting-disk-guard" v-model="draftDiskGuard" type="checkbox" name="diskGuard" />
           <span>
             Keep some space free
             <span class="muted">Turn this off to let downloads start however full the disk is.</span>

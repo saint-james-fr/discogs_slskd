@@ -371,8 +371,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         </ul>
         <!-- Not a blocker: the download continues while the rest of the wizard is filled in. -->
         <p v-if="isPullPending" class="muted">
-          The Soulseek engine is downloading in the background. Keep filling the next steps — it will be ready by
-          the end.
+          The Soulseek engine is downloading in the background. Keep filling the next steps; it will be ready by the end.
         </p>
         <div class="actions">
           <button type="button" :disabled="isCheckingPrerequisites" @click="loadPrerequisites">
@@ -492,7 +491,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
           </span>
         </label>
         <label class="field stack check-row">
-          <input v-model="syncDiscogsNow" type="checkbox" :disabled="!discogsConfigured" />
+          <input id="setup-sync-discogs" v-model="syncDiscogsNow" type="checkbox" name="syncDiscogsNow" :disabled="!discogsConfigured" />
           <span>
             Bring my Discogs collection in now
             <span class="muted">
@@ -507,8 +506,8 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         <!-- Finishing early is allowed: compose waits for the same download, this only says so. -->
         <p v-if="isPullPending" class="notice">
           Still downloading the Soulseek engine
-          {{ pull.percent === null ? "" : `(${pull.percent}%)` }}. Finishing now is fine — setup waits for it, and
-          says when it is done.
+          {{ pull.percent === null ? "" : `(${pull.percent}%)` }}. Finishing now is fine. Setup waits for it and says when it
+          is done.
         </p>
       </section>
 

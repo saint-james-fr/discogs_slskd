@@ -2,7 +2,7 @@
 
 import { isInboxLaneName, type InboxLane } from "../../src/releases/inbox-lanes.ts";
 
-export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "settings";
+export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "help" | "settings";
 
 export type HuntStage = "queue" | "transfers";
 
@@ -12,6 +12,7 @@ export const VIEW_TITLES: Record<AppView, string> = {
   "needs-you": "Needs you",
   handling: "Handling",
   search: "Manual search",
+  help: "Help",
   settings: "Settings",
 };
 
@@ -21,6 +22,7 @@ const VIEW_PATHS: Record<AppView, string> = {
   "needs-you": "/needs-you",
   handling: "/handling",
   search: "/search",
+  help: "/help",
   settings: "/settings",
 };
 

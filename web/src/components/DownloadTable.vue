@@ -56,6 +56,7 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
           <td class="pick">
             <input
               type="checkbox"
+              :name="`transfer-select-${row.releaseId}`"
               :checked="props.selected.has(row.releaseId)"
               :aria-label="`Select ${row.label}`"
               @change="emit('toggle', row.releaseId)"

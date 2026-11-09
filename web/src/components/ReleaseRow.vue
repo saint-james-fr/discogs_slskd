@@ -172,6 +172,7 @@ const actionDisabled = computed(() => {
       <input
         v-if="selectable"
         type="checkbox"
+        :name="`release-select-${item.releaseId}`"
         :checked="selected"
         :aria-label="`Select ${item.artist} — ${item.title}`"
         @change="emit('toggle')"

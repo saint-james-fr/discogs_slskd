@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 
 import fastifyStatic from "@fastify/static";
-import { API_ERROR } from "./http/api-errors.ts";
+import { API_ERROR, apiErrorOf } from "./http/api-errors.ts";
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 
 import type { BatchRunner, StartBatchResult } from "./batches/batch-runner.ts";
@@ -356,7 +356,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const query = body.query.trim();
     if (query === "" || query.length > MAX_SEARCH_LENGTH) {
-      return reply.code(400).send({ error: `Search terms must be 1-${MAX_SEARCH_LENGTH} characters.` });
+      return reply.code(400).send({ error: API_ERROR.searchTooShort(MAX_SEARCH_LENGTH) });
     }
     return sendStartResult(reply, runner.startManual(releaseId, query));
   });
@@ -428,7 +428,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const mode = isSearchMode(body.mode) ? body.mode : SEARCH_MODE.release;
     const query = typeof body.query === "string" ? body.query.trim() : "";
     if (query.length > MAX_SEARCH_LENGTH) {
-      return reply.code(400).send({ error: `Search terms must be 1-${MAX_SEARCH_LENGTH} characters.` });
+      return reply.code(400).send({ error: API_ERROR.searchTooShort(MAX_SEARCH_LENGTH) });
     }
     // A pick needs no text. Typed text with no pick is resolved through Discogs.
     const isPick = body.releaseId !== undefined || body.discogsReleaseId !== undefined;
@@ -495,7 +495,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       }
       const selection = selectReleaseIds(db, filter);
       if (selection.total === 0) {
-        return reply.code(400).send({ error: "No release matches this filter." });
+        return reply.code(400).send({ error: API_ERROR.noFilterMatches });
       }
       if (selection.total > MAX_BATCH_REQUEST) {
         return reply.code(400).send({
@@ -503,7 +503,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         });
       }
       if (selection.ids.length === 0) {
-        return reply.code(400).send({ error: "No release matches this filter." });
+        return reply.code(400).send({ error: API_ERROR.noFilterMatches });
       }
       return sendStartResult(reply, runner.start(selection.ids));
     }
@@ -561,7 +561,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const { id } = request.params as { id: string };
     const batch = runner.getBatch(id);
     if (batch === undefined) {
-      return reply.code(404).send({ error: "Batch not found." });
+      return reply.code(404).send({ error: API_ERROR.batchNotFound });
     }
     return batch;
   });
@@ -578,9 +578,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       case "cancelled":
         return { removed: result.removed };
       case "not_found":
-        return reply.code(404).send({ error: "Batch not found." });
+        return reply.code(404).send({ error: API_ERROR.batchNotFound });
       case "not_queued":
-        return reply.code(409).send({ error: `This batch is ${result.state}. Only queued batches can be cancelled.` });
+        return reply.code(409).send({ error: API_ERROR.batchNotQueued });
       default: {
         const unhandled: never = result;
         throw new Error(`Unhandled cancel result: ${JSON.stringify(unhandled)}`);
@@ -761,7 +761,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     try {
       return await fillMissingCovers(db, { libraryDir: runtimeConfig().libraryDir });
     } catch (error) {
-      return reply.code(503).send({ error: error instanceof Error ? error.message : "Cover pass failed." });
+      return reply.code(503).send({ error: apiErrorOf(error, "Could not finish the cover pass.") });
     }
   });
 
@@ -883,7 +883,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     try {
       saveRuntimeSettings(db, runtimePatch);
     } catch (error) {
-      return reply.code(400).send({ error: error instanceof Error ? error.message : "Invalid setting." });
+      return reply.code(400).send({ error: apiErrorOf(error, "That setting could not be saved.") });
     }
     return readSettings();
   });
@@ -971,7 +971,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     try {
       return await applySetup(db, setup, { repoRoot, dataDir: envDir });
     } catch (error) {
-      return reply.code(400).send({ error: error instanceof Error ? error.message : "Setup failed." });
+      return reply.code(400).send({ error: apiErrorOf(error, "Setup failed.") });
     }
   });
 

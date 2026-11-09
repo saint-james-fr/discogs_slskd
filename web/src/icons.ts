@@ -48,6 +48,7 @@ export const ICON_PATHS = {
   monitor: ["M3 4h18v12H3z", "M8 20h8", "M12 16v4"],
   "chevron-left": ["M15 18l-6-6 6-6"],
   "chevron-right": ["M9 18l6-6-6-6"],
+  help: [CIRCLE, "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"],
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;
