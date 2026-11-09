@@ -139,17 +139,8 @@ describe("auto-retry of failed downloads", () => {
     return { releaseId, failing };
   };
 
-  it("is off by default, and a failed download is never sent again", async () => {
-    expect(loadAutoRetrySettings(db)).toEqual({ enabled: false, minutes: 30 });
-
-    const { releaseId } = await failOneTrack();
-    const batches = fake.enqueued.length;
-    backdate(releaseId, 120);
-    await downloads.pollOnce();
-
-    expect(fake.enqueued).toHaveLength(batches);
-    expect(releaseStatus(releaseId)).toBe("failed");
-    expect(attemptsOf(releaseId)).toBe(0);
+  it("is on by default", () => {
+    expect(loadAutoRetrySettings(db)).toEqual({ enabled: true, minutes: 30 });
   });
 
   it("re-sends only the failed files once the interval has passed", async () => {

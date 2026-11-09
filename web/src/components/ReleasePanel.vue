@@ -445,9 +445,9 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   width: min(560px, 100%);
   overflow-y: auto;
   background: var(--surface);
-  border-left: 1px solid var(--border-strong);
-  box-shadow: -8px 0 24px rgba(31, 35, 40, 0.08);
-  padding: 20px 18px 96px;
+  border-left: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--shadow-lg);
+  padding: 20px 20px 96px;
   box-sizing: border-box;
   font-size: 14px;
   color: var(--text);
@@ -481,7 +481,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   height: 72px;
   object-fit: cover;
   border-radius: 4px;
-  border: 1px solid var(--border);
+  border: 0.5px solid var(--hairline);
   background: var(--hover);
 }
 .tags {
@@ -493,8 +493,8 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
 .tag {
   padding: 1px 8px;
   border-radius: 999px;
-  background: #f2f3f5;
-  color: #5f6672;
+  background: var(--panel-3);
+  color: var(--fg-2);
   font-size: 11px;
   font-weight: 500;
 }
@@ -541,9 +541,10 @@ h3 {
   margin: 6px 0;
 }
 .candidate {
-  border: 1px solid var(--border);
+  border: 0.5px solid var(--hairline);
   border-radius: 8px;
-  padding: 10px 12px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px;
   margin: 8px 0;
   cursor: pointer;
 }
@@ -552,7 +553,7 @@ h3 {
 }
 .candidate.chosen {
   border-color: var(--success-border);
-  background: #fbfefc;
+  background: var(--success-bg);
 }
 .candidate.below-floor {
   border-color: var(--danger-border);
@@ -576,7 +577,7 @@ h3 {
   line-height: 18px;
   padding: 0 6px;
   border-radius: 999px;
-  background: #f2f3f5;
+  background: var(--panel-3);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -619,7 +620,7 @@ h3 {
 }
 .badge {
   font-size: 12px;
-  border: 1px solid var(--border-strong);
+  border: 0.5px solid var(--hairline-strong);
   border-radius: 999px;
   padding: 1px 8px;
   white-space: nowrap;
@@ -663,7 +664,7 @@ h3 {
   grid-template-columns: 20px 1fr auto;
   gap: 8px;
   align-items: center;
-  padding: 3px 0;
+  padding: 8px 0;
   cursor: pointer;
 }
 .name {
@@ -680,8 +681,8 @@ h3 {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 2px 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--hairline);
 }
 .downloads li.nested {
   padding-left: 16px;

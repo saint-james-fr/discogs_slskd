@@ -4,7 +4,7 @@ import { readSetting, writeSetting } from "./store.ts";
 
 // A failed download is retried on a timer, so a peer with a long queue gets another chance without a click.
 // Off by default: every retry asks the same peers again.
-export const DEFAULT_AUTO_RETRY_ENABLED = false;
+export const DEFAULT_AUTO_RETRY_ENABLED = true;
 export const DEFAULT_AUTO_RETRY_MINUTES = 30;
 export const MIN_AUTO_RETRY_MINUTES = 1;
 export const MAX_AUTO_RETRY_MINUTES = 1_440;

@@ -47,3 +47,11 @@ await build({
   external: ["electron"],
   logLevel: "info",
 });
+
+// The splash is a file page, so the artwork has to sit beside the html. The master also ships in
+// extraResources for the Dock icon; that copy lives outside the asar, where a relative URL cannot reach it.
+copyFileSync(join(root, "electron", "splash.html"), join(out, "electron", "splash.html"));
+copyFileSync(
+  join(root, "electron", "assets", "darksoulseek", "darksoulseek.png"),
+  join(out, "electron", "darksoulseek.png"),
+);

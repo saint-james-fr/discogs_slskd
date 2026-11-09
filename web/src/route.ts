@@ -1,6 +1,6 @@
 // Each view has its own URL, so refresh, back and forward land on the same page. Kept free of Vue so it can be tested alone.
 
-export type AppView = "library" | "hunt" | "needs-you" | "search" | "settings";
+export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "settings";
 
 export type HuntStage = "queue" | "transfers";
 
@@ -8,7 +8,8 @@ export const VIEW_TITLES: Record<AppView, string> = {
   library: "Library",
   hunt: "Hunt",
   "needs-you": "Needs you",
-  search: "Search",
+  handling: "Handling",
+  search: "Manual search",
   settings: "Settings",
 };
 
@@ -16,6 +17,7 @@ const VIEW_PATHS: Record<AppView, string> = {
   library: "/",
   hunt: "/hunt",
   "needs-you": "/needs-you",
+  handling: "/handling",
   search: "/search",
   settings: "/settings",
 };

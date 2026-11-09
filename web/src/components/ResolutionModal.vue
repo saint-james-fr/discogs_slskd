@@ -221,7 +221,7 @@ const fileMeta = (file: ResolutionFile): string =>
           </p>
           <p class="muted small by">{{ candidate.username }}</p>
           <p v-if="candidate.isIncomplete" class="warning small">
-            Fewer files than a complete copy
+            Fewer files than a complete source
             <template v-if="resolution.expectedFiles !== null"> (~{{ resolution.expectedFiles }})</template>.
           </p>
 
@@ -270,7 +270,7 @@ const fileMeta = (file: ResolutionFile): string =>
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background: rgba(31, 35, 40, 0.32);
+  background: color-mix(in srgb, var(--fg) 32%, transparent);
   z-index: 20;
 }
 .modal {
@@ -279,9 +279,9 @@ const fileMeta = (file: ResolutionFile): string =>
   overflow-y: auto;
   background: var(--surface);
   border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 18px 48px rgba(31, 35, 40, 0.28);
-  padding: 16px 18px 18px;
+  border: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--shadow-lg);
+  padding: 16px 20px;
 }
 .modal-header {
   display: flex;
@@ -305,30 +305,33 @@ h3 {
   gap: 8px;
 }
 .close {
-  padding: 2px 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
 .note {
   margin: 10px 0 0;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: 6px;
   background: var(--accent-bg);
-  border: 1px solid var(--accent-border);
+  border: 0.5px solid var(--hairline);
   font-size: 13px;
 }
 .mix {
   display: grid;
   gap: 6px;
   margin-top: 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--accent-border);
-  background: #fbfdff;
+  padding: 12px;
+  border: 0.5px solid var(--hairline);
+  background: var(--accent-soft);
   border-radius: 8px;
+  box-shadow: var(--shadow-sm);
 }
 .mix-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .mix-tracks {
   list-style: none;
@@ -355,13 +358,14 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
+  padding: 12px;
+  border: 0.5px solid var(--hairline);
   border-radius: 8px;
+  box-shadow: var(--shadow-sm);
 }
 .column.top {
   border-color: var(--accent-border);
-  background: #fbfdff;
+  background: var(--accent-soft);
 }
 .column.incomplete {
   border-color: var(--warning-border);

@@ -72,7 +72,7 @@ describe("settings, downloads view filter and library folder", () => {
       tierOrder: ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"],
       floorTier: null,
       pageSize: 100,
-      autoRetry: { enabled: false, minutes: 30 },
+      autoRetry: { enabled: true, minutes: 30 },
       batchSize: 25,
       searchConcurrency: 2,
       searchTimeoutMs: 30_000,

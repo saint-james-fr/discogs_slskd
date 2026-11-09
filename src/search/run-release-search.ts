@@ -6,6 +6,7 @@ import { withTransaction } from "../db/transaction.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import { classifySearchFailure } from "../releases/failure-reason.ts";
 import type { SlskdClient } from "../slskd/client.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
 import { buildCandidates, buildTrackCandidates } from "./group-candidates.ts";
@@ -227,8 +228,8 @@ export const searchRelease = async (
         localSearchId,
       );
       db.prepare(
-        "UPDATE releases SET status = ?, status_message = ?, updated_at = ? WHERE release_id = ?",
-      ).run(RELEASE_STATUS.failed, message, failedAt, release.releaseId);
+        "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
+      ).run(RELEASE_STATUS.failed, message, classifySearchFailure(message), failedAt, release.releaseId);
     });
     emitChange({ kind: "release", releaseId: release.releaseId });
     logActivity(db, {

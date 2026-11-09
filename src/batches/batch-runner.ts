@@ -5,6 +5,7 @@ import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import { FAILURE_REASON } from "../releases/failure-reason.ts";
 import { removeFromSearch } from "../search/remove-from-search.ts";
 import { isSearchMode, SEARCH_MODE, type SearchMode } from "../search/search-mode.ts";
 import { loadMatchSettings, type MatchSettings } from "../settings/match-settings.ts";
@@ -306,10 +307,17 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       });
       // Releases this batch never reached must not stay queued forever.
       const stop = db.prepare(
-        "UPDATE releases SET status = ?, status_message = ?, updated_at = ? WHERE release_id = ? AND status = ?",
+        "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ? AND status = ?",
       );
       for (const releaseId of job.releaseIds) {
-        stop.run(RELEASE_STATUS.failed, "The search stopped unexpectedly. Search again.", nowIso(), releaseId, RELEASE_STATUS.search_queued);
+        stop.run(
+          RELEASE_STATUS.failed,
+          "The search stopped unexpectedly. Search again.",
+          FAILURE_REASON.search_stopped,
+          nowIso(),
+          releaseId,
+          RELEASE_STATUS.search_queued,
+        );
         emitChange({ kind: "release", releaseId });
       }
       db.prepare("UPDATE batches SET state = 'failed', finished_at = ? WHERE id = ?").run(nowIso(), job.batchId);
@@ -495,12 +503,12 @@ export const recoverInterruptedWork = (db: DatabaseSync): void => {
   );
   const orphans = db
     .prepare(
-      `UPDATE releases SET status = 'failed', status_message = ?, updated_at = ?
+      `UPDATE releases SET status = 'failed', status_message = ?, failure_reason = ?, updated_at = ?
        WHERE status = ? AND release_id NOT IN (
          SELECT br.release_id FROM batch_releases br JOIN batches b ON b.id = br.batch_id
          WHERE b.state IN ('queued', 'running'))`,
     )
-    .run("Interrupted by a restart. Search again.", now, RELEASE_STATUS.search_queued);
+    .run("Interrupted by a restart. Search again.", FAILURE_REASON.search_stopped, now, RELEASE_STATUS.search_queued);
   if (Number(orphans.changes) > 0) {
     logActivity(db, {
       level: "warn",

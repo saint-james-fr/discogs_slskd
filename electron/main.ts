@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 
-import { app, BrowserWindow, ipcMain, Menu, shell, type Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from "electron";
 
 import { dockerAvailable, ensureDockerOnPath, startStack } from "./docker.ts";
 import { appPort, dataDir, envFile } from "./paths.ts";
@@ -16,12 +16,61 @@ if (!app.requestSingleInstanceLock()) {
 
 const serverUrl = `http://127.0.0.1:${appPort}`;
 let win: BrowserWindow | null = null;
+let splash: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let windowReady = false;
+
+const windowBackground = (): string => (nativeTheme.shouldUseDarkColors ? "#1c1c1e" : "#f5f5f7");
 
 const openWindow = (): void => {
+  if (!windowReady) {
+    if (splash !== null && !splash.isDestroyed()) splash.show();
+    return;
+  }
   if (win === null) return;
   showWindow(win);
+};
+
+const closeSplash = (): void => {
+  const current = splash;
+  splash = null;
+  if (current !== null && !current.isDestroyed()) current.close();
+};
+
+const setSplashStatus = (text: string): void => {
+  if (splash === null || splash.isDestroyed()) return;
+  void splash.webContents
+    .executeJavaScript(`document.getElementById("status").textContent = ${JSON.stringify(text)}`)
+    .catch(() => undefined);
+};
+
+const createSplash = (): void => {
+  splash = new BrowserWindow({
+    width: 400,
+    height: 460,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    center: true,
+    show: false,
+    backgroundColor: windowBackground(),
+    title: "darksoulseek",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  splash.on("closed", () => {
+    splash = null;
+  });
+  splash.once("ready-to-show", () => {
+    if (splash !== null && !splash.isDestroyed() && !windowReady) splash.show();
+  });
+  void splash.loadFile(join(app.getAppPath(), "dist", "electron", "splash.html"));
 };
 
 const createWindow = (): void => {
@@ -30,8 +79,9 @@ const createWindow = (): void => {
     height: 860,
     minWidth: 900,
     minHeight: 600,
+    show: false,
     title: "darksoulseek",
-    backgroundColor: "#111111",
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: join(app.getAppPath(), "dist", "electron", "preload.cjs"),
       contextIsolation: true,
@@ -69,10 +119,28 @@ const boot = async (): Promise<void> => {
 
   if (!isServerRunning()) startServer();
   const healthy = await waitForHealth(`${serverUrl}/api/health`, 30_000);
-  if (healthy && win !== null) await win.loadURL(serverUrl);
+  const window = win;
+  let opened = false;
+  if (healthy && window !== null) {
+    try {
+      const painted = new Promise<void>((resolve) => {
+        window.once("ready-to-show", () => resolve());
+      });
+      await window.loadURL(serverUrl);
+      await painted;
+      windowReady = true;
+      showWindow(window);
+      closeSplash();
+      opened = true;
+    } catch {
+      setSplashStatus("Couldn't start");
+    }
+  } else {
+    setSplashStatus(dockerOk ? "Couldn't start" : "Docker isn't running");
+  }
 
-  if (tray !== null) updateTrayTooltip(tray, healthy ? "ready" : "starting-failed");
-  if (healthy) writeInstallMeta();
+  if (tray !== null) updateTrayTooltip(tray, opened ? "ready" : "starting-failed");
+  if (opened) writeInstallMeta();
 };
 
 app.whenReady().then(() => {
@@ -80,6 +148,7 @@ app.whenReady().then(() => {
     Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]),
   );
   tray = createTray({ open: openWindow, quit: () => app.quit() });
+  createSplash();
   createWindow();
   void boot();
 });
@@ -113,6 +182,7 @@ app.on("activate", () => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  closeSplash();
   // The API child goes; the containers stay up so Soulseek keeps working after the app is quit.
   stopServer();
   tray?.destroy();

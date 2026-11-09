@@ -115,7 +115,7 @@ export const resolveHedgePairs = async (deps: DownloadDeps): Promise<void> => {
         level: "info",
         scope: "download",
         releaseId: pair.release_id,
-        message: `Both copies of ${pair.primary_name} finished. Kept ${pair.primary_user}; removed the copy from ${pair.hedge_user}.`,
+        message: `Both sources of ${pair.primary_name} finished. Kept ${pair.primary_user}; removed the one from ${pair.hedge_user}.`,
       });
       continue;
     }

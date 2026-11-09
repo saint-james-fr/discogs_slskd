@@ -215,11 +215,11 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  padding: 3px 10px;
+  padding: 4px 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -234,7 +234,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
   color: var(--danger);
 }
 .block {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .block h2 {
   display: flex;
@@ -266,7 +266,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 0;
+  padding: 8px 0;
 }
 .table-wrap {
   overflow-x: auto;
@@ -282,11 +282,11 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
   font-weight: 600;
   font-size: 12px;
   color: var(--muted);
-  padding: 6px 8px 6px 0;
+  padding: 8px 8px 8px 0;
   border-bottom: 1px solid var(--border);
 }
 .table td {
-  padding: 6px 8px 6px 0;
+  padding: 8px 8px 8px 0;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
@@ -352,7 +352,7 @@ const queuedSummary = (total: number): string => `${total} releases · waiting f
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 3px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
 .log .level {

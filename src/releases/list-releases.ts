@@ -11,6 +11,13 @@ import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
 import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
+import { type FailureReason } from "./failure-reason.ts";
+import {
+  inboxLaneClauses,
+  isInboxLane,
+  type InboxCounts,
+  type InboxLane,
+} from "./inbox-lanes.ts";
 import { computeNextAction, type NextAction } from "./next-action.ts";
 
 // A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
@@ -60,6 +67,9 @@ export type ReleaseListItem = {
   movesOn: MovesOn | null;
   // Set only for failed releases: a download error or a search error. Null for every other status.
   failureKind: FailureKind | null;
+  failureReason: FailureReason | null;
+  autoRetryCount: number;
+  autoRetriedAt: string | null;
   next: NextAction;
 };
 
@@ -81,6 +91,8 @@ export type ListReleasesQuery = {
   offset: number;
   // Genre/style/decade facet counts cost extra reads. Waiting and status-only views can skip them.
   includeFacets?: boolean;
+  // Needs you and Handling lists. Ignores status/statuses when set.
+  lane?: InboxLane;
 };
 
 export type SortKey = "artist" | "title" | "year" | "added";
@@ -136,6 +148,9 @@ type ReleaseRow = {
   status: ReleaseStatus;
   status_message: string | null;
   library_path: string | null;
+  failure_reason: string | null;
+  auto_retry_count: number;
+  auto_retried_at: string | null;
   last_search_query: string | null;
   has_candidates: number;
   is_download_error: number;
@@ -218,7 +233,8 @@ const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[
 
 const RELEASE_PAGE_COLUMNS = `
   release_id, catalog_number, artist, artist_normalized, title, label, format,
-  released_year, rating, genres, styles, thumb_url, status, status_message, library_path
+  released_year, rating, genres, styles, thumb_url, status, status_message, library_path,
+  failure_reason, auto_retry_count, auto_retried_at
 `;
 
 // Correlated subqueries on the full releases table run once per row before LIMIT, which is painfully slow
@@ -481,6 +497,9 @@ const toItem = (  row: ReleaseRow,
         ? FAILURE_KIND.download
         : FAILURE_KIND.search
       : null,
+  failureReason: row.failure_reason as FailureReason | null,
+  autoRetryCount: row.auto_retry_count,
+  autoRetriedAt: row.auto_retried_at,
   next: computeNextAction({
     status: row.status,
     statusMessage: row.status_message,
@@ -530,6 +549,59 @@ export const selectionWhere = (filter: SelectionFilter): { where: string; params
 // offlinePeers holds the peers currently skipped as offline (see skippedPeersAmong), so the row's quality flag asks
 // about the same source Download best would pick: the bulk skips those peers, and a flag that ignored them showed a
 // Download button on a release the bulk then refused (Various - The Lords Of Svek, rank 1 offline).
+const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<string>): number =>
+  inboxCounts(db, offlinePeers)[
+    lane === "download_gave_up"
+      ? "download_gave_up"
+      : lane === "search_failed"
+        ? "search_failed"
+        : lane === "below_floor"
+          ? "below_floor"
+          : lane === "contested"
+            ? "contested"
+            : lane === "handling"
+              ? "handling"
+              : "library"
+  ];
+
+export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): InboxCounts => {
+  const countClause = (clause: { sql: string; params: (string | number)[] }): number =>
+    (
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM releases WHERE in_collection = 1 AND ${clause.sql}`)
+        .get(...clause.params) as { n: number }
+    ).n;
+
+  const library = countClause(inboxLaneClauses("library")[0]!);
+  const search_failed = countClause(inboxLaneClauses("search_failed")[0]!);
+  const download_gave_up = countClause(inboxLaneClauses("download_gave_up")[0]!);
+  const handling = countClause(inboxLaneClauses("handling")[0]!);
+
+  const ids = (
+    db
+      .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = 'candidates_found'")
+      .all() as { release_id: number }[]
+  ).map((row) => row.release_id);
+  const below = belowFloorOnly(db, ids, offlinePeers);
+  const { contested } = contestedOnly(db, ids);
+  let contestedCount = 0;
+  let belowCount = 0;
+  for (const releaseId of ids) {
+    if (below.has(releaseId)) belowCount += 1;
+    else if (contested.has(releaseId)) contestedCount += 1;
+  }
+
+  return {
+    library,
+    contested: contestedCount,
+    below_floor: belowCount,
+    search_failed,
+    download_gave_up,
+    handling,
+    needsYou: library + contestedCount + belowCount + search_failed + download_gave_up,
+  };
+};
+
 export const listReleases = (
   db: DatabaseSync,
   query: ListReleasesQuery,
@@ -537,17 +609,28 @@ export const listReleases = (
   movesOn: Map<number, QueuedMovesOn> = new Map(),
   offlinePeers: ReadonlySet<string> = new Set(),
 ): ListReleasesResult => {
-  const baseClauses = [IN_COLLECTION, ...baseClausesOf(query)];
+  const laneClauses = query.lane === undefined ? [] : inboxLaneClauses(query.lane);
+  const baseClauses =
+    query.lane === undefined
+      ? [IN_COLLECTION, ...baseClausesOf(query)]
+      : [IN_COLLECTION, ...laneClauses, ...searchClause(query.q), ...letterClause(query.letter)];
   const base = whereOf(baseClauses);
   // The genre counts ignore their own filter, like the decade counts ignore theirs.
   const withoutGenres = whereOf([...baseClauses, ...decadeClause(query.decades)]);
-  const filtered = selectionWhere(query);
+  const filtered =
+    query.lane === undefined
+      ? selectionWhere(query)
+      : whereOf([
+          ...baseClauses,
+          ...decadeClause(query.decades),
+          ...tagClause("genres", query.genres),
+          ...tagClause("styles", query.styles),
+        ]);
 
-  const total = (
-    db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as {
-      n: number;
-    }
-  ).n;
+  const total =
+    query.lane === undefined
+      ? (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n
+      : laneTotal(db, query.lane, offlinePeers);
 
   const pageRows = listPageRows(db, filtered, query.sort, query.limit, query.offset);
   const failedIds = pageRows
@@ -603,10 +686,15 @@ export const listReleases = (
     styleCounts = facetCounts(db, "styles", stylesWhere);
   }
 
+  let items = rows.map((row) =>
+    toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested),
+  );
+  if (query.lane === "contested" || query.lane === "below_floor") {
+    items = items.filter((item) => isInboxLane(query.lane!, item));
+  }
+
   return {
-    items: rows.map((row) =>
-      toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested),
-    ),
+    items,
     total,
     missingTracklists,
     counts,

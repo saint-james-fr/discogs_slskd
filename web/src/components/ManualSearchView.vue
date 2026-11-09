@@ -224,13 +224,12 @@ const identityLine = computed(() => {
     </p>
     <!-- Release or track. Part of the query, not a filter: it changes what is asked for and how answers are grouped. -->
     <div class="mode-row">
-      <div class="mode-switch" role="radiogroup" aria-label="Search for">
+      <div class="density" role="radiogroup" aria-label="Search for">
         <button
           v-for="option in SEARCH_MODE_OPTIONS"
           :key="option.value"
           type="button"
-          role="radio"
-          :aria-checked="mode === option.value"
+          :aria-pressed="mode === option.value"
           :class="{ active: mode === option.value }"
           @click="mode = option.value"
         >
@@ -406,22 +405,25 @@ const identityLine = computed(() => {
 }
 .search-field svg {
   position: absolute;
-  left: 12px;
+  left: 8px;
   pointer-events: none;
 }
 .search-field input {
   flex: 1;
   min-width: 0;
-  padding: 10px 12px 10px 36px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  font-size: 15px;
-  background: var(--surface);
+  min-height: 28px;
+  padding: 0 12px 0 32px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: 6px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--bg));
+  box-shadow: inset 0 0.5px 1px color-mix(in srgb, #000 4%, transparent);
   color: var(--text);
 }
 .search-bar button {
-  padding: 9px 16px;
-  font-size: 14px;
+  min-height: 28px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 .under {
   display: flex;
@@ -443,8 +445,8 @@ const identityLine = computed(() => {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
-  padding: 14px;
-  margin-top: 14px;
+  padding: 16px;
+  margin-top: 16px;
 }
 .result-head {
   display: flex;
@@ -491,8 +493,8 @@ const identityLine = computed(() => {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 7px 2px;
+  gap: 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
@@ -507,7 +509,7 @@ const identityLine = computed(() => {
   line-height: 18px;
   text-align: center;
   border-radius: 999px;
-  background: #f2f3f5;
+  background: var(--panel-3);
   color: var(--muted);
 }
 .candidate-main {
@@ -546,7 +548,7 @@ const identityLine = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   padding: 6px 4px;
   border: none;
@@ -590,9 +592,9 @@ const identityLine = computed(() => {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 8px 4px;
+  padding: 8px;
   border: none;
   border-radius: 0;
   background: none;
@@ -636,32 +638,18 @@ const identityLine = computed(() => {
 /* Release / track. A two-button switch above the box: it belongs to the query, not to the results. */
 .mode-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 8px;
 }
-.mode-switch {
-  display: inline-flex;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  overflow: hidden;
-  background: var(--surface);
-}
-.mode-switch button {
-  border: none;
-  border-radius: 0;
-  padding: 5px 14px;
+.density button {
+  padding: 0 12px;
   font-size: 13px;
-  color: var(--muted);
-  background: none;
+  color: var(--fg-2);
 }
-.mode-switch button + button {
-  border-left: 1px solid var(--border-strong);
-}
-.mode-switch button.active {
-  background: var(--accent-bg);
-  color: var(--accent-text);
+.density button.active {
+  color: var(--fg);
   font-weight: 600;
 }
 .mode-hint {

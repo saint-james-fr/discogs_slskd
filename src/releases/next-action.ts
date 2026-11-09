@@ -43,7 +43,7 @@ type NextActionInput = {
 const headlineForStatus = (status: ReleaseStatus, statusMessage: string | null): string => {
   switch (status) {
     case "candidates_found":
-      return "A copy is ready";
+      return "A source is ready";
     case "searching":
       return "Hunting";
     case "search_queued":
@@ -55,7 +55,7 @@ const headlineForStatus = (status: ReleaseStatus, statusMessage: string | null):
     case "downloaded":
       return "In library";
     case "no_good_match":
-      return "No copy found";
+      return "No source found";
     case "failed":
       return statusMessage !== null && statusMessage.trim() !== "" ? `Stopped: ${statusMessage}` : "Stopped";
     case "not_searched":
@@ -84,8 +84,8 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     if (hasContestedCandidates) {
       return {
         kind: "compare",
-        headline: "Copies disagree",
-        detail: "Neither copy is perfect — compare before you take one.",
+        headline: "Sources disagree",
+        detail: "Neither source is perfect — compare before you take one.",
         label: "Compare",
         tone: "warn",
       };
@@ -94,16 +94,16 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       return {
         kind: "take_anyway",
         headline: "Under your floor",
-        detail: "Only copies below your quality floor were offered.",
+        detail: "Only sources below your quality floor were offered.",
         label: "Take anyway",
         tone: "warn",
       };
     }
     return {
       kind: "take_copy",
-      headline: "A copy is ready",
-      detail: hasCandidates ? "A complete copy is waiting." : "",
-      label: "Take this copy",
+      headline: "A source is ready",
+      detail: hasCandidates ? "A complete source is waiting." : "",
+      label: "Take this source",
       tone: "ok",
     };
   }
@@ -111,7 +111,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
   if (status === "no_good_match") {
     return {
       kind: "hunt_again",
-      headline: "No copy found",
+      headline: "No source found",
       detail: statusMessage ?? "",
       label: "Hunt again",
       tone: "neutral",

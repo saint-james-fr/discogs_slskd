@@ -36,32 +36,7 @@ const shown = computed(() => props.rows.length > 0 && headline.value !== "");
   <div v-if="shown" class="transport" role="status">
     <span class="transport-main">{{ headline }}</span>
     <span v-if="speed" class="transport-speed">{{ speed }}</span>
-    <button type="button" class="compact" @click="emit('expand')">Show {{ rows.length }}</button>
+    <button type="button" class="link compact" @click="emit('expand')">Show {{ rows.length }}</button>
   </div>
 </template>
 
-<style scoped>
-.transport {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 26px;
-  padding: 0 12px;
-  border-top: 1px solid var(--line);
-  background: var(--chrome);
-  color: var(--fg-2);
-  font-size: 11.5px;
-}
-.transport-main {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.transport-speed {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--fg);
-}
-</style>

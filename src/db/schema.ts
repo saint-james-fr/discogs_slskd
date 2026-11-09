@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { backfillFailureReasons } from "../releases/failure-reason.ts";
 import { DEFAULT_TIER_ORDER, MP3_GOOD_KBPS } from "../search/audio.ts";
 import { checkCandidate } from "../search/transcode-check.ts";
 import { readSetting, writeSetting } from "../settings/store.ts";
@@ -227,6 +228,7 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "releases", "auto_retried_at", "TEXT");
   // Consecutive automatic attempts since the release last left the failed status. Backoff and the cap read it.
   addColumnIfMissing(db, "releases", "auto_retry_count", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing(db, "releases", "failure_reason", "TEXT");
   // The Discogs tracklist as a JSON array. Fetched on demand by the resolution modal, never by the sync:
   // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.
   addColumnIfMissing(db, "releases", "tracklist", "TEXT");
@@ -239,6 +241,7 @@ export const createSchema = (db: DatabaseSync): void => {
   migrateDefaultTierOrder(db);
   refreshMp3Tiers(db);
   refreshCandidateChecks(db);
+  backfillFailureReasons(db);
 };
 
 // Candidates stored before MP3_GOOD_KBPS existed were filed by a 320-only rule, so a VBR V0 folder sits at mp3_low and

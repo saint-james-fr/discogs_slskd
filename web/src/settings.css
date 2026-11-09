@@ -1,0 +1,87 @@
+/* Settings — vertical subnav + full-width content (docs/research/drafts/07-settings.html) */
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 20px 28px;
+  align-items: start;
+  width: 100%;
+}
+
+.settings-subnav {
+  position: sticky;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-self: start;
+}
+
+.settings-subnav button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+
+.settings-subnav button:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.settings-subnav button[aria-current="page"] {
+  background: var(--surface-active);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.settings-subnav-divider {
+  margin: 8px 0 4px;
+  padding: 0 8px;
+  color: var(--fg-3);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.settings-main {
+  min-width: 0;
+  max-width: none;
+}
+
+.settings-page > h2:first-child {
+  margin-top: 0;
+}
+
+.settings-layout > .monitor {
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-subnav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .settings-subnav button {
+    width: auto;
+  }
+
+  .settings-subnav-divider {
+    width: 100%;
+  }
+}

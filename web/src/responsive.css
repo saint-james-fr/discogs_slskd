@@ -1,0 +1,254 @@
+/* Narrow windows — prevent horizontal bleed on every list screen. */
+
+/* Icon rail: labels are hidden with font-size: 0, but icons are 1em, so they vanish too.
+   .app-icon is scoped, so the size has to beat that selector. */
+@media (max-width: 1180px) {
+  .rail a,
+  .rail button {
+    grid-template-columns: 1fr;
+  }
+
+  .rail a .app-icon,
+  .rail button .app-icon {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Top bar. The icon rail's font-size: 0 and a narrow dest column leave a blank strip. */
+@media (max-width: 900px) {
+  .rail {
+    align-items: center;
+    gap: 4px;
+  }
+
+  .rail-brand-wrap .brand-name {
+    display: inline;
+  }
+
+  .rail-dest {
+    flex: 1 0 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    order: 2;
+  }
+
+  .rail-foot {
+    width: auto;
+    margin-left: auto;
+  }
+
+  .rail a,
+  .rail button {
+    font-size: 13px;
+    grid-template-columns: 16px auto;
+    justify-items: start;
+    width: auto;
+    padding: 6px 8px;
+    color: var(--fg-2);
+  }
+}
+
+@media (max-width: 720px) {
+  .main {
+    padding: 12px 14px 88px;
+  }
+
+  .page-header-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .page-header-top .hunt-batch {
+    margin-left: 0;
+    align-self: flex-start;
+  }
+
+  .hunt-stages {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .hunt-stages button {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .filter-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .filter-label {
+    flex: none;
+    padding-top: 0;
+  }
+
+  .filter-row .tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .chips {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .manual {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .manual .search-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .manual .search-bar .primary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .page-header h1 {
+    font-size: 20px;
+  }
+
+  .page-blurb {
+    max-width: none;
+  }
+
+  .list-head-bar {
+    flex-wrap: wrap;
+  }
+
+  .list-head .hint {
+    max-width: none;
+  }
+
+  .list-head .list-density {
+    margin-left: 0;
+  }
+
+  .list-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .list-actions .primary {
+    flex: 1 1 100%;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
+  }
+
+  .library-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .library-toolbar .search-field {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .library-toolbar .sort-field {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .library-toolbar .sort-field select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .status-seg,
+  .density,
+  .hunt-stages {
+    max-width: 100%;
+  }
+
+  .status-seg {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    width: 100%;
+  }
+
+  .status-seg button {
+    flex-shrink: 0;
+  }
+
+  .filter-panel,
+  .facets-panel {
+    margin-left: 0;
+    margin-right: 0;
+    max-width: 100%;
+  }
+
+  .facet-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .facet-eyebrow {
+    flex: none;
+    padding-top: 0;
+  }
+
+  .facet-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .facet-foot .grow {
+    display: none;
+  }
+
+  .selection-bar {
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+    transform: translateY(calc(100% + 24px));
+    justify-content: flex-start;
+  }
+
+  .selection-bar.active {
+    transform: translateY(0);
+  }
+
+  .waiting,
+  .failed {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .tabs button {
+    flex-shrink: 0;
+    max-width: min(100%, 20rem);
+    white-space: normal;
+    text-align: left;
+    line-height: 1.3;
+  }
+}
+
+@media (max-width: 480px) {
+  .hunt-stages button {
+    font-size: 12px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+}

@@ -32,7 +32,7 @@ export const STATUS_TONES: Record<ReleaseStatus, StatusTone> = {
 };
 
 export const STATUS_ICONS: Record<ReleaseStatus, IconName> = {
-  not_searched: "dot",
+  not_searched: "crosshair",
   search_queued: "clock",
   searching: "search",
   candidates_found: "list",

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { logActivity } from "../monitor/activity-log.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
+import { FAILURE_REASON } from "../releases/failure-reason.ts";
 import {
   loadAutoRetrySettings,
   MAX_AUTO_RETRY_ATTEMPTS,
@@ -56,9 +57,10 @@ export const autoRetryFailedReleases = async (
     .prepare(
       `SELECT release_id, updated_at, auto_retried_at, auto_retry_count FROM releases
        WHERE status = 'failed' AND ${IS_DOWNLOAD_ERROR_SQL}
+         AND (failure_reason IS NULL OR failure_reason <> ?)
        ORDER BY release_id`,
     )
-    .all() as FailedRow[];
+    .all(FAILURE_REASON.library_move) as FailedRow[];
 
   const markExhausted = db.prepare("UPDATE releases SET auto_retry_count = ? WHERE release_id = ?");
   for (const row of rows) {

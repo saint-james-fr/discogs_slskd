@@ -2,12 +2,15 @@
 import { computed, ref, useTemplateRef, watch } from "vue";
 
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
+import type { IconName } from "../icons.ts";
+import type { StatusTone } from "../status-labels.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
+import { useListDensity } from "../use-list-density.ts";
 import AppIcon from "./AppIcon.vue";
+import ListActionBar from "./ListActionBar.vue";
 import ReleaseRow from "./ReleaseRow.vue";
 
-// Matches the band height Collection uses for virtual rows; Waiting rows omit the inline search editor.
-const ROW_HEIGHT = 64;
+const { listCompact, listRowHeight } = useListDensity();
 
 const props = defineProps<{
   // Releases queued for search, being searched, or with candidates to pick from.
@@ -31,6 +34,8 @@ const emit = defineEmits<{
 type Group = {
   key: string;
   label: string;
+  icon: IconName;
+  tone: StatusTone;
   // One line for the whole list, shown under the tabs. No per-group header: the tab already names the group.
   hint: string;
   // "resolve" makes a row click open the resolution dialog: the only useful action for a release nobody can pick
@@ -44,29 +49,18 @@ const GROUPS: Group[] = [
   {
     key: "candidates_found",
     label: "Candidates found",
+    icon: "list",
+    tone: "candidates",
     hint: "Download best takes the top-ranked candidate of each release. Click a row to pick another source, or remove it from search.",
     rowClick: "review",
     matches: (item) =>
       item.status === "candidates_found" && !item.allCandidatesBelowFloor && !item.hasContestedCandidates,
   },
   {
-    key: "candidates_low_quality",
-    label: "Low quality",
-    hint: "The best candidate is below your quality floor in Settings, so Download best leaves these alone. Search again looks for new sources, or pick one as a fallback.",
-    rowClick: "review",
-    matches: (item) => item.status === "candidates_found" && item.allCandidatesBelowFloor,
-  },
-  {
-    key: "candidates_contested",
-    label: "Needs resolution",
-    hint: "The top-ranked candidate is missing files another one has, in another quality. Click a row to compare them and pick the trade-off you want.",
-    rowClick: "resolve",
-    matches: (item) =>
-      item.status === "candidates_found" && item.hasContestedCandidates && !item.allCandidatesBelowFloor,
-  },
-  {
     key: "search_queued",
     label: "Queued",
+    icon: "clock",
+    tone: "waiting",
     hint: "Waiting for its turn in the search queue. Removing one stops its search before it starts.",
     rowClick: "review",
     matches: (item) => item.status === "search_queued",
@@ -74,6 +68,8 @@ const GROUPS: Group[] = [
   {
     key: "searching",
     label: "Searching",
+    icon: "search",
+    tone: "active",
     hint: "Asking peers on the network. Removing one stops its search.",
     rowClick: "review",
     matches: (item) => item.status === "searching",
@@ -112,7 +108,7 @@ const visibleItems = computed(() => {
 
 const waitingList = useTemplateRef<HTMLUListElement>("waitingList");
 const { slice: visibleSlice, totalHeight: listHeight, rowOffset } = useVirtualWindowList(visibleItems, waitingList, {
-  itemHeight: ROW_HEIGHT,
+  itemHeight: listRowHeight,
 });
 
 const virtualRowStyle = (topPx: number): Record<string, string> => ({
@@ -129,28 +125,15 @@ const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
 // Download best sends every plain candidate at once, whatever the tab shows. It is offered while any exist.
 const hasDownloadable = computed(() => (countsByGroup.value[0] ?? 0) > 0);
 
-// Releases whose only sources are below the floor. They can never be sent, but a new search may find better sources,
-// so they are searchable again from here.
-const isLowQuality = (item: ReleaseListItem): boolean =>
-  item.status === "candidates_found" && item.allCandidatesBelowFloor;
-
-// The low-quality rows the current tab shows: the tab is the selection, so no checkbox is needed to re-search them all.
-const lowQualityVisible = computed(() => visibleItems.value.filter(isLowQuality));
-
 const hasSelectable = computed(() =>
-  visibleItems.value.some((item) => item.status === "search_queued" || item.status === "searching" || isLowQuality(item)),
+  visibleItems.value.some((item) => item.status === "search_queued" || item.status === "searching"),
 );
 
 const selected = ref<Set<number>>(new Set());
 const selectedCount = computed(() => selected.value.size);
-// Only the low-quality rows of the selection can be searched again. A queued row is already searched.
-const selectedLowQuality = computed(() =>
-  props.items.filter((item) => selected.value.has(item.releaseId) && isLowQuality(item)),
-);
 
-// Which rows carry a checkbox: the search queue, and the low-quality rows a re-search can reach.
 const isSelectable = (item: ReleaseListItem): boolean =>
-  item.status === "search_queued" || item.status === "searching" || isLowQuality(item);
+  item.status === "search_queued" || item.status === "searching";
 
 // Drops releases that left the list or moved to a non-selectable group, for example after they were removed from search.
 watch(
@@ -189,7 +172,7 @@ const removeSelected = (): void => {
   <section class="waiting">
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <div class="filter-panel">
+    <div class="filter-panel hunt-filters">
       <div class="filter-row">
         <span id="waiting-filter" class="filter-label">Group</span>
         <nav class="tabs" aria-labelledby="waiting-filter">
@@ -201,6 +184,9 @@ const removeSelected = (): void => {
               :aria-pressed="activeKey === group.key"
               @click="activeKey = group.key"
             >
+              <span class="tab-icon" :class="`tone-${group.tone}`" aria-hidden="true">
+                <AppIcon :name="group.icon" />
+              </span>
               {{ group.label }} <span class="count">{{ countsByGroup[index] }}</span>
             </button>
           </template>
@@ -208,35 +194,25 @@ const removeSelected = (): void => {
       </div>
     </div>
 
-    <div class="list-head">
-      <p class="hint">{{ activeGroup.hint }}</p>
-      <div class="list-actions">
-        <button
-          v-if="hasDownloadable && activeGroup.key !== 'candidates_low_quality' && activeGroup.key !== 'candidates_contested'"
-          type="button"
-          class="primary"
-          :disabled="bulkBusy"
-          @click="emit('downloadBest')"
-        >
-          <AppIcon name="download" />
-          Download best candidates
-        </button>
-        <!-- The tab is the selection: every row here only has below-floor sources, so searching them all again is one click. -->
-        <button
-          v-if="lowQualityVisible.length > 0"
-          type="button"
-          class="primary"
-          :disabled="bulkBusy"
-          @click="emit('searchAgain', lowQualityVisible.map((item) => item.releaseId))"
-        >
-          <AppIcon name="refresh" />
-          Search again low quality ({{ lowQualityVisible.length }})
-        </button>
-        <button v-if="hasSelectable" type="button" class="link" @click="selectAll(visibleItems.filter(isSelectable))">
-          Select all
-        </button>
-      </div>
-    </div>
+    <ListActionBar
+      v-if="visibleItems.length > 0 || hasDownloadable"
+      :hint="activeGroup.hint"
+      :density="visibleItems.length > 0"
+    >
+      <button
+        v-if="hasDownloadable"
+        type="button"
+        class="primary"
+        :disabled="bulkBusy"
+        @click="emit('downloadBest')"
+      >
+        <AppIcon name="download" />
+        Download best candidates
+      </button>
+      <button v-if="hasSelectable" type="button" class="compact" @click="selectAll(visibleItems.filter(isSelectable))">
+        Select all
+      </button>
+    </ListActionBar>
 
     <ul
       v-if="visibleItems.length > 0"
@@ -252,6 +228,7 @@ const removeSelected = (): void => {
         :selectable="isSelectable(entry.data)"
         :selected="selected.has(entry.data.releaseId)"
         :search-busy="false"
+        :compact="listCompact"
         :removable="true"
         :review-on-row-click="true"
         :best-candidate-action="true"
@@ -267,21 +244,11 @@ const removeSelected = (): void => {
     </ul>
     <p v-else class="muted empty">Nothing here.</p>
 
-    <div v-if="selectedCount > 0" class="selection-bar" role="region" aria-label="Selected releases">
+    <div v-if="selectedCount > 0" class="selection-bar active" role="region" aria-label="Selected releases">
       <span class="selection-count">{{ selectedCount }} selected</span>
       <button type="button" @click="clearSelection">
         <AppIcon name="x" />
         Clear
-      </button>
-      <button
-        v-if="selectedLowQuality.length > 0"
-        type="button"
-        class="primary"
-        :disabled="bulkBusy"
-        @click="emit('searchAgain', selectedLowQuality.map((item) => item.releaseId))"
-      >
-        <AppIcon name="refresh" />
-        Search again low quality ({{ selectedLowQuality.length }})
       </button>
       <button type="button" class="danger" @click="removeSelected">
         <AppIcon name="minus-circle" />

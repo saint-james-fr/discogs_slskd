@@ -2,6 +2,7 @@ import type { SearchQueueSummary } from "../../src/batches/batch-runner.ts";
 import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { DecadeFilter, ListReleasesResult, SortKey } from "../../src/releases/list-releases.ts";
+import type { InboxCounts, InboxLane } from "../../src/releases/inbox-lanes.ts";
 import type { MonitorSnapshot } from "../../src/monitor/monitor-snapshot.ts";
 import type { ReleaseDetail } from "../../src/releases/release-detail.ts";
 import type { Resolution } from "../../src/search/resolution.ts";
@@ -27,6 +28,7 @@ export type AppConfigResponse = {
 export type ReleasesQuery = {
   status?: ReleaseStatus;
   statuses?: ReleaseStatus[];
+  lane?: InboxLane;
   q?: string;
   decades?: DecadeFilter[];
   genres?: string[];
@@ -38,10 +40,15 @@ export type ReleasesQuery = {
   facets?: boolean;
 };
 
+export type { InboxCounts };
+
+export const fetchInboxCounts = (): Promise<InboxCounts> => getJson("/api/inbox/counts");
+
 const toQueryString = (query: ReleasesQuery): string => {
   const params = new URLSearchParams();
   if (query.status !== undefined) params.set("status", query.status);
   if (query.statuses !== undefined && query.statuses.length > 0) params.set("statuses", query.statuses.join(","));
+  if (query.lane !== undefined) params.set("lane", query.lane);
   if (query.q !== undefined) params.set("q", query.q);
   if (query.decades !== undefined && query.decades.length > 0) {
     params.set("decades", query.decades.join(","));

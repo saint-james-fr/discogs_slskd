@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onMounted, provide, ref, useTemplateRef, watch } from "vue";
 import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/core";
 
 import type { ReleaseStatus } from "../../src/db/schema.ts";
@@ -17,6 +17,7 @@ import {
   fetchActiveDownloads,
   fetchConfig,
   fetchOnboarding,
+  fetchInboxCounts,
   fetchReleases,
   fetchSearchQueue,
   openLibraryFolder,
@@ -27,12 +28,20 @@ import {
   startBatch,
   startBatchByFilter,
   startReleaseSearch,
+  uploadCollectionCsv,
   type BatchFilter,
+  type InboxCounts,
   type ReleasesQuery,
   type SearchQueueSummary,
   type StartBatchResponse,
 } from "./api.ts";
-import { STATUS_ICONS, STATUS_LABELS, STATUS_ORDER } from "./status-labels.ts";
+import {
+  STATUS_ICONS,
+  STATUS_LABELS,
+  STATUS_ORDER,
+  STATUS_TONES,
+  type StatusTone,
+} from "./status-labels.ts";
 import {
   VIEW_TITLES,
   parseRoute,
@@ -50,8 +59,10 @@ import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
 import ResolutionModal from "./components/ResolutionModal.vue";
-import FailedView from "./components/FailedView.vue";
+import NeedsYouView from "./components/NeedsYouView.vue";
+import HandlingView from "./components/HandlingView.vue";
 import LiveStatus from "./components/LiveStatus.vue";
+import PageSummaryStrip, { type PageSummaryItem } from "./components/PageSummaryStrip.vue";
 import ManualSearchView from "./components/ManualSearchView.vue";
 import MonitorView from "./components/MonitorView.vue";
 import AppBrand from "./components/AppBrand.vue";
@@ -63,19 +74,23 @@ import SettingsPanel from "./components/SettingsPanel.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 import TransportBar from "./components/TransportBar.vue";
+import CommandPalette from "./components/CommandPalette.vue";
+import type { CommandItem } from "./components/CommandPalette.vue";
+import ToastHost from "./components/ToastHost.vue";
+import { createToastApi, provideToast } from "./composables/use-toast.ts";
 import { useVirtualWindowList } from "./use-virtual-window-list.ts";
+import { useListDensity } from "./use-list-density.ts";
+import ListActionBar from "./components/ListActionBar.vue";
 
-const DENSITY_KEY = "discogs_slskd.library_density";
-const libraryCompact = ref(
-  typeof localStorage !== "undefined" && localStorage.getItem(DENSITY_KEY) === "compact",
-);
-const collectionRowHeight = computed(() => (libraryCompact.value ? 36 : 52));
-const setLibraryDensity = (compact: boolean): void => {
-  libraryCompact.value = compact;
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem(DENSITY_KEY, compact ? "compact" : "comfortable");
-  }
-};
+const toast = createToastApi();
+provideToast(toast);
+
+const commandPaletteOpen = ref(false);
+const librarySearchRef = ref<HTMLInputElement | null>(null);
+const libraryCsvDragDepth = ref(0);
+const isLibraryCsvDrag = computed(() => libraryCsvDragDepth.value > 0);
+
+const { listCompact, listRowHeight: collectionRowHeight } = useListDensity();
 
 // Decades present in the collection, oldest first. "unknown" covers releases without a year.
 const DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020, "unknown"];
@@ -131,6 +146,15 @@ const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
 const styleCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
+const inboxCounts = ref<InboxCounts>({
+  library: 0,
+  contested: 0,
+  below_floor: 0,
+  search_failed: 0,
+  download_gave_up: 0,
+  handling: 0,
+  needsYou: 0,
+});
 
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -169,11 +193,23 @@ const reviewReleaseId = ref<number | null>(
 const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
+
+watch(batchNotice, (message) => {
+  if (message === null) return;
+  const error = message === "Unknown error" || message.toLowerCase().includes("failed");
+  toast.push(message, error ? "error" : "success", error ? 4500 : 3200);
+});
+
+watch(headerNotice, (message) => {
+  if (message !== null) toast.push(message, "error", 4500);
+});
+
 const isHuntView = computed(() => view.value === "hunt");
 const isHuntQueue = computed(() => isHuntView.value && huntStage.value === "queue");
 const isHuntTransfers = computed(() => isHuntView.value && huntStage.value === "transfers");
 const isLibraryView = computed(() => view.value === "library");
 const isNeedsYouView = computed(() => view.value === "needs-you");
+const isHandlingView = computed(() => view.value === "handling");
 const isSearchView = computed(() => view.value === "search");
 
 // Opening the release that is already open closes its panel.
@@ -396,8 +432,8 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
   { value: "not_searched", label: "Never hunted" },
-  { value: "candidates_found", label: "Copy ready" },
-  { value: "no_good_match", label: "No copy" },
+  { value: "candidates_found", label: "Source ready" },
+  { value: "no_good_match", label: "No source" },
   { value: "downloaded", label: "In library" },
 ];
 
@@ -491,11 +527,11 @@ const loadActiveDownloads = async (): Promise<void> => {
 };
 
 // Active first: the default tab, and the only one that matters while something is moving.
-const DOWNLOAD_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
-  { value: "all", label: "Active" },
-  { value: "queued", label: "Queued" },
-  { value: "downloading", label: "Downloading" },
-  { value: "failed", label: "Failed" },
+const DOWNLOAD_TABS: { value: ReleaseStatus | "all"; label: string; icon: IconName; tone: StatusTone }[] = [
+  { value: "all", label: "Active", icon: "download", tone: "neutral" },
+  { value: "queued", label: "Queued", icon: STATUS_ICONS.queued, tone: STATUS_TONES.queued },
+  { value: "downloading", label: "Downloading", icon: STATUS_ICONS.downloading, tone: STATUS_TONES.downloading },
+  { value: "failed", label: "Failed", icon: STATUS_ICONS.failed, tone: STATUS_TONES.failed },
 ];
 
 // Counts come from the active set, not the collection: this page never lists a finished record.
@@ -526,24 +562,34 @@ const activeDownloadsTotal = computed(() => activeDownloads.value.length);
 // The badge counts failures only, like the Monitor chip's "Failed". The Failed page also lists no-good-match
 // releases, and its own subtitle breaks that count down, so a badge of 16 and a page of 66 rows reads correctly.
 const failedCount = computed(() => countFor("failed"));
-const needsYouCount = computed(() => countFor("failed") + countFor("candidates_found"));
+const needsYouCount = computed(() => inboxCounts.value.needsYou);
+const handlingCount = computed(() => inboxCounts.value.handling);
 const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value);
 
-type NavEntry = { view: AppView; label: string; icon: IconName; count?: number; live?: boolean };
+type NavEntry = { view: AppView; label: string; icon: IconName; count?: number; live?: boolean; shortcut?: string };
 const DESTINATIONS = computed<NavEntry[]>(() => [
-  { view: "library", label: "Library", icon: "library", count: collectionTotal.value },
-  { view: "hunt", label: "Hunt", icon: "download", count: huntCount.value },
-  { view: "needs-you", label: "Needs you", icon: "alert", count: needsYouCount.value, live: true },
-  { view: "search", label: "Search", icon: "search" },
+  { view: "library", label: "Library", icon: "library", count: collectionTotal.value, shortcut: "⌘1" },
+  { view: "hunt", label: "Hunt", icon: "download", count: huntCount.value, shortcut: "⌘2" },
+  { view: "needs-you", label: "Needs you", icon: "alert", count: needsYouCount.value, live: true, shortcut: "⌘3" },
+  { view: "handling", label: "Handling", icon: "refresh", count: handlingCount.value, shortcut: "⌘4" },
+  { view: "search", label: "Manual search", icon: "search", shortcut: "⌘5" },
 ]);
 
 // Bumped whenever statuses may have changed, so views that keep their own list reload.
 const refreshToken = ref(0);
 
 // Reloads both lists and the counts. Used after actions that change statuses.
+const loadInboxCounts = async (): Promise<void> => {
+  try {
+    inboxCounts.value = await fetchInboxCounts();
+  } catch {
+    // Counts recover on the next refresh.
+  }
+};
+
 const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
-  await Promise.all([load(), loadWaiting(), loadActiveDownloads()]);
+  await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts()]);
 };
 const viewTitle = computed(() => VIEW_TITLES[view.value]);
 // The tab title follows the page, so several open pages are told apart.
@@ -557,24 +603,42 @@ const waitingListCap = computed(() =>
     : null,
 );
 
-const viewSubtitle = computed(() => {
-  if (view.value === "hunt" && huntStage.value === "queue") {
-    return `${waitingTotal.value} queued for search, searching, or with candidates to pick from`;
-  }
-  if (view.value === "hunt") return `${activeDownloadsTotal.value} active transfers`;
-  if (view.value === "needs-you") {
-    return `${needsYouCount.value} releases waiting on a choice or a fix`;
-  }
+const pageBlurb = computed(() => {
   if (view.value === "settings") {
     return "Connections, the collection, and the rules for search, quality and retries.";
   }
   if (view.value === "search") {
-    return "Search Soulseek for anything: Discogs names the release, or the words are used as typed.";
+    return "Soulseek, not your library. Discogs names the release, or the words are used as typed.";
   }
-  if (!isLibraryView.value) return `${collectionTotal.value} records`;
-  const downloaded = countFor("downloaded");
-  const never = countFor("not_searched");
-  return `${collectionTotal.value.toLocaleString()} records · ${downloaded.toLocaleString()} in library · ${never.toLocaleString()} never hunted`;
+  if (view.value === "needs-you") {
+    return `${needsYouCount.value} releases waiting on a choice or a fix`;
+  }
+  if (view.value === "handling") {
+    return `${handlingCount.value} failed downloads auto-retry is still working on`;
+  }
+  return null;
+});
+
+const huntQueueNote = computed(() => {
+  if (!isHuntQueue.value || queue.value.running !== null) return null;
+  if (queue.value.queued > 0) return "Starting the next search…";
+  return null;
+});
+
+// Summary strip only on Library — Hunt and Needs you already expose counts in their segmented filters.
+const pageSummary = computed((): PageSummaryItem[] => {
+  if (!isLibraryView.value) return [];
+  return [
+    { label: "Records", value: collectionTotal.value, icon: "library", tone: "neutral" },
+    { label: "In library", value: countFor("downloaded"), icon: STATUS_ICONS.downloaded, tone: STATUS_TONES.downloaded },
+    { label: "Never hunted", value: countFor("not_searched"), icon: STATUS_ICONS.not_searched, tone: STATUS_TONES.not_searched },
+  ];
+});
+
+const huntBatchLabel = computed(() => {
+  const running = queue.value.running;
+  if (!isHuntQueue.value || running === null) return null;
+  return `Batch ${running.completed} of ${running.total}`;
 });
 
 // Reads the queue. When the queue drains, the lists reload so the new statuses show.
@@ -803,7 +867,9 @@ const searchAgainAction = async (releaseIds: number[]): Promise<void> => {
 
 // The Failed view retries its selection. Every other view searches it.
 const runSelected = (): Promise<void> =>
-  isNeedsYouView.value ? retryReleasesAction([...selected.value]) : searchSelected();
+  isNeedsYouView.value || isHandlingView.value
+    ? retryReleasesAction([...selected.value])
+    : searchSelected();
 
 // Cancels the files still waiting or transferring for one release. Files already downloaded stay.
 const isCancelling = ref(false);
@@ -848,6 +914,107 @@ const showView = (next: AppView): void => {
   if (next === view.value) return;
   window.history.pushState(null, "", `${pathOf(next)}`);
   activate(next);
+};
+
+const openSettingsDiagnostics = (): void => {
+  showDiagnostics.value = true;
+  window.history.replaceState(null, "", "/monitor");
+};
+
+const closeSettingsDiagnostics = (): void => {
+  showDiagnostics.value = false;
+  if (view.value === "settings") window.history.replaceState(null, "", pathOf("settings"));
+};
+
+const paletteCommands = computed<CommandItem[]>(() => [
+  { id: "library", label: "Library", icon: "library", shortcut: "⌘1", keywords: "collection home", run: () => showView("library") },
+  { id: "hunt", label: "Hunt", icon: "download", shortcut: "⌘2", keywords: "queue transfers", run: () => showView("hunt") },
+  { id: "needs", label: "Needs you", icon: "alert", shortcut: "⌘3", keywords: "failed inbox", run: () => showView("needs-you") },
+  { id: "handling", label: "Handling", icon: "refresh", shortcut: "⌘4", keywords: "auto retry", run: () => showView("handling") },
+  { id: "search", label: "Manual search", icon: "search", shortcut: "⌘5", keywords: "search soulseek", run: () => showView("search") },
+  { id: "settings", label: "Settings", icon: "sliders", shortcut: "⌘,", keywords: "preferences", run: () => showView("settings") },
+  {
+    id: "hunt-queue",
+    label: "Hunt · Queue",
+    icon: "clock",
+    keywords: "waiting searching",
+    run: () => {
+      showView("hunt");
+      pickHuntStage("queue");
+    },
+  },
+  {
+    id: "hunt-transfers",
+    label: "Hunt · Transfers",
+    icon: "download",
+    keywords: "downloads active",
+    run: () => {
+      showView("hunt");
+      pickHuntStage("transfers");
+    },
+  },
+  {
+    id: "find-library",
+    label: "Find in library",
+    icon: "search",
+    keywords: "filter search collection",
+    run: () => {
+      void (async () => {
+        showView("library");
+        await nextTick();
+        librarySearchRef.value?.focus();
+      })();
+    },
+  },
+  {
+    id: "open-library-folder",
+    label: "Open library folder",
+    icon: "folder",
+    keywords: "finder files",
+    run: () => void openDownloadFolder(),
+  },
+  {
+    id: "diagnostics",
+    label: "Diagnostics",
+    icon: "activity",
+    keywords: "monitor batches log",
+    run: () => {
+      showView("settings");
+      openSettingsDiagnostics();
+    },
+  },
+]);
+
+const dragEventHasFiles = (event: DragEvent): boolean => {
+  const types = event.dataTransfer?.types;
+  if (types === undefined) return false;
+  return [...types].includes("Files");
+};
+
+const onMainDragEnter = (event: DragEvent): void => {
+  if (!isLibraryView.value || !dragEventHasFiles(event)) return;
+  libraryCsvDragDepth.value += 1;
+};
+
+const onMainDragLeave = (): void => {
+  libraryCsvDragDepth.value = Math.max(0, libraryCsvDragDepth.value - 1);
+};
+
+const onMainCsvDrop = async (event: DragEvent): Promise<void> => {
+  libraryCsvDragDepth.value = 0;
+  if (!isLibraryView.value) return;
+  const file = [...(event.dataTransfer?.files ?? [])].find((item) => item.name.toLowerCase().endsWith(".csv"));
+  if (file === undefined) {
+    toast.push("Drop a Discogs collection .csv file", "error");
+    return;
+  }
+  try {
+    const summary = await uploadCollectionCsv(file);
+    toast.push(`Imported ${summary.recordsNew} new, ${summary.recordsUpdated} updated`, "success", 4000);
+    await refreshAll();
+  } catch (error) {
+    toast.push(error instanceof Error ? error.message : "Import failed", "error", 4500);
+  }
 };
 
 // Back, forward and a hand-edited URL land here. The history already holds the new path, so this never pushes.
@@ -964,8 +1131,14 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
     return;
   }
   const mod = event.metaKey || event.ctrlKey;
-  if (!mod) return;
   const key = event.key;
+  if (mod && key.toLowerCase() === "k" && !isSetup.value) {
+    event.preventDefault();
+    commandPaletteOpen.value = !commandPaletteOpen.value;
+    return;
+  }
+  if (commandPaletteOpen.value) return;
+  if (!mod) return;
   if (key === "1") {
     event.preventDefault();
     showView("library");
@@ -978,6 +1151,9 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   } else if (key === "4") {
     event.preventDefault();
     showView("search");
+  } else if (key === ",") {
+    event.preventDefault();
+    showView("settings");
   }
 });
 
@@ -1037,10 +1213,15 @@ const leaveSetup = async (): Promise<void> => {
           >
             <AppIcon :name="entry.icon" />
             {{ entry.label }}
-            <span v-if="entry.count !== undefined" class="count" :class="{ live: entry.live }">{{ entry.count }}</span>
+            <span v-if="entry.count !== undefined" class="count" :class="{ live: entry.live }">{{ entry.count.toLocaleString() }}</span>
+            <span v-if="entry.shortcut" class="rail-kbd" aria-hidden="true">{{ entry.shortcut }}</span>
           </a>
         </nav>
         <div class="rail-foot">
+          <button type="button" title="Open library folder" @click="openDownloadFolder">
+            <AppIcon name="folder" />
+            Open library folder
+          </button>
           <a
             href="/settings"
             :aria-current="view === 'settings' ? 'page' : undefined"
@@ -1048,11 +1229,21 @@ const leaveSetup = async (): Promise<void> => {
           >
             <AppIcon name="sliders" />
             Settings
+            <span class="rail-kbd" aria-hidden="true">⌘,</span>
           </a>
+          <p class="rail-palette-hint"><span class="rail-kbd">⌘K</span> Command palette</p>
         </div>
       </aside>
-      <div class="main">
-    <p v-if="headerNotice" class="error" role="alert">{{ headerNotice }}</p>
+      <div class="main-column">
+      <div
+        class="main"
+        :class="{ 'library-drop-active': isLibraryCsvDrag }"
+        @dragenter="onMainDragEnter"
+        @dragleave="onMainDragLeave"
+        @dragover.prevent
+        @drop.prevent="onMainCsvDrop"
+      >
+    <p v-if="headerNotice" class="header-notice error" role="alert">{{ headerNotice }}</p>
 
     <ReleasePanel
       v-if="reviewReleaseId !== null"
@@ -1062,49 +1253,61 @@ const leaveSetup = async (): Promise<void> => {
       @changed="refreshAll()"
     />
     <template v-else>
-    <header class="page-header" :class="{ 'library-header': isLibraryView }">
-      <div class="page-title">
-        <h1>{{ viewTitle }}</h1>
-        <p class="muted">
-          {{ viewSubtitle }}
-          <LiveStatus />
-        </p>
-        <p v-if="isHuntQueue" class="page-meta muted" role="status">{{ queueLabel }}</p>
-        <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
-      </div>
-      <div v-if="isLibraryView" class="library-acts">
-        <div class="density" role="radiogroup" aria-label="Row density">
-          <button
-            type="button"
-            :class="{ active: !libraryCompact }"
-            :aria-pressed="!libraryCompact"
-            @click="setLibraryDensity(false)"
-          >
-            Comfortable
-          </button>
-          <button
-            type="button"
-            :class="{ active: libraryCompact }"
-            :aria-pressed="libraryCompact"
-            @click="setLibraryDensity(true)"
-          >
-            Compact
-          </button>
+    <header
+      class="page-header"
+      :class="{
+        'library-header': isLibraryView,
+        'hunt-header': isHuntView,
+        'has-summary': pageSummary.length > 0 && !isLibraryView,
+      }"
+    >
+      <div class="page-header-top">
+        <div class="page-title">
+          <h1>{{ viewTitle }}</h1>
+          <p v-if="pageBlurb" class="page-blurb muted">{{ pageBlurb }}</p>
         </div>
-        <button type="button" class="compact" @click="openDownloadFolder">
-          <AppIcon name="folder" />
-          Open library folder
+        <p v-if="huntBatchLabel" class="hunt-batch pill tone-active" role="status">
+          <AppIcon name="search" />
+          {{ huntBatchLabel }}
+        </p>
+      </div>
+      <div v-if="isHuntView" class="hunt-stages" role="tablist" aria-label="Hunt stage">
+        <button
+          type="button"
+          :aria-pressed="huntStage === 'queue'"
+          @click="pickHuntStage('queue')"
+        >
+          <AppIcon name="search" />
+          Search queue
+          <span class="count">{{ waitingTotal }}</span>
+        </button>
+        <button
+          type="button"
+          :aria-pressed="huntStage === 'transfers'"
+          @click="pickHuntStage('transfers')"
+        >
+          <AppIcon name="download" />
+          Transfers
+          <span class="count">{{ activeDownloadsTotal }}</span>
         </button>
       </div>
+      <p v-if="huntQueueNote" class="page-meta muted" role="status">{{ huntQueueNote }}</p>
+      <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
+      <LiveStatus />
     </header>
 
     <template v-if="view === 'settings'">
-      <SettingsPanel :open-diagnostics="showDiagnostics" @saved="applyPageSize" />
-      <MonitorView v-if="showDiagnostics" />
+      <SettingsPanel
+        :open-diagnostics="showDiagnostics"
+        @saved="applyPageSize"
+        @open-diagnostics="openSettingsDiagnostics"
+        @close-diagnostics="closeSettingsDiagnostics"
+      />
     </template>
 
-    <FailedView
+    <NeedsYouView
       v-else-if="view === 'needs-you'"
+      :counts="inboxCounts"
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
       :selected="selected"
@@ -1113,8 +1316,21 @@ const leaveSetup = async (): Promise<void> => {
       @search="searchManually"
       @retry="retryRow"
       @review="openReview"
+      @resolve="openResolution"
+      @download-best-release="downloadBestRelease"
+      @search-again="searchAgainAction"
       @toggle="toggleSelect"
       @select-all="selectAll"
+      @open-settings="showView('settings')"
+    />
+
+    <HandlingView
+      v-else-if="view === 'handling'"
+      :refresh-token="refreshToken"
+      :bulk-busy="isBulkRunning"
+      :notice="batchNotice"
+      @retry="retryRow"
+      @review="openReview"
     />
 
     <ManualSearchView
@@ -1126,17 +1342,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <template v-else-if="view === 'hunt' && huntStage === 'transfers'">
-      <div class="hunt-stages" role="tablist" aria-label="Hunt stage">
-        <button type="button" :aria-pressed="false" @click="pickHuntStage('queue')">
-          Search queue
-          <span class="count">{{ waitingTotal }}</span>
-        </button>
-        <button type="button" :aria-pressed="true" @click="pickHuntStage('transfers')">
-          Transfers
-          <span class="count">{{ activeDownloadsTotal }}</span>
-        </button>
-      </div>
-      <div class="filter-panel">
+      <div class="filter-panel hunt-filters">
         <div class="filter-row">
           <span class="filter-label" id="download-filter-label">Stage</span>
           <nav class="tabs" aria-labelledby="download-filter-label">
@@ -1148,6 +1354,9 @@ const leaveSetup = async (): Promise<void> => {
               :aria-pressed="statusFilter === tab.value"
               @click="pickStatus(tab.value)"
             >
+              <span class="tab-icon" :class="`tone-${tab.tone}`" aria-hidden="true">
+                <AppIcon :name="tab.icon" />
+              </span>
               {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
             </button>
           </nav>
@@ -1155,6 +1364,10 @@ const leaveSetup = async (): Promise<void> => {
       </div>
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
+      <ListActionBar
+        v-if="visibleDownloads.length > 0"
+        hint="Open a row to review sources and files. Cancel stops a queued or in-progress transfer."
+      />
       <DownloadTable
         v-if="visibleDownloads.length > 0"
         :rows="visibleDownloads"
@@ -1165,22 +1378,12 @@ const leaveSetup = async (): Promise<void> => {
         @review="openReview"
         @toggle="toggleSelect"
       />
-      <p v-else-if="!activeDownloadsLoading" class="empty">
+      <p v-else-if="!activeDownloadsLoading" class="muted">
         {{ emptyDownloadsMessage }}
       </p>
     </template>
 
     <template v-else-if="view === 'hunt'">
-      <div class="hunt-stages" role="tablist" aria-label="Hunt stage">
-        <button type="button" :aria-pressed="true" @click="pickHuntStage('queue')">
-          Search queue
-          <span class="count">{{ waitingTotal }}</span>
-        </button>
-        <button type="button" :aria-pressed="false" @click="pickHuntStage('transfers')">
-          Transfers
-          <span class="count">{{ activeDownloadsTotal }}</span>
-        </button>
-      </div>
       <WaitingView
         :items="waitingItems"
         :notice="batchNotice"
@@ -1195,10 +1398,12 @@ const leaveSetup = async (): Promise<void> => {
     </template>
 
     <template v-else-if="view === 'library'">
+      <p v-if="isLibraryCsvDrag" class="drop-hint" role="status">Drop a Discogs collection CSV to import</p>
       <div class="library-toolbar">
         <label class="search-field">
           <AppIcon name="search" />
           <input
+            ref="librarySearchRef"
             v-model="searchText"
             type="search"
             placeholder="Artist, title, label, catalog number"
@@ -1304,15 +1509,36 @@ const leaveSetup = async (): Promise<void> => {
           </button>
         </div>
       </div>
-      <div v-else class="facet-foot library-toolbar">
+      <div v-if="!isFacetsOpen && !hasActiveFacet" class="facet-foot library-toolbar">
         <span class="muted">{{ total.toLocaleString() }} shown</span>
+        <span class="grow"></span>
         <button type="button" class="compact" @click="isFacetsOpen = true">
           <AppIcon name="sliders" />
           Show filters
         </button>
       </div>
 
-      <div class="library-hunt-bar">
+      <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+      <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
+
+      <div v-if="pageSummary.length > 0 || items.length > 0 || total > 0" class="library-list-head">
+        <PageSummaryStrip v-if="pageSummary.length > 0" :items="pageSummary" />
+        <ListActionBar
+          v-if="items.length > 0 || total > 0"
+          :density="items.length > 0"
+          :hint-class="{ 'tone-attention': isOverMatchLimit }"
+        >
+        <template #hint>
+          <p class="hint" :class="{ 'tone-attention': isOverMatchLimit }">
+            <template v-if="isOverMatchLimit">
+              Narrow the filter first — {{ total.toLocaleString() }} matches, but one hunt allows at most
+              {{ MATCH_LIMIT.toLocaleString() }}.
+            </template>
+            <template v-else>
+              Queues every record this filter matches, not only the page on screen.
+            </template>
+          </p>
+        </template>
         <button
           type="button"
           class="primary"
@@ -1322,15 +1548,8 @@ const leaveSetup = async (): Promise<void> => {
           <AppIcon name="search" />
           Hunt everything shown · {{ total.toLocaleString() }}
         </button>
-        <p class="hunt-hint">
-          Queues every record this filter matches, not only the page on screen.
-          Searches run in waves of {{ batchSize }}; one request can carry at most {{ MATCH_LIMIT }} records.
-          <template v-if="isOverMatchLimit">Narrow the filter first — {{ total.toLocaleString() }} is over the limit.</template>
-        </p>
+      </ListActionBar>
       </div>
-
-      <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
-      <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
 
       <ul
         v-if="items.length > 0"
@@ -1346,7 +1565,7 @@ const leaveSetup = async (): Promise<void> => {
           selectable
           :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
-          :compact="libraryCompact"
+          :compact="listCompact"
           @toggle="toggleSelect(entry.data.releaseId)"
           @search="searchRow(entry.data.releaseId)"
           @manual-search="(query) => searchManually(entry.data.releaseId, query)"
@@ -1387,7 +1606,7 @@ const leaveSetup = async (): Promise<void> => {
     />
 
     <div
-      v-if="view !== 'settings' && !isHuntQueue && !isSearchView && (isLibraryView || isNeedsYouView || isQueueBusy)"
+      v-if="view !== 'settings' && !isHuntQueue && !isSearchView && (isLibraryView || isNeedsYouView || isHandlingView || isQueueBusy)"
       class="selection-bar"
       :class="{ active: selectedCount > 0 || isQueueBusy }"
       role="region"
@@ -1405,60 +1624,35 @@ const leaveSetup = async (): Promise<void> => {
         :disabled="selectedCount === 0 || isStartingBatch || isBulkRunning"
         @click="runSelected"
       >
-        <AppIcon :name="isNeedsYouView ? 'refresh' : isQueueBusy ? 'plus' : 'search'" />
+        <AppIcon
+          :name="isNeedsYouView || isHandlingView ? 'refresh' : isQueueBusy ? 'plus' : 'search'"
+        />
         {{ searchSelectedLabel }}
       </button>
     </div>
     </template>
 
+      </div>
     <TransportBar :rows="activeDownloads" @expand="showView('hunt'); pickHuntStage('transfers')" />
       </div>
     </div>
+    <ToastHost />
+    <CommandPalette v-model:open="commandPaletteOpen" :commands="paletteCommands" />
   </div>
 </template>
 
 <style scoped>
-.rail-brand-wrap :deep(.brand) {
-  padding: 0;
-}
-.folder-button {
-  flex-shrink: 0;
-  padding: 6px 12px;
-}
-.density {
-  display: inline-flex;
-  gap: 4px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm, 5px);
-  background: var(--panel-2);
-}
-.density button {
-  border: 0;
-  background: none;
-  padding: 4px 8px;
-  font-size: 12px;
-  border-radius: 4px;
-}
-.density button.active {
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  font-weight: 600;
-}
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 20px 0 4px;
-}
 .page-title {
   min-width: 0;
 }
 .page-header h1 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
+}
+.page-blurb {
+  margin: 4px 0 0;
+  max-width: 36rem;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .page-aside {
   display: flex;
@@ -1470,7 +1664,6 @@ const leaveSetup = async (): Promise<void> => {
 }
 .page-meta {
   margin: 0;
-  max-width: 280px;
   font-size: 12px;
   line-height: 1.35;
 }
@@ -1497,7 +1690,7 @@ const leaveSetup = async (): Promise<void> => {
 }
 .search-field svg {
   position: absolute;
-  left: 10px;
+  left: 8px;
   pointer-events: none;
 }
 .sort-field {
@@ -1506,27 +1699,9 @@ const leaveSetup = async (): Promise<void> => {
   gap: 6px;
   white-space: nowrap;
 }
-.sort-field select {
-  padding: 5px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 13px;
-  background: var(--surface);
-  color: var(--text);
-}
 .small {
   font-size: 12px;
   margin: 4px 0 0;
-}
-.toolbar input {
-  flex: 1;
-  padding: 6px 10px 6px 32px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  font-size: 14px;
-  background: var(--surface);
-  color: var(--text);
 }
 .releases {
   list-style: none;
@@ -1549,14 +1724,6 @@ const leaveSetup = async (): Promise<void> => {
 .selection-bar button:disabled {
   opacity: 0.5;
   cursor: default;
-}
-/* The bar slides up into place, so its hidden state has no height of its own. */
-.selection-bar {
-  transform: translateY(100%);
-  transition: transform 0.15s ease;
-}
-.selection-bar.active {
-  transform: translateY(0);
 }
 .release-panel-enter-active,
 .release-panel-leave-active {

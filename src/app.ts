@@ -25,7 +25,15 @@ import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
-import { listReleases, SORT_KEYS, isSortKey, type DecadeFilter, type SelectionFilter } from "./releases/list-releases.ts";
+import {
+  inboxCounts,
+  listReleases,
+  SORT_KEYS,
+  isSortKey,
+  type DecadeFilter,
+  type SelectionFilter,
+} from "./releases/list-releases.ts";
+import { isInboxLaneName, type InboxLane } from "./releases/inbox-lanes.ts";
 import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
@@ -938,6 +946,11 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     return { ok: true };
   });
 
+  app.get("/api/inbox/counts", async () => {
+    const offlinePeers = new Set(await (options.clock?.skippedUsernames() ?? []));
+    return inboxCounts(db, offlinePeers);
+  });
+
   app.get("/api/config", async () => {
     const runtime = runtimeConfig();
     return {
@@ -1013,6 +1026,15 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
     const includeFacets = query["facets"] !== "0";
 
+    const laneParam = query["lane"];
+    let lane: InboxLane | undefined;
+    if (laneParam !== undefined && laneParam !== "") {
+      if (typeof laneParam !== "string" || !isInboxLaneName(laneParam)) {
+        return reply.code(400).send({ error: "Unknown lane filter." });
+      }
+      lane = laneParam;
+    }
+
     const telemetry = await readPendingTelemetry(db, options.telemetry);
     // The row's quality flag must name the source Download best would really send, so the peers the bulk skips as
     // offline are skipped here too. One Redis set read per page; no clock means nobody is skipped.
@@ -1031,6 +1053,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         limit,
         offset,
         includeFacets,
+        ...(lane !== undefined ? { lane } : {}),
       },
       telemetry,
       await movesOnByDownload(db, options.clock, telemetry),

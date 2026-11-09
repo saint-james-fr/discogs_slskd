@@ -52,13 +52,14 @@ const submit = (): void => {
 <style scoped>
 .manual {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
 }
 .manual input {
   flex: 1;
   min-width: 0;
-  padding: 6px 10px;
+  min-height: 28px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   font-size: 14px;
@@ -66,7 +67,8 @@ const submit = (): void => {
   color: var(--text);
 }
 .manual button {
-  padding: 4px 10px;
-  font-size: 12px;
+  min-height: 28px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 </style>

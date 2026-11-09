@@ -535,7 +535,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
 }
 .steps {
   display: flex;
-  gap: 14px;
+  gap: 16px;
   font-size: 13px;
   color: var(--muted);
   margin: 8px 0 16px;
@@ -548,29 +548,31 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
   color: var(--success);
 }
 .block {
-  border: 1px solid var(--border);
+  border: 0.5px solid var(--hairline);
   border-radius: 8px;
   background: var(--surface);
-  padding: 12px 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px;
 }
 .field {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   font-size: 14px;
 }
 /* A labelled text field: the label above the input, which the other panels do not need. */
 .field.stack {
   flex-direction: column;
-  gap: 4px;
-  margin: 10px 0;
+  gap: 8px;
+  margin: 8px 0;
 }
 .field.stack span {
   color: var(--muted);
   font-size: 13px;
 }
 .field input {
-  padding: 5px 8px;
-  border: 1px solid var(--border-strong);
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0.5px solid var(--hairline-strong);
   border-radius: 6px;
   font: inherit;
   font-size: 13px;
@@ -598,11 +600,11 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
   margin: 8px 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .checks-list li {
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: flex-start;
   font-size: 13px;
 }
@@ -625,10 +627,10 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
 }
 /* A numbered walkthrough: readable line height, and a little air so the numbers do not crowd the text. */
 .howto {
-  margin: 8px 0 2px;
-  padding-left: 22px;
+  margin: 8px 0;
+  padding-left: 24px;
   display: grid;
-  gap: 7px;
+  gap: 8px;
   font-size: 13px;
   line-height: 1.5;
 }
@@ -684,8 +686,8 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
 .actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 14px 0 4px;
+  gap: 8px;
+  margin: 16px 0 8px;
 }
 .checks p {
   margin: 6px 0;

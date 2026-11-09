@@ -132,7 +132,7 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
 .table th,
 .table td {
   text-align: left;
-  padding: 7px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
@@ -143,7 +143,7 @@ const canChoose = (row: ActiveDownload): boolean => row.status !== "failed";
   white-space: nowrap;
 }
 .table tr.is-selected {
-  background: #f3f8ff;
+  background: var(--accent-soft);
 }
 .pick {
   width: 24px;

@@ -3,21 +3,21 @@
    alias the new tokens so existing components keep working while the shell migrates. */
 
 :root {
-  --l-bg: #f4f6fa;
-  --l-chrome: #e9edf3;
+  --l-bg: #f5f5f7;
+  --l-chrome: #ebebed;
   --l-panel: #ffffff;
-  --l-panel-2: #f3f6fb;
-  --l-panel-3: #e8edf6;
-  --l-line: #e4e8ee;
-  --l-line-2: #d3d9e2;
-  --l-line-3: #bcc4d1;
-  --l-fg: #1b1f26;
-  --l-fg-2: #4b5563;
-  --l-fg-3: #6b7280;
-  --l-accent: #2f63b8;
-  --l-accent-hi: #27559f;
-  --l-accent-soft: #e9f1fd;
-  --l-accent-line: #bcd4f3;
+  --l-panel-2: #f5f5f7;
+  --l-panel-3: #e8e8ed;
+  --l-line: #d2d2d7;
+  --l-line-2: #c7c7cc;
+  --l-line-3: #aeaeb2;
+  --l-fg: #1d1d1f;
+  --l-fg-2: #6e6e73;
+  --l-fg-3: #aeaeb2;
+  --l-accent: #007aff;
+  --l-accent-hi: #0066d6;
+  --l-accent-soft: #e8f2ff;
+  --l-accent-line: #b3d7ff;
   --l-on-accent: #ffffff;
   --l-ok: #1f6b44;
   --l-ok-soft: #e7f4ec;
@@ -32,22 +32,22 @@
   --l-info-soft: #edf1f8;
   --l-info-line: #c6d2e7;
 
-  --d-bg: #0b0c0f;
-  --d-chrome: #111318;
-  --d-panel: #161a21;
-  --d-panel-2: #1b2029;
-  --d-panel-3: #222835;
-  --d-line: #232833;
-  --d-line-2: #2f3644;
-  --d-line-3: #3d4658;
-  --d-fg: #e9ecf2;
-  --d-fg-2: #a6aebd;
-  --d-fg-3: #7d8699;
-  --d-accent: #6ea8e8;
-  --d-accent-hi: #8cbcf2;
-  --d-accent-soft: #15223a;
-  --d-accent-line: #2d5078;
-  --d-on-accent: #081320;
+  --d-bg: #1c1c1e;
+  --d-chrome: #2c2c2e;
+  --d-panel: #2c2c2e;
+  --d-panel-2: #3a3a3c;
+  --d-panel-3: #48484a;
+  --d-line: #3a3a3c;
+  --d-line-2: #48484a;
+  --d-line-3: #636366;
+  --d-fg: #f5f5f7;
+  --d-fg-2: #98989d;
+  --d-fg-3: #636366;
+  --d-accent: #0a84ff;
+  --d-accent-hi: #409cff;
+  --d-accent-soft: #1a2a3d;
+  --d-accent-line: #2f5f99;
+  --d-on-accent: #ffffff;
   --d-ok: #6fd39a;
   --d-ok-soft: #10251a;
   --d-ok-line: #205134;
@@ -61,11 +61,13 @@
   --d-info-soft: #192132;
   --d-info-line: #35486c;
 
-  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI Variable Text",
+    "Segoe UI", sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
-  --r-sm: 5px;
+  --r-sm: 6px;
   --r-md: 8px;
+  --r-lg: 10px;
   --rail: 216px;
   --row-h: 52px;
   --col-check: 26px;
@@ -73,35 +75,35 @@
   --col-state: 176px;
   --col-act: 136px;
 
-  color-scheme: dark;
-  --bg: var(--d-bg);
-  --chrome: var(--d-chrome);
-  --panel: var(--d-panel);
-  --panel-2: var(--d-panel-2);
-  --panel-3: var(--d-panel-3);
-  --line: var(--d-line);
-  --line-2: var(--d-line-2);
-  --line-3: var(--d-line-3);
-  --fg: var(--d-fg);
-  --fg-2: var(--d-fg-2);
-  --fg-3: var(--d-fg-3);
-  --accent: var(--d-accent);
-  --accent-hi: var(--d-accent-hi);
-  --accent-soft: var(--d-accent-soft);
-  --accent-line: var(--d-accent-line);
-  --on-accent: var(--d-on-accent);
-  --ok: var(--d-ok);
-  --ok-soft: var(--d-ok-soft);
-  --ok-line: var(--d-ok-line);
-  --warn: var(--d-warn);
-  --warn-soft: var(--d-warn-soft);
-  --warn-line: var(--d-warn-line);
-  --bad: var(--d-bad);
-  --bad-soft: var(--d-bad-soft);
-  --bad-line: var(--d-bad-line);
-  --info: var(--d-info);
-  --info-soft: var(--d-info-soft);
-  --info-line: var(--d-info-line);
+  color-scheme: light dark;
+  --bg: light-dark(var(--l-bg), var(--d-bg));
+  --chrome: light-dark(var(--l-chrome), var(--d-chrome));
+  --panel: light-dark(var(--l-panel), var(--d-panel));
+  --panel-2: light-dark(var(--l-panel-2), var(--d-panel-2));
+  --panel-3: light-dark(var(--l-panel-3), var(--d-panel-3));
+  --line: light-dark(var(--l-line), var(--d-line));
+  --line-2: light-dark(var(--l-line-2), var(--d-line-2));
+  --line-3: light-dark(var(--l-line-3), var(--d-line-3));
+  --fg: light-dark(var(--l-fg), var(--d-fg));
+  --fg-2: light-dark(var(--l-fg-2), var(--d-fg-2));
+  --fg-3: light-dark(var(--l-fg-3), var(--d-fg-3));
+  --accent: light-dark(var(--l-accent), var(--d-accent));
+  --accent-hi: light-dark(var(--l-accent-hi), var(--d-accent-hi));
+  --accent-soft: light-dark(var(--l-accent-soft), var(--d-accent-soft));
+  --accent-line: light-dark(var(--l-accent-line), var(--d-accent-line));
+  --on-accent: light-dark(var(--l-on-accent), var(--d-on-accent));
+  --ok: light-dark(var(--l-ok), var(--d-ok));
+  --ok-soft: light-dark(var(--l-ok-soft), var(--d-ok-soft));
+  --ok-line: light-dark(var(--l-ok-line), var(--d-ok-line));
+  --warn: light-dark(var(--l-warn), var(--d-warn));
+  --warn-soft: light-dark(var(--l-warn-soft), var(--d-warn-soft));
+  --warn-line: light-dark(var(--l-warn-line), var(--d-warn-line));
+  --bad: light-dark(var(--l-bad), var(--d-bad));
+  --bad-soft: light-dark(var(--l-bad-soft), var(--d-bad-soft));
+  --bad-line: light-dark(var(--l-bad-line), var(--d-bad-line));
+  --info: light-dark(var(--l-info), var(--d-info));
+  --info-soft: light-dark(var(--l-info-soft), var(--d-info-soft));
+  --info-line: light-dark(var(--l-info-line), var(--d-info-line));
 
   /* Legacy aliases used across the existing Vue components */
   --text: var(--fg);
@@ -126,36 +128,11 @@
   --danger-border: var(--bad-line);
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: var(--l-bg);
-    --chrome: var(--l-chrome);
-    --panel: var(--l-panel);
-    --panel-2: var(--l-panel-2);
-    --panel-3: var(--l-panel-3);
-    --line: var(--l-line);
-    --line-2: var(--l-line-2);
-    --line-3: var(--l-line-3);
-    --fg: var(--l-fg);
-    --fg-2: var(--l-fg-2);
-    --fg-3: var(--l-fg-3);
-    --accent: var(--l-accent);
-    --accent-hi: var(--l-accent-hi);
-    --accent-soft: var(--l-accent-soft);
-    --accent-line: var(--l-accent-line);
-    --on-accent: var(--l-on-accent);
-    --ok: var(--l-ok);
-    --ok-soft: var(--l-ok-soft);
-    --ok-line: var(--l-ok-line);
-    --warn: var(--l-warn);
-    --warn-soft: var(--l-warn-soft);
-    --warn-line: var(--l-warn-line);
-    --bad: var(--l-bad);
-    --bad-soft: var(--l-bad-soft);
-    --bad-line: var(--l-bad-line);
-    --info: var(--l-info);
-    --info-soft: var(--l-info-soft);
-    --info-line: var(--l-info-line);
-  }
+/* Absent attribute follows the system. index.html sets this before paint from the same key as theme.ts. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }

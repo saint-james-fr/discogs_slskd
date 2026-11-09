@@ -1,0 +1,232 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from "vue";
+import { useEventListener } from "@vueuse/core";
+
+import type { IconName } from "../icons.ts";
+import AppIcon from "./AppIcon.vue";
+
+export type CommandItem = {
+  id: string;
+  label: string;
+  detail?: string;
+  shortcut?: string;
+  icon?: IconName;
+  keywords?: string;
+  run: () => void;
+};
+
+const open = defineModel<boolean>("open", { required: true });
+
+const props = defineProps<{
+  commands: CommandItem[];
+}>();
+
+const query = ref("");
+const activeIndex = ref(0);
+const inputRef = ref<HTMLInputElement | null>(null);
+
+const close = (): void => {
+  open.value = false;
+};
+
+const filtered = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (q === "") return props.commands;
+  return props.commands.filter((item) => {
+    const haystack = `${item.label} ${item.detail ?? ""} ${item.keywords ?? ""}`.toLowerCase();
+    return haystack.includes(q);
+  });
+});
+
+watch(
+  open,
+  async (isOpen) => {
+    if (!isOpen) {
+      query.value = "";
+      activeIndex.value = 0;
+      return;
+    }
+    await nextTick();
+    inputRef.value?.focus();
+    activeIndex.value = 0;
+  },
+);
+
+watch(filtered, () => {
+  activeIndex.value = 0;
+});
+
+const runActive = (): void => {
+  const item = filtered.value[activeIndex.value];
+  if (item === undefined) return;
+  close();
+  item.run();
+};
+
+const onKeydown = (event: KeyboardEvent): void => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    close();
+    return;
+  }
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    activeIndex.value = Math.min(activeIndex.value + 1, Math.max(0, filtered.value.length - 1));
+    return;
+  }
+  if (event.key === "ArrowUp") {
+    event.preventDefault();
+    activeIndex.value = Math.max(activeIndex.value - 1, 0);
+    return;
+  }
+  if (event.key === "Enter") {
+    event.preventDefault();
+    runActive();
+  }
+};
+
+useEventListener(window, "keydown", (event: KeyboardEvent) => {
+  if (!open.value) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    close();
+  }
+});
+</script>
+
+<template>
+  <Teleport to="body">
+    <button
+      v-if="open"
+      type="button"
+      class="command-backdrop"
+      aria-label="Close command palette"
+      @click="close"
+    />
+    <div v-if="open" class="command-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <label class="command-search">
+        <AppIcon name="search" />
+        <input
+          ref="inputRef"
+          v-model="query"
+          type="search"
+          placeholder="Jump to a page or run an action…"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown="onKeydown"
+        />
+        <span class="kbd">Esc</span>
+      </label>
+      <ul v-if="filtered.length > 0" class="command-list" role="listbox">
+        <li v-for="(item, index) in filtered" :key="item.id" role="option" :aria-selected="index === activeIndex">
+          <button
+            type="button"
+            :class="{ active: index === activeIndex }"
+            @click="
+              () => {
+                close();
+                item.run();
+              }
+            "
+          >
+            <AppIcon v-if="item.icon" :name="item.icon" />
+            <span class="command-label">{{ item.label }}</span>
+            <span v-if="item.detail" class="command-detail">{{ item.detail }}</span>
+            <span v-if="item.shortcut" class="rail-kbd">{{ item.shortcut }}</span>
+          </button>
+        </li>
+      </ul>
+      <p v-else class="command-empty muted">No matching commands.</p>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.command-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  border: none;
+  margin: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--fg) 28%, transparent);
+  cursor: default;
+}
+
+.command-palette {
+  position: fixed;
+  top: 18%;
+  left: 50%;
+  z-index: 71;
+  width: min(520px, calc(100vw - 32px));
+  padding: 8px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  background: var(--vibrancy-bar);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+}
+
+.command-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 0.5px solid var(--hairline);
+  color: var(--fg-3);
+}
+
+.command-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font-size: 14px;
+  outline: none;
+}
+
+.command-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 0;
+  max-height: min(50vh, 360px);
+  overflow: auto;
+}
+
+.command-list button {
+  display: grid;
+  grid-template-columns: 16px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 8px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--fg-2);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.command-list button:hover,
+.command-list button.active {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.command-detail {
+  color: var(--fg-3);
+  font-size: 12px;
+  justify-self: end;
+}
+
+.command-empty {
+  margin: 8px 4px 4px;
+  font-size: 13px;
+}
+</style>

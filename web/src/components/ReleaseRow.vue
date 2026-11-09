@@ -35,6 +35,18 @@ const emit = defineEmits<{
 const isEditing = ref(false);
 const SHOW_ROW_THUMBS = true;
 
+const onThumbDragStart = (event: DragEvent): void => {
+  const transfer = event.dataTransfer;
+  if (transfer === null) return;
+  const { artist, title, thumbUrl } = props.item;
+  transfer.setData("text/plain", `${artist} — ${title}`);
+  transfer.effectAllowed = "copy";
+  if (thumbUrl !== null) {
+    const img = event.target as HTMLImageElement;
+    if (img.complete) transfer.setDragImage(img, img.width / 2, img.height / 2);
+  }
+};
+
 const onRowClick = (): void => {
   if (props.selectable || !props.reviewOnRowClick) return;
   emit("review");
@@ -61,6 +73,12 @@ const transferDetail = computed(() => {
 });
 
 const showAction = computed(() => props.item.next.label !== "");
+
+const discogsLine = computed(() =>
+  [props.item.catalogNumber, props.item.label, props.item.format, props.item.releasedYear]
+    .filter((part) => part !== null && part !== "")
+    .join(" · "),
+);
 
 const onPrimaryAction = (): void => {
   const { kind } = props.item.next;
@@ -103,6 +121,18 @@ const onPrimaryAction = (): void => {
   }
 };
 
+const PRIMARY_ACTION_KINDS = new Set([
+  "hunt",
+  "take_copy",
+  "take_anyway",
+  "compare",
+  "try_peer",
+]);
+
+const actionButtonClass = computed(() =>
+  PRIMARY_ACTION_KINDS.has(props.item.next.kind) ? "primary compact btn-text" : "compact btn-text",
+);
+
 const actionDisabled = computed(() => {
   const { kind, status } = { kind: props.item.next.kind, status: props.item.status };
   if (kind === "hunt" || kind === "hunt_again" || kind === "fix_terms") return props.searchBusy;
@@ -131,19 +161,16 @@ const actionDisabled = computed(() => {
           class="thumb"
           :src="item.thumbUrl"
           alt=""
+          draggable="true"
           loading="lazy"
+          @dragstart="onThumbDragStart"
           @error="($event.target as HTMLImageElement).style.visibility = 'hidden'"
         />
       </span>
 
       <span class="rec">
         <span class="rec-title"><strong>{{ item.artist }}</strong> — {{ item.title }}</span>
-        <span class="rec-meta">
-          {{ item.catalogNumber }}
-          <template v-if="item.label"> · {{ item.label }}</template>
-          <template v-if="item.format"> · {{ item.format }}</template>
-          <template v-if="item.releasedYear"> · {{ item.releasedYear }}</template>
-        </span>
+        <span v-if="discogsLine" class="rec-meta">{{ discogsLine }}</span>
       </span>
 
       <span class="state">
@@ -159,7 +186,7 @@ const actionDisabled = computed(() => {
         <button
           v-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded')"
           type="button"
-          class="primary compact btn-text"
+          :class="actionButtonClass"
           :disabled="actionDisabled"
           @click.prevent.stop="onPrimaryAction"
         >
@@ -171,7 +198,7 @@ const actionDisabled = computed(() => {
           class="compact btn-text"
           @click.prevent.stop="emit('review')"
         >
-          Pick a copy
+          Pick a source
         </button>
       </span>
     </component>
@@ -192,7 +219,7 @@ const actionDisabled = computed(() => {
   transition: background-color 0.12s ease;
 }
 .release:hover {
-  background: var(--hover);
+  background: var(--surface-hover);
 }
 .release.is-selected {
   background: var(--accent-soft);
@@ -221,8 +248,13 @@ const actionDisabled = computed(() => {
   height: 100%;
   object-fit: cover;
   border-radius: var(--r-sm, 5px);
-  border: 1px solid var(--border);
+  border: 0.5px solid var(--hairline-strong);
   background: var(--panel-2);
+  cursor: grab;
+}
+
+.thumb:active {
+  cursor: grabbing;
 }
 .editor {
   padding: 0 6px 10px calc(var(--col-check, 26px) + var(--col-cover, 36px) + 16px);

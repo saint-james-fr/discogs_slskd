@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import { useIntervalFn } from "@vueuse/core";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useIntervalFn, watchDebounced } from "@vueuse/core";
 
 import type { SettingsResponse } from "../../../src/app.ts";
 import type { MatchMode } from "../../../src/settings/match-settings.ts";
@@ -14,12 +14,18 @@ import type { QualityTier } from "../../../src/search/audio.ts";
 import { fetchSettings, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, type CoverProgress, type CoverSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
 import { TIER_LABELS } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
+import MonitorView from "./MonitorView.vue";
+import { useToast } from "../composables/use-toast.ts";
+import type { IconName } from "../icons.ts";
+import { applyTheme, readThemeChoice, type ThemeChoice } from "../theme.ts";
+
+const toast = useToast();
 
 const props = defineProps<{
   openDiagnostics?: boolean;
 }>();
 
-const emit = defineEmits<{ saved: [settings: SettingsResponse] }>();
+const emit = defineEmits<{ saved: [settings: SettingsResponse]; openDiagnostics: []; closeDiagnostics: [] }>();
 
 const settingsSections = [
   { id: "connections", label: "Connections" },
@@ -34,9 +40,20 @@ type SettingsSectionId = (typeof settingsSections)[number]["id"];
 
 const activeSection = ref<SettingsSectionId>("connections");
 
+const THEME_OPTIONS: readonly { id: ThemeChoice; label: string; icon: IconName }[] = [
+  { id: "system", label: "Auto", icon: "monitor" },
+  { id: "light", label: "Light", icon: "sun" },
+  { id: "dark", label: "Dark", icon: "moon" },
+];
+const theme = ref<ThemeChoice>(readThemeChoice());
+const setTheme = (choice: ThemeChoice): void => {
+  theme.value = choice;
+  applyTheme(choice);
+};
+
 const jumpSection = (id: SettingsSectionId): void => {
   activeSection.value = id;
-  document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (props.openDiagnostics) emit("closeDiagnostics");
 };
 
 // The CSV import. One job at a time, so the button cannot be double-fired.
@@ -45,11 +62,47 @@ const importNotice = ref<string | null>(null);
 const importError = ref<string | null>(null);
 const isImporting = ref(false);
 
+const csvInput = ref<HTMLInputElement | null>(null);
+
+const openCsvPicker = (): void => {
+  const input = csvInput.value;
+  if (input === null) return;
+  // Clearing lets the same file be chosen again; change does not fire otherwise.
+  input.value = "";
+  input.click();
+};
+
 const pickFile = (event: Event): void => {
   const input = event.target as HTMLInputElement;
   importFile.value = input.files?.[0] ?? null;
   importNotice.value = null;
   importError.value = null;
+};
+
+const csvDragDepth = ref(0);
+const isCsvDrag = computed(() => csvDragDepth.value > 0);
+
+const acceptCsvFile = (file: File | undefined): void => {
+  if (file === undefined || !file.name.toLowerCase().endsWith(".csv")) {
+    toast.push("Choose or drop a .csv file", "error");
+    return;
+  }
+  importFile.value = file;
+  void runImport();
+};
+
+const onCsvDragEnter = (event: DragEvent): void => {
+  if ([...(event.dataTransfer?.types ?? [])].includes("Files")) csvDragDepth.value += 1;
+};
+
+const onCsvDragLeave = (): void => {
+  csvDragDepth.value = Math.max(0, csvDragDepth.value - 1);
+};
+
+const onCsvDrop = (event: DragEvent): void => {
+  csvDragDepth.value = 0;
+  const file = event.dataTransfer?.files.item(0) ?? undefined;
+  acceptCsvFile(file);
 };
 
 const runImport = async (): Promise<void> => {
@@ -60,13 +113,17 @@ const runImport = async (): Promise<void> => {
   importNotice.value = null;
   try {
     const summary = await uploadCollectionCsv(file);
-    importNotice.value =
+    const line =
       `${summary.recordsNew} new, ${summary.recordsUpdated} updated` +
       (summary.duplicateRows > 0 ? `, ${summary.duplicateRows} duplicate rows` : "") +
       ".";
+    importNotice.value = line;
+    toast.push(`Collection imported — ${line}`, "success", 4000);
     importFile.value = null;
   } catch (error) {
-    importError.value = error instanceof Error ? error.message : "Import failed.";
+    const message = error instanceof Error ? error.message : "Import failed.";
+    importError.value = message;
+    toast.push(message, "error", 4500);
   } finally {
     isImporting.value = false;
   }
@@ -103,9 +160,11 @@ const settings = ref<SettingsResponse | null>(null);
 const draftMode = ref<MatchMode>("strict");
 const draftCatalogSignal = ref(true);
 const draftPageSize = ref<PageSize>(100);
-// Best first. The arrows move a tier one place, which is all the control this needs.
+// Best first. Drag or the arrow keys reorder. The cutoff is one tier in that order, or none.
 const draftTierOrder = ref<QualityTier[]>([]);
 const draftFloorTier = ref<QualityTier | null>(null);
+const dragFrom = ref<number | null>(null);
+const dragOver = ref<number | null>(null);
 // Failed downloads retried on a timer.
 const draftAutoRetry = ref(false);
 const draftAutoRetryMinutes = ref(30);
@@ -120,6 +179,7 @@ const checkError = ref<string | null>(null);
 const pickError = ref<string | null>(null);
 const isSaving = ref(false);
 const savedNotice = ref(false);
+const settingsHydrated = ref(false);
 
 const tierLabel = (tier: QualityTier): string => TIER_LABELS[tier] ?? tier;
 
@@ -165,7 +225,7 @@ const isDirty = computed(
 const pendingNotes = computed(() => {
   const notes: string[] = [];
   if (matchDirty.value) notes.push("Match rules apply to the next search.");
-  if (qualityDirty.value) notes.push("Quality applies as soon as this saves, including candidates you already have.");
+  if (qualityDirty.value) notes.push("Quality applies as soon as this changes, including candidates you already have.");
   if (retryDirty.value) notes.push("Auto-retry applies on the next check.");
   if (pageDirty.value) notes.push("Page size applies to Collection and Downloads now.");
   if (libraryDirty.value) notes.push("The library folder applies after a restart.");
@@ -190,25 +250,72 @@ const applySettings = (next: SettingsResponse): void => {
   draftLibraryDir.value = next.libraryDir;
 };
 
-// Swaps the tier with its neighbour, or leaves the order alone at either end.
-const moveTier = (index: number, delta: -1 | 1): void => {
-  const target = index + delta;
-  if (target < 0 || target >= draftTierOrder.value.length) return;
+const reorderTier = (from: number, to: number): void => {
+  if (from === to || to < 0 || to >= draftTierOrder.value.length) return;
   const next = [...draftTierOrder.value];
-  const [moved] = next.splice(index, 1);
+  const [moved] = next.splice(from, 1);
   if (moved === undefined) return;
-  next.splice(target, 0, moved);
+  next.splice(to, 0, moved);
   draftTierOrder.value = next;
 };
 
+const setFloorTier = (value: string): void => {
+  draftFloorTier.value = draftTierOrder.value.find((tier) => tier === value) ?? null;
+};
+
+const onTierDragStart = (index: number, event: DragEvent): void => {
+  dragFrom.value = index;
+  event.dataTransfer?.setData("text/plain", String(index));
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+};
+
+const onTierDrop = (index: number): void => {
+  const from = dragFrom.value;
+  dragFrom.value = null;
+  dragOver.value = null;
+  if (from === null) return;
+  reorderTier(from, index);
+};
+
+const onTierDragEnd = (): void => {
+  dragFrom.value = null;
+  dragOver.value = null;
+};
+
+const onTierKey = (event: KeyboardEvent, index: number): void => {
+  if (event.key === "ArrowUp") {
+    event.preventDefault();
+    reorderTier(index, index - 1);
+  } else if (event.key === "ArrowDown") {
+    event.preventDefault();
+    reorderTier(index, index + 1);
+  }
+};
+
 const load = async (): Promise<void> => {
+  settingsHydrated.value = false;
   try {
     applySettings(await fetchSettings());
     loadError.value = null;
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : "Unknown error";
+  } finally {
+    settingsHydrated.value = true;
   }
 };
+
+watch(isDirty, (dirty) => {
+  if (dirty) savedNotice.value = false;
+});
+
+watchDebounced(
+  isDirty,
+  (dirty) => {
+    if (!settingsHydrated.value || !dirty || isSaving.value) return;
+    void save();
+  },
+  { debounce: 600 },
+);
 
 const save = async (): Promise<void> => {
   isSaving.value = true;
@@ -228,7 +335,9 @@ const save = async (): Promise<void> => {
     emit("saved", next);
     savedNotice.value = true;
   } catch (error) {
-    saveError.value = error instanceof Error ? error.message : "Unknown error";
+    const message = error instanceof Error ? error.message : "Unknown error";
+    saveError.value = message;
+    toast.push(message, "error", 4500);
   } finally {
     isSaving.value = false;
   }
@@ -330,23 +439,30 @@ onUnmounted(stopCoversPoll);
   <section class="settings">
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
 
-    <nav class="settings-subnav" aria-label="Settings sections">
-      <button
-        v-for="entry in settingsSections"
-        :key="entry.id"
-        type="button"
-        :class="{ active: activeSection === entry.id }"
-        :aria-current="activeSection === entry.id ? 'true' : undefined"
-        @click="jumpSection(entry.id)"
-      >
-        {{ entry.label }}
-      </button>
-    </nav>
-    <p v-if="props.openDiagnostics" class="muted">
-      Diagnostics are open below. Batches, slots and the activity log live there now.
-    </p>
+    <div class="settings-layout">
+      <nav class="settings-subnav" aria-label="Settings sections">
+        <button
+          v-for="entry in settingsSections"
+          :key="entry.id"
+          type="button"
+          :aria-current="activeSection === entry.id ? 'page' : undefined"
+          @click="jumpSection(entry.id)"
+        >
+          {{ entry.label }}
+        </button>
+        <span class="settings-subnav-divider">Advanced</span>
+        <button
+          type="button"
+          :aria-current="props.openDiagnostics ? 'page' : undefined"
+          @click="emit('openDiagnostics')"
+        >
+          Diagnostics
+        </button>
+      </nav>
 
-    <template v-if="settings">
+      <MonitorView v-if="props.openDiagnostics" />
+      <div v-else-if="settings" class="settings-main">
+      <section v-show="activeSection === 'connections'" class="settings-page">
       <h2 id="settings-connections"><AppIcon name="link" /> Connections</h2>
       <div class="block">
         <dl class="facts">
@@ -387,9 +503,11 @@ onUnmounted(stopCoversPoll);
           starts. The setup wizard writes them.
         </p>
       </div>
+      </section>
 
+      <section v-show="activeSection === 'collection'" class="settings-page">
       <h2 id="settings-collection"><AppIcon name="library" /> Your collection</h2>
-      <p class="when">Runs now. Nothing in this section is part of Save.</p>
+      <p class="when">Runs now. Nothing here waits on the settings below.</p>
       <div class="block">
         <template v-if="settings.discogsConfigured">
           <div class="action-row">
@@ -424,13 +542,32 @@ onUnmounted(stopCoversPoll);
           Discogs is not connected. The setup wizard stores the username and token. Until then, use a CSV.
         </p>
 
-        <div class="csv">
+        <div
+          class="csv"
+          :class="{ 'drop-zone-active': isCsvDrag }"
+          @dragenter.prevent="onCsvDragEnter"
+          @dragleave="onCsvDragLeave"
+          @dragover.prevent
+          @drop.prevent="onCsvDrop"
+        >
+          <p class="drop-hint">Drop CSV here to import</p>
           <p>A Discogs CSV writes the same fields. A release you already have is updated, not duplicated.</p>
           <div class="actions">
+            <button
+              type="button"
+              class="choose"
+              :disabled="isImporting"
+              :title="importFile?.name"
+              @click="openCsvPicker"
+            >
+              <AppIcon name="folder" />
+              <span>{{ importFile?.name ?? "Choose CSV…" }}</span>
+            </button>
             <input
+              ref="csvInput"
               type="file"
               accept=".csv,text/csv"
-              aria-label="Collection CSV file"
+              hidden
               :disabled="isImporting"
               @change="pickFile"
             />
@@ -445,7 +582,9 @@ onUnmounted(stopCoversPoll);
         <p v-if="discogsNotice" class="notice success" role="status">{{ discogsNotice }}</p>
         <p v-if="discogsError" class="error" role="alert">{{ discogsError }}</p>
       </div>
+      </section>
 
+      <section v-show="activeSection === 'hunting'" class="settings-page">
       <h2 id="settings-hunting"><AppIcon name="sliders" /> Hunting rules</h2>
       <p class="when">The next search uses this. A search already running keeps the rules it started with.</p>
       <fieldset class="choices">
@@ -480,70 +619,58 @@ onUnmounted(stopCoversPoll);
         <span>Count a catalog number found in the folder name.</span>
       </label>
       <p class="when">{{ catalogHint }}</p>
+      </section>
 
+      <section v-show="activeSection === 'quality'" class="settings-page">
       <h2 id="settings-quality"><AppIcon name="music" /> Quality</h2>
       <p class="when">
-        Applies as soon as you save, including candidates already found. Download best takes the top row whose source
+        Applies as soon as you change it, including candidates already found. Download best takes the top row whose source
         is available, and skips a release whose best match is under the cutoff.
       </p>
       <fieldset class="group">
         <legend>Preference</legend>
-        <div class="tier-head" aria-hidden="true">
-          <span></span>
-          <span>Best first</span>
-          <span></span>
-          <span></span>
+        <label class="field">
           <span>Cutoff</span>
-        </div>
-        <ol class="tiers">
+          <select
+            :value="draftFloorTier ?? ''"
+            @change="setFloorTier(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">No cutoff</option>
+            <option v-for="tier in draftTierOrder" :key="tier" :value="tier">{{ tierLabel(tier) }}</option>
+          </select>
+        </label>
+        <ol class="tiers" aria-label="Quality preference, best first">
           <li
             v-for="(tier, index) in draftTierOrder"
             :key="tier"
-            :class="{ floor: draftFloorTier === tier, below: isDraftBelow(tier) }"
+            draggable="true"
+            tabindex="0"
+            :class="{
+              floor: draftFloorTier === tier,
+              below: isDraftBelow(tier),
+              dragging: dragFrom === index,
+              over: dragOver === index && dragFrom !== index,
+            }"
+            :aria-label="`${tierLabel(tier)}, rank ${index + 1}. Drag to reorder, or use the arrow keys.`"
+            @dragstart="onTierDragStart(index, $event)"
+            @dragover.prevent="dragOver = index"
+            @drop.prevent="onTierDrop(index)"
+            @dragend="onTierDragEnd"
+            @keydown="onTierKey($event, index)"
           >
+            <span class="grip" aria-hidden="true"></span>
             <span class="rank">{{ index + 1 }}</span>
             <span class="name">
               {{ tierLabel(tier) }}
               <span v-if="draftFloorTier === tier" class="tag">worst auto-download</span>
               <span v-else-if="isDraftBelow(tier)" class="tag">left for you</span>
             </span>
-            <button
-              type="button"
-              class="link"
-              :disabled="index === 0"
-              :aria-label="`Move ${tierLabel(tier)} up`"
-              @click="moveTier(index, -1)"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              class="link"
-              :disabled="index === draftTierOrder.length - 1"
-              :aria-label="`Move ${tierLabel(tier)} down`"
-              @click="moveTier(index, 1)"
-            >
-              ↓
-            </button>
-            <label class="cutoff">
-              <input
-                v-model="draftFloorTier"
-                type="radio"
-                name="quality-floor"
-                :value="tier"
-                :aria-label="`Cutoff at ${tierLabel(tier)}`"
-              />
-            </label>
           </li>
         </ol>
-        <label class="option none">
-          <input v-model="draftFloorTier" type="radio" name="quality-floor" :value="null" />
-          <span>No cutoff. Download best may take whatever ranks first.</span>
-        </label>
       </fieldset>
       <p class="when">
         The cutoff is the worst quality Download best will send on its own. Lower rows stay in the list, marked, and
-        you send them yourself. Moving a row changes what "under the cutoff" means.
+        you send them yourself. Drag a row to change the order; that changes what sits under the cutoff.
       </p>
 
       <h2><AppIcon name="refresh" /> Failed downloads</h2>
@@ -568,16 +695,36 @@ onUnmounted(stopCoversPoll);
         Then twice as long each try, up to a day, and stop after {{ MAX_AUTO_RETRY_ATTEMPTS }}. Each try asks other
         sources first, then the same peer again. Retry by hand starts the count over. A failed search is not retried.
       </p>
+      </section>
 
+      <section v-show="activeSection === 'lists'" class="settings-page">
       <h2 id="settings-lists"><AppIcon name="list" /> Lists &amp; appearance</h2>
-      <p class="when">Collection and Downloads use this as soon as you save.</p>
+      <p class="when">Page size applies when you save. Appearance changes right away and stays on this browser.</p>
+      <div class="field">
+        <span>Appearance</span>
+        <div class="appearance" role="radiogroup" aria-label="Appearance">
+          <button
+            v-for="option in THEME_OPTIONS"
+            :key="option.id"
+            type="button"
+            :class="{ active: theme === option.id }"
+            :aria-pressed="theme === option.id"
+            @click="setTheme(option.id)"
+          >
+            <AppIcon :name="option.icon" />
+            {{ option.label }}
+          </button>
+        </div>
+      </div>
       <label class="field">
         <span>Releases per page</span>
         <select v-model.number="draftPageSize">
           <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
         </select>
       </label>
+      </section>
 
+      <section v-show="activeSection === 'library'" class="settings-page">
       <h2 id="settings-library"><AppIcon name="folder" /> Library files</h2>
       <p class="when">Finished albums are filed here as Artist - Title. Restart after saving. The mover reads this path at startup.</p>
       <label class="field">
@@ -665,38 +812,41 @@ onUnmounted(stopCoversPoll);
           </li>
         </ul>
       </div>
+      </section>
 
-      <div class="savebar">
-        <button type="button" class="primary" :disabled="!isDirty || isSaving" @click="save">
-          <AppIcon name="save" />
-          {{ isSaving ? "Saving…" : "Save" }}
-        </button>
-        <ul v-if="pendingNotes.length > 0" class="pending">
+      <div
+        v-if="isSaving || pendingNotes.length > 0 || savedNotice"
+        class="save-footer"
+        role="status"
+      >
+        <p v-if="isSaving" class="notice">Saving…</p>
+        <ul v-else-if="pendingNotes.length > 0" class="pending">
           <li v-for="note in pendingNotes" :key="note">{{ note }}</li>
         </ul>
-        <span v-else-if="savedNotice" class="notice success" role="status">
+        <p v-else class="notice success">
           <AppIcon name="check" />
           Saved.
-        </span>
+        </p>
       </div>
       <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
-    </template>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .settings {
-  max-width: 42rem;
-  margin-top: 4px;
+  width: 100%;
+  margin-top: 0;
 }
 h2 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 22px 0 4px;
+  gap: 8px;
+  margin: 24px 0 8px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--accent-text);
+  color: var(--fg);
 }
 .when {
   margin: 0 0 8px;
@@ -705,16 +855,17 @@ h2 {
 }
 .group,
 .block {
-  border: 1px solid var(--border);
+  border: 0.5px solid var(--hairline);
   border-radius: 8px;
   background: var(--surface);
-  padding: 10px 12px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px;
   margin: 0 0 8px;
 }
 legend {
   font-size: 13px;
   color: var(--muted);
-  padding: 0 4px;
+  padding: 0 8px;
 }
 .choices {
   display: grid;
@@ -728,10 +879,11 @@ legend {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
+  padding: 12px;
+  border: 0.5px solid var(--hairline);
   border-radius: 8px;
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
   font-size: 13px;
   line-height: 1.4;
   cursor: pointer;
@@ -752,23 +904,42 @@ legend {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  font-size: 14px;
-  padding: 4px 0;
+  font-size: 13px;
+  padding: 8px 0;
   cursor: pointer;
 }
 .option input {
   margin-top: 3px;
 }
-.option.none {
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+.field + .tiers {
+  margin-top: 8px;
 }
 .field {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
+  gap: 16px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--hairline);
+  font-size: 13px;
+}
+.field:last-child {
+  border-bottom: 0;
+}
+.field > :first-child {
+  flex: 0 0 11rem;
+}
+.appearance {
+  display: inline-flex;
+}
+.appearance button {
+  gap: 6px;
+  font-size: 13px;
+}
+.appearance button svg {
+  width: 16px;
+  height: 16px;
 }
 .field.dim {
   opacity: 0.55;
@@ -776,8 +947,9 @@ legend {
 .field select,
 .minutes,
 .path-input {
-  padding: 4px 8px;
-  border: 1px solid var(--border-strong);
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0.5px solid var(--hairline-strong);
   border-radius: 6px;
   font-size: 13px;
   background: var(--surface);
@@ -795,8 +967,18 @@ legend {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  margin: 10px 0 4px;
+  gap: 8px;
+  margin: 8px 0;
+}
+.choose {
+  max-width: 16rem;
+  overflow: hidden;
+}
+.choose span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .muted,
 .action-row p,
@@ -808,6 +990,9 @@ legend {
 .action-row p,
 .csv > p {
   margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  max-width: 36rem;
 }
 .cleanup-actions {
   display: flex;
@@ -836,25 +1021,7 @@ legend {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
-}
-.tier-head,
-.tiers li {
-  display: grid;
-  grid-template-columns: 1.4rem 1fr auto auto auto;
-  gap: 6px;
-  align-items: center;
-}
-.tier-head {
-  padding: 0 0 4px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.tier-head span:last-child {
-  text-align: center;
+  padding: 4px 8px;
 }
 .tiers {
   list-style: none;
@@ -863,13 +1030,38 @@ legend {
   font-size: 14px;
 }
 .tiers li {
-  padding: 3px 0;
+  display: grid;
+  grid-template-columns: 10px 1.4rem 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  margin: 0;
+  border-radius: 6px;
+  cursor: grab;
+  user-select: none;
+}
+.tiers li:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+.tiers li.dragging {
+  opacity: 0.4;
+}
+.tiers li.over {
+  background: var(--hover);
 }
 .tiers li.floor {
   box-shadow: inset 0 -1px 0 var(--warning-border);
 }
 .tiers li.below {
   color: var(--danger);
+}
+.grip {
+  width: 8px;
+  height: 12px;
+  color: var(--muted);
+  background: radial-gradient(circle, currentColor 1px, transparent 1.3px);
+  background-size: 4px 4px;
 }
 .rank {
   color: var(--muted);
@@ -892,10 +1084,6 @@ legend {
 .below .tag {
   color: var(--danger);
 }
-.cutoff {
-  display: flex;
-  justify-content: center;
-}
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -914,15 +1102,16 @@ legend {
   gap: 8px;
   margin: 0;
 }
+/* System Settings pattern: control column, footnote column — only inside settings blocks. */
 .action-row {
   display: grid;
-  grid-template-columns: 13rem 1fr;
-  gap: 8px 14px;
-  align-items: center;
-  padding: 8px 0;
+  grid-template-columns: minmax(11rem, 13rem) 1fr;
+  gap: 8px 16px;
+  align-items: start;
+  padding: 12px 0;
 }
 .action-row + .action-row {
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--hairline);
 }
 .action-row button {
   justify-content: flex-start;
@@ -930,46 +1119,31 @@ legend {
 .csv {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--hairline);
 }
-.savebar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  margin-top: 18px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+.save-footer {
+  margin-top: 16px;
 }
 .pending {
-  flex: 1;
   margin: 0;
   padding: 0;
   list-style: none;
   color: var(--muted);
   font-size: 13px;
 }
-.settings-subnav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-.settings-subnav button {
-  border-radius: var(--r-sm, 5px);
-}
-.settings-subnav button.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
-  font-weight: 600;
-}
 @media (max-width: 640px) {
   .choices,
   .action-row {
     grid-template-columns: 1fr;
+  }
+
+  .field {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .field > :first-child {
+    flex-basis: 100%;
   }
 }
 </style>

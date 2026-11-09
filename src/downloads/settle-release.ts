@@ -2,6 +2,11 @@ import { DOWNLOAD_STATE, RELEASE_STATUS, type ReleaseStatus } from "../db/schema
 import { emitChange } from "../live/events.ts";
 import { finalizeRelease } from "../library/finalize-release.ts";
 import { logActivity } from "../monitor/activity-log.ts";
+import {
+  classifyDownloadFailure,
+  FAILURE_REASON,
+  type FailureReason,
+} from "../releases/failure-reason.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { resetAutoRetryAttempts } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
@@ -31,10 +36,18 @@ const countStates = (deps: DownloadDeps, releaseId: number): StateCounts => {
   return counts;
 };
 
-const setStatus = (deps: DownloadDeps, releaseId: number, status: ReleaseStatus, message: string | null): void => {
+const setStatus = (
+  deps: DownloadDeps,
+  releaseId: number,
+  status: ReleaseStatus,
+  message: string | null,
+  failureReason: FailureReason | null = null,
+): void => {
   deps.db
-    .prepare("UPDATE releases SET status = ?, status_message = ?, updated_at = ? WHERE release_id = ?")
-    .run(status, message, new Date().toISOString(), releaseId);
+    .prepare(
+      "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
+    )
+    .run(status, message, failureReason, new Date().toISOString(), releaseId);
   emitChange({ kind: "release", releaseId });
 };
 
@@ -46,7 +59,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
 
   if (counts.queued + counts.downloading > 0) {
     const started = counts.downloading > 0 || counts.completed > 0;
-    setStatus(deps, releaseId, started ? RELEASE_STATUS.downloading : RELEASE_STATUS.queued, null);
+    setStatus(deps, releaseId, started ? RELEASE_STATUS.downloading : RELEASE_STATUS.queued, null, null);
     return;
   }
 
@@ -59,7 +72,13 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     const reason = firstError ? `: ${firstError.error_message.replace(/(?:\.\s*)?Retry\.?$/, "")}` : "";
     const next = loadAutoRetrySettings(deps.db).enabled ? "Auto-retry re-queues them." : "Retry to re-queue them.";
     const message = `${counts.failed} of ${counts.total} files failed${reason}. ${next}`;
-    setStatus(deps, releaseId, RELEASE_STATUS.failed, message);
+    setStatus(
+      deps,
+      releaseId,
+      RELEASE_STATUS.failed,
+      message,
+      classifyDownloadFailure(firstError?.error_message ?? message),
+    );
     logActivity(deps.db, { level: "error", scope: "download", releaseId, message });
     return;
   }
@@ -69,7 +88,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     // The files are in the library, so the attempts spent on getting them here are done with. Before setStatus,
     // so its single change event covers both writes.
     resetAutoRetryAttempts(deps.db, releaseId);
-    setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null);
+    setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null, null);
     logActivity(deps.db, {
       level: "info",
       scope: "library",
@@ -78,7 +97,13 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
-    setStatus(deps, releaseId, RELEASE_STATUS.failed, `Could not move files to the library: ${message}`);
+    setStatus(
+      deps,
+      releaseId,
+      RELEASE_STATUS.failed,
+      `Could not move files to the library: ${message}`,
+      FAILURE_REASON.library_move,
+    );
     logActivity(deps.db, { level: "error", scope: "library", releaseId, message: `Could not move files to the library: ${message}` });
   }
 };
