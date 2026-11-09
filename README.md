@@ -308,6 +308,8 @@ Filters live in the URL, so a filtered view is a link and reload keeps it: `/?ge
 - **Track**: one file. Matched on the file name *and* the folder, because a peer often puts only the track title in
   the file (`02 Radioactivity.flac`) and leaves the artist to the folder. Every file is its own candidate, so the same
   peer can hold several songs.
+- The mode you pick is remembered in `localStorage` (`discogs_slskd.manual_search_mode`), so it survives a reload and
+  a browser restart.
 - Type anything you would type into Soulseek — an album, one track, half a name — and press **Search**. Discogs names
   the release so answers can be judged. If it has no answer the typed words are searched as they are, which is fine.
 - The result card shows what Discogs calls it (year, label, catalog number), the status, and the top three candidates

@@ -8,7 +8,7 @@
  *
  * Discogs sells records, not files, and its API has no download endpoint, so the audio always comes from Soulseek.
  */
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useDebounceFn } from "@vueuse/core";
 
 import type { ReleaseStatus } from "../../../src/db/schema.ts";
@@ -44,7 +44,23 @@ const query = ref("");
 const trimmed = computed(() => query.value.trim());
 
 // Release (whole folders) or track (one file). Changes what Soulseek is asked for and how answers are grouped.
-const mode = ref<SearchMode>(SEARCH_MODE.release);
+// Remembered across reloads in localStorage, unlike the facet toggle: which kind of thing you search for is a settled
+// preference, not a per-session view. Track mode is the one worth remembering, since it is the deliberate choice.
+const MODE_KEY = "discogs_slskd.manual_search_mode";
+
+const readStoredMode = (): SearchMode => {
+  if (typeof localStorage === "undefined") return SEARCH_MODE.release;
+  const stored = localStorage.getItem(MODE_KEY);
+  return isSearchMode(stored) ? stored : SEARCH_MODE.release;
+};
+
+const mode = ref<SearchMode>(readStoredMode());
+
+watch(mode, (next) => {
+  if (typeof localStorage === "undefined") return;
+  localStorage.setItem(MODE_KEY, next);
+});
+
 const modeOption = computed(
   () => SEARCH_MODE_OPTIONS.find((option) => option.value === mode.value) ?? SEARCH_MODE_OPTIONS[0]!,
 );
