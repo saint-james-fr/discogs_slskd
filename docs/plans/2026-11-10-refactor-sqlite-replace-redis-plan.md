@@ -69,10 +69,41 @@ was asleep catches up. A SQLite table with `INTEGER PRIMARY KEY AUTOINCREMENT` g
 (`id`), and `socket.ts` already speaks in opaque string ids — it can pass `String(id)` and nothing else changes.
 The stream keeps the same trim rules: 10,000 rows and 24 hours, pruned on insert.
 
+**Pruning is off the insert path.** Measured (see below), trimming on every insert costs 0.424 ms/event versus
+0.047 ms when the trim runs every 100 inserts — the `DELETE` is the expense, not the durability. So `emitChange`
+inserts and increments a counter; every 100th insert (and once on boot) runs both trims.
+
 **Delivery.** Today `XREAD` blocks in a loop and one process reads what it wrote. That indirection exists only
 because Redis is a separate process. Replace it with an `EventEmitter`: `emitChange` writes the row, then emits. The
 socket broadcasts on emit. On a **publish failure** the old path called `resyncOnFailure` so browsers refetch; keep
 that behaviour for a failed `INSERT`, and keep the "browser reconnects → replay from `lastId`" contract unchanged.
+
+#### Measured insert cost (2026-11-10, this machine)
+
+`node:sqlite` is synchronous, so every `emitChange` blocks. Measured on a **copy of the real 25 MB database** with
+the table held at its 10,000-row cap, 500-event burst:
+
+| Variant | ms / 500 events | ms each |
+|---|---|---|
+| **A** `synchronous=FULL`, trim on every insert *(the plan as first written)* | **212** | **0.424** |
+| B `synchronous=NORMAL`, trim on every insert | 187 | 0.375 |
+| **C** `synchronous=FULL`, trim every 100 inserts | **23.5** | **0.047** |
+| D `synchronous=NORMAL`, trim every 100 inserts | 10.7 | 0.021 |
+
+**The fsync is not the cost — the trim is.** `DELETE ... WHERE id <= (SELECT MAX(id) ...) - ?` runs a range delete
+every time, and at the cap that is most of the 0.42 ms. Moving it off the insert path is a **9× win**, and it keeps
+`FULL` durability (B alone buys almost nothing, which is the giveaway that I/O was never the problem).
+
+**Decision:** trim every 100 inserts, plus once on boot (`C`). That is **0.047 ms per event — 24 ms for a 500-event
+burst**, against a 3-second poll tick. No write queue needed, and the plan's "fallback" is unnecessary. Variant D is
+rejected: `NORMAL` risks losing the last events on a crash to save 0.026 ms, which is not a trade worth making.
+
+Both benches are committed as `scripts/bench-live-events.ts` (isolated) and
+`scripts/bench-live-events-options.ts` (variants, real DB copy) so the number can be re-checked after any change.
+
+> Method note: the first run of the variants bench reported 6× better numbers because the warm-up inserted rows with
+> a 24-hour-old timestamp, so the age trim deleted the whole table on the first insert and the steady-state cost
+> disappeared. The corrected bench asserts the table actually sits at 10,000 rows and fails loudly if it does not.
 
 **Telemetry.** Same shape as today: a row per download, keyed by `download_id`, holding the fields in
 `Telemetry` and the `batchId` guard so a re-queued download ignores stale samples. The `readPendingTelemetry`
@@ -188,6 +219,8 @@ On first boot after the upgrade:
 ### Non-functional
 
 - [ ] `GET /api/releases` latency unchanged or better (measure before/after with the bench script).
+- [ ] A 500-event burst costs under 50 ms of event-loop time (bench says 24 ms; the gate catches a regression to
+      the per-insert trim, which was 212 ms).
 - [ ] No event loss under a burst: a bulk action that writes 500 rows delivers 500 events (or one coalesced kind)
       without dropping the tail.
 - [ ] Event table stays bounded: `SELECT COUNT(*) FROM live_events` never exceeds 10,000 after a burst.
@@ -198,6 +231,8 @@ On first boot after the upgrade:
 
 - [ ] Contract tests for each store, run against SQLite: the existing `memory-clock`/`memory-telemetry` fakes stay
       valid, so the suites that already cover the real stores must pass unchanged.
+- [ ] A test that the trim runs every 100 inserts and on boot, and that `live_events` never exceeds ~10,100 rows
+      across a 2,000-event burst.
 - [ ] A migration test: fake Redis key dump → rows written → marker set → second run no-op.
 - [ ] An event-ordering test: emit N events, reconnect with `lastId` in the middle, assert the replay is exactly the
       tail.
@@ -206,8 +241,10 @@ On first boot after the upgrade:
 
 | Risk | Likelihood | Mitigation |
 |------|-----------|------------|
-| SQLite write contention between the poll loop and event inserts | Medium | One process, WAL already on, `busy_timeout = 5000`. If insert latency shows up, batch the trim rather than the insert. |
-| Synchronous `emitChange` blocking the request path | Medium | `node:sqlite` is synchronous by design. Measure; if it bites, the fix is a small write queue, not a return to Redis. |
+| SQLite write contention between the poll loop and event inserts | **Measured: not a problem** | 0.047 ms/event with the trim moved off the insert path (bench above). The original 0.42 ms was trim cost, not contention. |
+| Synchronous `emitChange` blocking the request path | **Measured: acceptable** | 24 ms for a 500-event burst. A write queue is unnecessary; the plan no longer proposes one. |
+| The trim drifting off the insert path and letting the table grow | Medium | Run it every 100 inserts *and* on boot; an assertion in the bench (`rows` must stay near 10,000) catches a regression. |
+| Future changes re-introducing a per-insert trim | Medium | The bench scripts are committed; re-run them, the difference is 0.42 vs 0.047 ms and impossible to miss. |
 | Losing "survives restart" for events (browsers only) | Low | Events are per-tab catch-up, not durable business data. `resync` already covers the gap. |
 | Event table growth | Low | Same trim constants as the stream, enforced on every insert. |
 | A user who wants Docker back | Low | R3 says removed. The old commit is one revert away; no in-app switch. |
