@@ -74,11 +74,24 @@ const statusRows = computed((): StatusRow[] => {
 const compactLayout = computed(
   () => statusRows.value.length <= 1 && !showBulkProgress.value && !props.showQueueProgress,
 );
+
+// The compact branch shows the one row it has. It used to show `selectionLabel`, which is empty whenever that
+// single row is a bulk job -- a finished job drew an empty pill.
+const compactLabel = computed(() => statusRows.value[0]?.text ?? "");
+
+// Nothing to say, nothing to draw: `visible` alone let the empty pill through.
+const hasContent = computed(
+  () =>
+    statusRows.value.length > 0 ||
+    props.showCancelBulk ||
+    props.selectionCount > 0 ||
+    props.showPrimary,
+);
 </script>
 
 <template>
   <div
-    v-if="visible"
+    v-if="visible && hasContent"
     class="activity-footer"
     role="region"
     aria-label="Activity"
@@ -103,7 +116,7 @@ const compactLayout = computed(
         </div>
       </div>
     </div>
-    <p v-else class="activity-footer__compact-label selection-count" role="status">{{ selectionLabel }}</p>
+    <p v-else class="activity-footer__compact-label selection-count" role="status">{{ compactLabel }}</p>
 
     <div v-if="showPrimary || showCancelBulk || selectionCount > 0" class="activity-footer__actions">
       <button v-if="showCancelBulk" type="button" class="compact" @click="emit('cancelBulk')">

@@ -479,11 +479,13 @@ const cancelActiveBulkJob = async (): Promise<void> => {
   }
 };
 
+// Only ever for something to say: running work, or a selection with an action. A view on its own is not a
+// reason -- being on Collection with nothing selected and nothing running drew an empty pill over the page.
 const showActivityFooter = computed(() => {
   if (isHuntQueue.value || isSearchView.value) return false;
   if (isBulkWorkBusy.value || isQueueBusy.value) return true;
   if (bulkSelectionAction.value === "none") return false;
-  return isLibraryView.value || isNeedsYouView.value || isHandlingView.value || selectedCount.value > 0;
+  return selectedCount.value > 0;
 });
 
 const queueProgressPercent = computed(() => {
