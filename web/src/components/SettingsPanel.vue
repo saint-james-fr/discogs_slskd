@@ -1093,9 +1093,6 @@ onUnmounted(stopCoversPoll);
             <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
           </select>
         </label>
-        <p v-if="settings" class="build-meta">
-          Version {{ settings.appVersion }}<span class="mono"> · {{ settings.commitSha }}</span>
-        </p>
       </div>
       </section>
 
@@ -1512,15 +1509,6 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.build-meta {
-  margin: 12px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.build-meta .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .muted,
 .action-row p,

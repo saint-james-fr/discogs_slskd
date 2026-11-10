@@ -1,8 +1,26 @@
 <script setup lang="ts">
+import { onMounted, ref } from "vue";
+
 import { helpNavHref, type HelpNavTarget } from "../help-nav.ts";
+import { fetchSettings } from "../api.ts";
 import AppIcon from "./AppIcon.vue";
 
 const emit = defineEmits<{ navigate: [target: HelpNavTarget] }>();
+
+const appVersion = ref<string | null>(null);
+const commitSha = ref<string | null>(null);
+
+onMounted(() => {
+  void fetchSettings()
+    .then((settings) => {
+      appVersion.value = settings.appVersion;
+      commitSha.value = settings.commitSha;
+    })
+    .catch(() => {
+      appVersion.value = null;
+      commitSha.value = null;
+    });
+});
 
 const follow = (target: HelpNavTarget) => (event: Event) => {
   event.preventDefault();
@@ -11,7 +29,9 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
 </script>
 
 <template>
-  <article class="help-main page-surface">
+  <section class="help page-surface">
+  <div class="help-layout">
+  <article class="help-main">
     <section class="help-section">
       <h2><AppIcon name="search" /> Hunting from your collection</h2>
       <p>
@@ -149,13 +169,85 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
       </p>
     </section>
   </article>
+
+  <aside class="help-aside" aria-label="About this app">
+    <div class="help-brand">
+      <p class="help-app-name">darksoulseek</p>
+      <p v-if="appVersion" class="help-build">
+        Version {{ appVersion }}<span class="mono"> · {{ commitSha }}</span>
+      </p>
+      <img class="help-logo" src="/logo.png" alt="" />
+    </div>
+  </aside>
+  </div>
+  </section>
 </template>
 
 <style scoped>
+.help-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+  width: 100%;
+}
+
 .help-main {
   display: flex;
   flex-direction: column;
   gap: 28px;
+  min-width: 0;
+}
+
+.help-aside {
+  min-width: 0;
+}
+
+.help-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+
+.help-logo {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.help-app-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.help-build {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.help-build .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (max-width: 720px) {
+  .help-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .help-aside {
+    order: -1;
+  }
 }
 
 .help-section h2 {
