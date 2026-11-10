@@ -121,6 +121,33 @@ export const restartServer = async (url: string, timeoutMs = 30_000): Promise<bo
   return waitForHealth(url, timeoutMs);
 };
 
+type HealthBody = { startup?: { busy?: boolean; message?: string } };
+
+export const waitForStartupIdle = async (
+  healthUrl: string,
+  timeoutMs: number,
+  onMessage?: (text: string) => void,
+): Promise<boolean> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(2_000) });
+      if (!response.ok) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      const body = (await response.json()) as HealthBody;
+      const message = body.startup?.message?.trim();
+      if (message !== undefined && message !== "" && onMessage !== undefined) onMessage(message);
+      if (body.startup?.busy !== true) return true;
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+};
+
 export const waitForHealth = async (url: string, timeoutMs: number): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

@@ -5,7 +5,14 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from
 
 import { dockerAvailable, ensureDockerOnPath, startStack } from "./docker.ts";
 import { appPort, dataDir, envFile } from "./paths.ts";
-import { isServerRunning, restartServer, startServer, stopServer, waitForHealth } from "./server.ts";
+import {
+  isServerRunning,
+  restartServer,
+  startServer,
+  stopServer,
+  waitForHealth,
+  waitForStartupIdle,
+} from "./server.ts";
 import { readPackagedBuildInfo } from "./build-info.ts";
 import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./tray.ts";
 
@@ -150,6 +157,8 @@ const boot = async (): Promise<void> => {
   let opened = false;
   if (healthy && window !== null) {
     try {
+      setSplashStatus("Preparing library…");
+      await waitForStartupIdle(`${serverUrl}/api/health`, 120_000, setSplashStatus);
       const painted = new Promise<void>((resolve) => {
         window.once("ready-to-show", () => resolve());
       });

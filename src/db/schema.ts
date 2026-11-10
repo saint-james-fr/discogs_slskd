@@ -241,6 +241,10 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "releases", "in_collection", "INTEGER NOT NULL DEFAULT 1");
   dedupePeerQueueExpiries(db);
   migrateDefaultTierOrder(db);
+};
+
+// Heavy passes: run after listen so /api/health is fast on large libraries (see server.ts).
+export const runDeferredSchemaRepairs = (db: DatabaseSync): void => {
   refreshMp3Tiers(db);
   refreshCandidateChecks(db);
   backfillFailureReasons(db);

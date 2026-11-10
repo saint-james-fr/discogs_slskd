@@ -20,6 +20,7 @@ import {
   fetchAutoHunt,
   fetchDiskSpace,
   fetchConfig,
+  fetchHealth,
   fetchOnboarding,
   fetchInboxCounts,
   fetchReleases,
@@ -256,6 +257,28 @@ const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 const volumePathsNotice = ref<string | null>(null);
+const startupBusy = ref(false);
+const startupLabel = ref("Starting…");
+
+const waitForStartupIdle = async (): Promise<void> => {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    try {
+      const health = await fetchHealth();
+      if (health.startup?.busy === true) {
+        startupBusy.value = true;
+        startupLabel.value = health.startup.message?.trim() || "Starting…";
+        await new Promise<void>((resolve) => setTimeout(resolve, 400));
+        continue;
+      }
+      startupBusy.value = false;
+      return;
+    } catch {
+      startupBusy.value = false;
+      return;
+    }
+  }
+  startupBusy.value = false;
+};
 
 const loadVolumePaths = async (): Promise<void> => {
   try {
@@ -1551,6 +1574,7 @@ const bootstrapMainApp = async (): Promise<void> => {
 onMounted(async () => {
   // The wizard is a page of its own. It is reached from the server's answer, not from the nav.
   if (isSetup.value) return;
+  void waitForStartupIdle();
   try {
     const onboarding = await fetchOnboarding();
     // A fresh install goes straight to setup, and the URL says so, so a reload lands there too.
@@ -1576,6 +1600,12 @@ const leaveSetup = async (): Promise<void> => {
 <template>
   <SetupWizard v-if="isSetup" @done="leaveSetup" />
   <div v-else class="app">
+    <div v-if="startupBusy" class="startup-overlay" role="status" aria-live="polite">
+      <div class="startup-overlay-card">
+        <p class="startup-overlay-brand">darksoulseek</p>
+        <p class="startup-overlay-message">{{ startupLabel }}</p>
+      </div>
+    </div>
     <div class="shell">
       <aside class="rail" aria-label="Destinations" :class="{ 'nav-open': isNavOpen }">
         <div class="rail-brand-wrap">
@@ -2171,6 +2201,42 @@ const leaveSetup = async (): Promise<void> => {
 </template>
 
 <style scoped>
+.startup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: saturate(150%) blur(16px);
+  -webkit-backdrop-filter: saturate(150%) blur(16px);
+}
+.startup-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 28px;
+  border-radius: 12px;
+  border: 0.5px solid var(--hairline-strong);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+.startup-overlay-brand {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.startup-overlay-message {
+  margin: 0;
+  max-width: 18rem;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
 .page-title {
   display: flex;
   align-items: center;

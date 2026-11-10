@@ -28,6 +28,7 @@ import type { ClockStore } from "./downloads/clock-store.ts";
 import type { DiskSpaceReport } from "./downloads/disk-guard.ts";
 import { readDiskSpace, type FreeSpaceReader } from "./downloads/disk-guard.ts";
 import { readVolumeReachability, requireReachableVolumes, volumeOutageMessage } from "./downloads/volume-reachability.ts";
+import { readStartupStatus } from "./startup-status.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
 import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
 import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
@@ -356,11 +357,13 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   // shell can tell "still starting" from "up". `needsSetup` mirrors /api/onboarding without the file checks.
   app.get("/api/health", async () => {
     const runtime = runtimeConfig();
+    const startup = readStartupStatus();
     return {
       ok: true,
       redis: options.redisStatus?.() ?? "unknown",
       slskdConfigured: runtime.slskd !== null,
       needsSetup: readOnboardingState(db, repoRoot, { base: runtime }).needsSetup,
+      startup,
     };
   });
 

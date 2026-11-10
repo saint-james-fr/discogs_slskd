@@ -35,6 +35,13 @@ export type AutoHuntSnapshot = AutoHuntSettings & {
   pausedReason: string | null;
 };
 
+export type HealthResponse = {
+  ok: boolean;
+  startup?: { busy: boolean; message: string };
+};
+
+export const fetchHealth = (): Promise<HealthResponse> => getJson("/api/health");
+
 export type AppConfigResponse = {
   batchSize: number;
   searchConcurrency: number;

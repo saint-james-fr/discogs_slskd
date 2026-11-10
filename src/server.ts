@@ -6,6 +6,7 @@ import { createBatchRunner, recoverInterruptedWork } from "./batches/batch-runne
 import { loadConfig, requireRedisUrl } from "./config.ts";
 import { envFilePath } from "./paths.ts";
 import { openDatabase } from "./db/database.ts";
+import { runDeferredSchemaRepairs } from "./db/schema.ts";
 import { createClockStore, startClockTicks } from "./downloads/clock-store.ts";
 import { createDownloadService, startDownloadPolling } from "./downloads/download-service.ts";
 import { createTelemetryStore } from "./downloads/telemetry-store.ts";
@@ -21,6 +22,7 @@ import {
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
 import { runPendingInitialSync } from "./discogs/startup-sync.ts";
+import { finishStartup, setStartupMessage } from "./startup-status.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 import { createAutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
 import { finishEscalationAfterSearch, queueEscalationSearch } from "./downloads/post-retry-escalation.ts";
@@ -62,7 +64,6 @@ const db = openDatabase(baseConfig.dbPath);
 // .env is the seed, the database wins from the first boot on. Values stored by the setup wizard land here.
 seedRuntimeSettings(db, baseConfig);
 const config = loadRuntimeConfig(db, baseConfig);
-recoverInterruptedWork(db);
 
 const slskdClient = config.slskd
   ? createSlskdClient({ baseUrl: config.slskd.baseUrl, apiKey: config.slskd.apiKey })
@@ -123,11 +124,6 @@ batchRunner = slskdClient
       },
     })
   : null;
-batchRunner?.resume();
-autoHunt?.onBoot();
-// Once a day, not on every boot: a restart loop must not re-search the whole fallback list each time.
-if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
-
 const webDistDir =
   process.env["DARKSOULSEEK_WEB"]?.trim() || fileURLToPath(new URL("../dist/web", import.meta.url));
 // Null when either DISCOGS_USERNAME or DISCOGS_TOKEN is missing, so enrichment and sync answer 503.
@@ -161,13 +157,26 @@ if (!config.slskd) {
   console.log("slskd is not configured (SLSKD_API_KEY is empty). Search and download are disabled.");
 }
 
-// After listen so Electron's /api/health check can pass while heal/recover runs on large libraries.
-if (downloadService) {
-  const interrupted = downloadService.recover();
-  if (interrupted > 0) {
-    console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+// Yield so the first HTML/JS requests and /api/health are not blocked by heavy SQLite repairs.
+setImmediate(() => {
+  try {
+    setStartupMessage("Resuming searches and downloads…");
+    recoverInterruptedWork(db);
+    batchRunner?.resume();
+    autoHunt?.onBoot();
+    if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
+    setStartupMessage("Updating library checks…");
+    runDeferredSchemaRepairs(db);
+    if (downloadService) {
+      const interrupted = downloadService.recover();
+      if (interrupted > 0) {
+        console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+      }
+      startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
+        console.error("Download poll failed", error);
+      });
+    }
+  } finally {
+    finishStartup();
   }
-  startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
-    console.error("Download poll failed", error);
-  });
-}
+});
