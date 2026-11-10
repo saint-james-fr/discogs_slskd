@@ -5,14 +5,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from
 
 import { dockerAvailable, ensureDockerOnPath, startStack } from "./docker.ts";
 import { appPort, dataDir, envFile } from "./paths.ts";
-import {
-  isServerRunning,
-  restartServer,
-  startServer,
-  stopServer,
-  waitForHealth,
-  waitForStartupIdle,
-} from "./server.ts";
+import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
 import { readPackagedBuildInfo } from "./build-info.ts";
 import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./tray.ts";
 
@@ -29,8 +22,10 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let windowReady = false;
 let splashShownAt = 0;
+let splashStatusPending: string | null = null;
+let splashDomReady = false;
 
-const SPLASH_MIN_MS = 2_200;
+const SPLASH_MIN_MS = 800;
 
 const windowBackground = (): string => (nativeTheme.shouldUseDarkColors ? "#1c1c1e" : "#f5f5f7");
 
@@ -58,11 +53,16 @@ const closeSplashWhenReady = async (): Promise<void> => {
   closeSplash();
 };
 
-const setSplashStatus = (text: string): void => {
+const paintSplashStatus = (text: string): void => {
   if (splash === null || splash.isDestroyed()) return;
   void splash.webContents
     .executeJavaScript(`document.getElementById("status").textContent = ${JSON.stringify(text)}`)
     .catch(() => undefined);
+};
+
+const setSplashStatus = (text: string): void => {
+  splashStatusPending = text;
+  if (splashDomReady) paintSplashStatus(text);
 };
 
 const createSplash = (): void => {
@@ -95,7 +95,11 @@ const createSplash = (): void => {
       .executeJavaScript(`document.getElementById("version").textContent = ${JSON.stringify(label)}`)
       .catch(() => undefined);
   };
-  splash.webContents.once("did-finish-load", paintSplashVersion);
+  splash.webContents.once("did-finish-load", () => {
+    paintSplashVersion();
+    splashDomReady = true;
+    if (splashStatusPending !== null) paintSplashStatus(splashStatusPending);
+  });
   splash.once("ready-to-show", () => {
     if (splash !== null && !splash.isDestroyed() && !windowReady) {
       splashShownAt = Date.now();
@@ -136,6 +140,7 @@ const createWindow = (): void => {
 
 const boot = async (): Promise<void> => {
   if (tray !== null) updateTrayTooltip(tray, "starting");
+  setSplashStatus("Starting…");
 
   // Finder gives this process launchd's PATH, which has no Docker in it. Add it before any check, and pass the
   // result down: the server child inherits process.env, so its own `docker` calls get the same fix.
@@ -143,22 +148,30 @@ const boot = async (): Promise<void> => {
 
   // Before the wizard has run there is no .env, and compose cannot start a stack from nothing. The wizard
   // starts the containers itself once it has written one.
+  setSplashStatus("Checking Docker…");
   let dockerOk = await dockerAvailable();
   if (dockerOk && existsSync(envFile())) {
+    setSplashStatus("Starting Soulseek and Redis…");
     const up = await startStack();
     dockerOk = up.ok;
   }
 
-  if (!isServerRunning()) startServer();
-  let healthy = await waitForHealth(`${serverUrl}/api/health`, 45_000);
+  if (!isServerRunning()) {
+    setSplashStatus("Starting server…");
+    startServer();
+  }
+  const healthUrl = `${serverUrl}/api/health`;
+  let healthy = await pollHealth(healthUrl, 45_000, setSplashStatus);
   // A stale pid can be alive while startup is still wedged or never bound the port; restart once.
-  if (!healthy) healthy = await restartServer(`${serverUrl}/api/health`, 60_000);
+  if (!healthy) {
+    setSplashStatus("Restarting server…");
+    healthy = await restartServer(healthUrl, 60_000, setSplashStatus);
+  }
   const window = win;
   let opened = false;
   if (healthy && window !== null) {
     try {
-      setSplashStatus("Preparing library…");
-      await waitForStartupIdle(`${serverUrl}/api/health`, 120_000, setSplashStatus);
+      setSplashStatus("Loading…");
       const painted = new Promise<void>((resolve) => {
         window.once("ready-to-show", () => resolve());
       });

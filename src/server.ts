@@ -60,7 +60,9 @@ const telemetry = createTelemetryStore({ redis });
 let resyncBrowsers = (): void => {};
 setChangePublisher(resyncOnFailure(createStreamPublisher(redis), () => resyncBrowsers()));
 
+setStartupMessage("Opening library database…");
 const db = openDatabase(baseConfig.dbPath);
+setStartupMessage("Starting web API…");
 // .env is the seed, the database wins from the first boot on. Values stored by the setup wizard land here.
 seedRuntimeSettings(db, baseConfig);
 const config = loadRuntimeConfig(db, baseConfig);
@@ -159,24 +161,25 @@ if (!config.slskd) {
 
 // Yield so the first HTML/JS requests and /api/health are not blocked by heavy SQLite repairs.
 setImmediate(() => {
-  try {
-    setStartupMessage("Resuming searches and downloads…");
-    recoverInterruptedWork(db);
-    batchRunner?.resume();
-    autoHunt?.onBoot();
-    if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
-    setStartupMessage("Updating library checks…");
-    runDeferredSchemaRepairs(db);
-    if (downloadService) {
-      const interrupted = downloadService.recover();
-      if (interrupted > 0) {
-        console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+  void (async () => {
+    try {
+      setStartupMessage("Resuming searches and downloads…");
+      recoverInterruptedWork(db);
+      batchRunner?.resume();
+      autoHunt?.onBoot();
+      if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
+      await runDeferredSchemaRepairs(db, setStartupMessage);
+      if (downloadService) {
+        const interrupted = downloadService.recover();
+        if (interrupted > 0) {
+          console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+        }
+        startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
+          console.error("Download poll failed", error);
+        });
       }
-      startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
-        console.error("Download poll failed", error);
-      });
+    } finally {
+      finishStartup();
     }
-  } finally {
-    finishStartup();
-  }
+  })();
 });

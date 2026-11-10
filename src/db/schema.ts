@@ -243,10 +243,24 @@ export const createSchema = (db: DatabaseSync): void => {
   migrateDefaultTierOrder(db);
 };
 
+const CHECK_PROGRESS_EVERY = 400;
+
 // Heavy passes: run after listen so /api/health is fast on large libraries (see server.ts).
-export const runDeferredSchemaRepairs = (db: DatabaseSync): void => {
+export const runDeferredSchemaRepairs = async (
+  db: DatabaseSync,
+  onProgress?: (message: string) => void,
+): Promise<void> => {
+  onProgress?.("Updating MP3 tiers…");
   refreshMp3Tiers(db);
-  refreshCandidateChecks(db);
+  await refreshCandidateChecks(db, onProgress);
+  onProgress?.("Applying failure labels…");
+  backfillFailureReasons(db);
+};
+
+// Sync entry for tests and createSchema-adjacent callers.
+export const runDeferredSchemaRepairsSync = (db: DatabaseSync): void => {
+  refreshMp3Tiers(db);
+  refreshCandidateChecksSync(db);
   backfillFailureReasons(db);
 };
 
@@ -294,7 +308,7 @@ type CheckFileRow = {
 
 // A verdict is derived from stored file fields only. Recomputing all of them at startup means a change to the rules reaches
 // candidates found earlier, without a new search. Candidates found before the check existed get their first verdict here.
-const refreshCandidateChecks = (db: DatabaseSync): void => {
+const refreshCandidateChecksSync = (db: DatabaseSync): void => {
   const candidates = db.prepare("SELECT id FROM candidates").all() as { id: number }[];
   if (candidates.length === 0) return;
 
@@ -318,4 +332,42 @@ const refreshCandidateChecks = (db: DatabaseSync): void => {
       update.run(check.verdict, check.checkedFiles, check.suspectFiles, id);
     }
   });
+};
+
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+const refreshCandidateChecks = async (
+  db: DatabaseSync,
+  onProgress?: (message: string) => void,
+): Promise<void> => {
+  const candidates = db.prepare("SELECT id FROM candidates").all() as { id: number }[];
+  if (candidates.length === 0) return;
+  const total = candidates.length;
+
+  const filesOf = db.prepare(
+    "SELECT extension, size, length, bit_rate, bit_depth, sample_rate FROM candidate_files WHERE candidate_id = ?",
+  );
+  const update = db.prepare(
+    "UPDATE candidates SET check_verdict = ?, check_checked_files = ?, check_suspect_files = ? WHERE id = ?",
+  );
+
+  onProgress?.(`Checking library… 0 / ${total.toLocaleString()}`);
+  for (let index = 0; index < candidates.length; index += 1) {
+    const { id } = candidates[index]!;
+    const files = (filesOf.all(id) as CheckFileRow[]).map((row) => ({
+      extension: row.extension,
+      size: row.size,
+      length: row.length,
+      bitRate: row.bit_rate,
+      bitDepth: row.bit_depth,
+      sampleRate: row.sample_rate,
+    }));
+    const check = checkCandidate(files);
+    update.run(check.verdict, check.checkedFiles, check.suspectFiles, id);
+    const done = index + 1;
+    if (done % CHECK_PROGRESS_EVERY === 0 || done === total) {
+      onProgress?.(`Checking library… ${done.toLocaleString()} / ${total.toLocaleString()}`);
+      await yieldToEventLoop();
+    }
+  }
 };

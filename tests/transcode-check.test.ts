@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
-import { createSchema, runDeferredSchemaRepairs } from "../src/db/schema.ts";
+import { createSchema, runDeferredSchemaRepairsSync } from "../src/db/schema.ts";
 import { buildCandidates, type CandidateDraft } from "../src/search/group-candidates.ts";
 import { compareCandidates, compareRankable, type RankableCandidate } from "../src/search/match.ts";
 import {
@@ -206,7 +206,7 @@ describe("verdicts stored on candidates", () => {
     ).run(candidate);
 
     createSchema(db);
-    runDeferredSchemaRepairs(db);
+    runDeferredSchemaRepairsSync(db);
 
     const row = db
       .prepare("SELECT check_verdict, check_checked_files, check_suspect_files FROM candidates WHERE id = ?")
@@ -216,7 +216,7 @@ describe("verdicts stored on candidates", () => {
 
     db.prepare("UPDATE candidates SET check_verdict = 'clean' WHERE id = ?").run(candidate);
     createSchema(db);
-    runDeferredSchemaRepairs(db);
+    runDeferredSchemaRepairsSync(db);
     expect(
       (db.prepare("SELECT check_verdict FROM candidates WHERE id = ?").get(candidate) as { check_verdict: string })
         .check_verdict,

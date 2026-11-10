@@ -97,7 +97,12 @@ export const autoHuntCounts = (
   db: DatabaseSync,
   filter: SelectionFilter,
 ): { needSearch: number; searching: number; needDownload: number } => {
-  const needSearch = selectIdsForHuntStatuses(db, filter, Number.MAX_SAFE_INTEGER).total;
+  const huntEffective = filterWithStatuses(filter, huntStatusesForAuto(filter));
+  let needSearch = 0;
+  if (huntEffective !== null) {
+    const { where, params } = selectionWhere(huntEffective);
+    needSearch = (db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
+  }
   const searchFilter = filterWithStatuses(scopeWithoutStatus(filter), [
     RELEASE_STATUS.search_queued,
     RELEASE_STATUS.searching,

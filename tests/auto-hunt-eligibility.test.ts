@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { RELEASE_STATUS } from "../src/db/schema.ts";
 import {
+  autoHuntCounts,
   huntStatusesForAuto,
   releaseMatchesFilter,
   releaseMatchesScope,
+  selectIdsForHuntStatuses,
 } from "../src/auto-hunt/eligibility.ts";
 import { createSchema } from "../src/db/schema.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
@@ -29,6 +31,13 @@ describe("auto hunt eligibility", () => {
       RELEASE_STATUS.no_good_match,
       RELEASE_STATUS.failed,
     ]);
+  });
+
+  it("autoHuntCounts needSearch matches COUNT without loading every release id", () => {
+    const fromCount = autoHuntCounts(db, {}).needSearch;
+    const fromSelect = selectIdsForHuntStatuses(db, {}, 50_000).total;
+    expect(fromCount).toBe(fromSelect);
+    expect(fromCount).toBeGreaterThan(0);
   });
 
   it("scope match ignores status so a finished hunt can still auto-download", () => {

@@ -108,56 +108,54 @@ export const isServerRunning = (): boolean => {
   return pid !== null && isAlive(pid);
 };
 
-// Stops and restarts the API child. Needed once, right after the wizard: the server reads .env at boot, so
-// the slskd key the wizard just wrote does not exist for the running process, and no amount of reloading the
-// window can fix that. The renderer asks for this through the preload bridge.
-export const restartServer = async (url: string, timeoutMs = 30_000): Promise<boolean> => {
-  // The pid is captured before stopping: it is the only handle left once `child` is cleared, and starting the
-  // new process before the old one releases the port would fail to bind.
-  const previous = child?.pid ?? readPid();
-  stopServer();
-  await waitForExit(previous, 5_000);
-  startServer();
-  return waitForHealth(url, timeoutMs);
-};
-
 type HealthBody = { startup?: { busy?: boolean; message?: string } };
 
-export const waitForStartupIdle = async (
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Polls until /api/health answers. Relays server startup messages to the splash. Returns once the API listens;
+// library repairs may still be running (the in-app overlay shows those).
+export const pollHealth = async (
   healthUrl: string,
   timeoutMs: number,
-  onMessage?: (text: string) => void,
+  onStatus?: (text: string) => void,
 ): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
       const response = await fetch(healthUrl, { signal: AbortSignal.timeout(2_000) });
       if (!response.ok) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 250));
+        onStatus?.("Starting server…");
+        await pause(250);
         continue;
       }
       const body = (await response.json()) as HealthBody;
-      const message = body.startup?.message?.trim();
-      if (message !== undefined && message !== "" && onMessage !== undefined) onMessage(message);
-      if (body.startup?.busy !== true) return true;
+      const startupMsg = body.startup?.message?.trim();
+      if (startupMsg !== undefined && startupMsg !== "") onStatus?.(startupMsg);
+      else if (body.startup?.busy === true) onStatus?.("Preparing library…");
+      return true;
     } catch {
-      // Not listening yet.
+      onStatus?.("Starting server…");
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    await pause(250);
   }
   return false;
 };
 
-export const waitForHealth = async (url: string, timeoutMs: number): Promise<boolean> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1_000) });
-      if (response.ok) return true;
-    } catch {
-      // Not listening yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  return false;
+export const waitForHealth = (url: string, timeoutMs: number): Promise<boolean> => pollHealth(url, timeoutMs);
+
+// Stops and restarts the API child. Needed once, right after the wizard: the server reads .env at boot, so
+// the slskd key the wizard just wrote does not exist for the running process, and no amount of reloading the
+// window can fix that. The renderer asks for this through the preload bridge.
+export const restartServer = async (
+  url: string,
+  timeoutMs = 30_000,
+  onStatus?: (text: string) => void,
+): Promise<boolean> => {
+  // The pid is captured before stopping: it is the only handle left once `child` is cleared, and starting the
+  // new process before the old one releases the port would fail to bind.
+  const previous = child?.pid ?? readPid();
+  stopServer();
+  await waitForExit(previous, 5_000);
+  startServer();
+  return pollHealth(url, timeoutMs, onStatus);
 };

@@ -4,7 +4,7 @@ export type StartupStatus = {
 };
 
 let busy = true;
-let message = "Starting…";
+let message = "Opening library database…";
 
 export const setStartupMessage = (next: string): void => {
   message = next;
