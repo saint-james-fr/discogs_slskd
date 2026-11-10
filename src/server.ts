@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { buildApp } from "./app.ts";
+import { createBulkWorkRunner, recoverInterruptedBulkWork } from "./bulk/bulk-work-runner.ts";
 import { createBatchRunner, recoverInterruptedWork } from "./batches/batch-runner.ts";
 import { loadConfig, requireRedisUrl } from "./config.ts";
 import { envFilePath } from "./paths.ts";
@@ -73,6 +74,7 @@ const slskdClient = config.slskd
   : null;
 
 let batchRunner: ReturnType<typeof createBatchRunner> | null = null;
+let bulkWorkRunner: ReturnType<typeof createBulkWorkRunner> | null = null;
 let autoHunt: ReturnType<typeof createAutoHuntOrchestrator> | null = null;
 
 const downloadDeps = slskdClient
@@ -127,6 +129,17 @@ batchRunner = slskdClient
       },
     })
   : null;
+
+bulkWorkRunner =
+  batchRunner !== null && downloadService !== null
+    ? createBulkWorkRunner({
+        db,
+        downloads: downloadService,
+        batchRunner,
+        searchSummary: () => batchRunner!.summary(),
+        paceMs: Number(process.env["BULK_PACE_MS"]) || undefined,
+      })
+    : null;
 const webDistDir =
   process.env["DARKSOULSEEK_WEB"]?.trim() || fileURLToPath(new URL("../dist/web", import.meta.url));
 // Null when either DISCOGS_USERNAME or DISCOGS_TOKEN is missing, so enrichment and sync answer 503.
@@ -135,6 +148,7 @@ const app = buildApp(db, {
   config,
   webDistDir,
   batchRunner,
+  bulkWorkRunner,
   downloadService,
   telemetry,
   clock,
@@ -166,7 +180,9 @@ setImmediate(() => {
     try {
       setStartupMessage("Resuming searches and downloads…");
       recoverInterruptedWork(db);
+      recoverInterruptedBulkWork(db);
       batchRunner?.resume();
+      bulkWorkRunner?.resume();
       autoHunt?.onBoot();
       if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
       if (downloadService) {

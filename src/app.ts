@@ -21,7 +21,8 @@ import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
 import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
-import { queueBestCandidates, retryInboxLane, retryReleases } from "./downloads/bulk-downloads.ts";
+import type { BulkWorkRunner } from "./bulk/bulk-work-runner.ts";
+import { releaseIdsInInboxLane } from "./releases/inbox-lanes.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
@@ -142,6 +143,7 @@ export type BuildAppOptions = {
   dataDir?: string;
   // Null when slskd is not configured. Batch endpoints then respond 503.
   batchRunner?: BatchRunner | null;
+  bulkWorkRunner?: BulkWorkRunner | null;
   // Null when slskd is not configured. Queue and retry then respond 503.
   downloadService?: DownloadService | null;
   // Live download progress. Read-only here; the download service writes it.
@@ -588,6 +590,15 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     return runner.summary();
   });
 
+  app.get("/api/work-queue", async (_request, reply) => {
+    const runner = options.batchRunner;
+    const bulk = options.bulkWorkRunner;
+    if (!runner || !bulk) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    return bulk.workQueue();
+  });
+
   // The active transfer set, with the reason each release is where it is. Same query the Monitor snapshot uses.
   app.get("/api/downloads", async () => readActiveDownloads(db, await readPendingTelemetry(db, options.telemetry)));
 
@@ -835,11 +846,17 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const releaseIds = body.releaseIds;
     // One row's own button may overrule the floor. A bulk request may not: that is the guard the floor exists for.
     const allowBelowFloor = body.allowBelowFloor === true && Array.isArray(releaseIds) && releaseIds.length === 1;
-    if (releaseIds === undefined) return queueBestCandidates(db, downloads);
-    if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
-      return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
+    const bulk = options.bulkWorkRunner;
+    if (!bulk) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
-    return queueBestCandidates(db, downloads, releaseIds, { allowBelowFloor });
+    if (releaseIds !== undefined) {
+      if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
+        return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
+      }
+      return bulk.enqueueDownloadBest(releaseIds, { allowBelowFloor });
+    }
+    return bulk.enqueueDownloadBest(undefined);
   });
 
   app.get("/api/auto-hunt", async () => {
@@ -891,9 +908,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   // Retries the releases picked in the Failed view. Each one gets the retry for its own error.
   app.post("/api/retry", async (request, reply) => {
-    const downloads = options.downloadService;
-    const runner = options.batchRunner;
-    if (!downloads || !runner) {
+    const bulk = options.bulkWorkRunner;
+    if (!bulk) {
       return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const body = (request.body ?? {}) as { releaseIds?: unknown };
@@ -901,13 +917,12 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (!Array.isArray(releaseIds) || releaseIds.length === 0 || !releaseIds.every(isPositiveInt)) {
       return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
-    return retryReleases(db, downloads, runner, releaseIds);
+    return bulk.enqueueRetry(releaseIds);
   });
 
   app.post("/api/retry/lane", async (request, reply) => {
-    const downloads = options.downloadService;
-    const runner = options.batchRunner;
-    if (!downloads || !runner) {
+    const bulk = options.bulkWorkRunner;
+    if (!bulk) {
       return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
     }
     const body = (request.body ?? {}) as { lane?: unknown };
@@ -915,7 +930,25 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (typeof lane !== "string" || !isRetryableInboxLane(lane)) {
       return reply.code(400).send({ error: API_ERROR.invalidLaneFilter });
     }
-    return retryInboxLane(db, downloads, runner, lane);
+    const releaseIds = releaseIdsInInboxLane(db, lane);
+    return bulk.enqueueRetry(releaseIds, lane);
+  });
+
+  app.post("/api/bulk-jobs/cancel", async (request, reply) => {
+    const bulk = options.bulkWorkRunner;
+    if (!bulk) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const body = (request.body ?? {}) as { jobId?: unknown };
+    const jobId = typeof body.jobId === "string" ? body.jobId : undefined;
+    const result = bulk.cancelJob(jobId);
+    if (result.kind === "not_found") {
+      return reply.code(404).send({ error: API_ERROR.batchNotFound });
+    }
+    if (result.kind === "not_active") {
+      return reply.code(409).send({ error: `Bulk job is already ${result.state}.` });
+    }
+    return result;
   });
 
   app.get("/api/settings", async () => readSettings());

@@ -188,6 +188,29 @@ export const createSchema = (db: DatabaseSync): void => {
       release_id INTEGER,
       message TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS bulk_jobs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      state TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      done INTEGER NOT NULL DEFAULT 0,
+      failed INTEGER NOT NULL DEFAULT 0,
+      source TEXT,
+      allow_below_floor INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS bulk_job_releases (
+      job_id TEXT NOT NULL REFERENCES bulk_jobs(id),
+      release_id INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      message TEXT,
+      PRIMARY KEY (job_id, release_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS bulk_job_releases_release_idx ON bulk_job_releases(release_id);
   `);
 
   // Columns added after the first schema. Older databases get them here.

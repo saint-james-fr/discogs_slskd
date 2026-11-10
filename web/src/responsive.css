@@ -333,6 +333,13 @@
     transform: translateY(0);
   }
 
+  .bottom-dock {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    transform: translateX(0);
+  }
+
   .waiting,
   .failed {
     min-width: 0;

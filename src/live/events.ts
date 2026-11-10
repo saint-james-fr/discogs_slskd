@@ -5,6 +5,7 @@ export type LiveChange =
   // Any change to a release, including its downloads, searches, candidates and library files.
   | { kind: "release"; releaseId: number }
   | { kind: "batch"; batchId: string }
+  | { kind: "bulk_job"; jobId: string }
   // A CSV import changed the collection. One event for the whole import, since it can touch thousands of rows.
   | { kind: "collection" }
   // A new line in the activity log. Monitor reads it through the socket.

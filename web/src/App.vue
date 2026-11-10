@@ -25,7 +25,10 @@ import {
   fetchFacetSummary,
   fetchInboxCounts,
   fetchReleases,
-  fetchSearchQueue,
+  cancelBulkJob,
+  fetchWorkQueue,
+  type EnqueueBulkResult,
+  type WorkQueueSnapshot,
   openLibraryFolder,
   openReleaseFolder,
   queueBestCandidates,
@@ -96,7 +99,7 @@ import StatisticsView from "./components/StatisticsView.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 import AutoHuntView from "./components/AutoHuntView.vue";
-import TransportBar from "./components/TransportBar.vue";
+import BottomDock from "./components/BottomDock.vue";
 import CommandPalette from "./components/CommandPalette.vue";
 import type { CommandItem } from "./components/CommandPalette.vue";
 import ToastHost from "./components/ToastHost.vue";
@@ -252,8 +255,15 @@ const {
 
 // What is searching now and what waits behind it. New searches join the queue, so buttons stay usable.
 const queue = ref<SearchQueueSummary>({ running: null, queued: 0, waitingReleases: 0 });
+const bulkWork = ref<WorkQueueSnapshot>({
+  search: { running: null, queued: 0, waitingReleases: 0 },
+  bulk: { active: null, queued: 0 },
+});
 const batchNotice = ref<string | null>(null);
 const isQueueBusy = computed(() => queue.value.running !== null || queue.value.queued > 0);
+const isBulkWorkBusy = computed(() => bulkWork.value.bulk.active !== null);
+const isBulkRetryBusy = computed(() => bulkWork.value.bulk.active?.kind === "retry");
+const isBulkDownloadBusy = computed(() => bulkWork.value.bulk.active?.kind === "download_best");
 // True only while a start request is in flight, so a double click cannot start two requests.
 const isStartingBatch = ref(false);
 
@@ -374,7 +384,51 @@ const bulkSelectionAction = computed((): "search" | "retry" | "none" => {
   return "search";
 });
 
-const selectionLabel = computed(() => (isQueueBusy.value ? queueLabel.value : `${selectedCount.value} selected`));
+const selectionLabel = computed(() => {
+  if (selectedCount.value > 0) return `${selectedCount.value} selected`;
+  if (isQueueBusy.value) return queueLabel.value;
+  return "";
+});
+
+const showCancelBulk = computed(() => {
+  const active = bulkWork.value.bulk.active;
+  return active !== null && active.done < active.total;
+});
+
+const cancelActiveBulkJob = async (): Promise<void> => {
+  const jobId = bulkWork.value.bulk.active?.jobId;
+  if (jobId === undefined) return;
+  try {
+    await cancelBulkJob(jobId);
+    batchNotice.value = "Stopped the bulk queue.";
+    await refreshQueue();
+  } catch (error) {
+    batchNotice.value = noticeFor(error);
+  }
+};
+
+const showActivityFooter = computed(() => {
+  if (isHuntQueue.value || isSearchView.value) return false;
+  if (isBulkWorkBusy.value || isQueueBusy.value) return true;
+  if (bulkSelectionAction.value === "none") return false;
+  return isLibraryView.value || isNeedsYouView.value || isHandlingView.value || selectedCount.value > 0;
+});
+
+const queueProgressPercent = computed(() => {
+  const running = queue.value.running;
+  if (running === null || running.total === 0) return 0;
+  return Math.min(100, Math.round((running.completed / running.total) * 100));
+});
+
+const showQueueProgress = computed(
+  () => queue.value.running !== null && queue.value.running.completed < queue.value.running.total,
+);
+
+const showBottomDock = computed(
+  () =>
+    showActivityFooter.value ||
+    activeDownloads.value.some((row) => row.status === "downloading" || row.status === "queued"),
+);
 
 // Icon matches the action: a retry is a refresh, a search is a search.
 const bulkSelectionIcon = computed((): IconName => {
@@ -940,15 +994,20 @@ const huntBatchLabel = computed(() => {
 });
 
 // Reads the queue. When the queue drains, the lists reload so the new statuses show.
+const refreshWorkQueue = async (): Promise<void> => {
+  bulkWork.value = await fetchWorkQueue();
+  queue.value = bulkWork.value.search;
+};
+
 const refreshQueue = async (): Promise<void> => {
-  const wasBusy = isQueueBusy.value;
+  const wasBusy = isQueueBusy.value || isBulkWorkBusy.value;
   try {
-    queue.value = await fetchSearchQueue();
+    await refreshWorkQueue();
   } catch (error) {
     batchNotice.value = noticeFor(error);
     return;
   }
-  if (wasBusy && !isQueueBusy.value) await refreshAll();
+  if (wasBusy && !isQueueBusy.value && !isBulkWorkBusy.value) await refreshAll();
 };
 
 const followQueue = (): void => {
@@ -1063,20 +1122,15 @@ const removeFromSearchAction = async (releaseIds: number[]): Promise<void> => {
   }
 };
 
-// The bulk actions run on the server, one release at a time. One flag stops a second click from starting another.
-const isBulkRunning = ref(false);
-const runBulk = async (run: () => Promise<void>): Promise<void> => {
-  if (isBulkRunning.value) return;
-  isBulkRunning.value = true;
-  batchNotice.value = null;
-  try {
-    await run();
-  } catch (error) {
-    batchNotice.value = noticeFor(error);
-  } finally {
-    isBulkRunning.value = false;
-    await refreshAll();
+const applyEnqueueBulk = (result: EnqueueBulkResult): void => {
+  if (result.kind === "nothing_eligible") {
+    batchNotice.value = result.skipped.length > 0 ? skippedNote(result.skipped).trim() || "Nothing to queue." : "Nothing to queue.";
+    return;
   }
+  const count = result.accepted.length;
+  const plural = count === 1 ? "release" : "releases";
+  batchNotice.value = `Queued ${count} ${plural}.${skippedNote(result.skipped)}`;
+  void refreshQueue();
 };
 
 const skippedNote = (skipped: SkippedRelease[]): string => {
@@ -1109,61 +1163,50 @@ const showAllCandidates = (): void => {
   finishResolution();
 };
 
-const downloadBest = (): Promise<void> =>
-  runBulk(async () => {
-    const result = await queueBestCandidates();
-    const plural = result.queued === 1 ? "release" : "releases";
-    const low =
-      result.belowFloor > 0
-        ? ` ${result.belowFloor} ${result.belowFloor === 1 ? "is" : "are"} below your quality cutoff and waiting under Needs you.`
-        : "";
-    // A release whose best source is missing tracks is left in the list, for its row's dialog.
-    const ask =
-      result.incomplete.length > 0
-        ? ` ${result.incomplete.length} ${result.incomplete.length === 1 ? "has no complete source" : "have no complete source"}. Open ${result.incomplete.length === 1 ? "it" : "them"} to choose.`
-        : "";
-    batchNotice.value = `Downloading the best source for ${result.queued} ${plural}.${low}${ask}${skippedNote(result.skipped)}`;
-  });
-
-const downloadBestRelease = (releaseId: number): Promise<void> =>
-  runBulk(async () => {
-    // The row's own button overrules the floor: the user pointed at this release and read its warning.
-    const result = await queueBestCandidates([releaseId], true);
-    const sent =
-      result.queued > 0
-        ? "Downloading the best source."
-        : result.incomplete.length > 0
-          ? "No source has every track. Open the release to choose."
-          : "Nothing to download.";
-    batchNotice.value = `${sent}${skippedNote(result.skipped)}`;
-  });
-
-// Retries the picked releases, each by its own error. Releases that were retried leave the selection.
-const applyRetryResult = (result: Awaited<ReturnType<typeof retryReleases>>): void => {
-  const parts: string[] = [];
-  if (result.redownloading > 0) {
-    parts.push(`Starting ${result.redownloading} ${result.redownloading === 1 ? "download" : "downloads"} again.`);
+const downloadBest = async (): Promise<void> => {
+  batchNotice.value = null;
+  try {
+    applyEnqueueBulk(await queueBestCandidates());
+  } catch (error) {
+    batchNotice.value = noticeFor(error);
   }
-  if (result.searching > 0) parts.push(`Hunting again for ${result.searching}.`);
-  batchNotice.value = (parts.join(" ") || "Nothing to retry.") + skippedNote(result.skipped);
-  if (result.searching > 0) followQueue();
 };
 
-const retryReleasesAction = (releaseIds: number[]): Promise<void> =>
-  releaseIds.length === 0
-    ? Promise.resolve()
-    : runBulk(async () => {
-        const result = await retryReleases(releaseIds);
-        applyRetryResult(result);
-        const skippedIds = new Set(result.skipped.map((release) => release.releaseId));
-        selected.value = new Set([...selected.value].filter((id) => !releaseIds.includes(id) || skippedIds.has(id)));
-      });
+const downloadBestRelease = async (releaseId: number): Promise<void> => {
+  batchNotice.value = null;
+  try {
+    applyEnqueueBulk(await queueBestCandidates([releaseId], true));
+  } catch (error) {
+    batchNotice.value = noticeFor(error);
+  }
+};
 
-const retryInboxLaneAction = (lane: RetryableInboxLane): Promise<void> =>
-  runBulk(async () => {
-    const result = await retryInboxLane(lane);
-    applyRetryResult(result);
-  });
+const retryReleasesAction = async (releaseIds: number[]): Promise<void> => {
+  if (releaseIds.length === 0) return;
+  batchNotice.value = null;
+  try {
+    const result = await retryReleases(releaseIds);
+    applyEnqueueBulk(result);
+    if (result.kind === "enqueued") {
+      const skipIds = new Set(result.skipped.map((release) => release.releaseId));
+      const accepted = new Set(result.accepted);
+      selected.value = new Set(
+        [...selected.value].filter((id) => !accepted.has(id) || skipIds.has(id)),
+      );
+    }
+  } catch (error) {
+    batchNotice.value = noticeFor(error);
+  }
+};
+
+const retryInboxLaneAction = async (lane: RetryableInboxLane): Promise<void> => {
+  batchNotice.value = null;
+  try {
+    applyEnqueueBulk(await retryInboxLane(lane));
+  } catch (error) {
+    batchNotice.value = noticeFor(error);
+  }
+};
 
 const retryRow = (releaseId: number): Promise<void> => retryReleasesAction([releaseId]);
 
@@ -1545,7 +1588,7 @@ const refreshOnChange = (): void => {
 const live = useLive();
 provide(liveKey, live);
 live.subscribe({
-  kinds: ["release", "batch", "collection"],
+  kinds: ["release", "batch", "bulk_job", "collection"],
   onChange: refreshOnChange,
   onResync: refreshOnChange,
 });
@@ -1814,7 +1857,7 @@ const leaveSetup = async (): Promise<void> => {
           </div>
         </nav>
       </aside>
-      <div class="main-column">
+      <div class="main-column" :class="{ 'has-bottom-dock': showBottomDock }">
       <div
         ref="mainScroll"
         class="main"
@@ -1900,7 +1943,7 @@ const leaveSetup = async (): Promise<void> => {
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
       :selected="selected"
-      :bulk-busy="isBulkRunning"
+      :bulk-busy="isBulkRetryBusy"
       :notice="batchNotice"
       @search="searchManually"
       @retry="retryRow"
@@ -1918,7 +1961,7 @@ const leaveSetup = async (): Promise<void> => {
     <HandlingView
       v-else-if="view === 'handling'"
       :refresh-token="refreshToken"
-      :bulk-busy="isBulkRunning"
+      :bulk-busy="isBulkDownloadBusy"
       :notice="batchNotice"
       @retry="retryRow"
       @review="openReview"
@@ -2004,7 +2047,7 @@ const leaveSetup = async (): Promise<void> => {
       <WaitingView
         :items="waitingItems"
         :notice="batchNotice"
-        :bulk-busy="isBulkRunning"
+        :bulk-busy="false"
         @review="openReview"
         @remove="removeFromSearchAction"
         @download-best="downloadBest"
@@ -2232,32 +2275,28 @@ const leaveSetup = async (): Promise<void> => {
       @all="showAllCandidates"
     />
 
-    <div
-      v-if="bulkSelectionAction !== 'none' && !isHuntQueue && !isSearchView && (isLibraryView || isNeedsYouView || isQueueBusy)"
-      class="selection-bar"
-      :class="{ active: selectedCount > 0 || isQueueBusy }"
-      role="region"
-      aria-label="Selection"
-    >
-      <span class="selection-count">{{ selectionLabel }}</span>
-      <button type="button" :disabled="selectedCount === 0 || isStartingBatch" @click="clearSelection">
-        <AppIcon name="x" />
-        Clear
-      </button>
-      <button
-        type="button"
-        class="primary"
-        :disabled="selectedCount === 0 || isStartingBatch || isBulkRunning"
-        @click="runSelected"
-      >
-        <AppIcon :name="bulkSelectionIcon" />
-        {{ searchSelectedLabel }}
-      </button>
-    </div>
     </template>
 
       </div>
-    <TransportBar :rows="activeDownloads" />
+      <BottomDock
+        :dock-visible="showBottomDock"
+        :downloads="activeDownloads"
+        :visible="showActivityFooter"
+        :selection-count="selectedCount"
+        :selection-label="selectionLabel"
+        :queue-label="queueLabel"
+        :bulk="bulkWork.bulk"
+        :queue-progress-percent="queueProgressPercent"
+        :show-queue-progress="showQueueProgress"
+        :primary-label="searchSelectedLabel"
+        :primary-icon="bulkSelectionIcon"
+        :primary-disabled="selectedCount === 0 || isStartingBatch"
+        :show-primary="selectedCount > 0"
+        :show-cancel-bulk="showCancelBulk"
+        @clear="clearSelection"
+        @primary="runSelected"
+        @cancel-bulk="cancelActiveBulkJob"
+      />
       </div>
     </div>
     <ToastHost />

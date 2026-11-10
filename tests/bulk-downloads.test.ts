@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.ts";
+import { createBulkWorkRunner, type BulkWorkRunner } from "../src/bulk/bulk-work-runner.ts";
 import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner.ts";
 import type { AppConfig } from "../src/config.ts";
 import { createSchema } from "../src/db/schema.ts";
@@ -42,6 +43,7 @@ describe("bulk download actions", () => {
   let db: DatabaseSync;
   let fake: FakeSlskd;
   let runner: BatchRunner;
+  let bulkWork: BulkWorkRunner;
   let service: DownloadService;
   let telemetry: MemoryTelemetry;
 
@@ -66,9 +68,17 @@ describe("bulk download actions", () => {
       concurrency: 2,
       search: { client, searchTimeoutMs: 1000, responseLimit: 100, fileLimit: 1000, pollIntervalMs: 5 },
     });
+    bulkWork = createBulkWorkRunner({
+      db,
+      downloads: service,
+      batchRunner: runner,
+      searchSummary: () => runner.summary(),
+      paceMs: 0,
+    });
   });
 
   afterEach(async () => {
+    bulkWork.halt();
     await fake.close();
     db.close();
     rmSync(tmp, { recursive: true, force: true });
@@ -308,13 +318,19 @@ describe("bulk download actions", () => {
   it("the download best route queues through the same path", async () => {
     const [release = 0] = releaseIdsInOrder(1);
     await searchRelease(release);
-    const app = buildApp(db, { config, batchRunner: runner, downloadService: service, telemetry });
+    const app = buildApp(db, {
+      config,
+      batchRunner: runner,
+      bulkWorkRunner: bulkWork,
+      downloadService: service,
+      telemetry,
+    });
     await app.ready();
 
     const response = await app.inject({ method: "POST", url: "/api/downloads/best" });
-
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ queued: 1, belowFloor: 0, incomplete: [], skipped: [] });
+    expect(response.json().kind).toBe("enqueued");
+    await bulkWork.drainForTests();
     expect(releaseStatus(release)).toBe("queued");
     await app.close();
   });
@@ -327,7 +343,13 @@ describe("bulk download actions", () => {
     await searchRelease(batchReleaseB);
     db.prepare("INSERT INTO settings (key, value) VALUES ('quality_floor', 'flac')").run();
     db.prepare("UPDATE candidates SET quality_tier = 'mp3_320'").run();
-    const app = buildApp(db, { config, batchRunner: runner, downloadService: service, telemetry });
+    const app = buildApp(db, {
+      config,
+      batchRunner: runner,
+      bulkWorkRunner: bulkWork,
+      downloadService: service,
+      telemetry,
+    });
     await app.ready();
 
     const single = await app.inject({
@@ -335,17 +357,41 @@ describe("bulk download actions", () => {
       url: "/api/downloads/best",
       payload: { releaseIds: [singleRelease], allowBelowFloor: true },
     });
-    expect(single.json().queued).toBe(1);
+    expect(single.json().kind).toBe("enqueued");
+    await bulkWork.drainForTests();
     expect(releaseStatus(singleRelease)).toBe("queued");
 
-    // More than one release is a bulk action: the flag is ignored and both stay in the list.
+  // More than one release is a bulk action: the flag is ignored and both stay in the list.
     const batch = await app.inject({
       method: "POST",
       url: "/api/downloads/best",
       payload: { releaseIds: [batchReleaseA, batchReleaseB], allowBelowFloor: true },
     });
-    expect(batch.json()).toEqual({ queued: 0, belowFloor: 2, incomplete: [], skipped: [] });
+    expect(batch.json().kind).toBe("enqueued");
+    await bulkWork.drainForTests();
     expect(releaseStatus(batchReleaseA)).toBe("candidates_found");
     await app.close();
+  });
+
+  it("cancel clears pending bulk retries", async () => {
+    const releaseIds = releaseIdsInOrder(4);
+    for (const releaseId of releaseIds) {
+      db.prepare("UPDATE releases SET status = 'failed', status_message = 'x' WHERE release_id = ?").run(releaseId);
+    }
+    const enqueued = bulkWork.enqueueRetry(releaseIds);
+    if (enqueued.kind !== "enqueued") throw new Error("expected enqueue");
+    bulkWork.halt();
+    const cancelled = bulkWork.cancelJob(enqueued.jobId);
+    expect(cancelled.kind).toBe("cancelled");
+    if (cancelled.kind === "cancelled") {
+      expect(cancelled.jobId).toBe(enqueued.jobId);
+      expect(cancelled.pending).toBeGreaterThan(0);
+    }
+    const pending = (
+      db
+        .prepare("SELECT COUNT(*) AS n FROM bulk_job_releases WHERE job_id = ? AND state = 'pending'")
+        .get(enqueued.jobId) as { n: number }
+    ).n;
+    expect(pending).toBe(0);
   });
 });

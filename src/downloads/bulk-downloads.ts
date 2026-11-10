@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRunner, SkippedRelease } from "../batches/batch-runner.ts";
-import { startBatchesChunked } from "../batches/start-chunked.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { storedTrackCount } from "../discogs/tracklist-cache.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
@@ -19,7 +18,7 @@ import { formatMinutes } from "./offline-peers.ts";
 import { sleep } from "./sleep.ts";
 
 // Pause between releases sent in a bulk action. slskd answers enqueue slowly while searches run, so one send at a time, spaced out.
-const BULK_PACE_MS = 1000;
+export const BULK_PACE_MS = 1000;
 
 export type BulkQueueResult = {
   // Releases whose best candidate was sent to slskd in full.
@@ -71,6 +70,54 @@ const waitingCandidateIds = (db: DatabaseSync, releaseIds?: number[]): Set<numbe
   return new Set(rows.map((row) => row.release_id));
 };
 
+export type QueueOneOutcome =
+  | { kind: "queued" }
+  | { kind: "below_floor" }
+  | { kind: "incomplete" }
+  | { kind: "skipped"; reason: string };
+
+export const queueBestOneRelease = async (
+  db: DatabaseSync,
+  downloads: DownloadService,
+  releaseId: number,
+  options: BulkQueueOptions = {},
+): Promise<QueueOneOutcome> => {
+  const waiting = waitingCandidateIds(db, [releaseId]);
+  if (!waiting.has(releaseId)) {
+    return { kind: "skipped", reason: "Not waiting with candidates." };
+  }
+  const searchId = latestCompletedSearchId(db, releaseId);
+  const ranked = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
+  if (ranked.length === 0) {
+    return { kind: "skipped", reason: "No candidates in the latest search." };
+  }
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+  const skippedNow = await downloads.skippedPeers(ranked.map((candidate) => candidate.peer_username));
+  const best = ranked.find((candidate) => !skippedNow.has(candidate.peer_username));
+  if (best === undefined) {
+    const soonest = Math.min(...skippedNow.values());
+    return {
+      kind: "skipped",
+      reason: `Every source is skipped as offline. The first returns in ${formatMinutes(soonest)}.`,
+    };
+  }
+  if (!options.allowBelowFloor && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
+    return { kind: "below_floor" };
+  }
+  if (isContested(best, ranked, storedTrackCount(db, releaseId))) {
+    return { kind: "incomplete" };
+  }
+  try {
+    const sent = await downloads.queue(releaseId, { candidateId: best.id });
+    if (sent.failed > 0) {
+      return { kind: "skipped", reason: `${sent.failed} files not accepted by slskd.` };
+    }
+    return { kind: "queued" };
+  } catch (error) {
+    return { kind: "skipped", reason: errorMessageOf(error) };
+  }
+};
+
 // Downloads the rank-1 candidate of the latest search for each release waiting with candidates: every such release,
 // or only the given ones. Whole folders, one release after another.
 export const queueBestCandidates = async (
@@ -81,7 +128,6 @@ export const queueBestCandidates = async (
 ): Promise<BulkQueueResult> => {
   const result: BulkQueueResult = { queued: 0, belowFloor: 0, incomplete: [], skipped: [] };
   const waiting = waitingCandidateIds(db, releaseIds);
-  const { tierOrder, floorTier } = loadMatchSettings(db);
   const targets = releaseIds ?? [...waiting];
   for (const [index, releaseId] of targets.entries()) {
     if (!waiting.has(releaseId)) {
@@ -89,45 +135,24 @@ export const queueBestCandidates = async (
       continue;
     }
     if (index > 0) await sleep(BULK_PACE_MS);
-    const searchId = latestCompletedSearchId(db, releaseId);
-    const ranked = searchId === null ? [] : rankedCandidateRows(db, releaseId, searchId);
-    if (ranked.length === 0) {
-      result.skipped.push({ releaseId, reason: "No candidates in the latest search." });
-      continue;
-    }
-    // The best candidate whose peer is not skipped as offline (R1).
-    const skippedNow = await downloads.skippedPeers(ranked.map((candidate) => candidate.peer_username));
-    const best = ranked.find((candidate) => !skippedNow.has(candidate.peer_username));
-    if (best === undefined) {
-      const soonest = Math.min(...skippedNow.values());
-      result.skipped.push({
-        releaseId,
-        reason: `Every source is skipped as offline. The first returns in ${formatMinutes(soonest)}.`,
-      });
-      continue;
-    }
-    // A release whose only sources are below the floor is not downloaded unattended. It stays waiting, so the user
-    // listens to the fallback themselves or searches again.
-    if (!options.allowBelowFloor && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
-      result.belowFloor += 1;
-      continue;
-    }
-    // The best candidate is missing tracks a peer proves exist. Left in the list, where the row's own button opens
-    // the resolution dialog, so the user picks quality against completeness. Same rule the row uses, so a row that
-    // offers the dialog is exactly the row the bulk holds back. A fetched Discogs tracklist overrules the peers.
-    if (isContested(best, ranked, storedTrackCount(db, releaseId))) {
-      result.incomplete.push(releaseId);
-      continue;
-    }
-    try {
-      const sent = await downloads.queue(releaseId, { candidateId: best.id });
-      if (sent.failed > 0) {
-        result.skipped.push({ releaseId, reason: `${sent.failed} files not accepted by slskd.` });
-      } else {
+    const outcome = await queueBestOneRelease(db, downloads, releaseId, options);
+    switch (outcome.kind) {
+      case "queued":
         result.queued += 1;
+        break;
+      case "below_floor":
+        result.belowFloor += 1;
+        break;
+      case "incomplete":
+        result.incomplete.push(releaseId);
+        break;
+      case "skipped":
+        result.skipped.push({ releaseId, reason: outcome.reason });
+        break;
+      default: {
+        const _exhaustive: never = outcome;
+        throw new Error(`Unexpected queue outcome: ${JSON.stringify(_exhaustive)}`);
       }
-    } catch (error) {
-      result.skipped.push({ releaseId, reason: errorMessageOf(error) });
     }
   }
   return result;
@@ -141,6 +166,49 @@ export const retryInboxLane = async (
   lane: RetryableInboxLane,
 ): Promise<RetryResult> => retryReleases(db, downloads, runner, releaseIdsInInboxLane(db, lane));
 
+export type RetryOneOutcome =
+  | { kind: "redownloading" }
+  | { kind: "searching" }
+  | { kind: "skipped"; reason: string };
+
+export const retryOneRelease = async (
+  db: DatabaseSync,
+  downloads: DownloadService,
+  runner: BatchRunner,
+  releaseId: number,
+): Promise<RetryOneOutcome> => {
+  const row = db
+    .prepare(`SELECT status, ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error FROM releases WHERE release_id = ?`)
+    .get(releaseId) as RetryRow | undefined;
+  if (row === undefined) {
+    return { kind: "skipped", reason: "not in the collection" };
+  }
+  if (row.status === RELEASE_STATUS.no_good_match || (row.status === RELEASE_STATUS.failed && row.is_download_error === 0)) {
+    const started = runner.start([releaseId]);
+    if (started.kind === "started") return { kind: "searching" };
+    const [skip] = started.skipped;
+    return { kind: "skipped", reason: skip?.reason ?? "could not start search" };
+  }
+  if (row.status !== RELEASE_STATUS.failed) {
+    return { kind: "skipped", reason: `status is ${row.status}` };
+  }
+  try {
+    const retried = await downloads.retry(releaseId);
+    if (retried.failed > 0) {
+      const notAccepted = retried.failed - retried.heldForSkippedPeers;
+      const reasons: string[] = [];
+      if (notAccepted > 0) reasons.push(`${notAccepted} files not accepted by slskd.`);
+      if (retried.heldForSkippedPeers > 0) {
+        reasons.push(`${retried.heldForSkippedPeers} files wait until a skipped peer returns.`);
+      }
+      return { kind: "skipped", reason: reasons.join(" ") };
+    }
+    return { kind: "redownloading" };
+  } catch (error) {
+    return { kind: "skipped", reason: errorMessageOf(error) };
+  }
+};
+
 // Retries the releases picked in the Failed view. Each one gets the retry for its own error: a download error
 // re-queues its failed files, and a search error or no good match is searched again with its default query.
 export const retryReleases = async (
@@ -150,49 +218,24 @@ export const retryReleases = async (
   releaseIds: number[],
 ): Promise<RetryResult> => {
   const result: RetryResult = { redownloading: 0, searching: 0, skipped: [] };
-  const searchAgain: number[] = [];
-  for (const releaseId of new Set(releaseIds)) {
-    const row = db
-      .prepare(`SELECT status, ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error FROM releases WHERE release_id = ?`)
-      .get(releaseId) as RetryRow | undefined;
-    if (row === undefined) {
-      result.skipped.push({ releaseId, reason: "not in the collection" });
-      continue;
-    }
-    if (row.status === RELEASE_STATUS.no_good_match) {
-      searchAgain.push(releaseId);
-      continue;
-    }
-    if (row.status !== RELEASE_STATUS.failed) {
-      result.skipped.push({ releaseId, reason: `status is ${row.status}` });
-      continue;
-    }
-    if (row.is_download_error === 0) {
-      searchAgain.push(releaseId);
-      continue;
-    }
-    try {
-      const retried = await downloads.retry(releaseId);
-      if (retried.failed > 0) {
-        const notAccepted = retried.failed - retried.heldForSkippedPeers;
-        const reasons: string[] = [];
-        if (notAccepted > 0) reasons.push(`${notAccepted} files not accepted by slskd.`);
-        if (retried.heldForSkippedPeers > 0) {
-          reasons.push(`${retried.heldForSkippedPeers} files wait until a skipped peer returns.`);
-        }
-        result.skipped.push({ releaseId, reason: reasons.join(" ") });
-      } else {
+  for (const [index, releaseId] of [...new Set(releaseIds)].entries()) {
+    if (index > 0) await sleep(BULK_PACE_MS);
+    const outcome = await retryOneRelease(db, downloads, runner, releaseId);
+    switch (outcome.kind) {
+      case "redownloading":
         result.redownloading += 1;
+        break;
+      case "searching":
+        result.searching += 1;
+        break;
+      case "skipped":
+        result.skipped.push({ releaseId, reason: outcome.reason });
+        break;
+      default: {
+        const _exhaustive: never = outcome;
+        throw new Error(`Unexpected retry outcome: ${JSON.stringify(_exhaustive)}`);
       }
-    } catch (error) {
-      result.skipped.push({ releaseId, reason: errorMessageOf(error) });
     }
-    await sleep(BULK_PACE_MS);
-  }
-  if (searchAgain.length > 0) {
-    const started = startBatchesChunked(runner, searchAgain);
-    result.skipped.push(...started.skipped);
-    if (started.kind === "started") result.searching = started.accepted.length;
   }
   return result;
 };

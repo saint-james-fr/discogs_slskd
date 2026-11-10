@@ -3,6 +3,7 @@
 export type LiveChange =
   | { kind: "release"; releaseId: number }
   | { kind: "batch"; batchId: string }
+  | { kind: "bulk_job"; jobId: string }
   | { kind: "activity"; activityId: number; releaseId: number | null }
   | { kind: "collection" };
 
@@ -25,6 +26,8 @@ const isLiveChange = (value: unknown): value is LiveChange => {
       return typeof change["releaseId"] === "number";
     case "batch":
       return typeof change["batchId"] === "string";
+    case "bulk_job":
+      return typeof change["jobId"] === "string";
     case "activity":
       return typeof change["activityId"] === "number";
     case "collection":

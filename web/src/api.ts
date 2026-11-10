@@ -203,6 +203,16 @@ export const startManualSearch = async (
 
 export const fetchSearchQueue = (): Promise<SearchQueueSummary> => getJson("/api/search-queue");
 
+export type EnqueueBulkResult = import("../../src/bulk/bulk-work-runner.ts").EnqueueBulkResult;
+export type WorkQueueSnapshot = import("../../src/bulk/bulk-work-runner.ts").WorkQueueSnapshot;
+
+export const fetchWorkQueue = (): Promise<WorkQueueSnapshot> => getJson("/api/work-queue");
+
+export type CancelBulkJobResult = import("../../src/bulk/bulk-work-runner.ts").CancelBulkJobResult;
+
+export const cancelBulkJob = (jobId?: string): Promise<CancelBulkJobResult> =>
+  postJson("/api/bulk-jobs/cancel", jobId === undefined ? {} : { jobId });
+
 export const fetchMonitor = (): Promise<MonitorSnapshot> => getJson("/api/monitor");
 
 export type RecoverStuckSearchesResult = {
@@ -553,7 +563,7 @@ export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
 export const queueBestCandidates = (
   releaseIds?: number[],
   allowBelowFloor = false,
-): Promise<BulkQueueResult> =>
+): Promise<EnqueueBulkResult> =>
   postJson(
     "/api/downloads/best",
     releaseIds === undefined && !allowBelowFloor
@@ -562,9 +572,9 @@ export const queueBestCandidates = (
   );
 
 // Retries each release by its own error: a download error re-queues its failed files, a search error is searched again.
-export const retryReleases = (releaseIds: number[]): Promise<RetryResult> => postJson("/api/retry", { releaseIds });
+export const retryReleases = (releaseIds: number[]): Promise<EnqueueBulkResult> => postJson("/api/retry", { releaseIds });
 
-export const retryInboxLane = (lane: RetryableInboxLane): Promise<RetryResult> =>
+export const retryInboxLane = (lane: RetryableInboxLane): Promise<EnqueueBulkResult> =>
   postJson("/api/retry/lane", { lane });
 
 export const fetchAutoHunt = (): Promise<AutoHuntSnapshot> => getJson("/api/auto-hunt");

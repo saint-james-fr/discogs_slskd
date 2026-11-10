@@ -12,7 +12,7 @@ The browser no longer polls. It listens on one socket, and the server pushes wha
 
 - Any SQL write (`INSERT`, `UPDATE`, `DELETE`) to `releases`, `downloads`, `searches`, `candidates`, `batches`, `batch_releases`, `library_files` or `activity_log` must be followed by a call to `emitChange(...)` from `src/live/events.ts`.
 - Emit **after the transaction commits**, never inside `withTransaction`. A listener must not see a change that is later rolled back.
-- The kinds are `release`, `batch`, `activity` and `collection` (see `LiveChange` in `src/live/events.ts`). Downloads, searches, candidates and library files all emit `{ kind: "release", releaseId }`, since the browser refetches by release. Batch writes emit `{ kind: "batch", batchId }`. A CSV import emits one `{ kind: "collection" }` for the whole import, not one per row.
+- The kinds are `release`, `batch`, `bulk_job`, `activity` and `collection` (see `LiveChange` in `src/live/events.ts`). Downloads, searches, candidates and library files all emit `{ kind: "release", releaseId }`, since the browser refetches by release. Batch writes emit `{ kind: "batch", batchId }`. A CSV import emits one `{ kind: "collection" }` for the whole import, not one per row.
 - Emit once per logical change, not once per SQL statement. A settle that writes five rows emits one `release` change.
 - `logActivity` emits its own `activity` event. Do not emit a second event for the log line.
 - Startup repairs (`recoverInterruptedWork`, the candidate check refresh in `src/db/schema.ts`) run before the server listens, so no browser is connected and they do not emit. Browsers load fresh data when they connect.

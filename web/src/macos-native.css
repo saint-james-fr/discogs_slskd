@@ -485,6 +485,7 @@ button.primary:disabled {
   box-shadow: var(--shadow-sm);
 }
 
+/* Hunt queue and similar pages still use a fixed selection bar inside the scroll area. */
 .selection-bar {
   left: 50%;
   right: auto;
@@ -504,6 +505,33 @@ button.primary:disabled {
 
 .selection-bar.active {
   transform: translate(-50%, 0);
+}
+
+.main-column.has-bottom-dock .main {
+  /* Room for transport strip + activity card (work mode can be tall). */
+  padding-bottom: max(6.5rem, 18vh);
+}
+
+.bottom-dock__transports {
+  border: 0.5px solid var(--hairline-strong);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  background: var(--vibrancy-rail);
+  margin-bottom: 0;
+}
+
+.bottom-dock__activity {
+  margin-top: 6px;
+}
+
+.bottom-dock__activity--solo {
+  margin-top: 0;
+}
+
+.bottom-dock__transports + .bottom-dock__activity {
+  margin-top: 0;
+  border-top: none;
+  border-radius: 0 0 10px 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {
