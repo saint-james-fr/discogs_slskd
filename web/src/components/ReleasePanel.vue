@@ -37,6 +37,7 @@ const emit = defineEmits<{
   close: [];
   changed: [];
   titled: [label: string];
+  resolve: [];
 }>();
 
 const panelRef = ref<HTMLElement | null>(null);
@@ -58,8 +59,8 @@ const openCandidateId = ref<number | null>(null);
 const chosenFileIds = ref<Set<number>>(new Set());
 
 const status = computed(() => detail.value?.release.status ?? "not_searched");
-// A finished release can take another source. Its files are added next to the ones already in the library.
-const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded"];
+// A finished release can take another source. Failed downloads can be replaced with a different folder or mix.
+const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded", "failed"];
 const canQueue = computed(() => QUEUEABLE_STATUSES.includes(status.value) && !isBusy.value);
 const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
 const hasFailedDownloads = computed(() => detail.value?.downloads.some((row) => row.state === "failed") ?? false);
@@ -386,7 +387,17 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
     </section>
 
     <section>
-      <h3>Sources</h3>
+      <div class="sources-head">
+        <h3>Sources</h3>
+        <button
+          v-if="detail?.hasContestedCandidates"
+          type="button"
+          class="compact"
+          @click="emit('resolve')"
+        >
+          Compare sources
+        </button>
+      </div>
       <p class="muted small">{{ searchSummary }}</p>
       <p v-if="candidates.length > 0" class="muted small">{{ RANKING_NOTE }}</p>
       <p v-if="detail && candidates.length === 0" class="muted">
@@ -637,6 +648,16 @@ h3 {
 }
 /* One list, one card per source. No inner card: the rank lives in its own gutter on the card's left edge,
    so #1 can be loud without a second border wrapped around it. */
+.sources-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.sources-head h3 {
+  margin: 0;
+}
 .candidates {
   list-style: none;
   margin: 8px 0 0;

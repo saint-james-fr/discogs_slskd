@@ -48,6 +48,8 @@ describe("hedging a slow queued file", () => {
     incompleteDir = join(tmp, "incomplete");
     libraryDir = join(tmp, "library");
     mkdirSync(downloadsDir);
+    mkdirSync(incompleteDir, { recursive: true });
+    mkdirSync(libraryDir, { recursive: true });
     peerBFiles = albumFor;
     clock = createMemoryClock();
     telemetry = createMemoryTelemetry();

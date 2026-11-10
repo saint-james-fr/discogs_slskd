@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { LiveChange } from "../src/live/events.ts";
 import { registerLiveSocket, type LiveSocket } from "../src/live/socket.ts";
 import { createRedis, createStreamPublisher, startStreamReader, STREAM_KEY } from "../src/live/stream.ts";
+import { connectTestRedis } from "./helpers/redis-test.ts";
 
 // Real Redis. Uses database 15 so the dev stream is never touched.
 const TEST_REDIS_URL = process.env["REDIS_TEST_URL"] ?? "redis://localhost:6380/15";
@@ -34,7 +35,7 @@ describe("live socket", () => {
   const sockets: WebSocket[] = [];
 
   beforeAll(async () => {
-    await redis.connect();
+    await connectTestRedis(redis);
   });
 
   beforeEach(async () => {
@@ -43,7 +44,7 @@ describe("live socket", () => {
     live = await registerLiveSocket(app, redis);
     // A fresh reader per test: stopping one disconnects its connection.
     const reader = createRedis(TEST_REDIS_URL);
-    await reader.connect();
+    await connectTestRedis(reader);
     stopReader = startStreamReader({ redis: reader, onChange: live.broadcast, onRecovered: live.resyncAll });
     await app.listen({ host: "127.0.0.1", port: 0 });
     const address = app.server.address();

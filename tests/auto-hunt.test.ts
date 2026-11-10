@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -59,6 +59,8 @@ describe("auto hunt", () => {
     tmp = mkdtempSync(join(tmpdir(), "auto-hunt-test-"));
     downloadsDir = join(tmp, "downloads");
     libraryDir = join(tmp, "library");
+    mkdirSync(downloadsDir, { recursive: true });
+    mkdirSync(libraryDir, { recursive: true });
 
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");

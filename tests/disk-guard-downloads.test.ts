@@ -169,13 +169,16 @@ describe("a full disk holds downloads back", () => {
     await searchRelease(releaseId);
     const candidateId = firstCandidateId(releaseId);
 
+    mkdirSync(libraryDir, { recursive: true });
     const blind = createDownloadService({
       db,
       client: createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 }),
       telemetry,
       downloadsDir,
       libraryDir,
-      freeSpace: () => null,
+      // A blind reader on the library path only — downloads must still queue (R14).
+      freeSpace: (path) =>
+        path.startsWith(libraryDir) ? null : { freeBytes: 500 * GB_BYTES, totalBytes: 1_000 * GB_BYTES },
     });
     const queued = await blind.queue(releaseId, { candidateId });
     expect(queued.queued).toBeGreaterThan(0);

@@ -107,7 +107,7 @@ docker compose up -d redis
 
 - The server starts without `REDIS_URL`; it falls back to the port `docker-compose.yml` publishes (`redis://localhost:6380`). It starts even if Redis is down. Writes made while Redis is down are logged as not published, and every open page refetches at once. The "Reconnecting" badge is about the browser's link to the server, not Redis, so it does not show during a Redis outage.
 - A hard crash can lose about one second of events. The browser refetches what it shows when it reconnects, so the screen still catches up.
-- `yarn test` needs Redis running. The socket and stream tests use database 15 (`REDIS_TEST_URL`), and the events test uses database 14 (`REDIS_TEST_EVENTS_URL`). Both default to `redis://localhost:6380`. The two files run in parallel, so they must not share a database.
+- `yarn test` needs Redis running (`docker compose up -d redis`). Five integration files each use their own logical database on `redis://localhost:6380` (10 telemetry, 12 clock, 13 stream, 14 events, 15 socket). Override with `REDIS_TEST_*` env vars per file. Vitest runs those five **serially** in the `redis` project; everything else runs in parallel. Use `connectTestRedis` from `tests/helpers/redis-test.ts` when adding another Redis suite.
 
 Redis also holds the state the download failover needs, and it is not in the database:
 
@@ -370,7 +370,7 @@ The offline skip and hedge are rows in the `settings` table of the database. The
 
 ```bash
 yarn test:critical   # critical-path integration (no Redis). Pre-commit hook runs this.
-yarn test            # full Vitest. Needs Redis: docker compose up -d redis
+yarn test            # Redis preflight, then full Vitest (docker compose up -d redis)
 yarn typecheck       # tsc + vue-tsc
 yarn hooks:install   # optional: enforce test:critical + typecheck on git commit
 ```

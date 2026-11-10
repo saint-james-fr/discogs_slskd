@@ -42,7 +42,9 @@ type App = ReturnType<typeof buildApp>;
 
 /**
  * End-to-end checks for the main user journey (import → list → search → download).
- * Kept in one file and run via `yarn test:critical` before commit. No Redis required.
+ * Kept in one file and run via `yarn test:critical` before commit. No Redis required
+ * (memory telemetry only). If a check needs Redis, put it in its own file and add it to
+ * REDIS_INTEGRATION_TESTS in vitest.config.ts — do not add Redis here.
  */
 describe("critical paths", () => {
   describe("import and browse collection", () => {

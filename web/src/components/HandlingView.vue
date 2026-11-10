@@ -25,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   retry: [releaseId: number];
   review: [releaseId: number];
+  resolve: [releaseId: number];
 }>();
 
 const items = ref<ReleaseListItem[]>([]);
@@ -117,6 +118,7 @@ onMounted(() => {
         :review-on-row-click="true"
         @retry="emit('retry', entry.data.releaseId)"
         @review="emit('review', entry.data.releaseId)"
+        @resolve="emit('resolve', entry.data.releaseId)"
       />
     </ul>
     <div v-else-if="!loading" class="empty-state" role="status">

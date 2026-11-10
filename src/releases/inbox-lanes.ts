@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ReleaseStatus } from "../db/schema.ts";
 import { DEFAULT_MAX_AUTO_RETRY_ATTEMPTS, loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import type { FailureKind } from "./failure-kind.ts";
-import { IS_DOWNLOAD_ERROR_SQL } from "./failure-kind.ts";
+import { FAILURE_KIND, IS_DOWNLOAD_ERROR_SQL } from "./failure-kind.ts";
 import { FAILURE_REASON, type FailureReason } from "./failure-reason.ts";
 
 export type InboxLane =
@@ -113,12 +113,21 @@ export const isInboxLane = (
       return input.status === "failed" && input.failureReason === FAILURE_REASON.library_move;
     case "contested":
       return (
-        input.status === "candidates_found" &&
+        (input.status === "candidates_found" ||
+          (input.status === "failed" &&
+            input.failureKind === FAILURE_KIND.download &&
+            input.failureReason !== FAILURE_REASON.library_move)) &&
         input.hasContestedCandidates &&
         !input.allCandidatesBelowFloor
       );
     case "below_floor":
-      return input.status === "candidates_found" && input.allCandidatesBelowFloor;
+      return (
+        (input.status === "candidates_found" ||
+          (input.status === "failed" &&
+            input.failureKind === FAILURE_KIND.download &&
+            input.failureReason !== FAILURE_REASON.library_move)) &&
+        input.allCandidatesBelowFloor
+      );
     case "search_failed":
       return (
         input.status === "failed" &&

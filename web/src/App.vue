@@ -1834,6 +1834,7 @@ const leaveSetup = async (): Promise<void> => {
       @close="closeReview"
       @changed="refreshAll()"
       @titled="releaseTabTitle = $event"
+      @resolve="openResolution(reviewReleaseId!)"
     />
     <template v-else>
     <header
@@ -1921,6 +1922,7 @@ const leaveSetup = async (): Promise<void> => {
       :notice="batchNotice"
       @retry="retryRow"
       @review="openReview"
+      @resolve="openResolution"
     />
 
     <ManualSearchView
@@ -1974,6 +1976,7 @@ const leaveSetup = async (): Promise<void> => {
           @review="openReview(entry.data.releaseId)"
           @cancel-download="cancelTransferAction(entry.data.releaseId)"
           @retry="retryRow(entry.data.releaseId)"
+          @resolve="openResolution(entry.data.releaseId)"
         />
       </ul>
       <div v-else-if="!loading" class="empty-state" role="status">

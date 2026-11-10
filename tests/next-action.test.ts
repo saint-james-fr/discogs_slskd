@@ -42,6 +42,24 @@ describe("computeNextAction", () => {
     expect(next.label).toBe("Open folder");
   });
 
+  it("offers compare when a contested download stops", () => {
+    const next = computeNextAction({
+      status: RELEASE_STATUS.failed,
+      statusMessage: "1 of 3 tracks did not arrive",
+      hasCandidates: true,
+      allCandidatesBelowFloor: false,
+      candidateNote: "Complete MP3 or short FLAC.",
+      hasContestedCandidates: true,
+      failureKind: FAILURE_KIND.download,
+      failureReason: null,
+      libraryPath: null,
+      filesDone: null,
+      filesTotal: null,
+    });
+    expect(next.kind).toBe("compare");
+    expect(next.label).toBe("Compare");
+  });
+
   it("opens review for a library move failure", () => {
     const next = computeNextAction({
       status: RELEASE_STATUS.failed,

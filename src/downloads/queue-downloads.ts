@@ -56,8 +56,13 @@ type FailedRow = { id: number; remote_filename: string; size: number; peer_usern
 
 const toFileToSubmit = (row: FailedRow): FileToSubmit => ({ id: row.id, remoteFilename: row.remote_filename, size: row.size });
 
-// A finished release can take another source. Its files stay in the library and the new files are added next to them.
-const QUEUEABLE_STATUSES: readonly string[] = [RELEASE_STATUS.candidates_found, RELEASE_STATUS.downloaded];
+// A finished release can take another source; its files stay in the library. A failed one can be replaced: picks
+// a user made from the resolution dialog are not retried by automatic failover alone.
+const QUEUEABLE_STATUSES: readonly string[] = [
+  RELEASE_STATUS.candidates_found,
+  RELEASE_STATUS.downloaded,
+  RELEASE_STATUS.failed,
+];
 
 // Each submitted batch writes to its own staging folder, so the file names of different batches never collide.
 const stagingDirFor = (releaseId: number, batchId: string): string => `release-${releaseId}/${batchId}`;

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSchema } from "../src/db/schema.ts";
+import { REDIS_GUARD_RETRY_MS } from "../src/downloads/redis-guard.ts";
 import {
   createTelemetryStore,
   readPendingTelemetry,
@@ -12,6 +13,7 @@ import {
   type Telemetry,
 } from "../src/downloads/telemetry-store.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
+import { connectTestRedis } from "./helpers/redis-test.ts";
 import { createRedis } from "../src/live/stream.ts";
 
 // Real Redis, database 10. No other suite uses it, so flushing it is safe.
@@ -19,6 +21,7 @@ const TEST_REDIS_URL = process.env["REDIS_TEST_TELEMETRY_URL"] ?? "redis://local
 const SEVEN_DAYS_S = 7 * 24 * 60 * 60;
 const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const sample = (batchId: string, overrides: Partial<Telemetry> = {}): Telemetry => ({
   batchId,
@@ -45,12 +48,12 @@ describe("download telemetry store", () => {
   };
 
   beforeAll(async () => {
-    await redis.connect();
+    await connectTestRedis(redis);
   });
 
   beforeEach(async () => {
     logs = [];
-    if (redis.status !== "ready") await redis.connect();
+    await connectTestRedis(redis);
     await redis.flushdb();
   });
 
@@ -120,7 +123,8 @@ describe("download telemetry store", () => {
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatch(/^Download telemetry paused: Redis unavailable/);
 
-    await redis.connect();
+    await connectTestRedis(redis);
+    await sleep(REDIS_GUARD_RETRY_MS + 50);
     expect((await store.read([7]))?.get(7)).toEqual(sample("batch-1"));
   });
 

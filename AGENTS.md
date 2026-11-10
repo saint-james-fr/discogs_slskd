@@ -8,7 +8,7 @@ Read this before changing anything. The README explains *how to run it*; this fi
 nvm use             # Node 26 (.nvmrc). Yarn 1 refuses any other major.
 yarn install        # yarn, not npm
 docker compose up -d            # slskd + Redis. Required before `yarn test`.
-yarn test           # vitest full suite. Needs Redis running.
+yarn test           # ensure-test-redis preflight, then vitest. Needs Redis running.
 yarn test:critical  # import → search → download integration. No Redis. Run before commit.
 yarn typecheck      # tsc + vue-tsc. Run before you say done.
 yarn hooks:install  # optional: git pre-commit runs test:critical + typecheck
@@ -72,7 +72,7 @@ Dependencies flow one way: `web` may import **types** from `src`, never runtime 
 
 - 15 test files read `tests/fixtures/collection.csv`, a trimmed Discogs export. Assert on **properties** of that file (counts derived from parsing it), not on literal row counts — hardcoded numbers break the moment the fixture is trimmed.
 - Tests that need a big collection seed their own rows rather than assuming the fixture is large.
-- Files needing Redis pin their own database via `REDIS_TEST_*`; they run in parallel, so never share one.
+- Redis integration tests pin their own logical DB on `localhost:6380` (see `REDIS_TEST_*` in each file). Vitest runs them in a dedicated **redis** project (`vitest.config.ts`) **one file at a time** (`maxWorkers: 1`, `fileParallelism: false`) so parallel file startup does not starve the server. The other tests stay parallel in the **unit** project. `tests/helpers/redis-test.ts` waits for `ready` before `flushdb`.
 - A route test builds the app with `buildApp(db, { config, telemetry })` and calls `app.inject` — no real network, no real server.
 
 ## Do not

@@ -11,8 +11,8 @@ import { rankedRowsByRelease, type CandidateRow } from "../search/ranked-candida
 import { isContested } from "../search/resolution.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
-import { FAILURE_KIND, type FailureKind } from "./failure-kind.ts";
-import { type FailureReason } from "./failure-reason.ts";
+import { FAILURE_KIND, IS_DOWNLOAD_ERROR_SQL, type FailureKind } from "./failure-kind.ts";
+import { FAILURE_REASON, type FailureReason } from "./failure-reason.ts";
 import {
   inboxLaneClauses,
   isInboxLane,
@@ -540,12 +540,23 @@ const contestedOnly = (
   return contestedOnlyFromRanked(db, rankedRowsByRelease(db, releaseIds));
 };
 
-const waitingCandidatesReleaseIds = (db: DatabaseSync): number[] =>
-  (
+const waitingCandidatesReleaseIds = (db: DatabaseSync): number[] => {
+  const found = (
     db
       .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?")
       .all(RELEASE_STATUS.candidates_found) as { release_id: number }[]
   ).map((row) => row.release_id);
+  // A stopped download still has the same hunt results. Needs-you contested/below would otherwise hide it.
+  const failedPick = (
+    db
+      .prepare(
+        `SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?
+         AND ${IS_DOWNLOAD_ERROR_SQL} AND (failure_reason IS NULL OR failure_reason <> ?)`,
+      )
+      .all(RELEASE_STATUS.failed, FAILURE_REASON.library_move) as { release_id: number }[]
+  ).map((row) => row.release_id);
+  return [...new Set([...found, ...failedPick])];
+};
 
 // One ranked pass for below-floor and contested lanes (shared by inbox counts and Needs-you lists).
 export const waitingLaneSnapshot = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): WaitingLaneSnapshot => {
@@ -818,6 +829,15 @@ const listWaitingQualityLane = (
   };
 };
 
+const sourcePickReleaseIds = (rows: ReleaseRow[]): number[] =>
+  rows
+    .filter(
+      (row) =>
+        row.status === RELEASE_STATUS.candidates_found ||
+        (row.status === RELEASE_STATUS.failed && row.is_download_error === 1),
+    )
+    .map((row) => row.release_id);
+
 const pickDetails = (source: Map<number, string>, releaseIds: number[]): Map<number, string> => {
   const picked = new Map<number, string>();
   for (const releaseId of releaseIds) {
@@ -914,12 +934,9 @@ export const listReleases = (
   }));
   const progress = progressFor(db, rows.map((row) => row.release_id), telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
-  const waitingIds = rows
-    .filter((row) => row.status === RELEASE_STATUS.candidates_found)
-    .map((row) => row.release_id);
-  const { below: belowFloor, details: floorNotes } = belowFloorDetail(db, waitingIds, offlinePeers);
-  // Only a release waiting with candidates can ask a question; the rest have nothing to choose from.
-  const { contested, details: contestNotes, missingTracklists } = contestedOnly(db, waitingIds);
+  const pickIds = sourcePickReleaseIds(rows);
+  const { below: belowFloor, details: floorNotes } = belowFloorDetail(db, pickIds, offlinePeers);
+  const { contested, details: contestNotes, missingTracklists } = contestedOnly(db, pickIds);
   // Contested is the stronger claim, so its note wins where a release is both.
   const candidateNotes = new Map([...floorNotes, ...contestNotes]);
 

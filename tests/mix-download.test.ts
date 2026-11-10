@@ -145,4 +145,37 @@ describe("a mix of several candidates", () => {
       service.mix(releaseId, [{ candidateId: first.id, fileId: second.files[0]?.id ?? 0 }]),
     ).rejects.toMatchObject({ status: 400 });
   });
+
+  it("after a mix fails, another source can replace it", async () => {
+    const releaseId = firstReleaseId();
+    await searchRelease(releaseId);
+    const candidates = getReleaseDetail(db, releaseId, new Map())?.candidates ?? [];
+    const flac = candidates.find((candidate) => candidate.tier === "flac");
+    const mp3 = candidates.find((candidate) => candidate.tier === "mp3_320");
+    if (flac === undefined || mp3 === undefined) throw new Error("both peers should answer");
+
+    const mixPicks = [
+      { candidateId: flac.id, fileId: flac.files[0]?.id ?? 0 },
+      ...mp3.files.slice(1).map((file) => ({ candidateId: mp3.id, fileId: file.id })),
+    ];
+    for (const file of [...flac.files, ...mp3.files]) {
+      fake.failingFiles.add(file.remoteFilename);
+    }
+
+    await service.mix(releaseId, mixPicks);
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      await service.pollOnce();
+      const status = (db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string })
+        .status;
+      if (status === "failed") break;
+      await sleep(10);
+    }
+
+    expect((db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string }).status).toBe(
+      "failed",
+    );
+    fake.failingFiles.clear();
+
+    await expect(service.queue(releaseId, { candidateId: mp3.id })).resolves.toMatchObject({ queued: 3, failed: 0 });
+  });
 });

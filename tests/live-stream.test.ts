@@ -8,6 +8,7 @@ import {
   startStreamReader,
   STREAM_KEY,
 } from "../src/live/stream.ts";
+import { connectTestRedis } from "./helpers/redis-test.ts";
 
 // Real Redis. Database 13, so it does not share a stream with the other suites that run in parallel.
 const TEST_REDIS_URL = process.env["REDIS_TEST_STREAM_URL"] ?? "redis://localhost:6380/13";
@@ -17,7 +18,7 @@ describe("stream reader at startup", () => {
   const reader = createRedis(TEST_REDIS_URL);
 
   beforeAll(async () => {
-    await redis.connect();
+    await connectTestRedis(redis);
   });
 
   beforeEach(async () => {
@@ -36,7 +37,7 @@ describe("stream reader at startup", () => {
     // Same order as server.ts: connect is not awaited, and the reader starts at once.
     void reader.connect();
     const stop = startStreamReader({ redis: reader, onChange, onRecovered });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     await createStreamPublisher(redis)({ kind: "batch", batchId: "b1" });
 
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));

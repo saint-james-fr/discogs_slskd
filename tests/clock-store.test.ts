@@ -3,6 +3,8 @@ import { once } from "node:events";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createClockStore, MAX_TICK_STEP_MS, SKIP_TICK_MS } from "../src/downloads/clock-store.ts";
+import { REDIS_GUARD_RETRY_MS } from "../src/downloads/redis-guard.ts";
+import { connectTestRedis } from "./helpers/redis-test.ts";
 import { createRedis } from "../src/live/stream.ts";
 
 // Real Redis, database 12. No other suite uses it, so flushing it is safe.
@@ -10,6 +12,7 @@ const TEST_REDIS_URL = process.env["REDIS_TEST_CLOCK_URL"] ?? "redis://localhost
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("offline peer clock store", () => {
   const redis = createRedis(TEST_REDIS_URL);
@@ -27,13 +30,13 @@ describe("offline peer clock store", () => {
   };
 
   beforeAll(async () => {
-    await redis.connect();
+    await connectTestRedis(redis);
   });
 
   beforeEach(async () => {
     clock = 0;
     logs = [];
-    if (redis.status !== "ready") await redis.connect();
+    await connectTestRedis(redis);
     await redis.flushdb();
   });
 
@@ -99,7 +102,8 @@ describe("offline peer clock store", () => {
     clock += 10 * MINUTE_MS;
     await expect(store.tick()).resolves.toBeUndefined();
 
-    await redis.connect();
+    await connectTestRedis(redis);
+    await sleep(REDIS_GUARD_RETRY_MS + 50);
     clock += SKIP_TICK_MS;
     await store.tick();
     // The outage added nothing: only the 5 s since the last tick counts.
@@ -116,7 +120,8 @@ describe("offline peer clock store", () => {
     await expect(store.skipPeer("other", HOUR_MS)).resolves.toBeUndefined();
     expect(logs).toHaveLength(1);
 
-    await redis.connect();
+    await connectTestRedis(redis);
+    await sleep(REDIS_GUARD_RETRY_MS + 50);
     expect(await store.isSkipped("ghost")).toBe(true);
   });
 

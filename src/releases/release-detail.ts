@@ -5,7 +5,9 @@ import { DOWNLOAD_STATE, type DownloadState, type ReleaseStatus } from "../db/sc
 import { earliestMovesOnByRelease, type MovesOn, type MovesOnKind, type QueuedMovesOn } from "../downloads/moves-on.ts";
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf, isStalled } from "../downloads/transfer-progress.ts";
+import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
+import { isContested } from "../search/resolution.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
 import { checkFile, toCheckVerdict, type CandidateCheck, type FileVerdict } from "../search/transcode-check.ts";
@@ -106,6 +108,8 @@ export type ReleaseDetail = {
   downloads: DownloadView[];
   // Files this app holds in the library for the release, from any source.
   libraryFileCount: number;
+  // Same rule as the resolution dialog and contested Needs-you lane.
+  hasContestedCandidates: boolean;
 };
 
 const lastSegment = (path: string): string => path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
@@ -129,6 +133,7 @@ type ReleaseRow = {
   media_condition: string | null;
   sleeve_condition: string | null;
   collection_notes: string | null;
+  tracklist: string | null;
 };
 
 type FileRow = {
@@ -172,7 +177,8 @@ export const getReleaseDetail = (
   const release = db
     .prepare(
       `SELECT release_id, artist, title, catalog_number, label, format, released_year, status, status_message,
-              library_path, genres, styles, cover_url, country, media_condition, sleeve_condition, collection_notes
+              library_path, genres, styles, cover_url, country, media_condition, sleeve_condition, collection_notes,
+              tracklist
        FROM releases WHERE release_id = ?`,
     )
     .get(releaseId) as ReleaseRow | undefined;
@@ -327,5 +333,12 @@ export const getReleaseDetail = (
       };
     }),
     libraryFileCount,
+    hasContestedCandidates:
+      candidateRows.length >= 2 &&
+      isContested(
+        candidateRows[0],
+        candidateRows,
+        readStoredTracklist(release.tracklist)?.length ?? null,
+      ),
   };
 };

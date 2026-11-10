@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { emitChange, setChangePublisher, type LiveChange } from "../src/live/events.ts";
 import { createRedis, createStreamPublisher, STREAM_KEY } from "../src/live/stream.ts";
+import { connectTestRedis } from "./helpers/redis-test.ts";
 
 // Real Redis, database 14. live-socket.test.ts uses 15, and the two files run in parallel, so they must not share a stream.
 const TEST_REDIS_URL = process.env["REDIS_TEST_EVENTS_URL"] ?? "redis://localhost:6380/14";
@@ -39,7 +40,7 @@ describe("stream publisher", () => {
   const redis = createRedis(TEST_REDIS_URL);
 
   beforeAll(async () => {
-    await redis.connect();
+    await connectTestRedis(redis);
   });
 
   beforeEach(async () => {

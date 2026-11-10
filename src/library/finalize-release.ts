@@ -131,6 +131,17 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
   const pending: { row: MoveRow; source: string }[] = [];
   const now = new Date().toISOString();
   for (const row of rows) {
+    if (row.local_path !== null && existsSync(row.local_path)) continue;
+
+    const source =
+      row.staging_dir === null
+        ? null
+        : join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename));
+    if (source !== null && existsSync(source)) {
+      pending.push({ row, source });
+      continue;
+    }
+
     const alreadyFiled = libraryFileForTrack(db, releaseId, row.remote_filename);
     if (alreadyFiled !== null) {
       if (row.local_path !== alreadyFiled) {
@@ -138,17 +149,11 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
       }
       continue;
     }
-    if (row.local_path !== null && existsSync(row.local_path)) continue;
 
     if (row.staging_dir === null) {
       throw new Error(`Download ${row.id} has no staging folder`);
     }
-
-    const source = join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename));
-    if (!existsSync(source)) {
-      throw new Error(`Downloaded file not found on disk: ${baseNameOf(row.remote_filename)}`);
-    }
-    pending.push({ row, source });
+    throw new Error(`Downloaded file not found on disk: ${baseNameOf(row.remote_filename)}`);
   }
 
   // Files from an earlier source stay in the folder. A name already taken gets " (2)" from uniqueFilePath.

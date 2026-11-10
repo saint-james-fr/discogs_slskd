@@ -80,6 +80,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
   const {
     status,
     statusMessage,
+    hasCandidates,
     allCandidatesBelowFloor,
     hasContestedCandidates,
     candidateNote,
@@ -150,10 +151,29 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       };
     }
     const detail = failureDetail(statusMessage, failureReason);
+    const stoppedDetail = detail === "" ? "Another source may work." : detail;
+    if (hasCandidates && hasContestedCandidates) {
+      return {
+        kind: "compare",
+        headline: "Download stopped",
+        detail: candidateNote ?? `${stoppedDetail} Pick a different mix or folder.`,
+        label: "Compare",
+        tone: "bad",
+      };
+    }
+    if (hasCandidates && allCandidatesBelowFloor) {
+      return {
+        kind: "take_anyway",
+        headline: "Download stopped",
+        detail: candidateNote ?? stoppedDetail,
+        label: "Take anyway",
+        tone: "bad",
+      };
+    }
     return {
       kind: "try_peer",
       headline: "Download stopped",
-      detail: detail === "" ? "Another source may work." : detail,
+      detail: stoppedDetail,
       label: "Try another source",
       tone: "bad",
     };
