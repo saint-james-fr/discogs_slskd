@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, type Dirent } from "node:fs";
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -34,9 +34,21 @@ export const folderFor = (
 
 const extensionOf = (name: string): string => extname(name).toLowerCase();
 
+// existsSync can succeed while readdir cannot (offline volume, macOS privacy, SMB quirks). Callers treat null as unreadable.
+export const readFolderEntries = (folder: string): Dirent[] | null => {
+  try {
+    return readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+};
+
 // Files the audio side knows about, so a stray image is not mistaken for a track.
-export const audioFilesIn = (folder: string): string[] =>
-  readdirSync(folder, { withFileTypes: true })
+export const audioFilesIn = (folder: string): string[] | null => {
+  const entries = readFolderEntries(folder);
+  if (entries === null) return null;
+  return entries
     .filter((entry) => entry.isFile() && !entry.name.includes(".cover-tmp"))
     .filter((entry) => AUDIO_EXTENSIONS.has(extensionOf(entry.name).slice(1)))
     .map((entry) => entry.name);
+};

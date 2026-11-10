@@ -6,6 +6,9 @@
 import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { DecadeFilter, SortKey } from "../../src/releases/list-releases.ts";
 
+// The Collection's coverage narrowing. Undefined is "no narrowing"; "short" is albums on disk below their tracklist.
+export type CoverageFilter = "short";
+
 export type ListQuery = {
   q: string;
   // "all", or one letter of A-Z, or "#".
@@ -14,6 +17,8 @@ export type ListQuery = {
   genres: string[];
   styles: string[];
   status: ReleaseStatus | "all";
+  // Narrows the list without changing its lane: a filter on the same list, not a destination of its own.
+  coverage?: CoverageFilter;
   sort: SortKey;
   page: number;
 };
@@ -29,7 +34,7 @@ export const EMPTY_QUERY: ListQuery = {
   page: 1,
 };
 
-const SORT_VALUES: readonly SortKey[] = ["artist", "title", "year", "added"];
+const SORT_VALUES: readonly SortKey[] = ["artist", "title", "year", "added", "searched", "updated"];
 const DECADE_TOKEN = /^(19|20)\d0$/;
 const LETTER_TOKEN = /^([A-Za-z]|#)$/;
 const STATUS_TOKEN = /^[a-z_]+$/;
@@ -118,8 +123,17 @@ export const parseListQuery = (search: string): ParsedQuery => {
     }
   }
 
-  const rawSort = params.get("sort") ?? "";
-  let sort: SortKey = "artist";
+  const rawCoverage = params.get("coverage") ?? "";
+  let coverage: CoverageFilter | undefined;
+  if (rawCoverage !== "") {
+    if (rawCoverage === "short") {
+      coverage = "short";
+    } else {
+      cleaned = true;
+    }
+  }
+
+  const rawSort = params.get("sort") ?? "";  let sort: SortKey = "artist";
   if (rawSort !== "") {
     if (isSortKey(rawSort)) {
       sort = rawSort;
@@ -140,12 +154,25 @@ export const parseListQuery = (search: string): ParsedQuery => {
   }
 
   // Any key this app does not write is junk too, so it is removed rather than left to be copied around.
-  const known = new Set(["q", "letter", "decades", "genres", "styles", "status", "sort", "page"]);
+  const known = new Set(["q", "letter", "decades", "genres", "styles", "status", "coverage", "sort", "page"]);
   for (const key of params.keys()) {
     if (!known.has(key)) cleaned = true;
   }
 
-  return { query: { q, letter, decades, genres, styles, status, sort, page }, cleaned };
+  return {
+    query: {
+      q,
+      letter,
+      decades,
+      genres,
+      styles,
+      status,
+      ...(coverage !== undefined ? { coverage } : {}),
+      sort,
+      page,
+    },
+    cleaned,
+  };
 };
 
 // Defaults are omitted, so the common case is a clean path with no "?".
@@ -159,6 +186,7 @@ export const toSearch = (query: ListQuery): string => {
   for (const genre of query.genres) params.append("genres", genre);
   for (const style of query.styles) params.append("styles", style);
   if (query.status !== "all") params.set("status", query.status);
+  if (query.coverage !== undefined) params.set("coverage", query.coverage);
   if (query.sort !== "artist") params.set("sort", query.sort);
   if (query.page > 1) params.set("page", String(query.page));
   const text = params.toString();

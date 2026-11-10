@@ -68,6 +68,7 @@ export type ReleasesQuery = {
   offset: number;
   facets?: boolean;
   huntQueue?: boolean;
+  coverage?: "short";
 };
 
 export type { InboxCounts };
@@ -79,6 +80,7 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.status !== undefined) params.set("status", query.status);
   if (query.statuses !== undefined && query.statuses.length > 0) params.set("statuses", query.statuses.join(","));
   if (query.lane !== undefined) params.set("lane", query.lane);
+  if (query.coverage !== undefined) params.set("coverage", query.coverage);
   if (query.q !== undefined) params.set("q", query.q);
   if (query.decades !== undefined && query.decades.length > 0) {
     params.set("decades", query.decades.join(","));

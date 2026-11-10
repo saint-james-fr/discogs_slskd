@@ -302,8 +302,7 @@ const qualityChart = computed((): { labels: string[]; datasets: StatsChartDatase
           <span class="muted"> — {{ accounting.total.toLocaleString() }} in the collection.</span>
           <template v-if="accounting.searchedNoMatch > 0">
             <br /><span class="muted">
-              The {{ accounting.searchedNoMatch.toLocaleString() }} searched-with-no-match records are not in your
-              library and need nothing from you; they are listed under Needs you → Searched, no match.
+              Listed under Needs you → Searched, no match.
             </span>
           </template>
         </p>

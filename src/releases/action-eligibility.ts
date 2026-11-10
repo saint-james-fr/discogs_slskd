@@ -1,5 +1,6 @@
 import type { BulkJobKind, BulkPendingByKind } from "../bulk/bulk-work-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { BLOCK_REASON, blockReasonSentence, busyBlockReason, type BlockReason } from "./reason-labels.ts";
 
 export const RELEASE_BUSY_STATUSES: readonly ReleaseStatus[] = [
   RELEASE_STATUS.search_queued,
@@ -31,31 +32,19 @@ export type ActionEligibilityInput = {
 
 export type ActionEligibilityResult = {
   allowed: boolean;
+  /** The sentence to show. Null when allowed. */
   reason: string | null;
+  /** The same reason as a stable key, for callers that need to branch rather than display. */
+  reasonKey: BlockReason | null;
 };
 
-const humanStatus = (status: ReleaseStatus): string => {
-  switch (status) {
-    case RELEASE_STATUS.search_queued:
-      return "Search queued";
-    case RELEASE_STATUS.searching:
-      return "Searching";
-    case RELEASE_STATUS.queued:
-      return "Queued for download";
-    case RELEASE_STATUS.downloading:
-      return "Downloading";
-    default:
-      return `Status is ${status}`;
-  }
-};
+const refuse = (reasonKey: BlockReason): ActionEligibilityResult => ({
+  allowed: false,
+  reason: blockReasonSentence(reasonKey),
+  reasonKey,
+});
 
-const busyReason = (status: ReleaseStatus, autoRetryCount: number | undefined, onHandling: boolean): string => {
-  const base = humanStatus(status);
-  if (onHandling && status === RELEASE_STATUS.search_queued && (autoRetryCount ?? 0) > 0) {
-    return `${base} (auto)`;
-  }
-  return base;
-};
+const allow = (): ActionEligibilityResult => ({ allowed: true, reason: null, reasonKey: null });
 
 const isPendingBulk = (ctx: ActionEligibilityContext, releaseId: number, kind: BulkJobKind): boolean =>
   ctx.pendingByKind[kind].includes(releaseId);
@@ -66,46 +55,40 @@ export const releaseActionEligibility = (
   ctx: ActionEligibilityContext,
   options?: { onHandlingView?: boolean },
 ): ActionEligibilityResult => {
-  if (input.inCollection === false) {
-    return { allowed: false, reason: "Not in the collection." };
-  }
+  if (input.inCollection === false) return refuse(BLOCK_REASON.not_in_collection);
 
   if (isPendingBulk(ctx, input.releaseId, "retry") && (action === "retry" || action === "hunt")) {
-    return { allowed: false, reason: "In bulk retry." };
+    return refuse(BLOCK_REASON.in_bulk_retry);
   }
 
   if (isPendingBulk(ctx, input.releaseId, "download_best") && action === "download_best") {
-    return { allowed: false, reason: "In bulk download queue." };
+    return refuse(BLOCK_REASON.in_bulk_download);
   }
 
   if (RELEASE_BUSY_STATUSES.includes(input.status)) {
-    return {
-      allowed: false,
-      reason: busyReason(input.status, input.autoRetryCount, options?.onHandlingView === true),
-    };
+    const busy = busyBlockReason(input.status, input.autoRetryCount, options?.onHandlingView === true);
+    return refuse(busy ?? BLOCK_REASON.not_huntable);
   }
 
   switch (action) {
     case "hunt":
-      if (!SEARCHABLE_STATUSES.includes(input.status)) {
-        return { allowed: false, reason: `Status is ${input.status}` };
-      }
-      return { allowed: true, reason: null };
+      if (!SEARCHABLE_STATUSES.includes(input.status)) return refuse(BLOCK_REASON.cannot_hunt_in_library);
+      return allow();
     case "manual_hunt":
-      return { allowed: true, reason: null };
+      return allow();
     case "retry":
       if (input.status !== RELEASE_STATUS.failed && input.status !== RELEASE_STATUS.no_good_match) {
-        return { allowed: false, reason: `Status is ${input.status}` };
+        return refuse(BLOCK_REASON.nothing_stopped);
       }
-      return { allowed: true, reason: null };
+      return allow();
     case "download_best":
       if (input.status !== RELEASE_STATUS.candidates_found) {
-        return { allowed: false, reason: `Status is ${input.status}` };
+        return refuse(BLOCK_REASON.wait_for_sources);
       }
       if (input.hasCandidates === false) {
-        return { allowed: false, reason: "No candidates in the latest search." };
+        return refuse(BLOCK_REASON.wait_for_sources);
       }
-      return { allowed: true, reason: null };
+      return allow();
     default: {
       const _exhaustive: never = action;
       throw new Error(`Unexpected action: ${JSON.stringify(_exhaustive)}`);

@@ -8,6 +8,7 @@ import { etaSecondsOf } from "../downloads/transfer-progress.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isBelowFloor, tierLabelOf, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease, type CandidateRow } from "../search/ranked-candidates.ts";
+import { albumTrackCoverageFor, releasesWithFillableGap, shortAlbumReleaseIds, type AlbumTrackCoverage } from "../library/album-coverage.ts";
 import { incompleteAlbumReleaseIds } from "./incomplete-album.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
@@ -97,6 +98,9 @@ export type ListReleasesQuery = {
   lane?: InboxLane;
   // Hunt search queue: search_queued, searching, and plain candidates_found only. Contested and below-floor copies live under Needs you.
   huntQueue?: boolean;
+  // Only albums on disk that are short of their stored tracklist. Driven by ?coverage=short; the Collection's
+  // "In library · N short" tab is the way in, and it reopens no lane.
+  shortAlbumsOnly?: boolean;
 };
 
 const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
@@ -143,13 +147,16 @@ const isHuntQueueItem = (item: ReleaseListItem): boolean => {
   return false;
 };
 
-export type SortKey = "artist" | "title" | "year" | "added";
+export type SortKey = "artist" | "title" | "year" | "added" | "searched" | "updated";
 
 // Looked up, never interpolated: a caller's string can never reach the SQL.
-export const SORT_KEYS: readonly SortKey[] = ["artist", "title", "year", "added"];
+export const SORT_KEYS: readonly SortKey[] = ["artist", "title", "year", "added", "searched", "updated"];
 
 export const isSortKey = (value: unknown): value is SortKey =>
   typeof value === "string" && (SORT_KEYS as readonly string[]).includes(value);
+
+const LAST_SEARCHED_AT_SQL =
+  "(SELECT MAX(COALESCE(s.finished_at, s.started_at)) FROM searches s WHERE s.release_id = releases.release_id)";
 
 const ORDER_BY: Record<SortKey, string> = {
   artist: "artist_normalized COLLATE NOCASE, title COLLATE NOCASE, release_id",
@@ -157,6 +164,8 @@ const ORDER_BY: Record<SortKey, string> = {
   // SQLite sorts NULLs first; the explicit flag keeps unknown years at the end.
   year: "released_year IS NULL, released_year DESC, artist_normalized COLLATE NOCASE, release_id",
   added: "date_added IS NULL, date_added DESC, artist_normalized COLLATE NOCASE, release_id",
+  searched: `${LAST_SEARCHED_AT_SQL} IS NULL, ${LAST_SEARCHED_AT_SQL} DESC, artist_normalized COLLATE NOCASE, release_id`,
+  updated: "updated_at DESC, artist_normalized COLLATE NOCASE, release_id",
 };
 
 export const orderByOf = (sort: SortKey | undefined): string => ORDER_BY[sort ?? "artist"];
@@ -178,6 +187,10 @@ export type ListReleasesResult = {
   missingTracklists: number[];
   // Counts per status across the whole collection, ignoring all filters.
   counts: Record<ReleaseStatus, number>;
+  // Albums on disk that are short of their stored tracklist, ignoring all filters. Same membership rule as
+  // ?coverage=short, so the count and the list cannot disagree. Present only on Collection list reads: the lane
+  // views (Needs you, hunt queue) do not render the Collection tabs, and a full coverage pass there is waste.
+  shortAlbumCount?: number;
   // Counts per decade ("1980", "unknown") for the status and search filters, ignoring the decade filter.
   decadeCounts: Record<string, number>;
   // Counts per genre, ignoring the genre filter itself so the row does not collapse to what is selected.
@@ -207,6 +220,8 @@ type ReleaseRow = {
   failure_reason: string | null;
   auto_retry_count: number;
   auto_retried_at: string | null;
+  // The stored Discogs tracklist, so the row can judge how much of the album is on disk without a second read.
+  tracklist: string | null;
   last_search_query: string | null;
   has_candidates: number;
   is_download_error: number;
@@ -290,7 +305,7 @@ const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[
 const RELEASE_PAGE_COLUMNS = `
   release_id, catalog_number, artist, artist_normalized, title, label, format,
   released_year, rating, genres, styles, thumb_url, status, status_message, library_path,
-  failure_reason, auto_retry_count, auto_retried_at
+  failure_reason, auto_retry_count, auto_retried_at, tracklist
 `;
 
 // Correlated subqueries on the full releases table run once per row before LIMIT, which is painfully slow
@@ -652,6 +667,48 @@ export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<strin
   return counts.queued + counts.searching + counts.ready;
 };
 
+// A downloaded release is the only one whose library count is worth reading: the rest have nothing on disk yet.
+// Asking for the whole page would be wasted queries on a list of queued searches.
+const coveredPages = (rows: readonly ReleaseRow[]): number[] =>
+  rows.filter((row) => row.status === RELEASE_STATUS.downloaded).map((row) => row.release_id);
+
+// Which of those short albums a source can still finish. Same page, same statuses: a release that is not in the
+// library has no gap to fill, and asking about it would only cost the candidate scan.
+const fillablePages = (db: DatabaseSync, rows: readonly ReleaseRow[]): Set<number> =>
+  releasesWithFillableGap(db, coveredPages(rows));
+
+// Short albums whose album length is unknown: the count on disk is below what the best source holds, but with no
+// tracklist there is no denominator, so the row can only say "2 tracks". The caller fetches these the same way it
+// already fetches the contested ones, and the next read names the real length.
+const needTracklist = (db: DatabaseSync, rows: readonly ReleaseRow[]): number[] => {
+  const candidates = rows.filter(
+    (row) =>
+      row.status === RELEASE_STATUS.downloaded &&
+      readStoredTracklist(row.tracklist) === null &&
+      row.library_path !== null,
+  );
+  if (candidates.length === 0) return [];
+  const marks = candidates.map(() => "?").join(", ");
+  const holdings = db
+    .prepare(
+      `SELECT r.release_id,
+              (SELECT COUNT(*) FROM library_files lf WHERE lf.release_id = r.release_id) AS on_disk,
+              (SELECT MAX(c.file_count) FROM candidates c
+                 INNER JOIN (SELECT release_id, MAX(id) AS max_id FROM searches WHERE state = 'completed'
+                             GROUP BY release_id) done ON done.max_id = c.search_id
+                WHERE c.release_id = r.release_id) AS best_source
+       FROM releases r WHERE r.release_id IN (${marks})`,
+    )
+    .all(...candidates.map((row) => row.release_id)) as {
+    release_id: number;
+    on_disk: number;
+    best_source: number | null;
+  }[];
+  return holdings
+    .filter((row) => row.best_source !== null && row.on_disk > 0 && row.on_disk < row.best_source)
+    .map((row) => row.release_id);
+};
+
 const toItem = (
   row: ReleaseRow,
   progress: ReleaseProgress | null,
@@ -660,6 +717,8 @@ const toItem = (
   contested: Set<number>,
   candidateNotes: Map<number, string>,
   incompleteAlbum: Set<number> = new Set(),
+  albumCoverage: Map<number, AlbumTrackCoverage> = new Map(),
+  fillable: ReadonlySet<number> = new Set(),
 ): ReleaseListItem => ({
   releaseId: row.release_id,
   catalogNumber: row.catalog_number,
@@ -709,6 +768,9 @@ const toItem = (
     libraryPath: row.library_path,
     filesDone: progress?.filesDone ?? null,
     filesTotal: progress?.filesTotal ?? null,
+    coveredTracks: albumCoverage.get(row.release_id)?.covered ?? null,
+    albumTracks: albumCoverage.get(row.release_id)?.total ?? null,
+    canFillGap: fillable.has(row.release_id),
   }),
 });
 
@@ -849,6 +911,8 @@ const listWaitingQualityLane = (
   const floorNotes = isContestedLane ? new Map<number, string>() : pickDetails(snapshot.belowDetails, pageIds);
   const contestNotes = isContestedLane ? pickDetails(snapshot.contestDetails, pageIds) : new Map<number, string>();
   const candidateNotes = new Map([...floorNotes, ...contestNotes]);
+  const albumCoverage = albumTrackCoverageFor(db, coveredPages(rows));
+  const fillable = fillablePages(db, rows);
   const items = rows.map((row) =>
     toItem(
       row,
@@ -857,6 +921,9 @@ const listWaitingQualityLane = (
       belowFloor,
       contested,
       candidateNotes,
+      new Set(),
+      albumCoverage,
+      fillable,
     ),
   );
   return {
@@ -902,6 +969,8 @@ const listIncompleteAlbumLane = (
   }));
   const progress = progressFor(db, pageIds, telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
+  const albumCoverage = albumTrackCoverageFor(db, coveredPages(pageRows));
+  const fillable = fillablePages(db, pageRows);
   const items = pageRows.map((row) =>
     toItem(
       row,
@@ -911,6 +980,8 @@ const listIncompleteAlbumLane = (
       new Set(),
       new Map(),
       incomplete,
+      albumCoverage,
+      fillable,
     ),
   );
   return {
@@ -973,6 +1044,8 @@ const listHuntQueue = (
   const { below: belowFloor, details: floorNotes } = belowFloorDetail(db, pickIds, offlinePeers);
   const { contested, details: contestNotes, missingTracklists } = contestedOnly(db, pickIds);
   const candidateNotes = new Map([...floorNotes, ...contestNotes]);
+  const albumCoverage = albumTrackCoverageFor(db, coveredPages(rows));
+  const fillable = fillablePages(db, rows);
   const items = rows.map((row) =>
     toItem(
       row,
@@ -981,6 +1054,9 @@ const listHuntQueue = (
       belowFloor,
       contested,
       candidateNotes,
+      new Set(),
+      albumCoverage,
+      fillable,
     ),
   );
   return {
@@ -1056,6 +1132,85 @@ export const releaseIdsForListPage = (db: DatabaseSync, query: ListReleasesQuery
   return rows.map((row) => row.release_id);
 };
 
+const listShortAlbums = (
+  db: DatabaseSync,
+  listQuery: ListReleasesQuery,
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn>,
+): ListReleasesResult => {
+  // Membership comes from coverage, so the other filters still narrow it rather than replacing it.
+  const shortIds = shortAlbumReleaseIds(db);
+  const shortSet = new Set(shortIds);
+  const scoped =
+    listQuery.lane === undefined ? selectionWhere(listQuery) : whereOf([IN_COLLECTION, ...baseClausesOf(listQuery)]);
+  const matchingIds = (
+    db
+      .prepare(`SELECT release_id FROM releases ${scoped.where} ORDER BY ${orderByOf(listQuery.sort)}`)
+      .all(...scoped.params) as { release_id: number }[]
+  )
+    .map((row) => row.release_id)
+    .filter((releaseId) => shortSet.has(releaseId));
+  const total = matchingIds.length;
+  const pageIds = matchingIds.slice(listQuery.offset, listQuery.offset + listQuery.limit);
+
+  const counts = emptyStatusCounts();
+  for (const row of db
+    .prepare("SELECT status, COUNT(*) AS n FROM releases WHERE in_collection = 1 GROUP BY status")
+    .all() as { status: ReleaseStatus; n: number }[]) {
+    counts[row.status] = row.n;
+  }
+  const collectionTotal = Object.values(counts).reduce((sum, n) => sum + n, 0);
+
+  if (pageIds.length === 0) {
+    return {
+      items: [],
+      total,
+      shortAlbumCount: shortSet.size,
+      missingTracklists: [],
+      counts,
+      decadeCounts: {},
+      genreCounts: {},
+      styleCounts: {},
+      collectionTotal,
+    };
+  }
+
+  const marks = pageIds.map(() => "?").join(", ");
+  const filtered = { where: `WHERE in_collection = 1 AND release_id IN (${marks})`, params: pageIds };
+  const rows: ReleaseRow[] = listPageRows(db, filtered, listQuery.sort, pageIds.length, 0).map((row) => ({
+    ...row,
+    is_download_error: 0,
+  }));
+  const progress = progressFor(db, pageIds, telemetry);
+  const deadlines = earliestMovesOnByRelease(movesOn.values());
+  const albumCoverage = albumTrackCoverageFor(db, pageIds);
+  const fillable = releasesWithFillableGap(db, pageIds);
+  const items = rows.map((row) =>
+    toItem(
+      row,
+      progress.get(row.release_id) ?? null,
+      deadlines.get(row.release_id) ?? null,
+      new Set(),
+      new Set(),
+      new Map(),
+      new Set(),
+      albumCoverage,
+      fillable,
+    ),
+  );
+  return {
+    items,
+    total,
+    shortAlbumCount: shortSet.size,
+    missingTracklists: [],
+    counts,
+    decadeCounts: {},
+    genreCounts: {},
+    styleCounts: {},
+    collectionTotal,
+  };
+};
+
 export const listReleases = (
   db: DatabaseSync,
   query: ListReleasesQuery,
@@ -1067,6 +1222,9 @@ export const listReleases = (
   const listQuery: ListReleasesQuery = huntQueue
     ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
     : query;
+  if (listQuery.shortAlbumsOnly === true) {
+    return listShortAlbums(db, listQuery, telemetry, movesOn);
+  }
   if (listQuery.lane === "incomplete_album") {
     return listIncompleteAlbumLane(db, listQuery, telemetry, movesOn);
   }
@@ -1149,15 +1307,30 @@ export const listReleases = (
     styleCounts = facetCounts(db, "styles", stylesWhere);
   }
 
+  const albumCoverage = albumTrackCoverageFor(db, coveredPages(rows));
+  const fillable = fillablePages(db, rows);
   const items = rows.map((row) =>
-    toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested, candidateNotes),
+    toItem(
+      row,
+      progress.get(row.release_id) ?? null,
+      deadlines.get(row.release_id) ?? null,
+      belowFloor,
+      contested,
+      candidateNotes,
+      new Set(),
+      albumCoverage,
+      fillable,
+    ),
   );
 
   return {
     items,
     total,
-    missingTracklists,
+    // Contested rows need a tracklist to settle the contest; short downloaded rows need one to name the album's
+    // length. One background fetch serves both.
+    missingTracklists: [...new Set([...missingTracklists, ...needTracklist(db, rows)])],
     counts,
+    shortAlbumCount: shortAlbumReleaseIds(db).length,
     decadeCounts,
     genreCounts,
     styleCounts,

@@ -9,6 +9,7 @@ const filled: ListQuery = {
   genres: ["House", "Deep House"],
   styles: ["Deep House", "Garage House"],
   status: "downloaded",
+  coverage: "short",
   sort: "added",
   page: 3,
 };
@@ -45,6 +46,14 @@ describe("parseListQuery", () => {
     expect(parsed.query.q).toBe("house");
     expect(parsed.cleaned).toBe(true);
     expect(toSearch(parsed.query)).toBe("?q=house");
+  });
+
+  it("keeps a known coverage narrowing and drops an unknown one", () => {
+    expect(parseListQuery("?coverage=short").query.coverage).toBe("short");
+    expect(toSearch({ ...EMPTY_QUERY, coverage: "short" })).toBe("?coverage=short");
+    const junk = parseListQuery("?coverage=everything");
+    expect(junk.query.coverage).toBeUndefined();
+    expect(junk.cleaned).toBe(true);
   });
 
   it("is not marked dirty for a clean URL", () => {

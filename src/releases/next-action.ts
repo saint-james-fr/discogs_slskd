@@ -18,6 +18,7 @@ export type NextActionKind =
   | "fix_terms"
   | "complete"
   | "open_folder"
+  | "fill_gap"
   | "hunt"
   | "cancel"
   | "review";
@@ -48,6 +49,18 @@ type NextActionInput = {
   libraryPath: string | null;
   filesDone: number | null;
   filesTotal: number | null;
+  /** Tracks the album has and how many of them are on disk. Null when the album's length is unknown. */
+  coveredTracks?: number | null;
+  albumTracks?: number | null;
+  /** A candidate still holds files the library lacks, so the gap can be filled without hunting again. */
+  canFillGap?: boolean;
+};
+
+const pluralOf = (count: number, noun: string): string => `${count} ${count === 1 ? noun : `${noun}s`}`;
+
+const inLibraryDetail = (filesDone: number | null, filesTotal: number | null): string => {
+  if (filesTotal === null || filesDone === null || filesTotal <= 0) return "";
+  return filesDone === filesTotal ? pluralOf(filesTotal, "track") : `${filesDone} of ${filesTotal} tracks`;
 };
 
 const headlineForStatus = (status: ReleaseStatus, statusMessage: string | null): string => {
@@ -91,6 +104,9 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     libraryPath,
     filesDone,
     filesTotal,
+    coveredTracks = null,
+    albumTracks = null,
+    canFillGap = false,
   } = input;
 
   if (status === "candidates_found") {
@@ -225,20 +241,39 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
         tone: "warn",
       };
     }
-    // "8 of 8 tracks" is the normal case and says nothing; the count alone is the fact worth showing. A short
-    // release is the exception, and there the fraction is the point.
-    const inLibrary =
-      filesTotal !== null && filesDone !== null && filesTotal > 0
-        ? filesDone === filesTotal
-          ? `${filesTotal} ${filesTotal === 1 ? "track" : "tracks"}`
-          : `${filesDone} of ${filesTotal} tracks`
-        : "";
+    // The album's own length, when it is known, is what makes a short album visible: "1 of 3 tracks" rather
+    // than "1 track", which sounds complete. When the length is unknown there is no way to tell whether the
+    // file count on disk is the whole album, so the row warns without a denominator instead of claiming done.
+    // A peer's file count is never the denominator: another edition's folder would make a three-track 7"
+    // look complete at five.
+    const known = coveredTracks !== null;
+    const short = known && (albumTracks === null || coveredTracks < albumTracks);
+    // A complete album is the normal case and its length says nothing worth a fraction: "3 tracks", not
+    // "3 of 3 tracks". So does a count with no denominator. Only a known gap earns the fraction.
+    const gapKnown = coveredTracks !== null && albumTracks !== null && coveredTracks < albumTracks;
+    const detail = gapKnown
+      ? `${coveredTracks} of ${albumTracks} tracks`
+      : coveredTracks !== null
+        ? pluralOf(coveredTracks, "track")
+        : inLibraryDetail(filesDone, filesTotal);
+    // The row used to offer "Open folder" over a gap: the one action that does not address it. When a source
+    // still holds the missing tracks, the row offers to fetch them. The label stays short because the action
+    // column is a fixed 136px and a longer string is clipped at both ends; the count is already in the detail.
+    if (gapKnown && canFillGap) {
+      return {
+        kind: "fill_gap",
+        headline: "In library",
+        detail,
+        label: "Download missing",
+        tone: "warn",
+      };
+    }
     return {
       kind: libraryPath !== null ? "open_folder" : "none",
       headline: "In library",
-      detail: inLibrary,
+      detail,
       label: libraryPath !== null ? "Open folder" : "",
-      tone: "ok",
+      tone: short ? "warn" : "ok",
     };
   }
 

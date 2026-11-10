@@ -613,6 +613,48 @@ describe("releases API", () => {
       if (firstNull !== -1) expect(years.slice(firstNull).every((year) => year === null)).toBe(true);
     });
 
+    it("sorts by last search and last status change", async () => {
+      const pair = db
+        .prepare("SELECT release_id FROM releases ORDER BY release_id LIMIT 2")
+        .all() as { release_id: number }[];
+      const [olderRelease, newerRelease] = pair;
+      expect(olderRelease).toBeDefined();
+      expect(newerRelease).toBeDefined();
+      const olderSearch = "2024-01-01 10:00:00";
+      const newerSearch = "2025-06-01 10:00:00";
+      db.prepare(
+        `INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at, finished_at)
+         VALUES (?, 's1', 'a', 'completed', 0, ?, ?)`,
+      ).run(olderRelease!.release_id, olderSearch, olderSearch);
+      db.prepare(
+        `INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at, finished_at)
+         VALUES (?, 's2', 'b', 'completed', 0, ?, ?)`,
+      ).run(newerRelease!.release_id, newerSearch, newerSearch);
+      const bySearch = (
+        await app.inject({ method: "GET", url: "/api/releases?sort=searched&limit=500" })
+      ).json<ListReleasesResult>();
+      const idxOlder = bySearch.items.findIndex((item) => item.releaseId === olderRelease!.release_id);
+      const idxNewer = bySearch.items.findIndex((item) => item.releaseId === newerRelease!.release_id);
+      expect(idxNewer).toBeGreaterThan(-1);
+      expect(idxOlder).toBeGreaterThan(-1);
+      expect(idxNewer).toBeLessThan(idxOlder);
+
+      db.prepare("UPDATE releases SET updated_at = ? WHERE release_id = ?").run(
+        "2026-01-01 10:00:00",
+        olderRelease!.release_id,
+      );
+      db.prepare("UPDATE releases SET updated_at = ? WHERE release_id = ?").run(
+        "2025-01-01 10:00:00",
+        newerRelease!.release_id,
+      );
+      const byUpdated = (
+        await app.inject({ method: "GET", url: "/api/releases?sort=updated&limit=500" })
+      ).json<ListReleasesResult>();
+      const updatedOlder = byUpdated.items.findIndex((item) => item.releaseId === olderRelease!.release_id);
+      const updatedNewer = byUpdated.items.findIndex((item) => item.releaseId === newerRelease!.release_id);
+      expect(updatedOlder).toBeLessThan(updatedNewer);
+    });
+
     it("rejects an unknown sort instead of interpolating it", async () => {
       const response = await app.inject({ method: "GET", url: "/api/releases?sort=id;DROP TABLE releases" });
       expect(response.statusCode).toBe(400);
@@ -689,6 +731,60 @@ describe("releases API", () => {
         await app.inject({ method: "GET", url: "/api/releases?genres=Funk&genres=House" })
       ).json<ListReleasesResult>();
       expect(body.total).toBe(2);
+    });
+  });
+
+  describe("short albums", () => {
+    const TRACKS = JSON.stringify([
+      { position: "1", title: "One" },
+      { position: "2", title: "Two" },
+      { position: "3", title: "Three" },
+    ]);
+
+    // A downloaded release with a stored tracklist and the given files on disk.
+    const downloaded = (releaseId: number, files: readonly string[]): void => {
+      db.prepare("UPDATE releases SET status = 'downloaded', tracklist = ? WHERE release_id = ?").run(TRACKS, releaseId);
+      for (const name of files) {
+        db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, ?)").run(
+          `/lib/${releaseId}/${name}`,
+          releaseId,
+        );
+      }
+    };
+
+    it("counts only albums on disk that are short, and offers them as a list", async () => {
+      downloaded(1690915, ["01 One.flac"]);
+      downloaded(5617147, ["01 One.flac", "02 Two.flac", "03 Three.flac"]);
+
+      const body = (await app.inject({ method: "GET", url: "/api/releases?coverage=short" })).json<ListReleasesResult>();
+      expect(body.shortAlbumCount).toBe(1);
+      expect(body.items.map((item) => item.releaseId)).toEqual([1690915]);
+    });
+
+    it("reports the count on an unfiltered read so the tab can appear before it is clicked", async () => {
+      downloaded(1690915, ["01 One.flac"]);
+      const body = (await app.inject({ method: "GET", url: "/api/releases" })).json<ListReleasesResult>();
+      expect(body.shortAlbumCount).toBe(1);
+    });
+
+    it("is zero when every downloaded album is complete", async () => {
+      downloaded(5617147, ["01 One.flac", "02 Two.flac", "03 Three.flac"]);
+      const body = (await app.inject({ method: "GET", url: "/api/releases?coverage=short" })).json<ListReleasesResult>();
+      expect(body.shortAlbumCount).toBe(0);
+      expect(body.items).toHaveLength(0);
+    });
+
+    it("never calls an album short without a stored tracklist to measure against", async () => {
+      db.prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = 1690915").run();
+      db.prepare("INSERT INTO library_files (path, release_id) VALUES ('/lib/a.flac', 1690915)").run();
+      const body = (await app.inject({ method: "GET", url: "/api/releases?coverage=short" })).json<ListReleasesResult>();
+      expect(body.items).toHaveLength(0);
+    });
+
+    it("ignores an unknown coverage value rather than erroring", async () => {
+      const response = await app.inject({ method: "GET", url: "/api/releases?coverage=nonsense" });
+      expect(response.statusCode).toBe(200);
+      expect(response.json<ListReleasesResult>().total).toBe(RELEASES);
     });
   });
 });

@@ -8,9 +8,10 @@ import {
   type FailureReason,
 } from "../releases/failure-reason.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
-import { resetAutoRetryAttempts } from "./auto-retry.ts";
+import { resetAutoRetryAttempts, autoRetryDelayMs } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { syncIncompleteAlbumLane } from "../releases/incomplete-album.ts";
+import { albumTrackCoverage } from "../library/album-coverage.ts";
 import { clearMissingRelease, missingReleaseShouldFail, PHANTOM_DISK_FAILURE } from "./missing-file-debounce.ts";
 import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 
@@ -21,6 +22,8 @@ type StateCounts = {
   failed: number;
   total: number;
 };
+
+const pluralOf = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 const countStates = (deps: DownloadDeps, releaseId: number): StateCounts => {
   const rows = deps.db
@@ -58,6 +61,11 @@ const setStatus = (
 // completed and moved into the library. Any failed file leaves it failed until it is retried.
 export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
   const counts = countStates(deps, releaseId);
+  const attemptsUsed = (
+    deps.db.prepare("SELECT auto_retry_count FROM releases WHERE release_id = ?").get(releaseId) as
+      | { auto_retry_count: number }
+      | undefined
+  )?.auto_retry_count;
   if (counts.total === 0) return;
 
   if (counts.queued + counts.downloading > 0) {
@@ -76,7 +84,14 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     // than starting a second one that says the same thing again.
     const because = firstError?.error_message.replace(/(?:\.\s*)?Retry\.?$/, "") ?? "";
     const reason = because === "" ? "" : `: ${because.charAt(0).toLowerCase()}${because.slice(1)}`;
-    const next = loadAutoRetrySettings(deps.db).enabled ? "Trying again on its own." : "Retry to start them again.";
+    // Only promise a retry the engine will actually make. The wait doubles per attempt, so the number is the real
+    // next one rather than the flat setting, and a release out of attempts is left to a manual retry.
+    const settings = loadAutoRetrySettings(deps.db);
+    const attemptsLeft = (attemptsUsed ?? 0) < settings.maxAttempts;
+    const next =
+      settings.enabled && attemptsLeft
+        ? `Trying again in about ${Math.round(autoRetryDelayMs(settings, attemptsUsed ?? 0) / 60_000)} minutes.`
+        : "Retry to start them again.";
     // "1 of 3 tracks": the noun agrees with the total, not with the number that failed.
     const track = counts.total === 1 ? "track" : "tracks";
     const message = `${counts.failed} of ${counts.total} ${track} did not arrive${reason}. ${next}`;
@@ -100,11 +115,19 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     clearMissingRelease(releaseId);
     setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null, null);
     syncIncompleteAlbumLane(deps.db, releaseId);
+    // "All 1 files done" was true of the transfer set and false of the album. The count that matters to the
+    // reader is how much of the album is on disk now, so this reads coverage rather than the download rows.
+    const coverage = albumTrackCoverage(deps.db, releaseId);
+    const filed = `Filed ${pluralOf(counts.total, "file")} into ${result.libraryPath}`;
+    const short =
+      coverage !== null && coverage.covered < coverage.total
+        ? ` — ${coverage.covered} of ${coverage.total} tracks on disk, ${pluralOf(coverage.total - coverage.covered, "track")} still missing`
+        : "";
     logActivity(deps.db, {
       level: "info",
       scope: "library",
       releaseId,
-      message: `All ${counts.total} files done, moved to ${result.libraryPath}`,
+      message: `${filed}${short}`,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

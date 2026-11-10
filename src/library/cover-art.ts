@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import { resourcesDir } from "../paths.ts";
-import { audioFilesIn, claimedFolders, folderFor, type LibraryReleaseRow } from "./release-folder.ts";
+import { audioFilesIn, claimedFolders, folderFor, readFolderEntries, type LibraryReleaseRow } from "./release-folder.ts";
 
 // The cover goes inside the audio file, never beside it: a folder holds only music, and a track copied
 // anywhere on its own still shows its album. ffmpeg does that.
@@ -90,10 +90,13 @@ const run = (args: string[]): Promise<{ ok: boolean; output: string }> =>
 
 const extensionOf = (name: string): string => extname(name).toLowerCase();
 
-const imageFilesIn = (folder: string): string[] =>
-  readdirSync(folder, { withFileTypes: true })
+const imageFilesIn = (folder: string): string[] | null => {
+  const entries = readFolderEntries(folder);
+  if (entries === null) return null;
+  return entries
     .filter((entry) => entry.isFile() && IMAGE_EXTENSIONS.has(extensionOf(entry.name)))
     .map((entry) => entry.name);
+};
 
 // A second input must exist, so a null sink is all this needs: mapping the picture stream into it succeeds for
 // a file that carries one and fails for audio-only. That keeps the whole feature on the single bundled binary
@@ -151,7 +154,9 @@ const imageFor = async (
   fetchImpl: typeof fetch,
   scratch: string,
 ): Promise<string | null> => {
-  const existing = imageFilesIn(folder).sort()[0];
+  const listed = imageFilesIn(folder);
+  if (listed === null) return null;
+  const existing = listed.sort()[0];
   if (existing !== undefined) return join(folder, existing);
   for (const url of [row.coverUrl, row.thumbUrl]) {
     if (url === null) continue;
@@ -167,7 +172,9 @@ const imageFor = async (
 // Removes the loose images once the art is inside the audio. A folder whose files cannot hold a picture keeps
 // them, since deleting the only copy of the cover would be worse than a stray jpeg.
 const dropImages = (folder: string): void => {
-  for (const name of imageFilesIn(folder)) unlinkSync(join(folder, name));
+  const images = imageFilesIn(folder);
+  if (images === null) return;
+  for (const name of images) unlinkSync(join(folder, name));
 };
 
 // WAV, AIFF, AAC and Ogg cannot hold a picture, so such a folder gets the image beside the audio instead: the
@@ -187,6 +194,7 @@ const coverFolder = async (row: CoverRow, folder: string, fetchImpl: typeof fetc
   if (!existsSync(folder)) return "skipped";
 
   const audio = audioFilesIn(folder);
+  if (audio === null) return "failed";
   if (audio.length === 0) return "skipped";
 
   const bare: string[] = [];
@@ -217,7 +225,8 @@ const coverFolder = async (row: CoverRow, folder: string, fetchImpl: typeof fetc
 
   // Something cannot hold art (a WAV, or a container ffmpeg refused), so an image beside the audio is the
   // fallback. An image already there is left alone, which keeps a cover picked by hand.
-  const alreadyThere = imageFilesIn(folder).length > 0;
+  const images = imageFilesIn(folder);
+  const alreadyThere = images !== null && images.length > 0;
   const written = alreadyThere || image === null ? false : copyCoverBeside(folder, image);
   if (embedded > 0) return "embedded";
   if (written) return "written";

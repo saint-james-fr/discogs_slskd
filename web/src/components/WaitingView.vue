@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, ref, useTemplateRef, watch } from "vue";
 
-import type { HuntQueueCounts, ReleaseListItem } from "../../../src/releases/list-releases.ts";
+import type { HuntQueueCounts, ReleaseListItem, SortKey } from "../../../src/releases/list-releases.ts";
+import type { SortOption } from "../list-sort.ts";
+import SortSelect from "./SortSelect.vue";
 import type { IconName } from "../icons.ts";
 import type { StatusTone } from "../status-labels.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
@@ -26,9 +28,12 @@ const props = defineProps<{
   // False until the first response lands. Without it the queue paints "Queue is clear" for a frame on every cold
   // load, contradicting its own sidebar badge.
   loaded: boolean;
+  sort: SortKey;
+  sortOptions: SortOption[];
 }>();
 
 const emit = defineEmits<{
+  sort: [sort: SortKey];
   review: [releaseId: number];
   remove: [releaseIds: number[]];
   downloadBest: [releaseIds: number[]];
@@ -59,7 +64,7 @@ const GROUPS: Group[] = [
     label: "Ready",
     icon: "list",
     tone: "candidates",
-    hint: "These releases found a source. Download the best one for each, or open a row to choose yourself.",
+    hint: "Download the best source for each, or open a row to choose.",
     rowClick: "review",
     matches: (item) =>
       item.status === "candidates_found" && !item.allCandidatesBelowFloor && !item.hasContestedCandidates,
@@ -69,7 +74,7 @@ const GROUPS: Group[] = [
     label: "Queued",
     icon: "clock",
     tone: "waiting",
-    hint: "Waiting their turn. Remove one to take it out of the queue.",
+    hint: "Waiting their turn.",
     rowClick: "review",
     matches: (item) => item.status === "search_queued",
   },
@@ -78,7 +83,7 @@ const GROUPS: Group[] = [
     label: "Searching",
     icon: "search",
     tone: "active",
-    hint: "Looking for these on Soulseek now. Remove one to stop it.",
+    hint: "Searching Soulseek now.",
     rowClick: "review",
     matches: (item) => item.status === "searching",
   },
@@ -214,9 +219,9 @@ const removeSelected = (): void => {
   <section class="waiting">
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <div v-if="showGroupTabs" class="filter-toolbar hunt-filters">
-      <span id="waiting-filter" class="filter-label">Group</span>
-      <nav class="status-seg" aria-labelledby="waiting-filter">
+    <div v-if="showGroupTabs || items.length > 0" class="filter-toolbar hunt-filters">
+      <span v-if="showGroupTabs" id="waiting-filter" class="filter-label">Group</span>
+      <nav v-if="showGroupTabs" class="status-seg" aria-labelledby="waiting-filter">
         <template v-for="(group, index) in GROUPS" :key="group.key">
           <button
             v-if="group.key === DEFAULT_KEY || (countsByGroup[index] ?? 0) > 0"
@@ -231,6 +236,7 @@ const removeSelected = (): void => {
           </button>
         </template>
       </nav>
+      <SortSelect :sort="sort" :options="sortOptions" @pick="emit('sort', $event)" />
     </div>
 
     <ListActionBar

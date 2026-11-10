@@ -28,7 +28,9 @@
     "test:critical": "vitest run tests/critical-paths.test.ts",
     "hooks:install": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.web.json",
-    "ui:detect": "impeccable detect web/"
+    "ui:detect": "impeccable detect web/",
+    "scratch": "tsx scripts/scratch.ts",
+    "story:short-album": "tsx scripts/stories/short-album.ts"
   },
   "dependencies": {
     "@akabeko/music-metadata-editor": "^1.2.0",

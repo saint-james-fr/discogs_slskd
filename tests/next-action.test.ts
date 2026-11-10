@@ -101,4 +101,87 @@ describe("computeNextAction", () => {
     expect(next.kind).toBe("compare");
     expect(next.headline).toBe("Still missing tracks");
   });
+
+  describe("a downloaded album's count", () => {
+    const downloaded = (extra: {
+      coveredTracks?: number | null;
+      albumTracks?: number | null;
+      canFillGap?: boolean;
+    }) =>
+      computeNextAction({
+        status: RELEASE_STATUS.downloaded,
+        statusMessage: null,
+        hasCandidates: false,
+        allCandidatesBelowFloor: false,
+        hasContestedCandidates: false,
+        hasIncompleteAlbum: false,
+        candidateNote: null,
+        failureKind: null,
+        failureReason: null,
+        libraryPath: "/music/ep",
+        filesDone: null,
+        filesTotal: null,
+        ...extra,
+      });
+
+    it("names the gap against the album's own length", () => {
+      const next = downloaded({ coveredTracks: 1, albumTracks: 3 });
+      expect(next.headline).toBe("In library");
+      expect(next.detail).toBe("1 of 3 tracks");
+      expect(next.tone).toBe("warn");
+    });
+
+    it("keeps a complete album plain and green", () => {
+      const next = downloaded({ coveredTracks: 3, albumTracks: 3 });
+      expect(next.detail).toBe("3 tracks");
+      expect(next.tone).toBe("ok");
+    });
+
+    it("warns on a count with no denominator rather than claiming completeness", () => {
+      const next = downloaded({ coveredTracks: 2, albumTracks: null });
+      expect(next.detail).toBe("2 tracks");
+      expect(next.tone).toBe("warn");
+    });
+
+    it("offers the fix instead of a dead end when a source can still fill the gap", () => {
+      const next = downloaded({ coveredTracks: 1, albumTracks: 3, canFillGap: true });
+      expect(next.kind).toBe("fill_gap");
+      expect(next.detail).toBe("1 of 3 tracks");
+      expect(next.label).toBe("Download missing");
+      expect(next.tone).toBe("warn");
+    });
+
+    it("keeps Open folder when no source holds the missing tracks", () => {
+      const next = downloaded({ coveredTracks: 1, albumTracks: 3, canFillGap: false });
+      expect(next.kind).toBe("open_folder");
+      expect(next.label).toBe("Open folder");
+      expect(next.tone).toBe("warn");
+    });
+
+    it("never offers a gap action on a complete album", () => {
+      const next = downloaded({ coveredTracks: 3, albumTracks: 3, canFillGap: true });
+      expect(next.kind).toBe("open_folder");
+      expect(next.detail).toBe("3 tracks");
+      expect(next.tone).toBe("ok");
+    });
+
+    it("falls back to the download rows when coverage is unknown", () => {
+      const next = computeNextAction({
+        status: RELEASE_STATUS.downloaded,
+        statusMessage: null,
+        hasCandidates: false,
+        allCandidatesBelowFloor: false,
+        hasContestedCandidates: false,
+        hasIncompleteAlbum: false,
+        candidateNote: null,
+        failureKind: null,
+        failureReason: null,
+        libraryPath: "/music/ep",
+        filesDone: 3,
+        filesTotal: 3,
+      });
+      expect(next.detail).toBe("3 tracks");
+      expect(next.tone).toBe("ok");
+    });
+  });
 });

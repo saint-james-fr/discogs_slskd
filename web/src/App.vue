@@ -89,7 +89,7 @@ import {
 } from "./needs-you-lanes.ts";
 import { helpNavHref, type HelpNavTarget } from "./help-nav.ts";
 import { statisticsNavHref, type StatisticsNavTarget } from "./statistics-nav.ts";
-import { EMPTY_QUERY, parseListQuery, toSearch, type ListQuery } from "./query.ts";
+import { EMPTY_QUERY, parseListQuery, toSearch, type CoverageFilter, type ListQuery } from "./query.ts";
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
@@ -120,6 +120,16 @@ import { useVirtualWindowList } from "./use-virtual-window-list.ts";
 import { useListDensity } from "./use-list-density.ts";
 import ListActionBar from "./components/ListActionBar.vue";
 import RailMenuBranch from "./components/RailMenuBranch.vue";
+import SortSelect from "./components/SortSelect.vue";
+import {
+  defaultSortForHuntQueue,
+  defaultSortForNeedsYou,
+  defaultSortForTransfers,
+  sortOptionsForHuntQueue,
+  sortOptionsForLibrary,
+  sortOptionsForNeedsYou,
+  sortOptionsForTransfers,
+} from "./list-sort.ts";
 
 const toast = createToastApi();
 provideToast(toast);
@@ -184,6 +194,9 @@ const genreFilter = ref<string[]>(initialQuery.query.genres);
 const styleFilter = ref<string[]>(initialQuery.query.styles);
 // "all", or one entry of LETTER_OPTIONS.
 const letterFilter = ref(initialQuery.query.letter);
+// Narrows the Collection to albums on disk that are short of their tracklist. It sits beside the status tabs
+// rather than in the lane list: the user comes back to it from the In library tab, it is not a destination.
+const coverageFilter = ref<CoverageFilter | undefined>(initialQuery.query.coverage);
 const sortKey = ref<SortKey>(initialQuery.query.sort);
 
 const items = ref<ReleaseListItem[]>([]);
@@ -198,6 +211,9 @@ const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
 const styleCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
+// How many albums on disk are short of their tracklist. Null until the first list read, and on views that do
+// not compute it, so the tab simply does not appear rather than claiming zero.
+const shortAlbumCount = ref<number | null>(null);
 const needsYouLane = ref<InboxLane>(
   parseNeedsYouLane(window.location.pathname) ?? "contested",
 );
@@ -561,6 +577,7 @@ const buildQuery = (): ReleasesQuery => {
   if (genreFilter.value.length > 0) query.genres = genreFilter.value;
   if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
+  if (coverageFilter.value === "short") query.coverage = "short";
   if (isLibraryView.value && (isFacetsOpen.value || hasActiveFacet.value)) query.facets = true;
   else query.facets = false;
   if (isHuntTransfers.value) {
@@ -578,6 +595,7 @@ const currentQuery = (): ListQuery => ({
   genres: genreFilter.value,
   styles: styleFilter.value,
   status: statusFilter.value,
+  ...(coverageFilter.value === "short" ? { coverage: "short" as const } : {}),
   sort: sortKey.value,
   page: page.value,
 });
@@ -617,6 +635,8 @@ const syncCanonicalPath = (): void => {
 
 const showHuntStage = (stage: HuntStage): void => {
   huntStage.value = stage;
+  if (stage === "queue") sortKey.value = defaultSortForHuntQueue();
+  else if (stage === "transfers") sortKey.value = defaultSortForTransfers();
   if (stage === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
     statusFilter.value = "all";
   }
@@ -651,6 +671,7 @@ const loadWaiting = async (): Promise<void> => {
         limit: WAITING_PAGE_SIZE,
         offset,
         facets: false,
+        sort: sortKey.value,
       });
       total = result.total;
       huntQueueCounts = result.huntQueueCounts;
@@ -693,6 +714,7 @@ const load = async (options?: LoadOptions): Promise<void> => {
     genreCounts.value = result.genreCounts;
     styleCounts.value = result.styleCounts;
     collectionTotal.value = result.collectionTotal;
+    shortAlbumCount.value = result.shortAlbumCount ?? null;
     // A status change can shrink the list past the current page. Jump to the last page instead.
     if (result.items.length === 0 && page.value > totalPages.value) {
       page.value = totalPages.value;
@@ -733,7 +755,14 @@ const resetToFirstPage = (): void => {
 
 const debouncedReset = useDebounceFn(resetToFirstPage, 250);
 
-watch([statusFilter, decadeFilter, genreFilter, styleFilter, letterFilter, sortKey, pageSize], resetToFirstPage);
+watch([statusFilter, coverageFilter, decadeFilter, genreFilter, styleFilter, letterFilter, pageSize], resetToFirstPage);
+watch(sortKey, () => {
+  page.value = 1;
+  writeUrl();
+  startPageLoad();
+  void loadWaiting();
+  refreshToken.value += 1;
+});
 watch(searchText, () => debouncedReset());
 
 // The address bar follows the page number too, including the jump to the last page in load().
@@ -787,12 +816,13 @@ const visibleStyles = computed(() =>
   genreFilter.value.length === 0 ? [] : optionList(styleCounts.value, styleFilter.value, STYLE_ROW_LIMIT),
 );
 
-const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: "artist", label: "Artist" },
-  { value: "title", label: "Title" },
-  { value: "year", label: "Year" },
-  { value: "added", label: "Recently added" },
-];
+const listSortOptions = computed(() => {
+  if (isLibraryView.value) return sortOptionsForLibrary();
+  if (isHuntTransfers.value) return sortOptionsForTransfers(statusFilter.value);
+  if (isHuntQueue.value) return sortOptionsForHuntQueue();
+  if (isNeedsYouView.value) return sortOptionsForNeedsYou(needsYouLane.value);
+  return sortOptionsForLibrary();
+});
 
 // The Library's status tabs: the whole collection, what is still untouched, and what is on disk.
 const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
@@ -1079,6 +1109,7 @@ const showNeedsYouLane = (lane: InboxLane): void => {
   // would count ids nothing can act on.
   if (lane !== needsYouLane.value) clearSelection();
   needsYouLane.value = lane;
+  sortKey.value = defaultSortForNeedsYou(lane);
   const path = pathOfNeedsYouLane(lane);
   if (view.value !== "needs-you") {
     window.history.pushState(null, "", path);
@@ -1420,6 +1451,14 @@ const cancelDownloadAction = async (releaseId: number): Promise<void> => {
 
 const pickStatus = (status: ReleaseStatus | "all"): void => {
   statusFilter.value = status;
+  // Choosing a status tab is choosing the whole of it, so the coverage narrowing drops away. The "N short" tab
+  // below sets both itself.
+  coverageFilter.value = undefined;
+};
+
+const pickShortAlbums = (): void => {
+  statusFilter.value = "downloaded";
+  coverageFilter.value = "short";
 };
 
 const pickSort = (sort: SortKey): void => {
@@ -1438,6 +1477,11 @@ const activate = (next: AppView, restore = false): void => {
   if (!restore) {
     statusFilter.value = "all";
     page.value = 1;
+    if (next === "library") sortKey.value = "artist";
+    else if (next === "hunt") {
+      if (huntStage.value === "queue") sortKey.value = defaultSortForHuntQueue();
+      else if (huntStage.value === "transfers") sortKey.value = defaultSortForTransfers();
+    } else if (next === "needs-you") sortKey.value = defaultSortForNeedsYou(needsYouLane.value);
   }
   writeUrl();
   if (next !== "settings") void refreshAll();
@@ -1702,6 +1746,14 @@ const applyRoute = (): void => {
   if (next === "hunt" && huntStage.value === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
     statusFilter.value = "all";
   }
+  // No ?sort= means the lane/stage picks the default (Collection keeps artist).
+  if (!new URLSearchParams(routeSearch).has("sort")) {
+    if (next === "needs-you") sortKey.value = defaultSortForNeedsYou(needsYouLane.value);
+    else if (next === "hunt") {
+      if (huntStage.value === "queue") sortKey.value = defaultSortForHuntQueue();
+      else if (huntStage.value === "transfers") sortKey.value = defaultSortForTransfers();
+    }
+  }
   activate(next, true);
   syncCanonicalPath();
 };
@@ -1714,6 +1766,7 @@ const applyQuery = (query: ListQuery): void => {
   genreFilter.value = query.genres;
   styleFilter.value = query.styles;
   statusFilter.value = query.status;
+  coverageFilter.value = query.coverage;
   sortKey.value = query.sort;
   page.value = query.page;
   startPageLoad();
@@ -2151,8 +2204,11 @@ const leaveSetup = async (): Promise<void> => {
       :counts="inboxCounts"
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
+      :sort="sortKey"
+      :sort-options="listSortOptions"
       :selected="selected"
       :notice="batchNotice"
+      @sort="pickSort"
       @search="searchManually"
       @retry="retryRow"
       @review="openReview"
@@ -2201,13 +2257,11 @@ const leaveSetup = async (): Promise<void> => {
             {{ tab.label }} <span class="count">{{ downloadTabCount(tab.value) }}</span>
           </button>
         </nav>
+        <SortSelect :sort="sortKey" :options="listSortOptions" @pick="pickSort" />
       </div>
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
       <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
-      <ListActionBar
-        v-if="transferItems.length > 0"
-        hint="Open a row to review sources and files. Cancel stops a queued or in-progress transfer."
-      >
+      <ListActionBar v-if="transferItems.length > 0">
         <button
           v-if="failedTransferIds.length > 0"
           type="button"
@@ -2268,6 +2322,9 @@ const leaveSetup = async (): Promise<void> => {
         :group-counts="waitingGroupCounts"
         :loaded="waitingLoaded"
         :notice="batchNotice"
+        :sort="sortKey"
+        :sort-options="listSortOptions"
+        @sort="pickSort"
         @review="openReview"
         @remove="removeFromSearchAction"
         @download-best="downloadBest"
@@ -2310,18 +2367,24 @@ const leaveSetup = async (): Promise<void> => {
             v-for="tab in COLLECTION_TABS"
             :key="tab.value"
             type="button"
-            :aria-pressed="statusFilter === tab.value"
+            :aria-pressed="coverageFilter === undefined && statusFilter === tab.value"
             @click="pickStatus(tab.value)"
           >
             {{ tab.label }} <span class="count">{{ countFor(tab.value).toLocaleString() }}</span>
           </button>
+          <!-- The way back to a gap the user scrolled past. Only shown when there is one, so it is never a tab
+               that leads nowhere; it narrows the In library list rather than opening a lane. -->
+          <button
+            v-if="(shortAlbumCount ?? 0) > 0"
+            type="button"
+            class="status-seg-extra"
+            :aria-pressed="coverageFilter === 'short'"
+            @click="pickShortAlbums"
+          >
+            Short albums <span class="count">{{ (shortAlbumCount ?? 0).toLocaleString() }}</span>
+          </button>
         </nav>
-        <label class="sort-field">
-          <span class="muted">Sort</span>
-          <select :value="sortKey" aria-label="Sort releases" @change="pickSort(($event.target as HTMLSelectElement).value as SortKey)">
-            <option v-for="option in SORT_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
+        <SortSelect :sort="sortKey" :options="listSortOptions" @pick="pickSort" />
       </div>
 
       <div v-if="isFacetsOpen || hasActiveFacet" class="facets-panel">
@@ -2419,9 +2482,6 @@ const leaveSetup = async (): Promise<void> => {
       <div v-if="pageSummary.length > 0 || items.length > 0 || total > 0" class="library-list-head">
         <PageSummaryStrip v-if="pageSummary.length > 0" :items="pageSummary" />
         <ListActionBar v-if="items.length > 0 || total > 0" :density="items.length > 0">
-        <template #hint>
-          <p class="hint">Queues every record this filter matches, not only the page on screen.</p>
-        </template>
         <button
           type="button"
           class="primary compact"
@@ -2429,7 +2489,7 @@ const leaveSetup = async (): Promise<void> => {
           @click="confirmHuntAll"
         >
           <AppIcon name="search" />
-          Hunt everything shown · {{ total.toLocaleString() }}
+          Hunt all matching · {{ total.toLocaleString() }}
         </button>
       </ListActionBar>
       </div>
@@ -2455,6 +2515,7 @@ const leaveSetup = async (): Promise<void> => {
           @manual-search="(query) => searchManually(entry.data.releaseId, query)"
           @review="openReview(entry.data.releaseId)"
           @open-folder="openFolderOfRelease(entry.data.releaseId)"
+          @fill-gap="openReview(entry.data.releaseId)"
           @retry="retryRow(entry.data.releaseId)"
         />
       </ul>

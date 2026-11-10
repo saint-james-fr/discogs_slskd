@@ -6,6 +6,7 @@ import { earliestMovesOnByRelease, type MovesOn, type MovesOnKind, type QueuedMo
 import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf, isStalled } from "../downloads/transfer-progress.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
+import { coverTracklist } from "../discogs/tracklist.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { isContested } from "../search/resolution.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
@@ -44,6 +45,10 @@ export type CandidateView = {
   isChosen: boolean;
   // Sits below the quality floor from Settings, in that preference order. Still listed and queueable, just flagged.
   isBelowFloor: boolean;
+  // Files this candidate holds that the library does not yet have, matched by Discogs title when the release
+  // has a tracklist and by file name otherwise. Empty means every file here is already on disk. Drives the
+  // per-track picker: the missing ones are the only ones worth queueing.
+  missingFileIds: number[];
   check: CandidateCheck;
   files: CandidateFileView[];
 };
@@ -248,6 +253,34 @@ export const getReleaseDetail = (
     db.prepare("SELECT COUNT(*) AS n FROM library_files WHERE release_id = ?").get(releaseId) as { n: number }
   ).n;
 
+  // Which of a candidate's files the library still lacks. Matching by file name alone misses the usual shape
+  // ("01 Artist - Title.flac" on the wire, "Artist - Title/01 Title.flac" on disk), so this uses the same
+  // coverTracklist rule that decides album completeness: a file is wanted when the track position it fills is
+  // one the library does not cover. Without a stored tracklist there is nothing to match titles against, so
+  // every file is wanted and the picker behaves exactly as it did before.
+  const storedTracklist = readStoredTracklist(release.tracklist);
+  const libraryPaths = (
+    db.prepare("SELECT path FROM library_files WHERE release_id = ? ORDER BY path").all(releaseId) as { path: string }[]
+  ).map((entry) => entry.path);
+  const ownedPositions = new Set(
+    storedTracklist === null
+      ? []
+      : coverTracklist(storedTracklist, libraryPaths.map((path) => ({ remoteFilename: path })))
+          .filter((track) => track.covered)
+          .map((track) => track.position),
+  );
+  const missingFileIdsOf = (files: readonly CandidateFileView[]): number[] => {
+    if (storedTracklist === null || storedTracklist.length === 0) return files.map((file) => file.id);
+    const filedByPosition = coverTracklist(
+      storedTracklist,
+      files.map((file) => ({ remoteFilename: file.remoteFilename })),
+    ).filter((track) => track.covered && track.remoteFilename !== null);
+    const wantedNames = new Set(
+      filedByPosition.filter((track) => !ownedPositions.has(track.position)).map((track) => track.remoteFilename),
+    );
+    return files.filter((file) => wantedNames.has(file.remoteFilename)).map((file) => file.id);
+  };
+
   return {
     release: {
       releaseId: release.release_id,
@@ -294,6 +327,7 @@ export const getReleaseDetail = (
       matchStrength: row.match_strength,
       isChosen: row.is_chosen === 1,
       isBelowFloor: isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier),
+      missingFileIds: missingFileIdsOf(filesByCandidate.get(row.id) ?? []),
       check: {
         verdict: toCheckVerdict(row.check_verdict),
         checkedFiles: row.check_checked_files ?? 0,

@@ -132,6 +132,12 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+
+  /* A tab that wraps onto a line of its own would stretch the full width and read as a stray button rather than
+     a fourth tab. It keeps its natural size and sits at the start of the line. */
+  .status-seg .status-seg-extra {
+    flex: 0 0 auto;
+  }
 }
 
 @media (max-width: 720px) {

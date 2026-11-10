@@ -28,6 +28,7 @@ import MovesOnCountdown from "./MovesOnCountdown.vue";
 import StatusPill from "./StatusPill.vue";
 import { actionEligibilityKey } from "../composables/action-eligibility-context.ts";
 import { releaseActionEligibility } from "../../../src/releases/action-eligibility.ts";
+import { BLOCK_REASON, blockReasonSentence } from "../../../src/releases/reason-labels.ts";
 
 const props = defineProps<{
   releaseId: number;
@@ -62,7 +63,8 @@ const chosenFileIds = ref<Set<number>>(new Set());
 
 const status = computed(() => detail.value?.release.status ?? "not_searched");
 const eligibilitySurface = inject(actionEligibilityKey, null);
-// A finished release can take another source. Failed downloads can be replaced with a different folder or mix.
+// A finished release can take another source, and failed downloads can be replaced. Both go through the
+// per-track picker: the folder button would re-queue files already on disk (see queueFolder below).
 const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded", "failed"];
 
 const panelEligibilityInput = computed(() => ({
@@ -100,6 +102,18 @@ const canQueue = computed(
 );
 const queueBlockReason = computed(() => queueEligibility.value.reason);
 const retryBlockReason = computed(() => retryEligibility.value.reason);
+
+// The folder button downloads every file in the folder, which on a release that already has tracks on disk means
+// re-downloading them and filing duplicates beside them. So it is only offered where nothing is on disk yet; past
+// that, the per-track picker is the control and it ticks exactly the files the library lacks.
+const canQueueFolder = computed(() => canQueue.value && libraryFileCount.value === 0);
+const folderBlockReason = computed(() => {
+  if (libraryFileCount.value > 0) return blockReasonSentence(BLOCK_REASON.open_the_source);
+  return queueBlockReason.value;
+});
+
+// A candidate is worth opening while it holds at least one file the library does not have.
+const canPickTracks = computed(() => !isBusy.value && QUEUEABLE_STATUSES.includes(status.value));
 const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
 const hasFailedDownloads = computed(() => detail.value?.downloads.some((row) => row.state === "failed") ?? false);
 
@@ -246,13 +260,61 @@ const queueTracks = (candidate: CandidateView): Promise<void> =>
 
 const retry = (): Promise<void> => runAction(() => retryDownloads(props.releaseId));
 
+// Which source to fetch a failed track from: the best candidate holding the same file name that is not the peer
+// that just failed. Rank order is the search's own, so the first match is the one "Download best" would pick.
+const sourceForFailed = (row: DownloadView): CandidateView | null => {
+  const failedName = row.name;
+  for (const candidate of candidates.value) {
+    if (candidate.username === row.peerUsername) continue;
+    const file = candidate.files.find((entry) => entry.name === failedName);
+    if (file !== undefined) return candidate;
+  }
+  return null;
+};
+
+const redownloadTrack = async (row: DownloadView): Promise<void> => {
+  const candidate = sourceForFailed(row);
+  if (candidate === null) return;
+  const file = candidate.files.find((entry) => entry.name === row.name);
+  if (file === undefined) return;
+  await runAction(() => queueDownload(props.releaseId, { candidateId: candidate.id, fileIds: [file.id] }));
+};
+
 const toggleTracks = (candidate: CandidateView): void => {
   if (openCandidateId.value === candidate.id) {
     openCandidateId.value = null;
     return;
   }
   openCandidateId.value = candidate.id;
-  chosenFileIds.value = new Set();
+  // Ticking the files the library lacks, so opening a source on a short album lands on the useful ones instead
+  // of asking the user to work out which of nine filenames is missing.
+  chosenFileIds.value = new Set(candidate.missingFileIds);
+};
+
+// The picker opens with the missing files already ticked, so "select all" and "select only the missing" are the
+// same control in two states, not two buttons. Side by side they read as one run-on sentence ("Select all Select
+// the 2 you are missing"), which is why this is a single toggle whose label says what it will do next.
+const openCandidate = computed(() => candidates.value.find((candidate) => candidate.id === openCandidateId.value) ?? null);
+const selectsEverything = computed(() => {
+  const candidate = openCandidate.value;
+  if (candidate === null) return false;
+  return candidate.files.length > 0 && chosenFileIds.value.size >= candidate.files.length;
+});
+
+const selectToggleLabel = computed(() => {
+  const candidate = openCandidate.value;
+  if (candidate === null) return "";
+  const missing = candidate.missingFileIds.length;
+  if (missing === 0 || missing >= candidate.files.length) return "";
+  return selectsEverything.value
+    ? `Select only the ${missing} missing`
+    : `Select all ${candidate.files.length}`;
+});
+
+const toggleSelection = (candidate: CandidateView): void => {
+  chosenFileIds.value = selectsEverything.value
+    ? new Set(candidate.missingFileIds)
+    : new Set(candidate.files.map((file) => file.id));
 };
 
 const toggleFile = (fileId: number): void => {
@@ -263,10 +325,6 @@ const toggleFile = (fileId: number): void => {
     next.add(fileId);
   }
   chosenFileIds.value = next;
-};
-
-const selectAllTracks = (candidate: CandidateView): void => {
-  chosenFileIds.value = new Set(candidate.files.map((file) => file.id));
 };
 
 // "3.2 MB / 8.0 MB · 40%". Empty until slskd has reported bytes for the file.
@@ -427,6 +485,19 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           </div>
           <span v-if="entry.row.stalled" class="warning small">Nothing has arrived for a while.</span>
           <span v-if="entry.row.errorMessage" class="error small">{{ trackError(entry.row.errorMessage) }}</span>
+          <!-- The one move worth having from here: this exact track failed, so fetch it from the best source
+               that still has it, instead of hunting the whole album again. -->
+          <button
+            v-if="entry.row.state === 'failed' && sourceForFailed(entry.row) !== null"
+            type="button"
+            class="compact link get-track"
+            :disabled="isBusy"
+            :title="`Get this track from ${sourceForFailed(entry.row)?.username}`"
+            @click="redownloadTrack(entry.row)"
+          >
+            <AppIcon name="download" />
+            <span class="get-track-text">Get this track from {{ sourceForFailed(entry.row)?.username }}</span>
+          </button>
         </li>
       </ul>
     </section>
@@ -479,8 +550,8 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
                     type="button"
                     class="icon-button"
                     aria-label="Download this source"
-                    :disabled="!canQueue"
-                    :title="queueBlockReason ?? 'Download this source'"
+                    :disabled="!canQueueFolder"
+                    :title="folderBlockReason ?? 'Download this source'"
                     @click="queueFolder(candidate)"
                   >
                     <AppIcon name="download" />
@@ -508,22 +579,28 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           </div>
 
           <div v-if="openCandidateId === candidate.id" :id="`tracks-${candidate.id}`" class="tracks" @click.stop>
-            <div class="actions">
-              <button type="button" class="link" :disabled="!canQueue" @click="selectAllTracks(candidate)">
-                Select all
+            <div v-if="selectToggleLabel !== ''" class="actions">
+              <button type="button" class="link" :disabled="!canPickTracks" @click="toggleSelection(candidate)">
+                {{ selectToggleLabel }}
               </button>
             </div>
-            <label v-for="file in candidate.files" :key="file.id" class="track">
+            <label
+              v-for="file in candidate.files"
+              :key="file.id"
+              class="track"
+              :class="{ wanted: candidate.missingFileIds.includes(file.id) }"
+            >
               <input
                 type="checkbox"
                 :checked="chosenFileIds.has(file.id)"
-                :disabled="!canQueue"
+                :disabled="!canPickTracks"
                 @change="toggleFile(file.id)"
               />
               <span class="name">{{ file.name }}</span>
               <span class="meta">
                 {{ formatBytes(file.size) }}
                 <span v-if="file.bitRate !== null">· {{ file.bitRate }} kbps</span>
+                <span v-if="!candidate.missingFileIds.includes(file.id)" class="muted"> · in your library</span>
                 <span v-if="fileCheckNote(file)" :class="file.check === 'contradicted' ? 'suspect-text' : 'warning-text'">
                   · {{ fileCheckNote(file) }}
                 </span>
@@ -532,7 +609,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
             <button
               type="button"
               class="primary"
-              :disabled="!canQueue || chosenFileIds.size === 0"
+              :disabled="!canPickTracks || chosenFileIds.size === 0"
               @click="queueTracks(candidate)"
             >
               <AppIcon name="download" />
@@ -899,6 +976,20 @@ h3 {
   grid-column: 1 / -1;
   justify-self: start;
   max-width: 100%;
+}
+/* The peer's name is arbitrary text, so the button may not size to it: it takes the row's width and ellipses,
+   rather than pushing past the panel edge the way an unbounded username would. */
+.downloads li > .get-track {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+}
+.get-track-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .progress {
   grid-column: 1 / -1;

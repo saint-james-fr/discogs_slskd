@@ -41,6 +41,7 @@ const emit = defineEmits<{
   downloadBest: [];
   resolve: [];
   retry: [];
+  fillGap: [];
 }>();
 
 const attrs = useAttrs();
@@ -208,6 +209,9 @@ const onPrimaryAction = (): void => {
     case "open_folder":
       emit("openFolder");
       break;
+    case "fill_gap":
+      emit("fillGap");
+      break;
     case "review":
       emit("review");
       break;
@@ -222,6 +226,7 @@ const PRIMARY_ACTION_KINDS = new Set([
   "take_anyway",
   "compare",
   "try_peer",
+  "fill_gap",
 ]);
 
 const actionButtonClass = computed(() =>

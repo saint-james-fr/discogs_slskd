@@ -2,7 +2,9 @@
 import { computed, inject, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import type { InboxCounts, InboxLane, RetryableInboxLane } from "../../../src/releases/inbox-lanes.ts";
-import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
+import type { ReleaseListItem, SortKey } from "../../../src/releases/list-releases.ts";
+import type { SortOption } from "../list-sort.ts";
+import SortSelect from "./SortSelect.vue";
 import {
   failureReasonLabel,
   libraryMoveUserHint,
@@ -35,9 +37,12 @@ const props = defineProps<{
   busy: boolean;
   notice: string | null;
   selected: ReadonlySet<number>;
+  sort: SortKey;
+  sortOptions: SortOption[];
 }>();
 
 const emit = defineEmits<{
+  sort: [sort: SortKey];
   search: [releaseId: number, query: string];
   retry: [releaseId: number];
   review: [releaseId: number];
@@ -96,6 +101,7 @@ const load = async (): Promise<void> => {
       limit: NEEDS_YOU_LIMIT,
       offset: 0,
       facets: false,
+      sort: props.sort,
     });
     items.value = result.items;
     loadError.value = null;
@@ -110,6 +116,7 @@ const load = async (): Promise<void> => {
 };
 
 watch(() => props.lane, () => void load());
+watch(() => props.sort, () => void load());
 watch(
   () => props.refreshToken,
   () => {
@@ -276,6 +283,10 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         </button>
         <button type="button" class="compact" @click="emit('openSettings')">Library folder…</button>
       </div>
+    </div>
+
+    <div class="filter-toolbar hunt-filters">
+      <SortSelect :sort="sort" :options="sortOptions" @pick="emit('sort', $event)" />
     </div>
 
     <ListActionBar

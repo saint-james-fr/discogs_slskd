@@ -108,6 +108,7 @@ type FolderTagResult = "tagged" | "skipped" | "failed";
 const tagReleaseFolder = async (row: TagRow, folder: string, tracklist: readonly TracklistEntry[]): Promise<FolderTagResult> => {
   if (!existsSync(folder)) return "skipped";
   const names = audioFilesIn(folder);
+  if (names === null) return "failed";
   if (names.length === 0) return "skipped";
 
   let tagged = 0;

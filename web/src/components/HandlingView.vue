@@ -92,11 +92,7 @@ onMounted(() => {
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-    <ListActionBar
-      v-if="items.length > 0"
-      hint="These are retrying on their own, with a longer wait each time. Try now to start one immediately."
-      :density="true"
-    />
+    <ListActionBar v-if="items.length > 0" :density="true" />
 
     <ul
       v-if="items.length > 0"

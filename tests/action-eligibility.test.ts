@@ -27,13 +27,15 @@ describe("releaseActionEligibility", () => {
       ctx(),
     );
     expect(result.allowed).toBe(false);
-    expect(result.reason).toBe("Downloading");
+    expect(result.reasonKey).toBe("busy_downloading");
+    expect(result.reason).toBe("Downloading now.");
   });
 
   it("blocks bulk pending retry", () => {
     const result = releaseActionEligibility(base(), "retry", ctx([1], []));
     expect(result.allowed).toBe(false);
-    expect(result.reason).toBe("In bulk retry.");
+    expect(result.reasonKey).toBe("in_bulk_retry");
+    expect(result.reason).toBe("Already waiting in a bulk retry.");
   });
 
   it("allows failed retry when idle", () => {
@@ -48,7 +50,8 @@ describe("releaseActionEligibility", () => {
       { onHandlingView: true },
     );
     expect(result.allowed).toBe(false);
-    expect(result.reason).toBe("Search queued (auto)");
+    expect(result.reasonKey).toBe("busy_search_queued_auto");
+    expect(result.reason).toBe("Queued for search, by auto-hunt.");
   });
 
   it("partitions selection", () => {

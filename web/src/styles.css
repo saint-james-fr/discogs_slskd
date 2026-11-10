@@ -362,6 +362,15 @@ progress {
   align-self: center;
 }
 
+.filter-toolbar .sort-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: var(--control-font);
+}
+
 .library-incident-banner {
   display: flex;
   flex-wrap: wrap;

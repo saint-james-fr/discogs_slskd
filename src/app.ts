@@ -1545,6 +1545,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const includeFacets = query["facets"] !== "0";
     const facetSummary = query["facetSummary"] === "1";
     const huntQueue = query["huntQueue"] === "1" || query["huntQueue"] === "true";
+    // ?coverage=short narrows the Collection to albums on disk that are short of their stored tracklist. Anything
+    // else is ignored rather than erroring, the same way an unknown URL value is dropped on the browser side.
+    const shortAlbumsOnly = query["coverage"] === "short";
 
     const laneParam = query["lane"];
     let lane: InboxLane | undefined;
@@ -1587,6 +1590,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       includeFacets,
       ...(lane !== undefined ? { lane } : {}),
       ...(huntQueue ? { huntQueue: true } : {}),
+      ...(shortAlbumsOnly ? { shortAlbumsOnly: true } : {}),
     };
     const needsLiveDownloads = listReleasesNeedsLiveDownloads(listQuery);
     const liveScope = needsLiveDownloads ? { releaseIds: releaseIdsForListPage(db, listQuery) } : undefined;
