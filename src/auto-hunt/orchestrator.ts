@@ -22,12 +22,22 @@ export type AutoHuntCounts = {
   needSearch: number;
   searching: number;
   needDownload: number;
+  transferring: number;
   diskBlocking: boolean;
   pathsBlocking: boolean;
 };
 
+// What the badge should say: `done` means nothing left to search in scope and no scoped transfer
+// still in flight (remaining candidates_found need a human call — below floor or contested — so they don't block it).
+export type AutoHuntPhase = "off" | "running" | "paused" | "done";
+
 export type AutoHuntOrchestrator = {
-  snapshot: () => AutoHuntSettings & { counts: AutoHuntCounts; scopeTotal: number; pausedReason: string | null };
+  snapshot: () => AutoHuntSettings & {
+    counts: AutoHuntCounts;
+    scopeTotal: number;
+    pausedReason: string | null;
+    phase: AutoHuntPhase;
+  };
   onBoot: () => void;
   onEnabledTurnedOn: () => void;
   onEnabledTurnedOff: () => FlushSearchQueueResult;
@@ -144,15 +154,24 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
             : diskBlocking
               ? "Disk space guard: not enough free space for auto hunts and downloads."
               : null;
+      const counts: AutoHuntCounts = {
+        ...autoHuntCounts(deps.db, current.filter),
+        diskBlocking,
+        pathsBlocking,
+      };
+      const phase: AutoHuntPhase = !current.enabled
+        ? "off"
+        : pausedReason !== null
+          ? "paused"
+          : counts.needSearch === 0 && counts.searching === 0 && counts.transferring === 0
+            ? "done"
+            : "running";
       return {
         ...current,
-        counts: {
-          ...autoHuntCounts(deps.db, current.filter),
-          diskBlocking,
-          pathsBlocking,
-        },
+        counts,
         scopeTotal,
         pausedReason,
+        phase,
       };
     },
 

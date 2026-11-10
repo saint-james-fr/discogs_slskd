@@ -13,7 +13,8 @@ export type InboxLane =
   | "incomplete_album"
   | "search_failed"
   | "download_gave_up"
-  | "handling";
+  | "handling"
+  | "searched_no_match";
 
 export const INBOX_LANES: readonly InboxLane[] = [
   "library",
@@ -23,7 +24,12 @@ export const INBOX_LANES: readonly InboxLane[] = [
   "search_failed",
   "download_gave_up",
   "handling",
+  "searched_no_match",
 ] as const;
+
+// Backlog, not an alarm: the hunt ran and found nothing, so it is listed but never added to the Needs-you
+// badge. A lane of hundreds of settled records would drown the rows that actually need a decision.
+export const BACKLOG_LANES: ReadonlySet<InboxLane> = new Set(["searched_no_match"]);
 
 export const isInboxLaneName = (value: string): value is InboxLane =>
   (INBOX_LANES as readonly string[]).includes(value);
@@ -36,6 +42,7 @@ export type InboxCounts = {
   search_failed: number;
   download_gave_up: number;
   handling: number;
+  searched_no_match: number;
   needsYou: number;
 };
 
@@ -77,6 +84,8 @@ export const inboxLaneClauses = (
       return [{ sql: "status = 'candidates_found'", params: [] }];
     case "incomplete_album":
       return [{ sql: "status = 'downloaded'", params: [] }];
+    case "searched_no_match":
+      return [{ sql: "status = 'no_good_match'", params: [] }];
     default: {
       const _exhaustive: never = lane;
       return _exhaustive;
@@ -84,10 +93,10 @@ export const inboxLaneClauses = (
   }
 };
 
-export type RetryableInboxLane = "library" | "search_failed" | "download_gave_up";
+export type RetryableInboxLane = "library" | "search_failed" | "download_gave_up" | "searched_no_match";
 
 export const isRetryableInboxLane = (lane: string): lane is RetryableInboxLane =>
-  lane === "library" || lane === "search_failed" || lane === "download_gave_up";
+  lane === "library" || lane === "search_failed" || lane === "download_gave_up" || lane === "searched_no_match";
 
 export const releaseIdsInInboxLane = (db: DatabaseSync, lane: RetryableInboxLane): number[] => {
   const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
@@ -156,6 +165,8 @@ export const isInboxLane = (
         input.autoRetryCount < maxAutoRetryAttempts &&
         input.failureReason !== FAILURE_REASON.library_move
       );
+    case "searched_no_match":
+      return input.status === "no_good_match";
     default: {
       const _exhaustive: never = lane;
       return _exhaustive;

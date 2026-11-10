@@ -54,6 +54,7 @@ onMounted(load);
 const enrichment = computed(() => snapshot.value?.enrichment ?? null);
 const rates = computed(() => snapshot.value?.rates ?? null);
 const funnel = computed(() => snapshot.value?.funnel ?? null);
+const accounting = computed(() => snapshot.value?.accounting ?? null);
 const genres = computed(() => snapshot.value?.genres ?? []);
 const failures = computed(() => snapshot.value?.failures ?? null);
 const qualityTiers = computed(() => snapshot.value?.qualityTiers ?? []);
@@ -290,6 +291,22 @@ const qualityChart = computed((): { labels: string[]; datasets: StatsChartDatase
             · {{ ungenredTotal.toLocaleString() }} releases have no genre until Discogs enrichment runs
           </template>
         </p>
+        <p v-if="accounting !== null" class="stats-identity">
+          <strong>Where every release is:</strong>
+          {{ accounting.inLibrary.toLocaleString() }} in library ·
+          {{ accounting.searchedNoMatch.toLocaleString() }} searched with no match ·
+          {{ accounting.waitingOnYou.toLocaleString() }} waiting on you ·
+          {{ accounting.notHunted.toLocaleString() }} never hunted<template
+            v-if="accounting.working > 0"
+          > · {{ accounting.working.toLocaleString() }} working now</template>
+          <span class="muted"> — {{ accounting.total.toLocaleString() }} in the collection.</span>
+          <template v-if="accounting.searchedNoMatch > 0">
+            <br /><span class="muted">
+              The {{ accounting.searchedNoMatch.toLocaleString() }} searched-with-no-match records are not in your
+              library and need nothing from you; they are listed under Needs you → Searched, no match.
+            </span>
+          </template>
+        </p>
       </section>
 
       <div class="chart-grid">
@@ -438,6 +455,17 @@ const qualityChart = computed((): { labels: string[]; datasets: StatsChartDatase
 
 .stats-note:last-child {
   margin-bottom: 0;
+}
+
+/* The accounting identity: one sentence that closes the gap between "hunted" and "in library". */
+.stats-identity {
+  margin: 0;
+  padding: 10px 12px;
+  border: 0.5px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .stats-error {

@@ -127,7 +127,7 @@ const onManualSearch = (releaseId: number, query: string): void => {
 // Selecting rows only pays off where a bulk action beats the row's own button. Below floor has its own
 // "Hunt again" over the whole list, so its rows stay clickable and open the sources instead.
 const selectableOnLane = (lane: InboxLane): boolean =>
-  lane === "library" || lane === "download_gave_up" || lane === "search_failed";
+  lane === "library" || lane === "download_gave_up" || lane === "search_failed" || lane === "searched_no_match";
 
 const libraryMessages = ref<(string | null)[]>([]);
 const stuckSearches = ref(false);

@@ -107,6 +107,7 @@ const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
   "contested",
   "below_floor",
   "incomplete_album",
+  "searched_no_match",
 ]);
 
 type WaitingLaneSnapshot = {
@@ -755,6 +756,7 @@ const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<
     case "search_failed":
     case "download_gave_up":
     case "handling":
+    case "searched_no_match":
       return countClause(inboxLaneClauses(lane, maxAutoRetryAttempts)[0]!);
     case "contested":
       return waitingLaneSnapshot(db, offlinePeers).contested.size;
@@ -782,6 +784,7 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
   const search_failed = countClause(inboxLaneClauses("search_failed")[0]!);
   const download_gave_up = countClause(inboxLaneClauses("download_gave_up", maxAutoRetryAttempts)[0]!);
   const handling = countClause(inboxLaneClauses("handling", maxAutoRetryAttempts)[0]!);
+  const searched_no_match = countClause(inboxLaneClauses("searched_no_match")[0]!);
 
   const snapshot = waitingLaneSnapshot(db, offlinePeers);
 
@@ -795,6 +798,8 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
     search_failed,
     download_gave_up,
     handling,
+    searched_no_match,
+    // Backlog lanes are listed but never counted here: the badge means "needs a decision".
     needsYou:
       library + snapshot.contested.size + snapshot.below.size + incomplete_album + search_failed + download_gave_up,
   };

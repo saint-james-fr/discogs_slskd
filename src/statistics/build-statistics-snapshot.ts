@@ -50,11 +50,25 @@ export type StatisticsQualityRow = {
   count: number;
 };
 
+// Answers "hunted 1,695 and in library 998 — where are the other 697?" without the reader doing subtraction.
+// Every collection release lands in exactly one bucket, so the parts always sum to `total`.
+export type StatisticsAccounting = {
+  inLibrary: number;
+  notHunted: number;
+  searchedNoMatch: number;
+  // Failed or waiting on a choice: the releases the Needs-you lanes draw from.
+  waitingOnYou: number;
+  // Queued, searching or transferring right now.
+  working: number;
+  total: number;
+};
+
 export type StatisticsSnapshot = {
   generatedAt: string;
   enrichment: StatisticsEnrichment;
   funnel: Record<ReleaseStatus, number>;
   rates: StatisticsRates;
+  accounting: StatisticsAccounting;
   failures: StatisticsFailures;
   genres: StatisticsGenreRow[];
   ungenredTotal: number;
@@ -143,6 +157,21 @@ export const buildStatisticsSnapshot = (db: DatabaseSync): StatisticsSnapshot =>
     failedCount,
     noGoodMatchCount,
     huntedCount: hunted,
+  };
+
+  // Six disjoint buckets over status. Every collection release is in exactly one, so they sum to `total`;
+  // tests assert that identity rather than literal counts, per repo convention.
+  const accounting: StatisticsAccounting = {
+    inLibrary: downloadedCount,
+    notHunted: funnel[RELEASE_STATUS.not_searched],
+    searchedNoMatch: noGoodMatchCount,
+    waitingOnYou: failedCount + funnel[RELEASE_STATUS.candidates_found],
+    working:
+      funnel[RELEASE_STATUS.search_queued] +
+      funnel[RELEASE_STATUS.searching] +
+      funnel[RELEASE_STATUS.queued] +
+      funnel[RELEASE_STATUS.downloading],
+    total,
   };
 
   const downloadErrors = (
@@ -241,6 +270,7 @@ export const buildStatisticsSnapshot = (db: DatabaseSync): StatisticsSnapshot =>
     },
     funnel,
     rates,
+    accounting,
     failures: {
       downloadErrors,
       searchErrors,

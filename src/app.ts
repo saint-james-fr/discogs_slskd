@@ -885,9 +885,10 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return {
         enabled: false,
         filter: {},
-        counts: { needSearch: 0, searching: 0, needDownload: 0, diskBlocking: false, pathsBlocking: false },
+        counts: { needSearch: 0, searching: 0, needDownload: 0, transferring: 0, diskBlocking: false, pathsBlocking: false },
         scopeTotal: 0,
         pausedReason: null,
+        phase: "off" as const,
       };
     }
     return orchestrator.snapshot();

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createSchema, DOWNLOAD_STATE, RELEASE_STATUS } from "../src/db/schema.ts";
+import { resetMissingFileDebounceForTests, setMissingFileClockForTests } from "../src/downloads/missing-file-debounce.ts";
 import {
   coverCompletedRows,
   reconcileCompletedCopies,
@@ -29,6 +30,7 @@ describe("reconcileCompletedCopies", () => {
   let db: DatabaseSync;
 
   beforeEach(() => {
+    resetMissingFileDebounceForTests();
     tmp = mkdtempSync(join(tmpdir(), "reconcile-test-"));
     downloadsDir = join(tmp, "downloads");
     libraryDir = join(tmp, "library");
@@ -127,8 +129,17 @@ describe("reconcileCompletedCopies", () => {
     );
   });
 
-  it("marks missing files as failed when nothing on disk covers the track", () => {
+  it("marks missing files as failed once the grace period has passed", () => {
     insertDownload(1, 10, "release-1/missing", DOWNLOAD_STATE.completed);
+    const start = Date.now();
+    // A network volume can report a file as absent for up to MISSING_FILE_GRACE_MS after slskd says it finished.
+    setMissingFileClockForTests(() => start);
+    expect(reconcileCompletedCopies(deps(), 1)).toBe(0);
+    expect(
+      (db.prepare("SELECT state FROM downloads WHERE id = 1").get() as { state: string }).state,
+    ).toBe(DOWNLOAD_STATE.completed);
+
+    setMissingFileClockForTests(() => start + 200_000);
     reconcileCompletedCopies(deps(), 1);
     const row = db.prepare("SELECT state, error_message FROM downloads WHERE id = 1").get() as {
       state: string;

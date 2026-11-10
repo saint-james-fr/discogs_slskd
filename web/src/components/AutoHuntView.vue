@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useDebounceFn } from "@vueuse/core";
 
 import { RELEASE_STATUS, type ReleaseStatus } from "../../../src/db/schema.ts";
+import type { AutoHuntPhase } from "../../../src/auto-hunt/orchestrator.ts";
 import { type AutoHuntSnapshot, fetchAutoHunt, patchAutoHunt } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import { STATUS_LABELS } from "../status-labels.ts";
@@ -24,7 +25,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  enabledChange: [enabled: boolean];
+  phaseChange: [phase: AutoHuntPhase];
 }>();
 
 const soulseekConfigured = ref(true);
@@ -70,12 +71,24 @@ const pipelineSummary = computed((): PageSummaryItem[] => {
   ];
 });
 
+const PHASE_PILL: Record<AutoHuntPhase, { label: string; tone: string }> = {
+  off: { label: "Auto off", tone: "tone-waiting" },
+  running: { label: "Auto on", tone: "tone-done" },
+  paused: { label: "Paused", tone: "tone-attention" },
+  done: { label: "Done", tone: "tone-done" },
+};
+
 const actionLead = computed(() => {
   if (snapshot.value === null) return "";
   const { needSearch, needDownload } = snapshot.value.counts;
   const scope = scopedTotal.value.toLocaleString();
   const hunt = needSearch.toLocaleString();
   const download = needDownload.toLocaleString();
+  if (snapshot.value.phase === "done") {
+    return needDownload > 0
+      ? `Done — nothing left to hunt in this scope. ${download} found releases still need your call (below your floor or sources disagree) in Needs you. Widen the scope or turn auto off.`
+      : `Done — nothing left to hunt in this scope (${scope} in scope). Widen the scope or turn auto off.`;
+  }
   if (snapshot.value.enabled) {
     return `Auto is on for ${scope} releases in this scope — ${hunt} queued to hunt, ${download} waiting for download best.`;
   }
@@ -95,7 +108,7 @@ const load = async (): Promise<void> => {
       (data.filter.styles?.length ?? 0) > 0 ||
       (data.filter.letter !== undefined && data.filter.letter !== "all");
     if (facetActive) isFacetsOpen.value = true;
-    emit("enabledChange", data.enabled);
+    emit("phaseChange", data.phase);
     soulseekConfigured.value = true;
     error.value = null;
     loading.value = false;
@@ -136,7 +149,7 @@ const toggleEnabled = async (): Promise<void> => {
       snapshot.value = await patchAutoHunt({ filter: buildBatchFilterFromFields(fields) });
     }
     snapshot.value = await patchAutoHunt({ enabled: !snapshot.value.enabled });
-    emit("enabledChange", snapshot.value.enabled);
+    emit("phaseChange", snapshot.value.phase);
     error.value = null;
     await loadFacetCounts();
   } catch (cause) {
@@ -325,8 +338,8 @@ onMounted(() => void load());
 
       <article class="auto-hunt-card" :class="{ 'is-on': snapshot.enabled }">
         <header class="auto-hunt-card-head">
-          <span class="pill" :class="snapshot.enabled ? 'tone-done' : 'tone-waiting'">
-            {{ snapshot.enabled ? "Auto on" : "Auto off" }}
+          <span class="pill" :class="PHASE_PILL[snapshot.phase].tone">
+            {{ PHASE_PILL[snapshot.phase].label }}
           </span>
           <span v-if="snapshot.counts.pathsBlocking" class="pill tone-attention">Folders offline</span>
           <span v-if="snapshot.counts.diskBlocking" class="pill tone-attention">Disk guard</span>

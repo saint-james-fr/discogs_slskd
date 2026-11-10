@@ -77,6 +77,16 @@ export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
     emptyTitle: "Nothing stuck",
     empty: "No download has run out of retries.",
   },
+  {
+    lane: "searched_no_match",
+    label: "Searched, no match",
+    icon: "search",
+    tone: "neutral",
+    hint: "These were hunted and no source matched. They are not in your library and need nothing from you unless you want to try again.",
+    rowClick: "review",
+    emptyTitle: "No unmatched searches",
+    empty: "Every hunted release either landed in your library or still has work to do.",
+  },
 ];
 
 export const countForNeedsYouLane = (counts: InboxCounts, lane: InboxLane): number => {
@@ -93,6 +103,8 @@ export const countForNeedsYouLane = (counts: InboxCounts, lane: InboxLane): numb
       return counts.search_failed;
     case "download_gave_up":
       return counts.download_gave_up;
+    case "searched_no_match":
+      return counts.searched_no_match;
     default:
       return 0;
   }

@@ -658,6 +658,29 @@ const fileMeta = (file: ResolutionFile): string =>
   gap: 16px;
   min-height: 0;
 }
+/* Below desktop width three 220px cards cannot fit beside the plan column: wrap them and scroll the
+   sources pane vertically instead of clipping the last card. */
+@media (max-width: 1240px) {
+  .resolution-layout {
+    grid-template-columns: minmax(0, 350px) minmax(0, 1fr);
+  }
+  .resolution-sources .columns {
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    grid-template-rows: none;
+    height: auto;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    align-content: start;
+  }
+  .resolution-sources .column {
+    height: auto;
+  }
+  .resolution-sources .source-tracks {
+    flex: none;
+    max-height: min(38vh, 340px);
+  }
+}
 @media (max-width: 840px) {
   .resolution-page {
     flex: none;

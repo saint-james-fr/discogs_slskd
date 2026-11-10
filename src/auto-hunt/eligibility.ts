@@ -96,7 +96,7 @@ export const selectIdsForDownloadStatuses = (
 export const autoHuntCounts = (
   db: DatabaseSync,
   filter: SelectionFilter,
-): { needSearch: number; searching: number; needDownload: number } => {
+): { needSearch: number; searching: number; needDownload: number; transferring: number } => {
   const huntEffective = filterWithStatuses(filter, huntStatusesForAuto(filter));
   let needSearch = 0;
   if (huntEffective !== null) {
@@ -118,5 +118,14 @@ export const autoHuntCounts = (
     const { where, params } = selectionWhere(downloadFilter);
     needDownload = (db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
   }
-  return { needSearch, searching, needDownload };
+  const transferFilter = filterWithStatuses(scopeWithoutStatus(filter), [
+    RELEASE_STATUS.queued,
+    RELEASE_STATUS.downloading,
+  ]);
+  let transferring = 0;
+  if (transferFilter !== null) {
+    const { where, params } = selectionWhere(transferFilter);
+    transferring = (db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
+  }
+  return { needSearch, searching, needDownload, transferring };
 };

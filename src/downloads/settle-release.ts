@@ -11,6 +11,7 @@ import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { resetAutoRetryAttempts } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
 import { syncIncompleteAlbumLane } from "../releases/incomplete-album.ts";
+import { clearMissingRelease, missingReleaseShouldFail, PHANTOM_DISK_FAILURE } from "./missing-file-debounce.ts";
 import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 
 type StateCounts = {
@@ -96,6 +97,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     // The files are in the library, so the attempts spent on getting them here are done with. Before setStatus,
     // so its single change event covers both writes.
     resetAutoRetryAttempts(deps.db, releaseId);
+    clearMissingRelease(releaseId);
     setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null, null);
     syncIncompleteAlbumLane(deps.db, releaseId);
     logActivity(deps.db, {
@@ -106,6 +108,10 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
+    // A file that is merely slow to appear on a network volume is not a failed move. Hold the release where it
+    // is and let the next poll retry, instead of labelling it failed and starting an auto-retry loop.
+    if (message.includes(PHANTOM_DISK_FAILURE) && !missingReleaseShouldFail(releaseId)) return;
+    clearMissingRelease(releaseId);
     setStatus(
       deps,
       releaseId,

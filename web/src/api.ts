@@ -16,6 +16,7 @@ import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.t
 import type { DiskSpaceSettings } from "../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../src/downloads/disk-guard.ts";
 import type { AutoHuntSettings } from "../../src/settings/auto-hunt-settings.ts";
+import type { AutoHuntPhase } from "../../src/auto-hunt/orchestrator.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
 import type { SearchMode } from "../../src/search/search-mode.ts";
@@ -25,6 +26,7 @@ export type AutoHuntCounts = {
   needSearch: number;
   searching: number;
   needDownload: number;
+  transferring: number;
   diskBlocking: boolean;
   pathsBlocking: boolean;
 };
@@ -33,6 +35,7 @@ export type AutoHuntSnapshot = AutoHuntSettings & {
   counts: AutoHuntCounts;
   scopeTotal: number;
   pausedReason: string | null;
+  phase: AutoHuntPhase;
 };
 
 export type HealthResponse = {

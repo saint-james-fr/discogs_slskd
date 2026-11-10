@@ -11,6 +11,8 @@ import type { FreeSpaceReader } from "../src/downloads/disk-guard.ts";
 import { createMemoryTelemetry } from "./helpers/memory-telemetry.ts";
 import { pollDownloads } from "../src/downloads/poll-downloads.ts";
 import { restoreFalseDiskFailures } from "../src/downloads/heal-volume-outage.ts";
+import { reconcileCompletedCopies } from "../src/downloads/reconcile-completed.ts";
+import { resetMissingFileDebounceForTests, setMissingFileClockForTests } from "../src/downloads/missing-file-debounce.ts";
 import { readVolumeReachability, requireReachableVolumes } from "../src/downloads/volume-reachability.ts";
 import { DownloadError } from "../src/downloads/queue-downloads.ts";
 
@@ -92,6 +94,10 @@ describe("reconcile while paths offline", () => {
     `);
   });
 
+  beforeEach(() => {
+    resetMissingFileDebounceForTests();
+  });
+
   afterEach(() => {
     db.close();
     rmSync(tmp, { recursive: true, force: true });
@@ -117,10 +123,42 @@ describe("reconcile while paths offline", () => {
       DOWNLOAD_STATE.completed,
     );
 
-    await pollDownloads({ ...deps(), client: { getBatch: async () => ({ transfers: [] }) } as never, telemetry });
+    const start = Date.now();
+    const poll = () => pollDownloads({ ...deps(), client: { getBatch: async () => ({ transfers: [] }) } as never, telemetry });
+    // Online again, but the file is still inside its grace period.
+    setMissingFileClockForTests(() => start + 5_000);
+    await poll();
+    expect((db.prepare("SELECT state FROM downloads WHERE id = 1").get() as { state: string }).state).toBe(
+      DOWNLOAD_STATE.completed,
+    );
+
+    setMissingFileClockForTests(() => start + 200_000);
+    await poll();
     expect((db.prepare("SELECT state FROM downloads WHERE id = 1").get() as { state: string }).state).toBe(
       DOWNLOAD_STATE.failed,
     );
+  });
+
+  it("waits out the grace period before failing a completed row whose file is briefly invisible", () => {
+    db.prepare(
+      "INSERT INTO downloads (id, release_id, candidate_file_id, state, staging_dir, updated_at) VALUES (1, 1, 10, 'completed', 'release-1/missing', '2026-01-01')",
+    ).run();
+    const state = () =>
+      (db.prepare("SELECT state FROM downloads WHERE id = 1").get() as { state: string }).state;
+    const start = Date.now();
+    const at = (offset: number) => setMissingFileClockForTests(() => start + offset);
+
+    // A network volume can lag slskd's "finished" by tens of seconds (macOS caches the SMB miss).
+    for (const offset of [0, 10_000, 60_000, 119_000]) {
+      at(offset);
+      expect(reconcileCompletedCopies(deps(), 1)).toBe(0);
+      expect(state()).toBe(DOWNLOAD_STATE.completed);
+    }
+
+    // Past the grace period the absence is real.
+    at(121_000);
+    expect(reconcileCompletedCopies(deps(), 1)).toBe(1);
+    expect(state()).toBe(DOWNLOAD_STATE.failed);
   });
 
   it("restores phantom disk failures after remount when staging exists again", () => {

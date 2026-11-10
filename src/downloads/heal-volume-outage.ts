@@ -2,10 +2,11 @@ import { DOWNLOAD_STATE, RELEASE_STATUS } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { FAILURE_REASON } from "../releases/failure-reason.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { PHANTOM_DISK_FAILURE } from "./missing-file-debounce.ts";
 import { reconcileCompletedCopies, rowSourceReady } from "./reconcile-completed.ts";
 import { settleRelease } from "./settle-release.ts";
 
-export const PHANTOM_DISK_FAILURE = "Downloaded file not found on disk";
+export { PHANTOM_DISK_FAILURE };
 
 type FalseFailureRow = {
   id: number;

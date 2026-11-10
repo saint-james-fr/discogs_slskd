@@ -5,6 +5,7 @@ import { DOWNLOAD_STATE } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { looseTrackKeyOf } from "../search/track-key.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { clearMissingFile, missingFileShouldFail, PHANTOM_DISK_FAILURE } from "./missing-file-debounce.ts";
 import { artistOf } from "./switch-candidate.ts";
 
 type CompletedRow = {
@@ -71,6 +72,7 @@ export const reconcileCompletedCopies = (deps: DownloadDeps, releaseId: number):
   for (const group of byTrack.values()) {
     const ready = group.filter((row) => rowSourceReady(deps, releaseId, row));
     if (ready.length > 0) {
+      for (const row of group) clearMissingFile(row.id);
       const keeper = ready.reduce((left, right) => (left.id < right.id ? left : right));
       for (const row of group) {
         if (row.id === keeper.id) continue;
@@ -81,7 +83,9 @@ export const reconcileCompletedCopies = (deps: DownloadDeps, releaseId: number):
     }
 
     for (const row of group) {
-      fail.run(DOWNLOAD_STATE.failed, "Downloaded file not found on disk. Retry.", now, row.id);
+      // Give a network volume a few polls to show the file before declaring it lost.
+      if (!missingFileShouldFail(row.id)) continue;
+      fail.run(DOWNLOAD_STATE.failed, `${PHANTOM_DISK_FAILURE}. Retry.`, now, row.id);
       changes += 1;
     }
   }

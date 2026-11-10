@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, provide, ref, useTemplateRef, watch } fr
 import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/core";
 
 import type { ReleaseStatus } from "../../src/db/schema.ts";
+import type { AutoHuntPhase } from "../../src/auto-hunt/orchestrator.ts";
 import type { SettingsResponse } from "../../src/app.ts";
 import type { SkippedRelease } from "../../src/batches/batch-runner.ts";
 import type { InboxLane, RetryableInboxLane } from "../../src/releases/inbox-lanes.ts";
@@ -225,6 +226,7 @@ const inboxCounts = ref<InboxCounts>({
   incomplete_album: 0,
   search_failed: 0,
   download_gave_up: 0,
+  searched_no_match: 0,
   handling: 0,
   needsYou: 0,
 });
@@ -919,16 +921,16 @@ const handlingCount = computed(() => inboxCounts.value.handling);
 
 const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value);
 
-const autoHuntEnabled = ref(false);
+const autoHuntPhase = ref<AutoHuntPhase>("off");
 
 const loadAutoHuntStatus = async (): Promise<void> => {
   // AutoHuntView already loads the full snapshot on /hunt/auto; skip duplicate GET /api/auto-hunt.
   if (isHuntAuto.value) return;
   try {
     const status = await fetchAutoHunt();
-    autoHuntEnabled.value = status.enabled;
+    autoHuntPhase.value = status.phase;
   } catch {
-    autoHuntEnabled.value = false;
+    autoHuntPhase.value = "off";
   }
 };
 
@@ -1874,7 +1876,9 @@ const leaveSetup = async (): Promise<void> => {
               @click.prevent="showHuntStage('auto')"
             >
               <span class="rail-label">Auto</span>
-              <span v-if="autoHuntEnabled" class="count auto-on live">On</span>
+              <span v-if="autoHuntPhase === 'running'" class="count auto-on live">On</span>
+              <span v-else-if="autoHuntPhase === 'done'" class="count auto-on">Done</span>
+              <span v-else-if="autoHuntPhase === 'paused'" class="count">Paused</span>
             </a>
           </RailMenuBranch>
 
@@ -2154,7 +2158,7 @@ const leaveSetup = async (): Promise<void> => {
     </template>
 
     <template v-else-if="view === 'hunt' && huntStage === 'auto'">
-      <AutoHuntView :refresh-token="refreshToken" @enabled-change="autoHuntEnabled = $event" />
+      <AutoHuntView :refresh-token="refreshToken" @phase-change="autoHuntPhase = $event" />
     </template>
 
     <template v-else-if="view === 'hunt'">
