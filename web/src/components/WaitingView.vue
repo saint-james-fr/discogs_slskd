@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from "vue";
+import { computed, inject, ref, useTemplateRef, watch } from "vue";
 
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import type { IconName } from "../icons.ts";
@@ -9,6 +9,11 @@ import { useListDensity } from "../use-list-density.ts";
 import AppIcon from "./AppIcon.vue";
 import ListActionBar from "./ListActionBar.vue";
 import ReleaseRow from "./ReleaseRow.vue";
+import {
+  actionEligibilityKey,
+  laneActionLabel,
+  partitionWithSurface,
+} from "../composables/action-eligibility-context.ts";
 
 const { listCompact, listRowHeight } = useListDensity();
 
@@ -16,14 +21,12 @@ const props = defineProps<{
   // Releases queued for search, being searched, or with candidates to pick from.
   items: ReleaseListItem[];
   notice: string | null;
-  // True while a bulk download runs. Disables the bulk button.
-  bulkBusy: boolean;
 }>();
 
 const emit = defineEmits<{
   review: [releaseId: number];
   remove: [releaseIds: number[]];
-  downloadBest: [];
+  downloadBest: [releaseIds: number[]];
   downloadBestRelease: [releaseId: number];
   // One release whose candidates disagree, so its row opens the resolution dialog.
   resolve: [releaseId: number];
@@ -125,8 +128,25 @@ const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(visibl
 const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
   GROUPS[groupIndexByRelease.value.get(item.releaseId) ?? 0]?.rowClick ?? "review";
 
+const eligibilitySurface = inject(actionEligibilityKey, null);
+
+const downloadableItems = computed(() =>
+  props.items.filter(
+    (item) =>
+      item.status === "candidates_found" && !item.allCandidatesBelowFloor && !item.hasContestedCandidates,
+  ),
+);
+
+const downloadBestPartition = computed(() =>
+  partitionWithSurface(downloadableItems.value, "download_best", eligibilitySurface),
+);
+
+const downloadBestLabel = computed(() =>
+  laneActionLabel("Download the best source for each", downloadBestPartition.value),
+);
+
 // Download best sends every uncontested source at once, whatever the tab shows. It is offered while any exist.
-const hasDownloadable = computed(() => (countsByGroup.value[0] ?? 0) > 0);
+const hasDownloadable = computed(() => downloadableItems.value.length > 0);
 
 const hasSelectable = computed(() =>
   visibleItems.value.some((item) => item.status === "search_queued" || item.status === "searching"),
@@ -203,11 +223,12 @@ const removeSelected = (): void => {
         v-if="hasDownloadable"
         type="button"
         class="primary compact"
-        :disabled="bulkBusy"
-        @click="emit('downloadBest')"
+        :disabled="downloadBestPartition.eligible.length === 0"
+        :title="downloadBestPartition.blocked.length > 0 ? `${downloadBestPartition.blocked.length} already busy` : undefined"
+        @click="emit('downloadBest', downloadBestPartition.eligible)"
       >
         <AppIcon name="download" />
-        Download the best source for each
+        {{ downloadBestLabel }}
       </button>
       <button v-if="hasSelectable" type="button" class="compact" @click="selectAll(visibleItems.filter(isSelectable))">
         Select all
@@ -232,7 +253,6 @@ const removeSelected = (): void => {
         :removable="true"
         :review-on-row-click="true"
         :best-candidate-action="true"
-        :download-busy="bulkBusy"
         @toggle="toggle(entry.data.releaseId)"
         @review="
           rowClickOf(entry.data) === 'resolve' ? emit('resolve', entry.data.releaseId) : emit('review', entry.data.releaseId)

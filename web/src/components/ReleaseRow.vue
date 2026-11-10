@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onClickOutside, useElementBounding, useEventListener, useMediaQuery } from "@vueuse/core";
-import { computed, ref, useAttrs } from "vue";
+import { computed, inject, ref, useAttrs } from "vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -8,6 +8,11 @@ import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { formatDuration, formatSpeed } from "../format.ts";
 import ManualSearchForm from "./ManualSearchForm.vue";
 import MovesOnCountdown from "./MovesOnCountdown.vue";
+import {
+  actionEligibilityKey,
+  eligibilityForItem,
+  rowKindToAction,
+} from "../composables/action-eligibility-context.ts";
 
 // Virtual rows share one height on wide layouts; an inline editor would be clipped or overlap the next row.
 const DESKTOP_VIRTUAL_QUERY = "(min-width: 641px)";
@@ -39,6 +44,7 @@ const emit = defineEmits<{
 }>();
 
 const attrs = useAttrs();
+const eligibilitySurface = inject(actionEligibilityKey, null);
 
 const isEditing = ref(false);
 const releaseRef = ref<HTMLElement | null>(null);
@@ -218,14 +224,31 @@ const actionButtonClass = computed(() =>
   PRIMARY_ACTION_KINDS.has(props.item.next.kind) ? "primary compact btn-text" : "compact btn-text",
 );
 
+const actionEligibility = computed(() => {
+  const action = rowKindToAction(props.item.next.kind);
+  if (action === null || eligibilitySurface === null) return null;
+  return eligibilityForItem(props.item, action, eligibilitySurface.value);
+});
+
+const manualSearchBlocked = computed(() => {
+  if (eligibilitySurface !== null) {
+    const result = eligibilityForItem(props.item, "manual_hunt", eligibilitySurface.value);
+    if (!result.allowed) return true;
+  }
+  return props.searchBusy;
+});
+
 const actionDisabled = computed(() => {
-  const { kind, status } = { kind: props.item.next.kind, status: props.item.status };
+  if (actionEligibility.value !== null) return !actionEligibility.value.allowed;
+  const { kind } = props.item.next;
   if (kind === "hunt" || kind === "hunt_again" || kind === "fix_terms") return props.searchBusy;
   if (kind === "take_copy" || kind === "take_anyway" || kind === "compare") {
     return props.downloadBusy || !props.item.hasCandidates;
   }
   return false;
 });
+
+const actionBlockReason = computed(() => actionEligibility.value?.reason ?? null);
 </script>
 
 <template>
@@ -290,6 +313,7 @@ const actionDisabled = computed(() => {
           type="button"
           :class="actionButtonClass"
           :disabled="actionDisabled"
+          :title="actionBlockReason ?? undefined"
           @click.prevent.stop="onPrimaryAction"
         >
           {{ item.next.label }}
@@ -307,7 +331,7 @@ const actionDisabled = computed(() => {
     <div v-if="inlineSearchEditor" class="editor">
       <ManualSearchForm
         :initial-query="item.lastSearchQuery ?? ''"
-        :busy="searchBusy"
+        :busy="manualSearchBlocked"
         @submit="(query) => emit('manualSearch', query)"
         @cancel="isEditing = false"
       />
@@ -326,7 +350,7 @@ const actionDisabled = computed(() => {
       <p class="search-editor-heading muted">{{ item.artist }} — {{ item.title }}</p>
       <ManualSearchForm
         :initial-query="item.lastSearchQuery ?? ''"
-        :busy="searchBusy"
+        :busy="manualSearchBlocked"
         @submit="(query) => emit('manualSearch', query)"
         @cancel="isEditing = false"
       />

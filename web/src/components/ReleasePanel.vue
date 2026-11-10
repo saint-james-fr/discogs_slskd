@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { onClickOutside, useDebounceFn } from "@vueuse/core";
 
 import type {
@@ -26,6 +26,8 @@ import TierPill from "./TierPill.vue";
 import DownloadStatePill from "./DownloadStatePill.vue";
 import MovesOnCountdown from "./MovesOnCountdown.vue";
 import StatusPill from "./StatusPill.vue";
+import { actionEligibilityKey } from "../composables/action-eligibility-context.ts";
+import { releaseActionEligibility } from "../../../src/releases/action-eligibility.ts";
 
 const props = defineProps<{
   releaseId: number;
@@ -59,9 +61,45 @@ const openCandidateId = ref<number | null>(null);
 const chosenFileIds = ref<Set<number>>(new Set());
 
 const status = computed(() => detail.value?.release.status ?? "not_searched");
+const eligibilitySurface = inject(actionEligibilityKey, null);
 // A finished release can take another source. Failed downloads can be replaced with a different folder or mix.
 const QUEUEABLE_STATUSES: readonly string[] = ["candidates_found", "downloaded", "failed"];
-const canQueue = computed(() => QUEUEABLE_STATUSES.includes(status.value) && !isBusy.value);
+
+const panelEligibilityInput = computed(() => ({
+  releaseId: props.releaseId,
+  status: status.value,
+  hasCandidates: candidates.value.length > 0,
+  autoRetryCount: 0,
+  inCollection: true,
+}));
+
+const queueEligibility = computed(() => {
+  if (eligibilitySurface === null) {
+    return { allowed: QUEUEABLE_STATUSES.includes(status.value), reason: null as string | null };
+  }
+  return releaseActionEligibility(
+    panelEligibilityInput.value,
+    "download_best",
+    { pendingByKind: eligibilitySurface.value.pendingByKind },
+    { onHandlingView: eligibilitySurface.value.onHandlingView },
+  );
+});
+
+const retryEligibility = computed(() => {
+  if (eligibilitySurface === null) return { allowed: true, reason: null as string | null };
+  return releaseActionEligibility(
+    panelEligibilityInput.value,
+    "retry",
+    { pendingByKind: eligibilitySurface.value.pendingByKind },
+    { onHandlingView: eligibilitySurface.value.onHandlingView },
+  );
+});
+
+const canQueue = computed(
+  () => QUEUEABLE_STATUSES.includes(status.value) && !isBusy.value && queueEligibility.value.allowed,
+);
+const queueBlockReason = computed(() => queueEligibility.value.reason);
+const retryBlockReason = computed(() => retryEligibility.value.reason);
 const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
 const hasFailedDownloads = computed(() => detail.value?.downloads.some((row) => row.state === "failed") ?? false);
 
@@ -350,7 +388,12 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
     <!-- Tied to the tracks, not to the release's status: a release can be back on "Sources found" after a new hunt
          and still have stopped tracks listed below, and without this the page shows eight problems and no way out. -->
     <div v-if="hasFailedDownloads" class="actions">
-      <button type="button" :disabled="isBusy" @click="retry">
+      <button
+        type="button"
+        :disabled="isBusy || !retryEligibility.allowed"
+        :title="retryBlockReason ?? undefined"
+        @click="retry"
+      >
         <AppIcon name="refresh" />
         Try the missing tracks again
       </button>
@@ -434,8 +477,8 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
                     type="button"
                     class="icon-button"
                     aria-label="Download this source"
-                    title="Download this source"
                     :disabled="!canQueue"
+                    :title="queueBlockReason ?? 'Download this source'"
                     @click="queueFolder(candidate)"
                   >
                     <AppIcon name="download" />

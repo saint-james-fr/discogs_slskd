@@ -16,6 +16,11 @@ export type BulkJobKind = "retry" | "download_best";
 
 export type BulkJobState = "queued" | "running" | "completed" | "failed" | "interrupted" | "cancelled";
 
+export type BulkPendingByKind = {
+  retry: number[];
+  download_best: number[];
+};
+
 export type BulkWorkSummary = {
   active: {
     jobId: string;
@@ -26,6 +31,7 @@ export type BulkWorkSummary = {
     source: string | null;
   } | null;
   queued: number;
+  pendingByKind: BulkPendingByKind;
 };
 
 export type EnqueueBulkResult =
@@ -103,11 +109,27 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
       | { id: string; kind: BulkJobKind; total: number; done: number; failed: number; source: string | null }
       | undefined;
 
+  const pendingReleaseIds = (kind: BulkJobKind): number[] =>
+    (
+      db
+        .prepare(
+          `SELECT br.release_id AS release_id FROM bulk_job_releases br
+           JOIN bulk_jobs j ON j.id = br.job_id
+           WHERE j.kind = ? AND j.state IN ('queued', 'running') AND br.state = 'pending'
+           ORDER BY br.release_id`,
+        )
+        .all(kind) as { release_id: number }[]
+    ).map((row) => row.release_id);
+
   const summary = (): BulkWorkSummary => {
     const row = activeJobRow();
     const queued =
       (db.prepare("SELECT COUNT(*) AS n FROM bulk_jobs WHERE state = 'queued'").get() as { n: number }).n;
-    if (row === undefined) return { active: null, queued };
+    const pendingByKind: BulkPendingByKind = {
+      retry: pendingReleaseIds("retry"),
+      download_best: pendingReleaseIds("download_best"),
+    };
+    if (row === undefined) return { active: null, queued, pendingByKind };
     const kind = row.kind;
     return {
       active: {
@@ -119,6 +141,7 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
         source: row.source,
       },
       queued,
+      pendingByKind,
     };
   };
 

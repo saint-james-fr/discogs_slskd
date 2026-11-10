@@ -18,7 +18,6 @@ const { listCompact, listRowHeight } = useListDensity();
 
 const props = defineProps<{
   refreshToken: number;
-  bulkBusy: boolean;
   notice: string | null;
 }>();
 
@@ -113,7 +112,6 @@ onMounted(() => {
         :selectable="false"
         :selected="false"
         :search-busy="false"
-        :download-busy="bulkBusy"
         :compact="listCompact"
         :review-on-row-click="true"
         @retry="emit('retry', entry.data.releaseId)"

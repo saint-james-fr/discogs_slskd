@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import { RELEASE_BUSY_STATUSES, SEARCHABLE_STATUSES } from "../releases/action-eligibility.ts";
 import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
@@ -18,21 +19,10 @@ import {
   type SearchableRelease,
 } from "../search/run-release-search.ts";
 
-// Releases that are already queued or searching are not listed here, so a second request skips them.
-export const SEARCHABLE_STATUSES: readonly ReleaseStatus[] = [
-  RELEASE_STATUS.not_searched,
-  RELEASE_STATUS.candidates_found,
-  RELEASE_STATUS.no_good_match,
-  RELEASE_STATUS.failed,
-];
+// Re-exported for callers that imported from batch-runner before action-eligibility existed.
+export { SEARCHABLE_STATUSES };
 
-// A release already being worked on. A manual search does not cut in on one of these.
-const BUSY_STATUSES: readonly ReleaseStatus[] = [
-  RELEASE_STATUS.search_queued,
-  RELEASE_STATUS.searching,
-  RELEASE_STATUS.queued,
-  RELEASE_STATUS.downloading,
-];
+const BUSY_STATUSES = RELEASE_BUSY_STATUSES;
 
 export type BatchState = "queued" | "running" | "completed" | "failed" | "interrupted" | "cancelled";
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, inject, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import type { InboxCounts, InboxLane, RetryableInboxLane } from "../../../src/releases/inbox-lanes.ts";
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
@@ -17,6 +17,11 @@ import { useVirtualWindowList } from "../use-virtual-window-list.ts";
 import AppIcon from "./AppIcon.vue";
 import ListActionBar from "./ListActionBar.vue";
 import ReleaseRow from "./ReleaseRow.vue";
+import {
+  actionEligibilityKey,
+  laneActionLabel,
+  partitionWithSurface,
+} from "../composables/action-eligibility-context.ts";
 
 const NEEDS_YOU_LIMIT = 500;
 
@@ -27,7 +32,6 @@ const props = defineProps<{
   counts: InboxCounts;
   refreshToken: number;
   busy: boolean;
-  bulkBusy: boolean;
   notice: string | null;
   selected: ReadonlySet<number>;
 }>();
@@ -174,6 +178,26 @@ const clearStuckSearches = async (): Promise<void> => {
   }
 };
 
+const eligibilitySurface = inject(actionEligibilityKey, null);
+
+const retryAllPartition = computed(() =>
+  partitionWithSurface(visibleItems.value, "retry", eligibilitySurface),
+);
+
+const libraryRetryPartition = computed(() =>
+  props.lane === "library" ? partitionWithSurface(items.value, "retry", eligibilitySurface) : retryAllPartition.value,
+);
+
+const huntAgainPartition = computed(() =>
+  partitionWithSurface(visibleItems.value, "hunt", eligibilitySurface),
+);
+
+const retryAllLabel = computed(() => laneActionLabel("Retry all", retryAllPartition.value));
+const libraryRetryLabel = computed(() =>
+  laneActionLabel("Try filing again", libraryRetryPartition.value),
+);
+const huntAgainLabel = computed(() => laneActionLabel("Hunt again", huntAgainPartition.value));
+
 const loadLibraryIncidentMessages = async (): Promise<void> => {
   if (props.counts.library === 0) return;
   try {
@@ -205,11 +229,12 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
           v-if="visibleItems.length > 0"
           type="button"
           class="primary compact"
-          :disabled="bulkBusy"
-          @click="emit('retryAll', visibleItems.map((item) => item.releaseId))"
+          :disabled="retryAllPartition.eligible.length === 0"
+          :title="retryAllPartition.blocked.length > 0 ? `${retryAllPartition.blocked.length} already busy` : undefined"
+          @click="emit('retryAll', retryAllPartition.eligible)"
         >
           <AppIcon name="refresh" />
-          Retry all ({{ visibleItems.length }})
+          {{ retryAllLabel }}
         </button>
         <button
           v-if="stuckSearches"
@@ -237,11 +262,12 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
           v-if="counts.library > 0"
           type="button"
           class="primary compact"
-          :disabled="bulkBusy"
+          :disabled="libraryRetryPartition.eligible.length === 0"
+          :title="libraryRetryPartition.blocked.length > 0 ? `${libraryRetryPartition.blocked.length} already busy` : undefined"
           @click="emit('retryInboxLane', 'library')"
         >
           <AppIcon name="refresh" />
-          Try filing again ({{ counts.library.toLocaleString() }})
+          {{ libraryRetryLabel }}
         </button>
         <button type="button" class="compact" @click="emit('openSettings')">Library folder…</button>
       </div>
@@ -271,11 +297,12 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         v-if="lane === 'below_floor' && visibleItems.length > 0"
         type="button"
         class="primary compact"
-        :disabled="bulkBusy"
-        @click="emit('searchAgain', visibleItems.map((item) => item.releaseId))"
+        :disabled="huntAgainPartition.eligible.length === 0"
+        :title="huntAgainPartition.blocked.length > 0 ? `${huntAgainPartition.blocked.length} already busy` : undefined"
+        @click="emit('searchAgain', huntAgainPartition.eligible)"
       >
         <AppIcon name="refresh" />
-        Hunt again ({{ visibleItems.length }})
+        {{ huntAgainLabel }}
       </button>
       <button
         v-if="selectableOnLane(lane) && visibleItems.length > 0"
@@ -301,7 +328,6 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         :selectable="selectableOnLane(lane)"
         :selected="selected.has(entry.data.releaseId)"
         :search-busy="busy"
-        :download-busy="bulkBusy"
         :compact="listCompact"
         :review-on-row-click="true"
         :best-candidate-action="lane === 'below_floor' || lane === 'contested'"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { onClickOutside, useEventListener } from "@vueuse/core";
 
 import type { MixPick, PlanFile } from "../../../src/search/mix-plan.ts";
@@ -8,6 +8,9 @@ import { fetchResolution, fetchTracklist, queueMix, queueDownload } from "../api
 import { FILE_CHECK_LABELS, errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import TierPill from "./TierPill.vue";
+import { actionEligibilityKey } from "../composables/action-eligibility-context.ts";
+import { releaseActionEligibility } from "../../../src/releases/action-eligibility.ts";
+import { RELEASE_STATUS } from "../../../src/db/schema.ts";
 
 // The resolution modal: when two sources disagree on quality and completeness, this shows what each one
 // actually holds against the release tracklist, and lets the user pick. It never decides for them.
@@ -37,6 +40,25 @@ const actionError = ref<string | null>(null);
 const isFetchingTracklist = ref(false);
 const isQueueing = ref(false);
 const isBusy = computed(() => isFetchingTracklist.value || isQueueing.value);
+const eligibilitySurface = inject(actionEligibilityKey, null);
+
+const queueEligibility = computed(() => {
+  if (eligibilitySurface === null) return { allowed: true, reason: null as string | null };
+  return releaseActionEligibility(
+    {
+      releaseId: props.releaseId,
+      status: RELEASE_STATUS.candidates_found,
+      hasCandidates: (resolution.value?.candidates.length ?? 0) > 0,
+      inCollection: true,
+    },
+    "download_best",
+    { pendingByKind: eligibilitySurface.value.pendingByKind },
+    { onHandlingView: eligibilitySurface.value.onHandlingView },
+  );
+});
+
+const queueBlocked = computed(() => isBusy.value || !queueEligibility.value.allowed);
+const queueBlockReason = computed(() => queueEligibility.value.reason);
 
 // One Discogs request, then the same shape comes back with the tracks filled in.
 const loadTracklist = async (): Promise<void> => {
@@ -78,7 +100,7 @@ const finish = (result: { failed: number }): void => {
 };
 
 const choose = async (candidate: ResolutionCandidate): Promise<void> => {
-  if (isBusy.value) return;
+  if (queueBlocked.value) return;
   isQueueing.value = true;
   actionError.value = null;
   try {
@@ -100,7 +122,7 @@ const mixCandidates = computed(() => resolution.value?.mix?.candidateIds.length 
 const mixFromOneFolder = computed(() => mixCandidates.value <= 1);
 
 const mix = async (): Promise<void> => {
-  if (isBusy.value || !canQueueMix.value) return;
+  if (queueBlocked.value || !canQueueMix.value) return;
   isQueueing.value = true;
   actionError.value = null;
   try {
@@ -224,7 +246,8 @@ const fileMeta = (file: ResolutionFile): string =>
         <button
           type="button"
           class="choose primary"
-          :disabled="isBusy || !canQueueMix"
+          :disabled="queueBlocked || !canQueueMix"
+          :title="queueBlockReason ?? undefined"
           @click="mix"
         >
           <AppIcon name="download" />
@@ -278,7 +301,8 @@ const fileMeta = (file: ResolutionFile): string =>
           <button
             type="button"
             class="choose primary"
-            :disabled="isBusy"
+            :disabled="queueBlocked"
+            :title="queueBlockReason ?? undefined"
             @click="choose(candidate)"
           >
             <AppIcon name="download" />

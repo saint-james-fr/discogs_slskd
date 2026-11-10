@@ -373,6 +373,20 @@ describe("bulk download actions", () => {
     await app.close();
   });
 
+  it("work-queue exposes pending bulk release ids", async () => {
+    const releaseIds = releaseIdsInOrder(3);
+    for (const releaseId of releaseIds) {
+      db.prepare("UPDATE releases SET status = 'failed', status_message = 'x' WHERE release_id = ?").run(releaseId);
+    }
+    const enqueued = bulkWork.enqueueRetry(releaseIds);
+    if (enqueued.kind !== "enqueued") throw new Error("expected enqueue");
+    const snap = bulkWork.workQueue();
+    expect(snap.bulk.pendingByKind.retry).toEqual(releaseIds);
+    expect(snap.bulk.pendingByKind.download_best).toEqual([]);
+    bulkWork.halt();
+    bulkWork.cancelJob(enqueued.jobId);
+  });
+
   it("cancel clears pending bulk retries", async () => {
     const releaseIds = releaseIdsInOrder(4);
     for (const releaseId of releaseIds) {

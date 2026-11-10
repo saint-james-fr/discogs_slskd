@@ -16,6 +16,13 @@ import type {
 import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from "../../src/settings/page-size.ts";
 import { errorMessageFor } from "./format.ts";
 import {
+  actionEligibilityKey,
+  partitionSelectedReleases,
+  pendingFromWorkQueue,
+  type ActionEligibilitySurface,
+} from "./composables/action-eligibility-context.ts";
+import type { ReleaseActionKind } from "../../src/releases/action-eligibility.ts";
+import {
   cancelDownloads,
   fetchActiveDownloads,
   fetchAutoHunt,
@@ -257,15 +264,40 @@ const {
 const queue = ref<SearchQueueSummary>({ running: null, queued: 0, waitingReleases: 0 });
 const bulkWork = ref<WorkQueueSnapshot>({
   search: { running: null, queued: 0, waitingReleases: 0 },
-  bulk: { active: null, queued: 0 },
+  bulk: { active: null, queued: 0, pendingByKind: { retry: [], download_best: [] } },
 });
 const batchNotice = ref<string | null>(null);
 const isQueueBusy = computed(() => queue.value.running !== null || queue.value.queued > 0);
 const isBulkWorkBusy = computed(() => bulkWork.value.bulk.active !== null);
-const isBulkRetryBusy = computed(() => bulkWork.value.bulk.active?.kind === "retry");
-const isBulkDownloadBusy = computed(() => bulkWork.value.bulk.active?.kind === "download_best");
 // True only while a start request is in flight, so a double click cannot start two requests.
 const isStartingBatch = ref(false);
+
+const releaseItemsById = computed(() => {
+  const map = new Map<number, ReleaseListItem>();
+  for (const item of [...items.value, ...waitingItems.value]) {
+    map.set(item.releaseId, item);
+  }
+  return map;
+});
+
+const actionEligibilitySurface = computed((): ActionEligibilitySurface => ({
+  pendingByKind: pendingFromWorkQueue(bulkWork.value),
+  onHandlingView: isHandlingView.value,
+}));
+provide(actionEligibilityKey, actionEligibilitySurface);
+
+const selectedBulkPartition = computed(() => {
+  if (selectedCount.value === 0) {
+    return { eligible: [] as number[], blocked: [] as { releaseId: number; reason: string }[] };
+  }
+  const action: ReleaseActionKind = bulkSelectionAction.value === "retry" ? "retry" : "hunt";
+  return partitionSelectedReleases(
+    [...selected.value],
+    releaseItemsById.value,
+    action,
+    actionEligibilitySurface.value,
+  );
+});
 
 // The release whose sources panel is open.
 const reviewReleaseId = ref<number | null>(
@@ -1057,16 +1089,33 @@ const searchManually = async (releaseId: number, query: string): Promise<void> =
 };
 
 const searchSelected = async (): Promise<void> => {
-  if (await searchReleases([...selected.value])) {
+  const releaseIds = selectedBulkPartition.value.eligible;
+  if (releaseIds.length === 0) return;
+  if (await searchReleases(releaseIds)) {
     selected.value = new Set();
   }
 };
 
 // The Failed view runs the same bulk search, but its releases are already searched once, so the label says so.
 const searchSelectedLabel = computed(() => {
-  if (bulkSelectionAction.value === "retry") return "Retry selected";
-  return isQueueBusy.value ? "Add to queue" : "Hunt selected";
+  const blocked = selectedBulkPartition.value.blocked.length;
+  const busySuffix = blocked > 0 ? ` (${blocked} busy)` : "";
+  if (bulkSelectionAction.value === "retry") {
+    const eligible = selectedBulkPartition.value.eligible.length;
+    if (blocked > 0) return `Retry ${eligible} selected${busySuffix}`;
+    return "Retry selected";
+  }
+  const huntLabel = isQueueBusy.value ? "Add to queue" : "Hunt selected";
+  if (blocked > 0) {
+    const eligible = selectedBulkPartition.value.eligible.length;
+    return `${huntLabel} · ${eligible}${busySuffix}`;
+  }
+  return huntLabel;
 });
+
+const bulkPrimaryDisabled = computed(
+  () => selectedCount.value === 0 || isStartingBatch.value || selectedBulkPartition.value.eligible.length === 0,
+);
 
 const searchRow = (releaseId: number): Promise<boolean> => searchReleases([releaseId]);
 
@@ -1163,10 +1212,10 @@ const showAllCandidates = (): void => {
   finishResolution();
 };
 
-const downloadBest = async (): Promise<void> => {
+const downloadBest = async (releaseIds?: number[]): Promise<void> => {
   batchNotice.value = null;
   try {
-    applyEnqueueBulk(await queueBestCandidates());
+    applyEnqueueBulk(await queueBestCandidates(releaseIds));
   } catch (error) {
     batchNotice.value = noticeFor(error);
   }
@@ -1220,7 +1269,7 @@ const searchAgainAction = async (releaseIds: number[]): Promise<void> => {
 const runSelected = (): Promise<void> => {
   switch (bulkSelectionAction.value) {
     case "retry":
-      return retryReleasesAction([...selected.value]);
+      return retryReleasesAction(selectedBulkPartition.value.eligible);
     case "search":
       return searchSelected();
     case "none":
@@ -1943,7 +1992,6 @@ const leaveSetup = async (): Promise<void> => {
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
       :selected="selected"
-      :bulk-busy="isBulkRetryBusy"
       :notice="batchNotice"
       @search="searchManually"
       @retry="retryRow"
@@ -1961,7 +2009,6 @@ const leaveSetup = async (): Promise<void> => {
     <HandlingView
       v-else-if="view === 'handling'"
       :refresh-token="refreshToken"
-      :bulk-busy="isBulkDownloadBusy"
       :notice="batchNotice"
       @retry="retryRow"
       @review="openReview"
@@ -2047,7 +2094,6 @@ const leaveSetup = async (): Promise<void> => {
       <WaitingView
         :items="waitingItems"
         :notice="batchNotice"
-        :bulk-busy="false"
         @review="openReview"
         @remove="removeFromSearchAction"
         @download-best="downloadBest"
@@ -2290,7 +2336,7 @@ const leaveSetup = async (): Promise<void> => {
         :show-queue-progress="showQueueProgress"
         :primary-label="searchSelectedLabel"
         :primary-icon="bulkSelectionIcon"
-        :primary-disabled="selectedCount === 0 || isStartingBatch"
+        :primary-disabled="bulkPrimaryDisabled"
         :show-primary="selectedCount > 0"
         :show-cancel-bulk="showCancelBulk"
         @clear="clearSelection"
