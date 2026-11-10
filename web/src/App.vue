@@ -451,6 +451,9 @@ const bulkSelectionAction = computed((): "search" | "retry" | "none" => {
     ) {
       return "retry";
     }
+    // A no-match row was searched once and found nothing; the only thing to run again is the same hunt, with the
+    // terms it already has. Retrying there would mean the same call, dressed as "Retrying".
+    if (needsYouLane.value === "searched_no_match") return "search";
     return "none";
   }
   return "search";

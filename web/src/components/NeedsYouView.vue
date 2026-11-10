@@ -124,8 +124,8 @@ const onManualSearch = (releaseId: number, query: string): void => {
   emit("search", releaseId, query);
 };
 
-// Selecting rows only pays off where a bulk action beats the row's own button. Below floor has its own
-// "Hunt again" over the whole list, so its rows stay clickable and open the sources instead.
+// Selecting rows only pays off where a bulk action beats the row's own button. The other lanes have no bulk
+// action at all (App.vue's bulkSelectionAction), so a Select all there would select rows nothing can act on.
 const selectableOnLane = (lane: InboxLane): boolean =>
   lane === "library" || lane === "download_gave_up" || lane === "search_failed" || lane === "searched_no_match";
 
@@ -298,7 +298,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         </select>
       </label>
       <button
-        v-if="lane === 'below_floor' && visibleItems.length > 0"
+        v-if="(lane === 'below_floor' || lane === 'searched_no_match') && visibleItems.length > 0"
         type="button"
         class="primary compact"
         :disabled="huntAgainPartition.eligible.length === 0"

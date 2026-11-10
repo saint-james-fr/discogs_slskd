@@ -1,5 +1,10 @@
 import { type ComputedRef, computed, type Ref, ref, shallowRef, toValue, watch } from "vue";
-import { useEventListener, useMediaQuery, useScroll } from "@vueuse/core";
+import {
+  tryOnScopeDispose,
+  useEventListener,
+  useMediaQuery,
+  useResizeObserver,
+} from "@vueuse/core";
 
 // Below this width `.release-grid` stacks into several lines (release-row.css), so rows no longer share
 // one height. Pixels are the only thing this list can position by, so narrow layouts render every row.
@@ -94,10 +99,44 @@ export const useVirtualWindowList = <T>(
     { flush: "post", immediate: true },
   );
 
-  const { y: scrollY } = useScroll(scrollRoot);
-  const scrollNudge = ref(0);
-  useEventListener(scrollRoot, "scroll", () => {
-    scrollNudge.value += 1;
+  // Rects are non-reactive and only final after paint, so the slice is re-measured on a frame whenever the
+  // list could have moved or resized. Scroll alone is not enough: a header filling in above the list, a facet
+  // panel opening, or the window growing all shift the viewport without a scroll event, which left the first
+  // slice short with blank space under it until the user scrolled.
+  const measureTick = ref(0);
+  let measureQueued = false;
+  const measure = (): void => {
+    measureQueued = false;
+    measureTick.value += 1;
+  };
+  const settle = (): void => {
+    if (measureQueued) return;
+    measureQueued = true;
+    requestAnimationFrame(() => requestAnimationFrame(measure));
+  };
+  // Scroll changes which rows are visible; the size of either box changes how many. Both need the tick.
+  useEventListener(scrollRoot, "scroll", measure);
+  useResizeObserver(
+    computed(() => (scrollRoot.value instanceof HTMLElement ? scrollRoot.value : null)),
+    settle,
+  );
+  useResizeObserver(anchor, settle);
+  // Shifted by content above it: the list keeps its size, so ResizeObserver stays silent.
+  const listShiftObserver =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver(settle, { threshold: [0, 0.01, 0.5, 1] });
+  watch(
+    [anchor, isStacked, itemHeight, () => items.value.length],
+    () => {
+      listShiftObserver?.disconnect();
+      if (anchor.value !== null) listShiftObserver?.observe(anchor.value);
+      settle();
+    },
+    { flush: "post", immediate: true },
+  );
+  tryOnScopeDispose(() => {
+    listShiftObserver?.disconnect();
   });
 
   const totalHeight = computed(() => items.value.length * itemHeight.value);
@@ -107,8 +146,7 @@ export const useVirtualWindowList = <T>(
     if (count === 0) return { from: 0, to: 0 };
     if (isStacked.value) return { from: 0, to: count };
 
-    scrollY.value;
-    scrollNudge.value;
+    measureTick.value;
     const el = anchor.value;
     if (el === null) return { from: 0, to: 0 };
 
