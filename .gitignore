@@ -32,3 +32,7 @@ release/
 .impeccable/live/deferred-svelte-component-accepts.json
 .impeccable/live/*.png
 /.versio-paused
+
+# Runtime markers written beside .env by the one-time migrations.
+.redis-runtime
+.slskd-runtime
