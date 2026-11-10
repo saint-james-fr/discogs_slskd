@@ -8,9 +8,10 @@ import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { classifySearchFailure, userFacingFailure } from "../releases/failure-reason.ts";
 import type { SlskdClient } from "../slskd/client.ts";
+import type { SlskdSearchResponse } from "../slskd/types.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
 import { buildCandidates, buildTrackCandidates } from "./group-candidates.ts";
-import { buildSearchText, matchBasisFromQuery } from "./build-query.ts";
+import { buildSearchText, matchBasisFromQuery, searchTextVariants } from "./build-query.ts";
 import { evaluateCandidates, type ReleaseForMatch } from "./match.ts";
 import { SEARCH_MODE, type SearchMode } from "./search-mode.ts";
 
@@ -87,8 +88,11 @@ export const searchRelease = async (
   mode: SearchMode = SEARCH_MODE.release,
 ): Promise<SearchOutcome> => {
   const { db, client } = deps;
-  const searchId = randomUUID();
-  const searchText = overrideText ?? buildSearchText(release);
+  let searchId = randomUUID();
+  // A typed query is the user's words, sent as typed. A collection search asks for the full name first and keeps a
+  // shorter one in reserve, for when nobody answers.
+  const attemptTexts = overrideText === undefined ? searchTextVariants(release) : [overrideText];
+  let searchText = attemptTexts[0] ?? buildSearchText(release);
   const startedAt = nowIso();
 
   const insertSearch = db.prepare(`
@@ -114,26 +118,45 @@ export const searchRelease = async (
   emitChange({ kind: "release", releaseId: release.releaseId });
 
   try {
-    await client.startSearch({
-      id: searchId,
-      searchText,
-      searchTimeoutMs: deps.searchTimeoutMs,
-      responseLimit: deps.responseLimit,
-      fileLimit: deps.fileLimit,
-    });
+    // One slskd search, start to settled responses. slskd returns no responses while a search is still running, so a
+    // search that did not finish on its own is stopped first, so the answers it already has can be read.
+    const runOnce = async (text: string): Promise<SlskdSearchResponse[]> => {
+      await client.startSearch({
+        id: searchId,
+        searchText: text,
+        searchTimeoutMs: deps.searchTimeoutMs,
+        responseLimit: deps.responseLimit,
+        fileLimit: deps.fileLimit,
+      });
 
-    const finished = await waitForCompletion(deps, searchId, isRemoved);
+      const finished = await waitForCompletion(deps, searchId, isRemoved);
+      if (finished.state.includes("Errored")) {
+        throw new Error("Soulseek could not finish this search");
+      }
+      if (!finished.isComplete) {
+        await client.stopSearch(searchId).catch(() => undefined);
+        await waitUntilSettled(deps, searchId);
+      }
+      return client.getResponses(searchId);
+    };
+
+    let responses = await runOnce(searchText);
     if (isRemoved()) return removedOutcome;
-    if (finished.state.includes("Errored")) {
-      throw new Error("Soulseek could not finish this search");
-    }
-    // slskd returns no responses while a search is still running. Stop it first, so the results it has are readable.
-    if (!finished.isComplete) {
-      await client.stopSearch(searchId).catch(() => undefined);
-      await waitUntilSettled(deps, searchId);
+
+    const shorter = attemptTexts[1];
+    // Nobody answered. A long "Artist, Featuring X & Y - A Side / B Side" is the usual cause: every extra word
+    // narrows the peer set. Retrying the A side under the first artist turns up most of these, and one search row is
+    // kept for the release, so the retry replaces the query rather than piling up beside it.
+    if (responses.length === 0 && shorter !== undefined) {
+      await client.deleteSearch(searchId).catch(() => undefined);
+      searchId = randomUUID();
+      searchText = shorter;
+      db.prepare("UPDATE searches SET slskd_search_id = ?, query = ? WHERE id = ?").run(searchId, shorter, localSearchId);
+      emitChange({ kind: "release", releaseId: release.releaseId });
+      responses = await runOnce(shorter);
+      if (isRemoved()) return removedOutcome;
     }
 
-    const responses = await client.getResponses(searchId);
     await deps.clock?.clearSkips(responses.map((response) => response.username));
     // A track search returns files, so each file becomes its own candidate. A release search returns folders, and
     // keeps one candidate per peer so the same peer's other albums do not fill the list.

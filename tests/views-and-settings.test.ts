@@ -79,7 +79,7 @@ describe("settings, downloads view filter and library folder", () => {
       pageSize: 100,
       autoRetry: { enabled: true, minutes: 30, escalateOnExhaust: true, maxAttempts: 5 },
       transfers: { stallMinutes: 2, queueWaitMinutes: 5, offlineSkipMinutes: 60 },
-      searchTuning: { responseLimit: 100, fileLimit: 10_000 },
+      searchTuning: { responseLimit: 250, fileLimit: 10_000 },
       // The real disk is read here: only the stored part and the shape are asserted, never free bytes.
       diskSpace: {
         enabled: true,

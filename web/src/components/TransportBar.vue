@@ -8,6 +8,10 @@ const props = defineProps<{
   rows: ActiveDownload[];
 }>();
 
+const emit = defineEmits<{
+  open: [];
+}>();
+
 const active = computed(() => props.rows.filter((row) => row.status === "downloading"));
 const queued = computed(() => props.rows.filter((row) => row.status === "queued"));
 
@@ -31,8 +35,14 @@ const speed = computed(() => {
 </script>
 
 <template>
-  <div v-if="headline" class="transport" role="status">
+  <button
+    v-if="headline"
+    type="button"
+    class="transport"
+    :title="`Show ${headline} in Transfers`"
+    @click="emit('open')"
+  >
     <span class="transport-main">{{ headline }}</span>
     <span v-if="speed" class="transport-speed">{{ speed }}</span>
-  </div>
+  </button>
 </template>

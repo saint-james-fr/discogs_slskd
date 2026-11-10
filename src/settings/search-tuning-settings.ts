@@ -2,7 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { readSetting, writeSetting } from "./store.ts";
 
-export const DEFAULT_SEARCH_RESPONSE_LIMIT = 100;
+// slskd stops answering past this many peers. 100 was low enough that a common title (an album name many people
+// share) hit the cap and dropped answers before matching could see them.
+export const DEFAULT_SEARCH_RESPONSE_LIMIT = 250;
 export const DEFAULT_SEARCH_FILE_LIMIT = 10_000;
 export const MIN_SEARCH_RESPONSE_LIMIT = 25;
 export const MAX_SEARCH_RESPONSE_LIMIT = 2_000;

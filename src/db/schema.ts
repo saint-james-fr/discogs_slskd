@@ -176,6 +176,7 @@ export const createSchema = (db: DatabaseSync): void => {
       batch_id TEXT NOT NULL REFERENCES batches(id),
       release_id INTEGER NOT NULL REFERENCES releases(release_id),
       query TEXT,
+      prior_status TEXT,
       PRIMARY KEY (batch_id, release_id)
     );
 
@@ -253,6 +254,9 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "activity_log", "detail", "TEXT");
   // "release" or "track". A manual search can aim at one track, and a restart must resume it the same way.
   addColumnIfMissing(db, "batch_releases", "mode", "TEXT");
+  // The status a release had before this batch queued it. Cancelling a queued batch puts it back, so a re-hunt
+  // of no_good_match rows returns them to no_good_match rather than erasing the fact they were ever searched.
+  addColumnIfMissing(db, "batch_releases", "prior_status", "TEXT");
   addColumnIfMissing(db, "downloads", "slskd_batch_id", "TEXT");
   addColumnIfMissing(db, "downloads", "staging_dir", "TEXT");
   addColumnIfMissing(db, "downloads", "error_message", "TEXT");

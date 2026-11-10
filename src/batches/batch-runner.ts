@@ -356,12 +356,15 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
         "INSERT INTO batches (id, state, total, completed, failed, created_at) VALUES (?, 'queued', ?, 0, 0, ?)",
       ).run(batchId, accepted.length, now);
       const mark = db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?");
+      const statusOf = db.prepare("SELECT status FROM releases WHERE release_id = ?");
       const addRelease = db.prepare(
-        "INSERT INTO batch_releases (batch_id, release_id, query, mode) VALUES (?, ?, ?, ?)",
+        "INSERT INTO batch_releases (batch_id, release_id, query, mode, prior_status) VALUES (?, ?, ?, ?, ?)",
       );
       for (const releaseId of accepted) {
+        // Read before the write: a cancel puts the release back where the batch found it.
+        const prior = (statusOf.get(releaseId) as { status: ReleaseStatus } | undefined)?.status ?? null;
         mark.run(RELEASE_STATUS.search_queued, now, releaseId);
-        addRelease.run(batchId, releaseId, overrides.get(releaseId) ?? null, modes.get(releaseId) ?? SEARCH_MODE.release);
+        addRelease.run(batchId, releaseId, overrides.get(releaseId) ?? null, modes.get(releaseId) ?? SEARCH_MODE.release, prior);
       }
     });
     emitChange({ kind: "batch", batchId });
@@ -394,19 +397,34 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     const claimedElsewhere = new Set(
       [...jobs.values()].filter((other) => other.batchId !== batchId).flatMap((other) => other.releaseIds),
     );
-    const { removed } = removeFromSearch(
-      db,
-      job.releaseIds.filter((releaseId) => !claimedElsewhere.has(releaseId)),
+    const own = job.releaseIds.filter((releaseId) => !claimedElsewhere.has(releaseId));
+    // A queued batch has not searched anything yet, so nothing of its own is in `searches`. Put each release back
+    // where the batch found it: a re-hunt of no_good_match rows returns to no_good_match, not to not_searched.
+    // Only a release still waiting for its search is touched; one that moved on is left alone.
+    const priorOf = db.prepare("SELECT prior_status FROM batch_releases WHERE batch_id = ? AND release_id = ?");
+    const restore = db.prepare(
+      "UPDATE releases SET status = ?, updated_at = ? WHERE release_id = ? AND status = ?",
     );
+    let removed = 0;
+    withTransaction(db, () => {
+      for (const releaseId of own) {
+        const prior = (priorOf.get(batchId, releaseId) as { prior_status: ReleaseStatus | null } | undefined)
+          ?.prior_status;
+        // Only a release still waiting for its search is put back; one that moved on belongs to that state now.
+        const restored = restore.run(prior ?? RELEASE_STATUS.not_searched, nowIso(), releaseId, RELEASE_STATUS.search_queued);
+        if (restored.changes > 0) removed += 1;
+      }
+    });
+    for (const releaseId of own) emitChange({ kind: "release", releaseId });
     db.prepare("UPDATE batches SET state = 'cancelled', finished_at = ? WHERE id = ?").run(nowIso(), batchId);
     emitChange({ kind: "batch", batchId });
     logActivity(db, {
       level: "info",
       scope: "search",
       releaseId: null,
-      message: `Batch ${shortBatch(batchId)} cancelled: ${removed.length} releases back in the collection`,
+      message: `Batch ${shortBatch(batchId)} cancelled: ${removed} releases back in the collection`,
     });
-    return { kind: "cancelled", removed: removed.length };
+    return { kind: "cancelled", removed };
   };
 
   const cancelAllQueuedBatches = (): CancelAllQueuedBatchesResult => {

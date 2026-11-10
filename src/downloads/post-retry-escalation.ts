@@ -80,16 +80,22 @@ export const queueEscalationSearch = (db: DatabaseSync, runner: BatchRunner, rel
   return true;
 };
 
+// The row's second line is one line wide: a cause that runs past it gets ellipsed exactly where the reader needs
+// it. So the short cause is stored, and the sentence with the advice goes to the activity log instead.
 const failWithEscalationMessage = (deps: DownloadDeps, releaseId: number, detail: string): void => {
   const failedAt = nowIso();
-  const message = `Still missing tracks after another hunt (${detail}). Retry by hand or lower the floor.`;
   deps.db
     .prepare(
       "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
     )
-    .run(RELEASE_STATUS.failed, message, FAILURE_REASON.other_download, failedAt, releaseId);
+    .run(RELEASE_STATUS.failed, detail, FAILURE_REASON.other_download, failedAt, releaseId);
   emitChange({ kind: "release", releaseId });
-  logActivity(deps.db, { level: "error", scope: "download", releaseId, message });
+  logActivity(deps.db, {
+    level: "error",
+    scope: "download",
+    releaseId,
+    message: `Still missing tracks after another hunt (${detail}). Retry by hand or lower the floor.`,
+  });
 };
 
 export const finishEscalationAfterSearch = async (
@@ -114,14 +120,14 @@ export const finishEscalationAfterSearch = async (
     failWithEscalationMessage(
       deps,
       releaseId,
-      status === RELEASE_STATUS.no_good_match ? "no source passed matching" : "the search failed",
+      status === RELEASE_STATUS.no_good_match ? "no source matched" : "the search failed",
     );
     return;
   }
 
   const resolution = getResolution(deps.db, releaseId);
   if (resolution === null || resolution.mix === null || resolution.tracklist === null) {
-    failWithEscalationMessage(deps, releaseId, "the track list is not in the app yet");
+    failWithEscalationMessage(deps, releaseId, "track list missing");
     return;
   }
 
@@ -137,7 +143,7 @@ export const finishEscalationAfterSearch = async (
   );
 
   if (picks.length === 0) {
-    failWithEscalationMessage(deps, releaseId, "no source at or above your floor had the missing tracks");
+    failWithEscalationMessage(deps, releaseId, "nothing at or above your floor");
     return;
   }
 
@@ -166,7 +172,7 @@ export const finishEscalationAfterSearch = async (
   }
 
   if (byCandidate.size === 0) {
-    failWithEscalationMessage(deps, releaseId, "could not match missing files to new sources");
+    failWithEscalationMessage(deps, releaseId, "could not match the missing files");
     return;
   }
 

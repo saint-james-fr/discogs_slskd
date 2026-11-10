@@ -19,6 +19,7 @@ import ListActionBar from "./ListActionBar.vue";
 import ReleaseRow from "./ReleaseRow.vue";
 import {
   actionEligibilityKey,
+  emptyPartition,
   laneActionLabel,
   partitionWithSurface,
 } from "../composables/action-eligibility-context.ts";
@@ -48,6 +49,11 @@ const emit = defineEmits<{
   toggle: [releaseId: number];
   selectAll: [releaseIds: number[]];
   openSettings: [];
+  // The rows this lane holds, so App can weigh a selection the list page never fetched.
+  loaded: [items: ReleaseListItem[]];
+  // Actions over the whole lane, resolved on the server. The list here stops at NEEDS_YOU_LIMIT rows, so a
+  // button that queued what it had loaded would silently leave the rest behind.
+  huntLane: [lane: InboxLane];
 }>();
 
 const items = ref<ReleaseListItem[]>([]);
@@ -94,6 +100,8 @@ const load = async (): Promise<void> => {
     items.value = result.items;
     loadError.value = null;
     reasonFilter.value = "all";
+    // App weighs selections against release rows; this lane's rows are not in the Collection page.
+    emit("loaded", items.value);
   } catch (error) {
     loadError.value = errorMessageFor(error);
   } finally {
@@ -184,19 +192,14 @@ const clearStuckSearches = async (): Promise<void> => {
 
 const eligibilitySurface = inject(actionEligibilityKey, null);
 
-const retryAllPartition = computed(() =>
-  partitionWithSurface(visibleItems.value, "retry", eligibilitySurface),
-);
-
 const libraryRetryPartition = computed(() =>
-  props.lane === "library" ? partitionWithSurface(items.value, "retry", eligibilitySurface) : retryAllPartition.value,
+  props.lane === "library" ? partitionWithSurface(items.value, "retry", eligibilitySurface) : emptyPartition(),
 );
 
 const huntAgainPartition = computed(() =>
   partitionWithSurface(visibleItems.value, "hunt", eligibilitySurface),
 );
 
-const retryAllLabel = computed(() => laneActionLabel("Retry all", retryAllPartition.value));
 const libraryRetryLabel = computed(() =>
   laneActionLabel("Try filing again", libraryRetryPartition.value),
 );
@@ -230,15 +233,13 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
       </div>
       <div class="library-incident-actions">
         <button
-          v-if="visibleItems.length > 0"
+          v-if="counts.search_failed > 0"
           type="button"
           class="primary compact"
-          :disabled="retryAllPartition.eligible.length === 0"
-          :title="retryAllPartition.blocked.length > 0 ? `${retryAllPartition.blocked.length} already busy` : undefined"
-          @click="emit('retryAll', retryAllPartition.eligible)"
+          @click="emit('retryInboxLane', 'search_failed')"
         >
           <AppIcon name="refresh" />
-          {{ retryAllLabel }}
+          Retry all ({{ counts.search_failed }})
         </button>
         <button
           v-if="stuckSearches"
@@ -298,7 +299,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         </select>
       </label>
       <button
-        v-if="(lane === 'below_floor' || lane === 'searched_no_match') && visibleItems.length > 0"
+        v-if="lane === 'below_floor' && visibleItems.length > 0"
         type="button"
         class="primary compact"
         :disabled="huntAgainPartition.eligible.length === 0"
@@ -307,6 +308,27 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
       >
         <AppIcon name="refresh" />
         {{ huntAgainLabel }}
+      </button>
+      <!-- These three ask the server for the whole lane. The list here stops at NEEDS_YOU_LIMIT rows, so a
+           button that queued what it had loaded would silently leave the rest behind. -->
+      <button
+        v-else-if="lane === 'searched_no_match' && counts.searched_no_match > 0"
+        type="button"
+        class="primary compact"
+        :disabled="busy"
+        @click="emit('huntLane', lane)"
+      >
+        <AppIcon name="refresh" />
+        Hunt again ({{ counts.searched_no_match }})
+      </button>
+      <button
+        v-else-if="lane === 'download_gave_up' && counts.download_gave_up > 0"
+        type="button"
+        class="primary compact"
+        @click="emit('retryInboxLane', lane)"
+      >
+        <AppIcon name="refresh" />
+        Retry all ({{ counts.download_gave_up }})
       </button>
       <button
         v-if="selectableOnLane(lane) && visibleItems.length > 0"

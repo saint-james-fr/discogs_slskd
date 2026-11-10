@@ -165,6 +165,10 @@ const transferDetail = computed(() => {
 
 const showAction = computed(() => props.item.next.label !== "");
 
+// Only a stopped release carries a cause worth two lines. Progress lines ("2 of 8 tracks · 26% · 121 KB/s") are
+// short and must stay one line, and anything else has no reason to grow the row.
+const isStopped = computed(() => props.item.status === "failed");
+
 const discogsLine = computed(() =>
   [props.item.catalogNumber, props.item.label, props.item.format, props.item.releasedYear]
     .filter((part) => part !== null && part !== "")
@@ -294,7 +298,12 @@ const actionBlockReason = computed(() => actionEligibility.value?.reason ?? null
           <span class="state-dot" :class="item.next.tone" aria-hidden="true" />
           <span class="state-text">{{ item.next.headline }}</span>
         </span>
-        <span v-if="transferDetail" class="state-detail" :title="transferDetail">{{ transferDetail }}</span>
+        <span
+          v-if="transferDetail"
+          class="state-detail"
+          :class="{ 'is-cause': isStopped }"
+          :title="transferDetail"
+        >{{ transferDetail }}</span>
         <progress
           v-if="showTransferProgress"
           class="bar transfer-bar"

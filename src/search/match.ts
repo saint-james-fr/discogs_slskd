@@ -1,6 +1,7 @@
 import { foldText, normalizeForMatch } from "../import/normalize.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
 import { DEFAULT_TIER_ORDER, tierRank, type QualityTier } from "./audio.ts";
+import { artistVariants, titleVariants } from "./build-query.ts";
 import type { CandidateDraft } from "./group-candidates.ts";
 import { CHECK_VERDICT, CHECK_ORDER, type CheckVerdict } from "./transcode-check.ts";
 
@@ -20,8 +21,12 @@ export const LOOSE_THRESHOLD = 0.8;
 export const CATALOG_BONUS = 0.25;
 export const MAX_CANDIDATES_PER_RELEASE = 20;
 
-const hasPhrase = (folderText: string, phrase: string): boolean =>
-  phrase !== "" && ` ${folderText} `.includes(` ${phrase} `);
+const hasPhrase = (haystack: string, phrase: string): boolean =>
+  phrase !== "" && ` ${haystack} `.includes(` ${phrase} `);
+
+// Any of the spellings a folder may carry ("Caché", "Cache", "The Buggles", "Buggles") and any title half.
+const hasAnyPhrase = (haystack: string, phrases: readonly string[]): boolean =>
+  phrases.some((phrase) => hasPhrase(haystack, phrase));
 
 const tokensOf = (text: string): string[] => text.split(" ").filter((token) => token !== "");
 
@@ -51,14 +56,20 @@ export const matchCandidate = (
   const matchStrength = `${settings.mode}${catalogHit ? "+catalog" : ""}`;
 
   if (settings.mode === "strict") {
-    const artistHit = !hasArtist || hasPhrase(draft.folderText, artist);
-    const titleHit = hasPhrase(draft.folderText, title);
+    // Peers file the record under the whole credit line or just its first artist, with or without "The", and they
+    // put the A side in the folder and the B side in the file names. Any of those spellings is the same record.
+    const artistHit = !hasArtist || hasAnyPhrase(draft.folderText, artistVariants(release.artistNormalized));
+    const titleHit =
+      hasAnyPhrase(draft.folderText, titleVariants(release.title)) ||
+      hasAnyPhrase(draft.fileNameText, titleVariants(release.title));
     const passes = artistHit && titleHit;
     return { passes, score: (passes ? 1 : 0) + bonus, matchStrength };
   }
 
-  const wanted = tokensOf(isVarious ? title : `${artist} ${title}`);
-  const present = new Set(tokensOf(draft.folderText));
+  const wanted = tokensOf(
+    isVarious ? title : `${artistVariants(release.artistNormalized)[0] ?? artist} ${title}`,
+  );
+  const present = new Set(tokensOf(`${draft.folderText} ${draft.fileNameText}`));
   const found = wanted.filter((token) => present.has(token)).length;
   const fraction = wanted.length === 0 ? 0 : found / wanted.length;
   return {

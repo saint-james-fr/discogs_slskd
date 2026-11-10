@@ -337,12 +337,12 @@ const qualityChart = computed((): { labels: string[]; datasets: StatsChartDatase
       <section v-if="funnelChart !== null" class="stats-section chart-card-wide">
         <h2><AppIcon name="library" /> Status funnel</h2>
         <p class="stats-note muted">
-          Each bar is a release status. Use the
+          Each bar is a release status. Use
           <a
             class="stats-link"
             :href="statisticsNavHref({ kind: 'library', status: 'all' })"
             @click="follow({ kind: 'library', status: 'all' })"
-          >library filters</a>
+          >the library filters</a>
           to drill into a slice.
         </p>
         <StatsChart

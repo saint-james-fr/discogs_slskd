@@ -23,6 +23,9 @@ const props = defineProps<{
   // Server totals for Ready / Queued / Searching — matches the Search queue badge.
   groupCounts?: HuntQueueCounts;
   notice: string | null;
+  // False until the first response lands. Without it the queue paints "Queue is clear" for a frame on every cold
+  // load, contradicting its own sidebar badge.
+  loaded: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -278,7 +281,7 @@ const removeSelected = (): void => {
         @resolve="emit('resolve', entry.data.releaseId)"
       />
     </ul>
-    <div v-else class="empty-state" role="status">
+    <div v-else-if="props.loaded" class="empty-state" role="status">
       <div class="empty-state-icon" aria-hidden="true">
         <AppIcon name="clock" />
       </div>

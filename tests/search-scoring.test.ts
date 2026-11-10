@@ -8,7 +8,7 @@ import {
   matchCandidate,
   type ReleaseForMatch,
 } from "../src/search/match.ts";
-import { buildSearchText, matchBasisFromQuery } from "../src/search/build-query.ts";
+import { buildSearchText, matchBasisFromQuery, searchTextVariants } from "../src/search/build-query.ts";
 import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from "../src/settings/match-settings.ts";
 import type { SlskdFile, SlskdSearchResponse } from "../src/slskd/types.ts";
 
@@ -44,6 +44,8 @@ const draftWith = (overrides: Partial<CandidateDraft>): CandidateDraft => ({
   hasFreeUploadSlot: true,
   queueLength: 0,
   folderText: "music daft punk discovery 01 one more time",
+  // File names carry the track title, so a folder named only after the artist still matches.
+  fileNameText: "",
   ...overrides,
 });
 
@@ -177,6 +179,65 @@ describe("matchCandidate", () => {
     const result = matchCandidate(draftWith({ folderText: "fabric 01 mixed" }), compilation, STRICT);
     expect(result.passes).toBe(true);
   });
+
+  // Peers file the album under the artist and put the track in the file name, so the title is often only there.
+  it("finds the title in the file names when the folder only holds the artist", () => {
+    const result = matchCandidate(
+      draftWith({
+        folderText: "music cameo",
+        fileNameText: "01 she s mine 02 word up",
+      }),
+      { artistNormalized: "Cameo", title: "She's Mine", catalogNumber: "" },
+      STRICT,
+    );
+    expect(result.passes).toBe(true);
+  });
+
+  // The artist must still be in the folder: a file name says the artist on any rip that bothers to.
+  it("does not take the artist from the file names", () => {
+    const result = matchCandidate(
+      draftWith({ folderText: "music unfinished 1985", fileNameText: "cameo she s mine" }),
+      { artistNormalized: "Cameo", title: "She's Mine", catalogNumber: "" },
+      STRICT,
+    );
+    expect(result.passes).toBe(false);
+  });
+
+  it("matches the A side of an A/B title", () => {
+    const result = matchCandidate(
+      draftWith({ folderText: "music alex attias ed motta patinete" }),
+      { artistNormalized: "Alex Attias & Ed Motta", title: "Patinete / Sus 4 Jam", catalogNumber: "" },
+      STRICT,
+    );
+    expect(result.passes).toBe(true);
+  });
+
+  it("matches the first artist of a credit line, with or without The", () => {
+    const buggles: ReleaseForMatch = {
+      artistNormalized: "The Buggles",
+      title: "Video Killed The Radio Star",
+      catalogNumber: "",
+    };
+    expect(
+      matchCandidate(
+        draftWith({ folderText: "music buggles video killed the radio star" }),
+        buggles,
+        STRICT,
+      ).passes,
+    ).toBe(true);
+    const duo: ReleaseForMatch = {
+      artistNormalized: "Cappra & Devoe",
+      title: "You Are Everything To Me",
+      catalogNumber: "",
+    };
+    expect(
+      matchCandidate(
+        draftWith({ folderText: "music cappra you are everything to me" }),
+        duo,
+        STRICT,
+      ).passes,
+    ).toBe(true);
+  });
 });
 
 describe("ranking", () => {
@@ -268,6 +329,33 @@ describe("buildSearchText", () => {
   it("uses artist and title, and title only for Various", () => {
     expect(buildSearchText({ artistNormalized: "Daft Punk", title: "Discovery" })).toBe("daft punk discovery");
     expect(buildSearchText({ artistNormalized: "Various", title: "Fabric 01" })).toBe("fabric 01");
+  });
+});
+
+describe("searchTextVariants", () => {
+  it("keeps the full name and adds the A side under the first artist", () => {
+    expect(
+      searchTextVariants({ artistNormalized: "Alex Attias & Ed Motta", title: "Patinete / Sus 4 Jam" }),
+    ).toEqual(["alex attias ed motta patinete sus 4 jam", "alex attias patinete"]);
+  });
+
+  it("drops the leading The from the shorter query", () => {
+    expect(searchTextVariants({ artistNormalized: "The Buggles", title: "Video Killed The Radio Star" })).toEqual([
+      "the buggles video killed the radio star",
+      "buggles video killed the radio star",
+    ]);
+  });
+
+  it("has nothing to fall back to when the full name is already the shortest form", () => {
+    expect(searchTextVariants({ artistNormalized: "Daft Punk", title: "Discovery" })).toEqual([
+      "daft punk discovery",
+    ]);
+  });
+
+  it("searches a Various compilation by its A side only", () => {
+    expect(searchTextVariants({ artistNormalized: "Various", title: "2000 Black: Good Good 2" })).toEqual([
+      "2000 black good good 2",
+    ]);
   });
 });
 

@@ -307,8 +307,50 @@ describe("batch search against a fake slskd", () => {
     expect(await waitForBatch(runner, started.batchId)).toMatchObject({ state: "completed", failed: 0 });
   });
 
-  it("does not cancel a batch that already started searching", async () => {
+  // Cancelling a queued batch must put its releases back where the batch found them. Resetting everything to
+  // not_searched loses the fact that a no_good_match release was searched and found nothing, which is what puts
+  // it back in the Searched, no match lane — a bulk re-hunt cancelled halfway used to empty that lane.
+  it("puts a cancelled batch's releases back to the status they had before it", async () => {
     fake = await startFakeSlskd({ respond: flacFor, pendingPolls: 20 });
+    const runner = makeRunner(fake.baseUrl, 1);
+    const [blocker = 0, noMatch = 0, neverSearched = 0, alreadyFailed = 0] = pickReleaseIds(4);
+    const setStatus = db.prepare("UPDATE releases SET status = ? WHERE release_id = ?");
+    setStatus.run("no_good_match", noMatch);
+    setStatus.run("not_searched", neverSearched);
+    setStatus.run("failed", alreadyFailed);
+
+    const running = runner.start([blocker]);
+    if (running.kind !== "started") throw new Error("expected batch to start");
+    const queued = runner.start([noMatch, neverSearched, alreadyFailed]);
+    if (queued.kind !== "started") throw new Error("expected batch to queue");
+
+    expect(runner.cancelBatch(queued.batchId)).toEqual({ kind: "cancelled", removed: 3 });
+    const statusOf = (releaseId: number): string =>
+      (db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as { status: string }).status;
+    expect(statusOf(noMatch)).toBe("no_good_match");
+    expect(statusOf(neverSearched)).toBe("not_searched");
+    expect(statusOf(alreadyFailed)).toBe("failed");
+    await waitForBatch(runner, running.batchId);
+  });
+
+  it("leaves a release alone when it moved on before its queued batch was cancelled", async () => {
+    fake = await startFakeSlskd({ respond: flacFor, pendingPolls: 20 });
+    const runner = makeRunner(fake.baseUrl, 1);
+    const [blocker = 0, movedOn = 0] = pickReleaseIds(2);
+    const running = runner.start([blocker]);
+    if (running.kind !== "started") throw new Error("expected batch to start");
+    const queued = runner.start([movedOn]);
+    if (queued.kind !== "started") throw new Error("expected batch to queue");
+
+    // Something else took it out of the queue in the meantime; the cancel must not undo that.
+    db.prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = ?").run(movedOn);
+    expect(runner.cancelBatch(queued.batchId)).toEqual({ kind: "cancelled", removed: 0 });
+    const row = db.prepare("SELECT status FROM releases WHERE release_id = ?").get(movedOn) as { status: string };
+    expect(row.status).toBe("downloaded");
+    await waitForBatch(runner, running.batchId);
+  });
+
+  it("does not cancel a batch that already started searching", async () => {    fake = await startFakeSlskd({ respond: flacFor, pendingPolls: 20 });
     const runner = makeRunner(fake.baseUrl, 1);
     const [releaseId = 0] = pickReleaseIds(1);
     const started = runner.start([releaseId]);

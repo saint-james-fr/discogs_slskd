@@ -27,9 +27,13 @@ export type CandidateDraft = {
   uploadSpeed: number;
   hasFreeUploadSlot: boolean;
   queueLength: number;
-  // Folded folder path, used for matching. File names are not used: a track named after
-  // the album would otherwise match a single-track folder.
+  // Folded folder path, used for matching. A title named after the album would otherwise match a single-track
+  // folder, which is why the folder alone decides the artist; see fileNameText for the title half.
   folderText: string;
+  // Folded names of the files in the folder, without their paths. A peer files the album under the artist and puts
+  // the track in the file name, so the title is often only here ("01 where is my sunshine.mp3"). Never used for the
+  // artist: a folder named after the artist is what identifies the release, a file name says the artist on every rip.
+  fileNameText: string;
 };
 
 const splitPath = (filename: string): { directory: string; baseName: string } => {
@@ -37,6 +41,10 @@ const splitPath = (filename: string): { directory: string; baseName: string } =>
   const baseName = parts.pop() ?? "";
   return { directory: parts.join("\\"), baseName };
 };
+
+// The file names of a folder, folded and joined. This is where the track title usually lives.
+const fileNameTextOf = (files: readonly CandidateFileDraft[]): string =>
+  foldText(files.map((file) => splitPath(file.remoteFilename).baseName).join(" "));
 
 // The tier that most audio files share. Ties go to the better tier.
 const dominantTier = (tiers: QualityTier[]): QualityTier => {
@@ -97,6 +105,7 @@ export const buildCandidates = (responses: SlskdSearchResponse[]): CandidateDraf
         hasFreeUploadSlot: response.hasFreeUploadSlot === true,
         queueLength: response.queueLength ?? 0,
         folderText: foldText(directory),
+        fileNameText: fileNameTextOf(files),
       });
     }
   }
@@ -129,6 +138,8 @@ export const buildTrackCandidates = (responses: SlskdSearchResponse[]): Candidat
         hasFreeUploadSlot: response.hasFreeUploadSlot === true,
         queueLength: response.queueLength ?? 0,
         folderText: foldText(`${directory} ${baseName}`),
+        // A track candidate is one file, so both halves say the same thing.
+        fileNameText: foldText(baseName),
       });
     }
   }

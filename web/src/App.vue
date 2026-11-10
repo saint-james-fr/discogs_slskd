@@ -190,6 +190,8 @@ const items = ref<ReleaseListItem[]>([]);
 const total = ref(0);
 const waitingItems = ref<ReleaseListItem[]>([]);
 const waitingTotal = ref(0);
+// False until the first queue response lands, so the queue does not paint "Queue is clear" while the badge says 6.
+const waitingLoaded = ref(false);
 const waitingGroupCounts = ref<ListReleasesResult["huntQueueCounts"]>();
 const counts = ref<ListReleasesResult["counts"] | null>(null);
 const decadeCounts = ref<Record<string, number>>({});
@@ -263,6 +265,12 @@ const transferItems = computed(() => {
   return items.value.filter((row) => row.status === statusFilter.value);
 });
 
+// The whole Failed page, retried at once. The Failed tab and Needs you → Out of retries are the same stopped
+// releases; making the user click a hundred row buttons to do what the lane does in one click was the bug.
+const failedTransferIds = computed(() =>
+  statusFilter.value === "failed" ? transferItems.value.map((row) => row.releaseId) : [],
+);
+
 const transferList = useTemplateRef<HTMLUListElement>("transferList");
 const {
   slice: transferSlice,
@@ -285,9 +293,16 @@ const isBulkWorkBusy = computed(() => bulkWork.value.bulk.active !== null);
 // True only while a start request is in flight, so a double click cannot start two requests.
 const isStartingBatch = ref(false);
 
+// Rows a Needs-you lane has loaded. The collection list holds one page; a lane holds its own releases, so a
+// selection made there has no row in releaseItemsById without this.
+const inboxItems = ref<ReleaseListItem[]>([]);
+const adoptInboxItems = (loaded: ReleaseListItem[]): void => {
+  inboxItems.value = loaded;
+};
+
 const releaseItemsById = computed(() => {
   const map = new Map<number, ReleaseListItem>();
-  for (const item of [...items.value, ...waitingItems.value]) {
+  for (const item of [...items.value, ...waitingItems.value, ...inboxItems.value]) {
     map.set(item.releaseId, item);
   }
   return map;
@@ -652,6 +667,8 @@ const loadWaiting = async (): Promise<void> => {
     collectionTotal.value = collectionSnapshot;
   } catch (error) {
     errorMessage.value = errorMessageFor(error);
+  } finally {
+    waitingLoaded.value = true;
   }
 };
 
@@ -1058,6 +1075,9 @@ const headerPageSummary = computed((): PageSummaryItem[] => {
 });
 
 const showNeedsYouLane = (lane: InboxLane): void => {
+  // A selection belongs to the lane it was made in: the rows behind it are gone from the list, so the footer
+  // would count ids nothing can act on.
+  if (lane !== needsYouLane.value) clearSelection();
   needsYouLane.value = lane;
   const path = pathOfNeedsYouLane(lane);
   if (view.value !== "needs-you") {
@@ -1217,6 +1237,22 @@ const searchAllMatching = async (): Promise<void> => {
   if (await runStart(() => startBatchByFilter(batchFilter()))) clearSelection();
 };
 
+// One button, whole collection. A hunt that size runs for hours and cannot be undone in one click, so ask first —
+// but only when it is big enough that the user could not have meant it by accident.
+const BIG_HUNT = 50;
+const confirmHuntAll = async (): Promise<void> => {
+  const count = total.value;
+  if (
+    count > BIG_HUNT &&
+    !window.confirm(
+      `Queue ${count.toLocaleString()} releases for search? They will be hunted one batch at a time, which takes a while.`,
+    )
+  ) {
+    return;
+  }
+  await searchAllMatching();
+};
+
 // Takes releases out of the search. They go back to the collection, and the waiting list reloads.
 const isRemoving = ref(false);
 const removeFromSearchAction = async (releaseIds: number[]): Promise<void> => {
@@ -1332,6 +1368,13 @@ const retryInboxLaneAction = async (lane: RetryableInboxLane): Promise<void> => 
   } catch (error) {
     batchNotice.value = noticeFor(error);
   }
+};
+
+// "Searched, no match" is exactly status = no_good_match, so the server can resolve the whole lane from a filter
+// and queue it as one batch — waves of batch_size, sharing search slots — instead of one batch per row.
+const huntLaneAction = async (lane: InboxLane): Promise<void> => {
+  if (lane !== "searched_no_match") return;
+  await runStart(() => startBatchByFilter({ status: "no_good_match" }));
 };
 
 const retryRow = (releaseId: number): Promise<void> => retryReleasesAction([releaseId]);
@@ -2118,8 +2161,10 @@ const leaveSetup = async (): Promise<void> => {
       @search-again="searchAgainAction"
       @retry-all="retryReleasesAction"
       @retry-inbox-lane="retryInboxLaneAction"
+      @hunt-lane="huntLaneAction"
       @toggle="toggleSelect"
       @select-all="selectAll"
+      @loaded="adoptInboxItems"
       @open-settings="showView('settings')"
     />
 
@@ -2162,7 +2207,17 @@ const leaveSetup = async (): Promise<void> => {
       <ListActionBar
         v-if="transferItems.length > 0"
         hint="Open a row to review sources and files. Cancel stops a queued or in-progress transfer."
-      />
+      >
+        <button
+          v-if="failedTransferIds.length > 0"
+          type="button"
+          class="compact"
+          @click="retryReleasesAction(failedTransferIds)"
+        >
+          <AppIcon name="refresh" />
+          Retry all ({{ failedTransferIds.length }})
+        </button>
+      </ListActionBar>
       <ul
         v-if="transferItems.length > 0"
         ref="transferList"
@@ -2211,6 +2266,7 @@ const leaveSetup = async (): Promise<void> => {
       <WaitingView
         :items="waitingItems"
         :group-counts="waitingGroupCounts"
+        :loaded="waitingLoaded"
         :notice="batchNotice"
         @review="openReview"
         @remove="removeFromSearchAction"
@@ -2349,7 +2405,7 @@ const leaveSetup = async (): Promise<void> => {
         </div>
       </div>
       <div v-if="!isFacetsOpen && !hasActiveFacet" class="facet-foot library-toolbar">
-        <span class="muted">{{ total.toLocaleString() }} shown</span>
+        <span class="muted">{{ total.toLocaleString() }} matching</span>
         <span class="grow"></span>
         <button type="button" class="compact" @click="isFacetsOpen = true">
           <AppIcon name="sliders" />
@@ -2370,7 +2426,7 @@ const leaveSetup = async (): Promise<void> => {
           type="button"
           class="primary compact"
           :disabled="isStartingBatch || total === 0"
-          @click="searchAllMatching"
+          @click="confirmHuntAll"
         >
           <AppIcon name="search" />
           Hunt everything shown · {{ total.toLocaleString() }}
@@ -2451,6 +2507,7 @@ const leaveSetup = async (): Promise<void> => {
         @clear="clearSelection"
         @primary="runSelected"
         @cancel-bulk="cancelActiveBulkJob"
+        @open-transfers="showHuntStage('transfers')"
       />
       </div>
     </div>

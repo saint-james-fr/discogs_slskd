@@ -102,7 +102,10 @@ const toQueryString = (query: ReleasesQuery): string => {
 const getJson = async <T>(url: string): Promise<T> => {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Request to ${url} failed with ${response.status}`);
+    // The server writes these for people ("That release is not in your collection."). Reading the body here keeps
+    // that answer instead of throwing "Request to /api/releases/9 failed with 404", which the UI can only flatten.
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Request to ${url} failed with ${response.status}`);
   }
   return (await response.json()) as T;
 };

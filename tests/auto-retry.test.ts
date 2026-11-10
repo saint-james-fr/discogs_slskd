@@ -8,6 +8,7 @@ import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner
 import { createSchema } from "../src/db/schema.ts";
 import { autoRetryDelayMs } from "../src/downloads/auto-retry.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
+import type { DownloadDeps } from "../src/downloads/deps.ts";
 import { finishEscalationAfterSearch, queueEscalationSearch } from "../src/downloads/post-retry-escalation.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
@@ -46,6 +47,7 @@ describe("auto-retry of failed downloads", () => {
   let downloads: DownloadService;
   let telemetry: MemoryTelemetry;
   let clock: MemoryClock;
+  let downloadDeps: DownloadDeps;
 
   beforeEach(async () => {
     tmp = mkdtempSync(join(tmpdir(), "auto-retry-test-"));
@@ -61,7 +63,7 @@ describe("auto-retry of failed downloads", () => {
     const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
     telemetry = createMemoryTelemetry();
     clock = createMemoryClock();
-    const downloadDeps = { db, client, telemetry, downloadsDir, libraryDir, clock };
+    downloadDeps = { db, client, telemetry, downloadsDir, libraryDir, clock };
     downloads = createDownloadService(downloadDeps, {
       onAutoRetryExhausted: (releaseId) => queueEscalationSearch(db, runner, releaseId),
     });
@@ -286,5 +288,26 @@ describe("auto-retry of failed downloads", () => {
     await downloads.pollOnce();
     expect(releaseStatus(releaseId)).toBe("downloaded");
     expect(attemptsOf(releaseId)).toBe(0);
+  });
+
+  // The row shows the cause on one 176px line, so the stored message has to be the short cause and nothing else.
+  it("stores the short cause when the hunt after retries finds nothing", async () => {
+    saveAutoRetrySettings(db, { enabled: true, minutes: 30, escalateOnExhaust: true });
+    const { releaseId } = await failOneTrack();
+    db.prepare("UPDATE releases SET escalation_pending = 1 WHERE release_id = ?").run(releaseId);
+
+    await finishEscalationAfterSearch(downloadDeps, releaseId, "no_good_match");
+
+    const row = db
+      .prepare("SELECT status, status_message FROM releases WHERE release_id = ?")
+      .get(releaseId) as { status: string; status_message: string };
+    expect(row.status).toBe("failed");
+    expect(row.status_message).toBe("no source matched");
+    // The advice still exists, just where it is not clipped.
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS n FROM activity_log WHERE release_id = ? AND message LIKE '%lower the floor%'")
+        .get(releaseId),
+    ).toEqual({ n: 1 });
   });
 });

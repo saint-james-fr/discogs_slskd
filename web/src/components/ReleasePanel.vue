@@ -147,7 +147,9 @@ const candidates = computed<CandidateView[]>(() => detail.value?.candidates ?? [
 
 const releaseHeading = computed(() => {
   const release = detail.value?.release;
-  return release ? `${release.artist} — ${release.title}` : "Loading…";
+  if (release !== undefined) return `${release.artist} — ${release.title}`;
+  // A failed load is not a load in progress: "Loading…" under a red banner reads as a hung page.
+  return loadError.value === null ? "Loading…" : "Release";
 });
 
 const releaseMeta = computed(() => {

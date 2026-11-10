@@ -29,6 +29,7 @@ const emit = defineEmits<{
   clear: [];
   primary: [];
   cancelBulk: [];
+  openTransfers: [];
 }>();
 
 const showTransport = computed(() =>
@@ -47,6 +48,7 @@ const showTransport = computed(() =>
       v-if="showTransport"
       class="bottom-dock__transports"
       :rows="downloads"
+      @open="emit('openTransfers')"
     />
     <ActivityFooter
       v-if="activityVisible"

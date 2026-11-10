@@ -23,6 +23,7 @@ import { createDiscogsClient } from "./discogs/client.ts";
 import { runPendingInitialSync } from "./discogs/startup-sync.ts";
 import { finishStartup, setStartupMessage } from "./startup-status.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
+import { DEFAULT_SEARCH_FILE_LIMIT, DEFAULT_SEARCH_RESPONSE_LIMIT } from "./settings/search-tuning-settings.ts";
 import { createAutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
 import { finishEscalationAfterSearch, queueEscalationSearch } from "./downloads/post-retry-escalation.ts";
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
@@ -133,8 +134,8 @@ batchRunner = slskdClient
       search: {
         client: slskdClient,
         searchTimeoutMs: config.searchTimeoutMs,
-        responseLimit: 100,
-        fileLimit: 10_000,
+        responseLimit: DEFAULT_SEARCH_RESPONSE_LIMIT,
+        fileLimit: DEFAULT_SEARCH_FILE_LIMIT,
         pollIntervalMs: 1_000,
         clock,
         afterReleaseSearch: downloadDeps

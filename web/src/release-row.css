@@ -89,6 +89,18 @@
   white-space: nowrap;
 }
 
+/* A stopped release's cause is the half worth reading: "nothing at or above your floor" and "track list missing"
+   are two different decisions, and one line cut both at the word that mattered. Two lines at 15px (1.25 × 12) plus
+   the 19.8px headline and the 2px gap = 51.8px, so it still fits the 52px virtual slot exactly. Any taller and the
+   fixed 52px offsets make each row overlap the next. Progress lines stay single-line. */
+.release-grid .state-detail.is-cause {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
+  white-space: normal;
+}
+
 .release-grid .rec {
   display: flex;
   flex-direction: column;
