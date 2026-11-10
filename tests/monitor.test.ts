@@ -314,4 +314,43 @@ describe("monitor against a fake slskd", () => {
     expect(finishedMessages).toEqual(expect.arrayContaining([expect.stringMatching(/^Search ".*": \d+ candidates from/)]));
     expect(finishedMessages).toEqual(expect.arrayContaining([expect.stringContaining("finished: 1 searched, 0 failed")]));
   });
+
+  // The shell's toast reads one line by id: the socket event carries only the id, and a whole Monitor snapshot for a
+  // single warning is far more work than the warning is worth.
+  describe("GET /api/activity/:id", () => {
+    it("returns the line the socket just announced", async () => {
+      const app = buildApp(db, { config, batchRunner: null, telemetry: createMemoryTelemetry() });
+      await app.ready();
+      logActivity(db, { level: "warn", scope: "download", releaseId: null, message: "Paused: the library folder could not be read." });
+      const [latest] = recentActivity(db, 1);
+
+      const response = await app.inject({ method: "GET", url: `/api/activity/${latest?.id ?? 0}` });
+      await app.close();
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        id: latest?.id,
+        level: "warn",
+        releaseId: null,
+        message: "Paused: the library folder could not be read.",
+      });
+    });
+
+    it("answers 404 for an entry the log has already trimmed", async () => {
+      const app = buildApp(db, { config, batchRunner: null, telemetry: createMemoryTelemetry() });
+      await app.ready();
+      const response = await app.inject({ method: "GET", url: "/api/activity/99999999" });
+      await app.close();
+      expect(response.statusCode).toBe(404);
+    });
+
+    it("rejects an id that is not a positive integer", async () => {
+      const app = buildApp(db, { config, batchRunner: null, telemetry: createMemoryTelemetry() });
+      await app.ready();
+      const response = await app.inject({ method: "GET", url: "/api/activity/not-a-number" });
+      await app.close();
+      // A malformed id is the caller's mistake (400); only a well-formed one that the log has trimmed is 404.
+      expect(response.statusCode).toBe(400);
+    });
+  });
 });

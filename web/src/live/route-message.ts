@@ -5,7 +5,9 @@ export type LiveChange =
   | { kind: "batch"; batchId: string }
   | { kind: "bulk_job"; jobId: string }
   | { kind: "activity"; activityId: number; releaseId: number | null }
-  | { kind: "collection" };
+  | { kind: "collection" }
+  // Emitted only when reachability flips, so the shell can show or clear its banner without polling.
+  | { kind: "paths"; reachable: boolean; message: string | null };
 
 export type LiveKind = LiveChange["kind"];
 
@@ -30,6 +32,8 @@ const isLiveChange = (value: unknown): value is LiveChange => {
       return typeof change["jobId"] === "string";
     case "activity":
       return typeof change["activityId"] === "number";
+    case "paths":
+      return typeof change["reachable"] === "boolean";
     case "collection":
       return true;
     default:

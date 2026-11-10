@@ -218,6 +218,27 @@ export const cancelBulkJob = (jobId?: string): Promise<CancelBulkJobResult> =>
 
 export const fetchMonitor = (): Promise<MonitorSnapshot> => getJson("/api/monitor");
 
+// One activity line, by id. The live event carries only the id, so this is how the shell learns what it said without
+// pulling the whole Monitor snapshot.
+export type ActivityEntry = {
+  id: number;
+  at: string;
+  level: "info" | "warn" | "error";
+  scope: string;
+  releaseId: number | null;
+  message: string;
+  releaseLabel: string | null;
+};
+
+export const fetchActivityEntry = async (id: number): Promise<ActivityEntry | null> => {
+  try {
+    return await getJson(`/api/activity/${id}`);
+  } catch {
+    // A trimmed log entry is not an error worth showing: the toast is a nicety.
+    return null;
+  }
+};
+
 export type RecoverStuckSearchesResult = {
   interruptedSearches: number;
   resetSearching: number;

@@ -1,4 +1,5 @@
 import { RELEASE_STATUS } from "../db/schema.ts";
+import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { classifyDownloadFailure, FAILURE_REASON } from "../releases/failure-reason.ts";
 import { autoRetryFailedReleases, resetAutoRetryAttempts } from "./auto-retry.ts";
@@ -144,12 +145,16 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       if (pathsOffline) {
         if (!pathsOfflineLogged) {
           pathsOfflineLogged = true;
+          const detail = volumeOutageMessage(reachability);
           logActivity(deps.db, {
             level: "warn",
             scope: "download",
             releaseId: null,
-            message: volumeOutageMessage(reachability),
+            message: detail,
           });
+          // One event per transition, not per poll: the shell shows its banner from this and never stats the
+          // volume itself, which is what kept the outage silent.
+          emitChange({ kind: "paths", reachable: false, message: detail });
         }
         pathsWereOffline = true;
         await linkMonitor.check();
@@ -160,6 +165,7 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       if (pathsWereOffline) {
         pathsWereOffline = false;
         pathsOfflineLogged = false;
+        emitChange({ kind: "paths", reachable: true, message: null });
         healVolumeOutage(deps);
       }
 

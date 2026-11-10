@@ -182,8 +182,19 @@ const toggle = (releaseId: number): void => {
   selected.value = next;
 };
 
+const selectableVisible = computed(() => visibleItems.value.filter(isSelectable));
+const allVisibleSelected = computed(
+  () =>
+    selectableVisible.value.length > 0 &&
+    selectableVisible.value.every((item) => selected.value.has(item.releaseId)),
+);
+
+// A toggle: clicking a second time takes the visible rows back out instead of adding them again.
 const selectAll = (items: ReleaseListItem[]): void => {
-  selected.value = new Set([...selected.value, ...items.map((item) => item.releaseId)]);
+  const ids = items.map((item) => item.releaseId);
+  selected.value = items.every((item) => selected.value.has(item.releaseId))
+    ? new Set([...selected.value].filter((releaseId) => !ids.includes(releaseId)))
+    : new Set([...selected.value, ...ids]);
 };
 
 const clearSelection = (): void => {
@@ -235,8 +246,8 @@ const removeSelected = (): void => {
         <AppIcon name="download" />
         {{ downloadBestLabel }}
       </button>
-      <button v-if="hasSelectable" type="button" class="compact" @click="selectAll(visibleItems.filter(isSelectable))">
-        Select all
+      <button v-if="hasSelectable" type="button" class="compact" @click="selectAll(selectableVisible)">
+        {{ allVisibleSelected ? "Unselect all" : "Select all" }}
       </button>
     </ListActionBar>
 

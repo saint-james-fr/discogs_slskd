@@ -26,6 +26,7 @@ import type { ReleaseActionKind } from "../../src/releases/action-eligibility.ts
 import {
   cancelDownloads,
   fetchActiveDownloads,
+  fetchActivityEntry,
   fetchAutoHunt,
   fetchDiskSpace,
   fetchConfig,
@@ -342,6 +343,23 @@ const loadVolumePaths = async (force = false): Promise<void> => {
       report.pathsReachable === false ? (report.pathOutageMessage ?? "A library or download folder could not be read.") : null;
   } catch {
     volumePathsNotice.value = null;
+  }
+};
+
+// A warning or error that is not tied to one release is a statement about the app as a whole: the volume went away,
+// the store cannot be written. Those are the ones worth interrupting someone for. Per-release failures are 947 of the
+// last 2,000 lines and already have their own destinations (Needs you, Handling), so they stay out of the toaster.
+const surfaceActivity = async (activityId: number): Promise<void> => {
+  try {
+    const entry = await fetchActivityEntry(activityId);
+    if (entry === null) return;
+    if (entry.releaseId !== null) return;
+    if (entry.level !== "warn" && entry.level !== "error") return;
+    // The same outage can be logged twice (once by the poller, once by auto-hunt); the banner already carries it.
+    if (volumePathsNotice.value !== null && entry.message === volumePathsNotice.value) return;
+    toast.push(entry.message, "error", 4500);
+  } catch {
+    // A toast is a nicety: a failed lookup must not disturb the view.
   }
 };
 
@@ -850,8 +868,12 @@ const toggleSelect = (releaseId: number): void => {
   selected.value = next;
 };
 
+// A toggle: the second click on the same page's rows takes them back out, and leaves other pages' picks alone.
 const selectAll = (releaseIds: number[]): void => {
-  selected.value = new Set([...selected.value, ...releaseIds]);
+  const allSelected = releaseIds.every((releaseId) => selected.value.has(releaseId));
+  selected.value = allSelected
+    ? new Set([...selected.value].filter((releaseId) => !releaseIds.includes(releaseId)))
+    : new Set([...selected.value, ...releaseIds]);
 };
 
 const clearSelection = (): void => {
@@ -1691,8 +1713,21 @@ const refreshOnChange = (): void => {
 const live = useLive();
 provide(liveKey, live);
 live.subscribe({
-  kinds: ["release", "batch", "bulk_job", "collection"],
-  onChange: refreshOnChange,
+  kinds: ["release", "batch", "bulk_job", "collection", "paths", "activity"],
+  onChange: (change) => {
+    // A volume going away is operational state, not a data change: the banner has to appear for a tab sitting on any
+    // view, and the shell must not stat the volume itself to find out.
+    if (change.kind === "paths") {
+      volumePathsNotice.value = change.reachable ? null : (change.message ?? "A library or download folder could not be read.");
+      volumePathsLastCheckAt.value = Date.now();
+      return;
+    }
+    if (change.kind === "activity") {
+      void surfaceActivity(change.activityId);
+      return;
+    }
+    refreshOnChange();
+  },
   onResync: refreshOnChange,
 });
 

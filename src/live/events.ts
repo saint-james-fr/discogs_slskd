@@ -9,7 +9,10 @@ export type LiveChange =
   // A CSV import changed the collection. One event for the whole import, since it can touch thousands of rows.
   | { kind: "collection" }
   // A new line in the activity log. Monitor reads it through the socket.
-  | { kind: "activity"; activityId: number; releaseId: number | null };
+  | { kind: "activity"; activityId: number; releaseId: number | null }
+  // The library or download folders became unreadable, or readable again. Emitted only when the state flips, so the
+  // shell can show or clear its banner without polling statfs on a network volume.
+  | { kind: "paths"; reachable: boolean; message: string | null };
 
 export type LiveChangeKind = LiveChange["kind"];
 

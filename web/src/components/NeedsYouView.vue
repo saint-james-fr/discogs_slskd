@@ -129,6 +129,10 @@ const onManualSearch = (releaseId: number, query: string): void => {
 const selectableOnLane = (lane: InboxLane): boolean =>
   lane === "library" || lane === "download_gave_up" || lane === "search_failed" || lane === "searched_no_match";
 
+const allVisibleSelected = computed(
+  () => visibleItems.value.length > 0 && visibleItems.value.every((item) => props.selected.has(item.releaseId)),
+);
+
 const libraryMessages = ref<(string | null)[]>([]);
 const stuckSearches = ref(false);
 const recoverBusy = ref(false);
@@ -310,7 +314,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         class="compact"
         @click="emit('selectAll', visibleItems.map((item) => item.releaseId))"
       >
-        Select all
+        {{ allVisibleSelected ? "Unselect all" : "Select all" }}
       </button>
     </ListActionBar>
 

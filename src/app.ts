@@ -115,6 +115,7 @@ import {
   type SetupInput,
 } from "./onboarding/setup.ts";
 import { pickFolder } from "./onboarding/folder-picker.ts";
+import { readActivityEntry } from "./monitor/activity-log.ts";
 import { cleanupLibrary } from "./library/cleanup.ts";
 import { fillMissingCovers, readCoverProgress } from "./library/cover-art.ts";
 import { fillMissingTags, readTagProgress } from "./library/file-tags.ts";
@@ -609,6 +610,16 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       await readPendingTelemetry(db, options.telemetry),
     ),
   );
+
+  // One log line, for the shell's toast. Socket events carry only the id, so this is how a tab learns what a new
+  // entry actually says without refetching the whole Monitor snapshot.
+  app.get("/api/activity/:id", async (request, reply) => {
+    const id = parsePositiveIntParam((request.params as { id: string }).id);
+    if (id === null) return reply.code(400).send({ error: API_ERROR.activityNotFound });
+    const entry = readActivityEntry(db, id);
+    if (entry === null) return reply.code(404).send({ error: API_ERROR.activityNotFound });
+    return entry;
+  });
 
   app.get("/api/maintenance/pending-work", async () => {
     const runtime = runtimeConfig();

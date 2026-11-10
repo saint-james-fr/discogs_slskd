@@ -6,6 +6,7 @@ export const API_ERROR = {
   soulseekNotConfigured: "Soulseek is not set up yet. Open Settings and finish Connections.",
   discogsNotConfigured: "Discogs is not connected yet. Add your username and token in Settings.",
   releaseNotFound: "That release is not in your collection.",
+  activityNotFound: "That log entry is no longer here.",
   libraryFolderNotSet: "No library folder is set. Choose one in Settings.",
   batchNotFound: "That hunt batch is no longer here.",
   batchNotQueued: "Only a hunt that is still waiting can be cancelled.",

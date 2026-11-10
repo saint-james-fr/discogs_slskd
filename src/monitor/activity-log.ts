@@ -46,3 +46,17 @@ export const recentActivity = (db: DatabaseSync, limit: number): ActivityEntry[]
        LIMIT ?`,
     )
     .all(limit) as ActivityEntry[];
+
+// One line, by id. The live event carries only the id, so this is what a tab reads to find out what it said.
+export const readActivityEntry = (db: DatabaseSync, id: number): ActivityEntry | null => {
+  const row = db
+    .prepare(
+      `SELECT a.id, a.created_at AS at, a.level, a.scope, a.release_id AS releaseId, a.message,
+              CASE WHEN r.release_id IS NULL THEN NULL ELSE r.artist || ' — ' || r.title END AS releaseLabel
+       FROM activity_log a
+       LEFT JOIN releases r ON r.release_id = a.release_id
+       WHERE a.id = ?`,
+    )
+    .get(id) as ActivityEntry | undefined;
+  return row ?? null;
+};
