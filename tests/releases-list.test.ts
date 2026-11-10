@@ -138,5 +138,22 @@ describe("listReleases page query", () => {
     expect(allWaiting.total).toBe(4);
     expect(hunt.total).toBe(3);
     expect(hunt.items.map((item) => item.releaseId).sort()).toEqual([1, 2, 3]);
+    expect(hunt.huntQueueCounts).toEqual({ ready: 1, queued: 1, searching: 1 });
+  });
+
+  it("huntQueue pages the same member set as total and group counts", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    for (let id = 1; id <= 5; id += 1) {
+      seedRelease(db, id, `Queued ${id}`, RELEASE_STATUS.search_queued);
+    }
+    const full = listReleases(db, { huntQueue: true, limit: 10, offset: 0 }, new Map());
+    const head = listReleases(db, { huntQueue: true, limit: 2, offset: 0 }, new Map());
+    const tail = listReleases(db, { huntQueue: true, limit: 10, offset: 2 }, new Map());
+    expect(full.total).toBe(5);
+    expect(full.huntQueueCounts).toEqual({ ready: 0, queued: 5, searching: 0 });
+    expect([...head.items, ...tail.items].map((item) => item.releaseId)).toEqual(
+      full.items.map((item) => item.releaseId),
+    );
   });
 });

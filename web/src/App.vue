@@ -137,7 +137,7 @@ const TRANSFER_FILTER_STATUSES = new Set<ReleaseStatus | "all">([...TRANSFER_STA
 // The Collection lists every release. No good match stays here rather than on the Failed page: the search ran fine,
 // nothing broke, and the genre and style filters are how you find better terms for it.
 const COLLECTION_STATUSES: ReleaseStatus[] = [...STATUS_ORDER];
-const WAITING_LIMIT = 500;
+const WAITING_PAGE_SIZE = 500;
 const TRANSFER_LIMIT = 500;
 
 // The setup wizard owns its own path and is shown instead of a view, not as one of them.
@@ -180,6 +180,7 @@ const items = ref<ReleaseListItem[]>([]);
 const total = ref(0);
 const waitingItems = ref<ReleaseListItem[]>([]);
 const waitingTotal = ref(0);
+const waitingGroupCounts = ref<ListReleasesResult["huntQueueCounts"]>();
 const counts = ref<ListReleasesResult["counts"] | null>(null);
 const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
@@ -579,11 +580,32 @@ const showHuntStage = (stage: HuntStage): void => {
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
 const loadWaiting = async (): Promise<void> => {
   try {
-    const result = await fetchReleases({ huntQueue: true, limit: WAITING_LIMIT, offset: 0, facets: false });
-    waitingItems.value = result.items;
-    waitingTotal.value = result.total;
-    counts.value = result.counts;
-    collectionTotal.value = result.collectionTotal;
+    const items: ReleaseListItem[] = [];
+    let offset = 0;
+    let total = 0;
+    let huntQueueCounts: ListReleasesResult["huntQueueCounts"];
+    let countsSnapshot: ListReleasesResult["counts"] | null = null;
+    let collectionSnapshot = 0;
+    for (;;) {
+      const result = await fetchReleases({
+        huntQueue: true,
+        limit: WAITING_PAGE_SIZE,
+        offset,
+        facets: false,
+      });
+      total = result.total;
+      huntQueueCounts = result.huntQueueCounts;
+      countsSnapshot = result.counts;
+      collectionSnapshot = result.collectionTotal;
+      items.push(...result.items);
+      offset += result.items.length;
+      if (items.length >= total || result.items.length === 0) break;
+    }
+    waitingItems.value = items;
+    waitingTotal.value = total;
+    waitingGroupCounts.value = huntQueueCounts;
+    counts.value = countsSnapshot;
+    collectionTotal.value = collectionSnapshot;
   } catch (error) {
     errorMessage.value = errorMessageFor(error);
   }
@@ -945,12 +967,6 @@ watch(needsYouLane, () => {
 watch(huntStage, () => {
   if (view.value === "hunt") syncDocumentTitle();
 });
-// The API page cap: the list can hold fewer rows than the total waiting count.
-const waitingListCap = computed(() =>
-  waitingTotal.value > waitingItems.value.length
-    ? `Showing ${waitingItems.value.length} of ${waitingTotal.value} in the list`
-    : null,
-);
 
 // KPI strip under the title — Library keeps its strip above the list; other views use the header.
 const headerPageSummary = computed((): PageSummaryItem[] => {
@@ -1968,7 +1984,6 @@ const leaveSetup = async (): Promise<void> => {
       <div v-if="headerPageSummary.length > 0" class="page-summary-wrap">
         <PageSummaryStrip :items="headerPageSummary" @activate="onPageSummaryActivate" />
       </div>
-      <p v-if="isHuntQueue && waitingListCap" class="page-meta muted">{{ waitingListCap }}</p>
       <LiveStatus />
     </header>
 
@@ -2093,6 +2108,7 @@ const leaveSetup = async (): Promise<void> => {
     <template v-else-if="view === 'hunt'">
       <WaitingView
         :items="waitingItems"
+        :group-counts="waitingGroupCounts"
         :notice="batchNotice"
         @review="openReview"
         @remove="removeFromSearchAction"

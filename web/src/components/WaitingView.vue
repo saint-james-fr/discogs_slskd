@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, useTemplateRef, watch } from "vue";
 
-import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
+import type { HuntQueueCounts, ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import type { IconName } from "../icons.ts";
 import type { StatusTone } from "../status-labels.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
@@ -20,6 +20,8 @@ const { listCompact, listRowHeight } = useListDensity();
 const props = defineProps<{
   // Releases queued for search, being searched, or with candidates to pick from.
   items: ReleaseListItem[];
+  // Server totals for Ready / Queued / Searching — matches the Search queue badge.
+  groupCounts?: HuntQueueCounts;
   notice: string | null;
 }>();
 
@@ -90,6 +92,9 @@ const groupIndexByRelease = computed(() => {
 });
 
 const countsByGroup = computed(() => {
+  if (props.groupCounts !== undefined) {
+    return [props.groupCounts.ready, props.groupCounts.queued, props.groupCounts.searching];
+  }
   const counts = GROUPS.map(() => 0);
   for (const index of groupIndexByRelease.value.values()) counts[index] = (counts[index] ?? 0) + 1;
   return counts;

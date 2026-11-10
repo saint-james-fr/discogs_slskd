@@ -158,10 +158,18 @@ const ORDER_BY: Record<SortKey, string> = {
 
 export const orderByOf = (sort: SortKey | undefined): string => ORDER_BY[sort ?? "artist"];
 
+export type HuntQueueCounts = {
+  ready: number;
+  queued: number;
+  searching: number;
+};
+
 export type ListReleasesResult = {
   items: ReleaseListItem[];
   // Matches all filters, for paging.
   total: number;
+  // Present on huntQueue list reads — same buckets as the Search queue tabs.
+  huntQueueCounts?: HuntQueueCounts;
   // Releases among the page whose completeness the peer median flagged but no stored Discogs tracklist settles yet.
   // The route fetches these in the background; nothing is returned to the browser about them.
   missingTracklists: number[];
@@ -601,25 +609,44 @@ const contestDetailOf = (ranked: readonly { quality_tier: string; file_count: nu
   return `${tierLabelOf(top.quality_tier)} has ${tracks(top.file_count)}, ${tierLabelOf(fuller.quality_tier)} has ${fuller.file_count}`;
 };
 
-export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): number => {
-  const countStatus = (status: ReleaseStatus): number =>
-    (
-      db.prepare("SELECT COUNT(*) AS n FROM releases WHERE in_collection = 1 AND status = ?").get(status) as { n: number }
-    ).n;
-  const queued = countStatus(RELEASE_STATUS.search_queued);
-  const searching = countStatus(RELEASE_STATUS.searching);
-  const ids = (
+const huntQueueMembers = (
+  db: DatabaseSync,
+  offlinePeers: ReadonlySet<string>,
+): { ids: number[]; counts: HuntQueueCounts } => {
+  const queuedIds = (
+    db
+      .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?")
+      .all(RELEASE_STATUS.search_queued) as { release_id: number }[]
+  ).map((row) => row.release_id);
+  const searchingIds = (
+    db
+      .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?")
+      .all(RELEASE_STATUS.searching) as { release_id: number }[]
+  ).map((row) => row.release_id);
+  const candidateIds = (
     db
       .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?")
       .all(RELEASE_STATUS.candidates_found) as { release_id: number }[]
   ).map((row) => row.release_id);
-  const below = belowFloorOnly(db, ids, offlinePeers);
-  const { contested } = contestedOnly(db, ids);
-  let plainCandidates = 0;
-  for (const releaseId of ids) {
-    if (!below.has(releaseId) && !contested.has(releaseId)) plainCandidates += 1;
+  const below = belowFloorOnly(db, candidateIds, offlinePeers);
+  const { contested } = contestedOnly(db, candidateIds);
+  const readyIds: number[] = [];
+  for (const releaseId of candidateIds) {
+    if (!below.has(releaseId) && !contested.has(releaseId)) readyIds.push(releaseId);
   }
-  return queued + searching + plainCandidates;
+  return {
+    ids: [...queuedIds, ...searchingIds, ...readyIds],
+    counts: {
+      queued: queuedIds.length,
+      searching: searchingIds.length,
+      ready: readyIds.length,
+    },
+  };
+};
+
+export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): number => {
+  const { counts } = huntQueueMembers(db, offlinePeers);
+  return counts.queued + counts.searching + counts.ready;
 };
 
 const toItem = (  row: ReleaseRow,
@@ -829,6 +856,77 @@ const listWaitingQualityLane = (
   };
 };
 
+const listHuntQueue = (
+  db: DatabaseSync,
+  listQuery: ListReleasesQuery,
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn>,
+  offlinePeers: ReadonlySet<string>,
+): ListReleasesResult => {
+  const { ids: memberIds, counts: huntQueueCounts } = huntQueueMembers(db, offlinePeers);
+  const total = memberIds.length;
+  const pageIds = sortedReleaseIdsPage(db, memberIds, listQuery.sort, listQuery.limit, listQuery.offset);
+  const statusRows = db
+    .prepare("SELECT status, COUNT(*) AS n FROM releases WHERE in_collection = 1 GROUP BY status")
+    .all() as { status: ReleaseStatus; n: number }[];
+  const counts = emptyStatusCounts();
+  for (const row of statusRows) {
+    counts[row.status] = row.n;
+  }
+  const collectionTotal = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  if (pageIds.length === 0) {
+    return {
+      items: [],
+      total,
+      huntQueueCounts,
+      missingTracklists: [],
+      counts,
+      decadeCounts: {},
+      genreCounts: {},
+      styleCounts: {},
+      collectionTotal,
+    };
+  }
+  const marks = pageIds.map(() => "?").join(", ");
+  const filtered = { where: `WHERE in_collection = 1 AND release_id IN (${marks})`, params: pageIds };
+  const pageRows = listPageRows(db, filtered, listQuery.sort, pageIds.length, 0);
+  const failedIds = pageRows
+    .filter((row) => row.status === RELEASE_STATUS.failed)
+    .map((row) => row.release_id);
+  const downloadErrors = downloadErrorsOf(db, failedIds);
+  const rows: ReleaseRow[] = pageRows.map((row) => ({
+    ...row,
+    is_download_error: row.status === RELEASE_STATUS.failed && downloadErrors.has(row.release_id) ? 1 : 0,
+  }));
+  const progress = progressFor(db, pageIds, telemetry);
+  const deadlines = earliestMovesOnByRelease(movesOn.values());
+  const pickIds = sourcePickReleaseIds(rows);
+  const { below: belowFloor, details: floorNotes } = belowFloorDetail(db, pickIds, offlinePeers);
+  const { contested, details: contestNotes, missingTracklists } = contestedOnly(db, pickIds);
+  const candidateNotes = new Map([...floorNotes, ...contestNotes]);
+  const items = rows.map((row) =>
+    toItem(
+      row,
+      progress.get(row.release_id) ?? null,
+      deadlines.get(row.release_id) ?? null,
+      belowFloor,
+      contested,
+      candidateNotes,
+    ),
+  );
+  return {
+    items,
+    total,
+    huntQueueCounts,
+    missingTracklists,
+    counts,
+    decadeCounts: {},
+    genreCounts: {},
+    styleCounts: {},
+    collectionTotal,
+  };
+};
+
 const sourcePickReleaseIds = (rows: ReleaseRow[]): number[] =>
   rows
     .filter(
@@ -853,6 +951,10 @@ export const releaseIdsForListPage = (db: DatabaseSync, query: ListReleasesQuery
   const listQuery: ListReleasesQuery = huntQueue
     ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
     : query;
+  if (huntQueue) {
+    const { ids } = huntQueueMembers(db, new Set());
+    return sortedReleaseIdsPage(db, ids, listQuery.sort, listQuery.limit, listQuery.offset);
+  }
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
     const snapshot = waitingLaneSnapshot(db, new Set());
     const memberSet = listQuery.lane === "contested" ? snapshot.contested : snapshot.below;
@@ -896,6 +998,9 @@ export const listReleases = (
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
     return listWaitingQualityLane(db, listQuery, listQuery.lane, telemetry, movesOn, offlinePeers);
   }
+  if (huntQueue) {
+    return listHuntQueue(db, listQuery, telemetry, movesOn, offlinePeers);
+  }
   const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
   const laneClauses =
     listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane, maxAutoRetryAttempts);
@@ -916,12 +1021,9 @@ export const listReleases = (
           ...tagClause("styles", listQuery.styles),
         ]);
 
-  const total =
-    huntQueue
-      ? huntQueueTotal(db, offlinePeers)
-      : listQuery.lane === undefined
-        ? (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n
-        : laneTotal(db, listQuery.lane, offlinePeers);
+  const total = listQuery.lane === undefined
+    ? (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n
+    : laneTotal(db, listQuery.lane, offlinePeers);
 
   const pageRows = listPageRows(db, filtered, listQuery.sort, listQuery.limit, listQuery.offset);
   const failedIds = pageRows
@@ -972,12 +1074,9 @@ export const listReleases = (
     styleCounts = facetCounts(db, "styles", stylesWhere);
   }
 
-  let items = rows.map((row) =>
+  const items = rows.map((row) =>
     toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested, candidateNotes),
   );
-  if (huntQueue) {
-    items = items.filter(isHuntQueueItem);
-  }
 
   return {
     items,
