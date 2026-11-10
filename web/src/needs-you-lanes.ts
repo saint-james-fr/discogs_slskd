@@ -38,6 +38,16 @@ export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
     empty: "No release is waiting on you to choose between two sources.",
   },
   {
+    lane: "incomplete_album",
+    label: "Still missing tracks",
+    icon: "list",
+    tone: "attention",
+    hint: "You queued a partial mix. These albums are in your library but not every Discogs track is filed yet.",
+    rowClick: "resolve",
+    emptyTitle: "Every album is complete",
+    empty: "No release is waiting for missing tracks after a partial mix.",
+  },
+  {
     lane: "below_floor",
     label: "Under your floor",
     icon: "minus-circle",
@@ -77,6 +87,8 @@ export const countForNeedsYouLane = (counts: InboxCounts, lane: InboxLane): numb
       return counts.contested;
     case "below_floor":
       return counts.below_floor;
+    case "incomplete_album":
+      return counts.incomplete_album;
     case "search_failed":
       return counts.search_failed;
     case "download_gave_up":

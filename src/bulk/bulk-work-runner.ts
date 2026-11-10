@@ -278,12 +278,12 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
           case "queued":
             break;
           case "below_floor":
-          case "incomplete":
             failed = true;
-            message =
-              outcome.kind === "below_floor"
-                ? "Below your quality cutoff."
-                : "No complete source; open the release to choose.";
+            message = "Below your quality cutoff.";
+            break;
+          case "contested":
+            failed = true;
+            message = "Sources disagree; open the release to choose.";
             break;
           case "skipped":
             failed = true;

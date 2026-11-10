@@ -79,7 +79,7 @@ const compactLayout = computed(
 <template>
   <div
     v-if="visible"
-    class="activity-footer selection-bar active"
+    class="activity-footer"
     role="region"
     aria-label="Activity"
   >
@@ -137,6 +137,7 @@ const compactLayout = computed(
   justify-content: space-between;
   gap: 10px 14px;
   width: 100%;
+  box-sizing: border-box;
   margin: 0;
   padding: 10px 14px;
   font-size: 13px;

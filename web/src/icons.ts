@@ -50,6 +50,16 @@ export const ICON_PATHS = {
   "chevron-right": ["M9 18l6-6-6-6"],
   help: [CIRCLE, "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"],
   chart: ["M3 20h18", "M7 16V10", "M12 16V6", "M17 16v-4"],
+  // Full release: vinyl disc.
+  album: [CIRCLE, "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  // Subset of tracks: checklist with two picks.
+  "cherry-pick": [
+    "M5 7l2 2 4-4",
+    "M13 6h8",
+    "M5 13l2 2 4-4",
+    "M13 12h8",
+    "M13 18h8",
+  ],
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

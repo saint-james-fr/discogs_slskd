@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from "vue";
-import { onClickOutside, useEventListener } from "@vueuse/core";
 
-import type { MixPick, PlanFile } from "../../../src/search/mix-plan.ts";
-import type { Resolution, ResolutionCandidate, ResolutionFile } from "../../../src/search/resolution.ts";
+import { planMixForPositions, type MixPick, type PlanFile } from "../../../src/search/mix-plan.ts";
+import {
+  recommendationForPlan,
+  type Resolution,
+  type ResolutionCandidate,
+  type ResolutionFile,
+  type ResolutionRecommendation,
+  type ResolutionRecommendationKind,
+} from "../../../src/search/resolution.ts";
 import { fetchResolution, fetchTracklist, queueMix, queueDownload } from "../api.ts";
 import { FILE_CHECK_LABELS, errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
@@ -28,17 +34,12 @@ const emit = defineEmits<{
   all: [];
 }>();
 
-const modalRef = ref<HTMLElement | null>(null);
-onClickOutside(modalRef, () => emit("close"));
-useEventListener(window, "keydown", (event: KeyboardEvent) => {
-  if (event.key === "Escape") emit("close");
-});
-
 const resolution = ref<Resolution | null>(null);
 const loadError = ref<string | null>(null);
 const actionError = ref<string | null>(null);
 const isFetchingTracklist = ref(false);
 const isQueueing = ref(false);
+const showPartialConfirm = ref(false);
 const isBusy = computed(() => isFetchingTracklist.value || isQueueing.value);
 const eligibilitySurface = inject(actionEligibilityKey, null);
 
@@ -87,7 +88,19 @@ const load = async (): Promise<void> => {
   if (resolution.value?.tracklist === null && props.canFetchTracklist) await loadTracklist();
 };
 
-watch(() => props.releaseId, load, { immediate: true });
+type AcquisitionMode = "complete" | "cherry";
+
+const mode = ref<AcquisitionMode>("complete");
+const cherrySelected = ref<Set<string>>(new Set());
+watch(
+  () => props.releaseId,
+  () => {
+    mode.value = "complete";
+    cherrySelected.value = new Set();
+    void load();
+  },
+  { immediate: true },
+);
 
 const finish = (result: { failed: number }): void => {
   if (result.failed > 0) {
@@ -113,26 +126,207 @@ const choose = async (candidate: ResolutionCandidate): Promise<void> => {
   }
 };
 
-const picks = computed<MixPick[]>(() => resolution.value?.mix?.picks ?? []);
+const hasTracklist = computed(() => (resolution.value?.tracklist?.length ?? 0) > 0);
 
-// Only offered when every track has a copy somewhere: a mix that silently drops one is worse than picking a folder.
-const canQueueMix = computed(() => picks.value.length > 0 && (resolution.value?.mix?.missing.length ?? 0) === 0);
-const mixCandidates = computed(() => resolution.value?.mix?.candidateIds.length ?? 0);
-// Every track comes from one folder, so a mix would just be that column's own Download button: hide the section.
-const mixFromOneFolder = computed(() => mixCandidates.value <= 1);
+const scopedMix = computed(() => {
+  const release = resolution.value;
+  if (release?.trackPlans === null || release?.trackPlans === undefined) return null;
+  if (mode.value === "complete") return release.mix;
+  return planMixForPositions(release.trackPlans, release.tierOrder, cherrySelected.value);
+});
 
-const mix = async (): Promise<void> => {
-  if (queueBlocked.value || !canQueueMix.value) return;
+const folderRefs = computed(() =>
+  resolution.value?.candidates.map((candidate) => ({
+    id: candidate.id,
+    folderName: candidate.folderName,
+    tier: candidate.tier,
+  })) ?? [],
+);
+
+const activeRecommendation = computed((): ResolutionRecommendation | null => {
+  const release = resolution.value;
+  if (release === null) return null;
+  if (mode.value === "complete") return release.recommendation;
+  const mix = scopedMix.value;
+  return recommendationForPlan(
+    undefined,
+    [],
+    mix,
+    release.tracklist,
+    release.tierOrder,
+    release.floorTier,
+    release.isContested,
+    "cherry",
+    cherrySelected.value.size,
+    folderRefs.value,
+  );
+});
+
+const picks = computed<MixPick[]>(() => scopedMix.value?.picks ?? []);
+const mixMissing = computed(() => scopedMix.value?.missing ?? []);
+const recommendationKind = computed((): ResolutionRecommendationKind | null => activeRecommendation.value?.kind ?? null);
+
+const subtitle = computed((): string => {
+  const release = resolution.value;
+  if (release === null) return "Compare what each source actually holds.";
+  if (release.isContested) {
+    return "These sources disagree. One sounds better; another is more complete.";
+  }
+  if (recommendationKind.value === "partial_mix") {
+    return "You can take the tracks that exist on the network and fill the rest later.";
+  }
+  if (release.tracklist === null) {
+    return "Compare folders before you download.";
+  }
+  return "Pick a folder or a mix of the best copies.";
+});
+
+const isRecommendedColumn = (candidate: ResolutionCandidate): boolean => {
+  const rec = activeRecommendation.value;
+  return rec?.kind === "folder" && rec.candidateId === candidate.id;
+};
+
+const toggleCherryTrack = (position: string): void => {
+  const next = new Set(cherrySelected.value);
+  if (next.has(position)) next.delete(position);
+  else next.add(position);
+  cherrySelected.value = next;
+};
+
+const pickForPosition = (position: string): MixPick | undefined => picks.value.find((pick) => pick.position === position);
+
+const columnRankLabel = (candidate: ResolutionCandidate): string | null => {
+  if (isRecommendedColumn(candidate)) return null;
+  return `#${candidate.rank}`;
+};
+
+const mixPickPayload = (): { candidateId: number; fileId: number }[] =>
+  picks.value.map((pick) => ({ candidateId: pick.candidateId, fileId: pick.file.id }));
+
+const queuePartialFlag = (): boolean => {
+  const release = resolution.value;
+  if (release === null) return false;
+  if (mixMissing.value.length > 0) return true;
+  if (mode.value === "cherry" && release.tracklist !== null) {
+    return cherrySelected.value.size < release.tracklist.length;
+  }
+  return false;
+};
+
+const queueMixPlan = async (partialFlag: boolean): Promise<void> => {
+  if (queueBlocked.value) return;
   isQueueing.value = true;
   actionError.value = null;
   try {
-    finish(await queueMix(props.releaseId, picks.value.map((pick) => ({ candidateId: pick.candidateId, fileId: pick.file.id }))));
+    const wanted =
+      mode.value === "cherry" && cherrySelected.value.size > 0 ? [...cherrySelected.value] : undefined;
+    finish(await queueMix(props.releaseId, mixPickPayload(), { partial: partialFlag, wantedPositions: wanted }));
   } catch (error) {
     actionError.value = errorMessageFor(error);
   } finally {
     isQueueing.value = false;
+    showPartialConfirm.value = false;
   }
 };
+
+const runHeroAction = async (): Promise<void> => {
+  const rec = activeRecommendation.value;
+  if (rec === null || queueBlocked.value) return;
+  // Cherry-pick downloads exactly the checked tracks — never the whole folder they happen to live in.
+  if (mode.value === "cherry") {
+    if (rec.kind === "partial_mix") {
+      showPartialConfirm.value = true;
+      return;
+    }
+    await queueMixPlan(queuePartialFlag());
+    return;
+  }
+  if (rec.kind === "folder" && rec.candidateId !== null) {
+    const candidate = resolution.value?.candidates.find((row) => row.id === rec.candidateId);
+    if (candidate !== undefined) {
+      await choose(candidate);
+      return;
+    }
+    isQueueing.value = true;
+    actionError.value = null;
+    try {
+      finish(await queueDownload(props.releaseId, { candidateId: rec.candidateId }));
+    } catch (error) {
+      actionError.value = errorMessageFor(error);
+    } finally {
+      isQueueing.value = false;
+    }
+    return;
+  }
+  if (rec.kind === "partial_mix") {
+    showPartialConfirm.value = true;
+    return;
+  }
+  if (rec.kind === "full_mix") {
+    await queueMixPlan(queuePartialFlag());
+  }
+};
+
+const scopedTotal = computed((): number => {
+  if (mode.value === "cherry") return cherrySelected.value.size;
+  return resolution.value?.tracklist?.length ?? picks.value.length + mixMissing.value.length;
+});
+
+const heroSourceCount = computed((): number => scopedMix.value?.candidateIds.length ?? 0);
+
+const heroKindLabel = computed((): string => {
+  // Cherry-pick is always a selection, even when every pick happens to sit in one folder.
+  if (mode.value === "cherry") return "Selection";
+  const rec = activeRecommendation.value;
+  if (rec === null) return "";
+  switch (rec.kind) {
+    case "folder":
+      return "Folder";
+    case "full_mix":
+      return "Mix";
+    case "partial_mix":
+      return "Partial mix";
+    default: {
+      const _never: never = rec.kind;
+      return _never;
+    }
+  }
+});
+
+const heroDisabled = computed(() => {
+  if (queueBlocked.value) return true;
+  if (mode.value === "cherry") return cherrySelected.value.size === 0 || activeRecommendation.value === null;
+  return activeRecommendation.value === null;
+});
+
+const partialConfirmLead = computed((): string => {
+  if (mode.value === "cherry") {
+    return `Queue ${picks.value.length} of ${cherrySelected.value.size} selected tracks? The release stays in Still missing tracks until those picks are in your library.`;
+  }
+  return "Queue a partial mix? The release stays in Still missing tracks until you fill or dismiss.";
+});
+
+const heroButtonLabel = computed((): string => {
+  const rec = activeRecommendation.value;
+  if (rec === null) {
+    if (mode.value !== "cherry") return "Download";
+    return cherrySelected.value.size > 0 ? "Selected tracks are not on the network" : "Pick tracks to download";
+  }
+  switch (rec.kind) {
+    case "folder":
+      return mode.value === "cherry"
+        ? `Download selection (${trackCount(picks.value.length)})`
+        : "Download recommended folder";
+    case "full_mix":
+      return `Download mix (${picks.value.length} tracks)`;
+    case "partial_mix":
+      return `Download ${picks.value.length} tracks (partial)`;
+    default: {
+      const _never: never = rec.kind;
+      return _never;
+    }
+  }
+});
 
 const heading = computed(() => {
   const release = resolution.value;
@@ -141,13 +335,18 @@ const heading = computed(() => {
 
 const trackCount = (count: number): string => `${count} ${count === 1 ? "track" : "tracks"}`;
 
-// What the folder holds, then how much of the album that covers. The two are not the same number — a folder can
-// hold five files and still match none of the tracklist — and the button below says "this folder" for that reason.
+// One fact per card: how much of the tracklist this folder covers. The gap itself is listed by position below
+// the button, so no second sentence restates the same count.
 const coverageText = (candidate: ResolutionCandidate): string => {
   const total = resolution.value?.tracklist?.length ?? 0;
-  const held = trackCount(candidate.fileCount);
-  if (candidate.coveredCount === null || total === 0) return held;
-  return `${held} · ${candidate.coveredCount} of ${total} matched`;
+  if (candidate.coveredCount === null || total === 0) return trackCount(candidate.fileCount);
+  return `${candidate.coveredCount}/${total} tracks`;
+};
+
+const coveragePercent = (candidate: ResolutionCandidate): number | null => {
+  const total = resolution.value?.tracklist?.length ?? 0;
+  if (candidate.coveredCount === null || total === 0) return null;
+  return Math.round((candidate.coveredCount / total) * 100);
 };
 
 // Two different shortfalls, and the sharper one wins. Coverage counts how much of the album a folder actually
@@ -165,34 +364,14 @@ const unmatchedFiles = (candidate: ResolutionCandidate): ResolutionFile[] => {
   return candidate.files.filter((file) => !used.has(file.remoteFilename));
 };
 
-const isHighlightedColumn = (candidate: ResolutionCandidate): boolean => {
-  if (candidate.rank !== 1) return false;
-  const total = resolution.value?.tracklist?.length ?? 0;
-  if (total === 0 || candidate.coveredCount === null) return true;
-  const bestCovered = Math.max(
-    ...(resolution.value?.candidates.map((row) => row.coveredCount ?? 0) ?? [candidate.coveredCount]),
-  );
-  return candidate.coveredCount >= bestCovered;
-};
+const isHighlightedColumn = (candidate: ResolutionCandidate): boolean => isRecommendedColumn(candidate);
 
-const shortfall = (candidate: ResolutionCandidate): string | null => {
+const columnWarning = (candidate: ResolutionCandidate): boolean => {
   const total = resolution.value?.tracklist?.length ?? 0;
-  if (candidate.coveredCount !== null && total > 0) {
-    const missing = total - candidate.coveredCount;
-    if (missing <= 0) return null;
-    const extras = unmatchedFiles(candidate).length;
-    if (missing < total && extras > 0) {
-      return `Only ${candidate.coveredCount} of ${total} tracks matched by name; ${extras} other ${extras === 1 ? "file" : "files"} in the folder.`;
-    }
-    return missing === total
-      ? "None of the album's tracks are in this folder."
-      : `Missing ${missing} of the ${total} tracks.`;
+  if (total > 0 && candidate.coveredCount !== null) {
+    return candidate.coveredCount < total;
   }
-  if (!candidate.isIncomplete) return null;
-  const expected = resolution.value?.expectedFiles ?? null;
-  return expected === null
-    ? "Missing some of the album."
-    : `Missing some of the album, which runs to about ${trackCount(expected)}.`;
+  return candidate.isIncomplete;
 };
 
 const tierLabel = tierLabelOf;
@@ -211,96 +390,181 @@ const fileMeta = (file: ResolutionFile): string =>
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="backdrop modal-backdrop" role="presentation">
-      <section ref="modalRef" class="modal modal-sheet" role="dialog" aria-modal="true" aria-labelledby="resolution-title">
-      <header class="modal-header">
-        <div>
-          <h2 id="resolution-title">{{ heading }}</h2>
-          <p class="muted small">
-            These sources disagree. One has the better quality, another has more of the album.
-          </p>
-        </div>
-        <div class="header-actions">
-          <button type="button" class="link" @click="emit('all')">See every source</button>
-          <button type="button" class="close" aria-label="Close" @click="emit('close')">
-            <AppIcon name="x" />
-          </button>
-        </div>
-      </header>
+  <div class="resolution-page" role="main" aria-labelledby="resolution-title">
+    <div class="page-bar">
+      <button type="button" class="link back" @click="emit('close')">
+        <AppIcon name="chevron-left" />
+        Back
+      </button>
+      <button type="button" class="link" @click="emit('all')">See every source</button>
+    </div>
 
-      <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
-      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+    <header class="page-header">
+      <div>
+        <h2 id="resolution-title">{{ heading }}</h2>
+        <p class="muted small subtitle">{{ subtitle }}</p>
+      </div>
+    </header>
 
-      <p v-if="resolution && resolution.tracklist === null" class="note">
-        <template v-if="isFetchingTracklist">Loading the Discogs tracklist…</template>
-        <template v-else-if="canFetchTracklist">
-          The Discogs tracklist did not load for this release.
-          <button type="button" class="link" @click="loadTracklist">Try again</button>
-        </template>
-        <template v-else>Set DISCOGS_USERNAME and DISCOGS_TOKEN to see it.</template>
-      </p>
+    <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
+    <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
 
-      <p v-if="resolution && resolution.tracklist !== null && resolution.tracklist.length === 0" class="note">
-        Discogs has no tracklist for this release. File counts are the only evidence here.
-      </p>
+    <p v-if="resolution && resolution.tracklist === null" class="note">
+      <template v-if="isFetchingTracklist">Loading the Discogs tracklist…</template>
+      <template v-else-if="canFetchTracklist">
+        The Discogs tracklist did not load for this release.
+        <button type="button" class="link" @click="loadTracklist">Try again</button>
+      </template>
+      <template v-else>Set DISCOGS_USERNAME and DISCOGS_TOKEN to see it.</template>
+    </p>
 
-      <section v-if="resolution?.mix && !mixFromOneFolder" class="mix">
-        <div class="mix-head">
-          <h3>Best of each</h3>
-          <span class="muted small">
-            Taking tracks from {{ mixCandidates }} sources, {{ picks.length }} in total.
-          </span>
-        </div>
-        <ul class="mix-tracks">
-          <li v-for="pick in picks" :key="pick.position">
-            <span class="position">{{ pick.position }}</span>
-            <span class="title" :title="pick.title">{{ pick.title }}</span>
-            <TierPill
-              :tier="pick.tier"
-              :tier-order="resolution?.tierOrder"
-              :floor-tier="resolution?.floorTier"
-            />
-            <span class="muted small nowrap">{{ qualityText(pick.file) }}</span>
-            <span class="muted small by" :title="pick.username">{{ pick.username }}</span>
-          </li>
-        </ul>
-        <p v-if="resolution.mix.missing.length > 0" class="warning small">
-          No source has {{ resolution.mix.missing.length }}
-          {{ resolution.mix.missing.length === 1 ? "track" : "tracks" }}, so a mix would be incomplete.
-        </p>
+    <p v-if="resolution && resolution.tracklist !== null && resolution.tracklist.length === 0" class="note">
+      Discogs has no tracklist for this release. File counts are the only evidence here.
+    </p>
+
+    <div class="resolution-layout">
+      <div class="resolution-primary">
+      <div v-if="hasTracklist" class="mode-tabs" role="tablist">
         <button
           type="button"
-          class="choose primary"
-          :disabled="queueBlocked || !canQueueMix"
+          role="tab"
+          :aria-selected="mode === 'complete'"
+          :class="{ active: mode === 'complete' }"
+          @click="mode = 'complete'"
+        >
+          <AppIcon name="album" />
+          Complete album
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'cherry'"
+          :class="{ active: mode === 'cherry' }"
+          @click="mode = 'cherry'"
+        >
+          <AppIcon name="cherry-pick" />
+          Cherry-pick
+        </button>
+      </div>
+
+      <section v-if="activeRecommendation !== null || mode === 'cherry'" class="hero">
+        <div v-if="hasTracklist" class="hero-stats" aria-label="Plan summary">
+          <div class="hero-stat">
+            <span class="stat-value">{{ picks.length }}<span class="stat-total">/{{ scopedTotal }}</span></span>
+            <span class="stat-label">{{ mode === "cherry" ? "Selected" : "Tracks" }}</span>
+          </div>
+          <div class="hero-stat">
+            <span class="stat-value" :class="{ 'stat-danger': mixMissing.length > 0 }">{{ mixMissing.length }}</span>
+            <span class="stat-label">Missing</span>
+          </div>
+          <div class="hero-stat">
+            <span class="stat-value">{{ heroSourceCount }}</span>
+            <span class="stat-label">{{ heroSourceCount === 1 ? "Source" : "Sources" }}</span>
+          </div>
+          <div class="hero-stat">
+            <span class="stat-value stat-kind">{{ heroKindLabel || "—" }}</span>
+            <span class="stat-label">Plan</span>
+          </div>
+        </div>
+        <p v-else-if="activeRecommendation !== null" class="hero-summary">{{ activeRecommendation.summary }}</p>
+        <p v-else class="hero-summary muted">Check the tracks you want, then download the best copy of each.</p>
+        <button
+          type="button"
+          class="choose primary hero-cta"
+          :disabled="heroDisabled"
           :title="queueBlockReason ?? undefined"
-          @click="mix"
+          @click="runHeroAction"
         >
           <AppIcon name="download" />
-          Download this mix ({{ picks.length }} {{ picks.length === 1 ? "track" : "tracks" }})
+          {{ heroButtonLabel }}
         </button>
+        <p v-if="activeRecommendation?.belowFloor" class="warning small">
+          This source is below your quality floor.
+        </p>
       </section>
 
-      <div v-if="resolution && resolution.candidates.length > 0" class="columns">
+      <section v-if="hasTracklist && resolution?.tracklist" class="track-spine">
+        <h3 class="spine-title">{{ mode === "cherry" ? "Pick tracks" : "Proposed acquisition" }}</h3>
+        <ul class="spine-tracks" :class="{ 'is-cherry': mode === 'cherry' }">
+          <li v-for="entry in resolution.tracklist" :key="entry.position">
+            <label v-if="mode === 'cherry'" class="cherry-row">
+              <input
+                type="checkbox"
+                :checked="cherrySelected.has(entry.position)"
+                @change="toggleCherryTrack(entry.position)"
+              />
+              <span class="position">{{ entry.position }}</span>
+              <span class="title" :title="entry.title">{{ entry.title }}</span>
+            </label>
+            <template v-else>
+              <span class="position">{{ entry.position }}</span>
+              <span class="title" :title="entry.title">{{ entry.title }}</span>
+            </template>
+            <template v-if="mode === 'complete' || cherrySelected.has(entry.position)">
+              <template v-if="pickForPosition(entry.position)">
+                <span class="muted small by spine-source" :title="pickForPosition(entry.position)!.username">{{ pickForPosition(entry.position)!.username }}</span>
+                <span class="spine-tier">
+                  <TierPill
+                    :tier="pickForPosition(entry.position)!.tier"
+                    :tier-order="resolution.tierOrder"
+                    :floor-tier="resolution.floorTier"
+                  />
+                </span>
+              </template>
+              <span v-else class="network-missing small" role="note">Not on the network</span>
+            </template>
+          </li>
+        </ul>
+      </section>
+      </div>
+
+      <aside v-if="resolution && resolution.candidates.length > 0" class="resolution-sources" aria-label="Sources">
+        <h3 class="sources-title">Sources</h3>
+      <div class="columns">
         <article
           v-for="candidate in resolution.candidates"
           :key="candidate.id"
           class="column"
-          :class="{ top: isHighlightedColumn(candidate), incomplete: candidate.isIncomplete }"
+          :class="{ top: isHighlightedColumn(candidate), incomplete: columnWarning(candidate) }"
         >
           <header class="column-head">
-            <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
+            <span v-if="isRecommendedColumn(candidate)" class="badge">Recommended folder</span>
+            <span v-else-if="columnRankLabel(candidate) !== null" class="rank" :title="`Rank ${candidate.rank}`">
+              {{ columnRankLabel(candidate) }}
+            </span>
             <TierPill :tier="candidate.tier" :below-floor="candidate.isBelowFloor" />
           </header>
           <strong class="folder" :title="candidate.folderName">{{ candidate.folderName }}</strong>
-          <p class="muted small">
-            {{ coverageText(candidate) }} · {{ formatBytes(candidate.totalBytes) }}
-          </p>
-          <p class="muted small by">{{ candidate.username }}</p>
-          <p v-if="shortfall(candidate) !== null" class="warning small">{{ shortfall(candidate) }}</p>
+          <div class="card-meta">
+            <p class="muted small column-meta">
+              {{ coverageText(candidate) }} · {{ formatBytes(candidate.totalBytes) }} · {{ candidate.username }}
+            </p>
+            <div
+              v-if="coveragePercent(candidate) !== null"
+              class="coverage-bar"
+              role="progressbar"
+              :aria-valuenow="coveragePercent(candidate) ?? 0"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-label="`${coverageText(candidate)} in this folder`"
+            >
+              <span :style="{ width: `${coveragePercent(candidate)}%` }" />
+            </div>
+          </div>
 
-          <template v-if="candidate.tracks.length > 0">
-            <ul class="tracks">
+          <button
+            type="button"
+            class="choose quiet column-action"
+            :disabled="queueBlocked"
+            :title="queueBlockReason ?? undefined"
+            @click="choose(candidate)"
+          >
+            <AppIcon name="download" />
+            Download this folder
+          </button>
+
+          <div class="card-detail">
+            <ul v-if="candidate.tracks.length > 0" class="tracks source-tracks">
               <li
                 v-for="track in candidate.tracks"
                 :key="track.position || track.title"
@@ -309,70 +573,162 @@ const fileMeta = (file: ResolutionFile): string =>
                 <span class="mark" :aria-label="track.covered ? 'Present' : 'Missing'">{{ track.covered ? "✓" : "✗" }}</span>
                 <span class="position">{{ track.position }}</span>
                 <span class="title" :title="track.title">{{ track.title }}</span>
-                <span class="file-meta small" :title="track.file?.name ?? ''">
-                  <template v-if="track.file">{{ track.file.bitRate !== null ? `${track.file.bitRate} kbps` : tierLabel(track.file.tier) }}</template>
-                </span>
-                <span class="file-meta small" :title="track.file?.name ?? ''">
-                  <template v-if="track.file">{{ formatBytes(track.file.size) }}</template>
-                </span>
               </li>
             </ul>
-            <ul v-if="unmatchedFiles(candidate).length > 0" class="tracks extras">
-              <li v-for="file in unmatchedFiles(candidate)" :key="file.id" class="file extra">
-                <span class="mark" aria-label="Extra">+</span>
+            <ul v-else class="tracks source-tracks">
+              <li v-for="file in candidate.files" :key="file.id" class="file">
+                <span class="mark">·</span>
+                <span class="position" aria-hidden="true"></span>
                 <span class="title" :title="file.name">{{ file.name }}</span>
-                <span class="file-meta small">{{ fileMeta(file) }}</span>
               </li>
             </ul>
-          </template>
-          <ul v-else class="tracks">
-            <li v-for="file in candidate.files" :key="file.id" class="file">
-              <span class="mark">·</span>
-              <span class="title" :title="file.name">{{ file.name }}</span>
-              <span class="file-meta small">{{ fileMeta(file) }}</span>
-            </li>
-          </ul>
-
-          <button
-            type="button"
-            class="choose primary"
-            :disabled="queueBlocked"
-            :title="queueBlockReason ?? undefined"
-            @click="choose(candidate)"
-          >
-            <AppIcon name="download" />
-            Download this folder
-          </button>
+          </div>
         </article>
       </div>
+      </aside>
 
-      <p v-else-if="resolution" class="muted">The last hunt turned up nothing.</p>
-      </section>
+      <p v-else-if="resolution" class="muted empty-sources">The last hunt turned up nothing.</p>
     </div>
-  </Teleport>
+
+    <div v-if="showPartialConfirm" class="confirm-overlay" role="presentation" @click.self="showPartialConfirm = false">
+      <dialog class="confirm-sheet" open @cancel.prevent="showPartialConfirm = false">
+        <h3>Confirm partial download</h3>
+        <p class="small">{{ partialConfirmLead }}</p>
+        <ul class="missing-tracks">
+          <li v-for="track in mixMissing" :key="track.position">
+            <span class="mark">✗</span>
+            <span class="position">{{ track.position }}</span>
+            <span class="title">{{ track.title }}</span>
+          </li>
+        </ul>
+        <div class="confirm-actions">
+          <button type="button" class="quiet" @click="showPartialConfirm = false">Cancel</button>
+          <button type="button" class="primary" :disabled="queueBlocked" @click="queueMixPlan(queuePartialFlag())">
+            Confirm download
+          </button>
+        </div>
+      </dialog>
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.backdrop {
-  position: fixed;
-  inset: 0;
+.resolution-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 4px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.page-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 24px 16px;
-  z-index: 55;
-}
-.modal {
-  width: min(1440px, 100%);
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 16px 20px;
-}
-.modal-header {
-  display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
+  margin: 0 0 4px;
+}
+.page-bar .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .page-bar .back:hover {
+    color: var(--fg);
+  }
+}
+.page-header {
+  flex-shrink: 0;
+}
+.subtitle {
+  min-height: 2.4em;
+  margin: 4px 0 0;
+}
+.resolution-layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+@media (max-width: 840px) {
+  .resolution-page {
+    flex: none;
+    overflow: visible;
+    min-height: auto;
+  }
+  .resolution-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow: visible;
+    min-height: auto;
+  }
+  .resolution-primary,
+  .resolution-sources {
+    flex: none;
+    min-height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .resolution-sources .columns {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    overflow: visible;
+    height: auto;
+  }
+  .resolution-sources .column {
+    height: auto;
+  }
+  .resolution-sources .source-tracks {
+    flex: none;
+    max-height: min(45vh, 360px);
+  }
+  .track-spine {
+    flex: none;
+    min-height: auto;
+  }
+  .spine-tracks {
+    max-height: min(50vh, 420px);
+  }
+}
+.resolution-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.resolution-sources {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel) 96%, var(--bg));
+  padding: 10px 12px 12px;
+}
+.sources-title {
+  margin: 0 0 8px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.empty-sources {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 h2 {
   margin: 0;
@@ -401,6 +757,199 @@ h3 {
   background: var(--info-soft);
   border: 0.5px solid var(--info-line);
   font-size: 13px;
+}
+.mode-tabs {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mode-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 0.5px solid var(--hairline-strong);
+  background: var(--panel);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mode-tabs button.active {
+  background: color-mix(in srgb, var(--panel-2) 92%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent-text) 35%, var(--hairline-strong));
+}
+.track-spine {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel) 94%, var(--bg));
+}
+.spine-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.spine-tracks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.spine-tracks li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 92px;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 0.5px solid var(--hairline);
+}
+/* Cherry rows carry a checkbox too: five items, so they get a five-column grid or the tier pill wraps. */
+.spine-tracks.is-cherry li {
+  grid-template-columns: auto auto minmax(0, 1fr) auto 92px;
+}
+/* Source name, then the quality tag last — same 92px tag column on every row so pills line up. */
+.spine-source {
+  max-width: 150px;
+  text-align: right;
+}
+.spine-tier {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+.cherry-row {
+  display: contents;
+  cursor: pointer;
+}
+.hero {
+  display: grid;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 12px 14px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel-2) 92%, var(--bg));
+  box-shadow: var(--shadow-sm);
+}
+.hero-summary {
+  margin: 0;
+  min-height: 2.9em;
+  font-size: 14px;
+  line-height: 1.45;
+}
+/* Structured plan facts instead of a prose sentence: four aligned cells, value over label, hairline dividers. */
+.hero-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+}
+.hero-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 12px;
+}
+.hero-stat:first-child {
+  padding-left: 0;
+}
+.hero-stat:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 0.5px;
+  background: var(--hairline);
+}
+.hero-stat .stat-value {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hero-stat .stat-total {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.hero-stat .stat-value.stat-danger {
+  color: var(--danger);
+}
+.hero-stat .stat-value.stat-kind {
+  font-size: 14px;
+}
+.hero-stat .stat-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--fg-2);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  line-height: 1.15;
+}
+.hero-cta {
+  justify-self: start;
+}
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+}
+.other-sources {
+  margin: 16px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.confirm-sheet {
+  margin: 12px 0 0;
+  padding: 14px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  max-width: 420px;
+}
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.missing-tracks {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+.missing-tracks li {
+  display: grid;
+  grid-template-columns: 14px 34px minmax(0, 1fr);
+  gap: 6px;
+  padding: 2px 0;
+}
+.extras-legend {
+  margin: 6px 0 0;
 }
 .mix {
   display: grid;
@@ -435,19 +984,75 @@ h3 {
 }
 .columns {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
-  margin-top: 14px;
+  margin-top: 0;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  align-content: stretch;
 }
 .column {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
+  min-height: 0;
+  height: 100%;
   padding: 12px;
   border: 0.5px solid var(--hairline-strong);
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--panel) 92%, var(--bg));
   box-shadow: var(--shadow-sm);
+}
+.column-meta {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-meta {
+  flex-shrink: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.coverage-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  overflow: hidden;
+}
+.coverage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--success);
+}
+.column.incomplete .coverage-bar span {
+  background: var(--warning);
+}
+.column-action {
+  flex-shrink: 0;
+  margin: 2px 0;
+  align-self: stretch;
+}
+.card-detail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.resolution-sources .source-tracks {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .column.top {
   border-color: color-mix(in srgb, var(--fg) 22%, transparent);
@@ -460,6 +1065,11 @@ h3 {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+  min-height: 24px;
+}
+.folder {
+  flex-shrink: 0;
 }
 .rank {
   font-weight: 600;
@@ -490,6 +1100,11 @@ h3 {
 .nowrap {
   white-space: nowrap;
 }
+.resolution-sources .tracks {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
 .tracks {
   list-style: none;
   margin: 8px 0 10px;
@@ -497,6 +1112,9 @@ h3 {
   font-size: 12px;
   max-height: min(45vh, 480px);
   overflow-y: auto;
+}
+.resolution-sources .tracks li {
+  grid-template-columns: 14px 34px minmax(0, 1fr);
 }
 .tracks li {
   display: grid;
@@ -549,6 +1167,15 @@ h3 {
   border-radius: 4px;
   background: var(--warning-bg);
   color: var(--warning);
+}
+/* Absent from every peer: a hard gap in the plan, not a quality caution. */
+.network-missing {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 600;
+  white-space: nowrap;
 }
 .error {
   margin: 10px 0 0;

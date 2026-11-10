@@ -257,6 +257,9 @@ export const createSchema = (db: DatabaseSync): void => {
   // The Discogs tracklist as a JSON array. Fetched on demand by the resolution modal, never by the sync:
   // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.
   addColumnIfMissing(db, "releases", "tracklist", "TEXT");
+  addColumnIfMissing(db, "releases", "partial_mix_at", "TEXT");
+  addColumnIfMissing(db, "releases", "incomplete_album_dismissed_at", "TEXT");
+  addColumnIfMissing(db, "releases", "partial_mix_wanted_positions", "TEXT");
   // 1 for every release the collection holds. A manual search that is not in the collection gets a row of its own
   // so its candidates and downloads have somewhere to live, but 0 here keeps it out of the library: not in the
   // Collection list, the counts, the filters or "search all matching". The sync sets it back to 1 if the record is

@@ -51,6 +51,18 @@ export const compareTrackOptions = (
   tierRank(tierOrder, a.tier) - tierRank(tierOrder, b.tier) ||
   a.rank - b.rank;
 
+export const planMixForPositions = (
+  tracks: readonly TrackCandidates[],
+  tierOrder: readonly QualityTier[],
+  positions: ReadonlySet<string>,
+): MixPlan => {
+  if (positions.size === 0) return { picks: [], missing: [], candidateIds: [] };
+  return planMix(
+    tracks.filter((track) => positions.has(track.position)),
+    tierOrder,
+  );
+};
+
 export const planMix = (tracks: readonly TrackCandidates[], tierOrder: readonly QualityTier[]): MixPlan => {
   const picks: MixPick[] = [];
   const missing: { position: string; title: string }[] = [];

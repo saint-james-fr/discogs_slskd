@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { planMix, type TrackCandidates } from "../src/search/mix-plan.ts";
+import { planMix, planMixForPositions, type TrackCandidates } from "../src/search/mix-plan.ts";
 import { DEFAULT_TIER_ORDER } from "../src/search/audio.ts";
 
 const option = (
@@ -56,6 +56,30 @@ describe("planMix", () => {
     const wavFirst = ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"] as const;
     expect(planMix([track("1", options)], [...wavFirst]).picks[0]?.candidateId).toBe(2);
     expect(planMix([track("1", options)], DEFAULT_TIER_ORDER).picks[0]?.candidateId).toBe(2);
+  });
+
+  it("planMixForPositions returns nothing when no positions are checked", () => {
+    const tracks = [
+      track("1", [option({ candidateId: 1, rank: 1 })]),
+      track("2", [option({ candidateId: 1, rank: 1 })]),
+    ];
+    expect(planMixForPositions(tracks, DEFAULT_TIER_ORDER, new Set())).toEqual({
+      picks: [],
+      missing: [],
+      candidateIds: [],
+    });
+  });
+
+  it("planMixForPositions plans only checked tracks", () => {
+    const tracks = [
+      track("1", [option({ candidateId: 1, rank: 1 })]),
+      track("2", []),
+      track("3", [option({ candidateId: 2, rank: 2, tier: "mp3_320" })]),
+    ];
+    const plan = planMixForPositions(tracks, DEFAULT_TIER_ORDER, new Set(["1", "2"]));
+    expect(plan.picks.map((pick) => pick.position)).toEqual(["1"]);
+    expect(plan.missing.map((entry) => entry.position)).toEqual(["2"]);
+    expect(plan.candidateIds).toEqual([1]);
   });
 
   it("reports a track no candidate holds, and a single folder needs no mix", () => {

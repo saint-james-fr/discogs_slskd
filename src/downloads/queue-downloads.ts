@@ -221,10 +221,16 @@ const submitFiles = async (
 // Queues a mixed download: one track from each of possibly several candidates. Each candidate gets its own batch,
 // because slskd takes one peer at a time. The first batch clears the release's earlier rows, exactly as picking a
 // whole folder does, so a mix replaces a previous choice rather than adding to it.
+export type QueueMixOptions = {
+  partial?: boolean;
+  wantedPositions?: readonly string[];
+};
+
 export const queueMix = async (
   deps: DownloadDeps,
   releaseId: number,
   picks: readonly MixPickInput[],
+  options: QueueMixOptions = {},
 ): Promise<QueueResult> => {
   const { db } = deps;
   const release = requireReleaseStatus(deps, releaseId);
@@ -302,6 +308,20 @@ export const queueMix = async (
   // so it is cleared rather than left on whichever candidate happened to be queued last.
   if (byCandidate.size > 1) {
     db.prepare("UPDATE candidates SET is_chosen = 0 WHERE release_id = ?").run(releaseId);
+    emitChange({ kind: "release", releaseId });
+  }
+  if (options.partial === true) {
+    const now = new Date().toISOString();
+    const wantedJson =
+      options.wantedPositions !== undefined && options.wantedPositions.length > 0
+        ? JSON.stringify([...options.wantedPositions])
+        : null;
+    db
+      .prepare(
+        `UPDATE releases SET partial_mix_at = ?, incomplete_album_dismissed_at = NULL,
+         partial_mix_wanted_positions = ?, updated_at = ? WHERE release_id = ?`,
+      )
+      .run(now, wantedJson, now, releaseId);
     emitChange({ kind: "release", releaseId });
   }
   return summarize(deps, releaseId);

@@ -10,6 +10,7 @@ import {
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { resetAutoRetryAttempts } from "./auto-retry.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { syncIncompleteAlbumLane } from "../releases/incomplete-album.ts";
 import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 
 type StateCounts = {
@@ -96,6 +97,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     // so its single change event covers both writes.
     resetAutoRetryAttempts(deps.db, releaseId);
     setStatus(deps, releaseId, RELEASE_STATUS.downloaded, null, null);
+    syncIncompleteAlbumLane(deps.db, releaseId);
     logActivity(deps.db, {
       level: "info",
       scope: "library",

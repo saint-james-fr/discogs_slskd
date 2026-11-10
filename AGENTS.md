@@ -27,6 +27,8 @@ Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/vers
 
 ## The one invariant that is not obvious
 
+**Acquisition rank** (coverage → tier, not tier alone) drives bulk download, resolution rank-1, contested top, and modal `recommendation`. Legacy tier-first `compareRankable` still applies without a stored tracklist.
+
 **Every SQL write must announce itself.** The browser has no polling; it listens on one socket and the server pushes what changed. A write that skips the emit is invisible until the user reloads.
 
 - After any `INSERT`/`UPDATE`/`DELETE` on `releases`, `downloads`, `searches`, `candidates`, `batches`, `batch_releases`, `library_files` or `activity_log`, call `emitChange(...)` from `src/live/events.ts`.

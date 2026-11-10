@@ -27,6 +27,7 @@ describe("searchFailurePresentation", () => {
       allCandidatesBelowFloor: false,
       candidateNote: null,
       hasContestedCandidates: false,
+      hasIncompleteAlbum: false,
       failureKind: FAILURE_KIND.search,
       failureReason: FAILURE_REASON.slskd_unreachable,
       libraryPath: null,

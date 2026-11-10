@@ -40,6 +40,7 @@ type NextActionInput = {
   hasCandidates: boolean;
   allCandidatesBelowFloor: boolean;
   hasContestedCandidates: boolean;
+  hasIncompleteAlbum: boolean;
   /** Why this release in particular is flagged, so the row does not just repeat its lane's title. */
   candidateNote: string | null;
   failureKind: FailureKind | null;
@@ -83,6 +84,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     hasCandidates,
     allCandidatesBelowFloor,
     hasContestedCandidates,
+    hasIncompleteAlbum,
     candidateNote,
     failureKind,
     failureReason,
@@ -214,6 +216,15 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
   }
 
   if (status === "downloaded") {
+    if (hasIncompleteAlbum) {
+      return {
+        kind: "compare",
+        headline: "Still missing tracks",
+        detail: candidateNote ?? "Part of the album is in your library; hunt or compare to fill the gaps.",
+        label: "Compare",
+        tone: "warn",
+      };
+    }
     // "8 of 8 tracks" is the normal case and says nothing; the count alone is the fact worth showing. A short
     // release is the exception, and there the fraction is the point.
     const inLibrary =

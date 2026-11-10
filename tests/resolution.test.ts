@@ -5,7 +5,9 @@ import { createSchema } from "../src/db/schema.ts";
 import { coverTracklist, tracklistOf } from "../src/discogs/tracklist.ts";
 import { readStoredTracklist } from "../src/discogs/tracklist-cache.ts";
 import { expectedFileCount, isIncomplete } from "../src/search/completeness.ts";
-import { getResolution, isContested, pickResolutionColumns } from "../src/search/resolution.ts";
+import { planMixForPositions } from "../src/search/mix-plan.ts";
+import { DEFAULT_TIER_ORDER } from "../src/search/audio.ts";
+import { getResolution, isContested, pickResolutionColumns, recommendationForPlan } from "../src/search/resolution.ts";
 import { listReleases } from "../src/releases/list-releases.ts";
 import type { CandidateRow } from "../src/search/ranked-candidates.ts";
 
@@ -183,6 +185,112 @@ describe("readStoredTracklist", () => {
   });
 });
 
+describe("recommendationForPlan", () => {
+  const tracklist = [
+    { position: "1", title: "One" },
+    { position: "2", title: "Two" },
+  ];
+
+  it("cherry: no recommendation until at least one track is selected", () => {
+    expect(
+      recommendationForPlan(
+        undefined,
+        [],
+        { picks: [], missing: [], candidateIds: [] },
+        tracklist,
+        DEFAULT_TIER_ORDER,
+        null,
+        false,
+        "cherry",
+        0,
+      ),
+    ).toBeNull();
+  });
+
+  it("cherry: recommends one folder when every selected track is in the same peer", () => {
+    const tracks = [
+      {
+        position: "1",
+        title: "One",
+        options: [
+          {
+            rank: 1,
+            candidateId: 7,
+            username: "peer-a",
+            tier: "flac" as const,
+            verdict: "ok" as const,
+            file: { id: 101, name: "01.flac", remoteFilename: "01.flac", size: 1, bitRate: null },
+          },
+        ],
+      },
+      {
+        position: "2",
+        title: "Two",
+        options: [
+          {
+            rank: 1,
+            candidateId: 7,
+            username: "peer-a",
+            tier: "flac" as const,
+            verdict: "ok" as const,
+            file: { id: 102, name: "02.flac", remoteFilename: "02.flac", size: 1, bitRate: null },
+          },
+        ],
+      },
+    ];
+    const mix = planMixForPositions(tracks, DEFAULT_TIER_ORDER, new Set(["1", "2"]));
+    const rec = recommendationForPlan(
+      undefined,
+      [],
+      mix,
+      tracklist,
+      DEFAULT_TIER_ORDER,
+      null,
+      false,
+      "cherry",
+      2,
+      [{ id: 7, folderName: "Album FLAC", tier: "flac" }],
+    );
+    expect(rec?.kind).toBe("folder");
+    expect(rec?.candidateId).toBe(7);
+    expect(rec?.summary).toContain("selected tracks");
+  });
+
+  it("cherry: partial when a selected track is missing on the network", () => {
+    const tracks = [
+      {
+        position: "1",
+        title: "One",
+        options: [
+          {
+            rank: 1,
+            candidateId: 1,
+            username: "peer",
+            tier: "mp3_320" as const,
+            verdict: "ok" as const,
+            file: { id: 1, name: "01.mp3", remoteFilename: "01.mp3", size: 1, bitRate: 320 },
+          },
+        ],
+      },
+      { position: "2", title: "Two", options: [] },
+    ];
+    const mix = planMixForPositions(tracks, DEFAULT_TIER_ORDER, new Set(["1", "2"]));
+    const rec = recommendationForPlan(
+      undefined,
+      [],
+      mix,
+      tracklist,
+      DEFAULT_TIER_ORDER,
+      null,
+      false,
+      "cherry",
+      2,
+    );
+    expect(rec?.kind).toBe("partial_mix");
+    expect(rec?.summary).toContain("1 of 2 selected");
+  });
+});
+
 describe("getResolution", () => {
   // Two candidates of one release: a single FLAC file, and a full MP3 album. The trade-off the modal exists for.
   const seed = (db: DatabaseSync, tracklist: string | null): void => {
@@ -208,20 +316,67 @@ describe("getResolution", () => {
     candidate(2, "album", "mp3_320", 4);
   };
 
-  it("orders candidates as the search does, and flags the contested choice", () => {
+  it("acquire rank puts the full album first and recommends that folder", () => {
     const db = new DatabaseSync(":memory:");
     createSchema(db);
     seed(db, JSON.stringify([1, 2, 3, 4].map((n) => ({ position: String(n), title: `Track ${n}` }))));
 
     const resolution = getResolution(db, 1);
     expect(resolution).not.toBeNull();
-    // FLAC sorts above MP3 320 even with one file: the ranking is unchanged, the modal only exposes the trade-off.
-    expect(resolution?.candidates.map((candidate) => candidate.username)).toEqual(["single", "album"]);
-    expect(resolution?.isContested).toBe(true);
-    expect(resolution?.candidates[0]?.isIncomplete).toBe(true);
-    expect(resolution?.candidates[0]?.coveredCount).toBe(1);
-    expect(resolution?.candidates[1]?.coveredCount).toBe(4);
+    expect(resolution?.candidates.map((candidate) => candidate.username)).toEqual(["album", "single"]);
+    expect(resolution?.isContested).toBe(false);
+    expect(resolution?.recommendation?.kind).toBe("folder");
+    expect(resolution?.recommendation?.candidateId).toBe(2);
+    expect(resolution?.candidates[0]?.coveredCount).toBe(4);
+    expect(resolution?.candidates[1]?.coveredCount).toBe(1);
     expect(resolution?.tracklist).toHaveLength(4);
+    expect(resolution?.trackPlans).toHaveLength(4);
+  });
+
+  it("recommends a full mix when contested and the top folder is short of tracks", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const tracklist = [
+      { position: "A", title: "Fine Time" },
+      { position: "B1", title: "Don't Do It" },
+      { position: "B2", title: "Fine Line" },
+    ];
+    const now = "2026-11-10T12:00:00.000Z";
+    db.prepare(
+      "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at, tracklist) VALUES (1, 'CAT', 'New Order', 'new order', 'Fine Time', 'candidates_found', ?, ?, ?)",
+    ).run(now, now, JSON.stringify(tracklist));
+    db.prepare(
+      "INSERT INTO searches (id, release_id, slskd_search_id, query, state, response_count, started_at) VALUES (1, 1, 'x', 'new order fine time', 'completed', 2, ?)",
+    ).run(now);
+    db.prepare(
+      `INSERT INTO candidates (id, search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+       VALUES (1, 1, 1, 'happily', 'Music\\\\happily\\\\Fine Time', 1, 1000, 'flac', 1, 'strict', 'clean')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO candidates (id, search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+       VALUES (2, 1, 1, 'early', 'Music\\\\early', 2, 1000, 'other', 1, 'strict', 'clean')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO candidates (id, search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, check_verdict)
+       VALUES (3, 1, 1, 'sekhu', 'Music\\\\sekhu', 4, 1000, 'mp3_320', 1, 'strict', 'clean')`,
+    ).run();
+    db.prepare("INSERT INTO candidate_files (candidate_id, remote_filename, size, extension) VALUES (1, '01 Fine Time.flac', 1000, 'flac')").run();
+    for (const [index, title] of ["Don't Do It", "Fine Line"].entries()) {
+      db.prepare("INSERT INTO candidate_files (candidate_id, remote_filename, size, extension) VALUES (2, ?, 1000, 'mp3')").run(
+        `0${index + 2} ${title}.mp3`,
+      );
+    }
+    for (let index = 1; index <= 4; index += 1) {
+      db.prepare("INSERT INTO candidate_files (candidate_id, remote_filename, size, extension) VALUES (3, ?, 1000, 'mp3')").run(
+        `0${index} Unrelated Compilation Track ${index}.mp3`,
+      );
+    }
+
+    const resolution = getResolution(db, 1);
+    expect(resolution?.isContested).toBe(true);
+    expect(resolution?.mix?.missing).toEqual([]);
+    expect(resolution?.recommendation?.kind).toBe("full_mix");
+    expect(resolution?.recommendation?.summary).toContain("no single folder");
   });
 
   it("gives the plan one pick per track and no mix without a tracklist", () => {
@@ -366,7 +521,6 @@ describe("the list flag and the dialog agree", () => {
       ]),
     );
     expect(getResolution(db, 1)?.isContested).toBe(false);
-    expect(getResolution(db, 1)?.candidates[0]?.isIncomplete).toBe(false);
     const page = listReleases(db, { status: "candidates_found", limit: 50, offset: 0 }, new Map());
     expect(page.items[0]?.hasContestedCandidates).toBe(false);
     expect(page.missingTracklists).toEqual([]);

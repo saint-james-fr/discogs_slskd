@@ -124,7 +124,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, service);
 
-    expect(result).toEqual({ queued: 2, belowFloor: 0, incomplete: [], skipped: [] });
+    expect(result).toEqual({ queued: 2, belowFloor: 0, contested: [], skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-b", expectedSecond]);
     expect(fake.enqueued.every((batch) => batch.files.length === 3)).toBe(true);
     expect(releaseStatus(withCandidates)).toBe("queued");
@@ -150,7 +150,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, withClock, [release]);
 
-    expect(result).toEqual({ queued: 1, belowFloor: 0, incomplete: [], skipped: [] });
+    expect(result).toEqual({ queued: 1, belowFloor: 0, contested: [], skipped: [] });
     expect(fake.enqueued.map((batch) => batch.username)).toEqual(["peer-a"]);
   });
 
@@ -189,7 +189,7 @@ describe("bulk download actions", () => {
 
     const result = await queueBestCandidates(db, service, [lowRelease, goodRelease]);
 
-    expect(result).toEqual({ queued: 1, belowFloor: 1, incomplete: [], skipped: [] });
+    expect(result).toEqual({ queued: 1, belowFloor: 1, contested: [], skipped: [] });
     expect(releaseStatus(lowRelease)).toBe("candidates_found");
     expect(releaseStatus(goodRelease)).toBe("queued");
     expect(fake.enqueued).toHaveLength(1);

@@ -1,8 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isDemoted, recentQueueExpiries } from "../downloads/peer-memory.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
 import type { QualityTier } from "./audio.ts";
+import {
+  acquireFilenamesOf,
+  compareAcquireSortable,
+  filenamesByCandidateForReleases,
+  trackCoverageCount,
+  tracklistsOf,
+} from "./acquire-rank.ts";
+import { isBelowFloor } from "./audio.ts";
 import { compareRankable } from "./match.ts";
 import { toCheckVerdict } from "./transcode-check.ts";
 
@@ -34,25 +43,56 @@ const rankableOf = (row: CandidateRow) => ({
   queueLength: row.queue_length ?? 0,
 });
 
+const sortRows = (
+  rows: CandidateRow[],
+  expiries: Map<string, number>,
+  tierOrder: readonly QualityTier[],
+  floorTier: QualityTier | null,
+  tracklist: ReturnType<typeof readStoredTracklist>,
+  filenamesByCandidateId: ReadonlyMap<number, readonly string[]>,
+): CandidateRow[] => {
+  const demoted = (row: CandidateRow) => isDemoted(expiries, row.peer_username);
+  if (tracklist !== null && tracklist.length > 0) {
+    return [...rows]
+      .map((row) => ({
+        row,
+        rankable: rankableOf(row),
+        coverage: trackCoverageCount(tracklist, filenamesByCandidateId.get(row.id) ?? []),
+        belowFloor: isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier),
+      }))
+      .sort((a, b) => {
+        const d = Number(demoted(a.row)) - Number(demoted(b.row));
+        if (d !== 0) return d;
+        return compareAcquireSortable(a, b, tierOrder);
+      })
+      .map((entry) => entry.row);
+  }
+  return [...rows].sort(
+    (a, b) =>
+      Number(demoted(a)) - Number(demoted(b)) ||
+      compareRankable(rankableOf(a), rankableOf(b), tierOrder),
+  );
+};
+
 // Candidates of one search, best first. The review panel and "download best" both read this order, so rank 1 is the same everywhere.
 // The quality preference from Settings decides the tier order. A peer whose queued files recently expired sorts after the others.
 export const rankedCandidateRows = (db: DatabaseSync, releaseId: number, searchId: number): CandidateRow[] => {
   const expiries = recentQueueExpiries(db, new Date());
-  const { tierOrder } = loadMatchSettings(db);
-  return (
-    db
-      .prepare(
-        `SELECT id, peer_username, directory, file_count, total_bytes, quality_tier, upload_speed,
-                free_upload_slots, queue_length, score, match_strength, is_chosen,
-                check_verdict, check_checked_files, check_suspect_files
-         FROM candidates WHERE release_id = ? AND search_id = ?`,
-      )
-      .all(releaseId, searchId) as CandidateRow[]
-  ).sort(
-    (a, b) =>
-      Number(isDemoted(expiries, a.peer_username)) - Number(isDemoted(expiries, b.peer_username)) ||
-      compareRankable(rankableOf(a), rankableOf(b), tierOrder),
-  );
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+  const rows = db
+    .prepare(
+      `SELECT id, peer_username, directory, file_count, total_bytes, quality_tier, upload_speed,
+              free_upload_slots, queue_length, score, match_strength, is_chosen,
+              check_verdict, check_checked_files, check_suspect_files
+       FROM candidates WHERE release_id = ? AND search_id = ?`,
+    )
+    .all(releaseId, searchId) as CandidateRow[];
+  const tracklistRow = db.prepare("SELECT tracklist FROM releases WHERE release_id = ?").get(releaseId) as
+    | { tracklist: string | null }
+    | undefined;
+  const tracklist = readStoredTracklist(tracklistRow?.tracklist ?? null);
+  const filenamesByCandidateId = acquireFilenamesOf(db, releaseId, searchId);
+  return sortRows(rows, expiries, tierOrder, floorTier, tracklist, filenamesByCandidateId);
 };
 
 // The same order for many releases at once, from one query. The list view needs each release's best candidate to
@@ -62,7 +102,7 @@ export const rankedRowsByRelease = (db: DatabaseSync, releaseIds: readonly numbe
   if (releaseIds.length === 0) return byRelease;
 
   const expiries = recentQueueExpiries(db, new Date());
-  const { tierOrder } = loadMatchSettings(db);
+  const { tierOrder, floorTier } = loadMatchSettings(db);
   const marks = releaseIds.map(() => "?").join(", ");
   const rows = db
     .prepare(
@@ -84,13 +124,20 @@ export const rankedRowsByRelease = (db: DatabaseSync, releaseIds: readonly numbe
     list.push(row);
     byRelease.set(row.release_id, list);
   }
+
+  const tracklists = tracklistsOf(db, releaseIds);
+  const filenames = filenamesByCandidateForReleases(db, releaseIds);
+
   for (const [releaseId, list] of byRelease) {
     byRelease.set(
       releaseId,
-      list.sort(
-        (a, b) =>
-          Number(isDemoted(expiries, a.peer_username)) - Number(isDemoted(expiries, b.peer_username)) ||
-          compareRankable(rankableOf(a), rankableOf(b), tierOrder),
+      sortRows(
+        list,
+        expiries,
+        tierOrder,
+        floorTier,
+        tracklists.get(releaseId) ?? null,
+        filenames.get(releaseId) ?? new Map(),
       ),
     );
   }

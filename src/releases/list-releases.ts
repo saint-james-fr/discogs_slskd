@@ -8,6 +8,7 @@ import { etaSecondsOf } from "../downloads/transfer-progress.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isBelowFloor, tierLabelOf, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease, type CandidateRow } from "../search/ranked-candidates.ts";
+import { incompleteAlbumReleaseIds } from "./incomplete-album.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
@@ -105,6 +106,7 @@ const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
   "handling",
   "contested",
   "below_floor",
+  "incomplete_album",
 ]);
 
 type WaitingLaneSnapshot = {
@@ -649,12 +651,14 @@ export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<strin
   return counts.queued + counts.searching + counts.ready;
 };
 
-const toItem = (  row: ReleaseRow,
+const toItem = (
+  row: ReleaseRow,
   progress: ReleaseProgress | null,
   movesOn: MovesOn | null,
   allCandidatesBelowFloor: Set<number>,
   contested: Set<number>,
   candidateNotes: Map<number, string>,
+  incompleteAlbum: Set<number> = new Set(),
 ): ReleaseListItem => ({
   releaseId: row.release_id,
   catalogNumber: row.catalog_number,
@@ -692,6 +696,7 @@ const toItem = (  row: ReleaseRow,
     hasCandidates: row.has_candidates === 1,
     allCandidatesBelowFloor: allCandidatesBelowFloor.has(row.release_id),
     hasContestedCandidates: contested.has(row.release_id),
+    hasIncompleteAlbum: incompleteAlbum.has(row.release_id),
     candidateNote: candidateNotes.get(row.release_id) ?? null,
     failureKind:
       row.status === RELEASE_STATUS.failed
@@ -755,6 +760,8 @@ const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<
       return waitingLaneSnapshot(db, offlinePeers).contested.size;
     case "below_floor":
       return waitingLaneSnapshot(db, offlinePeers).below.size;
+    case "incomplete_album":
+      return incompleteAlbumReleaseIds(db).length;
     default: {
       const _exhaustive: never = lane;
       return _exhaustive;
@@ -778,15 +785,18 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
 
   const snapshot = waitingLaneSnapshot(db, offlinePeers);
 
+  const incomplete_album = incompleteAlbumReleaseIds(db).length;
+
   return {
     library,
     contested: snapshot.contested.size,
     below_floor: snapshot.below.size,
+    incomplete_album,
     search_failed,
     download_gave_up,
     handling,
     needsYou:
-      library + snapshot.contested.size + snapshot.below.size + search_failed + download_gave_up,
+      library + snapshot.contested.size + snapshot.below.size + incomplete_album + search_failed + download_gave_up,
   };
 };
 
@@ -848,6 +858,60 @@ const listWaitingQualityLane = (
     items,
     total,
     missingTracklists: isContestedLane ? snapshot.missingTracklists : [],
+    counts: emptyCounts,
+    decadeCounts: {},
+    genreCounts: {},
+    styleCounts: {},
+    collectionTotal: 0,
+  };
+};
+
+const listIncompleteAlbumLane = (
+  db: DatabaseSync,
+  listQuery: ListReleasesQuery,
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn>,
+): ListReleasesResult => {
+  const memberIds = incompleteAlbumReleaseIds(db);
+  const incomplete = new Set(memberIds);
+  const total = memberIds.length;
+  const pageIds = sortedReleaseIdsPage(db, memberIds, listQuery.sort, listQuery.limit, listQuery.offset);
+  const emptyCounts = emptyStatusCounts();
+  if (pageIds.length === 0) {
+    return {
+      items: [],
+      total,
+      missingTracklists: [],
+      counts: emptyCounts,
+      decadeCounts: {},
+      genreCounts: {},
+      styleCounts: {},
+      collectionTotal: 0,
+    };
+  }
+  const marks = pageIds.map(() => "?").join(", ");
+  const filtered = { where: `WHERE in_collection = 1 AND release_id IN (${marks})`, params: pageIds };
+  const pageRows = listPageRows(db, filtered, listQuery.sort, pageIds.length, 0).map((row) => ({
+    ...row,
+    is_download_error: 0,
+  }));
+  const progress = progressFor(db, pageIds, telemetry);
+  const deadlines = earliestMovesOnByRelease(movesOn.values());
+  const items = pageRows.map((row) =>
+    toItem(
+      row,
+      progress.get(row.release_id) ?? null,
+      deadlines.get(row.release_id) ?? null,
+      new Set(),
+      new Set(),
+      new Map(),
+      incomplete,
+    ),
+  );
+  return {
+    items,
+    total,
+    missingTracklists: [],
     counts: emptyCounts,
     decadeCounts: {},
     genreCounts: {},
@@ -955,6 +1019,9 @@ export const releaseIdsForListPage = (db: DatabaseSync, query: ListReleasesQuery
     const { ids } = huntQueueMembers(db, new Set());
     return sortedReleaseIdsPage(db, ids, listQuery.sort, listQuery.limit, listQuery.offset);
   }
+  if (listQuery.lane === "incomplete_album") {
+    return sortedReleaseIdsPage(db, incompleteAlbumReleaseIds(db), listQuery.sort, listQuery.limit, listQuery.offset);
+  }
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
     const snapshot = waitingLaneSnapshot(db, new Set());
     const memberSet = listQuery.lane === "contested" ? snapshot.contested : snapshot.below;
@@ -995,6 +1062,9 @@ export const listReleases = (
   const listQuery: ListReleasesQuery = huntQueue
     ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
     : query;
+  if (listQuery.lane === "incomplete_album") {
+    return listIncompleteAlbumLane(db, listQuery, telemetry, movesOn);
+  }
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
     return listWaitingQualityLane(db, listQuery, listQuery.lane, telemetry, movesOn, offlinePeers);
   }

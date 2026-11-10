@@ -4,8 +4,10 @@ import {
   huntStageForPath,
   parseHuntStage,
   parseNeedsYouLane,
+  parseReleaseCompareId,
   parseReleaseId,
   parseRoute,
+  releaseComparePath,
   pathOf,
   pathOfHuntStage,
   pathOfNeedsYouLane,
@@ -47,6 +49,25 @@ describe("release review route", () => {
     expect(parseReleaseId(releasePath(42))).toBe(42);
     expect(parseRoute(releasePath(42))).toBeNull();
   });
+
+  it("round-trips compare as its own page", () => {
+    expect(releaseComparePath(42)).toBe("/release/42/compare");
+    expect(parseReleaseCompareId("/release/42/compare")).toBe(42);
+    expect(parseRoute("/release/42/compare")).toBeNull();
+    expect(parseReleaseId("/release/42/compare")).toBeNull();
+  });
+
+  it("keeps compare paths in canonical routing", () => {
+    expect(
+      preferredCanonicalPath({
+        pathname: "/release/12/compare",
+        view: "library",
+        huntStage: "queue",
+        needsYouLane: "contested",
+        diagnostics: false,
+      }),
+    ).toBe("/release/12/compare");
+  });
 });
 
 describe("hunt stages", () => {
@@ -63,7 +84,7 @@ describe("hunt stages", () => {
 
 describe("needs-you lanes", () => {
   it("round-trips each inbox lane through its path", () => {
-    const lanes = ["library", "contested", "below_floor", "search_failed", "download_gave_up"] as const;
+    const lanes = ["library", "contested", "below_floor", "incomplete_album", "search_failed", "download_gave_up"] as const;
     for (const lane of lanes) {
       expect(pathOfNeedsYouLane(lane)).toBe(`/needs-you/${lane}`);
       expect(parseNeedsYouLane(pathOfNeedsYouLane(lane))).toBe(lane);

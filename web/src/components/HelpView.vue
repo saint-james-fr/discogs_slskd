@@ -68,9 +68,9 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
     <section class="help-section">
       <h2><AppIcon name="music" /> Best candidates and quality</h2>
       <p>
-        A search usually turns up more than one upload. The app compares them for you: how complete the copy is (all
-        tracks present), how well the files match the release, and the audio quality. The strongest option becomes the
-        suggested pick; you can open any release to see the ranked list and choose differently if you prefer.
+        A search usually turns up more than one upload. The app ranks them by how many Discogs tracks each folder actually
+        matches, then by the quality order you set in Settings. When the tracklist is not loaded yet, it falls back to file
+        count and quality alone. You can open any release to see the ranked list and pick a different source.
       </p>
       <p>
         In
@@ -90,6 +90,49 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
           Needs you
         </a>
         so you can decide without guessing.
+      </p>
+    </section>
+
+    <section class="help-section">
+      <h2><AppIcon name="sliders" /> Compare and choose a source</h2>
+      <p>
+        When the best-quality folder and the most complete one are not the same release, the row moves to
+        <a
+          class="help-link"
+          :href="helpNavHref({ kind: 'needs-you', lane: 'contested' })"
+          @click="follow({ kind: 'needs-you', lane: 'contested' })"
+        >Needs you → Sources disagree</a>
+        and the <strong>Compare</strong> button opens a full-page compare view for that album (linkable at
+        <code>/release/…/compare</code>).
+      </p>
+      <p>
+        The dialog lines up a few sources side by side against the Discogs tracklist: which tracks each folder actually
+        holds, file quality, and extras that do not match the listing. Ranking for download uses
+        <strong>track coverage first, then quality</strong>, so a short high-quality rip is not treated as the automatic
+        winner over a complete copy in another format.
+      </p>
+      <p>
+        Use <strong>Complete album</strong> when you want the whole tracklist, or <strong>Cherry-pick</strong> to
+        choose specific songs (nothing is pre-selected — check the tracks you want, then download). The headline
+        button follows that choice: one complete folder when every track is covered, otherwise the
+        <strong>best copy of each track</strong> from the peers you’re aiming at, or a <strong>partial mix</strong>
+        when some of those tracks are missing on the network.
+      </p>
+      <p>
+        The track list on the left shows which peer would supply each title. <strong>Sources</strong> on the right
+        stay visible so opening folders does not jump the layout. Bulk <em>Download best</em> still skips these releases
+        until you choose or the hunt clearly has one full folder at the top.
+      </p>
+      <p>
+        If you queue a partial mix and only part of the album lands in your library, the release stays in
+        <a
+          class="help-link"
+          :href="helpNavHref({ kind: 'needs-you', lane: 'incomplete_album' })"
+          @click="follow({ kind: 'needs-you', lane: 'incomplete_album' })"
+        >Still missing tracks</a>
+        until every track is filed or you dismiss it. A cherry-pick partial only counts the
+        <strong>tracks you selected</strong> toward that lane, not the whole Discogs listing. Folder downloads of an
+        incomplete copy do not use that lane—you picked that folder as-is.
       </p>
     </section>
 

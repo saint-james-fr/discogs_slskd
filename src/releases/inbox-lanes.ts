@@ -10,6 +10,7 @@ export type InboxLane =
   | "library"
   | "contested"
   | "below_floor"
+  | "incomplete_album"
   | "search_failed"
   | "download_gave_up"
   | "handling";
@@ -18,6 +19,7 @@ export const INBOX_LANES: readonly InboxLane[] = [
   "library",
   "contested",
   "below_floor",
+  "incomplete_album",
   "search_failed",
   "download_gave_up",
   "handling",
@@ -30,6 +32,7 @@ export type InboxCounts = {
   library: number;
   contested: number;
   below_floor: number;
+  incomplete_album: number;
   search_failed: number;
   download_gave_up: number;
   handling: number;
@@ -72,6 +75,8 @@ export const inboxLaneClauses = (
     case "contested":
     case "below_floor":
       return [{ sql: "status = 'candidates_found'", params: [] }];
+    case "incomplete_album":
+      return [{ sql: "status = 'downloaded'", params: [] }];
     default: {
       const _exhaustive: never = lane;
       return _exhaustive;
@@ -103,6 +108,7 @@ export const isInboxLane = (
     status: ReleaseStatus;
     allCandidatesBelowFloor: boolean;
     hasContestedCandidates: boolean;
+    hasIncompleteAlbum: boolean;
     failureKind: FailureKind | null;
     failureReason: FailureReason | null;
     autoRetryCount: number;
@@ -128,6 +134,8 @@ export const isInboxLane = (
             input.failureReason !== FAILURE_REASON.library_move)) &&
         input.allCandidatesBelowFloor
       );
+    case "incomplete_album":
+      return input.status === "downloaded" && input.hasIncompleteAlbum;
     case "search_failed":
       return (
         input.status === "failed" &&

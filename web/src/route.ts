@@ -104,7 +104,7 @@ export const HUNT_STAGE_LABELS: Record<HuntStage, string> = {
 // Null when the path is not a known view, so the caller can send the browser back to the root.
 export const parseRoute = (pathname: string): AppView | null => {
   const path = normalize(pathname);
-  if (parseReleaseId(path) !== null) return null;
+  if (parseReleaseId(path) !== null || parseReleaseCompareId(path) !== null) return null;
   const legacy = LEGACY_PATHS[path];
   if (legacy !== undefined) return legacy;
   if (path === VIEW_PATHS["needs-you"] || parseNeedsYouLane(pathname) !== null) return "needs-you";
@@ -120,7 +120,17 @@ export const parseReleaseId = (pathname: string): number | null => {
   return Number.isFinite(id) ? id : null;
 };
 
+export const parseReleaseCompareId = (pathname: string): number | null => {
+  const path = normalize(pathname);
+  const match = /^\/release\/(\d+)\/compare$/.exec(path);
+  if (match === null) return null;
+  const id = Number(match[1]);
+  return Number.isFinite(id) ? id : null;
+};
+
 export const releasePath = (releaseId: number): string => `/release/${releaseId}`;
+
+export const releaseComparePath = (releaseId: number): string => `/release/${releaseId}/compare`;
 
 export type CanonicalPathInput = {
   pathname: string;
@@ -132,6 +142,8 @@ export type CanonicalPathInput = {
 
 // Old bookmarks and short paths are rewritten to the URL the app uses today, without changing what is on screen.
 export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
+  const compareId = parseReleaseCompareId(input.pathname);
+  if (compareId !== null) return releaseComparePath(compareId);
   if (parseReleaseId(input.pathname) !== null) return normalize(input.pathname);
 
   const path = normalize(input.pathname);

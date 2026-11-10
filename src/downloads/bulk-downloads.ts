@@ -26,7 +26,7 @@ export type BulkQueueResult = {
   // Releases left alone: their best candidate sits below the quality floor, so they stay in the list for a manual pick.
   belowFloor: number;
   // Releases left alone: their best candidate is missing tracks a peer proves exist, so the choice is the user's.
-  incomplete: number[];
+  contested: number[];
   skipped: SkippedRelease[];
 };
 
@@ -73,7 +73,7 @@ const waitingCandidateIds = (db: DatabaseSync, releaseIds?: number[]): Set<numbe
 export type QueueOneOutcome =
   | { kind: "queued" }
   | { kind: "below_floor" }
-  | { kind: "incomplete" }
+  | { kind: "contested" }
   | { kind: "skipped"; reason: string };
 
 export const queueBestOneRelease = async (
@@ -105,7 +105,7 @@ export const queueBestOneRelease = async (
     return { kind: "below_floor" };
   }
   if (isContested(best, ranked, storedTrackCount(db, releaseId))) {
-    return { kind: "incomplete" };
+    return { kind: "contested" };
   }
   try {
     const sent = await downloads.queue(releaseId, { candidateId: best.id });
@@ -126,7 +126,7 @@ export const queueBestCandidates = async (
   releaseIds?: number[],
   options: BulkQueueOptions = {},
 ): Promise<BulkQueueResult> => {
-  const result: BulkQueueResult = { queued: 0, belowFloor: 0, incomplete: [], skipped: [] };
+  const result: BulkQueueResult = { queued: 0, belowFloor: 0, contested: [], skipped: [] };
   const waiting = waitingCandidateIds(db, releaseIds);
   const targets = releaseIds ?? [...waiting];
   for (const [index, releaseId] of targets.entries()) {
@@ -143,8 +143,8 @@ export const queueBestCandidates = async (
       case "below_floor":
         result.belowFloor += 1;
         break;
-      case "incomplete":
-        result.incomplete.push(releaseId);
+      case "contested":
+        result.contested.push(releaseId);
         break;
       case "skipped":
         result.skipped.push({ releaseId, reason: outcome.reason });

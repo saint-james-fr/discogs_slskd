@@ -1,11 +1,12 @@
 import type { ReleaseStatus } from "../../src/db/schema.ts";
+import type { InboxLane } from "../../src/releases/inbox-lanes.ts";
 import { EMPTY_QUERY, toSearch, type ListQuery } from "./query.ts";
-import { pathOf, pathOfHuntStage, type HuntStage } from "./route.ts";
+import { pathOf, pathOfHuntStage, pathOfNeedsYouLane, type HuntStage } from "./route.ts";
 
 export type HelpNavTarget =
   | { kind: "library"; status?: ReleaseStatus | "all" }
   | { kind: "hunt"; stage: HuntStage }
-  | { kind: "needs-you" }
+  | { kind: "needs-you"; lane?: InboxLane }
   | { kind: "handling" }
   | { kind: "search" }
   | { kind: "settings" };
@@ -19,7 +20,7 @@ export const helpNavHref = (target: HelpNavTarget): string => {
     case "hunt":
       return pathOfHuntStage(target.stage);
     case "needs-you":
-      return pathOf("needs-you");
+      return target.lane === undefined ? pathOf("needs-you") : pathOfNeedsYouLane(target.lane);
     case "handling":
       return pathOf("handling");
     case "search":

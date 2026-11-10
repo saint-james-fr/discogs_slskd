@@ -326,8 +326,14 @@ export const fetchTracklist = (releaseId: number): Promise<Resolution> =>
   postJson(`/api/releases/${releaseId}/tracklist`);
 
 // One track from each of several candidates, as the resolution modal's plan proposes.
-export const queueMix = (releaseId: number, picks: { candidateId: number; fileId: number }[]): Promise<QueueResponse> =>
-  postJson(`/api/releases/${releaseId}/mix`, { picks });
+export const queueMix = (
+  releaseId: number,
+  picks: { candidateId: number; fileId: number }[],
+  options?: { partial?: boolean; wantedPositions?: string[] },
+): Promise<QueueResponse> => postJson(`/api/releases/${releaseId}/mix`, { picks, ...options });
+
+export const dismissIncompleteAlbum = (releaseId: number): Promise<{ ok: true }> =>
+  postJson(`/api/releases/${releaseId}/dismiss-incomplete-album`, {});
 
 export const queueDownload = (releaseId: number, request: QueueRequest): Promise<QueueResponse> =>
   postJson(`/api/releases/${releaseId}/queue`, request);
@@ -559,7 +565,7 @@ export const openReleaseFolder = (releaseId: number): Promise<{ ok: true }> =>
   postJson(`/api/releases/${releaseId}/open`);
 
 // Sends the top-ranked candidate of the given releases, or of every release waiting with candidates when no ids are given.
-// A release whose best candidate is missing tracks a peer proves exist is left in the list and reported in `incomplete`.
+// A release whose best candidate needs a manual compare is left in the list and reported in `contested`.
 export const queueBestCandidates = (
   releaseIds?: number[],
   allowBelowFloor = false,

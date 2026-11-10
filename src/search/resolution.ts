@@ -7,6 +7,8 @@ import { classifyAudio, isBelowFloor, type QualityTier } from "./audio.ts";
 import { expectedFileCount, isIncomplete } from "./completeness.ts";
 import { latestCompletedSearchId } from "./latest-search.ts";
 import { planMix, type MixPlan, type TrackCandidates } from "./mix-plan.ts";
+
+export type RecommendationScope = "complete" | "cherry";
 import { rankedCandidateRows, type CandidateRow } from "./ranked-candidates.ts";
 import { checkFile, type FileVerdict } from "./transcode-check.ts";
 
@@ -78,6 +80,15 @@ export type ResolutionCandidate = {
   isBelowFloor: boolean;
 };
 
+export type ResolutionRecommendationKind = "folder" | "full_mix" | "partial_mix";
+
+export type ResolutionRecommendation = {
+  kind: ResolutionRecommendationKind;
+  candidateId: number | null;
+  summary: string;
+  belowFloor: boolean;
+};
+
 export type Resolution = {
   releaseId: number;
   artist: string;
@@ -96,9 +107,142 @@ export type Resolution = {
   // The best copy of each track across every candidate of the search, not just the columns shown. Null without a
   // tracklist: a plan needs to know what the tracks are.
   mix: MixPlan | null;
+  // Every track's peer options so the modal can re-plan for cherry-pick without another request.
+  trackPlans: TrackCandidates[] | null;
+  recommendation: ResolutionRecommendation | null;
 };
 
 const lastSegment = (path: string): string => path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
+
+export const recommendationForPlan = (
+  top: CandidateRow | undefined,
+  planInputs: readonly PlanInput[],
+  mix: MixPlan | null,
+  tracklist: TracklistEntry[] | null,
+  tierOrder: readonly QualityTier[],
+  floorTier: QualityTier | null,
+  contested: boolean,
+  scope: RecommendationScope = "complete",
+  selectedCount = tracklist?.length ?? 0,
+  folderRefs: readonly { id: number; folderName: string; tier: string }[] = [],
+): ResolutionRecommendation | null => {
+  const folderLabel = (candidateId: number, fallback: string): string =>
+    lastSegment(planInputs.find((input) => input.row.id === candidateId)?.row.directory ?? "") ||
+    folderRefs.find((entry) => entry.id === candidateId)?.folderName ||
+    fallback;
+  if (scope === "cherry" && selectedCount === 0) return null;
+
+  if (scope === "cherry" && mix !== null) {
+    if (mix.picks.length === 0 && mix.missing.length === 0) return null;
+    if (mix.candidateIds.length === 1 && mix.missing.length === 0) {
+      const folderId = mix.candidateIds[0]!;
+      const tier =
+        planInputs.find((input) => input.row.id === folderId)?.row.quality_tier ??
+        folderRefs.find((entry) => entry.id === folderId)?.tier ??
+        "other";
+      return {
+        kind: "folder",
+        candidateId: folderId,
+        summary: `Download ${folderLabel(folderId, "this folder")} — your ${mix.picks.length} selected tracks are all in this folder.`,
+        belowFloor: isBelowFloor(tierOrder, tier as QualityTier, floorTier),
+      };
+    }
+    if (mix.missing.length === 0 && mix.picks.length > 0) {
+      return {
+        kind: "full_mix",
+        candidateId: null,
+        summary: `Download the best copy of each selected track (${mix.picks.length} from ${mix.candidateIds.length} sources).`,
+        belowFloor: false,
+      };
+    }
+    if (mix.picks.length > 0) {
+      return {
+        kind: "partial_mix",
+        candidateId: null,
+        summary: `Download ${mix.picks.length} of ${selectedCount} selected tracks; ${mix.missing.length} not on the network.`,
+        belowFloor: false,
+      };
+    }
+    return null;
+  }
+  if (top === undefined) return null;
+  const topBelow = isBelowFloor(tierOrder, top.quality_tier as QualityTier, floorTier);
+  const folderName = lastSegment(top.directory);
+  const topInput = planInputs.find((input) => input.row.id === top.id);
+  const total = tracklist?.length ?? 0;
+  const coveredOnTop =
+    topInput === undefined || total === 0 ? 0 : topInput.tracks.filter((track) => track.covered).length;
+  const fullCoverage = total > 0 && coveredOnTop >= total;
+
+  if (mix !== null && mix.candidateIds.length === 1 && mix.missing.length === 0) {
+    const folderId = mix.candidateIds[0]!;
+    const folderRow = planInputs.find((input) => input.row.id === folderId)?.row ?? top;
+    return {
+      kind: "folder",
+      candidateId: folderId,
+      summary: `Download ${lastSegment(folderRow.directory)} — every track is already in one folder.`,
+      belowFloor: isBelowFloor(tierOrder, folderRow.quality_tier as QualityTier, floorTier),
+    };
+  }
+
+  if (!contested && fullCoverage && !topBelow) {
+    return {
+      kind: "folder",
+      candidateId: top.id,
+      summary: `Download ${folderName} — full album on the network.`,
+      belowFloor: false,
+    };
+  }
+
+  if (mix !== null && mix.missing.length === 0 && mix.picks.length > 0 && (!contested || !fullCoverage)) {
+    return {
+      kind: "full_mix",
+      candidateId: null,
+      summary: contested
+        ? `Download the best copy of each track (${mix.picks.length} from ${mix.candidateIds.length} sources) — no single folder has the full album.`
+        : `Download the best copy of each track (${mix.picks.length} from ${mix.candidateIds.length} sources).`,
+      belowFloor: false,
+    };
+  }
+
+  if (topBelow && fullCoverage) {
+    return {
+      kind: "folder",
+      candidateId: top.id,
+      summary: `Download ${folderName} — below your quality floor, but the most complete source.`,
+      belowFloor: true,
+    };
+  }
+
+  if (mix !== null && mix.missing.length > 0 && mix.picks.length > 0) {
+    return {
+      kind: "partial_mix",
+      candidateId: null,
+      summary: `Download ${mix.picks.length} tracks now; ${mix.missing.length} still missing on the network.`,
+      belowFloor: false,
+    };
+  }
+
+  return {
+    kind: "folder",
+    candidateId: top.id,
+    summary: contested
+      ? `Download ${folderName} — pick the trade-off you want.`
+      : `Download ${folderName}.`,
+    belowFloor: topBelow,
+  };
+};
+
+const recommendationOf = (
+  top: CandidateRow | undefined,
+  planInputs: readonly PlanInput[],
+  mix: MixPlan | null,
+  tracklist: TracklistEntry[] | null,
+  tierOrder: readonly QualityTier[],
+  floorTier: QualityTier | null,
+  contested: boolean,
+): ResolutionRecommendation | null =>
+  recommendationForPlan(top, planInputs, mix, tracklist, tierOrder, floorTier, contested, "complete", tracklist?.length ?? 0);
 
 type StoredFileRow = {
   id: number;
@@ -200,7 +344,7 @@ type PlanInput = {
 // The tracklist entries with every candidate's copy of them. Candidates whose copy is a possible transcode are
 // still offered: compareTrackOptions puts them last rather than hiding them, so a track only one bad copy has
 // still shows as a (marked) option instead of disappearing from the plan.
-const trackCandidatesOf = (planInputs: readonly PlanInput[], tracklist: readonly TracklistEntry[]): TrackCandidates[] =>
+export const trackPlansOf = (planInputs: readonly PlanInput[], tracklist: readonly TracklistEntry[]): TrackCandidates[] =>
   tracklist.map((entry) => ({
     position: entry.position,
     title: entry.title,
@@ -268,21 +412,30 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
 
   const { tierOrder, floorTier } = loadMatchSettings(db);
 
+  const trackPlans = tracklist === null ? null : trackPlansOf(planInputs, tracklist);
+  const mix = trackPlans === null ? null : planMix(trackPlans, tierOrder);
+  const contested = isContested(ranked[0], ranked, tracklist === null ? null : tracklist.length);
+
   const candidates = pickResolutionColumns(planInputs).map(
-    (input): ResolutionCandidate => ({
-      id: input.row.id,
-      rank: input.rank,
-      username: input.row.peer_username,
-      folderName: lastSegment(input.row.directory),
-      fileCount: input.row.file_count,
-      totalBytes: input.row.total_bytes,
-      tier: input.row.quality_tier,
-      files: input.files,
-      tracks: input.tracks,
-      coveredCount: tracklist === null ? null : input.tracks.filter((track) => track.covered).length,
-      isIncomplete: isIncomplete(input.row.file_count, expectedFiles),
-      isBelowFloor: isBelowFloor(tierOrder, input.row.quality_tier as QualityTier, floorTier),
-    }),
+    (input): ResolutionCandidate => {
+      const coveredCount = tracklist === null ? null : input.tracks.filter((track) => track.covered).length;
+      const trackIncomplete =
+        tracklist !== null && tracklist.length > 0 && coveredCount !== null && coveredCount < tracklist.length;
+      return {
+        id: input.row.id,
+        rank: input.rank,
+        username: input.row.peer_username,
+        folderName: lastSegment(input.row.directory),
+        fileCount: input.row.file_count,
+        totalBytes: input.row.total_bytes,
+        tier: input.row.quality_tier,
+        files: input.files,
+        tracks: input.tracks,
+        coveredCount,
+        isIncomplete: trackIncomplete || isIncomplete(input.row.file_count, expectedFiles),
+        isBelowFloor: isBelowFloor(tierOrder, input.row.quality_tier as QualityTier, floorTier),
+      };
+    },
   );
 
   return {
@@ -294,7 +447,9 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
     tierOrder: [...tierOrder],
     floorTier,
     expectedFiles,
-    isContested: isContested(ranked[0], ranked, tracklist === null ? null : tracklist.length),
-    mix: tracklist === null ? null : planMix(trackCandidatesOf(planInputs, tracklist), tierOrder),
+    isContested: contested,
+    mix,
+    trackPlans,
+    recommendation: recommendationOf(ranked[0], planInputs, mix, tracklist, tierOrder, floorTier, contested),
   };
 };

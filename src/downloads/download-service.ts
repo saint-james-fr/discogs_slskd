@@ -26,6 +26,7 @@ import {
   summarize,
   type MixPickInput,
   type QueueInput,
+  type QueueMixOptions,
   type QueueResult,
 } from "./queue-downloads.ts";
 import { failOverRelease } from "./switch-candidate.ts";
@@ -42,7 +43,7 @@ export type DownloadServiceHooks = {
 export type DownloadService = {
   queue: (releaseId: number, input: QueueInput) => Promise<QueueResult>;
   // One track from each of several candidates, as the resolution dialog's plan proposes.
-  mix: (releaseId: number, picks: readonly MixPickInput[]) => Promise<QueueResult>;
+  mix: (releaseId: number, picks: readonly MixPickInput[], options?: QueueMixOptions) => Promise<QueueResult>;
   retry: (releaseId: number) => Promise<RetryOutcome>;
   cancel: (releaseId: number) => Promise<CancelResult>;
   pollOnce: () => Promise<void>;
@@ -125,10 +126,10 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       return summarize(deps, releaseId);
     },
     // Pressed by the user, so the release gets a fresh budget of automatic attempts.
-    mix: async (releaseId, picks) => {
+    mix: async (releaseId, picks, options = {}) => {
       guard();
       clearDiskFull();
-      await queueMix(deps, releaseId, picks);
+      await queueMix(deps, releaseId, picks, options);
       resetAutoRetryAttempts(deps.db, releaseId);
       await failOverRelease(deps, releaseId);
       return summarize(deps, releaseId);

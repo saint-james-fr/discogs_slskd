@@ -783,18 +783,38 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseId === null) {
       return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
-    const body = (request.body ?? {}) as { picks?: unknown };
+    const body = (request.body ?? {}) as { picks?: unknown; partial?: unknown; wantedPositions?: unknown };
     if (!isMixPicks(body.picks)) {
       return reply.code(400).send({ error: API_ERROR.invalidDownloadPicks });
     }
+    const partial = body.partial === true;
+    const wantedPositions =
+      Array.isArray(body.wantedPositions) && body.wantedPositions.every((entry) => typeof entry === "string")
+        ? body.wantedPositions
+        : undefined;
     try {
-      return reply.code(202).send(await downloads.mix(releaseId, body.picks));
+      return reply.code(202).send(await downloads.mix(releaseId, body.picks, { partial, wantedPositions }));
     } catch (error) {
       if (error instanceof DownloadError) {
         return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
       }
       throw error;
     }
+  });
+
+  app.post("/api/releases/:id/dismiss-incomplete-album", async (request, reply) => {
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
+    }
+    const now = new Date().toISOString();
+    db.prepare("UPDATE releases SET incomplete_album_dismissed_at = ?, updated_at = ? WHERE release_id = ?").run(
+      now,
+      now,
+      releaseId,
+    );
+    emitChange({ kind: "release", releaseId });
+    return reply.code(200).send({ ok: true });
   });
 
   app.post("/api/releases/:id/retry", async (request, reply) => {

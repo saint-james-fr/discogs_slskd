@@ -70,9 +70,11 @@ import {
   huntStageForPath,
   HUNT_STAGE_LABELS,
   parseHuntStage,
+  parseReleaseCompareId,
   parseReleaseId,
   pathOfHuntStage,
   preferredCanonicalPath,
+  releaseComparePath,
   releasePath,
   type AppView,
   type HuntStage,
@@ -145,7 +147,12 @@ const isSetup = ref(isSetupPath(window.location.pathname));
 
 // An unknown path is not a page. Clear it before anything reads the address bar again.
 const initialView = isSetup.value ? "library" : parseRoute(window.location.pathname);
-if (!isSetup.value && initialView === null && parseReleaseId(window.location.pathname) === null) {
+if (
+  !isSetup.value &&
+  initialView === null &&
+  parseReleaseId(window.location.pathname) === null &&
+  parseReleaseCompareId(window.location.pathname) === null
+) {
   window.history.replaceState(null, "", pathOf("library"));
 }
 
@@ -215,6 +222,7 @@ const inboxCounts = ref<InboxCounts>({
   library: 0,
   contested: 0,
   below_floor: 0,
+  incomplete_album: 0,
   search_failed: 0,
   download_gave_up: 0,
   handling: 0,
@@ -307,7 +315,9 @@ const reviewReleaseId = ref<number | null>(
 // Set when ReleasePanel loads; used for the tab title on /release/:id deep links.
 const releaseTabTitle = ref<string | null>(null);
 // The release whose sources disagree on quality and completeness, so the resolution dialog asks instead of sending.
-const resolutionReleaseId = ref<number | null>(null);
+const compareReleaseId = ref<number | null>(
+  !isSetup.value ? parseReleaseCompareId(window.location.pathname) : null,
+);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 const volumePathsNotice = ref<string | null>(null);
@@ -364,6 +374,14 @@ const closeReview = (): void => {
 
 // Sidebar and palette navigation push a new path without popstate; keep the review panel in sync.
 const syncReleaseReviewFromLocation = (): void => {
+  const compareId = parseReleaseCompareId(window.location.pathname);
+  if (compareId !== null) {
+    compareReleaseId.value = compareId;
+    reviewReleaseId.value = null;
+    releaseTabTitle.value ??= releaseTitleFromLists(compareId);
+    return;
+  }
+  compareReleaseId.value = null;
   const releaseId = parseReleaseId(window.location.pathname);
   if (releaseId === null) {
     reviewReleaseId.value = null;
@@ -527,7 +545,7 @@ const currentQuery = (): ListQuery => ({
 // Only writes when the string actually changed, which is what keeps a keystroke from adding an entry.
 const writeUrl = (): void => {
   // A release has its own address and no filters of its own. Writing the list's URL here would close it.
-  if (reviewReleaseId.value !== null) return;
+  if (reviewReleaseId.value !== null || compareReleaseId.value !== null) return;
   const params = new URLSearchParams();
   const filterSearch = toSearch(currentQuery());
   if (filterSearch.startsWith("?")) {
@@ -542,7 +560,7 @@ const writeUrl = (): void => {
 };
 
 const syncCanonicalPath = (): void => {
-  if (reviewReleaseId.value !== null || isSetup.value) return;
+  if (reviewReleaseId.value !== null || compareReleaseId.value !== null || isSetup.value) return;
   const target = preferredCanonicalPath({
     pathname: window.location.pathname,
     view: view.value,
@@ -946,6 +964,9 @@ const releaseTitleFromLists = (releaseId: number): string | null => {
 
 const viewTitle = computed(() => {
   if (isSetup.value) return "Setup";
+  if (compareReleaseId.value !== null) {
+    return `Compare · ${releaseTabTitle.value ?? releaseTitleFromLists(compareReleaseId.value) ?? "Release"}`;
+  }
   if (reviewReleaseId.value !== null) {
     return releaseTabTitle.value ?? releaseTitleFromLists(reviewReleaseId.value) ?? "Release";
   }
@@ -1208,11 +1229,15 @@ const noticeFor = errorMessageFor;
 
 // The resolution dialog, for a release whose sources disagree. Queuing a choice in it closes it.
 const openResolution = (releaseId: number): void => {
-  resolutionReleaseId.value = releaseId;
+  compareReleaseId.value = releaseId;
+  releaseTabTitle.value = releaseTitleFromLists(releaseId);
+  window.history.pushState(null, "", releaseComparePath(releaseId));
 };
 
 const finishResolution = (): void => {
-  resolutionReleaseId.value = null;
+  compareReleaseId.value = null;
+  releaseTabTitle.value = null;
+  window.history.replaceState(null, "", `${pathForView()}${window.location.search}`);
   void refreshAll();
 };
 
@@ -1224,8 +1249,11 @@ const onResolutionQueued = (): void => {
 
 // Every source, with per-track ticking: the panel. The dialog only compares the top three.
 const showAllCandidates = (): void => {
-  reviewReleaseId.value = resolutionReleaseId.value;
-  finishResolution();
+  const releaseId = compareReleaseId.value;
+  if (releaseId === null) return;
+  compareReleaseId.value = null;
+  reviewReleaseId.value = releaseId;
+  window.history.replaceState(null, "", releasePath(releaseId));
 };
 
 const downloadBest = async (releaseIds?: number[]): Promise<void> => {
@@ -1546,6 +1574,14 @@ const applyRoute = (): void => {
   if (leavingSetup) {
     void bootstrapMainApp();
   }
+  const compareId = parseReleaseCompareId(window.location.pathname);
+  if (compareId !== null) {
+    compareReleaseId.value = compareId;
+    reviewReleaseId.value = null;
+    releaseTabTitle.value = releaseTitleFromLists(compareId);
+    return;
+  }
+  compareReleaseId.value = null;
   const releaseId = parseReleaseId(window.location.pathname);
   if (releaseId !== null) {
     reviewReleaseId.value = releaseId;
@@ -1686,6 +1722,11 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   if (isNavOpen.value && event.key === "Escape") {
     event.preventDefault();
     isNavOpen.value = false;
+    return;
+  }
+  if (compareReleaseId.value !== null && event.key === "Escape") {
+    event.preventDefault();
+    finishResolution();
     return;
   }
   if (reviewReleaseId.value !== null && event.key === "Escape") {
@@ -1926,7 +1967,10 @@ const leaveSetup = async (): Promise<void> => {
       <div
         ref="mainScroll"
         class="main"
-        :class="{ 'library-drop-active': isLibraryCsvDrag, 'is-release-review': reviewReleaseId !== null }"
+        :class="{
+          'library-drop-active': isLibraryCsvDrag,
+          'is-release-review': reviewReleaseId !== null || compareReleaseId !== null,
+        }"
         @dragenter="onMainDragEnter"
         @dragleave="onMainDragLeave"
         @dragover.prevent
@@ -1935,8 +1979,16 @@ const leaveSetup = async (): Promise<void> => {
     <p v-if="volumePathsNotice" class="header-notice error" role="alert">{{ volumePathsNotice }}</p>
     <p v-if="headerNotice" class="header-notice error" role="alert">{{ headerNotice }}</p>
 
+    <ResolutionModal
+      v-if="compareReleaseId !== null"
+      :release-id="compareReleaseId"
+      :can-fetch-tracklist="discogsConfigured"
+      @close="finishResolution"
+      @queued="onResolutionQueued"
+      @all="showAllCandidates"
+    />
     <ReleasePanel
-      v-if="reviewReleaseId !== null"
+      v-else-if="reviewReleaseId !== null"
       :release-id="reviewReleaseId"
       full-page
       @close="closeReview"
@@ -2328,22 +2380,13 @@ const leaveSetup = async (): Promise<void> => {
       </template>
     </template>
 
-    <ResolutionModal
-      v-if="resolutionReleaseId !== null"
-      :release-id="resolutionReleaseId"
-      :can-fetch-tracklist="discogsConfigured"
-      @close="finishResolution"
-      @queued="onResolutionQueued"
-      @all="showAllCandidates"
-    />
-
     </template>
 
       </div>
       <BottomDock
-        :dock-visible="showBottomDock"
+        v-if="showBottomDock"
+        :activity-visible="showActivityFooter"
         :downloads="activeDownloads"
-        :visible="showActivityFooter"
         :selection-count="selectedCount"
         :selection-label="selectionLabel"
         :queue-label="queueLabel"
