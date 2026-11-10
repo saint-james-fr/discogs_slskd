@@ -54,6 +54,19 @@ const releaseIdsWithStatus = (db: DatabaseSync, status: ReleaseStatus): number[]
       .all(status) as { release_id: number }[]
   ).map((row) => row.release_id);
 
+const waitingCandidateIds = (db: DatabaseSync, releaseIds?: number[]): Set<number> => {
+  if (releaseIds === undefined) return new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
+  if (releaseIds.length === 0) return new Set();
+  const marks = releaseIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT release_id FROM releases
+       WHERE in_collection = 1 AND status = ? AND release_id IN (${marks})`,
+    )
+    .all(RELEASE_STATUS.candidates_found, ...releaseIds) as { release_id: number }[];
+  return new Set(rows.map((row) => row.release_id));
+};
+
 // Downloads the rank-1 candidate of the latest search for each release waiting with candidates: every such release,
 // or only the given ones. Whole folders, one release after another.
 export const queueBestCandidates = async (
@@ -63,7 +76,7 @@ export const queueBestCandidates = async (
   options: BulkQueueOptions = {},
 ): Promise<BulkQueueResult> => {
   const result: BulkQueueResult = { queued: 0, belowFloor: 0, incomplete: [], skipped: [] };
-  const waiting = new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
+  const waiting = waitingCandidateIds(db, releaseIds);
   const { tierOrder, floorTier } = loadMatchSettings(db);
   const targets = releaseIds ?? [...waiting];
   for (const [index, releaseId] of targets.entries()) {

@@ -257,7 +257,7 @@ const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 const volumePathsNotice = ref<string | null>(null);
-const startupBusy = ref(false);
+const startupBusy = ref(true);
 const startupLabel = ref("Starting…");
 
 const waitForStartupIdle = async (): Promise<void> => {
@@ -273,6 +273,10 @@ const waitForStartupIdle = async (): Promise<void> => {
       startupBusy.value = false;
       return;
     } catch {
+      if (attempt < 30) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 400));
+        continue;
+      }
       startupBusy.value = false;
       return;
     }
@@ -1574,7 +1578,7 @@ const bootstrapMainApp = async (): Promise<void> => {
 onMounted(async () => {
   // The wizard is a page of its own. It is reached from the server's answer, not from the nav.
   if (isSetup.value) return;
-  void waitForStartupIdle();
+  await waitForStartupIdle();
   try {
     const onboarding = await fetchOnboarding();
     // A fresh install goes straight to setup, and the URL says so, so a reload lands there too.
@@ -1606,7 +1610,7 @@ const leaveSetup = async (): Promise<void> => {
         <p class="startup-overlay-message">{{ startupLabel }}</p>
       </div>
     </div>
-    <div class="shell">
+    <div v-show="!startupBusy" class="shell">
       <aside class="rail" aria-label="Destinations" :class="{ 'nav-open': isNavOpen }">
         <div class="rail-brand-wrap">
           <AppBrand />
@@ -2208,9 +2212,7 @@ const leaveSetup = async (): Promise<void> => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: saturate(150%) blur(16px);
-  -webkit-backdrop-filter: saturate(150%) blur(16px);
+  background: var(--bg);
 }
 .startup-overlay-card {
   display: flex;

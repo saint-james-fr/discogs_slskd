@@ -239,6 +239,15 @@ export const createSchema = (db: DatabaseSync): void => {
   // Collection list, the counts, the filters or "search all matching". The sync sets it back to 1 if the record is
   // ever added to the Discogs collection.
   addColumnIfMissing(db, "releases", "in_collection", "INTEGER NOT NULL DEFAULT 1");
+  // Library list, auto hunt, inbox counts, and bulk actions all filter in_collection + status; sort walks artist/title.
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS releases_in_collection_status_idx ON releases(in_collection, status);
+    CREATE INDEX IF NOT EXISTS releases_in_collection_sort_idx
+      ON releases(in_collection, artist_normalized COLLATE NOCASE, title COLLATE NOCASE, release_id);
+  `);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS searches_release_id_max_idx ON searches(release_id, id)`,
+  );
   dedupePeerQueueExpiries(db);
   migrateDefaultTierOrder(db);
 };

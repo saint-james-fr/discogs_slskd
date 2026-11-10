@@ -15,18 +15,29 @@ type SliceEntry<T> = {
   index: number;
 };
 
+const mainScrollEl = (): HTMLElement | null =>
+  typeof document !== "undefined" ? document.querySelector<HTMLElement>(".main") : null;
+
 const scrollParentOf = (el: HTMLElement): HTMLElement | Window => {
   let node: HTMLElement | null = el.parentElement;
   while (node !== null) {
+    // `#app` scrolls only during first-run setup. Lists always live in `.main`.
+    if (node.id === "app") {
+      node = node.parentElement;
+      continue;
+    }
     const { overflowY } = getComputedStyle(node);
     if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") return node;
     node = node.parentElement;
   }
-  return window;
+  return mainScrollEl() ?? window;
 };
 
-const visibleSliceInList = (listEl: HTMLElement, height: number): { startPx: number; endPx: number } => {
-  const root = scrollParentOf(listEl);
+const visibleSliceInList = (
+  listEl: HTMLElement,
+  height: number,
+  root: HTMLElement | Window,
+): { startPx: number; endPx: number } => {
   const clipRect =
     root === window
       ? { top: 0, bottom: window.innerHeight }
@@ -64,12 +75,12 @@ export const useVirtualWindowList = <T>(
   const isStacked = useMediaQuery(STACKED_LAYOUT_QUERY);
 
   const scrollRoot = shallowRef<HTMLElement | Window>(
-    typeof window !== "undefined" ? window : (undefined as unknown as Window),
+    typeof window !== "undefined" ? (mainScrollEl() ?? window) : (undefined as unknown as Window),
   );
   watch(
     anchor,
     (el) => {
-      scrollRoot.value = el === null ? window : scrollParentOf(el);
+      scrollRoot.value = el === null ? (mainScrollEl() ?? window) : scrollParentOf(el);
     },
     { flush: "post", immediate: true },
   );
@@ -88,7 +99,7 @@ export const useVirtualWindowList = <T>(
     if (el === null) return { from: 0, to: Math.min(count, 24) };
 
     const height = totalHeight.value;
-    const { startPx, endPx } = visibleSliceInList(el, height);
+    const { startPx, endPx } = visibleSliceInList(el, height, scrollRoot.value);
     if (endPx <= startPx) return { from: 0, to: 0 };
 
     const h = itemHeight.value;

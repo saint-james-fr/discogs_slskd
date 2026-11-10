@@ -9,7 +9,7 @@ import { readVolumeReachability, volumeOutageMessage, type VolumePaths } from ".
 import { logActivity } from "../monitor/activity-log.ts";
 import { loadAutoHuntSettings, type AutoHuntSettings } from "../settings/auto-hunt-settings.ts";
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
-import { startBatchesChunked } from "../batches/start-chunked.ts";
+import { MAX_BATCH_CHUNK, startBatchesChunked } from "../batches/start-chunked.ts";
 import {
   autoHuntCounts,
   releaseMatchesScope,
@@ -77,7 +77,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (!current.enabled || isInfrastructureBlocking()) return;
     const runner = deps.getRunner();
     if (runner === null) return;
-    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, Number.MAX_SAFE_INTEGER);
+    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, MAX_BATCH_CHUNK);
     if (ids.length === 0) return;
     topUpBusy = true;
     try {
@@ -100,7 +100,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (!current.enabled || isInfrastructureBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
-    const ids = selectIdsForDownloadStatuses(deps.db, current.filter, Number.MAX_SAFE_INTEGER);
+    const ids = selectIdsForDownloadStatuses(deps.db, current.filter, MAX_BATCH_CHUNK);
     if (ids.length === 0) return;
     void queueBestCandidates(deps.db, downloads, ids).then((result) => {
       if (result.queued > 0) {

@@ -91,7 +91,8 @@ const load = async (): Promise<void> => {
     emit("enabledChange", data.enabled);
     soulseekConfigured.value = true;
     error.value = null;
-    await loadFacetCounts();
+    loading.value = false;
+    void loadFacetCounts();
   } catch (cause) {
     const message = errorMessageFor(cause);
     if (message.toLowerCase().includes("soulseek")) {
@@ -99,7 +100,6 @@ const load = async (): Promise<void> => {
       snapshot.value = null;
     }
     error.value = message;
-  } finally {
     loading.value = false;
   }
 };

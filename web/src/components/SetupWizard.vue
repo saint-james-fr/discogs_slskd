@@ -550,8 +550,10 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
   box-sizing: border-box;
   width: 100%;
   max-width: 640px;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
   margin: 0 auto;
+  overflow-y: auto;
   padding: 32px 24px 64px;
   background: var(--bg);
   color: var(--fg);
