@@ -2,7 +2,7 @@ import { computed, ref, type Ref } from "vue";
 
 import { RELEASE_STATUS, type ReleaseStatus } from "../../src/db/schema.ts";
 import type { DecadeFilter, SelectionFilter } from "../../src/releases/list-releases.ts";
-import { type BatchFilter, fetchReleases } from "./api.ts";
+import { type BatchFilter, fetchFacetSummary } from "./api.ts";
 
 export const FACET_DECADE_OPTIONS: DecadeFilter[] = [1960, 1970, 1980, 1990, 2000, 2010, 2020, "unknown"];
 export const FACET_LETTER_OPTIONS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
@@ -63,16 +63,11 @@ export const useSelectionFilterFacets = (fields: SelectionFilterFacetFields) => 
   const styleCounts = ref<Record<string, number>>({});
   const scopedTotal = ref(0);
   const collectionTotal = ref(0);
-  const isFacetsOpen = ref(true);
+  const isFacetsOpen = ref(false);
 
   const loadFacetCounts = async (): Promise<void> => {
     const filter = buildBatchFilterFromFields(fields);
-    const result = await fetchReleases({
-      ...filter,
-      limit: 1,
-      offset: 0,
-      facets: true,
-    });
+    const result = await fetchFacetSummary(filter);
     decadeCounts.value = result.decadeCounts;
     genreCounts.value = result.genreCounts;
     styleCounts.value = result.styleCounts;

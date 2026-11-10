@@ -5,6 +5,10 @@ import { startBatchesChunked } from "../batches/start-chunked.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { storedTrackCount } from "../discogs/tracklist-cache.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
+import {
+  releaseIdsInInboxLane,
+  type RetryableInboxLane,
+} from "../releases/inbox-lanes.ts";
 import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
@@ -128,6 +132,14 @@ export const queueBestCandidates = async (
   }
   return result;
 };
+
+// Every release in a Needs-you lane that supports bulk retry, without the browser loading the list first.
+export const retryInboxLane = async (
+  db: DatabaseSync,
+  downloads: DownloadService,
+  runner: BatchRunner,
+  lane: RetryableInboxLane,
+): Promise<RetryResult> => retryReleases(db, downloads, runner, releaseIdsInInboxLane(db, lane));
 
 // Retries the releases picked in the Failed view. Each one gets the retry for its own error: a download error
 // re-queues its failed files, and a search error or no good match is searched again with its default query.

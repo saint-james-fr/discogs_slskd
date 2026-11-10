@@ -37,7 +37,9 @@ export const restoreFalseDiskFailures = (deps: DownloadDeps): number[] => {
     if (!rowSourceReady(deps, row.release_id, row)) continue;
     restore.run(DOWNLOAD_STATE.completed, now, row.id);
     touched.add(row.release_id);
-    emitChange({ kind: "release", releaseId: row.release_id });
+  }
+  for (const releaseId of touched) {
+    emitChange({ kind: "release", releaseId });
   }
   return [...touched];
 };

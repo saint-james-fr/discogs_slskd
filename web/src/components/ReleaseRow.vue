@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onClickOutside, useElementBounding, useEventListener, useMediaQuery } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, ref, useAttrs } from "vue";
+
+defineOptions({ inheritAttrs: false });
 
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { formatDuration, formatSpeed } from "../format.ts";
@@ -35,6 +37,8 @@ const emit = defineEmits<{
   resolve: [];
   retry: [];
 }>();
+
+const attrs = useAttrs();
 
 const isEditing = ref(false);
 const releaseRef = ref<HTMLElement | null>(null);
@@ -225,7 +229,7 @@ const actionDisabled = computed(() => {
 </script>
 
 <template>
-  <li ref="releaseRef" class="release" :class="{ 'is-selected': selected }">
+  <li ref="releaseRef" v-bind="attrs" class="release" :class="{ 'is-selected': selected }">
     <component
       :is="selectable ? 'label' : 'div'"
       class="release-grid"

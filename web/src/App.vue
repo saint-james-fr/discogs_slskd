@@ -5,7 +5,7 @@ import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/
 import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { SettingsResponse } from "../../src/app.ts";
 import type { SkippedRelease } from "../../src/batches/batch-runner.ts";
-import type { InboxLane } from "../../src/releases/inbox-lanes.ts";
+import type { InboxLane, RetryableInboxLane } from "../../src/releases/inbox-lanes.ts";
 import type {
   DecadeFilter,
   ListReleasesResult,
@@ -20,7 +20,6 @@ import {
   fetchAutoHunt,
   fetchDiskSpace,
   fetchConfig,
-  fetchHealth,
   fetchOnboarding,
   fetchInboxCounts,
   fetchReleases,
@@ -29,6 +28,7 @@ import {
   openReleaseFolder,
   queueBestCandidates,
   removeFromSearch,
+  retryInboxLane,
   retryReleases,
   startBatch,
   startBatchByFilter,
@@ -218,12 +218,16 @@ const selected = ref<Set<number>>(new Set());
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 const selectedCount = computed(() => selected.value.size);
 
+const mainScroll = useTemplateRef<HTMLElement>("mainScroll");
 const collectionList = useTemplateRef<HTMLUListElement>("collectionList");
 const {
   slice: collectionSlice,
   listStyle: collectionListStyle,
   rowStyle: collectionRowStyle,
-} = useVirtualWindowList(items, collectionList, { itemHeight: collectionRowHeight });
+} = useVirtualWindowList(items, collectionList, {
+  itemHeight: collectionRowHeight,
+  scrollRoot: mainScroll,
+});
 
 const transferItems = computed(() => {
   if (statusFilter.value === "all") {
@@ -237,7 +241,10 @@ const {
   slice: transferSlice,
   listStyle: transferListStyle,
   rowStyle: transferRowStyle,
-} = useVirtualWindowList(transferItems, transferList, { itemHeight: collectionRowHeight });
+} = useVirtualWindowList(transferItems, transferList, {
+  itemHeight: collectionRowHeight,
+  scrollRoot: mainScroll,
+});
 
 // What is searching now and what waits behind it. New searches join the queue, so buttons stay usable.
 const queue = ref<SearchQueueSummary>({ running: null, queued: 0, waitingReleases: 0 });
@@ -257,33 +264,6 @@ const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 const volumePathsNotice = ref<string | null>(null);
-const startupBusy = ref(true);
-const startupLabel = ref("Starting…");
-
-const waitForStartupIdle = async (): Promise<void> => {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    try {
-      const health = await fetchHealth();
-      if (health.startup?.busy === true) {
-        startupBusy.value = true;
-        startupLabel.value = health.startup.message?.trim() || "Starting…";
-        await new Promise<void>((resolve) => setTimeout(resolve, 400));
-        continue;
-      }
-      startupBusy.value = false;
-      return;
-    } catch {
-      if (attempt < 30) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 400));
-        continue;
-      }
-      startupBusy.value = false;
-      return;
-    }
-  }
-  startupBusy.value = false;
-};
-
 const loadVolumePaths = async (): Promise<void> => {
   try {
     const report = await fetchDiskSpace();
@@ -366,7 +346,13 @@ const bulkSelectionAction = computed((): "search" | "retry" | "none" => {
   if (isHandlingView.value || view.value === "settings" || view.value === "help" || view.value === "stats")
     return "none";
   if (isNeedsYouView.value) {
-    if (needsYouLane.value === "search_failed" || needsYouLane.value === "download_gave_up") return "retry";
+    if (
+      needsYouLane.value === "library" ||
+      needsYouLane.value === "search_failed" ||
+      needsYouLane.value === "download_gave_up"
+    ) {
+      return "retry";
+    }
     return "none";
   }
   return "search";
@@ -1092,21 +1078,31 @@ const downloadBestRelease = (releaseId: number): Promise<void> =>
   });
 
 // Retries the picked releases, each by its own error. Releases that were retried leave the selection.
+const applyRetryResult = (result: Awaited<ReturnType<typeof retryReleases>>): void => {
+  const parts: string[] = [];
+  if (result.redownloading > 0) {
+    parts.push(`Starting ${result.redownloading} ${result.redownloading === 1 ? "download" : "downloads"} again.`);
+  }
+  if (result.searching > 0) parts.push(`Hunting again for ${result.searching}.`);
+  batchNotice.value = (parts.join(" ") || "Nothing to retry.") + skippedNote(result.skipped);
+  if (result.searching > 0) followQueue();
+};
+
 const retryReleasesAction = (releaseIds: number[]): Promise<void> =>
   releaseIds.length === 0
     ? Promise.resolve()
     : runBulk(async () => {
         const result = await retryReleases(releaseIds);
-        const parts: string[] = [];
-        if (result.redownloading > 0) {
-          parts.push(`Starting ${result.redownloading} ${result.redownloading === 1 ? "download" : "downloads"} again.`);
-        }
-        if (result.searching > 0) parts.push(`Hunting again for ${result.searching}.`);
-        batchNotice.value = (parts.join(" ") || "Nothing to retry.") + skippedNote(result.skipped);
-        if (result.searching > 0) followQueue();
+        applyRetryResult(result);
         const skippedIds = new Set(result.skipped.map((release) => release.releaseId));
         selected.value = new Set([...selected.value].filter((id) => !releaseIds.includes(id) || skippedIds.has(id)));
       });
+
+const retryInboxLaneAction = (lane: RetryableInboxLane): Promise<void> =>
+  runBulk(async () => {
+    const result = await retryInboxLane(lane);
+    applyRetryResult(result);
+  });
 
 const retryRow = (releaseId: number): Promise<void> => retryReleasesAction([releaseId]);
 
@@ -1578,7 +1574,6 @@ const bootstrapMainApp = async (): Promise<void> => {
 onMounted(async () => {
   // The wizard is a page of its own. It is reached from the server's answer, not from the nav.
   if (isSetup.value) return;
-  await waitForStartupIdle();
   try {
     const onboarding = await fetchOnboarding();
     // A fresh install goes straight to setup, and the URL says so, so a reload lands there too.
@@ -1604,13 +1599,7 @@ const leaveSetup = async (): Promise<void> => {
 <template>
   <SetupWizard v-if="isSetup" @done="leaveSetup" />
   <div v-else class="app">
-    <div v-if="startupBusy" class="startup-overlay" role="status" aria-live="polite">
-      <div class="startup-overlay-card">
-        <p class="startup-overlay-brand">darksoulseek</p>
-        <p class="startup-overlay-message">{{ startupLabel }}</p>
-      </div>
-    </div>
-    <div v-show="!startupBusy" class="shell">
+    <div class="shell">
       <aside class="rail" aria-label="Destinations" :class="{ 'nav-open': isNavOpen }">
         <div class="rail-brand-wrap">
           <AppBrand />
@@ -1760,6 +1749,7 @@ const leaveSetup = async (): Promise<void> => {
       </aside>
       <div class="main-column">
       <div
+        ref="mainScroll"
         class="main"
         :class="{ 'library-drop-active': isLibraryCsvDrag, 'is-release-review': reviewReleaseId !== null }"
         @dragenter="onMainDragEnter"
@@ -1851,6 +1841,7 @@ const leaveSetup = async (): Promise<void> => {
       @download-best-release="downloadBestRelease"
       @search-again="searchAgainAction"
       @retry-all="retryReleasesAction"
+      @retry-inbox-lane="retryInboxLaneAction"
       @toggle="toggleSelect"
       @select-all="selectAll"
       @open-settings="showView('settings')"
@@ -2205,40 +2196,6 @@ const leaveSetup = async (): Promise<void> => {
 </template>
 
 <style scoped>
-.startup-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg);
-}
-.startup-overlay-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 20px 28px;
-  border-radius: 12px;
-  border: 0.5px solid var(--hairline-strong);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
-  text-align: center;
-}
-.startup-overlay-brand {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.startup-overlay-message {
-  margin: 0;
-  max-width: 18rem;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.4;
-}
 .page-title {
   display: flex;
   align-items: center;

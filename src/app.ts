@@ -21,7 +21,7 @@ import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
 import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
-import { queueBestCandidates, retryReleases } from "./downloads/bulk-downloads.ts";
+import { queueBestCandidates, retryInboxLane, retryReleases } from "./downloads/bulk-downloads.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
@@ -41,13 +41,14 @@ import { emitChange } from "./live/events.ts";
 import { buildStatisticsSnapshot } from "./statistics/build-statistics-snapshot.ts";
 import {
   inboxCounts,
+  listFacetSummary,
   listReleases,
   SORT_KEYS,
   isSortKey,
   type DecadeFilter,
   type SelectionFilter,
 } from "./releases/list-releases.ts";
-import { isInboxLaneName, type InboxLane } from "./releases/inbox-lanes.ts";
+import { isInboxLaneName, isRetryableInboxLane, type InboxLane } from "./releases/inbox-lanes.ts";
 import type { AutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
 import { loadAutoHuntSettings, saveAutoHuntSettings } from "./settings/auto-hunt-settings.ts";
 import { selectReleaseIds } from "./releases/select-releases.ts";
@@ -840,6 +841,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         enabled: false,
         filter: {},
         counts: { needSearch: 0, searching: 0, needDownload: 0, diskBlocking: false, pathsBlocking: false },
+        scopeTotal: 0,
         pausedReason: null,
       };
     }
@@ -892,6 +894,20 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return reply.code(400).send({ error: API_ERROR.releaseSelectionInvalid });
     }
     return retryReleases(db, downloads, runner, releaseIds);
+  });
+
+  app.post("/api/retry/lane", async (request, reply) => {
+    const downloads = options.downloadService;
+    const runner = options.batchRunner;
+    if (!downloads || !runner) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const body = (request.body ?? {}) as { lane?: unknown };
+    const lane = body.lane;
+    if (typeof lane !== "string" || !isRetryableInboxLane(lane)) {
+      return reply.code(400).send({ error: API_ERROR.invalidLaneFilter });
+    }
+    return retryInboxLane(db, downloads, runner, lane);
   });
 
   app.get("/api/settings", async () => readSettings());
@@ -1393,6 +1409,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
 
     const includeFacets = query["facets"] !== "0";
+    const facetSummary = query["facetSummary"] === "1";
     const huntQueue = query["huntQueue"] === "1" || query["huntQueue"] === "true";
 
     const laneParam = query["lane"];
@@ -1402,6 +1419,24 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         return reply.code(400).send({ error: API_ERROR.invalidLaneFilter });
       }
       lane = laneParam;
+    }
+
+    if (facetSummary) {
+      if (lane !== undefined || huntQueue) {
+        return reply.code(400).send({ error: API_ERROR.invalidBatchFilter });
+      }
+      return listFacetSummary(db, {
+        ...(status !== undefined ? { status } : {}),
+        ...(statuses !== undefined ? { statuses } : {}),
+        ...(typeof searchParam === "string" ? { q: searchParam } : {}),
+        ...(letter !== undefined ? { letter } : {}),
+        decades,
+        genres,
+        styles,
+        limit: 1,
+        offset: 0,
+        includeFacets: true,
+      });
     }
 
     const telemetry = await readPendingTelemetry(db, options.telemetry);

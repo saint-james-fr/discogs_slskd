@@ -1,8 +1,8 @@
 import type { SearchQueueSummary } from "../../src/batches/batch-runner.ts";
 import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import type { ReleaseStatus } from "../../src/db/schema.ts";
-import type { DecadeFilter, ListReleasesResult, SortKey } from "../../src/releases/list-releases.ts";
-import type { InboxCounts, InboxLane } from "../../src/releases/inbox-lanes.ts";
+import type { DecadeFilter, FacetSummaryResult, ListReleasesResult, SelectionFilter, SortKey } from "../../src/releases/list-releases.ts";
+import type { InboxCounts, InboxLane, RetryableInboxLane } from "../../src/releases/inbox-lanes.ts";
 import type { MonitorSnapshot } from "../../src/monitor/monitor-snapshot.ts";
 import type { StatisticsSnapshot } from "../../src/statistics/build-statistics-snapshot.ts";
 import type { ReleaseDetail } from "../../src/releases/release-detail.ts";
@@ -16,7 +16,6 @@ import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.t
 import type { DiskSpaceSettings } from "../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../src/downloads/disk-guard.ts";
 import type { AutoHuntSettings } from "../../src/settings/auto-hunt-settings.ts";
-import type { SelectionFilter } from "../../src/releases/list-releases.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
 import type { SearchMode } from "../../src/search/search-mode.ts";
@@ -32,6 +31,7 @@ export type AutoHuntCounts = {
 
 export type AutoHuntSnapshot = AutoHuntSettings & {
   counts: AutoHuntCounts;
+  scopeTotal: number;
   pausedReason: string | null;
 };
 
@@ -240,6 +240,30 @@ export const fetchStatistics = (): Promise<StatisticsSnapshot> => getJson("/api/
 
 export const fetchReleases = (query: ReleasesQuery): Promise<ListReleasesResult> =>
   getJson(`/api/releases?${toQueryString(query)}`);
+
+const toFacetSummaryQuery = (filter: SelectionFilter): string => {
+  const params = new URLSearchParams();
+  params.set("facetSummary", "1");
+  if (filter.status !== undefined) params.set("status", filter.status);
+  if (filter.statuses !== undefined && filter.statuses.length > 0) {
+    params.set("statuses", filter.statuses.join(","));
+  }
+  if (filter.q !== undefined) params.set("q", filter.q);
+  if (filter.decades !== undefined && filter.decades.length > 0) {
+    params.set("decades", filter.decades.join(","));
+  }
+  if (filter.genres !== undefined && filter.genres.length > 0) {
+    for (const genre of filter.genres) params.append("genres", genre);
+  }
+  if (filter.styles !== undefined && filter.styles.length > 0) {
+    for (const style of filter.styles) params.append("styles", style);
+  }
+  if (filter.letter !== undefined) params.set("letter", filter.letter);
+  return params.toString();
+};
+
+export const fetchFacetSummary = (filter: SelectionFilter): Promise<FacetSummaryResult> =>
+  getJson(`/api/releases?${toFacetSummaryQuery(filter)}`);
 
 export type QueueResponse = {
   queued: number;
@@ -539,6 +563,9 @@ export const queueBestCandidates = (
 
 // Retries each release by its own error: a download error re-queues its failed files, a search error is searched again.
 export const retryReleases = (releaseIds: number[]): Promise<RetryResult> => postJson("/api/retry", { releaseIds });
+
+export const retryInboxLane = (lane: RetryableInboxLane): Promise<RetryResult> =>
+  postJson("/api/retry/lane", { lane });
 
 export const fetchAutoHunt = (): Promise<AutoHuntSnapshot> => getJson("/api/auto-hunt");
 

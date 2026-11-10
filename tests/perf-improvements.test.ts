@@ -2,6 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { autoHuntCounts, selectIdsForHuntStatuses } from "../src/auto-hunt/eligibility.ts";
+import { listFacetSummary, listReleases } from "../src/releases/list-releases.ts";
+import type { Telemetry } from "../src/downloads/telemetry-store.ts";
 import { createSchema, RELEASE_STATUS } from "../src/db/schema.ts";
 import { selectionWhere } from "../src/releases/list-releases.ts";
 
@@ -115,5 +117,21 @@ describe("perf: bounded auto-hunt top-up", () => {
     });
 
     expect(cappedMs).toBeLessThan(fullMs * 0.5);
+  });
+});
+
+describe("perf: facet summary", () => {
+  it("matches listReleases facets and total without row hydration", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seedCollection(db, 500);
+    const query = { limit: 1, offset: 0, includeFacets: true };
+    const summary = listFacetSummary(db, query);
+    const full = listReleases(db, query, new Map<number, Telemetry>());
+    expect(summary.total).toBe(full.total);
+    expect(summary.collectionTotal).toBe(full.collectionTotal);
+    expect(summary.decadeCounts).toEqual(full.decadeCounts);
+    expect(summary.genreCounts).toEqual(full.genreCounts);
+    expect(summary.styleCounts).toEqual(full.styleCounts);
   });
 });

@@ -785,3 +785,39 @@ export const listReleases = (
     collectionTotal: Object.values(counts).reduce((sum, n) => sum + n, 0),
   };
 };
+
+export type FacetSummaryResult = Pick<
+  ListReleasesResult,
+  "total" | "collectionTotal" | "decadeCounts" | "genreCounts" | "styleCounts"
+>;
+
+/** Facet counts and scope total without Redis, telemetry, or row hydration — for auto-hunt scope UI. */
+export const listFacetSummary = (db: DatabaseSync, query: ListReleasesQuery): FacetSummaryResult => {
+  if (query.lane !== undefined || query.huntQueue === true) {
+    throw new Error("facet summary does not support inbox lanes or hunt queue");
+  }
+  const baseClauses = [IN_COLLECTION, ...baseClausesOf(query)];
+  const base = whereOf(baseClauses);
+  const withoutGenres = whereOf([...baseClauses, ...decadeClause(query.decades)]);
+  const filtered = selectionWhere(query);
+
+  const total = (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n;
+  const collectionTotal = (db.prepare(`SELECT COUNT(*) AS n FROM releases WHERE in_collection = 1`).get() as { n: number }).n;
+
+  const decadeCounts: Record<string, number> = {};
+  const decadeRows = db
+    .prepare(
+      `SELECT ${DECADE_BUCKET_SQL} AS decade, COUNT(*) AS n
+       FROM releases ${base.where}
+       GROUP BY decade`,
+    )
+    .all(...base.params) as { decade: string; n: number }[];
+  for (const row of decadeRows) {
+    decadeCounts[row.decade] = row.n;
+  }
+  const genreCounts = facetCounts(db, "genres", withoutGenres);
+  const stylesWhere = whereOf([...baseClauses, ...decadeClause(query.decades), ...tagClause("genres", query.genres)]);
+  const styleCounts = facetCounts(db, "styles", stylesWhere);
+
+  return { total, collectionTotal, decadeCounts, genreCounts, styleCounts };
+};

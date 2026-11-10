@@ -10,7 +10,7 @@ import { runDeferredSchemaRepairs } from "./db/schema.ts";
 import { createClockStore, startClockTicks } from "./downloads/clock-store.ts";
 import { createDownloadService, startDownloadPolling } from "./downloads/download-service.ts";
 import { createTelemetryStore } from "./downloads/telemetry-store.ts";
-import { setChangePublisher } from "./live/events.ts";
+import { emitChange, setChangePublisher } from "./live/events.ts";
 import { registerLiveSocket } from "./live/socket.ts";
 import {
   createRedis,
@@ -163,12 +163,13 @@ if (!config.slskd) {
 setImmediate(() => {
   void (async () => {
     try {
+      await runDeferredSchemaRepairs(db, setStartupMessage);
+      emitChange({ kind: "collection" });
       setStartupMessage("Resuming searches and downloads…");
       recoverInterruptedWork(db);
       batchRunner?.resume();
       autoHunt?.onBoot();
       if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
-      await runDeferredSchemaRepairs(db, setStartupMessage);
       if (downloadService) {
         const interrupted = downloadService.recover();
         if (interrupted > 0) {
@@ -178,6 +179,8 @@ setImmediate(() => {
           console.error("Download poll failed", error);
         });
       }
+    } catch (error: unknown) {
+      console.error("Deferred startup failed", error);
     } finally {
       finishStartup();
     }

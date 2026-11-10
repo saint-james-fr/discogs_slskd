@@ -10,6 +10,7 @@ import { logActivity } from "../monitor/activity-log.ts";
 import { loadAutoHuntSettings, type AutoHuntSettings } from "../settings/auto-hunt-settings.ts";
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
 import { MAX_BATCH_CHUNK, startBatchesChunked } from "../batches/start-chunked.ts";
+import { selectionWhere } from "../releases/list-releases.ts";
 import {
   autoHuntCounts,
   releaseMatchesScope,
@@ -26,7 +27,7 @@ export type AutoHuntCounts = {
 };
 
 export type AutoHuntOrchestrator = {
-  snapshot: () => AutoHuntSettings & { counts: AutoHuntCounts; pausedReason: string | null };
+  snapshot: () => AutoHuntSettings & { counts: AutoHuntCounts; scopeTotal: number; pausedReason: string | null };
   onBoot: () => void;
   onEnabledTurnedOn: () => void;
   onEnabledTurnedOff: () => FlushSearchQueueResult;
@@ -135,6 +136,8 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
   return {
     snapshot: () => {
       const current = settings();
+      const { where, params } = selectionWhere(current.filter);
+      const scopeTotal = (deps.db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
       return {
         ...current,
         counts: {
@@ -142,6 +145,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
           diskBlocking: isDiskBlocking(),
           pathsBlocking: isPathsBlocking(),
         },
+        scopeTotal,
         pausedReason: pausedReason(),
       };
     },

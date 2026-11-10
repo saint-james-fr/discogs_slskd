@@ -88,11 +88,18 @@ const load = async (): Promise<void> => {
     const data = await fetchAutoHunt();
     snapshot.value = data;
     applySelectionFilterToFields(data.filter, fields);
+    scopedTotal.value = data.scopeTotal;
+    const facetActive =
+      (data.filter.decades?.length ?? 0) > 0 ||
+      (data.filter.genres?.length ?? 0) > 0 ||
+      (data.filter.styles?.length ?? 0) > 0 ||
+      (data.filter.letter !== undefined && data.filter.letter !== "all");
+    if (facetActive) isFacetsOpen.value = true;
     emit("enabledChange", data.enabled);
     soulseekConfigured.value = true;
     error.value = null;
     loading.value = false;
-    void loadFacetCounts();
+    if (isFacetsOpen.value) void loadFacetCounts();
   } catch (cause) {
     const message = errorMessageFor(cause);
     if (message.toLowerCase().includes("soulseek")) {
@@ -109,6 +116,7 @@ const saveFilter = async (): Promise<void> => {
   saving.value = true;
   try {
     snapshot.value = await patchAutoHunt({ filter: buildBatchFilterFromFields(fields) });
+    scopedTotal.value = snapshot.value.scopeTotal;
     error.value = null;
     await loadFacetCounts();
   } catch (cause) {
@@ -173,6 +181,10 @@ watch(
 
 watch(searchText, () => {
   if (editable.value) debouncedSave();
+});
+
+watch(isFacetsOpen, (open) => {
+  if (open) void loadFacetCounts();
 });
 
 onMounted(() => void load());

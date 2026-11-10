@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 
-import type { InboxCounts, InboxLane } from "../../../src/releases/inbox-lanes.ts";
+import type { InboxCounts, InboxLane, RetryableInboxLane } from "../../../src/releases/inbox-lanes.ts";
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import {
   failureReasonLabel,
@@ -40,6 +40,7 @@ const emit = defineEmits<{
   downloadBestRelease: [releaseId: number];
   searchAgain: [releaseIds: number[]];
   retryAll: [releaseIds: number[]];
+  retryInboxLane: [lane: RetryableInboxLane];
   toggle: [releaseId: number];
   selectAll: [releaseIds: number[]];
   openSettings: [];
@@ -122,7 +123,7 @@ const onManualSearch = (releaseId: number, query: string): void => {
 // Selecting rows only pays off where a bulk action beats the row's own button. Below floor has its own
 // "Hunt again" over the whole list, so its rows stay clickable and open the sources instead.
 const selectableOnLane = (lane: InboxLane): boolean =>
-  lane === "download_gave_up" || lane === "search_failed";
+  lane === "library" || lane === "download_gave_up" || lane === "search_failed";
 
 const libraryMessages = ref<(string | null)[]>([]);
 const stuckSearches = ref(false);
@@ -232,6 +233,16 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         <p class="muted library-incident-detail">{{ libraryIncident.detail }}</p>
       </div>
       <div class="library-incident-actions">
+        <button
+          v-if="counts.library > 0"
+          type="button"
+          class="primary compact"
+          :disabled="bulkBusy"
+          @click="emit('retryInboxLane', 'library')"
+        >
+          <AppIcon name="refresh" />
+          Try filing again ({{ counts.library.toLocaleString() }})
+        </button>
         <button type="button" class="compact" @click="emit('openSettings')">Library folder…</button>
       </div>
     </div>

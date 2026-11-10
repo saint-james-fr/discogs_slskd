@@ -1,8 +1,10 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { ReleaseStatus } from "../db/schema.ts";
+import { DEFAULT_MAX_AUTO_RETRY_ATTEMPTS, loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
+import type { FailureKind } from "./failure-kind.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "./failure-kind.ts";
 import { FAILURE_REASON, type FailureReason } from "./failure-reason.ts";
-import type { FailureKind } from "./failure-kind.ts";
-import type { ReleaseStatus } from "../db/schema.ts";
-import { DEFAULT_MAX_AUTO_RETRY_ATTEMPTS } from "../settings/auto-retry-settings.ts";
 
 export type InboxLane =
   | "library"
@@ -75,6 +77,23 @@ export const inboxLaneClauses = (
       return _exhaustive;
     }
   }
+};
+
+export type RetryableInboxLane = "library" | "search_failed" | "download_gave_up";
+
+export const isRetryableInboxLane = (lane: string): lane is RetryableInboxLane =>
+  lane === "library" || lane === "search_failed" || lane === "download_gave_up";
+
+export const releaseIdsInInboxLane = (db: DatabaseSync, lane: RetryableInboxLane): number[] => {
+  const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
+  const clause = inboxLaneClauses(lane, maxAutoRetryAttempts)[0]!;
+  return (
+    db
+      .prepare(
+        `SELECT release_id FROM releases WHERE in_collection = 1 AND ${clause.sql} ORDER BY release_id`,
+      )
+      .all(...clause.params) as { release_id: number }[]
+  ).map((row) => row.release_id);
 };
 
 export const isInboxLane = (

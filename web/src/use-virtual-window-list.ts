@@ -1,5 +1,5 @@
-import { type ComputedRef, computed, type Ref, shallowRef, toValue, watch } from "vue";
-import { useMediaQuery, useScroll } from "@vueuse/core";
+import { type ComputedRef, computed, type Ref, ref, shallowRef, toValue, watch } from "vue";
+import { useEventListener, useMediaQuery, useScroll } from "@vueuse/core";
 
 // Below this width `.release-grid` stacks into several lines (release-row.css), so rows no longer share
 // one height. Pixels are the only thing this list can position by, so narrow layouts render every row.
@@ -8,6 +8,8 @@ const STACKED_LAYOUT_QUERY = "(max-width: 640px)";
 type Options = {
   itemHeight: number | Ref<number> | ComputedRef<number>;
   overscan?: number;
+  /** Scrollport for the list. Defaults to `.main` so virtual rows track app scroll, not `window`. */
+  scrollRoot?: Ref<HTMLElement | null>;
 };
 
 type SliceEntry<T> = {
@@ -74,18 +76,29 @@ export const useVirtualWindowList = <T>(
   // ponytail: mobile renders every row (up to the 500-row fetch cap); measure per-row heights if that stutters.
   const isStacked = useMediaQuery(STACKED_LAYOUT_QUERY);
 
+  const resolveScrollRoot = (el: HTMLElement | null): HTMLElement | Window => {
+    const explicit = options.scrollRoot?.value ?? null;
+    if (explicit !== null) return explicit;
+    if (el !== null) return scrollParentOf(el);
+    return mainScrollEl() ?? window;
+  };
+
   const scrollRoot = shallowRef<HTMLElement | Window>(
-    typeof window !== "undefined" ? (mainScrollEl() ?? window) : (undefined as unknown as Window),
+    typeof window !== "undefined" ? resolveScrollRoot(null) : (undefined as unknown as Window),
   );
   watch(
-    anchor,
-    (el) => {
-      scrollRoot.value = el === null ? (mainScrollEl() ?? window) : scrollParentOf(el);
+    () => [anchor.value, options.scrollRoot?.value ?? null] as const,
+    ([el]) => {
+      scrollRoot.value = resolveScrollRoot(el);
     },
     { flush: "post", immediate: true },
   );
 
   const { y: scrollY } = useScroll(scrollRoot);
+  const scrollNudge = ref(0);
+  useEventListener(scrollRoot, "scroll", () => {
+    scrollNudge.value += 1;
+  });
 
   const totalHeight = computed(() => items.value.length * itemHeight.value);
 
@@ -95,12 +108,14 @@ export const useVirtualWindowList = <T>(
     if (isStacked.value) return { from: 0, to: count };
 
     scrollY.value;
+    scrollNudge.value;
     const el = anchor.value;
-    if (el === null) return { from: 0, to: Math.min(count, 24) };
+    if (el === null) return { from: 0, to: 0 };
 
     const height = totalHeight.value;
     const { startPx, endPx } = visibleSliceInList(el, height, scrollRoot.value);
-    if (endPx <= startPx) return { from: 0, to: 0 };
+    // Intersection can be zero while the list still has data (scroll parent mismatch, banner layout).
+    if (endPx <= startPx) return { from: 0, to: Math.min(count, 24) };
 
     const h = itemHeight.value;
     const from = Math.max(0, Math.floor(startPx / h) - overscan);
@@ -117,9 +132,10 @@ export const useVirtualWindowList = <T>(
 
   const rowOffset = (index: number): number => index * itemHeight.value;
 
-  const listStyle = computed<Record<string, string> | undefined>(() =>
-    isStacked.value ? undefined : { height: `${totalHeight.value}px` },
-  );
+  const listStyle = computed<Record<string, string> | undefined>(() => {
+    if (isStacked.value || anchor.value === null) return undefined;
+    return { height: `${totalHeight.value}px` };
+  });
 
   const rowStyle = (index: number): Record<string, string> | undefined =>
     isStacked.value
