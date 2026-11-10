@@ -19,8 +19,12 @@ import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./t
 
 // One instance. A second launch is almost always a stray double-click while the window is hidden, and a
 // second server on the same port and database would fight the first.
+// `exit`, not `quit`: `quit` is a request the event loop services later, so the module keeps running and
+// registers its handlers. The second process then receives the `activate` macOS sends any Dock or Finder
+// launch, runs it against an app that is not ready, and dies on "Cannot create BrowserWindow before app is
+// ready". `exit` ends the process here, before any handler exists.
 if (!app.requestSingleInstanceLock()) {
-  app.quit();
+  app.exit(0);
 }
 
 const serverUrl = `http://127.0.0.1:${appPort}`;
@@ -291,7 +295,13 @@ app.on("window-all-closed", () => {});
 
 app.on("second-instance", openWindow);
 
+// `activate` can arrive before `ready` -- macOS delivers it on the Dock click that launched the app. A
+// BrowserWindow cannot be built yet, so the creation waits for `whenReady` rather than throwing the shell.
 app.on("activate", () => {
+  if (!app.isReady()) {
+    app.whenReady().then(openWindow);
+    return;
+  }
   if (win === null) createWindow();
   openWindow();
 });
