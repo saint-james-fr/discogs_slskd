@@ -1,11 +1,21 @@
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from "electron";
 
 import { dockerAvailable, ensureDockerOnPath, stackIsRunning, startStack } from "./docker.ts";
-import { appPort, dataDir, envFile } from "./paths.ts";
+import { appPort, dataDir, envFile, resourcesDir } from "./paths.ts";
 import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
+import {
+  isSlskdRunning,
+  slskdRuntime,
+  startSlskd,
+  stopSlskd,
+  type SlskdRuntime,
+} from "./slskd.ts";
+import { migrateSlskdRuntime, RUNTIME_MARKER, type MigrationDeps } from "./slskd-migration.ts";
+import { slskdEnvFromConfig, type SlskdEnvInput } from "../src/slskd/env.ts";
+import { loadConfig } from "../src/config.ts";
 import { readPackagedBuildInfo } from "./build-info.ts";
 import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./tray.ts";
 
@@ -146,25 +156,41 @@ const boot = async (): Promise<void> => {
   // result down: the server child inherits process.env, so its own `docker` calls get the same fix.
   ensureDockerOnPath();
 
+  const slskd = slskdRuntime(resourcesDir(), dataDir());
+  const slskdTask = (async (): Promise<"ok" | "failed" | "not_configured"> => {
+    if (!existsSync(envFile())) return "not_configured";
+    setSplashStatus("Checking Soulseek…");
+    const migration = await runSlskdMigration();
+    if (migration === "failed") return "failed";
+    // Already running from a previous session: reattach rather than restart the engine under active transfers.
+    if (await isSlskdRunning(slskd)) return "ok";
+    setSplashStatus("Starting Soulseek…");
+    return startSlskdWithConfig(slskd);
+  })();
+
   if (!isServerRunning()) {
     setSplashStatus("Starting server…");
     startServer();
   }
 
   const healthUrl = `${serverUrl}/api/health`;
-  const dockerTask = (async (): Promise<boolean> => {
-    setSplashStatus("Checking Docker…");
+  // Redis is the only container left, so the stack check stays, but it no longer gates Soulseek.
+  const redisTask = (async (): Promise<boolean> => {
     const available = await dockerAvailable();
     if (!available) return false;
     if (!existsSync(envFile())) return true;
     if (await stackIsRunning()) return true;
-    setSplashStatus("Starting Soulseek and Redis…");
+    setSplashStatus("Starting Redis…");
     return (await startStack()).ok;
   })();
 
   let healthy = false;
-  let dockerOk = false;
-  [dockerOk, healthy] = await Promise.all([dockerTask, pollHealth(healthUrl, 45_000, setSplashStatus)]);
+  let slskdState: "ok" | "failed" | "not_configured" = "not_configured";
+  [slskdState, , healthy] = await Promise.all([
+    slskdTask,
+    redisTask,
+    pollHealth(healthUrl, 45_000, setSplashStatus),
+  ]);
   // A stale pid can be alive while startup is still wedged or never bound the port; restart once.
   if (!healthy) {
     setSplashStatus("Restarting server…");
@@ -188,18 +214,74 @@ const boot = async (): Promise<void> => {
       setSplashStatus("Couldn't start");
     }
   } else {
-    setSplashStatus(dockerOk ? "Couldn't start" : "Docker isn't running");
+    setSplashStatus(slskdState === "failed" ? "Soulseek couldn't start" : "Couldn't start");
   }
 
   if (tray !== null) updateTrayTooltip(tray, opened ? "ready" : "starting-failed");
   if (opened) writeInstallMeta();
 };
 
+// The marker is a file beside .env, so a rollback to Docker is one line in .env plus this file's absence.
+const runSlskdMigration = async (): Promise<"ok" | "failed"> => {
+  const envText = existsSync(envFile()) ? readFileSync(envFile(), "utf8") : "";
+  const isConfigured = /^SLSKD_API_KEY=.+$/m.test(envText);
+  const markerPath = join(dataDir(), RUNTIME_MARKER);
+  const deps: MigrationDeps = {
+    dataDir: dataDir(),
+    isConfigured,
+    composeDir: resourcesDir(),
+    envFile: envFile(),
+    readMarker: () => (existsSync(markerPath) ? readFileSync(markerPath, "utf8").trim() : null),
+    writeMarker: (value) => writeFileSync(markerPath, value, "utf8"),
+  };
+  const outcome = await migrateSlskdRuntime(deps);
+  if (outcome.kind === "failed") {
+    setSplashStatus("Soulseek is still running in Docker");
+    return "failed";
+  }
+  if (outcome.kind === "stopped_container") {
+    // Two slskd instances on port 5030 is a bind failure, so wait for the port to free before spawning.
+    await new Promise<void>((resolve) => setTimeout(resolve, 2_000));
+  }
+  return "ok";
+};
+
+const startSlskdWithConfig = async (runtime: SlskdRuntime): Promise<"ok" | "failed"> => {
+  try {
+    // loadConfig reads .env through process.env, which the server child also does; here it is the source of the
+    // folder paths and the API key the child needs.
+    if (existsSync(envFile())) process.loadEnvFile(envFile());
+    const config = loadConfig(process.env);
+    const env: SlskdEnvInput = slskdEnvFromConfig(config);
+    const result = await startSlskd(runtime, env);
+    if (result.kind === "running") return "ok";
+    if (result.kind === "refused_folders") {
+      setSplashStatus("Soulseek cannot write to its folders");
+      console.error(`slskd refused its folders:\n${result.folders.join("\n")}`);
+      return "failed";
+    }
+    console.error(`slskd did not start: ${result.message}`);
+    return "failed";
+  } catch (error) {
+    console.error("slskd failed to start", error);
+    return "failed";
+  }
+};
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]),
   );
-  tray = createTray({ open: openWindow, quit: () => app.quit() });
+  tray = createTray({
+    open: openWindow,
+    quit: () => app.quit(),
+    stopEngine: () => {
+      const runtime = slskdRuntime(resourcesDir(), dataDir());
+      void stopSlskd(runtime).then(() => {
+        if (tray !== null) updateTrayTooltip(tray, "engine-stopped");
+      });
+    },
+  });
   createSplash();
   createWindow();
   void boot();
@@ -235,7 +317,8 @@ app.on("activate", () => {
 app.on("before-quit", () => {
   isQuitting = true;
   closeSplash();
-  // The API child goes; the containers stay up so Soulseek keeps working after the app is quit.
+  // Only the API child goes. slskd is detached on purpose and keeps downloading after the app quits, which is
+  // what the container used to do; the tray's "Stop Soulseek engine" is the way to end it.
   stopServer();
   tray?.destroy();
   tray = null;

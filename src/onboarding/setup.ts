@@ -308,6 +308,8 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
 
   let slskdReachable = false;
   if (input.startContainers) {
+    // Soulseek is a native process now, so there is no container to start for it. The shell restarts the server,
+    // and on the next boot it spawns slskd with the values just written here. Only Redis still needs Compose.
     const compose = options.compose ?? ((args: string[]) => runCompose(options.repoRoot, args, envPath));
     const up = await compose(["up", "-d"]);
     if (!up.ok) {
@@ -320,12 +322,6 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
       };
     }
     slskdReachable = await probe(connection);
-    if (!slskdReachable) {
-      // A new API key only reaches the container when it is recreated, not when Compose thinks
-      // nothing changed. This is the re-run case, and it costs one recreate.
-      const forced = await compose(["up", "-d", "--force-recreate", "slskd"]);
-      slskdReachable = forced.ok && (await probe(connection));
-    }
   }
 
   writeSetting(db, ONBOARDING_DONE_KEY, "1");

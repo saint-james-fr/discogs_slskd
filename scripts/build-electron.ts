@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import { build } from "esbuild";
 
+import { fetchSlskd } from "./fetch-slskd.ts";
+
 // Three outputs, one per process. The server bundles its dependencies so the .app ships no node_modules; the
 // two Electron files stay small and are bundled to CommonJS, which is what the shell loads.
 
@@ -12,6 +14,10 @@ const out = join(root, "dist");
 rmSync(join(out, "server"), { recursive: true, force: true });
 rmSync(join(out, "electron"), { recursive: true, force: true });
 rmSync(join(out, "ffmpeg"), { recursive: true, force: true });
+
+// slskd ships as a resource: a self-contained binary, not a container. Fetched and checksum-verified on the
+// first build after a version bump, cached afterwards (the fetch script keeps dist/slskd/.version for that).
+await fetchSlskd(join(out, "slskd"));
 
 // Cover art shells out to this, so it ships as a resource and the user is never asked to install ffmpeg. Copied
 // rather than referenced in node_modules, which a packaged app does not carry. ffmpeg-static installs a

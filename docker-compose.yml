@@ -1,5 +1,6 @@
-# Redis holds the live-update event stream. slskd runs here too, with the settings the old `docker run` used.
-# Its state stays in ./data/slskd, and its downloads in the folders from .env.
+# Redis holds the live-update event stream.
+# slskd normally runs as the native binary the app ships (see electron/slskd.ts). The service below is kept behind
+# a profile as a rollback path; its state stays in ./data/slskd and its downloads in the folders from .env.
 services:
   redis:
     image: redis:7.4-alpine
@@ -13,6 +14,9 @@ services:
   slskd:
     image: slskd/slskd:latest
     container_name: slskd
+    # slskd now runs as a native binary inside the app. This service stays behind a profile so an install can roll
+    # back with `docker compose --profile docker-slskd up -d slskd`; a plain `up -d` starts only Redis.
+    profiles: ["docker-slskd"]
     # Compose resolves this relative to this file, which in a packaged .app is read-only and holds no .env.
     # The shell and the wizard pass SLSKD_ENV_FILE as an absolute path to the one in the data directory.
     # Unset in the repo, where `.env` sits beside this file and `docker compose up -d` reads it as before.

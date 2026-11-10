@@ -414,7 +414,8 @@ export const checkSetup = (): Promise<SetupCheck> => postJson("/api/onboarding/c
 // One entry per thing that must exist before setup can start. `url` is where to install it, and
 // `steps` is the same fix as a numbered walkthrough, shown only while the check fails.
 export type Prerequisite = {
-  id: "docker" | "daemon" | "image";
+  // Soulseek is no longer a prerequisite: slskd ships in the app. Docker remains for the Redis container.
+  id: "docker" | "daemon";
   label: string;
   ok: boolean;
   detail: string;
@@ -422,14 +423,7 @@ export type Prerequisite = {
   url?: string;
 };
 
-// The slskd image download, which the server runs in the background so it overlaps with the wizard.
-export type PullState = {
-  state: "idle" | "pulling" | "done" | "failed";
-  percent: number | null;
-  detail: string;
-};
-
-export type Prerequisites = { ok: boolean; checks: Prerequisite[]; pull: PullState };
+export type Prerequisites = { ok: boolean; checks: Prerequisite[] };
 
 export const fetchPrerequisites = (): Promise<Prerequisites> => getJson("/api/onboarding/prerequisites");
 

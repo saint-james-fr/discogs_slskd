@@ -5,8 +5,9 @@ import { join } from "node:path";
 
 import { composeDir, composeProject, dataDir, envFile } from "./paths.ts";
 
-// The slskd and Redis containers. An update restarts them in place; it never removes their volumes, because
-// the Redis stream and the download clocks are state, not cache.
+// The Redis container. slskd is a native binary spawned by electron/slskd.ts; the compose file keeps it behind a
+// profile purely as a rollback. An update restarts Redis in place and never removes its volume, because the Redis
+// stream and the download clocks are state, not cache.
 
 export type ComposeResult = { ok: boolean; output: string };
 
@@ -53,9 +54,12 @@ export const dockerAvailable = (): Promise<boolean> =>
   });
 
 // --remove-orphans clears containers left behind by a renamed service. No -v: volumes survive.
+// slskd is behind the docker-slskd profile, so this starts Redis only; the native engine is spawned separately.
 export const startStack = (): Promise<ComposeResult> => run(["up", "-d", "--remove-orphans"]);
 
-const stackServices = ["redis", "slskd"] as const;
+// Only Redis is required now. slskd running as a container is the deliberate rollback, not the default, so it must
+// not be part of this check — a rollback install would otherwise look "not running" on every launch.
+const stackServices = ["redis"] as const;
 
 // Skips a slow `compose up` on every launch when the stack is already running.
 export const stackIsRunning = (): Promise<boolean> =>

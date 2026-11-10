@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useIntervalFn } from "@vueuse/core";
 
-import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type PullState, type SetupCheck, type SetupState } from "../api.ts";
+import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type SetupCheck, type SetupState } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
@@ -24,8 +24,6 @@ const loadError = ref<string | null>(null);
 const prerequisites = ref<Prerequisite[]>([]);
 const prerequisitesOk = ref(true);
 const isCheckingPrerequisites = ref(true);
-// The background image download. Polled only while it is moving, so a finished or impossible pull costs nothing.
-const pull = ref<PullState>({ state: "idle", percent: null, detail: "" });
 
 const downloadsDir = ref("");
 const incompleteDir = ref("");
@@ -64,40 +62,20 @@ const FLOOR_CHOICES: { value: QualityTier | null; label: string }[] = [
   { value: "alac", label: "Lossless only" },
 ];
 
-// The pull is silent from the browser's point of view: the server owns the docker process, so it is read back
-// through the same prerequisites route. Polling stops on its own once the download settles.
-const { pause: stopPullPoll, resume: startPullPoll } = useIntervalFn(
-  async () => {
-    try {
-      const checked = await fetchPrerequisites();
-      prerequisites.value = checked.checks;
-      prerequisitesOk.value = checked.ok;
-      pull.value = checked.pull;
-      if (checked.pull.state !== "pulling") stopPullPoll();
-    } catch {
-      // A failed poll is not worth a message: the next one, or the manual Check again, covers it.
-    }
-  },
-  1_500,
-  { immediate: false },
-);
-
+// Soulseek itself is not checked here: slskd ships inside the app. Docker is still listed, because Redis runs in
+// a container, so this is a plain one-shot check with no background download to poll.
 const loadPrerequisites = async (): Promise<void> => {
   isCheckingPrerequisites.value = true;
   try {
     const checked = await fetchPrerequisites();
     prerequisites.value = checked.checks;
     prerequisitesOk.value = checked.ok;
-    pull.value = checked.pull;
-    if (checked.pull.state === "pulling") startPullPoll();
   } catch (error) {
     loadError.value = errorMessageFor(error, "Could not check the prerequisites.");
   } finally {
     isCheckingPrerequisites.value = false;
   }
 };
-
-onUnmounted(stopPullPoll);
 
 onMounted(async () => {
   try {
@@ -132,10 +110,6 @@ const canContinue = computed(() => {
   if (step.value === 2) return soulseekValid.value;
   return true;
 });
-
-// The pull finishes on its own while the remaining steps are filled in. Finishing before then is allowed, but
-// the last step says it is waiting rather than letting `compose up` do the same download with no feedback.
-const isPullPending = computed(() => pull.value.state === "pulling");
 
 const next = (): void => {
   if (step.value < 4) step.value = (step.value + 1) as Step;
@@ -358,10 +332,6 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
               <ol v-if="!item.ok && item.steps.length > 0" class="howto">
                 <li v-for="(line, index) in item.steps" :key="index">{{ line }}</li>
               </ol>
-              <!-- The image downloads on its own, so it gets a bar instead of an ✕ that never changes. -->
-              <div v-if="item.id === 'image' && pull.state === 'pulling'" class="bar" role="progressbar" :aria-valuenow="pull.percent ?? undefined" aria-valuemin="0" aria-valuemax="100">
-                <span :style="{ transform: `scaleX(${(pull.percent ?? 5) / 100})` }"></span>
-              </div>
               <!-- A failing check that needs installing says where. Opens in a new tab. -->
               <a v-if="!item.ok && item.url" :href="item.url" target="_blank" rel="noreferrer noopener">
                 {{ item.id === "docker" ? "Download Docker Desktop" : "Open the download page" }}
@@ -369,10 +339,6 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
             </span>
           </li>
         </ul>
-        <!-- Not a blocker: the download continues while the rest of the wizard is filled in. -->
-        <p v-if="isPullPending" class="muted">
-          The Soulseek engine is downloading in the background. Keep filling the next steps; it will be ready by the end.
-        </p>
         <div class="actions">
           <button type="button" :disabled="isCheckingPrerequisites" @click="loadPrerequisites">
             <AppIcon name="refresh" />
@@ -516,12 +482,6 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
             </span>
           </span>
         </label>
-        <!-- Finishing early is allowed: compose waits for the same download, this only says so. -->
-        <p v-if="isPullPending" class="notice">
-          Still downloading the Soulseek engine
-          {{ pull.percent === null ? "" : `(${pull.percent}%)` }}. Finishing now is fine. Setup waits for it and says when it
-          is done.
-        </p>
       </section>
 
       <p v-if="submitError" class="error" role="alert">{{ submitError }}</p>

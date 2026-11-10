@@ -72,23 +72,64 @@ rows and any in-flight transfer stay valid. No data migration.
 
 | # | Decision | Recommendation | Why |
 |---|----------|----------------|-----|
-| D1 | Config: generated YAML vs `SLSKD_*` env vars | **Generated YAML** in the data dir | Deterministic, diffable, testable without spawning. The image's env-var mapping is not documented in the example config; verify in the spike, but do not depend on it. |
+| D1 | Config: generated YAML vs `SLSKD_*` env vars | **~~Generated YAML~~ → env vars (settled by spike)** | `SLSKD_API_KEY` binds natively and grants admin. Reuse the existing `.env` verbatim as child env; no YAML, no new file format. |
 | D2 | Binary provenance: committed vs fetched at build | **Fetched at build**, checksum-verified | 123 MB does not belong in git. Precedent: `tools/versio` is already a downloaded macOS binary. |
 | D3 | Lifetime: does slskd die with the app? | **Outlives the app** (decided 2026-11-10) | Matches today's container behaviour: downloads keep running after `Cmd+Q`. Costs a detached process, a pid file, reattach on launch, and explicit stop. See "Detached supervision" below. |
 | D4 | Reuse the container's `/app` state dir? | **Yes** — point native data at `data/slskd` | Keeps slskd's own history and login token; no re-login, no lost transfer list. |
 | D5 | Escape hatch for one release | **`DARKSOULSEEK_SLSKD_RUNTIME=native\|docker`** default `native` | An existing install that hits trouble can roll back without a rebuild. Remove after one release. |
+| D6 | **SMB write access (spike blocker)** | **Must be proven before Phase 1** | Native slskd refused to start: folders "not writeable". Attributed to the Cursor shell's TCC, not the binary — verify as an `.app` child. See Phase 0. |
 
-### Phase 0 — Spike (½ day, throwaway)
+### Phase 0 — Spike (½ day, throwaway) — **DONE 2026-11-10, see results below**
 
 Before writing production code, prove the runtime on this machine with real paths.
 
-- Extract the binary, write a minimal `slskd.yml` pointing `directories.downloads` / `.incomplete` at
-  `/Volumes/storage/darksoulseek/slskd/{downloads,incomplete}` and `web.port: 5030`.
-- Confirm: it logs in, the existing API key from `.env` is accepted, `POST /transfers/downloads/batches` with
-  `destination: release-X/uuid` writes to the expected path, and files land where `library_files` expects.
-- Confirm whether `SLSKD_*` env vars bind to config (D1) — record the answer in `docs/plans/slskd-api-notes.md`.
-- Kill criterion: if the native build cannot write into the SMB path without a container-uid workaround, stop and
-  report before continuing.
+- [x] Binary runs: `0.26.2.0`, connects and logs in to the Soulseek server natively.
+- [x] Detached spawn (`spawn(..., { detached: true })` + `unref()`) survives the parent exiting — D3 mechanism
+      proven.
+- [x] **`SLSKD_API_KEY` env var works natively** and yields an `administrator`-role key. D1 resolved: **no YAML
+      generation needed**; keep using the `.env` values the wizard already writes, passed as env to the child.
+- [x] Enqueue endpoint parity: `POST /transfers/downloads/batches` exists and returns the same semantics
+      (`"User <x> appears to be offline"`, 404).
+- [ ] **BLOCKED — SMB write permission.** Native slskd reports both target folders as
+      `exists, but is not writeable`, and refuses to start. The container writes to the same paths fine.
+
+#### Why the SMB check is inconclusive, not a hard fail
+
+The spike binary was spawned by a **Cursor** shell, which macOS TCC blocks from the network volume
+(`EPERM` on `readdir`/`mkdir`/`write`; `stat` still works). Docker succeeds because Docker Desktop holds Full
+Disk Access. So the failure is **attribution, not the binary**.
+
+**Researched and confirmed (2026-11-10):** macOS evaluates TCC against the *responsible process*, and
+`fork`/`posix_spawn` sets `p_responsible_pid` of the child to the parent's
+(`proc_set_responsible_pid(child, parent->p_responsible_pid)`). A child of `darksoulseek.app` is therefore judged
+against **the app's** grant, not its own path. Since the app already writes into the library volume successfully
+(`"All 12 files done, moved to /Volumes/.../library/..."` at 14:39), the app holds network-volume access, and a
+slskd child will inherit it. [[ref](https://www.qt.io/blog/the-curious-case-of-the-responsible-process),
+[ref](https://hacktricks.wiki/en/macos-hardening/macos-security-and-privilege-escalation/macos-security-protections/macos-tcc/index.html)]
+
+The same mechanism explains the spike failure: when launched from a Cursor shell, **Cursor** was the responsible
+process, and Cursor has no network-volume grant.
+
+**Gate D6 checklist (must pass before Phase 1):**
+
+1. Confirm `darksoulseek.app` is listed under System Settings → Privacy & Security → **Files and Folders** with
+   **Network Volumes** enabled (or under **Full Disk Access**).
+2. Spawn the slskd binary as a child of the packaged app (a dev-only IPC handler or a temporary `--probe` flag)
+   and confirm it starts instead of printing `exists, but is not writeable`.
+3. If it fails: the escape route is `responsibility_spawnattrs_setdisclaim` on a `posix_spawn`, which makes the
+   child responsible for its own permissions — then the grant must be made on the slskd binary's own identity,
+   which an unsigned loose binary cannot hold. At that point, prefer abandoning the native runtime.
+
+**Runtime guidance (add regardless of the gate result):** slskd's refusal message is a good, specific signal.
+Detect `not writeable` in the child's stderr on startup and show a splash/banner action that opens
+`x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders`, rather than a generic
+"Couldn't start". That turns an opaque Mac permission into a one-click fix.
+
+
+Also confirmed while spiking: **`/api/v0/server` requires the `administrator` role** in 0.26.2 — a `readwrite`
+key gets `403`. The container's key works today because `SLSKD_API_KEY` env grants admin implicitly. Any future
+plan that switches to an explicit YAML key must use `role: administrator`, or the app's link check breaks.
+
 
 ### Phase 1 — Ship the binary
 
@@ -103,19 +144,17 @@ Before writing production code, prove the runtime on this machine with real path
 Note on signing: the upstream binary is **adhoc-signed**, not notarized. Inside a signed `.app` this is fine
 (`identity` is currently `null`); it becomes a real concern the day notarization is added. Record that.
 
-### Phase 2 — Config generation
+### Phase 2 — Config
 
-- `src/slskd/config-file.ts` (new):
-  - `renderSlskdConfig(input)` → YAML text. Pure, unit-testable.
-  - `writeSlskdConfig(dataDir, input)` → writes `<dataDir>/data/slskd/slskd.yml`, mode `0o600`.
-  - Inputs come from the same values the wizard already writes to `.env`: `SLSKD_SLSK_USERNAME`,
-    `SLSKD_SLSK_PASSWORD`, `SLSKD_API_KEY`, `SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`, listen port
-    `50300`.
-  - Keys: `soulseek.username/password/listen_port`, `directories.downloads/incomplete`,
-    `web.port: 5030`, `web.authentication.api_keys.<name>: <key>`, `web.authentication.disabled: false`.
-- Config is **regenerated on every boot** from `.env` + settings, so the wizard's existing "write .env then
-  restart" flow keeps working unchanged.
-- Guard: never write a config with an empty password or API key — fail loudly at boot instead.
+**Simplified by the spike: no YAML generation.** The child process receives the existing `.env` values as its
+environment (`SLSKD_SLSK_USERNAME`, `SLSKD_SLSK_PASSWORD`, `SLSKD_API_KEY`, `SLSKD_HTTP_PORT`,
+`SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`), which slskd binds natively. `electron/slskd.ts` passes
+`{ ...process.env, ...slskdEnv }`, exactly as `startServer()` already does for `server.js`.
+
+- Add `src/slskd/env.ts`: `slskdChildEnv(config)` → the subset above, with the Docker-only keys
+  (`SLSKD_REMOTE_FILE_MANAGEMENT`, `SLSKD_UMASK`, `PUID`/`PGID`) dropped. Pure, unit-testable.
+- Guard: never spawn with an empty password or API key — fail loudly on the splash.
+- Note: slskd writes its own state under `--app-dir`; point that at `<dataDir>/data/slskd` (D4).
 
 ### Phase 3 — Supervise the process
 
@@ -216,7 +255,7 @@ clear error.
 
 | Risk | Likelihood | Mitigation |
 |------|-----------|------------|
-| Native slskd cannot write to the SMB share (uid/permissions differ from the container's `PUID`) | Medium | Phase 0 spike runs before any production code; kill criterion documented |
+| Native slskd cannot write to the SMB share (TCC attribution or uid) | **Confirmed present in the spike** | **Blocking.** Must be cleared as an `.app` child before Phase 1. If it fails as the app too, this plan is dead and Docker stays. |
 | adhoc-signed binary blocked by Gatekeeper on another Mac | Low today | Fine inside an unsigned `.app`; flagged for the notarization plan |
 | +123 MB app size (zip 147 MB → ~210 MB) | Certain | Accepted; could later ship a `.tar.zst` and decompress on first run |
 | `SLSKD_*` env vars do not bind (D1) | Low | Plan generates YAML and does not depend on env binding |

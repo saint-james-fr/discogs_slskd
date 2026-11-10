@@ -26,6 +26,9 @@ export const writeInstallMeta = (): void => {
 export type TrayActions = {
   open: () => void;
   quit: () => void;
+  // Stops the Soulseek engine while leaving the app running. Quitting the app does not stop it, so there has to be
+  // an explicit way to.
+  stopEngine: () => void;
 };
 
 export const createTray = (actions: TrayActions): Tray => {
@@ -38,6 +41,7 @@ export const createTray = (actions: TrayActions): Tray => {
     Menu.buildFromTemplate([
       { label: "Open darksoulseek", click: actions.open },
       { type: "separator" },
+      { label: "Stop Soulseek engine", click: actions.stopEngine },
       { label: "Quit darksoulseek", click: actions.quit },
     ]),
   );
@@ -46,12 +50,16 @@ export const createTray = (actions: TrayActions): Tray => {
   return tray;
 };
 
-export const updateTrayTooltip = (tray: Tray, state: "starting" | "ready" | "setup" | "starting-failed"): void => {
+export const updateTrayTooltip = (
+  tray: Tray,
+  state: "starting" | "ready" | "setup" | "starting-failed" | "engine-stopped",
+): void => {
   const labels: Record<typeof state, string> = {
     starting: "darksoulseek — starting",
     ready: "darksoulseek — running",
     setup: "darksoulseek — setup needed",
     "starting-failed": "darksoulseek — Docker not running",
+    "engine-stopped": "darksoulseek — Soulseek engine stopped",
   };
   tray.setToolTip(labels[state]);
 };
