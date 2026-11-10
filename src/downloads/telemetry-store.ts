@@ -1,12 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Redis } from "ioredis";
+// Live progress of each download, formerly Redis hashes. Kept in the database rather than in memory so a restart of
+// the server does not blank the progress bars (KTD5). Rows are swept a week after their last write.
 
-import { assertAllOk, createRedisGuard } from "./redis-guard.ts";
-
-// Live progress of each download lives in Redis, not SQLite (KTD5). Entries expire a week after the last write.
-const TELEMETRY_TTL_S = 7 * 24 * 60 * 60;
-const telemetryKey = (downloadId: number): string => `download:${downloadId}`;
+const TELEMETRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type Telemetry = {
   // The slskd batch the sample came from. A download queued again gets a new batch, so older samples are ignored.
@@ -19,90 +16,137 @@ export type Telemetry = {
   progressChangedAt: string | null;
 };
 
-// Every method resolves even when Redis fails. Reads return null and writes return false, so the caller can pause.
+// Every method resolves even when the database write fails. Reads return null and writes return false, so the caller
+// can pause rather than publish progress it does not have.
 export type TelemetryStore = {
-  // Samples by download id. Null when Redis could not be reached.
+  // Samples by download id. Null when the store could not be read.
   read: (downloadIds: number[]) => Promise<Map<number, Telemetry> | null>;
-  // Writes every sample in one pipeline. False when Redis could not be reached.
+  // Writes every sample in one transaction. False when the write failed.
   write: (samples: Map<number, Telemetry>) => Promise<boolean>;
-  // Deletes the samples. False when Redis could not be reached.
+  // Deletes the samples. False when the write failed.
   forget: (downloadIds: number[]) => Promise<boolean>;
+  // Drops samples nobody has refreshed in a week. Called on a timer.
+  sweep: () => Promise<void>;
 };
 
 export type TelemetryStoreDeps = {
-  redis: Redis;
+  db: DatabaseSync;
   log?: (message: string) => void;
+  now?: () => number;
 };
 
-const encode = (value: string | number | null): string => (value === null ? "" : String(value));
+type Row = {
+  download_id: number;
+  batch_id: string;
+  bytes_transferred: number | null;
+  percent_complete: number | null;
+  speed_bps: number | null;
+  progress_sampled_at: string | null;
+  slskd_state: string | null;
+  progress_changed_at: string | null;
+};
 
-const toHash = (sample: Telemetry): Record<string, string> => ({
-  batchId: sample.batchId,
-  bytesTransferred: encode(sample.bytesTransferred),
-  percentComplete: encode(sample.percentComplete),
-  speedBps: encode(sample.speedBps),
-  progressSampledAt: encode(sample.progressSampledAt),
-  slskdState: encode(sample.slskdState),
-  progressChangedAt: encode(sample.progressChangedAt),
+const toTelemetry = (row: Row): Telemetry => ({
+  batchId: row.batch_id,
+  bytesTransferred: row.bytes_transferred,
+  percentComplete: row.percent_complete,
+  speedBps: row.speed_bps,
+  progressSampledAt: row.progress_sampled_at,
+  slskdState: row.slskd_state,
+  progressChangedAt: row.progress_changed_at,
 });
 
-const numberOf = (value: string | undefined): number | null => (value === undefined || value === "" ? null : Number(value));
-const textOf = (value: string | undefined): string | null => (value === undefined || value === "" ? null : value);
-
-// A hash without a batch id is empty or was never written by us, so it counts as no sample.
-const fromHash = (hash: Record<string, string>): Telemetry | null => {
-  if (!hash.batchId) return null;
-  return {
-    batchId: hash.batchId,
-    bytesTransferred: numberOf(hash.bytesTransferred),
-    percentComplete: numberOf(hash.percentComplete),
-    speedBps: numberOf(hash.speedBps),
-    progressSampledAt: textOf(hash.progressSampledAt),
-    slskdState: textOf(hash.slskdState),
-    progressChangedAt: textOf(hash.progressChangedAt),
-  };
-};
-
 export const createTelemetryStore = (deps: TelemetryStoreDeps): TelemetryStore => {
-  const { redis } = deps;
+  const { db } = deps;
+  const now = deps.now ?? (() => Date.now());
   const log = deps.log ?? ((message: string) => console.warn(message));
-  const attempt = createRedisGuard("Download telemetry", log);
+  // One outage logs once, not once per call.
+  let down = false;
+
+  const guard = <T>(fallback: T, work: () => T): Promise<T> => {
+    try {
+      const result = work();
+      down = false;
+      return Promise.resolve(result);
+    } catch (error) {
+      if (!down) log(`Download telemetry paused: ${error instanceof Error ? error.message : String(error)}`);
+      down = true;
+      return Promise.resolve(fallback);
+    }
+  };
+
+  const readOne = db.prepare(
+    `SELECT download_id, batch_id, bytes_transferred, percent_complete, speed_bps,
+            progress_sampled_at, slskd_state, progress_changed_at
+       FROM download_telemetry WHERE download_id = ?`,
+  );
+  const upsert = db.prepare(
+    `INSERT INTO download_telemetry
+       (download_id, batch_id, bytes_transferred, percent_complete, speed_bps,
+        progress_sampled_at, slskd_state, progress_changed_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(download_id) DO UPDATE SET
+       batch_id = excluded.batch_id,
+       bytes_transferred = excluded.bytes_transferred,
+       percent_complete = excluded.percent_complete,
+       speed_bps = excluded.speed_bps,
+       progress_sampled_at = excluded.progress_sampled_at,
+       slskd_state = excluded.slskd_state,
+       progress_changed_at = excluded.progress_changed_at,
+       updated_at = excluded.updated_at`,
+  );
+  const remove = db.prepare("DELETE FROM download_telemetry WHERE download_id = ?");
+  const sweepOld = db.prepare("DELETE FROM download_telemetry WHERE updated_at < ?");
 
   return {
     read: (downloadIds) =>
-      attempt<Map<number, Telemetry> | null>(null, async () => {
+      guard<Map<number, Telemetry> | null>(null, () => {
         const samples = new Map<number, Telemetry>();
-        if (downloadIds.length === 0) return samples;
-        const pipeline = redis.pipeline();
-        for (const id of downloadIds) pipeline.hgetall(telemetryKey(id));
-        const results = await pipeline.exec();
-        if (results === null) throw new Error("Redis pipeline was discarded");
-        for (const [index, id] of downloadIds.entries()) {
-          const [error, hash] = results[index] ?? [null, {}];
-          if (error) throw error;
-          const sample = fromHash(hash as Record<string, string>);
-          if (sample !== null) samples.set(id, sample);
+        for (const id of downloadIds) {
+          const row = readOne.get(id) as Row | undefined;
+          if (row !== undefined) samples.set(id, toTelemetry(row));
         }
         return samples;
       }),
 
     write: (samples) =>
-      attempt(false, async () => {
+      guard(false, () => {
         if (samples.size === 0) return true;
-        const pipeline = redis.pipeline();
-        for (const [id, sample] of samples) {
-          pipeline.hset(telemetryKey(id), toHash(sample));
-          pipeline.expire(telemetryKey(id), TELEMETRY_TTL_S);
+        const updatedAt = new Date(now()).toISOString();
+        // One transaction: a burst of samples is one write, not one per download.
+        db.exec("BEGIN");
+        try {
+          for (const [id, sample] of samples) {
+            upsert.run(
+              id,
+              sample.batchId,
+              sample.bytesTransferred,
+              sample.percentComplete,
+              sample.speedBps,
+              sample.progressSampledAt,
+              sample.slskdState,
+              sample.progressChangedAt,
+              updatedAt,
+            );
+          }
+          db.exec("COMMIT");
+          return true;
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
         }
-        assertAllOk(await pipeline.exec());
-        return true;
       }),
 
     forget: (downloadIds) =>
-      attempt(false, async () => {
+      guard(false, () => {
         if (downloadIds.length === 0) return true;
-        await redis.del(...downloadIds.map(telemetryKey));
+        for (const id of downloadIds) remove.run(id);
         return true;
+      }),
+
+    sweep: () =>
+      guard(undefined, () => {
+        sweepOld.run(new Date(now() - TELEMETRY_TTL_MS).toISOString());
       }),
   };
 };
@@ -145,7 +189,7 @@ const pendingDownloadIds = (db: DatabaseSync, scope?: TelemetryScope): number[] 
   ).map((row) => row.id);
 };
 
-// Samples for every download that is queued or transferring. Empty when Redis cannot be reached: the rows then show no progress.
+// Samples for every download that is queued or transferring. Empty when the store cannot be read: the rows then show no progress.
 export const readPendingTelemetry = async (
   db: DatabaseSync,
   store: TelemetryStore,

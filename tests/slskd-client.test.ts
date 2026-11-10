@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig, requireRedisUrl } from "../src/config.ts";
+import { loadConfig } from "../src/config.ts";
 import { createSlskdClient, SlskdError } from "../src/slskd/client.ts";
 import { FAKE_API_KEY, startFakeSlskd, type FakeSlskd } from "./helpers/fake-slskd.ts";
 
@@ -85,7 +85,6 @@ describe("SEARCH_TIMEOUT_MS", () => {
 describe("booting a fresh clone", () => {
   it("loads with nothing set, so the setup wizard can be served", () => {
     expect(() => loadConfig({})).not.toThrow();
-    expect(requireRedisUrl({})).toBe("redis://localhost:6380");
   });
 
   it("does not demand LIBRARY_DIR, which the wizard stores in the database instead", () => {
@@ -93,8 +92,10 @@ describe("booting a fresh clone", () => {
     expect(config.libraryDir).toBe("");
   });
 
-  it("prefers REDIS_URL when it is set", () => {
-    expect(requireRedisUrl({ REDIS_URL: "redis://other:6390" })).toBe("redis://other:6390");
+  it("no longer needs REDIS_URL: the live stream is the app's own database", () => {
+    // A leftover REDIS_URL in an old .env must be ignored, not required.
+    expect(() => loadConfig({})).not.toThrow();
+    expect("requireRedisUrl" in { loadConfig }).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@ import { slskdChildEnv, slskdRefusedFolders, SLSKD_HTTP_PORT, type SlskdEnvInput
 
 // Owns the native slskd process.
 //
-// slskd outlives the app on purpose: quitting darksoulseek must not stop downloads, which is what the Docker
+// slskd outlives the app on purpose: quitting darksoulseek must not stop downloads, which is what the old
 // container did before it. So the child is spawned detached, in its own process group, with its output going to a
 // log file rather than a pipe — a pipe would keep the parent alive and die with it. On the next launch we
 // reattach to the running process instead of starting a second one, because two slskd instances would fight over

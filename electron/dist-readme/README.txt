@@ -17,4 +17,4 @@ Then use ONE of these (once per Mac):
 
     xattr -cr /Applications/darksoulseek.app
 
-Full setup (Docker, Soulseek, Discogs) is inside the app after it opens.
+Full setup (Soulseek, Discogs) is inside the app after it opens.

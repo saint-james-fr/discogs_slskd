@@ -14,7 +14,7 @@ import type { QualityTier } from "../search/audio.ts";
 import type { SlskdConnection, AppConfig } from "../config.ts";
 
 // First-launch setup. It does the three things nobody types correctly by hand: create the folders,
-// generate the slskd API key, and write the .env that Docker Compose reads before this process starts.
+// generate the slskd API key, and write the .env the engine and the server read at startup.
 //
 // It writes only the keys Compose needs at container start. Everything else goes to the settings table,
 // so it can be changed later without editing a file.
@@ -149,7 +149,7 @@ export const readHostDirsFromEnv = (envDir: string): { downloadsDir: string; inc
   };
 };
 
-// Updates only the slskd bind-mount folders in .env. Docker reads them at container start.
+// Updates the folder paths in .env. The engine reads them when it next starts.
 export const patchSlskdHostDirs = (
   envDir: string,
   dirs: { downloadsDir?: string; incompleteDir?: string },
@@ -217,7 +217,7 @@ const probeSlskd = async (connection: SlskdConnection, attempts: number, gapMs: 
       });
       if (response.ok) return true;
     } catch {
-      // The container is still starting, or Docker is not listening yet.
+      // The engine is still starting, or it is not listening yet.
     }
     await new Promise((resolve) => setTimeout(resolve, gapMs));
   }
@@ -242,8 +242,7 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   if (input.soulseekUsername.trim() === "") throw new Error("A Soulseek username is required.");
   if (input.soulseekPassword === "") throw new Error("A Soulseek password is required.");
 
-  // The container can only write into folders that already exist: Docker creates a missing bind
-  // source as root, which then belongs to nobody.
+  // The folders must exist before the engine can stage into them.
   for (const dir of [downloadsDir, incompleteDir, libraryDir]) mkdirSync(dir, { recursive: true });
 
   const envDir = options.dataDir ?? options.repoRoot;
@@ -308,34 +307,22 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
 
   let slskdReachable = false;
   if (input.startContainers) {
-    // Soulseek is a native process now, so there is no container to start for it. The shell restarts the server,
-    // and on the next boot it spawns slskd with the values just written here. Only Redis still needs Compose.
-    const compose = options.compose ?? ((args: string[]) => runCompose(options.repoRoot, args, envPath));
-    const up = await compose(["up", "-d"]);
-    if (!up.ok) {
-      // Leave the setup unfinished so the wizard can be retried once Docker is running.
-      return {
-        ok: false,
-        slskdReachable: false,
-        message: "Could not get things started. Make sure Docker is running, then press Check again.",
-        envPath,
-      };
-    }
+    // Nothing to start: Soulseek is the binary the app ships, and the live-update store is the app's own database.
+    // The shell restarts the server, and the next boot spawns slskd with the values just written here. This probe
+    // only reports whether an already-running engine answers.
     slskdReachable = await probe(connection);
   }
 
   writeSetting(db, ONBOARDING_DONE_KEY, "1");
-  // What Docker said belongs in the server log, which is where it already goes. The sentence the user reads says
-  // what happened and what to do about it.
   const message = input.startContainers
     ? slskdReachable
       ? "You are connected to Soulseek. One restart and you are ready to go."
-      : "Almost there \u2014 Soulseek has not answered yet. Give it a moment, then press Check again."
-    : "Saved. Start Docker, then restart darksoulseek.";
+      : "Saved. Soulseek starts on the next launch of darksoulseek."
+    : "Saved. Restart darksoulseek to begin.";
   return { ok: true, slskdReachable, message, envPath };
 };
 
-// Used by the Settings screen to re-check an existing install after the user fixes Docker or the router.
+// Used by the Settings screen to re-check an existing install after the user fixes the router.
 export const checkSlskdHealth = async (connection: SlskdConnection | null): Promise<boolean> => {
   if (connection === null) return false;
   return probeSlskd(connection, 1, 0);

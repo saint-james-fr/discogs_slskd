@@ -69,7 +69,7 @@ describe("health endpoint", () => {
   it("answers even when nothing is configured, which is what the launcher polls", async () => {
     const db = new DatabaseSync(":memory:");
     createSchema(db);
-    const app = buildApp(db, { config: baseConfig(), telemetry: createMemoryTelemetry(), redisStatus: () => "up" });
+    const app = buildApp(db, { config: baseConfig(), telemetry: createMemoryTelemetry() });
 
     const response = await app.inject({ method: "GET", url: "/api/health" });
     expect(response.statusCode).toBe(200);

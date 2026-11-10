@@ -1,47 +1,41 @@
-import { once } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { createSchema } from "../src/db/schema.ts";
 import { createClockStore, MAX_TICK_STEP_MS, SKIP_TICK_MS } from "../src/downloads/clock-store.ts";
-import { REDIS_GUARD_RETRY_MS } from "../src/downloads/redis-guard.ts";
-import { connectTestRedis } from "./helpers/redis-test.ts";
-import { createRedis } from "../src/live/stream.ts";
 
-// Real Redis, database 12. No other suite uses it, so flushing it is safe.
-const TEST_REDIS_URL = process.env["REDIS_TEST_CLOCK_URL"] ?? "redis://localhost:6380/12";
+// The offline-peer clock used to be Redis hashes. These assert the SQLite replacement keeps the two behaviours that
+// matter: time only accrues while the process runs, and an unreadable store pauses the clock instead of counting the
+// outage as offline time.
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("offline peer clock store", () => {
-  const redis = createRedis(TEST_REDIS_URL);
+  let db: DatabaseSync;
   let clock = 0;
   let logs: string[] = [];
 
   const storeAt = (startedAt: number) =>
-    createClockStore({ redis, now: () => clock, startedAt, log: (message) => logs.push(message) });
+    createClockStore({ db, now: () => clock, startedAt, log: (message) => logs.push(message) });
 
-  // Redis is "down" for the store once the client has closed its socket. Commands then fail at once.
-  const stopRedis = async () => {
-    const ended = once(redis, "end");
-    redis.disconnect();
-    await ended;
+  const accruedOf = (username: string): string | null => {
+    const row = db.prepare("SELECT accrued_ms FROM peer_skips WHERE username = ?").get(username) as
+      | { accrued_ms: number }
+      | undefined;
+    return row === undefined ? null : String(row.accrued_ms);
   };
 
-  beforeAll(async () => {
-    await connectTestRedis(redis);
-  });
-
-  beforeEach(async () => {
+  beforeEach(() => {
     clock = 0;
     logs = [];
-    await connectTestRedis(redis);
-    await redis.flushdb();
+    db = new DatabaseSync(":memory:");
+    createSchema(db);
   });
 
-  afterAll(() => {
-    redis.disconnect();
+  afterEach(() => {
+    db.close();
   });
 
   it("skips a peer until its window has accrued, one tick at a time", async () => {
@@ -68,7 +62,7 @@ describe("offline peer clock store", () => {
     clock += 2 * HOUR_MS;
     await store.tick();
 
-    expect(await redis.hget("peer-skip:ghost", "accruedMs")).toBe(String(MAX_TICK_STEP_MS));
+    expect(accruedOf("ghost")).toBe(String(MAX_TICK_STEP_MS));
     expect(await store.isSkipped("ghost")).toBe(true);
   });
 
@@ -79,7 +73,7 @@ describe("offline peer clock store", () => {
       clock += SKIP_TICK_MS;
       await first.tick();
     }
-    expect(await redis.hget("peer-skip:ghost", "accruedMs")).toBe("30000");
+    expect(accruedOf("ghost")).toBe("30000");
 
     // The app stops for two hours. Its next process starts counting from its own start.
     clock += 2 * HOUR_MS;
@@ -87,41 +81,42 @@ describe("offline peer clock store", () => {
     clock += SKIP_TICK_MS;
     await second.tick();
 
-    expect(await redis.hget("peer-skip:ghost", "accruedMs")).toBe("35000");
+    expect(accruedOf("ghost")).toBe("35000");
     expect(await second.isSkipped("ghost")).toBe(true);
   });
 
-  it("pauses during a Redis outage and resumes where it stopped", async () => {
+  it("pauses when the store cannot be written and resumes where it stopped", async () => {
     const store = storeAt(0);
     await store.skipPeer("ghost", HOUR_MS);
     clock += SKIP_TICK_MS;
     await store.tick();
-    expect(await redis.hget("peer-skip:ghost", "accruedMs")).toBe("5000");
+    expect(accruedOf("ghost")).toBe("5000");
 
-    await stopRedis();
+    // Dropping the table makes every statement fail, which is the analogue of a Redis outage.
+    db.exec("DROP TABLE peer_skips");
     clock += 10 * MINUTE_MS;
     await expect(store.tick()).resolves.toBeUndefined();
 
-    await connectTestRedis(redis);
-    await sleep(REDIS_GUARD_RETRY_MS + 50);
+    createSchema(db);
+    db.prepare("INSERT INTO peer_skips (username, accrued_ms, window_ms) VALUES ('ghost', 5000, ?)").run(HOUR_MS);
     clock += SKIP_TICK_MS;
     await store.tick();
     // The outage added nothing: only the 5 s since the last tick counts.
-    expect(await redis.hget("peer-skip:ghost", "accruedMs")).toBe("10000");
+    expect(accruedOf("ghost")).toBe("10000");
   });
 
-  it("fails open while Redis is stopped: nothing throws, the peer is not skipped, and one line is logged", async () => {
+  it("fails open on a storage failure: nothing throws, the peer is not skipped, and one line is logged", async () => {
     const store = storeAt(0);
     await store.skipPeer("ghost", HOUR_MS);
 
-    await stopRedis();
+    db.exec("DROP TABLE peer_skips");
     expect(await store.isSkipped("ghost")).toBe(false);
     expect(await store.isSkipped("ghost")).toBe(false);
     await expect(store.skipPeer("other", HOUR_MS)).resolves.toBeUndefined();
     expect(logs).toHaveLength(1);
 
-    await connectTestRedis(redis);
-    await sleep(REDIS_GUARD_RETRY_MS + 50);
+    createSchema(db);
+    await store.skipPeer("ghost", HOUR_MS);
     expect(await store.isSkipped("ghost")).toBe(true);
   });
 
@@ -151,5 +146,12 @@ describe("offline peer clock store", () => {
 
     expect(await store.remainingSkipMs("ghost")).toBe(HOUR_MS - 100_000);
     expect(await store.remainingSkipMs("nobody")).toBe(0);
+  });
+
+  it("lists the peers skipped right now", async () => {
+    const store = storeAt(0);
+    await store.skipPeer("alpha", HOUR_MS);
+    await store.skipPeer("beta", HOUR_MS);
+    expect((await store.skippedUsernames()).sort()).toEqual(["alpha", "beta"]);
   });
 });

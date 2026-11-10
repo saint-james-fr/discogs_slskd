@@ -152,7 +152,7 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         Tidy the library → Preview to see dangling paths.
       </p>
       <p>
-        Moving slskd’s download folders works the same way: set the new paths in Settings, restart so Docker picks up the
+        Moving slskd’s download folders works the same way: set the new paths in Settings, then restart so the engine picks up the
         bind mounts, then move any files from the old locations if you still need them.
       </p>
       <p>

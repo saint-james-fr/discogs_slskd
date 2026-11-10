@@ -115,7 +115,6 @@ import {
   type SetupInput,
 } from "./onboarding/setup.ts";
 import { pickFolder } from "./onboarding/folder-picker.ts";
-import { readPrerequisites } from "./onboarding/prerequisites.ts";
 import { cleanupLibrary } from "./library/cleanup.ts";
 import { fillMissingCovers, readCoverProgress } from "./library/cover-art.ts";
 import { fillMissingTags, readTagProgress } from "./library/file-tags.ts";
@@ -155,9 +154,6 @@ export type BuildAppOptions = {
   // Null unless DISCOGS_USERNAME and DISCOGS_TOKEN are set. Enrichment and sync then respond 503.
   // Injected so tests never reach the network.
   discogsClient?: DiscogsClient | null;
-  // Whether the live-event Redis is connected. The launcher polls /api/health, so it needs this to say
-  // "starting" instead of "broken". Absent in tests, which then report "unknown".
-  redisStatus?: () => "up" | "down" | "unknown";
   // Free space per folder. Defaults to the real disk; tests inject a fixed answer so they never depend on the host.
   freeSpace?: FreeSpaceReader;
   autoHunt?: AutoHuntOrchestrator | null;
@@ -365,7 +361,10 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const startup = readStartupStatus();
     return {
       ok: true,
-      redis: options.redisStatus?.() ?? "unknown",
+      // Kept for the launcher and older bundles, which read this field. There is no Redis any more: the live stream
+      // is a SQLite table in this same process, so "up" is a statement about the database it already queried.
+      redis: "up",
+      store: "sqlite",
       slskdConfigured: runtime.slskd !== null,
       needsSetup: readOnboardingState(db, repoRoot, { base: runtime }).needsSetup,
       startup,
@@ -1290,7 +1289,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/onboarding/prerequisites", async (request, reply) => {
     const denied = rejectRemote(request, reply);
     if (denied !== null) return denied;
-    return readPrerequisites();
+    // Nothing to check: Soulseek runs as the binary the app ships, and the live-update store is the app's own
+    // SQLite file. The route stays so an older browser bundle does not break against this server.
+    return { ok: true, checks: [] };
   });
 
   // Opens the native folder dialog on the machine running this app, and returns what was picked.

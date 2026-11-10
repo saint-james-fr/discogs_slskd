@@ -5,7 +5,7 @@ import { app, Menu, nativeImage, Tray, type BrowserWindow } from "electron";
 import { dataDir, installMetaFile, trayIcon } from "./paths.ts";
 
 // The macOS menu bar icon. It is the only thing that says "still running" once the window is closed, so it
-// exists from the moment the app is ready, before Docker or the server have answered.
+// exists from the moment the app is ready, before the engine or the server have answered.
 
 type Meta = { appVersion: string; lastLaunchedAt: string };
 
@@ -58,7 +58,7 @@ export const updateTrayTooltip = (
     starting: "darksoulseek — starting",
     ready: "darksoulseek — running",
     setup: "darksoulseek — setup needed",
-    "starting-failed": "darksoulseek — Docker not running",
+    "starting-failed": "darksoulseek — could not start",
     "engine-stopped": "darksoulseek — Soulseek engine stopped",
   };
   tray.setToolTip(labels[state]);

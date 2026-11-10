@@ -50,15 +50,6 @@ const requireEnv = (env: NodeJS.ProcessEnv, name: string): string => {
   return value;
 };
 
-// Where Redis listens. The fallback is the port docker-compose.yml publishes, because a fresh clone has
-// no .env yet: the setup wizard writes one, and the app has to be running to serve that wizard.
-const DEFAULT_REDIS_URL = "redis://localhost:6380";
-
-// The live-update event stream lives in Redis. A missing URL is not fatal: the client retries, and an
-// outage pauses the clocks rather than failing requests.
-export const requireRedisUrl = (env: NodeJS.ProcessEnv): string =>
-  env["REDIS_URL"]?.trim() || DEFAULT_REDIS_URL;
-
 export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
   const apiKey = env["SLSKD_API_KEY"]?.trim() ?? "";
   const slskdEnabled = apiKey !== "";

@@ -189,6 +189,37 @@ export const createSchema = (db: DatabaseSync): void => {
       message TEXT NOT NULL
     );
 
+    -- The live-change stream, formerly a Redis stream (XADD/XREAD). One row per emitChange; a browser that
+    -- reconnects replays the rows above the last id it saw, and gets a resync when it has fallen off the end.
+    -- Bounded by a trim every 100 inserts, not on every insert: the DELETE costs far more than the INSERT.
+    CREATE TABLE IF NOT EXISTS live_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      change TEXT NOT NULL
+    );
+
+    -- Per-download progress, formerly Redis hashes. Survives a restart, so a reload keeps showing progress.
+    -- ON DELETE CASCADE: removing a download row must not leave a sample nobody can expire.
+    CREATE TABLE IF NOT EXISTS download_telemetry (
+      download_id INTEGER PRIMARY KEY REFERENCES downloads(id) ON DELETE CASCADE,
+      batch_id TEXT NOT NULL,
+      bytes_transferred INTEGER,
+      percent_complete REAL,
+      speed_bps REAL,
+      progress_sampled_at TEXT,
+      slskd_state TEXT,
+      progress_changed_at TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    -- Peers skipped as offline, formerly a Redis set plus a hash each. accrued_ms only advances while the app runs,
+    -- so an outage never counts as offline time.
+    CREATE TABLE IF NOT EXISTS peer_skips (
+      username TEXT PRIMARY KEY,
+      accrued_ms INTEGER NOT NULL,
+      window_ms INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS bulk_jobs (
       id TEXT PRIMARY KEY,
       kind TEXT NOT NULL,

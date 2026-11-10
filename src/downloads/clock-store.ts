@@ -1,105 +1,117 @@
-import type { Redis } from "ioredis";
+import type { DatabaseSync } from "node:sqlite";
 
-import { assertAllOk, createRedisGuard } from "./redis-guard.ts";
-
-// Offline skips for peers. Each skipped peer has a hash with the time it has accrued and the window it must reach.
-// Ticks add the time, so the clock runs only while this process runs. A tick that cannot reach Redis adds nothing,
-// so the clock pauses during an outage (KTD1).
+// Offline skips for peers, formerly Redis hashes. A skipped peer accrues time while this process runs and is
+// skipped until that time reaches its window. A tick that cannot write adds nothing, so the clock pauses during an
+// outage rather than counting it (KTD1).
 
 export const SKIP_TICK_MS = 5_000;
 // A tick counts at most this much time. A longer gap inside a running process (a laptop sleep) is not offline time.
 export const MAX_TICK_STEP_MS = 10_000;
 
-const SKIP_SET = "peer-skips";
-const skipKey = (username: string): string => `peer-skip:${username}`;
-
 export type ClockStoreDeps = {
-  redis: Redis;
+  db: DatabaseSync;
   now: () => number;
   // The first tick counts from here, so time before this process started is never counted (R2).
   startedAt: number;
   log?: (message: string) => void;
 };
 
-// Every method resolves even when Redis fails. Reads fail open (not skipped), and writes are logged and dropped.
+// Every method resolves even when a write fails. Reads fail open (not skipped), and writes are logged and dropped.
 export type ClockStore = {
   skipPeer: (username: string, windowMs: number) => Promise<void>;
   clearSkips: (usernames: string[]) => Promise<void>;
-  // Returns how many skips were cleared, or null when Redis could not be reached (nothing was cleared).
+  // Returns how many skips were cleared, or null when the store could not be read (nothing was cleared).
   clearAllSkips: () => Promise<number | null>;
   // Time left on a peer's skip, 0 when it is not skipped.
   remainingSkipMs: (username: string) => Promise<number>;
   isSkipped: (username: string) => Promise<boolean>;
-  // Every peer skipped right now, in one read. A Redis failure yields an empty list, so callers fall open and treat
+  // Every peer skipped right now, in one read. A failed read yields an empty list, so callers fall open and treat
   // nobody as skipped (R17), exactly as remainingSkipMs does.
   skippedUsernames: () => Promise<string[]>;
   tick: () => Promise<void>;
 };
 
+type SkipRow = { username: string; accrued_ms: number; window_ms: number };
+
 export const createClockStore = (deps: ClockStoreDeps): ClockStore => {
-  const { redis, now } = deps;
+  const { db, now } = deps;
   const log = deps.log ?? ((message: string) => console.warn(message));
   let lastTickAt = deps.startedAt;
-  const attempt = createRedisGuard("Offline peer clock", log);
+  let down = false;
 
-  const removeSkip = (username: string) => redis.multi().del(skipKey(username)).srem(SKIP_SET, username);
+  const guard = <T>(fallback: T, work: () => T): Promise<T> => {
+    try {
+      const result = work();
+      down = false;
+      return Promise.resolve(result);
+    } catch (error) {
+      if (!down) log(`Offline peer clock paused: ${error instanceof Error ? error.message : String(error)}`);
+      down = true;
+      return Promise.resolve(fallback);
+    }
+  };
+
+  const readOne = db.prepare("SELECT accrued_ms, window_ms FROM peer_skips WHERE username = ?");
+  const readAll = db.prepare("SELECT username FROM peer_skips");
+  const upsertSkip = db.prepare(
+    `INSERT INTO peer_skips (username, accrued_ms, window_ms) VALUES (?, 0, ?)
+     ON CONFLICT(username) DO UPDATE SET accrued_ms = 0, window_ms = excluded.window_ms`,
+  );
+  const removeSkip = db.prepare("DELETE FROM peer_skips WHERE username = ?");
+  const accrue = db.prepare("UPDATE peer_skips SET accrued_ms = accrued_ms + ? WHERE username = ?");
+  const countSkips = db.prepare("SELECT COUNT(*) AS n FROM peer_skips");
 
   const remainingSkipMs = (username: string): Promise<number> =>
-    attempt(0, async () => {
-      const [accrued, windowMs] = await redis.hmget(skipKey(username), "accruedMs", "windowMs");
-      if (accrued === null || windowMs === null) return 0;
-      return Math.max(0, Number(windowMs) - Number(accrued));
+    guard(0, () => {
+      const row = readOne.get(username) as { accrued_ms: number; window_ms: number } | null;
+      if (row === null) return 0;
+      return Math.max(0, row.window_ms - row.accrued_ms);
     });
 
   return {
     skipPeer: (username, windowMs) =>
-      attempt(undefined, async () => {
-        assertAllOk(
-          await redis
-            .multi()
-            .hset(skipKey(username), { accruedMs: 0, windowMs })
-            .sadd(SKIP_SET, username)
-            .exec(),
-        );
+      guard(undefined, () => {
+        upsertSkip.run(username, windowMs);
       }),
 
     clearSkips: (usernames) =>
-      attempt(undefined, async () => {
-        if (usernames.length === 0) return;
-        const multi = redis.multi();
-        for (const username of usernames) multi.del(skipKey(username));
-        multi.srem(SKIP_SET, ...usernames);
-        assertAllOk(await multi.exec());
+      guard(undefined, () => {
+        for (const username of usernames) removeSkip.run(username);
       }),
 
     clearAllSkips: () =>
-      attempt<number | null>(null, async () => {
-        const peers = await redis.smembers(SKIP_SET);
-        if (peers.length === 0) return 0;
-        const multi = redis.multi();
-        for (const username of peers) multi.del(skipKey(username));
-        multi.srem(SKIP_SET, ...peers);
-        assertAllOk(await multi.exec());
-        return peers.length;
+      guard<number | null>(null, () => {
+        const count = (countSkips.get() as { n: number }).n;
+        db.exec("DELETE FROM peer_skips");
+        return count;
       }),
 
     remainingSkipMs,
     isSkipped: async (username) => (await remainingSkipMs(username)) > 0,
-    skippedUsernames: () => attempt<string[]>([], async () => redis.smembers(SKIP_SET)),
+    skippedUsernames: () =>
+      guard<string[]>([], () => (readAll.all() as { username: string }[]).map((row) => row.username)),
 
     tick: async () => {
       const current = now();
       const stepMs = Math.min(Math.max(current - lastTickAt, 0), MAX_TICK_STEP_MS);
       // Moves on even when the write fails, so an outage is never counted later.
       lastTickAt = current;
-      await attempt(undefined, async () => {
-        for (const username of await redis.smembers(SKIP_SET)) {
-          const accrued = await redis.hincrby(skipKey(username), "accruedMs", stepMs);
-          const windowMs = await redis.hget(skipKey(username), "windowMs");
-          // A skip cleared since the set was read leaves an accrued field with no window. Remove it too.
-          if (windowMs === null || accrued >= Number(windowMs)) {
-            assertAllOk(await removeSkip(username).exec());
+      if (stepMs <= 0) return;
+      await guard(undefined, () => {
+        const rows = db.prepare("SELECT username, accrued_ms, window_ms FROM peer_skips").all() as SkipRow[];
+        if (rows.length === 0) return;
+        // One transaction: a tick touches every skipped peer, and this runs every five seconds.
+        db.exec("BEGIN");
+        try {
+          for (const row of rows) {
+            const next = row.accrued_ms + stepMs;
+            if (next >= row.window_ms) removeSkip.run(row.username);
+            else accrue.run(stepMs, row.username);
           }
+          db.exec("COMMIT");
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
         }
       });
     },

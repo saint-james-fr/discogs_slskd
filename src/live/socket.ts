@@ -1,14 +1,13 @@
 import websocket from "@fastify/websocket";
 import type { FastifyInstance } from "fastify";
-import type { Redis } from "ioredis";
 import type { WebSocket } from "ws";
 
 import type { LiveChange } from "./events.ts";
-import { compareStreamIds, STREAM_KEY } from "./stream.ts";
+import type { LiveJournal } from "./journal.ts";
 
 const OPEN = 1; // WebSocket.OPEN
 const HEARTBEAT_MS = 30_000;
-const NO_EVENTS = "0-0";
+const NO_EVENTS = "0";
 
 export type LiveSocket = {
   // Called for every event the reader delivers, in stream order.
@@ -44,8 +43,8 @@ const parseClientMessage = (raw: string): ClientMessage | null => {
 };
 
 // Registers /api/live. Each browser says hello with the last event id it saw. The server replays what it missed,
-// or asks the browser to refetch (resync) when the stream no longer reaches back that far.
-export const registerLiveSocket = async (app: FastifyInstance, redis: Redis): Promise<LiveSocket> => {
+// or asks the browser to refetch (resync) when the journal no longer reaches back that far.
+export const registerLiveSocket = async (app: FastifyInstance, journal: LiveJournal): Promise<LiveSocket> => {
   await app.register(websocket);
   const clients = new Set<Client>();
 
@@ -58,29 +57,21 @@ export const registerLiveSocket = async (app: FastifyInstance, redis: Redis): Pr
     client.sentUpTo = id;
   };
 
-  const newestId = async (): Promise<string> => {
-    const [entry] = await redis.xrevrange(STREAM_KEY, "+", "-", "COUNT", 1);
-    return entry?.[0] ?? NO_EVENTS;
-  };
-
   const replay = async (client: Client, lastId: string | undefined): Promise<void> => {
     if (lastId === undefined) {
       // A fresh page loads its own data, so it needs no replay. It still gets live events from now on.
-      client.sentUpTo = await newestId();
+      client.sentUpTo = journal.newestId();
       return;
     }
-    const [oldest] = await redis.xrange(STREAM_KEY, "-", "+", "COUNT", 1);
-    const oldestId = oldest?.[0];
-    // The stream no longer reaches back to lastId, so some events were trimmed. Ask for a full refetch.
-    if (oldestId === undefined || compareStreamIds(oldestId, lastId) > 0) {
+    // The journal no longer reaches back to lastId, so some events were trimmed. Ask for a full refetch.
+    if (journal.isBeyondHorizon(lastId)) {
       send(client, { type: "resync" });
-      client.sentUpTo = await newestId();
+      client.sentUpTo = journal.newestId();
       return;
     }
-    const missed = await redis.xrange(STREAM_KEY, `(${lastId}`, "+");
     client.sentUpTo = lastId;
-    for (const [id, fields] of missed) {
-      sendChange(client, id, JSON.parse(fields[1] ?? "null") as LiveChange);
+    for (const { id, change } of journal.since(lastId)) {
+      sendChange(client, id, change);
     }
   };
 
@@ -88,12 +79,12 @@ export const registerLiveSocket = async (app: FastifyInstance, redis: Redis): Pr
     try {
       await replay(client, lastId);
     } catch {
-      // Redis is unreachable. The browser refetches, and live events resume when Redis returns.
+      // Storage is unreachable. The browser refetches, and live events resume when it returns.
       send(client, { type: "resync" });
-      client.sentUpTo = NO_EVENTS;
+      client.sentUpTo = "0";
     }
     for (const { id, change } of client.pending) {
-      if (compareStreamIds(id, client.sentUpTo) > 0) sendChange(client, id, change);
+      if (Number(id) > Number(client.sentUpTo)) sendChange(client, id, change);
     }
     client.pending = [];
     client.ready = true;
@@ -140,7 +131,7 @@ export const registerLiveSocket = async (app: FastifyInstance, redis: Redis): Pr
       for (const client of clients) {
         if (!client.ready) {
           client.pending.push({ id, change });
-        } else if (compareStreamIds(id, client.sentUpTo) > 0) {
+        } else if (Number(id) > Number(client.sentUpTo)) {
           sendChange(client, id, change);
         }
       }

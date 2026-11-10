@@ -2,28 +2,25 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useIntervalFn } from "@vueuse/core";
 
-import { checkSetup, fetchOnboarding, fetchPrerequisites, pickFolder, runSetup, type Prerequisite, type SetupCheck, type SetupState } from "../api.ts";
+import { checkSetup, fetchOnboarding, pickFolder, runSetup, type SetupCheck, type SetupState } from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import AppBrand from "./AppBrand.vue";
 import AppIcon from "./AppIcon.vue";
 
-// First launch. Step 0 checks what must exist, then four steps with only the important values: everything
+// First launch. Four steps with only the important values: everything
 // else has a working default. The one thing it cannot do is forward port 50300, so that step offers a
 // button that checks it instead.
 const emit = defineEmits<{ done: [] }>();
 
-const STEP_TITLES = ["Prerequisites", "Folders", "Soulseek", "Discogs", "Preferences"] as const;
-type Step = 0 | 1 | 2 | 3 | 4;
+const STEP_TITLES = ["Folders", "Soulseek", "Discogs", "Preferences"] as const;
+type Step = 0 | 1 | 2 | 3;
 
 const state = ref<SetupState | null>(null);
 const step = ref<Step>(0);
 const loadError = ref<string | null>(null);
 
-const prerequisites = ref<Prerequisite[]>([]);
-const prerequisitesOk = ref(true);
-const isCheckingPrerequisites = ref(true);
 
 const downloadsDir = ref("");
 const incompleteDir = ref("");
@@ -32,7 +29,7 @@ const soulseekUsername = ref("");
 const soulseekPassword = ref("");
 const discogsUsername = ref("");
 const discogsToken = ref("");
-// Step 4. Both are optional: the floor defaults to "anything", and the sync is a one-shot the user opts into.
+// Step 3. Both are optional: the floor defaults to "anything", and the sync is a one-shot the user opts into.
 const floorTier = ref<QualityTier | null>(null);
 const syncDiscogsNow = ref(false);
 // Prefilled at the default the app ships with, so the choice is a review rather than a blank box.
@@ -62,20 +59,6 @@ const FLOOR_CHOICES: { value: QualityTier | null; label: string }[] = [
   { value: "alac", label: "Lossless only" },
 ];
 
-// Soulseek itself is not checked here: slskd ships inside the app. Docker is still listed, because Redis runs in
-// a container, so this is a plain one-shot check with no background download to poll.
-const loadPrerequisites = async (): Promise<void> => {
-  isCheckingPrerequisites.value = true;
-  try {
-    const checked = await fetchPrerequisites();
-    prerequisites.value = checked.checks;
-    prerequisitesOk.value = checked.ok;
-  } catch (error) {
-    loadError.value = errorMessageFor(error, "Could not check the prerequisites.");
-  } finally {
-    isCheckingPrerequisites.value = false;
-  }
-};
 
 onMounted(async () => {
   try {
@@ -87,7 +70,6 @@ onMounted(async () => {
   } catch (error) {
     loadError.value = errorMessageFor(error, "Could not read the setup state.");
   }
-  await loadPrerequisites();
 });
 
 // A path that is not absolute would be created relative to the app's working directory, which is not
@@ -103,16 +85,15 @@ const soulseekValid = computed(
   () => soulseekUsername.value.trim() !== "" && soulseekPassword.value.trim() !== "",
 );
 
-// Step 0 needs Docker; the rest need their own fields. Discogs and Preferences are optional.
+// Every step needs its own fields. Discogs and Preferences are optional.
 const canContinue = computed(() => {
-  if (step.value === 0) return prerequisitesOk.value && !isCheckingPrerequisites.value;
   if (step.value === 1) return foldersValid.value;
   if (step.value === 2) return soulseekValid.value;
   return true;
 });
 
 const next = (): void => {
-  if (step.value < 4) step.value = (step.value + 1) as Step;
+  if (step.value < 3) step.value = (step.value + 1) as Step;
 };
 
 const back = (): void => {
@@ -220,7 +201,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
     <header class="page-header">
       <h1>Ready to hunt?</h1>
       <p class="muted intro">
-        About five minutes. Docker is the one piece you install yourself; the app handles the rest. You pick folders,
+        About five minutes. Everything runs inside the app; you pick folders,
         sign in to Soulseek, and set a few preferences. Nothing goes in a terminal.
       </p>
     </header>
@@ -231,7 +212,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
     <section v-if="result" class="block">
       <p :class="result.slskdReachable ? 'notice success' : 'notice'" role="status">{{ result.message }}</p>
       <p v-if="!result.slskdReachable" class="muted">
-        Everything you typed is saved. Start Docker, then press Check again. You will not have to fill this in twice.
+        Everything you typed is saved. Restart darksoulseek to finish, and you will not have to fill this in twice.
       </p>
       <!-- The server read .env before the wizard wrote it. Restarting is what connects it; the button
            does the whole thing, so there is nothing for the user to remember. -->
@@ -301,7 +282,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
           </li>
         </ol>
         <p class="muted">
-          Still closed? Give it two minutes and press again. Then make sure macOS's firewall is not blocking Docker
+          Still closed? Give it two minutes and press again. Then make sure macOS's firewall is not blocking darksoulseek
           (System Settings → Network → Firewall), and that the Mac is on the same Wi-Fi as when you reserved the
           address. You can also open the app anyway: everything except search results works, and this can be done
           later from Settings.
@@ -316,39 +297,8 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         </span>
       </nav>
 
-      <!-- Step 0: what has to exist first. Checked up front so a missing Docker is not found after the passwords. -->
+      <!-- Step 0: the folders. They must exist before a download can be staged into them. -->
       <section v-if="step === 0" class="block">
-        <p class="muted">
-          darksoulseek needs Docker to reach Soulseek. Install it once and the app handles the rest. Checking now so
-          nothing is typed twice.
-        </p>
-        <ul class="checks-list">
-          <li v-for="item in prerequisites" :key="item.id">
-            <span :class="item.ok ? 'tick' : 'cross'">{{ item.ok ? "✓" : "✕" }}</span>
-            <span class="check-body">
-              <strong>{{ item.label }}</strong>
-              <span class="muted">{{ item.detail }}</span>
-              <!-- The walkthrough is only useful while something is wrong, so a green check stays one line. -->
-              <ol v-if="!item.ok && item.steps.length > 0" class="howto">
-                <li v-for="(line, index) in item.steps" :key="index">{{ line }}</li>
-              </ol>
-              <!-- A failing check that needs installing says where. Opens in a new tab. -->
-              <a v-if="!item.ok && item.url" :href="item.url" target="_blank" rel="noreferrer noopener">
-                {{ item.id === "docker" ? "Download Docker Desktop" : "Open the download page" }}
-              </a>
-            </span>
-          </li>
-        </ul>
-        <div class="actions">
-          <button type="button" :disabled="isCheckingPrerequisites" @click="loadPrerequisites">
-            <AppIcon name="refresh" />
-            {{ isCheckingPrerequisites ? "Checking…" : "Check again" }}
-          </button>
-        </div>
-      </section>
-
-      <!-- Step 1: the folders. Docker creates a missing bind source as root, so they must exist first. -->
-      <section v-else-if="step === 1" class="block">
         <p class="muted">
           Where downloads arrive and where finished albums are filed. The defaults are fine on a Mac. Change them if
           you keep your music somewhere else.
@@ -390,8 +340,8 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         <p v-if="!foldersValid" class="error" role="alert">Each folder needs a full path, starting with a slash.</p>
       </section>
 
-      <!-- Step 2: the Soulseek account the app signs in with. A new username creates a new account. -->
-      <section v-else-if="step === 2" class="block">
+      <!-- Step 1: the Soulseek account the app signs in with. A new username creates a new account. -->
+      <section v-else-if="step === 1" class="block">
         <p class="muted">
           darksoulseek signs in to Soulseek with its own account. Pick a username you are not already using
           elsewhere. Whatever you type here becomes that account's password.
@@ -408,8 +358,8 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         <p v-if="!soulseekValid" class="error" role="alert">Enter a username and a password.</p>
       </section>
 
-      <!-- Step 3: Discogs, optional. Skipping is a normal choice, not a failure. -->
-      <section v-else-if="step === 3" class="block">
+      <!-- Step 2: Discogs, optional. Skipping is a normal choice, not a failure. -->
+      <section v-else-if="step === 2" class="block">
         <p class="muted">
           Optional. Connecting Discogs fills in genres, styles and cover art, and keeps your collection up to date.
           Create a personal access token on
@@ -437,7 +387,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         </label>
       </section>
 
-      <!-- Step 4: the two settings worth choosing now rather than discovering later. -->
+      <!-- Step 3: the two settings worth choosing now rather than discovering later. -->
       <section v-else class="block">
         <h2 class="howto-title">Preferences</h2>
         <p class="muted">
@@ -488,7 +438,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
 
       <div class="actions">
         <button v-if="step > 0" type="button" :disabled="isSubmitting" @click="back">Back</button>
-        <button v-if="step < 4" type="button" class="primary" :disabled="!canContinue" @click="next">Continue</button>
+        <button v-if="step < 3" type="button" class="primary" :disabled="!canContinue" @click="next">Continue</button>
         <template v-else-if="needsReplaceConfirm">
           <button type="button" class="danger" :disabled="isSubmitting" @click="submit(true)">
             Replace the existing account

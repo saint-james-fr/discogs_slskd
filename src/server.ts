@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { buildApp } from "./app.ts";
 import { createBulkWorkRunner, recoverInterruptedBulkWork } from "./bulk/bulk-work-runner.ts";
 import { createBatchRunner, recoverInterruptedWork } from "./batches/batch-runner.ts";
-import { loadConfig, requireRedisUrl } from "./config.ts";
+import { loadConfig } from "./config.ts";
 import { envFilePath } from "./paths.ts";
 import { openDatabase } from "./db/database.ts";
 import { runDeferredSchemaRepairs } from "./db/schema.ts";
@@ -13,14 +13,10 @@ import { createDownloadService, startDownloadPolling } from "./downloads/downloa
 import { createTelemetryStore } from "./downloads/telemetry-store.ts";
 import { emitChange, setChangePublisher } from "./live/events.ts";
 import { registerLiveSocket } from "./live/socket.ts";
-import {
-  createRedis,
-  createStreamPublisher,
-  READER_TIMEOUT_MS,
-  resyncOnFailure,
-  startStreamReader,
-  WRITER_COMMAND_TIMEOUT_MS,
-} from "./live/stream.ts";
+import { createLiveJournal } from "./live/journal.ts";
+import { migrateRedisState, type RawRedisKeys } from "./db/redis-migration.ts";
+import { readRedisState, stopRedisContainer } from "./db/redis-reader.ts";
+import { dataDir } from "./paths.ts";
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
 import { runPendingInitialSync } from "./discogs/startup-sync.ts";
@@ -31,39 +27,48 @@ import { finishEscalationAfterSearch, queueEscalationSearch } from "./downloads/
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
-// How long startup waits for Redis before carrying on. Long enough for a local connection to open, short enough that
-// a laptop without the container up still boots and shows the app.
-const REDIS_CONNECT_WAIT_MS = 300;
+// How often stale telemetry rows are dropped. A week is the Redis TTL the samples used to have.
+const TELEMETRY_SWEEP_MS = 60 * 60 * 1000;
 
 if (existsSync(envFilePath())) {
   process.loadEnvFile(envFilePath());
 }
 
 const baseConfig = loadConfig(process.env);
-const redisUrl = requireRedisUrl(process.env);
-// Writes and replays share one connection. The reader blocks on its own connection.
-const redis = createRedis(redisUrl, WRITER_COMMAND_TIMEOUT_MS);
-const streamReader = createRedis(redisUrl, READER_TIMEOUT_MS);
-// Awaited briefly, so the first clock tick does not run against a connection that is still opening: with the offline
-// queue off, that tick would log an outage that is not one. The wait is capped because ioredis keeps retrying rather
-// than rejecting while Redis is down, and a real outage must pause the clock, not block startup.
-const connectRedis = (client: typeof redis): Promise<void> =>
-  Promise.race([
-    client.connect().catch((error: unknown) => console.error("Redis connection failed, retrying", error)),
-    new Promise<void>((resolve) => setTimeout(resolve, REDIS_CONNECT_WAIT_MS)),
-  ]);
-await Promise.all([connectRedis(redis), connectRedis(streamReader)]);
-// Offline peer clock (KTD1). It counts only while this process runs.
-const clock = createClockStore({ redis, now: () => Date.now(), startedAt: Date.now() });
-startClockTicks(clock);
-// Live download progress (KTD5). Kept in Redis, so it survives a restart of this process.
-const telemetry = createTelemetryStore({ redis });
-// The socket starts later, so resync is bound then. Until then a failed publish has no browser to tell.
-let resyncBrowsers = (): void => {};
-setChangePublisher(resyncOnFailure(createStreamPublisher(redis), () => resyncBrowsers()));
 
 setStartupMessage("Opening library database…");
 const db = openDatabase(baseConfig.dbPath);
+
+// The live-change journal (formerly a Redis stream). Must exist before anything can emit.
+const journal = createLiveJournal(db);
+// A trim that a burst deferred is caught up here, so a restart cannot leave the table over its cap.
+journal.trim();
+
+// An install that had Redis gets its telemetry and skip windows copied across once. A fresh install has no Redis and
+// just writes the marker.
+const redisMigration = await migrateRedisState(db, {
+  dataDir: dataDir(),
+  readRedis: readRedisState,
+  stopRedis: stopRedisContainer,
+});
+if (redisMigration.kind === "failed") {
+  console.error(`Redis state could not be moved to SQLite: ${redisMigration.message}`);
+}
+let resyncBrowsers = (): void => {};
+// Every emit writes a journal row and broadcasts it. A failed write tells the browsers to refetch instead, which is
+// what the Redis path did when a publish failed.
+setChangePublisher(async (change) => {
+  const before = journal.newestId();
+  const id = journal.publish(change);
+  if (id === "0" && before !== "0") resyncBrowsers();
+});
+
+// Offline peer clock (KTD1). It counts only while this process runs.
+const clock = createClockStore({ db, now: () => Date.now(), startedAt: Date.now() });
+startClockTicks(clock);
+// Live download progress (KTD5). In the database, so it survives a restart of this process.
+const telemetry = createTelemetryStore({ db });
+
 setStartupMessage("Starting web API…");
 // .env is the seed, the database wins from the first boot on. Values stored by the setup wizard land here.
 seedRuntimeSettings(db, baseConfig);
@@ -154,15 +159,16 @@ const app = buildApp(db, {
   clock,
   discogsClient,
   autoHunt,
-  redisStatus: () => (redis.status === "ready" ? "up" : "down"),
 });
-const live = await registerLiveSocket(app, redis);
+const live = await registerLiveSocket(app, journal);
 resyncBrowsers = live.resyncAll;
-startStreamReader({
-  redis: streamReader,
-  onChange: live.broadcast,
-  onRecovered: live.resyncAll,
-});
+// One subscription: the journal already broadcasts in-process, so there is no reader loop to start.
+journal.subscribe(({ id, change }) => live.broadcast(id, change));
+
+// Telemetry rows nobody has refreshed in a week are dropped on the same kind of timer the stream trim uses.
+const telemetrySweep = setInterval(() => void telemetry.sweep(), TELEMETRY_SWEEP_MS);
+telemetrySweep.unref();
+void telemetry.sweep();
 
 // Runs at most once, and only when the setup wizard asked for it. On request, not on every launch: after this,
 // the collection is updated from Settings.

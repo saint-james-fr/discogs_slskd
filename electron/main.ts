@@ -3,9 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from "electron";
 
-import { dockerAvailable, ensureDockerOnPath, stackIsRunning, startStack } from "./docker.ts";
-import { appPort, dataDir, envFile, resourcesDir } from "./paths.ts";
-import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
+import { appPort, dataDir, envFile, resourcesDir } from "./paths.ts";import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
 import {
   isSlskdRunning,
   slskdRuntime,
@@ -152,10 +150,6 @@ const boot = async (): Promise<void> => {
   if (tray !== null) updateTrayTooltip(tray, "starting");
   setSplashStatus("Starting…");
 
-  // Finder gives this process launchd's PATH, which has no Docker in it. Add it before any check, and pass the
-  // result down: the server child inherits process.env, so its own `docker` calls get the same fix.
-  ensureDockerOnPath();
-
   const slskd = slskdRuntime(resourcesDir(), dataDir());
   const slskdTask = (async (): Promise<"ok" | "failed" | "not_configured"> => {
     if (!existsSync(envFile())) return "not_configured";
@@ -174,23 +168,9 @@ const boot = async (): Promise<void> => {
   }
 
   const healthUrl = `${serverUrl}/api/health`;
-  // Redis is the only container left, so the stack check stays, but it no longer gates Soulseek.
-  const redisTask = (async (): Promise<boolean> => {
-    const available = await dockerAvailable();
-    if (!available) return false;
-    if (!existsSync(envFile())) return true;
-    if (await stackIsRunning()) return true;
-    setSplashStatus("Starting Redis…");
-    return (await startStack()).ok;
-  })();
-
   let healthy = false;
   let slskdState: "ok" | "failed" | "not_configured" = "not_configured";
-  [slskdState, , healthy] = await Promise.all([
-    slskdTask,
-    redisTask,
-    pollHealth(healthUrl, 45_000, setSplashStatus),
-  ]);
+  [slskdState, healthy] = await Promise.all([slskdTask, pollHealth(healthUrl, 45_000, setSplashStatus)]);
   // A stale pid can be alive while startup is still wedged or never bound the port; restart once.
   if (!healthy) {
     setSplashStatus("Restarting server…");

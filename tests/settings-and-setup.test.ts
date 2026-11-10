@@ -207,7 +207,7 @@ describe("applySetup", () => {
     expect(existsSync(join(repoRoot, ".env"))).toBe(false);
   });
 
-  it("starts the containers and probes slskd when asked", async () => {
+  it("probes slskd when asked, and starts nothing", async () => {
     const calls: string[][] = [];
     const result = await applySetup(db, { ...input(repoRoot), startContainers: true }, {
       repoRoot,
@@ -217,7 +217,8 @@ describe("applySetup", () => {
       },
       probe: async () => true,
     });
-    expect(calls[0]).toEqual(["up", "-d"]);
+    // There is no container to start any more: the engine is the binary the app ships, spawned on the next boot.
+    expect(calls).toEqual([]);
     expect(result.slskdReachable).toBe(true);
   });
 

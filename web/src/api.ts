@@ -411,22 +411,6 @@ export type SetupCheck = { slskd: boolean; port: { reachable: boolean; detail: s
 
 export const checkSetup = (): Promise<SetupCheck> => postJson("/api/onboarding/check");
 
-// One entry per thing that must exist before setup can start. `url` is where to install it, and
-// `steps` is the same fix as a numbered walkthrough, shown only while the check fails.
-export type Prerequisite = {
-  // Soulseek is no longer a prerequisite: slskd ships in the app. Docker remains for the Redis container.
-  id: "docker" | "daemon";
-  label: string;
-  ok: boolean;
-  detail: string;
-  steps: string[];
-  url?: string;
-};
-
-export type Prerequisites = { ok: boolean; checks: Prerequisite[] };
-
-export const fetchPrerequisites = (): Promise<Prerequisites> => getJson("/api/onboarding/prerequisites");
-
 // Opens the native folder dialog on the server's machine. Blocks until the user picks or cancels,
 // so there is no timeout: the dialog is waiting for a human, not the other way round.
 export type PickFolderResult =
