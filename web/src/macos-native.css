@@ -9,6 +9,7 @@
   --surface-pressed: color-mix(in srgb, var(--fg) 12%, transparent);
   --vibrancy-rail: color-mix(in srgb, var(--chrome) 78%, transparent);
   --vibrancy-bar: color-mix(in srgb, var(--panel) 82%, transparent);
+  --modal-scrim: color-mix(in srgb, var(--bg) 36%, transparent);
   --shadow-sm:
     0 0 0 0.5px color-mix(in srgb, var(--fg) 6%, transparent),
     0 1px 2px color-mix(in srgb, #000 6%, transparent);
@@ -584,4 +585,20 @@ button.primary:disabled {
   background: var(--accent-soft);
   border-color: var(--accent-line);
   font-weight: 600;
+}
+
+/* Full-screen scrim behind centered modals (resolution dialog, command palette). Light tint + blur, not a flat wash. */
+.modal-backdrop {
+  background: var(--modal-scrim);
+  backdrop-filter: saturate(150%) blur(24px);
+  -webkit-backdrop-filter: saturate(150%) blur(24px);
+}
+
+.modal-sheet {
+  background: var(--vibrancy-bar);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
 }

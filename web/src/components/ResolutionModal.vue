@@ -212,8 +212,8 @@ const fileMeta = (file: ResolutionFile): string =>
 
 <template>
   <Teleport to="body">
-    <div class="backdrop" role="presentation">
-      <section ref="modalRef" class="modal" role="dialog" aria-modal="true" aria-labelledby="resolution-title">
+    <div class="backdrop modal-backdrop" role="presentation">
+      <section ref="modalRef" class="modal modal-sheet" role="dialog" aria-modal="true" aria-labelledby="resolution-title">
       <header class="modal-header">
         <div>
           <h2 id="resolution-title">{{ heading }}</h2>
@@ -361,20 +361,11 @@ const fileMeta = (file: ResolutionFile): string =>
   justify-content: center;
   padding: 24px 16px;
   z-index: 55;
-  background: color-mix(in srgb, var(--bg) 52%, transparent);
-  backdrop-filter: saturate(150%) blur(20px);
-  -webkit-backdrop-filter: saturate(150%) blur(20px);
 }
 .modal {
   width: min(1440px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  background: var(--vibrancy-bar);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border-radius: var(--r-lg);
-  border: 0.5px solid var(--hairline-strong);
-  box-shadow: var(--shadow-lg);
   padding: 16px 20px;
 }
 .modal-header {

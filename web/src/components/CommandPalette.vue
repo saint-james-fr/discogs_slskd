@@ -97,8 +97,8 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
 <template>
   <Teleport to="body">
     <!-- Same overlay as the resolution modal: always painted, however the palette got focus. -->
-    <div v-if="open" class="command-backdrop" role="presentation" @click.self="close">
-      <div class="command-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div v-if="open" class="command-backdrop modal-backdrop" role="presentation" @click.self="close">
+      <div class="command-palette modal-sheet" role="dialog" aria-modal="true" aria-label="Command palette">
         <label class="command-search">
           <AppIcon name="search" />
           <input
@@ -146,9 +146,6 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   align-items: flex-start;
   justify-content: center;
   padding: 18vh 16px 24px;
-  background: color-mix(in srgb, var(--bg) 52%, transparent);
-  backdrop-filter: saturate(150%) blur(20px);
-  -webkit-backdrop-filter: saturate(150%) blur(20px);
 }
 
 /* Opened via ⌘K — no enter/exit motion (high-frequency keyboard action). */
@@ -159,12 +156,6 @@ useEventListener(window, "keydown", (event: KeyboardEvent) => {
   max-height: 100%;
   overflow: auto;
   padding: 8px;
-  border: 0.5px solid var(--hairline-strong);
-  border-radius: var(--r-lg);
-  background: var(--vibrancy-bar);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  box-shadow: var(--shadow-lg);
 }
 
 .command-search {
