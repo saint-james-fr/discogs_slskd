@@ -31,7 +31,7 @@ import { readVolumeReachability, requireReachableVolumes, volumeOutageMessage } 
 import { readStartupStatus } from "./startup-status.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
 import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
-import { readPendingTelemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
+import { readPendingTelemetry, type Telemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
 import { readBuildInfo } from "./build-info.ts";
@@ -44,6 +44,7 @@ import {
   listFacetSummary,
   listReleases,
   listReleasesNeedsLiveDownloads,
+  releaseIdsForListPage,
   SORT_KEYS,
   isSortKey,
   type DecadeFilter,
@@ -1462,14 +1463,25 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       ...(huntQueue ? { huntQueue: true } : {}),
     };
     const needsLiveDownloads = listReleasesNeedsLiveDownloads(listQuery);
-    const telemetry = needsLiveDownloads
-      ? await readPendingTelemetry(db, options.telemetry)
-      : new Map();
-    // The row's quality flag must name the source Download best would really send, so the peers the bulk skips as
-    // offline are skipped here too. One Redis set read per page; no clock means nobody is skipped.
-    const offlinePeers = new Set(await (options.clock?.skippedUsernames() ?? []));
+    const liveScope = needsLiveDownloads ? { releaseIds: releaseIdsForListPage(db, listQuery) } : undefined;
+    const [telemetry, offlinePeersList] = needsLiveDownloads
+      ? await Promise.all([
+          readPendingTelemetry(
+            db,
+            options.telemetry,
+            liveScope !== undefined && liveScope.releaseIds.length > 0 ? liveScope : undefined,
+          ),
+          options.clock?.skippedUsernames() ?? Promise.resolve([]),
+        ])
+      : [new Map<number, Telemetry>(), [] as string[]];
+    const offlinePeers = new Set(offlinePeersList);
     const movesOn = needsLiveDownloads
-      ? await movesOnByDownload(db, options.clock, telemetry)
+      ? await movesOnByDownload(
+          db,
+          options.clock,
+          telemetry,
+          liveScope !== undefined && liveScope.releaseIds.length > 0 ? liveScope : undefined,
+        )
       : new Map();
     const result = listReleases(db, listQuery, telemetry, movesOn, offlinePeers);
     // A row the peer median flagged as short cannot be settled without the release's own track count. Fetch those

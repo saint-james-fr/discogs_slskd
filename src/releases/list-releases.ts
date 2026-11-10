@@ -834,6 +834,41 @@ const pickDetails = (source: Map<number, string>, releaseIds: number[]): Map<num
   return picked;
 };
 
+/** Release ids on the current list page — scopes live-download Redis reads on GET /api/releases. */
+export const releaseIdsForListPage = (db: DatabaseSync, query: ListReleasesQuery): number[] => {
+  const huntQueue = query.huntQueue === true;
+  const listQuery: ListReleasesQuery = huntQueue
+    ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
+    : query;
+  if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
+    const snapshot = waitingLaneSnapshot(db, new Set());
+    const memberSet = listQuery.lane === "contested" ? snapshot.contested : snapshot.below;
+    return sortedReleaseIdsPage(db, [...memberSet], listQuery.sort, listQuery.limit, listQuery.offset);
+  }
+  const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
+  const laneClauses =
+    listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane, maxAutoRetryAttempts);
+  const baseClauses =
+    listQuery.lane === undefined
+      ? [IN_COLLECTION, ...baseClausesOf(listQuery)]
+      : [IN_COLLECTION, ...laneClauses, ...searchClause(listQuery.q), ...letterClause(listQuery.letter)];
+  const filtered =
+    listQuery.lane === undefined
+      ? selectionWhere(listQuery)
+      : whereOf([
+          ...baseClauses,
+          ...decadeClause(listQuery.decades),
+          ...tagClause("genres", listQuery.genres),
+          ...tagClause("styles", listQuery.styles),
+        ]);
+  const rows = db
+    .prepare(
+      `SELECT release_id FROM releases ${filtered.where} ORDER BY ${orderByOf(listQuery.sort)} LIMIT ? OFFSET ?`,
+    )
+    .all(...filtered.params, listQuery.limit, listQuery.offset) as { release_id: number }[];
+  return rows.map((row) => row.release_id);
+};
+
 export const listReleases = (
   db: DatabaseSync,
   query: ListReleasesQuery,

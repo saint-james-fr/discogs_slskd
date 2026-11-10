@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { autoHuntCounts, selectIdsForHuntStatuses } from "../src/auto-hunt/eligibility.ts";
-import { listFacetSummary, listReleases } from "../src/releases/list-releases.ts";
+import { listFacetSummary, listReleases, releaseIdsForListPage } from "../src/releases/list-releases.ts";
 import type { Telemetry } from "../src/downloads/telemetry-store.ts";
 import { createSchema, DOWNLOAD_STATE, RELEASE_STATUS } from "../src/db/schema.ts";
 import { coverCompletedRows } from "../src/downloads/reconcile-completed.ts";
@@ -134,6 +134,18 @@ describe("perf: facet summary", () => {
     expect(summary.decadeCounts).toEqual(full.decadeCounts);
     expect(summary.genreCounts).toEqual(full.genreCounts);
     expect(summary.styleCounts).toEqual(full.styleCounts);
+  });
+});
+
+describe("perf: list page release ids", () => {
+  it("matches the hydrated page for a simple filter", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seedCollection(db, 120);
+    const query = { limit: 25, offset: 10, includeFacets: false };
+    const ids = releaseIdsForListPage(db, query);
+    const page = listReleases(db, query, new Map());
+    expect(ids).toEqual(page.items.map((row) => row.releaseId));
   });
 });
 
