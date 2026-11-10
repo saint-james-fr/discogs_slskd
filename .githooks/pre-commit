@@ -11,5 +11,6 @@ if [ -s "$NVM_DIR/nvm.sh" ]; then
   nvm use --silent
 fi
 
-yarn test:critical
-yarn typecheck
+# npm ships with the nvm Node above; global yarn may live on another major.
+npm run test:critical --silent
+npm run typecheck --silent
