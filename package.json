@@ -1,6 +1,6 @@
 {
   "name": "darksoulseek",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -24,7 +24,7 @@
     "build:all": "bash scripts/build-all.sh",
     "verify:packaged-boot": "tsx scripts/verify-packaged-boot.ts",
     "verify:release": "tsx scripts/verify-release.ts",
-    "test": "tsx scripts/ensure-test-redis.ts && vitest run",
+    "test": "vitest run",
     "test:critical": "vitest run tests/critical-paths.test.ts",
     "hooks:install": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.web.json",
@@ -38,7 +38,6 @@
     "chart.js": "^4.5.0",
     "csv-parse": "^7.0.3",
     "fastify": "^5.12.7",
-    "ioredis": "^6.0.0",
     "vue": "^3.5.44",
     "wavefile": "^11.0.0"
   },
