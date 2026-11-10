@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from "electron";
 
-import { dockerAvailable, ensureDockerOnPath, startStack } from "./docker.ts";
+import { dockerAvailable, ensureDockerOnPath, stackIsRunning, startStack } from "./docker.ts";
 import { appPort, dataDir, envFile } from "./paths.ts";
 import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
 import { readPackagedBuildInfo } from "./build-info.ts";
@@ -25,7 +25,7 @@ let splashShownAt = 0;
 let splashStatusPending: string | null = null;
 let splashDomReady = false;
 
-const SPLASH_MIN_MS = 800;
+const SPLASH_MIN_MS = 400;
 
 const windowBackground = (): string => (nativeTheme.shouldUseDarkColors ? "#1c1c1e" : "#f5f5f7");
 
@@ -146,22 +146,25 @@ const boot = async (): Promise<void> => {
   // result down: the server child inherits process.env, so its own `docker` calls get the same fix.
   ensureDockerOnPath();
 
-  // Before the wizard has run there is no .env, and compose cannot start a stack from nothing. The wizard
-  // starts the containers itself once it has written one.
-  setSplashStatus("Checking Docker…");
-  let dockerOk = await dockerAvailable();
-  if (dockerOk && existsSync(envFile())) {
-    setSplashStatus("Starting Soulseek and Redis…");
-    const up = await startStack();
-    dockerOk = up.ok;
-  }
-
   if (!isServerRunning()) {
     setSplashStatus("Starting server…");
     startServer();
   }
+
   const healthUrl = `${serverUrl}/api/health`;
-  let healthy = await pollHealth(healthUrl, 45_000, setSplashStatus);
+  const dockerTask = (async (): Promise<boolean> => {
+    setSplashStatus("Checking Docker…");
+    const available = await dockerAvailable();
+    if (!available) return false;
+    if (!existsSync(envFile())) return true;
+    if (await stackIsRunning()) return true;
+    setSplashStatus("Starting Soulseek and Redis…");
+    return (await startStack()).ok;
+  })();
+
+  let healthy = false;
+  let dockerOk = false;
+  [dockerOk, healthy] = await Promise.all([dockerTask, pollHealth(healthUrl, 45_000, setSplashStatus)]);
   // A stale pid can be alive while startup is still wedged or never bound the port; restart once.
   if (!healthy) {
     setSplashStatus("Restarting server…");

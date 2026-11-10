@@ -25,6 +25,20 @@ export type FinalizeResult = {
 
 const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
 
+const libraryFileForTrack = (db: DownloadDeps["db"], releaseId: number, remoteFilename: string): string | null => {
+  const want = baseNameOf(remoteFilename);
+  const rows = db
+    .prepare("SELECT path FROM library_files WHERE release_id = ?")
+    .all(releaseId) as { path: string }[];
+  // Basename match is enough: finalize already gated the volume, and re-statting remote library
+  // paths here repeats the poll-time freeze we just removed from reconcile.
+  for (const row of rows) {
+    const name = row.path.split(/[\\/]/).pop() ?? row.path;
+    if (name === want) return row.path;
+  }
+  return null;
+};
+
 // Rename is a move on one volume. Across volumes it falls back to copy and delete.
 const moveFile = (source: string, target: string): void => {
   try {
@@ -39,9 +53,19 @@ const moveFile = (source: string, target: string): void => {
   }
 };
 
+const mayIgnoreFsError = (error: unknown): boolean =>
+  error instanceof Error &&
+  "code" in error &&
+  (error.code === "EPERM" || error.code === "EACCES" || error.code === "EBUSY");
+
 export const removeIfEmpty = (path: string): void => {
-  if (existsSync(path) && readdirSync(path).length === 0) {
-    rmdirSync(path);
+  try {
+    if (existsSync(path) && readdirSync(path).length === 0) {
+      rmdirSync(path);
+    }
+  } catch (error) {
+    if (mayIgnoreFsError(error)) return;
+    throw error;
   }
 };
 
@@ -105,8 +129,17 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
   // Check every file that still has to move before the library is touched, so a missing file cannot
   // cost the earlier download.
   const pending: { row: MoveRow; source: string }[] = [];
+  const now = new Date().toISOString();
   for (const row of rows) {
+    const alreadyFiled = libraryFileForTrack(db, releaseId, row.remote_filename);
+    if (alreadyFiled !== null) {
+      if (row.local_path !== alreadyFiled) {
+        db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(alreadyFiled, now, row.id);
+      }
+      continue;
+    }
     if (row.local_path !== null && existsSync(row.local_path)) continue;
+
     if (row.staging_dir === null) {
       throw new Error(`Download ${row.id} has no staging folder`);
     }

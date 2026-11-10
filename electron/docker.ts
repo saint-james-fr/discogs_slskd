@@ -55,4 +55,40 @@ export const dockerAvailable = (): Promise<boolean> =>
 // --remove-orphans clears containers left behind by a renamed service. No -v: volumes survive.
 export const startStack = (): Promise<ComposeResult> => run(["up", "-d", "--remove-orphans"]);
 
+const stackServices = ["redis", "slskd"] as const;
+
+// Skips a slow `compose up` on every launch when the stack is already running.
+export const stackIsRunning = (): Promise<boolean> =>
+  new Promise((resolve) => {
+    execFile(
+      "docker",
+      [
+        "compose",
+        "--project-name",
+        composeProject,
+        "--env-file",
+        envFile(),
+        "ps",
+        "--status",
+        "running",
+        "--format",
+        "{{.Service}}",
+      ],
+      { cwd: composeDir(), timeout: 10_000, env: { ...process.env, SLSKD_STATE_HOST_DIR: join(dataDir(), "data", "slskd"), SLSKD_ENV_FILE: envFile() } },
+      (error, stdout) => {
+        if (error !== null) {
+          resolve(false);
+          return;
+        }
+        const running = new Set(
+          stdout
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line !== ""),
+        );
+        resolve(stackServices.every((name) => running.has(name)));
+      },
+    );
+  });
+
 export const stopStack = (): Promise<ComposeResult> => run(["stop"]);

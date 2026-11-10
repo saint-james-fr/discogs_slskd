@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 
@@ -39,7 +39,7 @@ const readArgApp = (): string | null => {
 
 const layout = (): Layout => {
   const app = readArgApp();
-  if (app !== null) return layoutFromApp(app);
+  if (app !== null) return layoutFromApp(resolve(app));
   return layoutFromDist();
 };
 

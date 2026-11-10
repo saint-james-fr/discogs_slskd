@@ -31,7 +31,7 @@ import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 const DOWNLOAD_POLL_MS = 3_000;
 // How long startup waits for Redis before carrying on. Long enough for a local connection to open, short enough that
 // a laptop without the container up still boots and shows the app.
-const REDIS_CONNECT_WAIT_MS = 1_000;
+const REDIS_CONNECT_WAIT_MS = 300;
 
 if (existsSync(envFilePath())) {
   process.loadEnvFile(envFilePath());
@@ -163,8 +163,6 @@ if (!config.slskd) {
 setImmediate(() => {
   void (async () => {
     try {
-      await runDeferredSchemaRepairs(db, setStartupMessage);
-      emitChange({ kind: "collection" });
       setStartupMessage("Resuming searches and downloads…");
       recoverInterruptedWork(db);
       batchRunner?.resume();
@@ -179,9 +177,11 @@ setImmediate(() => {
           console.error("Download poll failed", error);
         });
       }
+      finishStartup();
+      await runDeferredSchemaRepairs(db, setStartupMessage);
+      emitChange({ kind: "collection" });
     } catch (error: unknown) {
       console.error("Deferred startup failed", error);
-    } finally {
       finishStartup();
     }
   })();

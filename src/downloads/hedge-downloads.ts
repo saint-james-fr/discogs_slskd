@@ -258,22 +258,34 @@ const hedgeOne = async (deps: DownloadDeps, primary: PrimaryRow): Promise<void> 
   });
 };
 
+type MovesOnScope = { releaseId: number } | { releaseIds: readonly number[] };
+
+const queuedPrimaries = (db: DatabaseSync, scope?: MovesOnScope): PrimaryRow[] => {
+  const base = `SELECT d.id, d.release_id, d.slskd_batch_id, c.peer_username, cf.remote_filename
+       FROM downloads d
+       JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       JOIN candidates c ON c.id = cf.candidate_id
+       WHERE d.state = 'queued' AND d.hedge_of IS NULL`;
+  if (scope === undefined) {
+    return db.prepare(base).all() as PrimaryRow[];
+  }
+  if ("releaseId" in scope) {
+    return db.prepare(`${base} AND d.release_id = ?`).all(scope.releaseId) as PrimaryRow[];
+  }
+  if (scope.releaseIds.length === 0) return [];
+  const marks = scope.releaseIds.map(() => "?").join(", ");
+  return db.prepare(`${base} AND d.release_id IN (${marks})`).all(...scope.releaseIds) as PrimaryRow[];
+};
+
 // When each queued file moves on, for the countdown. Only queued files have one. A file whose clock has not
 // started (Redis is down, or the first poll has not seen it) reads as paused.
 export const movesOnByDownload = async (
   db: DatabaseSync,
   clock: ClockStore | undefined,
   telemetry: Map<number, Telemetry>,
+  scope?: MovesOnScope,
 ): Promise<Map<number, QueuedMovesOn>> => {
-  const queued = db
-    .prepare(
-      `SELECT d.id, d.release_id, d.slskd_batch_id, c.peer_username, cf.remote_filename
-       FROM downloads d
-       JOIN candidate_files cf ON cf.id = d.candidate_file_id
-       JOIN candidates c ON c.id = cf.candidate_id
-       WHERE d.state = 'queued' AND d.hedge_of IS NULL`,
-    )
-    .all() as PrimaryRow[];
+  const queued = queuedPrimaries(db, scope);
   const hedgeOn = loadHedgeEnabled(db);
   const result = new Map<number, QueuedMovesOn>();
   for (const primary of queued) {

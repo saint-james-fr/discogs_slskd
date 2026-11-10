@@ -291,6 +291,10 @@ const refreshMp3Tiers = (db: DatabaseSync): void => {
 
 // Older databases recorded one expiry row per poll for the same download. Keep the first row and enforce one per file.
 const dedupePeerQueueExpiries = (db: DatabaseSync): void => {
+  const indexed = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'peer_queue_expiries_download_idx'")
+    .get();
+  if (indexed !== undefined) return;
   db.exec(`
     DELETE FROM peer_queue_expiries
     WHERE id NOT IN (SELECT MIN(id) FROM peer_queue_expiries GROUP BY download_id)

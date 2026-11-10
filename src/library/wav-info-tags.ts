@@ -1,7 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { WaveFile } from "wavefile";
+import wavefile from "wavefile";
 
 import { isTagEmpty, type LogicalTagPatch } from "./tag-patch.ts";
+
+const { WaveFile } = wavefile;
 
 type WavInfoField = "INAM" | "IART" | "IPRD" | "IGNR" | "ICMT" | "ICRD";
 

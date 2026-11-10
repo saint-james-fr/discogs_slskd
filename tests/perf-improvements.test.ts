@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { autoHuntCounts, selectIdsForHuntStatuses } from "../src/auto-hunt/eligibility.ts";
 import { listFacetSummary, listReleases } from "../src/releases/list-releases.ts";
 import type { Telemetry } from "../src/downloads/telemetry-store.ts";
-import { createSchema, RELEASE_STATUS } from "../src/db/schema.ts";
+import { createSchema, DOWNLOAD_STATE, RELEASE_STATUS } from "../src/db/schema.ts";
+import { coverCompletedRows } from "../src/downloads/reconcile-completed.ts";
 import { selectionWhere } from "../src/releases/list-releases.ts";
 
 const COLLECTION_SIZE = 50_000;
@@ -133,5 +134,51 @@ describe("perf: facet summary", () => {
     expect(summary.decadeCounts).toEqual(full.decadeCounts);
     expect(summary.genreCounts).toEqual(full.genreCounts);
     expect(summary.styleCounts).toEqual(full.styleCounts);
+  });
+});
+
+describe("perf: poll-time coverCompletedRows", () => {
+  it("does not walk completed downloads on already-downloaded releases", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const now = "2026-01-01T00:00:00.000Z";
+    db.exec("BEGIN");
+    for (let id = 1; id <= 200; id += 1) {
+      db.prepare(
+        `INSERT INTO releases (
+          release_id, catalog_number, artist, artist_normalized, title, status, in_collection, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      ).run(id, `C-${id}`, `A ${id}`, `A ${id}`, `T ${id}`, RELEASE_STATUS.downloaded, now, now);
+      db.prepare(
+        `INSERT INTO searches (id, release_id, slskd_search_id, query, state, started_at, finished_at)
+         VALUES (?, ?, ?, 'q', 'completed', ?, ?)`,
+      ).run(id, id, `s-${id}`, now, now);
+      db.prepare(
+        `INSERT INTO candidates (
+          id, search_id, release_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength
+        ) VALUES (?, ?, ?, 'peer', 'dir', 1, 1, 'flac', 1, 'album')`,
+      ).run(id, id, id);
+      db.prepare(
+        `INSERT INTO candidate_files (id, candidate_id, remote_filename, size, extension) VALUES (?, ?, ?, 1, 'flac')`,
+      ).run(id, id, `${id}.flac`);
+      db.prepare(
+        `INSERT INTO downloads (id, release_id, candidate_file_id, state, staging_dir, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(id, id, id, DOWNLOAD_STATE.completed, `release-${id}/batch`, now);
+    }
+    db.exec("COMMIT");
+
+    const deps = {
+      db,
+      downloadsDir: "/tmp/unused",
+      libraryDir: "/tmp/unused",
+      client: null as never,
+      telemetry: null as never,
+      clock: null as never,
+    };
+    const ms = timeMs(() => {
+      expect(coverCompletedRows(deps)).toEqual([]);
+    });
+    expect(ms).toBeLessThan(25);
   });
 });

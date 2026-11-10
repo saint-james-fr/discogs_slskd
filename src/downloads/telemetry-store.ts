@@ -117,10 +117,40 @@ export const telemetryFor = (
   return sample !== undefined && sample.batchId === batchId ? sample : null;
 };
 
+type TelemetryScope =
+  | { releaseId: number }
+  | { releaseIds: readonly number[] };
+
+const pendingDownloadIds = (db: DatabaseSync, scope?: TelemetryScope): number[] => {
+  if (scope === undefined) {
+    return (
+      db.prepare("SELECT id FROM downloads WHERE state IN ('queued', 'downloading')").all() as { id: number }[]
+    ).map((row) => row.id);
+  }
+  if ("releaseId" in scope) {
+    return (
+      db
+        .prepare("SELECT id FROM downloads WHERE release_id = ? AND state IN ('queued', 'downloading')")
+        .all(scope.releaseId) as { id: number }[]
+    ).map((row) => row.id);
+  }
+  if (scope.releaseIds.length === 0) return [];
+  const marks = scope.releaseIds.map(() => "?").join(", ");
+  return (
+    db
+      .prepare(
+        `SELECT id FROM downloads WHERE release_id IN (${marks}) AND state IN ('queued', 'downloading')`,
+      )
+      .all(...scope.releaseIds) as { id: number }[]
+  ).map((row) => row.id);
+};
+
 // Samples for every download that is queued or transferring. Empty when Redis cannot be reached: the rows then show no progress.
-export const readPendingTelemetry = async (db: DatabaseSync, store: TelemetryStore): Promise<Map<number, Telemetry>> => {
-  const ids = (db.prepare("SELECT id FROM downloads WHERE state IN ('queued', 'downloading')").all() as { id: number }[]).map(
-    (row) => row.id,
-  );
+export const readPendingTelemetry = async (
+  db: DatabaseSync,
+  store: TelemetryStore,
+  scope?: TelemetryScope,
+): Promise<Map<number, Telemetry>> => {
+  const ids = pendingDownloadIds(db, scope);
   return (await store.read(ids)) ?? new Map();
 };

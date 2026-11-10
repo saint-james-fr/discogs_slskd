@@ -7,7 +7,7 @@ import { telemetryFor, type Telemetry } from "../downloads/telemetry-store.ts";
 import { etaSecondsOf } from "../downloads/transfer-progress.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isBelowFloor, tierLabelOf, type QualityTier } from "../search/audio.ts";
-import { rankedRowsByRelease } from "../search/ranked-candidates.ts";
+import { rankedRowsByRelease, type CandidateRow } from "../search/ranked-candidates.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
@@ -96,6 +96,34 @@ export type ListReleasesQuery = {
   lane?: InboxLane;
   // Hunt search queue: search_queued, searching, and plain candidates_found only. Contested and below-floor copies live under Needs you.
   huntQueue?: boolean;
+};
+
+const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
+  "library",
+  "search_failed",
+  "download_gave_up",
+  "handling",
+  "contested",
+  "below_floor",
+]);
+
+type WaitingLaneSnapshot = {
+  below: Set<number>;
+  belowDetails: Map<number, string>;
+  contested: Set<number>;
+  contestDetails: Map<number, string>;
+  missingTracklists: number[];
+};
+
+// Failed and Needs-you lanes never show transfer progress or queue countdowns — skip Redis and hedge scans on list reads.
+export const listReleasesNeedsLiveDownloads = (query: ListReleasesQuery): boolean => {
+  if (query.lane !== undefined && LIVE_DOWNLOAD_LANE_BLOCKLIST.has(query.lane)) return false;
+  if (query.status === RELEASE_STATUS.failed) return false;
+  const statuses = query.statuses;
+  if (statuses !== undefined && statuses.length > 0 && statuses.every((status) => status === RELEASE_STATUS.failed)) {
+    return false;
+  }
+  return true;
 };
 
 const HUNT_QUEUE_STATUSES: readonly ReleaseStatus[] = [
@@ -421,25 +449,32 @@ export const belowFloorOnly = (
 
 // The same walk, keeping the tier it found: a row that says "the best is Low MP3" is worth more than one that
 // repeats its lane's title.
+const belowFloorDetailFromRanked = (
+  db: DatabaseSync,
+  ranked: Map<number, CandidateRow[]>,
+  offlinePeers: ReadonlySet<string>,
+): { below: Set<number>; details: Map<number, string> } => {
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+  const below = new Set<number>();
+  const details = new Map<number, string>();
+  if (floorTier === null) return { below, details };
+  for (const [releaseId, candidates] of ranked) {
+    const best = candidates.find((candidate) => !offlinePeers.has(candidate.peer_username));
+    if (best !== undefined && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
+      below.add(releaseId);
+      details.set(releaseId, `The best source is ${tierLabelOf(best.quality_tier)}`);
+    }
+  }
+  return { below, details };
+};
+
 const belowFloorDetail = (
   db: DatabaseSync,
   releaseIds: number[],
   offlinePeers: ReadonlySet<string> = new Set(),
 ): { below: Set<number>; details: Map<number, string> } => {
-  const { tierOrder, floorTier } = loadMatchSettings(db);
-  const below = new Set<number>();
-  const details = new Map<number, string>();
-  if (releaseIds.length === 0 || floorTier === null) return { below, details };
-  for (const [releaseId, ranked] of rankedRowsByRelease(db, releaseIds)) {
-    const best = ranked.find((candidate) => !offlinePeers.has(candidate.peer_username));
-    if (best !== undefined && isBelowFloor(tierOrder, best.quality_tier as QualityTier, floorTier)) {
-      below.add(releaseId);
-      // The cutoff itself is the same on every row and the lane's hint already names it; only the tier found here
-      // is news.
-      details.set(releaseId, `The best source is ${tierLabelOf(best.quality_tier)}`);
-    }
-  }
-  return { below, details };
+  if (releaseIds.length === 0) return { below: new Set(), details: new Map() };
+  return belowFloorDetailFromRanked(db, rankedRowsByRelease(db, releaseIds), offlinePeers);
 };
 
 // Track counts of the given releases, from the tracklists already stored, in one query. A release never fetched is
@@ -467,12 +502,11 @@ const tracklistLengthsOf = (db: DatabaseSync, releaseIds: number[]): Map<number,
 // acapella, which made a complete 2-track single look one file short. A release whose tracklist is stored is
 // re-judged on its real track count, and the ones without one are returned as missing so the caller can fetch them
 // once and let the next read settle them.
-const contestedOnly = (
+const contestedOnlyFromRanked = (
   db: DatabaseSync,
-  releaseIds: number[],
+  ranked: Map<number, CandidateRow[]>,
 ): { contested: Set<number>; details: Map<number, string>; missingTracklists: number[] } => {
-  const byRelease = rankedRowsByRelease(db, releaseIds);
-  const flagged = [...byRelease].filter(([, ranked]) => isContested(ranked[0], ranked));
+  const flagged = [...ranked].filter(([, candidates]) => isContested(candidates[0], candidates));
   if (flagged.length === 0) return { contested: new Set(), details: new Map(), missingTracklists: [] };
 
   const lengths = tracklistLengthsOf(
@@ -482,22 +516,67 @@ const contestedOnly = (
   const contested = new Set<number>();
   const details = new Map<number, string>();
   const missingTracklists: number[] = [];
-  for (const [releaseId, ranked] of flagged) {
+  for (const [releaseId, candidates] of flagged) {
     const trackCount = lengths.get(releaseId) ?? null;
     if (trackCount === null) {
-      // Still flagged until the tracklist says otherwise: the median flagged it, so showing it as undecided is the
-      // same answer the row gave before, and the fetch that corrects it is already on its way.
       missingTracklists.push(releaseId);
       contested.add(releaseId);
-    } else if (isContested(ranked[0], ranked, trackCount)) {
+    } else if (isContested(candidates[0], candidates, trackCount)) {
       contested.add(releaseId);
     }
     if (contested.has(releaseId)) {
-      const detail = contestDetailOf(ranked);
+      const detail = contestDetailOf(candidates);
       if (detail !== null) details.set(releaseId, detail);
     }
   }
   return { contested, details, missingTracklists };
+};
+
+const contestedOnly = (
+  db: DatabaseSync,
+  releaseIds: number[],
+): { contested: Set<number>; details: Map<number, string>; missingTracklists: number[] } => {
+  if (releaseIds.length === 0) return { contested: new Set(), details: new Map(), missingTracklists: [] };
+  return contestedOnlyFromRanked(db, rankedRowsByRelease(db, releaseIds));
+};
+
+const waitingCandidatesReleaseIds = (db: DatabaseSync): number[] =>
+  (
+    db
+      .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = ?")
+      .all(RELEASE_STATUS.candidates_found) as { release_id: number }[]
+  ).map((row) => row.release_id);
+
+// One ranked pass for below-floor and contested lanes (shared by inbox counts and Needs-you lists).
+export const waitingLaneSnapshot = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): WaitingLaneSnapshot => {
+  const waitingIds = waitingCandidatesReleaseIds(db);
+  const ranked = rankedRowsByRelease(db, waitingIds);
+  const belowPart = belowFloorDetailFromRanked(db, ranked, offlinePeers);
+  const contestedPart = contestedOnlyFromRanked(db, ranked);
+  return {
+    below: belowPart.below,
+    belowDetails: belowPart.details,
+    contested: contestedPart.contested,
+    contestDetails: contestedPart.details,
+    missingTracklists: contestedPart.missingTracklists,
+  };
+};
+
+const sortedReleaseIdsPage = (
+  db: DatabaseSync,
+  releaseIds: number[],
+  sort: SortKey | undefined,
+  limit: number,
+  offset: number,
+): number[] => {
+  if (releaseIds.length === 0) return [];
+  const marks = releaseIds.map(() => "?").join(", ");
+  const sorted = (
+    db
+      .prepare(`SELECT release_id FROM releases WHERE release_id IN (${marks}) ORDER BY ${orderByOf(sort)}`)
+      .all(...releaseIds) as { release_id: number }[]
+  ).map((row) => row.release_id);
+  return sorted.slice(offset, offset + limit);
 };
 
 // Which two sources disagree, in the row's own terms. Every contested release otherwise reads the same sentence as
@@ -620,20 +699,30 @@ export const selectionWhere = (filter: SelectionFilter): { where: string; params
 // offlinePeers holds the peers currently skipped as offline (see skippedPeersAmong), so the row's quality flag asks
 // about the same source Download best would pick: the bulk skips those peers, and a flag that ignored them showed a
 // Download button on a release the bulk then refused (Various - The Lords Of Svek, rank 1 offline).
-const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<string>): number =>
-  inboxCounts(db, offlinePeers)[
-    lane === "download_gave_up"
-      ? "download_gave_up"
-      : lane === "search_failed"
-        ? "search_failed"
-        : lane === "below_floor"
-          ? "below_floor"
-          : lane === "contested"
-            ? "contested"
-            : lane === "handling"
-              ? "handling"
-              : "library"
-  ];
+const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<string>): number => {
+  const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
+  const countClause = (clause: { sql: string; params: (string | number)[] }): number =>
+    (
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM releases WHERE in_collection = 1 AND ${clause.sql}`)
+        .get(...clause.params) as { n: number }
+    ).n;
+  switch (lane) {
+    case "library":
+    case "search_failed":
+    case "download_gave_up":
+    case "handling":
+      return countClause(inboxLaneClauses(lane, maxAutoRetryAttempts)[0]!);
+    case "contested":
+      return waitingLaneSnapshot(db, offlinePeers).contested.size;
+    case "below_floor":
+      return waitingLaneSnapshot(db, offlinePeers).below.size;
+    default: {
+      const _exhaustive: never = lane;
+      return _exhaustive;
+    }
+  }
+};
 
 export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): InboxCounts => {
   const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
@@ -649,16 +738,12 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
   const download_gave_up = countClause(inboxLaneClauses("download_gave_up", maxAutoRetryAttempts)[0]!);
   const handling = countClause(inboxLaneClauses("handling", maxAutoRetryAttempts)[0]!);
 
-  const ids = (
-    db
-      .prepare("SELECT release_id FROM releases WHERE in_collection = 1 AND status = 'candidates_found'")
-      .all() as { release_id: number }[]
-  ).map((row) => row.release_id);
-  const below = belowFloorOnly(db, ids, offlinePeers);
-  const { contested } = contestedOnly(db, ids);
+  const snapshot = waitingLaneSnapshot(db, offlinePeers);
+  const below = snapshot.below;
+  const contested = snapshot.contested;
   let contestedCount = 0;
   let belowCount = 0;
-  for (const releaseId of ids) {
+  for (const releaseId of waitingCandidatesReleaseIds(db)) {
     if (below.has(releaseId)) belowCount += 1;
     else if (contested.has(releaseId)) contestedCount += 1;
   }
@@ -674,6 +759,81 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
   };
 };
 
+const listWaitingQualityLane = (
+  db: DatabaseSync,
+  listQuery: ListReleasesQuery,
+  lane: "contested" | "below_floor",
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn>,
+  offlinePeers: ReadonlySet<string>,
+): ListReleasesResult => {
+  const snapshot = waitingLaneSnapshot(db, offlinePeers);
+  const isContestedLane = lane === "contested";
+  const memberSet = isContestedLane ? snapshot.contested : snapshot.below;
+  const total = memberSet.size;
+  const pageIds = sortedReleaseIdsPage(db, [...memberSet], listQuery.sort, listQuery.limit, listQuery.offset);
+  const emptyCounts = emptyStatusCounts();
+  if (pageIds.length === 0) {
+    return {
+      items: [],
+      total,
+      missingTracklists: isContestedLane ? snapshot.missingTracklists : [],
+      counts: emptyCounts,
+      decadeCounts: {},
+      genreCounts: {},
+      styleCounts: {},
+      collectionTotal: 0,
+    };
+  }
+  const marks = pageIds.map(() => "?").join(", ");
+  const filtered = { where: `WHERE in_collection = 1 AND release_id IN (${marks})`, params: pageIds };
+  const pageRows = listPageRows(db, filtered, listQuery.sort, pageIds.length, 0);
+  const failedIds = pageRows
+    .filter((row) => row.status === RELEASE_STATUS.failed)
+    .map((row) => row.release_id);
+  const downloadErrors = downloadErrorsOf(db, failedIds);
+  const rows: ReleaseRow[] = pageRows.map((row) => ({
+    ...row,
+    is_download_error: row.status === RELEASE_STATUS.failed && downloadErrors.has(row.release_id) ? 1 : 0,
+  }));
+  const progress = progressFor(db, pageIds, telemetry);
+  const deadlines = earliestMovesOnByRelease(movesOn.values());
+  const belowFloor = isContestedLane ? new Set<number>() : memberSet;
+  const contested = isContestedLane ? memberSet : new Set<number>();
+  const floorNotes = isContestedLane ? new Map<number, string>() : pickDetails(snapshot.belowDetails, pageIds);
+  const contestNotes = isContestedLane ? pickDetails(snapshot.contestDetails, pageIds) : new Map<number, string>();
+  const candidateNotes = new Map([...floorNotes, ...contestNotes]);
+  const items = rows.map((row) =>
+    toItem(
+      row,
+      progress.get(row.release_id) ?? null,
+      deadlines.get(row.release_id) ?? null,
+      belowFloor,
+      contested,
+      candidateNotes,
+    ),
+  );
+  return {
+    items,
+    total,
+    missingTracklists: isContestedLane ? snapshot.missingTracklists : [],
+    counts: emptyCounts,
+    decadeCounts: {},
+    genreCounts: {},
+    styleCounts: {},
+    collectionTotal: 0,
+  };
+};
+
+const pickDetails = (source: Map<number, string>, releaseIds: number[]): Map<number, string> => {
+  const picked = new Map<number, string>();
+  for (const releaseId of releaseIds) {
+    const detail = source.get(releaseId);
+    if (detail !== undefined) picked.set(releaseId, detail);
+  }
+  return picked;
+};
+
 export const listReleases = (
   db: DatabaseSync,
   query: ListReleasesQuery,
@@ -685,6 +845,9 @@ export const listReleases = (
   const listQuery: ListReleasesQuery = huntQueue
     ? { ...query, statuses: [...HUNT_QUEUE_STATUSES], status: undefined, huntQueue: true }
     : query;
+  if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
+    return listWaitingQualityLane(db, listQuery, listQuery.lane, telemetry, movesOn, offlinePeers);
+  }
   const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
   const laneClauses =
     listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane, maxAutoRetryAttempts);
@@ -767,9 +930,6 @@ export const listReleases = (
   let items = rows.map((row) =>
     toItem(row, progress.get(row.release_id) ?? null, deadlines.get(row.release_id) ?? null, belowFloor, contested, candidateNotes),
   );
-  if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
-    items = items.filter((item) => isInboxLane(listQuery.lane!, maxAutoRetryAttempts, item));
-  }
   if (huntQueue) {
     items = items.filter(isHuntQueueItem);
   }

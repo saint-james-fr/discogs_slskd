@@ -43,6 +43,7 @@ import {
   inboxCounts,
   listFacetSummary,
   listReleases,
+  listReleasesNeedsLiveDownloads,
   SORT_KEYS,
   isSortKey,
   type DecadeFilter,
@@ -716,8 +717,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseId === null) {
       return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
-    const telemetry = await readPendingTelemetry(db, options.telemetry);
-    const detail = getReleaseDetail(db, releaseId, telemetry, await movesOnByDownload(db, options.clock, telemetry));
+    const scope = { releaseId };
+    const telemetry = await readPendingTelemetry(db, options.telemetry, scope);
+    const detail = getReleaseDetail(
+      db,
+      releaseId,
+      telemetry,
+      await movesOnByDownload(db, options.clock, telemetry, scope),
+    );
     if (detail === null) {
       return reply.code(404).send({ error: API_ERROR.releaseNotFound });
     }
@@ -1439,31 +1446,32 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       });
     }
 
-    const telemetry = await readPendingTelemetry(db, options.telemetry);
+    const listQuery = {
+      ...(status !== undefined ? { status } : {}),
+      ...(statuses !== undefined ? { statuses } : {}),
+      ...(typeof searchParam === "string" ? { q: searchParam } : {}),
+      ...(letter !== undefined ? { letter } : {}),
+      ...(sort !== undefined ? { sort } : {}),
+      decades,
+      genres,
+      styles,
+      limit,
+      offset,
+      includeFacets,
+      ...(lane !== undefined ? { lane } : {}),
+      ...(huntQueue ? { huntQueue: true } : {}),
+    };
+    const needsLiveDownloads = listReleasesNeedsLiveDownloads(listQuery);
+    const telemetry = needsLiveDownloads
+      ? await readPendingTelemetry(db, options.telemetry)
+      : new Map();
     // The row's quality flag must name the source Download best would really send, so the peers the bulk skips as
     // offline are skipped here too. One Redis set read per page; no clock means nobody is skipped.
     const offlinePeers = new Set(await (options.clock?.skippedUsernames() ?? []));
-    const result = listReleases(
-      db,
-      {
-        ...(status !== undefined ? { status } : {}),
-        ...(statuses !== undefined ? { statuses } : {}),
-        ...(typeof searchParam === "string" ? { q: searchParam } : {}),
-        ...(letter !== undefined ? { letter } : {}),
-        ...(sort !== undefined ? { sort } : {}),
-        decades,
-        genres,
-        styles,
-        limit,
-        offset,
-        includeFacets,
-        ...(lane !== undefined ? { lane } : {}),
-        ...(huntQueue ? { huntQueue: true } : {}),
-      },
-      telemetry,
-      await movesOnByDownload(db, options.clock, telemetry),
-      offlinePeers,
-    );
+    const movesOn = needsLiveDownloads
+      ? await movesOnByDownload(db, options.clock, telemetry)
+      : new Map();
+    const result = listReleases(db, listQuery, telemetry, movesOn, offlinePeers);
     // A row the peer median flagged as short cannot be settled without the release's own track count. Fetch those
     // once, in the background; each one emits a release change, so the row corrects itself without a reload. The
     // route stays as fast as its read, and Discogs is only asked about releases a search already found candidates for.

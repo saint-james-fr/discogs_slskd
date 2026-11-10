@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { createSchema, RELEASE_STATUS } from "../src/db/schema.ts";
 import { FAILURE_REASON } from "../src/releases/failure-reason.ts";
-import { inboxCounts } from "../src/releases/list-releases.ts";
+import { inboxCounts, listReleasesNeedsLiveDownloads } from "../src/releases/list-releases.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -28,5 +28,12 @@ describe("inboxCounts", () => {
     expect(counts.needsYou).toBe(1);
 
     db.close();
+  });
+
+  it("skips live download sidecars on library and failed-only list reads", () => {
+    expect(listReleasesNeedsLiveDownloads({ lane: "library", limit: 50, offset: 0 })).toBe(false);
+    expect(listReleasesNeedsLiveDownloads({ lane: "contested", limit: 50, offset: 0 })).toBe(false);
+    expect(listReleasesNeedsLiveDownloads({ statuses: ["failed"], limit: 50, offset: 0 })).toBe(false);
+    expect(listReleasesNeedsLiveDownloads({ status: "downloading", limit: 50, offset: 0 })).toBe(true);
   });
 });

@@ -18,20 +18,24 @@ const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\
 
 type SourceRow = Pick<CompletedRow, "staging_dir" | "local_path" | "remote_filename">;
 
-// Staging, local_path, or a library_files row for this track counts as on disk.
+const filedInLibrary = (deps: DownloadDeps, releaseId: number, remoteFilename: string): boolean => {
+  const want = baseNameOf(remoteFilename);
+  const files = deps.db
+    .prepare("SELECT path FROM library_files WHERE release_id = ?")
+    .all(releaseId) as { path: string }[];
+  // Basename match is enough: library_files is the durable index of what finalize wrote.
+  // Re-statting those paths every poll on a remote volume freezes the API for seconds.
+  return files.some((file) => (file.path.split(/[\\/]/).pop() ?? file.path) === want);
+};
+
+// Staging or local_path on disk, or a library_files row for this track, counts as ready.
 export const rowSourceReady = (deps: DownloadDeps, releaseId: number, row: SourceRow): boolean => {
+  if (filedInLibrary(deps, releaseId, row.remote_filename)) return true;
   if (row.local_path !== null && existsSync(row.local_path)) return true;
   if (row.staging_dir !== null) {
     if (existsSync(join(deps.downloadsDir, row.staging_dir, baseNameOf(row.remote_filename)))) return true;
   }
-  const want = baseNameOf(row.remote_filename);
-  const files = deps.db
-    .prepare("SELECT path FROM library_files WHERE release_id = ?")
-    .all(releaseId) as { path: string }[];
-  return files.some((file) => {
-    const name = file.path.split(/[\\/]/).pop() ?? file.path;
-    return name === want && existsSync(file.path);
-  });
+  return false;
 };
 
 // Duplicate completed rows (hedging, failover, re-queue) share a track. Keep one copy that is still on disk;
@@ -86,9 +90,17 @@ export const reconcileCompletedCopies = (deps: DownloadDeps, releaseId: number):
   return changes;
 };
 
+// Finished library rows stay `downloaded` with completed downloads forever. Polling them every few seconds
+// re-stats every library path; on a remote volume that is multi-second event-loop death. Only unsettled
+// releases still need reconcile (dupes, missing staging, library_move retries).
 export const coverCompletedRows = (deps: DownloadDeps): number[] => {
   const releaseIds = deps.db
-    .prepare("SELECT DISTINCT release_id FROM downloads WHERE state = 'completed'")
+    .prepare(
+      `SELECT DISTINCT d.release_id
+       FROM downloads d
+       JOIN releases r ON r.release_id = d.release_id
+       WHERE d.state = 'completed' AND r.status != 'downloaded'`,
+    )
     .all() as { release_id: number }[];
   const touched: number[] = [];
   for (const { release_id } of releaseIds) {
