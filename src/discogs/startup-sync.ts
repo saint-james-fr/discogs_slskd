@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { reportError } from "../monitor/activity-log.ts";
+
 import { syncCollection } from "./sync-collection.ts";
 import type { DiscogsClient } from "./client.ts";
 import { clearInitialSync, loadInitialSyncPending } from "../settings/startup-sync.ts";
@@ -21,7 +23,8 @@ export const runPendingInitialSync = (db: DatabaseSync, client: DiscogsClient | 
       );
     })
     .catch((error: unknown) => {
-      // A wrong token or a Discogs outage must not stop the app from starting. Settings can retry it.
-      console.error("Discogs first sync failed", error);
+      // A wrong token or a Discogs outage must not stop the app from starting, but it must not be invisible either:
+      // an empty library with no explanation is the worst outcome of a first run.
+      reportError(db, { scope: "system", message: "Discogs first sync failed", error });
     });
 };

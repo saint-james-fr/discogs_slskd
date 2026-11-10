@@ -26,6 +26,8 @@ export const setChangePublisher = (next: ChangePublisher): void => {
 };
 
 // Never throws. A failed publish is logged and the write it describes stays committed.
+// The console is deliberate here: this IS the fallback path a database-backed logger would call, so it must not
+// depend on the database it is reporting about.
 export const emitChange = (change: LiveChange): void => {
   const publish = async (): Promise<void> => publisher(change);
   publish().catch((error: unknown) => {

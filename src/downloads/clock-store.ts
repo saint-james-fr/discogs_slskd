@@ -63,8 +63,10 @@ export const createClockStore = (deps: ClockStoreDeps): ClockStore => {
 
   const remainingSkipMs = (username: string): Promise<number> =>
     guard(0, () => {
-      const row = readOne.get(username) as { accrued_ms: number; window_ms: number } | null;
-      if (row === null) return 0;
+      // node:sqlite returns undefined, never null, when no row matches. Checking for null here threw on every peer
+      // that was not skipped, which the error log caught as "reading 'window_ms'".
+      const row = readOne.get(username) as { accrued_ms: number; window_ms: number } | undefined;
+      if (row === undefined) return 0;
       return Math.max(0, row.window_ms - row.accrued_ms);
     });
 

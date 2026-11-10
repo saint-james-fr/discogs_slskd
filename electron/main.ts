@@ -133,6 +133,8 @@ const createWindow = (): void => {
       sandbox: true,
     },
   });
+  // Fill the work area on launch: as big as the screen allows, never past it, and the user can still un-maximize.
+  win.maximize();
   // Closing the window hides it: the server keeps running, so searches and downloads continue.
   win.on("close", (event) => {
     if (isQuitting) return;

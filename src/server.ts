@@ -14,6 +14,7 @@ import { createTelemetryStore } from "./downloads/telemetry-store.ts";
 import { emitChange, setChangePublisher } from "./live/events.ts";
 import { registerLiveSocket } from "./live/socket.ts";
 import { createLiveJournal } from "./live/journal.ts";
+import { reportError } from "./monitor/activity-log.ts";
 import { migrateRedisState, type RawRedisKeys } from "./db/redis-migration.ts";
 import { readRedisState, stopRedisContainer } from "./db/redis-reader.ts";
 import { dataDir } from "./paths.ts";
@@ -50,9 +51,11 @@ const redisMigration = await migrateRedisState(db, {
   dataDir: dataDir(),
   readRedis: readRedisState,
   stopRedis: stopRedisContainer,
+  // A refused migration used to be a console line nobody could read.
+  log: (message) => reportError(db, { scope: "system", message }),
 });
 if (redisMigration.kind === "failed") {
-  console.error(`Redis state could not be moved to SQLite: ${redisMigration.message}`);
+  reportError(db, { scope: "system", message: "Redis state could not be moved to SQLite", error: redisMigration.message });
 }
 let resyncBrowsers = (): void => {};
 // Every emit writes a journal row and broadcasts it. A failed write tells the browsers to refetch instead, which is
@@ -64,10 +67,19 @@ setChangePublisher(async (change) => {
 });
 
 // Offline peer clock (KTD1). It counts only while this process runs.
-const clock = createClockStore({ db, now: () => Date.now(), startedAt: Date.now() });
+const clock = createClockStore({
+  db,
+  now: () => Date.now(),
+  startedAt: Date.now(),
+  // A store outage is a real incident, not a debug message: it belongs in the log the Doctor reads.
+  log: (message) => reportError(db, { scope: "system", message }),
+});
 startClockTicks(clock);
 // Live download progress (KTD5). In the database, so it survives a restart of this process.
-const telemetry = createTelemetryStore({ db });
+const telemetry = createTelemetryStore({
+  db,
+  log: (message) => reportError(db, { scope: "system", message }),
+});
 
 setStartupMessage("Starting web API…");
 // .env is the seed, the database wins from the first boot on. Values stored by the setup wizard land here.
@@ -197,14 +209,15 @@ setImmediate(() => {
           console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
         }
         startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
-          console.error("Download poll failed", error);
+          // A crashed poll tick used to go to console.error, which a Finder-launched app sends nowhere readable.
+          reportError(db, { scope: "system", message: "Download poll failed", error });
         });
       }
       finishStartup();
       await runDeferredSchemaRepairs(db, setStartupMessage);
       emitChange({ kind: "collection" });
     } catch (error: unknown) {
-      console.error("Deferred startup failed", error);
+      reportError(db, { scope: "system", message: "Deferred startup failed", error });
       finishStartup();
     }
   })();

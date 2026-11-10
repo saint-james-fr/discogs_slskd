@@ -312,12 +312,12 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
         message: `${label} finished: ${finished?.completed ?? 0} searched, ${finished?.failed ?? 0} failed`,
       });
     } catch (error) {
-      console.error("Batch failed", job.batchId, error);
       logActivity(db, {
         level: "error",
         scope: "search",
         releaseId: null,
         message: `${label} stopped unexpectedly: ${errorMessageOf(error)}`,
+        detail: error instanceof Error ? (error.stack ?? null) : null,
       });
       // Releases this batch never reached must not stay queued forever.
       const stop = db.prepare(

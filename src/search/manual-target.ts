@@ -7,7 +7,7 @@ import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { withTransaction } from "../db/transaction.ts";
 import { stripDiscogsSuffix, foldText } from "../import/normalize.ts";
 import { emitChange } from "../live/events.ts";
-import { logActivity } from "../monitor/activity-log.ts";
+import { logActivity, reportError } from "../monitor/activity-log.ts";
 import { splitArtistTitle } from "./build-query.ts";
 
 // Where a manual search points. Searches, candidates and downloads all hang off a release row, so a release the
@@ -233,7 +233,7 @@ export const resolveManualTarget = async (deps: ResolveDeps, query: string): Pro
   const { db, client } = deps;
   if (client !== null) {
     const suggestions = await searchDiscogs(client, query).catch((error: unknown) => {
-      console.error("Discogs search failed", error);
+      reportError(db, { scope: "system", message: "Discogs search failed", error });
       return [];
     });
     // One request for ten suggestions rather than one result taken on trust, ranked by the typed words.
@@ -242,7 +242,12 @@ export const resolveManualTarget = async (deps: ResolveDeps, query: string): Pro
       const stillThere = storedTarget(db, best.discogsReleaseId);
       if (stillThere !== null) return stillThere;
       const release = await client.fetchRelease(best.discogsReleaseId).catch((error: unknown) => {
-        console.error(`Could not read Discogs release ${best.discogsReleaseId}`, error);
+        reportError(db, {
+          scope: "system",
+          message: `Could not read Discogs release ${best.discogsReleaseId}`,
+          error,
+          releaseId: best.discogsReleaseId,
+        });
         return null;
       });
       if (release !== null) return insertTrackingRow(db, fromDiscogs(release));

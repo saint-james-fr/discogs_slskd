@@ -44,6 +44,8 @@ const parseId = (id: string): number => {
   return Number.isFinite(value) ? value : 0;
 };
 
+// The console default is deliberate: the journal is the live-event path, so its own failure cannot be reported
+// through a mechanism that writes events.
 export const createLiveJournal = (db: DatabaseSync, log: (message: string) => void = console.error): LiveJournal => {
   const emitter = new EventEmitter();
   emitter.setMaxListeners(0);

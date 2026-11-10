@@ -180,13 +180,16 @@ export const createSchema = (db: DatabaseSync): void => {
     );
 
     -- What the app did and why: searches, queueing, downloads, library moves. Read by the Monitor view.
+    -- Kept to 5,000 rows or 7 days; see KEEP_ENTRIES in src/monitor/activity-log.ts.
     CREATE TABLE IF NOT EXISTS activity_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at TEXT NOT NULL,
       level TEXT NOT NULL,
       scope TEXT NOT NULL,
       release_id INTEGER,
-      message TEXT NOT NULL
+      message TEXT NOT NULL,
+      -- A stack trace or extra context for an error. Null for ordinary lines, so the common row stays small.
+      detail TEXT
     );
 
     -- The live-change stream, formerly a Redis stream (XADD/XREAD). One row per emitChange; a browser that
@@ -246,6 +249,8 @@ export const createSchema = (db: DatabaseSync): void => {
 
   // Columns added after the first schema. Older databases get them here.
   addColumnIfMissing(db, "searches", "batch_id", "TEXT");
+  // Errors carry a stack; existing installs get the column without a table rebuild.
+  addColumnIfMissing(db, "activity_log", "detail", "TEXT");
   // "release" or "track". A manual search can aim at one track, and a restart must resume it the same way.
   addColumnIfMissing(db, "batch_releases", "mode", "TEXT");
   addColumnIfMissing(db, "downloads", "slskd_batch_id", "TEXT");

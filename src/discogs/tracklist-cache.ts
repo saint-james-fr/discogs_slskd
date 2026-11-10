@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { reportError } from "../monitor/activity-log.ts";
+
 import { emitChange } from "../live/events.ts";
 import type { DiscogsClient } from "./client.ts";
 import { tracklistOf, type TracklistEntry } from "./tracklist.ts";
@@ -66,7 +68,12 @@ export const fetchTracklistsInBackground = (db: DatabaseSync, client: DiscogsCli
       try {
         await resolveTracklist(db, client, releaseId);
       } catch (error) {
-        console.error(`Could not fetch the Discogs tracklist of release ${releaseId}`, error);
+        reportError(db, {
+          scope: "system",
+          message: `Could not fetch the Discogs tracklist of release ${releaseId}`,
+          error,
+          releaseId,
+        });
       } finally {
         fetching.delete(releaseId);
       }

@@ -145,7 +145,16 @@ describe("offline peer clock store", () => {
     }
 
     expect(await store.remainingSkipMs("ghost")).toBe(HOUR_MS - 100_000);
+    // node:sqlite's get() returns undefined, not null, when no row matches. Reading a property off that threw for
+    // every peer that was not skipped, so this is a regression test, not a formality.
     expect(await store.remainingSkipMs("nobody")).toBe(0);
+  });
+
+  it("does not log an error for a peer that was never skipped", async () => {
+    const store = storeAt(0);
+    expect(await store.isSkipped("never-seen")).toBe(false);
+    expect(await store.skippedUsernames()).toEqual([]);
+    expect(logs).toEqual([]);
   });
 
   it("lists the peers skipped right now", async () => {
