@@ -5,7 +5,7 @@ import { createSchema } from "../src/db/schema.ts";
 import { coverTracklist, tracklistOf } from "../src/discogs/tracklist.ts";
 import { readStoredTracklist } from "../src/discogs/tracklist-cache.ts";
 import { expectedFileCount, isIncomplete } from "../src/search/completeness.ts";
-import { getResolution, isContested } from "../src/search/resolution.ts";
+import { getResolution, isContested, pickResolutionColumns } from "../src/search/resolution.ts";
 import { listReleases } from "../src/releases/list-releases.ts";
 import type { CandidateRow } from "../src/search/ranked-candidates.ts";
 
@@ -82,6 +82,24 @@ describe("isContested", () => {
   });
 });
 
+describe("pickResolutionColumns", () => {
+  const input = (id: number, tier: string, files: number, covered: string) => ({
+    row: { id, quality_tier: tier, file_count: files },
+    tracks: covered.split("").map((flag) => ({ covered: flag === "1" })),
+  });
+
+  it("drops a third column that only repeats an earlier folder's coverage", () => {
+    const plan = [
+      input(1, "wav", 1, "01000000"),
+      input(2, "flac", 10, "11111111"),
+      input(3, "flac", 10, "11111111"),
+      input(4, "mp3_320", 8, "11111110"),
+    ];
+    const picked = pickResolutionColumns(plan);
+    expect(picked.map((row) => row.row.id)).toEqual([1, 2, 4]);
+  });
+});
+
 describe("coverTracklist", () => {
   const tracklist = [
     { position: "1", title: "Parisienne Girl" },
@@ -126,6 +144,20 @@ describe("coverTracklist", () => {
       { remoteFilename: "Music\\X\\03 Shine On.flac" },
     ]);
     expect(covered[0]?.covered).toBe(true);
+  });
+
+  it("matches when peers keep a mix name Discogs shortens or misspells", () => {
+    const covered = coverTracklist(
+      [
+        { position: "A2", title: "Sun, Moon & 12 Stars (Guess Who Mix)" },
+        { position: "B1", title: "Keep The Hidden Treasures (Tech-No Jaz Mix)" },
+      ],
+      [
+        { remoteFilename: "02 - Glenn Underground - Sun, Moon & 12 Stars (Guess Who Mix).flac" },
+        { remoteFilename: "03 - Glenn Underground - Keep The Hidden Treasures (Tech-No Jazz Mix).flac" },
+      ],
+    );
+    expect(covered.map((track) => track.covered)).toEqual([true, true]);
   });
 
   it("drops headings and index entries, which are sections rather than tracks", () => {

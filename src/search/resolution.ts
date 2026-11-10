@@ -14,6 +14,29 @@ import { checkFile, type FileVerdict } from "./transcode-check.ts";
 // of scrolling columns; the panel shows every candidate after.
 export const RESOLUTION_COLUMNS = 3;
 
+const coverageSignature = (tracks: readonly { covered: boolean }[]): string =>
+  tracks.map((track) => (track.covered ? "1" : "0")).join("");
+
+// Skip the next ranked folder when it repeats the same tier, file count, and track coverage as a column already shown.
+export const pickResolutionColumns = <T extends { row: { quality_tier: string; file_count: number }; tracks: readonly { covered: boolean }[] }>(
+  planInputs: readonly T[],
+): T[] => {
+  const picked: T[] = [];
+  for (const input of planInputs) {
+    if (picked.length >= RESOLUTION_COLUMNS) break;
+    const signature = coverageSignature(input.tracks);
+    const duplicate = picked.some(
+      (prior) =>
+        prior.row.quality_tier === input.row.quality_tier &&
+        prior.row.file_count === input.row.file_count &&
+        coverageSignature(prior.tracks) === signature,
+    );
+    if (duplicate) continue;
+    picked.push(input);
+  }
+  return picked;
+};
+
 // One file of a candidate folder, with what the modal shows about it.
 export type ResolutionFile = {
   id: number;
@@ -245,7 +268,7 @@ export const getResolution = (db: DatabaseSync, releaseId: number): Resolution |
 
   const { tierOrder, floorTier } = loadMatchSettings(db);
 
-  const candidates = planInputs.slice(0, RESOLUTION_COLUMNS).map(
+  const candidates = pickResolutionColumns(planInputs).map(
     (input): ResolutionCandidate => ({
       id: input.row.id,
       rank: input.rank,

@@ -153,11 +153,37 @@ const coverageText = (candidate: ResolutionCandidate): string => {
 // Two different shortfalls, and the sharper one wins. Coverage counts how much of the album a folder actually
 // holds; isIncomplete only weighs its file count, which a big folder passes while holding none of the right
 // tracks. Warning on the file count alone left the worst source on the row as the only one with no warning.
+const matchedFilenames = (candidate: ResolutionCandidate): Set<string> => {
+  const names = candidate.tracks
+    .map((track) => track.file?.remoteFilename)
+    .filter((name): name is string => name !== undefined && name !== "");
+  return new Set(names);
+};
+
+const unmatchedFiles = (candidate: ResolutionCandidate): ResolutionFile[] => {
+  const used = matchedFilenames(candidate);
+  return candidate.files.filter((file) => !used.has(file.remoteFilename));
+};
+
+const isHighlightedColumn = (candidate: ResolutionCandidate): boolean => {
+  if (candidate.rank !== 1) return false;
+  const total = resolution.value?.tracklist?.length ?? 0;
+  if (total === 0 || candidate.coveredCount === null) return true;
+  const bestCovered = Math.max(
+    ...(resolution.value?.candidates.map((row) => row.coveredCount ?? 0) ?? [candidate.coveredCount]),
+  );
+  return candidate.coveredCount >= bestCovered;
+};
+
 const shortfall = (candidate: ResolutionCandidate): string | null => {
   const total = resolution.value?.tracklist?.length ?? 0;
   if (candidate.coveredCount !== null && total > 0) {
     const missing = total - candidate.coveredCount;
     if (missing <= 0) return null;
+    const extras = unmatchedFiles(candidate).length;
+    if (missing < total && extras > 0) {
+      return `Only ${candidate.coveredCount} of ${total} tracks matched by name; ${extras} other ${extras === 1 ? "file" : "files"} in the folder.`;
+    }
     return missing === total
       ? "None of the album's tracks are in this folder."
       : `Missing ${missing} of the ${total} tracks.`;
@@ -260,7 +286,7 @@ const fileMeta = (file: ResolutionFile): string =>
           v-for="candidate in resolution.candidates"
           :key="candidate.id"
           class="column"
-          :class="{ top: candidate.rank === 1, incomplete: candidate.isIncomplete }"
+          :class="{ top: isHighlightedColumn(candidate), incomplete: candidate.isIncomplete }"
         >
           <header class="column-head">
             <span class="rank" :title="`Rank ${candidate.rank}`">#{{ candidate.rank }}</span>
@@ -273,23 +299,32 @@ const fileMeta = (file: ResolutionFile): string =>
           <p class="muted small by">{{ candidate.username }}</p>
           <p v-if="shortfall(candidate) !== null" class="warning small">{{ shortfall(candidate) }}</p>
 
-          <ul v-if="candidate.tracks.length > 0" class="tracks">
-            <li
-              v-for="track in candidate.tracks"
-              :key="track.position || track.title"
-              :class="{ missing: !track.covered }"
-            >
-              <span class="mark" :aria-label="track.covered ? 'Present' : 'Missing'">{{ track.covered ? "✓" : "✗" }}</span>
-              <span class="position">{{ track.position }}</span>
-              <span class="title" :title="track.title">{{ track.title }}</span>
-              <span class="file-meta small" :title="track.file?.name ?? ''">
-                <template v-if="track.file">{{ track.file.bitRate !== null ? `${track.file.bitRate} kbps` : tierLabel(track.file.tier) }}</template>
-              </span>
-              <span class="file-meta small" :title="track.file?.name ?? ''">
-                <template v-if="track.file">{{ formatBytes(track.file.size) }}</template>
-              </span>
-            </li>
-          </ul>
+          <template v-if="candidate.tracks.length > 0">
+            <ul class="tracks">
+              <li
+                v-for="track in candidate.tracks"
+                :key="track.position || track.title"
+                :class="{ missing: !track.covered }"
+              >
+                <span class="mark" :aria-label="track.covered ? 'Present' : 'Missing'">{{ track.covered ? "✓" : "✗" }}</span>
+                <span class="position">{{ track.position }}</span>
+                <span class="title" :title="track.title">{{ track.title }}</span>
+                <span class="file-meta small" :title="track.file?.name ?? ''">
+                  <template v-if="track.file">{{ track.file.bitRate !== null ? `${track.file.bitRate} kbps` : tierLabel(track.file.tier) }}</template>
+                </span>
+                <span class="file-meta small" :title="track.file?.name ?? ''">
+                  <template v-if="track.file">{{ formatBytes(track.file.size) }}</template>
+                </span>
+              </li>
+            </ul>
+            <ul v-if="unmatchedFiles(candidate).length > 0" class="tracks extras">
+              <li v-for="file in unmatchedFiles(candidate)" :key="file.id" class="file extra">
+                <span class="mark" aria-label="Extra">+</span>
+                <span class="title" :title="file.name">{{ file.name }}</span>
+                <span class="file-meta small">{{ fileMeta(file) }}</span>
+              </li>
+            </ul>
+          </template>
           <ul v-else class="tracks">
             <li v-for="file in candidate.files" :key="file.id" class="file">
               <span class="mark">·</span>
@@ -480,6 +515,14 @@ h3 {
 }
 .tracks li.file {
   grid-template-columns: 14px minmax(0, 1fr) auto;
+}
+.tracks.extras {
+  margin-top: 0;
+  padding-top: 6px;
+  border-top: 0.5px dashed var(--hairline);
+}
+.tracks li.extra {
+  color: var(--muted);
 }
 .tracks li.missing {
   color: var(--danger);
