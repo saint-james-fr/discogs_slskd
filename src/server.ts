@@ -18,6 +18,7 @@ import {
   READER_TIMEOUT_MS,
   resyncOnFailure,
   startStreamReader,
+  WRITER_COMMAND_TIMEOUT_MS,
 } from "./live/stream.ts";
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
@@ -40,7 +41,7 @@ if (existsSync(envFilePath())) {
 const baseConfig = loadConfig(process.env);
 const redisUrl = requireRedisUrl(process.env);
 // Writes and replays share one connection. The reader blocks on its own connection.
-const redis = createRedis(redisUrl);
+const redis = createRedis(redisUrl, WRITER_COMMAND_TIMEOUT_MS);
 const streamReader = createRedis(redisUrl, READER_TIMEOUT_MS);
 // Awaited briefly, so the first clock tick does not run against a connection that is still opening: with the offline
 // queue off, that tick would log an outage that is not one. The wait is capped because ioredis keeps retrying rather

@@ -1464,25 +1464,32 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     };
     const needsLiveDownloads = listReleasesNeedsLiveDownloads(listQuery);
     const liveScope = needsLiveDownloads ? { releaseIds: releaseIdsForListPage(db, listQuery) } : undefined;
+    const pageNeedsRedisLiveDownloads = ((): boolean => {
+      if (!needsLiveDownloads || liveScope === undefined || liveScope.releaseIds.length === 0) return false;
+      const marks = liveScope.releaseIds.map(() => "?").join(", ");
+      return (
+        db
+          .prepare(
+            `SELECT 1 AS ok FROM releases
+             WHERE release_id IN (${marks}) AND status IN ('queued', 'downloading')
+             LIMIT 1`,
+          )
+          .get(...liveScope.releaseIds) !== undefined
+      );
+    })();
     const [telemetry, offlinePeersList] = needsLiveDownloads
       ? await Promise.all([
-          readPendingTelemetry(
-            db,
-            options.telemetry,
-            liveScope !== undefined && liveScope.releaseIds.length > 0 ? liveScope : undefined,
-          ),
+          pageNeedsRedisLiveDownloads
+            ? readPendingTelemetry(db, options.telemetry, liveScope)
+            : Promise.resolve(new Map<number, Telemetry>()),
           options.clock?.skippedUsernames() ?? Promise.resolve([]),
         ])
       : [new Map<number, Telemetry>(), [] as string[]];
     const offlinePeers = new Set(offlinePeersList);
-    const movesOn = needsLiveDownloads
-      ? await movesOnByDownload(
-          db,
-          options.clock,
-          telemetry,
-          liveScope !== undefined && liveScope.releaseIds.length > 0 ? liveScope : undefined,
-        )
-      : new Map();
+    const movesOn =
+      pageNeedsRedisLiveDownloads && liveScope !== undefined
+        ? await movesOnByDownload(db, options.clock, telemetry, liveScope)
+        : new Map();
     const result = listReleases(db, listQuery, telemetry, movesOn, offlinePeers);
     // A row the peer median flagged as short cannot be settled without the release's own track count. Fetch those
     // once, in the background; each one emits a release change, so the row corrects itself without a reload. The

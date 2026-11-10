@@ -10,6 +10,7 @@ import type {
   DecadeFilter,
   ListReleasesResult,
   ReleaseListItem,
+  SelectionFilter,
   SortKey,
 } from "../../src/releases/list-releases.ts";
 import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from "../../src/settings/page-size.ts";
@@ -21,6 +22,7 @@ import {
   fetchDiskSpace,
   fetchConfig,
   fetchOnboarding,
+  fetchFacetSummary,
   fetchInboxCounts,
   fetchReleases,
   fetchSearchQueue,
@@ -209,6 +211,8 @@ const inboxCounts = ref<InboxCounts>({
 });
 
 const loading = ref(false);
+// Footer prev/next only: live socket refreshes also flip `loading`, which made pagination buttons flicker.
+const pageLoading = ref(false);
 // True until the first list response lands. Without it the Library paints "No releases yet" for a frame on every
 // cold load, because the collection total is still 0 and nothing is in flight yet.
 const hasLoadedOnce = ref(false);
@@ -399,7 +403,7 @@ const buildQuery = (): ReleasesQuery => {
   if (genreFilter.value.length > 0) query.genres = genreFilter.value;
   if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
-  if (isLibraryView.value) query.facets = true;
+  if (isLibraryView.value && (isFacetsOpen.value || hasActiveFacet.value)) query.facets = true;
   else query.facets = false;
   if (isHuntTransfers.value) {
     query.limit = TRANSFER_LIMIT;
@@ -490,10 +494,13 @@ const loadWaiting = async (): Promise<void> => {
 // Only the newest request may write the list, so a slow earlier page cannot overwrite a newer filter.
 let latestRequest = 0;
 
+type LoadOptions = { background?: boolean };
+
 // Loads the current page of the list.
-const load = async (): Promise<void> => {
+const load = async (options?: LoadOptions): Promise<void> => {
   const requestId = ++latestRequest;
-  loading.value = true;
+  const showLoading = options?.background !== true;
+  if (showLoading) loading.value = true;
   errorMessage.value = null;
   try {
     const result = await fetchReleases(buildQuery());
@@ -508,30 +515,39 @@ const load = async (): Promise<void> => {
     // A status change can shrink the list past the current page. Jump to the last page instead.
     if (result.items.length === 0 && page.value > totalPages.value) {
       page.value = totalPages.value;
-      await load();
+      await load(options);
     }
   } catch (error) {
     if (requestId === latestRequest) errorMessage.value = errorMessageFor(error);
   } finally {
     if (requestId === latestRequest) {
-      loading.value = false;
+      if (showLoading) loading.value = false;
       hasLoadedOnce.value = true;
     }
   }
+};
+
+let pageLoadSeq = 0;
+const startPageLoad = (): void => {
+  const seq = ++pageLoadSeq;
+  pageLoading.value = true;
+  void load().finally(() => {
+    if (seq === pageLoadSeq) pageLoading.value = false;
+  });
 };
 
 const goToPage = (next: number): void => {
   page.value = next;
   writeUrl();
   document.querySelector<HTMLElement>(".main")?.scrollTo({ top: 0 });
-  void load();
+  startPageLoad();
 };
 
 // Any change to what is listed starts again from the first page.
 const resetToFirstPage = (): void => {
   page.value = 1;
   writeUrl();
-  void load();
+  startPageLoad();
 };
 
 const debouncedReset = useDebounceFn(resetToFirstPage, 250);
@@ -619,10 +635,34 @@ const readCollectionFacetsOpen = (): boolean => {
 // Open/closed is session storage; active filters stay visible via hasActiveFacet even when this is closed.
 const isFacetsOpen = ref(readCollectionFacetsOpen());
 
+const libraryFacetFilter = (): SelectionFilter => {
+  const filter: SelectionFilter = {};
+  const q = searchText.value.trim();
+  if (q !== "") filter.q = q;
+  if (statusFilter.value !== "all") filter.status = statusFilter.value;
+  if (decadeFilter.value.length > 0) filter.decades = [...decadeFilter.value];
+  if (genreFilter.value.length > 0) filter.genres = [...genreFilter.value];
+  if (styleFilter.value.length > 0) filter.styles = [...styleFilter.value];
+  if (letterFilter.value !== "all") filter.letter = letterFilter.value;
+  return filter;
+};
+
+const loadLibraryFacetCounts = async (): Promise<void> => {
+  try {
+    const result = await fetchFacetSummary(libraryFacetFilter());
+    decadeCounts.value = result.decadeCounts;
+    genreCounts.value = result.genreCounts;
+    styleCounts.value = result.styleCounts;
+  } catch {
+    // Facet strip can stay empty; list rows still loaded.
+  }
+};
+
 watch(isFacetsOpen, (open) => {
   if (typeof sessionStorage === "undefined") return;
   if (open) sessionStorage.setItem(COLLECTION_FACETS_OPEN_KEY, "1");
   else sessionStorage.removeItem(COLLECTION_FACETS_OPEN_KEY);
+  if (open && isLibraryView.value) void loadLibraryFacetCounts();
 });
 // A facet row is never hidden while it holds a selection, so a filter can always be seen and cleared.
 const hasActiveFacet = computed(
@@ -1435,7 +1475,7 @@ const applyQuery = (query: ListQuery): void => {
   statusFilter.value = query.status;
   sortKey.value = query.sort;
   page.value = query.page;
-  void load();
+  startPageLoad();
 };
 
 useEventListener(window, "popstate", applyRoute);
@@ -1459,7 +1499,13 @@ const refreshLive = async (): Promise<void> => {
     do {
       liveAgain = false;
       const previousCounts = JSON.stringify(counts.value);
-      await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadAutoHuntStatus(), loadVolumePaths()]);
+      await Promise.all([
+        load({ background: true }),
+        loadWaiting(),
+        loadActiveDownloads(),
+        loadAutoHuntStatus(),
+        loadVolumePaths(),
+      ]);
       // A status change can move a release into or out of another view, so the Failed view reloads too.
       if (JSON.stringify(counts.value) !== previousCounts) refreshToken.value += 1;
     } while (liveAgain);
@@ -2140,12 +2186,12 @@ const leaveSetup = async (): Promise<void> => {
       </div>
 
       <nav v-if="totalPages > 1" class="footer" aria-label="Pages">
-        <button type="button" :disabled="loading || page <= 1" @click="goToPage(page - 1)">
+        <button type="button" :disabled="pageLoading || page <= 1" @click="goToPage(page - 1)">
           <AppIcon name="chevron-left" />
           Previous
         </button>
         <span class="muted">Page {{ page }} of {{ totalPages }}</span>
-        <button type="button" :disabled="loading || page >= totalPages" @click="goToPage(page + 1)">
+        <button type="button" :disabled="pageLoading || page >= totalPages" @click="goToPage(page + 1)">
           Next
           <AppIcon name="chevron-right" />
         </button>

@@ -12,6 +12,8 @@ const CONNECTING_POLL_MS = 50;
 
 // The reader's XREAD blocks for BLOCK_MS, so its timeout has to be longer than that.
 export const READER_TIMEOUT_MS = BLOCK_MS + 5_000;
+// Shared writer (telemetry, clock, publish): fail fast so list routes are not held for 5s on a stalled socket.
+export const WRITER_COMMAND_TIMEOUT_MS = 1_500;
 const COMMAND_TIMEOUT_MS = 5_000;
 
 // A dedicated connection with no offline queue: a command against a dead connection fails at once, and emitChange logs it.
