@@ -137,9 +137,10 @@ export const shortAlbumReleaseIds = (db: DatabaseSync): number[] => {
   });
 };
 
-// The Discogs positions the library does not cover yet. Shared by the per-candidate missing-file list in
-// release-detail and by the row's "can a source still fill this gap" check, so the two cannot drift.
-export const uncoveredPositions = (
+// The Discogs positions the library does not cover yet. Private: the only caller is releasesWithFillableGap below,
+// so the row's "can a source still fill this gap" answer and the per-candidate missing-file list in release-detail
+// stay one rule rather than two copies of it.
+const uncoveredPositions = (
   tracklist: readonly TracklistEntry[],
   libraryPaths: readonly string[],
 ): Set<string> => {
@@ -156,7 +157,7 @@ export const uncoveredPositions = (
 
 // Which of a candidate's filenames fill a position the library still lacks. Empty means every file it holds is
 // already on disk, so queueing it would only refile duplicates.
-export const missingFilenamesOf = (
+const missingFilenamesOf = (
   tracklist: readonly TracklistEntry[],
   uncovered: ReadonlySet<string>,
   filenames: readonly string[],

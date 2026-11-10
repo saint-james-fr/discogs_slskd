@@ -69,6 +69,9 @@ export type ReleasesQuery = {
   facets?: boolean;
   huntQueue?: boolean;
   coverage?: "short";
+  // Ask the server for the short-album count (a full coverage pass). Sent only when the tab's count can have
+  // changed, not on every filter keystroke.
+  shortCount?: boolean;
 };
 
 export type { InboxCounts };
@@ -81,6 +84,7 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.statuses !== undefined && query.statuses.length > 0) params.set("statuses", query.statuses.join(","));
   if (query.lane !== undefined) params.set("lane", query.lane);
   if (query.coverage !== undefined) params.set("coverage", query.coverage);
+  if (query.shortCount === true) params.set("shortCount", "1");
   if (query.q !== undefined) params.set("q", query.q);
   if (query.decades !== undefined && query.decades.length > 0) {
     params.set("decades", query.decades.join(","));

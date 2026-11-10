@@ -761,10 +761,16 @@ describe("releases API", () => {
       expect(body.items.map((item) => item.releaseId)).toEqual([1690915]);
     });
 
-    it("reports the count on an unfiltered read so the tab can appear before it is clicked", async () => {
+    it("reports the count when asked, so the tab can appear before it is clicked", async () => {
       downloaded(1690915, ["01 One.flac"]);
-      const body = (await app.inject({ method: "GET", url: "/api/releases" })).json<ListReleasesResult>();
+      const body = (await app.inject({ method: "GET", url: "/api/releases?shortCount=1" })).json<ListReleasesResult>();
       expect(body.shortAlbumCount).toBe(1);
+    });
+
+    it("leaves the count out of an ordinary read, so a keystroke does not pay for a coverage pass", async () => {
+      downloaded(1690915, ["01 One.flac"]);
+      const body = (await app.inject({ method: "GET", url: "/api/releases?q=2000" })).json<ListReleasesResult>();
+      expect(body.shortAlbumCount).toBeUndefined();
     });
 
     it("is zero when every downloaded album is complete", async () => {

@@ -99,8 +99,11 @@ export type ListReleasesQuery = {
   // Hunt search queue: search_queued, searching, and plain candidates_found only. Contested and below-floor copies live under Needs you.
   huntQueue?: boolean;
   // Only albums on disk that are short of their stored tracklist. Driven by ?coverage=short; the Collection's
-  // "In library · N short" tab is the way in, and it reopens no lane.
+  // "N short" tab is the way in, and it reopens no lane.
   shortAlbumsOnly?: boolean;
+  // Ask for the short-album count. Off by default because it is a full coverage pass over the library, and the
+  // list is re-read on every filter change while the count only moves when an album is filed.
+  includeShortCount?: boolean;
 };
 
 const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
@@ -190,8 +193,7 @@ export type ListReleasesResult = {
   // Albums on disk that are short of their stored tracklist, ignoring all filters. Same membership rule as
   // ?coverage=short, so the count and the list cannot disagree. Present only on Collection list reads: the lane
   // views (Needs you, hunt queue) do not render the Collection tabs, and a full coverage pass there is waste.
-  shortAlbumCount?: number;
-  // Counts per decade ("1980", "unknown") for the status and search filters, ignoring the decade filter.
+    shortAlbumCount?: number;  // Counts per decade ("1980", "unknown") for the status and search filters, ignoring the decade filter.
   decadeCounts: Record<string, number>;
   // Counts per genre, ignoring the genre filter itself so the row does not collapse to what is selected.
   genreCounts: Record<string, number>;
@@ -1330,7 +1332,10 @@ export const listReleases = (
     // length. One background fetch serves both.
     missingTracklists: [...new Set([...missingTracklists, ...needTracklist(db, rows)])],
     counts,
-    shortAlbumCount: shortAlbumReleaseIds(db).length,
+    // The tab's count changes only when an album is filed, and this costs a full coverage pass over the library
+    // (~40 ms at 2,000 albums, against ~24 ms for the rest of the read). A list read fires per keystroke, so the
+    // count is computed when the browser asks for it rather than on every filter the user types.
+    ...(listQuery.includeShortCount === true ? { shortAlbumCount: shortAlbumReleaseIds(db).length } : {}),
     decadeCounts,
     genreCounts,
     styleCounts,

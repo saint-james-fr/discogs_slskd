@@ -558,8 +558,19 @@ const visibleDecades = computed(() =>
   })).filter((option) => option.count > 0 || option.active),
 );
 
-const buildQuery = (): ReleasesQuery => {
-  const query: ReleasesQuery = {
+// The count behind the "Short albums" tab is a coverage pass over the whole library, so it is asked for only on
+// a read that is not narrowed by anything. That covers the first load and the reload after a release is filed,
+// which is when the number can have changed; typing a search or picking a facet does not ask for it again.
+const isUnfilteredCollectionRead = (): boolean =>
+  isLibraryView.value &&
+  searchText.value.trim() === "" &&
+  decadeFilter.value.length === 0 &&
+  genreFilter.value.length === 0 &&
+  styleFilter.value.length === 0 &&
+  letterFilter.value === "all" &&
+  page.value === 1;
+
+const buildQuery = (): ReleasesQuery => {  const query: ReleasesQuery = {
     limit: pageSize.value,
     offset: (page.value - 1) * pageSize.value,
     sort: sortKey.value,
@@ -578,6 +589,9 @@ const buildQuery = (): ReleasesQuery => {
   if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
   if (coverageFilter.value === "short") query.coverage = "short";
+  // Only when no filter is narrowing the list: that is the first load, a reload after a release is filed, and the
+  // page a user lands on. A keystroke in the search box or a facet change does not move the count.
+  if (isUnfilteredCollectionRead()) query.shortCount = true;
   if (isLibraryView.value && (isFacetsOpen.value || hasActiveFacet.value)) query.facets = true;
   else query.facets = false;
   if (isHuntTransfers.value) {

@@ -1548,6 +1548,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     // ?coverage=short narrows the Collection to albums on disk that are short of their stored tracklist. Anything
     // else is ignored rather than erroring, the same way an unknown URL value is dropped on the browser side.
     const shortAlbumsOnly = query["coverage"] === "short";
+    // The tab's count is asked for only when the browser wants it (?shortCount=1), because computing it costs a
+    // full coverage pass and the list is re-read on every filter change.
+    const includeShortCount = query["shortCount"] === "1";
 
     const laneParam = query["lane"];
     let lane: InboxLane | undefined;
@@ -1591,6 +1594,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       ...(lane !== undefined ? { lane } : {}),
       ...(huntQueue ? { huntQueue: true } : {}),
       ...(shortAlbumsOnly ? { shortAlbumsOnly: true } : {}),
+      ...(includeShortCount ? { includeShortCount: true } : {}),
     };
     const needsLiveDownloads = listReleasesNeedsLiveDownloads(listQuery);
     const liveScope = needsLiveDownloads ? { releaseIds: releaseIdsForListPage(db, listQuery) } : undefined;
