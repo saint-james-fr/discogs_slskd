@@ -143,7 +143,9 @@ const boot = async (): Promise<void> => {
   }
 
   if (!isServerRunning()) startServer();
-  const healthy = await waitForHealth(`${serverUrl}/api/health`, 30_000);
+  let healthy = await waitForHealth(`${serverUrl}/api/health`, 45_000);
+  // A stale pid can be alive while startup is still wedged or never bound the port; restart once.
+  if (!healthy) healthy = await restartServer(`${serverUrl}/api/health`, 60_000);
   const window = win;
   let opened = false;
   if (healthy && window !== null) {

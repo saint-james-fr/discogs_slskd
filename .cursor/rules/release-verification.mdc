@@ -1,0 +1,15 @@
+---
+description: Run verify:release before any packaged mac build or release handoff
+alwaysApply: true
+---
+
+# Release verification
+
+When the user asks to **build**, **release**, **dist**, **package**, or **copy a zip** (`yarn dist:mac`, `yarn dist:mac:archive`, or equivalent):
+
+1. Run `yarn verify:release` first (or ensure it ran successfully in the same session). It runs `test:critical`, `typecheck`, builds bundles, and smoke-starts the packaged server until `GET /api/health` returns 200 within 25s.
+2. For `dist:mac:archive`, the script re-checks the built `.app` after `electron-builder` (`verify-packaged-boot --app=…`).
+3. Do **not** commit, replace `/Applications`, or copy to Google Drive until those checks pass.
+4. After installing a new `.app`, confirm the splash leaves and the main window loads (or health on `:3847`).
+
+If boot verification fails, fix startup (e.g. work that blocks `app.listen` before health) before shipping another build.

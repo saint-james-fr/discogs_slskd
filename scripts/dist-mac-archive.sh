@@ -38,7 +38,11 @@ mkdir -p "$dest"
 rm -f "$dest"/darksoulseek-*.zip
 
 cd "$root"
+yarn verify:release
 yarn dist:mac
+
+app="$root/release/mac-arm64/darksoulseek.app"
+yarn verify:packaged-boot --app "$app"
 
 zip="$(ls -t "$root"/release/darksoulseek-*-arm64-mac.zip | head -1)"
 cp "$zip" "$dest/"

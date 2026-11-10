@@ -128,16 +128,6 @@ autoHunt?.onBoot();
 // Once a day, not on every boot: a restart loop must not re-search the whole fallback list each time.
 if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
 
-if (downloadService) {
-  const interrupted = downloadService.recover();
-  if (interrupted > 0) {
-    console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
-  }
-  startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
-    console.error("Download poll failed", error);
-  });
-}
-
 const webDistDir =
   process.env["DARKSOULSEEK_WEB"]?.trim() || fileURLToPath(new URL("../dist/web", import.meta.url));
 // Null when either DISCOGS_USERNAME or DISCOGS_TOKEN is missing, so enrichment and sync answer 503.
@@ -169,4 +159,15 @@ await app.listen({ host: config.host, port: config.port });
 console.log(`Listening on http://${config.host}:${config.port} (db: ${config.dbPath})`);
 if (!config.slskd) {
   console.log("slskd is not configured (SLSKD_API_KEY is empty). Search and download are disabled.");
+}
+
+// After listen so Electron's /api/health check can pass while heal/recover runs on large libraries.
+if (downloadService) {
+  const interrupted = downloadService.recover();
+  if (interrupted > 0) {
+    console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+  }
+  startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
+    console.error("Download poll failed", error);
+  });
 }

@@ -14,10 +14,14 @@ yarn typecheck      # tsc + vue-tsc. Run before you say done.
 yarn hooks:install  # optional: git pre-commit runs test:critical + typecheck
 yarn dev            # server :3000 + vite :5173. Open 5173.
 yarn build          # bumps version via versio (local tags), writes build-info, bundles app.
+yarn verify:release # test:critical + typecheck + bundle build + packaged-server boot smoke (run before dist).
+yarn dist:mac       # verify is not automatic here — run verify:release first unless using dist:mac:archive.
+yarn dist:mac:archive # verify:release, dist:mac, verify app in release/mac-arm64, sync zip to Drive.
 ```
 
 Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/versio` (downloaded macOS binary from releases). Each `yarn build` patches `package.json`, moves `versio-prev`, and tags the commit locally—no push.
-```
+
+**Before any release handoff:** run `yarn verify:release` and, after `dist:mac`, `yarn verify:packaged-boot --app release/mac-arm64/darksoulseek.app`. `dist:mac:archive` runs both. Do not install or upload until they pass.
 
 `yarn test` without Redis fails in `live-socket`, `live-stream`, `live-events`, `clock-store` and `telemetry-store` — not because you broke something. Start Redis first: `docker compose up -d redis`.
 
