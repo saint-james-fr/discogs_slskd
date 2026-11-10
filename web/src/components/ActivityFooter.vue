@@ -145,7 +145,6 @@ const compactLayout = computed(
   border-radius: 10px;
   background: var(--vibrancy-bar);
   backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
   box-shadow: var(--shadow-lg);
 }
 

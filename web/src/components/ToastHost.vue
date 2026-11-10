@@ -57,7 +57,6 @@ const toneIcon = (tone: ToastTone): "check" | "alert" | "activity" => {
   border-radius: 10px;
   background: var(--vibrancy-bar);
   backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
   box-shadow: var(--shadow-lg);
   color: var(--fg);
   font-size: 13px;

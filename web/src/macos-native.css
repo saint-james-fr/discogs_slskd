@@ -69,7 +69,6 @@
 .rail {
   background: var(--vibrancy-rail);
   backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-right: 0.5px solid var(--hairline);
 }
 
@@ -506,7 +505,6 @@ button.primary:disabled {
   border-radius: 10px;
   background: var(--vibrancy-bar);
   backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
   box-shadow: var(--shadow-lg);
   transform: translate(-50%, calc(100% + 24px));
   transition: transform var(--duration-normal) var(--ease-drawer);
@@ -559,7 +557,6 @@ button.primary:disabled {
   font-size: 12px;
   background: var(--vibrancy-rail);
   backdrop-filter: saturate(180%) blur(16px);
-  -webkit-backdrop-filter: saturate(180%) blur(16px);
   border-top: 0.5px solid var(--hairline);
 }
 
@@ -599,13 +596,11 @@ button.primary:disabled {
 .modal-backdrop {
   background: var(--modal-scrim);
   backdrop-filter: saturate(150%) blur(24px);
-  -webkit-backdrop-filter: saturate(150%) blur(24px);
 }
 
 .modal-sheet {
   background: var(--vibrancy-bar);
   backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
   border: 0.5px solid var(--hairline-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-lg);

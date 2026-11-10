@@ -2,7 +2,16 @@
 
 import { isInboxLaneName, type InboxLane } from "../../src/releases/inbox-lanes.ts";
 
-export type AppView = "library" | "hunt" | "needs-you" | "handling" | "search" | "help" | "stats" | "settings";
+export type AppView =
+  | "library"
+  | "hunt"
+  | "needs-you"
+  | "handling"
+  | "search"
+  | "help"
+  | "stats"
+  | "settings"
+  | "diagnostics";
 
 export type HuntStage = "queue" | "transfers" | "auto";
 
@@ -15,6 +24,7 @@ export const VIEW_TITLES: Record<AppView, string> = {
   help: "Help",
   stats: "Statistics",
   settings: "Settings",
+  diagnostics: "Diagnostics",
 };
 
 const VIEW_PATHS: Record<AppView, string> = {
@@ -26,6 +36,7 @@ const VIEW_PATHS: Record<AppView, string> = {
   help: "/help",
   stats: "/stats",
   settings: "/settings",
+  diagnostics: "/diagnostics",
 };
 
 const SETUP_PATH = "/setup";
@@ -37,7 +48,7 @@ const LEGACY_PATHS: Record<string, AppView> = {
   "/downloads": "hunt",
   "/failed": "needs-you",
   "/manual": "search",
-  "/monitor": "settings",
+  "/monitor": "diagnostics",
 };
 
 const VIEW_BY_PATH = new Map(Object.entries(VIEW_PATHS).map(([view, path]) => [path, view as AppView]));
@@ -159,7 +170,9 @@ export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
       case "search":
         return pathOf("search");
       case "settings":
-        return "/monitor";
+        return "/settings";
+      case "diagnostics":
+        return "/diagnostics";
       case "handling":
         return pathOf("handling");
       case "help":
@@ -173,7 +186,7 @@ export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
     }
   }
 
-  if (input.diagnostics) return "/monitor";
+  if (input.diagnostics) return "/diagnostics";
   if (input.view === "hunt") return pathOfHuntStage(input.huntStage);
   if (input.view === "needs-you") return pathOfNeedsYouLane(input.needsYouLane);
   if (path === "/hunt") return pathOfHuntStage(input.huntStage);

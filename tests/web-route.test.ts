@@ -35,7 +35,9 @@ describe("parseRoute", () => {
     expect(parseRoute("/downloads")).toBe("hunt");
     expect(parseRoute("/failed")).toBe("needs-you");
     expect(parseRoute("/manual")).toBe("search");
-    expect(parseRoute("/monitor")).toBe("settings");
+    // /monitor was diagnostics embedded in Settings; it is its own page now.
+    expect(parseRoute("/monitor")).toBe("diagnostics");
+    expect(parseRoute("/diagnostics")).toBe("diagnostics");
   });
 
   it("returns null for a path that is not a page", () => {
@@ -151,7 +153,8 @@ describe("preferredCanonicalPath", () => {
         needsYouLane: "contested",
         diagnostics: true,
       }),
-    ).toBe("/monitor");
+      // Diagnostics is a real page at /diagnostics now, so a /monitor bookmark is rewritten to it rather than kept.
+    ).toBe("/diagnostics");
   });
 
   it("keeps release review paths untouched", () => {

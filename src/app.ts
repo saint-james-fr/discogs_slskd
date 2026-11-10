@@ -116,6 +116,8 @@ import {
 } from "./onboarding/setup.ts";
 import { pickFolder } from "./onboarding/folder-picker.ts";
 import { readActivityEntry } from "./monitor/activity-log.ts";
+import { buildDoctorReport, runIntegrityCheck } from "./doctor/report.ts";
+import { buildDoctorBundle, noteExport } from "./doctor/bundle.ts";
 import { cleanupLibrary } from "./library/cleanup.ts";
 import { fillMissingCovers, readCoverProgress } from "./library/cover-art.ts";
 import { fillMissingTags, readTagProgress } from "./library/file-tags.ts";
@@ -624,6 +626,58 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   app.get("/api/maintenance/pending-work", async () => {
     const runtime = runtimeConfig();
     return readPendingWork(db, options.batchRunner?.describeQueue() ?? null, runtime.slskd !== null);
+  });
+
+  // The Diagnostics page. One sweep, one round trip: a dozen sequential requests would be slower than the problem
+  // it diagnoses.
+  app.get("/api/doctor", async () => {
+    const runtime = runtimeConfig();
+    return buildDoctorReport({
+      db,
+      config: runtime,
+      volumes: {
+        downloadsDir: runtime.downloadsDir,
+        incompleteDir: runtime.incompleteDir,
+        libraryDir: runtime.libraryDir,
+      },
+      freeSpace: options.freeSpace,
+      autoHunt: options.autoHunt ?? null,
+      telemetry: options.telemetry,
+      slskd: runtime.slskd,
+      appVersion: buildInfo.version,
+    });
+  });
+
+  // The full scan, on its own route. Measured at ~390 ms on a 25 MB file, and node:sqlite is synchronous, so making
+  // it part of the default sweep would block every other request for that long.
+  app.get("/api/doctor/integrity", async () => runIntegrityCheck(db));
+
+  // The bundle the user emails: report, errors, and what they wrote. Built here because the browser cannot read the
+  // database, and because a report must be reproducible from the zip alone.
+  app.post("/api/doctor/bundle", async (request, reply) => {
+    const body = (request.body ?? {}) as { note?: unknown };
+    const note = typeof body.note === "string" ? body.note.slice(0, 4_000) : "";
+    const runtime = runtimeConfig();
+    const report = await buildDoctorReport({
+      db,
+      config: runtime,
+      volumes: {
+        downloadsDir: runtime.downloadsDir,
+        incompleteDir: runtime.incompleteDir,
+        libraryDir: runtime.libraryDir,
+      },
+      freeSpace: options.freeSpace,
+      autoHunt: options.autoHunt ?? null,
+      telemetry: options.telemetry,
+      slskd: runtime.slskd,
+      appVersion: buildInfo.version,
+    });
+    const bundle = buildDoctorBundle({ report, db, note });
+    noteExport(db, report.overall);
+    return reply
+      .header("Content-Type", "application/zip")
+      .header("Content-Disposition", `attachment; filename="${bundle.filename}"`)
+      .send(bundle.bytes);
   });
 
   app.post("/api/maintenance/clear-search-queue", async (_request, reply) => {

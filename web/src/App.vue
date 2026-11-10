@@ -107,6 +107,7 @@ import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import HelpView from "./components/HelpView.vue";
 import StatisticsView from "./components/StatisticsView.vue";
+import DiagnosticsView from "./components/DiagnosticsView.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 import AutoHuntView from "./components/AutoHuntView.vue";
@@ -945,6 +946,9 @@ const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value
 
 const autoHuntPhase = ref<AutoHuntPhase>("off");
 
+// Where a diagnostics report is emailed. One constant, so changing the address is one edit.
+const DIAGNOSTICS_EMAIL = "contact@maxencerobinet.fr";
+
 const loadAutoHuntStatus = async (): Promise<void> => {
   // AutoHuntView already loads the full snapshot on /hunt/auto; skip duplicate GET /api/auto-hunt.
   if (isHuntAuto.value) return;
@@ -1471,8 +1475,8 @@ const showView = (next: AppView): void => {
 };
 
 const openSettingsDiagnostics = (): void => {
-  showDiagnostics.value = true;
-  window.history.replaceState(null, "", "/monitor");
+  // Diagnostics is its own view now: navigating keeps the URL honest, so back returns to Settings.
+  showView("diagnostics");
 };
 
 const closeSettingsDiagnostics = (): void => {
@@ -2087,7 +2091,9 @@ const leaveSetup = async (): Promise<void> => {
       />
     </template>
 
-    <HelpView v-else-if="view === 'help'" @navigate="navigateFromHelp" />
+    <HelpView v-else-if="view === 'help'" @navigate="navigateFromHelp" @diagnostics="showView('diagnostics')" />
+
+    <DiagnosticsView v-else-if="view === 'diagnostics'" :email-to="DIAGNOSTICS_EMAIL" />
 
     <StatisticsView v-else-if="view === 'stats'" @navigate="navigateFromStatistics" />
 

@@ -33,8 +33,8 @@ import type { QualityTier } from "../../../src/search/audio.ts";
 import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, fillMissingTags, fetchTagProgress, type CoverProgress, type CoverSummary, type TagProgress, type TagSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
 import { errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
+import { pathOf } from "../route.ts";
 import DangerZoneView from "./DangerZoneView.vue";
-import MonitorView from "./MonitorView.vue";
 import { useServerRestart } from "../composables/use-server-restart.ts";
 import { useToast } from "../composables/use-toast.ts";
 import type { IconName } from "../icons.ts";
@@ -48,6 +48,9 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ saved: [settings: SettingsResponse]; openDiagnostics: []; closeDiagnostics: [] }>();
+
+// Diagnostics is its own page now, so the entry is a real link: middle-click and back both behave.
+const diagnosticsHref = pathOf("diagnostics");
 
 const settingsSections = [
   { id: "connections", label: "Connections" },
@@ -712,13 +715,14 @@ onUnmounted(stopCoversPoll);
             {{ entry.label }}
           </button>
           <span class="menu-subheading">Advanced</span>
-          <button
-            type="button"
+          <a
+            class="menu-link"
+            :href="diagnosticsHref"
             :aria-current="props.openDiagnostics ? 'page' : undefined"
-            @click="openDiagnosticsPanel"
+            @click.prevent="openDiagnosticsPanel"
           >
             Diagnostics
-          </button>
+          </a>
           <button
             type="button"
             :aria-current="showDangerZone ? 'page' : undefined"
@@ -730,7 +734,6 @@ onUnmounted(stopCoversPoll);
       </nav>
 
       <DangerZoneView v-if="showDangerZone" />
-      <MonitorView v-else-if="props.openDiagnostics" @open-connections="jumpSection('connections')" />
       <div v-else-if="settings" class="settings-main">
       <section v-show="activeSection === 'connections'" class="settings-page">
       <h2 id="settings-connections"><AppIcon name="link" /> Connections</h2>

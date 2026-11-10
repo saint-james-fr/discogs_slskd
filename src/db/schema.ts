@@ -426,7 +426,9 @@ const refreshCandidateChecks = async (
     "UPDATE candidates SET check_verdict = ?, check_checked_files = ?, check_suspect_files = ? WHERE id = ?",
   );
 
-  onProgress?.(`Checking library… 0 / ${total.toLocaleString()}`);
+  // The count is not reported: the whole pass runs in well under a second, so the splash only ever caught a stale
+  // fraction of it and looked hung. The total is what the user needs.
+  onProgress?.(`Checking ${total.toLocaleString()} items…`);
   for (let index = 0; index < candidates.length; index += 1) {
     const { id } = candidates[index]!;
     const files = (filesOf.all(id) as CheckFileRow[]).map((row) => ({
@@ -439,10 +441,7 @@ const refreshCandidateChecks = async (
     }));
     const check = checkCandidate(files);
     update.run(check.verdict, check.checkedFiles, check.suspectFiles, id);
-    const done = index + 1;
-    if (done % CHECK_PROGRESS_EVERY === 0 || done === total) {
-      onProgress?.(`Checking library… ${done.toLocaleString()} / ${total.toLocaleString()}`);
-      await yieldToEventLoop();
-    }
+    // Yield inside the batch so a large library does not hold the event loop for the whole pass.
+    if ((index + 1) % CHECK_PROGRESS_EVERY === 0) await yieldToEventLoop();
   }
 };

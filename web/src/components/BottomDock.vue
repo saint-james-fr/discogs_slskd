@@ -86,7 +86,6 @@ const showTransport = computed(() =>
   border-radius: 10px;
   background: var(--vibrancy-bar);
   backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   transform: translateX(-50%);
@@ -108,7 +107,6 @@ const showTransport = computed(() =>
   background: transparent;
   box-shadow: none;
   backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   margin: 0;
   width: 100%;
 }

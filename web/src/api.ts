@@ -239,6 +239,49 @@ export const fetchActivityEntry = async (id: number): Promise<ActivityEntry | nu
   }
 };
 
+// --- diagnostics -----------------------------------------------------------------------------------------------
+
+export type CheckStatus = "ok" | "warn" | "fail" | "skipped" | "idle";
+
+export type DoctorCheck = {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+  evidence: Record<string, unknown>;
+  durationMs: number;
+};
+
+export type DoctorReport = {
+  generatedAt: string;
+  appVersion: string;
+  platform: string;
+  nodeVersion: string;
+  checks: DoctorCheck[];
+  overall: CheckStatus;
+};
+
+export const fetchDoctor = (): Promise<DoctorReport> => getJson("/api/doctor");
+
+// The full integrity scan: ~390 ms on a 25 MB database, which is why it is a separate click.
+export const fetchDoctorIntegrity = (): Promise<DoctorCheck> => getJson("/api/doctor/integrity");
+
+// The zip the user emails. Returned as a Blob so the browser can save it without a second round trip.
+export const fetchDoctorBundle = async (note: string): Promise<{ filename: string; blob: Blob }> => {
+  const response = await fetch("/api/doctor/bundle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note }),
+  });
+  if (!response.ok) throw new Error(`The report could not be built (HTTP ${response.status}).`);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return {
+    filename: match?.[1] ?? "darksoulseek-diagnostics.zip",
+    blob: await response.blob(),
+  };
+};
+
 export type RecoverStuckSearchesResult = {
   interruptedSearches: number;
   resetSearching: number;

@@ -5,7 +5,12 @@ import { helpNavHref, type HelpNavTarget } from "../help-nav.ts";
 import { fetchSettings } from "../api.ts";
 import AppIcon from "./AppIcon.vue";
 
-const emit = defineEmits<{ navigate: [target: HelpNavTarget] }>();
+const emit = defineEmits<{ navigate: [target: HelpNavTarget]; diagnostics: [] }>();
+
+// Shown in the aside so the address is visible before anyone clicks anything.
+const diagnosticsEmail = "contact@maxencerobinet.fr";
+
+const openDiagnostics = (): void => emit("diagnostics");
 
 const appVersion = ref<string | null>(null);
 const commitSha = ref<string | null>(null);
@@ -220,6 +225,16 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         Version {{ appVersion }}<span class="mono"> · {{ commitSha }}</span>
       </p>
       <img class="help-logo" src="/logo.png" alt="" />
+      <!-- Sits under the logo, where someone looking for support goes first. It opens the page that both checks the
+           app and builds the zip to send. -->
+      <button type="button" class="help-diagnostics" @click="openDiagnostics">
+        <AppIcon name="activity" />
+        Run diagnostics
+      </button>
+      <p class="help-aside-note">
+        Checks every layer, then builds a zip you can email to
+        <a class="help-link" :href="`mailto:${diagnosticsEmail}`">{{ diagnosticsEmail }}</a>.
+      </p>
     </div>
   </aside>
   </div>
@@ -341,5 +356,21 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
   border-radius: 2px;
+}
+
+.help-diagnostics {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  width: 100%;
+  justify-content: center;
+}
+
+.help-aside-note {
+  margin: 6px 0 0;
+  font-size: var(--type-caption);
+  color: var(--muted);
+  line-height: 1.4;
 }
 </style>
