@@ -18,7 +18,7 @@
     "build:web": "vite build",
     "build": "yarn build:versio && yarn write-build-info && yarn build:web && tsx scripts/build-electron.ts",
     "electron:dev": "yarn build && electron .",
-    "dist:mac": "yarn build && electron-builder --config electron-builder.json --mac",
+    "dist:mac": "yarn build && electron-builder --config electron-builder.json --mac && bash scripts/augment-mac-zip.sh",
     "dist:mac:archive": "bash scripts/dist-mac-archive.sh",
     "verify:packaged-boot": "tsx scripts/verify-packaged-boot.ts",
     "verify:release": "tsx scripts/verify-release.ts",

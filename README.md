@@ -163,6 +163,7 @@ yarn electron:dev  # build, then run the shell against that bundle
 ### Installing on macOS (unsigned build)
 
 The zip is not code-signed. macOS blocks the first launch until you clear the quarantine flag or use **Open** once.
+Each zip also contains **README.txt** (same folder as `darksoulseek.app`) with only those first-launch steps.
 
 1. Unzip `release/darksoulseek-*-arm64-mac.zip` (double-click, or expand it in Finder).
 2. Drag **darksoulseek.app** into the **Applications** folder in Finder (open **Applications** from the sidebar, or choose **Go → Applications**).
