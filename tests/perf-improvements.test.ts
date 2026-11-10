@@ -2,6 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { autoHuntCounts, selectIdsForHuntStatuses } from "../src/auto-hunt/eligibility.ts";
+import { createAutoHuntOrchestrator } from "../src/auto-hunt/orchestrator.ts";
+import type { FreeSpaceReader } from "../src/downloads/disk-guard.ts";
 import { listFacetSummary, listReleases, releaseIdsForListPage } from "../src/releases/list-releases.ts";
 import type { Telemetry } from "../src/downloads/telemetry-store.ts";
 import { createSchema, DOWNLOAD_STATE, RELEASE_STATUS } from "../src/db/schema.ts";
@@ -39,6 +41,32 @@ const explainText = (db: DatabaseSync, sql: string, ...params: (string | number)
 /** What GET /api/auto-hunt did before autoHuntCounts used COUNT-only for needSearch. */
 const legacySnapshotNeedSearch = (db: DatabaseSync): number =>
   selectIdsForHuntStatuses(db, {}, Number.MAX_SAFE_INTEGER).total;
+
+describe("perf: auto hunt snapshot volume checks", () => {
+  it("reads each configured volume at most once per GET /api/auto-hunt", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    seedCollection(db, 50);
+    let statfsCalls = 0;
+    const read: FreeSpaceReader = (dir) => {
+      statfsCalls += 1;
+      return { freeBytes: 50 * 1024 ** 3, totalBytes: 100 * 1024 ** 3 };
+    };
+    const dirs = { downloadsDir: "/tmp/ds-dl", libraryDir: "/tmp/ds-lib" };
+    const orchestrator = createAutoHuntOrchestrator({
+      db,
+      getRunner: () => null,
+      getDownloads: () => null,
+      dirs,
+      incompleteDir: "/tmp/ds-inc",
+      freeSpace: read,
+    });
+    statfsCalls = 0;
+    orchestrator.snapshot();
+    // One stat per reachable path (downloads, incomplete, library) plus one per disk-space volume.
+    expect(statfsCalls).toBeLessThanOrEqual(5);
+  });
+});
 
 describe("perf: auto hunt snapshot (50k releases)", () => {
   it("COUNT-only needSearch matches the old total without materializing every id", () => {

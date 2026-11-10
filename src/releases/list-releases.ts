@@ -739,23 +739,16 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
   const handling = countClause(inboxLaneClauses("handling", maxAutoRetryAttempts)[0]!);
 
   const snapshot = waitingLaneSnapshot(db, offlinePeers);
-  const below = snapshot.below;
-  const contested = snapshot.contested;
-  let contestedCount = 0;
-  let belowCount = 0;
-  for (const releaseId of waitingCandidatesReleaseIds(db)) {
-    if (below.has(releaseId)) belowCount += 1;
-    else if (contested.has(releaseId)) contestedCount += 1;
-  }
 
   return {
     library,
-    contested: contestedCount,
-    below_floor: belowCount,
+    contested: snapshot.contested.size,
+    below_floor: snapshot.below.size,
     search_failed,
     download_gave_up,
     handling,
-    needsYou: library + contestedCount + belowCount + search_failed + download_gave_up,
+    needsYou:
+      library + snapshot.contested.size + snapshot.below.size + search_failed + download_gave_up,
   };
 };
 

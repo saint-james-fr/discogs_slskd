@@ -26,7 +26,7 @@ import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
 import type { DiskSpaceReport } from "./downloads/disk-guard.ts";
-import { readDiskSpace, type FreeSpaceReader } from "./downloads/disk-guard.ts";
+import { readDiskSpace, statfsFreeSpace, type FreeSpaceReader } from "./downloads/disk-guard.ts";
 import { readVolumeReachability, requireReachableVolumes, volumeOutageMessage } from "./downloads/volume-reachability.ts";
 import { readStartupStatus } from "./startup-status.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
@@ -924,10 +924,16 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   // or the button is pressed. Never polled, because nothing in the browser listens for a disk getting full.
   app.get("/api/disk-space", async () => {
     const runtime = runtimeConfig();
+    const baseRead = options.freeSpace ?? statfsFreeSpace;
+    const spaceCache = new Map<string, ReturnType<typeof statfsFreeSpace>>();
+    const readOnce: FreeSpaceReader = (dir) => {
+      if (!spaceCache.has(dir)) spaceCache.set(dir, baseRead(dir));
+      return spaceCache.get(dir)!;
+    };
     const report = readDiskSpace(
       db,
       { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir },
-      options.freeSpace,
+      readOnce,
     );
     const paths = readVolumeReachability(
       {
@@ -935,7 +941,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         libraryDir: runtime.libraryDir,
         incompleteDir: runtime.incompleteDir,
       },
-      options.freeSpace,
+      readOnce,
     );
     const pathsReachable = paths.ok;
     return {

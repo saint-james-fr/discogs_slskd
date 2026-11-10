@@ -268,7 +268,19 @@ const resolutionReleaseId = ref<number | null>(null);
 const discogsConfigured = ref(false);
 const headerNotice = ref<string | null>(null);
 const volumePathsNotice = ref<string | null>(null);
-const loadVolumePaths = async (): Promise<void> => {
+const volumePathsLastCheckAt = ref(0);
+const VOLUME_PATHS_IDLE_MS = 30_000;
+
+const loadVolumePaths = async (force = false): Promise<void> => {
+  const now = Date.now();
+  if (
+    !force &&
+    volumePathsNotice.value === null &&
+    now - volumePathsLastCheckAt.value < VOLUME_PATHS_IDLE_MS
+  ) {
+    return;
+  }
+  volumePathsLastCheckAt.value = now;
   try {
     const report = await fetchDiskSpace();
     volumePathsNotice.value =
@@ -784,6 +796,8 @@ const huntCount = computed(() => waitingTotal.value + activeDownloadsTotal.value
 const autoHuntEnabled = ref(false);
 
 const loadAutoHuntStatus = async (): Promise<void> => {
+  // AutoHuntView already loads the full snapshot on /hunt/auto; skip duplicate GET /api/auto-hunt.
+  if (isHuntAuto.value) return;
   try {
     const status = await fetchAutoHunt();
     autoHuntEnabled.value = status.enabled;
@@ -806,7 +820,14 @@ const loadInboxCounts = async (): Promise<void> => {
 
 const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
-  await Promise.all([load(), loadWaiting(), loadActiveDownloads(), loadInboxCounts(), loadAutoHuntStatus(), loadVolumePaths()]);
+  await Promise.all([
+    load(),
+    loadWaiting(),
+    loadActiveDownloads(),
+    loadInboxCounts(),
+    loadAutoHuntStatus(),
+    loadVolumePaths(true),
+  ]);
 };
 const releaseTitleFromLists = (releaseId: number): string | null => {
   const hit =

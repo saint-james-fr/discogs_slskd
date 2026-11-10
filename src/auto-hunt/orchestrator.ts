@@ -55,21 +55,18 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     incompleteDir: deps.incompleteDir,
   });
 
-  const isPathsBlocking = (): boolean => !readVolumeReachability(volumePaths(), deps.freeSpace).ok;
-
-  const isDiskBlocking = (): boolean => {
-    const report = readDiskSpace(deps.db, deps.dirs, deps.freeSpace);
+  const volumeHealth = () => {
+    const volumeReport = readVolumeReachability(volumePaths(), deps.freeSpace);
+    const diskReport = readDiskSpace(deps.db, deps.dirs, deps.freeSpace);
     const guard = loadDiskSpaceSettings(deps.db);
-    return guard.enabled && !report.ok;
+    const pathsBlocking = !volumeReport.ok;
+    const diskBlocking = guard.enabled && !diskReport.ok;
+    return { volumeReport, pathsBlocking, diskBlocking };
   };
 
-  const isInfrastructureBlocking = (): boolean => isPathsBlocking() || isDiskBlocking();
-
-  const pausedReason = (): string | null => {
-    if (!settings().enabled) return null;
-    if (isPathsBlocking()) return volumeOutageMessage(readVolumeReachability(volumePaths(), deps.freeSpace));
-    if (isDiskBlocking()) return "Disk space guard: not enough free space for auto hunts and downloads.";
-    return null;
+  const isInfrastructureBlocking = (): boolean => {
+    const { pathsBlocking, diskBlocking } = volumeHealth();
+    return pathsBlocking || diskBlocking;
   };
 
   const runTopUp = (): void => {
@@ -138,15 +135,24 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       const current = settings();
       const { where, params } = selectionWhere(current.filter);
       const scopeTotal = (deps.db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
+      const { volumeReport, pathsBlocking, diskBlocking } = volumeHealth();
+      const pausedReason =
+        !current.enabled
+          ? null
+          : pathsBlocking
+            ? volumeOutageMessage(volumeReport)
+            : diskBlocking
+              ? "Disk space guard: not enough free space for auto hunts and downloads."
+              : null;
       return {
         ...current,
         counts: {
           ...autoHuntCounts(deps.db, current.filter),
-          diskBlocking: isDiskBlocking(),
-          pathsBlocking: isPathsBlocking(),
+          diskBlocking,
+          pathsBlocking,
         },
         scopeTotal,
-        pausedReason: pausedReason(),
+        pausedReason,
       };
     },
 
