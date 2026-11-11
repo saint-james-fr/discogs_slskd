@@ -792,5 +792,34 @@ describe("releases API", () => {
       expect(response.statusCode).toBe(200);
       expect(response.json<ListReleasesResult>().total).toBe(RELEASES);
     });
+
+    // The "best source" subquery used to re-materialize a GROUP BY over every search, per row: 2.7s on a 2k
+    // collection, so the library showed zero rows until it finished. It must stay a plain indexed lookup.
+    it("reads a downloaded album with no tracklist without scanning every search", async () => {
+      db.prepare("UPDATE releases SET status = 'downloaded', tracklist = NULL WHERE release_id = 1690915").run();
+      db.prepare("INSERT INTO library_files (path, release_id) VALUES ('/lib/a.flac', 1690915)").run();
+      const insertSearch = db.prepare(
+        "INSERT INTO searches (release_id, slskd_search_id, query, state, started_at) VALUES (?, ?, 'q', ?, '2026-01-01')",
+      );
+      const insertCandidate = db.prepare(
+        `INSERT INTO candidates (search_id, release_id, peer_username, directory, file_count, total_bytes,
+                                 quality_tier, score, match_strength)
+         VALUES (?, ?, 'peer', '/dir', 3, 1000, 'flac', 1, 'strong')`,
+      );
+      // Enough history that a full scan is unmistakable.
+      for (let index = 0; index < 3000; index += 1) {
+        const id = Number(insertSearch.run(5617147, `s-${index}`, "completed").lastInsertRowid);
+        insertCandidate.run(id, 5617147);
+      }
+      const lastSearch = Number(insertSearch.run(1690915, "s-final", "completed").lastInsertRowid);
+      insertCandidate.run(lastSearch, 1690915);
+
+      const startedAt = performance.now();
+      const response = await app.inject({ method: "GET", url: "/api/releases?limit=100" });
+      const elapsed = performance.now() - startedAt;
+
+      expect(response.statusCode).toBe(200);
+      expect(elapsed).toBeLessThan(1500);
+    });
   });
 });

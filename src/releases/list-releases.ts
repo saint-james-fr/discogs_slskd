@@ -696,9 +696,9 @@ const needTracklist = (db: DatabaseSync, rows: readonly ReleaseRow[]): number[] 
       `SELECT r.release_id,
               (SELECT COUNT(*) FROM library_files lf WHERE lf.release_id = r.release_id) AS on_disk,
               (SELECT MAX(c.file_count) FROM candidates c
-                 INNER JOIN (SELECT release_id, MAX(id) AS max_id FROM searches WHERE state = 'completed'
-                             GROUP BY release_id) done ON done.max_id = c.search_id
-                WHERE c.release_id = r.release_id) AS best_source
+                WHERE c.release_id = r.release_id
+                  AND c.search_id = (SELECT MAX(s.id) FROM searches s
+                                      WHERE s.release_id = c.release_id AND s.state = 'completed')) AS best_source
        FROM releases r WHERE r.release_id IN (${marks})`,
     )
     .all(...candidates.map((row) => row.release_id)) as {

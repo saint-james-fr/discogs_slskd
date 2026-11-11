@@ -24,6 +24,7 @@
     "build:all": "bash scripts/build-all.sh",
     "verify:packaged-boot": "tsx scripts/verify-packaged-boot.ts",
     "verify:release": "tsx scripts/verify-release.ts",
+    "bench:api": "tsx scripts/bench-api.ts",
     "test": "vitest run",
     "test:critical": "vitest run tests/critical-paths.test.ts",
     "hooks:install": "git config core.hooksPath .githooks",
