@@ -4,12 +4,12 @@ import { SEARCHABLE_STATUSES } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { selectionWhere, type SelectionFilter } from "../releases/list-releases.ts";
 
-/** Same “need search” slice as bulk hunt when the filter has no status tab (scoped auto-hunt spec). */
-const AUTO_HUNT_DEFAULT_HUNT_STATUSES: readonly ReleaseStatus[] = [
-  RELEASE_STATUS.not_searched,
-  RELEASE_STATUS.no_good_match,
-  RELEASE_STATUS.failed,
-];
+/**
+ * What auto hunts on its own: releases it has never searched. A release that came back `no_good_match` or `failed`
+ * is settled, and re-queueing it loops forever — the top-up runs after every search, picks the same release first,
+ * and searches it again a second later. Those live in the Waiting view's lanes and are retried by hand.
+ */
+const AUTO_HUNT_DEFAULT_HUNT_STATUSES: readonly ReleaseStatus[] = [RELEASE_STATUS.not_searched];
 
 /** Collection scope (decades, genres, …) without the status tab — used when a hunt finishes and status moves on. */
 export const scopeWithoutStatus = (filter: SelectionFilter): SelectionFilter => {

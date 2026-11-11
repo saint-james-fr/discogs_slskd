@@ -25,12 +25,19 @@ describe("auto hunt eligibility", () => {
     importCollection(db, { filename: "collection.csv", text: fixtureText, importedAt: "2026-10-20T20:00:00.000Z" });
   });
 
-  it("defaults hunt statuses to the bulk need-search slice when filter has no status", () => {
-    expect(huntStatusesForAuto({})).toEqual([
-      RELEASE_STATUS.not_searched,
-      RELEASE_STATUS.no_good_match,
-      RELEASE_STATUS.failed,
-    ]);
+  it("defaults hunt statuses to releases auto has never searched", () => {
+    expect(huntStatusesForAuto({})).toEqual([RELEASE_STATUS.not_searched]);
+  });
+
+  it("does not re-queue a release its own hunt just settled", () => {
+    const row = db
+      .prepare("SELECT release_id FROM releases WHERE status = 'not_searched' LIMIT 1")
+      .get() as { release_id: number };
+    const queuedBefore = selectIdsForHuntStatuses(db, {}, 50_000).ids;
+    expect(queuedBefore).toContain(row.release_id);
+    db.prepare("UPDATE releases SET status = 'no_good_match' WHERE release_id = ?").run(row.release_id);
+    const queuedAfter = selectIdsForHuntStatuses(db, {}, 50_000).ids;
+    expect(queuedAfter).not.toContain(row.release_id);
   });
 
   it("autoHuntCounts needSearch matches COUNT without loading every release id", () => {
