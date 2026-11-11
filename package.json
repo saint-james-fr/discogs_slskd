@@ -27,6 +27,7 @@
     "bench:api": "tsx scripts/bench-api.ts",
     "test": "vitest run",
     "test:critical": "vitest run tests/critical-paths.test.ts",
+    "audit:library": "tsx scripts/audit-library-paths.ts",
     "hooks:install": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.web.json",
     "ui:detect": "impeccable detect web/",

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -92,5 +92,33 @@ describe("library cleanup", () => {
     expect(report.untracked).toEqual(["Some Hand-Made Folder"]);
     expect(report.dangling).toEqual([{ releaseId: 42, path: join(libraryDir, "Kraftwerk - Gone") }]);
     expect(readdirSync(libraryDir)).toEqual(["Some Hand-Made Folder"]);
+  });
+
+  // A network volume (SMB) can refuse a rename with EPERM partway through a run. The files renamed before the
+  // refusal are already on disk, so the index has to move with them or it names paths that no longer exist.
+  it("records the renames that landed when a later folder is refused", () => {
+    const clean = join(libraryDir, "Kraftwerk - Radioactivity");
+    const refused = join(libraryDir, "Kraftwerk - Trans Europe Express");
+    mkdirSync(clean);
+    mkdirSync(refused);
+    const dirtied = join(clean, "01  Track www.site.com.flac");
+    writeFileSync(dirtied, "a");
+    writeFileSync(join(refused, "02  Other www.site.com.flac"), "b");
+    insertRelease(db, 42, clean);
+    insertRelease(db, 43, refused);
+    db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 42)").run(dirtied);
+
+    // A directory the process cannot write to refuses every rename inside it, the way a locked share does.
+    chmodSync(refused, 0o555);
+    try {
+      expect(() => cleanupLibrary(db, libraryDir, { apply: true })).toThrow(/EACCES|EPERM/);
+    } finally {
+      chmodSync(refused, 0o755);
+    }
+
+    const stored = (db.prepare("SELECT path FROM library_files").all() as { path: string }[]).map((row) => row.path);
+    // The row that renamed before the refusal now names the file that is really on disk.
+    expect(stored).toEqual([join(clean, "01 Track.flac")]);
+    expect(existsSync(join(clean, "01 Track.flac"))).toBe(true);
   });
 });

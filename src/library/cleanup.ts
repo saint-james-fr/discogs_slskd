@@ -69,28 +69,31 @@ const repointFile = (db: DatabaseSync, from: string, to: string): void => {
 // Folds one "Artist - Title [id]" folder into its plain sibling. A file the sibling already has under the
 // same name and size is dropped instead of duplicated into it, and its row is repointed to the survivor.
 // Names are cleaned on the way in, so a merged folder ends up as tidy as a freshly downloaded one.
+// Moves are recorded into `fileMoves` as they happen: a rename refused mid-folder still leaves the earlier
+// ones on disk, and the caller has to know about them.
 const mergeInto = (
   from: string,
   to: string,
-): { moves: [string, string][]; dropped: [string, string][]; removed: number } => {
-  const moves: [string, string][] = [];
-  const dropped: [string, string][] = [];
+  fileMoves: Map<string, string>,
+): { moved: number; removed: number } => {
+  let moved = 0;
   let removed = 0;
   for (const name of filesIn(from)) {
     const source = join(from, name);
     const twin = join(to, name);
     if (looksIdentical(source, twin)) {
       unlinkSync(source);
-      dropped.push([source, twin]);
+      fileMoves.set(source, twin);
       removed += 1;
       continue;
     }
     const target = uniqueInFolder(to, cleanFileName(name), source);
     renameSync(source, target);
-    moves.push([source, target]);
+    fileMoves.set(source, target);
+    moved += 1;
   }
   if (readdirSync(from).length === 0) rmdirSync(from);
-  return { moves, dropped, removed };
+  return { moved, removed };
 };
 
 type Plan = {
@@ -203,27 +206,31 @@ export const cleanupLibrary = (
   const merged: CleanupReport["merged"] = [];
   const folderMoves = new Map<string, string>();
   const fileMoves = new Map<string, string>();
-  for (const merge of plan.merges) {
-    if (!existsSync(merge.from)) continue;
-    // No plain folder yet: create it so the files are cleaned on the way in, same as a merge.
-    if (!existsSync(merge.to)) mkdirSync(merge.to, { recursive: true });
-    const result = mergeInto(merge.from, merge.to);
-    folderMoves.set(merge.from, merge.to);
-    for (const [from, to] of result.moves) fileMoves.set(from, to);
-    for (const [from, to] of result.dropped) fileMoves.set(from, to);
-    merged.push({ ...merge, moved: result.moves.length, removed: result.removed });
-  }
-
   const renamedReport: CleanupReport["renamed"] = [];
-  for (const rename of plan.renames) {
-    if (!existsSync(rename.from)) continue;
-    const target = uniqueInFolder(dirname(rename.from), basename(rename.to), rename.from);
-    if (target === rename.from) continue;
-    renameSync(rename.from, target);
-    fileMoves.set(rename.from, target);
-    renamedReport.push({ releaseId: rename.releaseId, from: rename.from, to: target });
+
+  // Renames land on disk one at a time, and a network volume can refuse one mid-run. Whatever already moved must
+  // still be recorded, or the index names files that no longer exist and the next cleanup sees nothing to do.
+  try {
+    for (const merge of plan.merges) {
+      if (!existsSync(merge.from)) continue;
+      // No plain folder yet: create it so the files are cleaned on the way in, same as a merge.
+      if (!existsSync(merge.to)) mkdirSync(merge.to, { recursive: true });
+      const result = mergeInto(merge.from, merge.to, fileMoves);
+      folderMoves.set(merge.from, merge.to);
+      merged.push({ ...merge, moved: result.moved, removed: result.removed });
+    }
+
+    for (const rename of plan.renames) {
+      if (!existsSync(rename.from)) continue;
+      const target = uniqueInFolder(dirname(rename.from), basename(rename.to), rename.from);
+      if (target === rename.from) continue;
+      renameSync(rename.from, target);
+      fileMoves.set(rename.from, target);
+      renamedReport.push({ releaseId: rename.releaseId, from: rename.from, to: target });
+    }
+  } finally {
+    writePaths(db, plan, folderMoves, fileMoves);
   }
 
-  writePaths(db, plan, folderMoves, fileMoves);
   return { merged, renamed: renamedReport, untracked, dangling: plan.dangling, dryRun: false };
 };
