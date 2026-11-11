@@ -197,26 +197,33 @@ if (!config.slskd) {
 setImmediate(() => {
   void (async () => {
     try {
-      setStartupMessage("Resuming searches and downloads…");
-      recoverInterruptedWork(db);
-      recoverInterruptedBulkWork(db);
-      batchRunner?.resume();
-      bulkWorkRunner?.resume();
-      autoHunt?.onBoot();
-      if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
-      if (downloadService) {
-        const interrupted = downloadService.recover();
-        if (interrupted > 0) {
-          console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
-        }
-        startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
-          // A crashed poll tick used to go to console.error, which a Finder-launched app sends nowhere readable.
-          reportError(db, { scope: "system", message: "Download poll failed", error });
-        });
-      }
-      finishStartup();
+      // Repairs scan every candidate and block the Node thread. Finish them before we report startup done or
+      // resume hunts — otherwise GET /api/releases and facet counts time out and the library shows empty tabs.
       await runDeferredSchemaRepairs(db, setStartupMessage);
+      finishStartup();
       emitChange({ kind: "collection" });
+      setImmediate(() => {
+        try {
+          recoverInterruptedWork(db);
+          recoverInterruptedBulkWork(db);
+          batchRunner?.resume();
+          bulkWorkRunner?.resume();
+          autoHunt?.onBoot();
+          if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
+          if (downloadService) {
+            const interrupted = downloadService.recover();
+            if (interrupted > 0) {
+              console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
+            }
+            startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
+              reportError(db, { scope: "system", message: "Download poll failed", error });
+            });
+          }
+          emitChange({ kind: "collection" });
+        } catch (error: unknown) {
+          reportError(db, { scope: "system", message: "Deferred work resume failed", error });
+        }
+      });
     } catch (error: unknown) {
       reportError(db, { scope: "system", message: "Deferred startup failed", error });
       finishStartup();

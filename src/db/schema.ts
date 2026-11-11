@@ -318,7 +318,7 @@ export const createSchema = (db: DatabaseSync): void => {
   migrateDefaultTierOrder(db);
 };
 
-const CHECK_PROGRESS_EVERY = 400;
+const CHECK_PROGRESS_EVERY = 100;
 
 // Heavy passes: run after listen so /api/health is fast on large libraries (see server.ts).
 export const runDeferredSchemaRepairs = async (
