@@ -231,18 +231,18 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     settings: MatchSettings,
     overrideText: string | undefined,
     mode: SearchMode,
-  ): Promise<void> => {
+  ): Promise<{ linkDown: boolean }> => {
     const row = findRelease(releaseId);
     if (row === undefined) {
       db.prepare("UPDATE batches SET completed = completed + 1, failed = failed + 1 WHERE id = ?").run(batchId);
       emitChange({ kind: "batch", batchId });
-      return;
+      return { linkDown: false };
     }
     // Removed from the search while it waited in the queue. It is back in the collection, so skip it.
     if (row.status !== RELEASE_STATUS.search_queued) {
       db.prepare("UPDATE batches SET completed = completed + 1 WHERE id = ?").run(batchId);
       emitChange({ kind: "batch", batchId });
-      return;
+      return { linkDown: false };
     }
     const release: SearchableRelease = {
       releaseId: row.release_id,
@@ -259,12 +259,14 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
       fileLimit: tuning.fileLimit,
     };
     const outcome = await searchRelease(searchDeps, release, batchId, settings, overrideText, mode);
+    if (outcome.linkDown === true) return { linkDown: true };
     const failedDelta = outcome.status === RELEASE_STATUS.failed ? 1 : 0;
     db.prepare("UPDATE batches SET completed = completed + 1, failed = failed + ? WHERE id = ?").run(
       failedDelta,
       batchId,
     );
     emitChange({ kind: "batch", batchId });
+    return { linkDown: false };
   };
 
   const run = async (job: Job): Promise<void> => {
@@ -285,22 +287,40 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     };
     try {
       const settings = loadMatchSettings(db);
+      let linkDown = false;
       for (const wave of chunk(job.releaseIds, deps.batchSize)) {
+        if (linkDown) break;
         await runPool(wave, deps.concurrency, (releaseId) =>
           runInSlot(async () => {
             if (cancelled.has(job.batchId)) return;
+            if (linkDown) return;
             markRunning();
-            await processRelease(
+            const result = await processRelease(
               job.batchId,
               releaseId,
               settings,
               job.overrides.get(releaseId),
               job.modes.get(releaseId) ?? SEARCH_MODE.release,
             );
+            if (result.linkDown) linkDown = true;
           }),
         );
       }
       if (cancelled.has(job.batchId)) return;
+      // Soulseek went away mid-batch. Everything this batch has not searched goes back to where it was: marking it
+      // failed would claim a verdict the engine never reached.
+      if (linkDown) {
+        const restored = restoreUnsearched(job.batchId);
+        db.prepare("UPDATE batches SET state = 'interrupted', finished_at = ? WHERE id = ?").run(nowIso(), job.batchId);
+        emitChange({ kind: "batch", batchId: job.batchId });
+        logActivity(db, {
+          level: "warn",
+          scope: "search",
+          releaseId: null,
+          message: `${label} stopped: Soulseek is not reachable. ${restored} ${restored === 1 ? "release" : "releases"} put back to search again later.`,
+        });
+        return;
+      }
       db.prepare("UPDATE batches SET state = 'completed', finished_at = ? WHERE id = ?").run(nowIso(), job.batchId);
       emitChange({ kind: "batch", batchId: job.batchId });
       deps.onBatchCompleted?.(job.batchId);
@@ -382,6 +402,31 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     jobs.set(batchId, job);
     void run(job);
     return { kind: "started", batchId, accepted, skipped, batchesAhead };
+  };
+
+  // Puts back every release of `batchId` that is still waiting for its search, at the status the batch found it in.
+  // Used when Soulseek goes away mid-batch: the releases were never searched, so they must not stay `search_queued`
+  // (nothing will pick them up) and must not be marked failed (nothing about them failed).
+  const restoreUnsearched = (batchId: string): number => {
+    const rows = db
+      .prepare(
+        `SELECT b.release_id, b.prior_status FROM batch_releases b
+           JOIN releases r ON r.release_id = b.release_id
+          WHERE b.batch_id = ? AND r.status = ?`,
+      )
+      .all(batchId, RELEASE_STATUS.search_queued) as { release_id: number; prior_status: ReleaseStatus | null }[];
+    if (rows.length === 0) return 0;
+    const restore = db.prepare(
+      "UPDATE releases SET status = ?, updated_at = ? WHERE release_id = ? AND status = ?",
+    );
+    const now = nowIso();
+    withTransaction(db, () => {
+      for (const row of rows) {
+        restore.run(row.prior_status ?? RELEASE_STATUS.not_searched, now, row.release_id, RELEASE_STATUS.search_queued);
+      }
+    });
+    for (const row of rows) emitChange({ kind: "release", releaseId: row.release_id });
+    return rows.length;
   };
 
   // Takes a queued batch out of the search queue. Its releases go back to the collection. A batch that has

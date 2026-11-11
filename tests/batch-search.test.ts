@@ -157,18 +157,20 @@ describe("batch search against a fake slskd", () => {
     expect(row.status).toBe("no_good_match");
   });
 
-  it("marks releases failed with a message when slskd is unreachable", async () => {
+  it("leaves releases searchable, not failed, when slskd cannot be reached", async () => {
     const runner = makeRunner("http://127.0.0.1:1");
     const releaseIds = pickReleaseIds(2);
     const started = runner.start(releaseIds);
     if (started.kind !== "started") throw new Error("expected batch to start");
 
     const batch = await waitForBatch(runner, started.batchId);
-    expect(batch).toMatchObject({ state: "completed", completed: 2, failed: 2 });
+    // An unreachable engine means no search ran, so there is nothing to blame the releases for. They go back to
+    // where the batch found them and the next run searches them properly.
+    expect(batch).toMatchObject({ state: "interrupted", failed: 0 });
     const rows = db
-      .prepare("SELECT status, status_message FROM releases WHERE release_id IN (?, ?)")
-      .all(releaseIds[0] ?? 0, releaseIds[1] ?? 0) as { status: string; status_message: string | null }[];
-    expect(rows.every((row) => row.status === "failed" && row.status_message !== null)).toBe(true);
+      .prepare("SELECT status FROM releases WHERE release_id IN (?, ?)")
+      .all(releaseIds[0] ?? 0, releaseIds[1] ?? 0) as { status: string }[];
+    expect(rows.every((row) => row.status === "not_searched")).toBe(true);
   });
 
   it("queues a second batch behind the running one and runs it after", async () => {

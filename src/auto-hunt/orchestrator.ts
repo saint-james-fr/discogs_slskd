@@ -79,13 +79,27 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     return pathsBlocking || diskBlocking;
   };
 
+  // How many releases auto may keep waiting for a search slot. Unbounded top-up is what killed the engine: the hunt
+  // queued 1147 releases into batches 10 deep, and slskd — which holds every search's responses in memory — ran out
+  // of memory and died. A shallow queue keeps the engine fed without growing past what it can hold.
+  const MAX_WAITING_RELEASES = 100;
+
+  const waitingReleases = (): number =>
+    (
+      deps.db
+        .prepare("SELECT COUNT(*) AS n FROM releases WHERE status IN (?, ?)")
+        .get(RELEASE_STATUS.search_queued, RELEASE_STATUS.searching) as { n: number }
+    ).n;
+
   const runTopUp = (): void => {
     if (topUpBusy) return;
     const current = settings();
     if (!current.enabled || isInfrastructureBlocking()) return;
     const runner = deps.getRunner();
     if (runner === null) return;
-    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, MAX_BATCH_CHUNK);
+    const waiting = waitingReleases();
+    if (waiting >= MAX_WAITING_RELEASES) return;
+    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, MAX_WAITING_RELEASES - waiting);
     if (ids.length === 0) return;
     topUpBusy = true;
     try {

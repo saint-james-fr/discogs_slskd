@@ -21,6 +21,10 @@ export type FakeSlskdOptions = {
   pendingPolls?: number;
   // Answers the first N search POSTs with 429.
   rateLimitedPosts?: number;
+  // Accepts this many searches, then starts answering like an engine whose Soulseek link dropped (HTTP 500).
+  // The overnight crash: slskd was serving searches, then died mid-batch. Deterministic, unlike flipping serverLink
+  // from the test while the batch is racing.
+  failSearchesAfter?: number;
   // Where finished downloads are written: <downloadsDir>/<destination>/<basename>.
   downloadsDir?: string;
 };
@@ -93,11 +97,21 @@ export const startFakeSlskd = async (options: FakeSlskdOptions = {}): Promise<Fa
   const serverLink = { up: true, connected: true, loggedIn: true };
   const peers = ["peer-a"];
   let rateLimitLeft = options.rateLimitedPosts ?? 0;
+  let searchesLeftBeforeLinkDrop = options.failSearchesAfter ?? Number.POSITIVE_INFINITY;
 
   const respondWith = options.respond ?? (() => []);
 
   const handleSearch = async (req: IncomingMessage, res: ServerResponse, url: URL, body: string): Promise<boolean> => {
     if (req.method === "POST" && url.pathname === "/api/v0/searches") {
+      // `failSearchesAfter` reproduces the overnight crash: the engine served some searches, then went away.
+      if (searchesLeftBeforeLinkDrop <= 0) {
+        res.writeHead(500, { "Content-Type": "text/plain" });
+        res.end(
+          "The server connection must be connected and logged in to perform a search (currently: Disconnected)",
+        );
+        return true;
+      }
+      searchesLeftBeforeLinkDrop -= 1;
       if (rateLimitLeft > 0) {
         rateLimitLeft -= 1;
         res.writeHead(429, { "Content-Type": "text/plain" });

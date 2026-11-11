@@ -7,6 +7,7 @@ import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { classifySearchFailure, userFacingFailure } from "../releases/failure-reason.ts";
+import { isLinkDownError } from "../slskd/link.ts";
 import type { SlskdClient } from "../slskd/client.ts";
 import type { SlskdSearchResponse } from "../slskd/types.ts";
 import type { MatchSettings } from "../settings/match-settings.ts";
@@ -38,6 +39,9 @@ export type SearchOutcome = {
   status: ReleaseStatus;
   candidateCount: number;
   message: string | null;
+  // The engine itself was gone (slskd down, or not logged in to Soulseek). The release was never searched, so it is
+  // not a failed release: the batch stops and puts it back, and the next run searches it properly.
+  linkDown?: boolean;
 };
 
 // slskd keeps a search open a little past its own timeout. This margin covers that.
@@ -247,6 +251,34 @@ export const searchRelease = async (
   } catch (error) {
     if (isRemoved()) return removedOutcome;
     const message = error instanceof Error ? error.message : "Unknown error";
+    // A dead engine is not a verdict on the release. Marking it failed here is what turned one slskd crash into 772
+    // failed releases overnight: every queued release was "failed" within 85 seconds without one search running.
+    // The batch runner sees `linkDown` on the outcome and stops the whole batch instead.
+    if (isLinkDownError(error)) {
+      // Back to waiting, not `searching`: nothing is searching it, and the batch restore looks for this status.
+      withTransaction(db, () => {
+        db.prepare("UPDATE searches SET state = 'errored', finished_at = ? WHERE id = ?").run(nowIso(), localSearchId);
+        db.prepare("UPDATE releases SET status = ?, updated_at = ? WHERE release_id = ?").run(
+          RELEASE_STATUS.search_queued,
+          nowIso(),
+          release.releaseId,
+        );
+      });
+      emitChange({ kind: "release", releaseId: release.releaseId });
+      logActivity(db, {
+        level: "warn",
+        scope: "search",
+        releaseId: release.releaseId,
+        message: `Search "${searchText}" skipped, Soulseek is not reachable: ${message}`,
+      });
+      return {
+        releaseId: release.releaseId,
+        status: RELEASE_STATUS.search_queued,
+        candidateCount: 0,
+        message,
+        linkDown: true,
+      };
+    }
     // The row says it in plain words; the raw message is kept for the activity log below.
     const shown = userFacingFailure(message);
     const failedAt = nowIso();

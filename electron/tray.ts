@@ -29,25 +29,41 @@ export type TrayActions = {
   // Stops the Soulseek engine while leaving the app running. Quitting the app does not stop it, so there has to be
   // an explicit way to.
   stopEngine: () => void;
+  // The counterpart to stopEngine. It also clears the "stopped on purpose" flag the watchdog respects.
+  startEngine: () => void;
 };
 
-export const createTray = (actions: TrayActions): Tray => {
+export type TrayHandle = {
+  tray: Tray;
+  // Reflects a deliberate start/stop in the menu, so "Stop" and "Start" are never both offered.
+  setEngineRunning: (running: boolean) => void;
+};
+
+export const createTray = (actions: TrayActions): TrayHandle => {
   const image = nativeImage.createFromPath(trayIcon());
   // Template images are tinted by macOS for the light and dark menu bar, and by invert-on-click.
   image.setTemplateImage(true);
   const tray = new Tray(image);
   tray.setToolTip("darksoulseek");
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: "Open darksoulseek", click: actions.open },
-      { type: "separator" },
-      { label: "Stop Soulseek engine", click: actions.stopEngine },
-      { label: "Quit darksoulseek", click: actions.quit },
-    ]),
-  );
+  // The engine entry flips between Stop and Start, so a deliberate stop is undone from where it was made.
+  let engineRunning = true;
+  const setEngineRunning = (running: boolean): void => {
+    engineRunning = running;
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Open darksoulseek", click: actions.open },
+        { type: "separator" },
+        engineRunning
+          ? { label: "Stop Soulseek engine", click: actions.stopEngine }
+          : { label: "Start Soulseek engine", click: actions.startEngine },
+        { label: "Quit darksoulseek", click: actions.quit },
+      ]),
+    );
+  };
+  setEngineRunning(true);
   // Clicking the icon is the fastest way back to the window when it is hidden.
   tray.on("click", actions.open);
-  return tray;
+  return { tray, setEngineRunning };
 };
 
 export const updateTrayTooltip = (

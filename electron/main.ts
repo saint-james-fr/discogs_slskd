@@ -15,7 +15,7 @@ import { migrateSlskdRuntime, RUNTIME_MARKER, type MigrationDeps } from "./slskd
 import { slskdEnvFromConfig, type SlskdEnvInput } from "../src/slskd/env.ts";
 import { loadConfig } from "../src/config.ts";
 import { readPackagedBuildInfo } from "./build-info.ts";
-import { createTray, showWindow, updateTrayTooltip, writeInstallMeta } from "./tray.ts";
+import { createTray, showWindow, updateTrayTooltip, writeInstallMeta, type TrayHandle } from "./tray.ts";
 
 // One instance. A second launch is almost always a stray double-click while the window is hidden, and a
 // second server on the same port and database would fight the first.
@@ -31,6 +31,8 @@ const serverUrl = `http://127.0.0.1:${appPort}`;
 let win: BrowserWindow | null = null;
 let splash: BrowserWindow | null = null;
 let tray: Tray | null = null;
+// The same tray plus the setter that flips its Start/Stop engine entry.
+let trayHandle: TrayHandle | null = null;
 let isQuitting = false;
 let windowReady = false;
 let splashShownAt = 0;
@@ -177,6 +179,11 @@ const boot = async (): Promise<void> => {
   let healthy = false;
   let slskdState: "ok" | "failed" | "not_configured" = "not_configured";
   [slskdState, healthy] = await Promise.all([slskdTask, pollHealth(healthUrl, 45_000, setSplashStatus)]);
+  // From here on, a dead engine gets restarted instead of waiting for the user to notice.
+  startSlskdWatchdog(slskd, () => {
+    if (tray !== null) updateTrayTooltip(tray, "ready");
+    trayHandle?.setEngineRunning(true);
+  });
   // A stale pid can be alive while startup is still wedged or never bound the port; restart once.
   if (!healthy) {
     setSplashStatus("Restarting server…");
@@ -254,20 +261,74 @@ const startSlskdWithConfig = async (runtime: SlskdRuntime): Promise<"ok" | "fail
   }
 };
 
+// Keeps the engine alive after boot.
+//
+// slskd used to be started once and never checked again, so when it died of an out-of-memory crash at 03:46 the
+// machine sat idle until the user noticed hours later. Nothing in the app touched slskd's process after `boot()`.
+// The watchdog asks the engine's own HTTP port, so it also catches a process that is alive but wedged.
+const WATCHDOG_INTERVAL_MS = 30_000;
+// A crash loop must not spin: each failed restart waits longer, up to a minute, and a success resets it.
+const RESTART_BACKOFF_MS = [5_000, 15_000, 30_000, 60_000];
+let watchdog: NodeJS.Timeout | null = null;
+let watchdogFailures = 0;
+let watchdogBusy = false;
+
+// Set when the user stops the engine from the menu bar. The watchdog respects it, so a deliberate stop stays stopped.
+let engineStoppedByUser = false;
+
+const startSlskdWatchdog = (runtime: SlskdRuntime, onRecovered?: () => void): void => {
+  if (watchdog !== null) return;
+  const tick = async (): Promise<void> => {
+    if (watchdogBusy || engineStoppedByUser) return;
+    watchdogBusy = true;
+    try {
+      if (await isSlskdRunning(runtime)) {
+        // A restart that took: the backoff resets so the next outage is retried promptly.
+        if (watchdogFailures > 0) onRecovered?.();
+        watchdogFailures = 0;
+        return;
+      }
+      if (!existsSync(envFile())) return;
+      watchdogFailures += 1;
+      const wait = RESTART_BACKOFF_MS[Math.min(watchdogFailures - 1, RESTART_BACKOFF_MS.length - 1)];
+      console.error(`slskd is not running; restarting in ${wait} ms (attempt ${watchdogFailures}).`);
+      await new Promise<void>((resolve) => setTimeout(resolve, wait));
+      if (!(await isSlskdRunning(runtime))) await startSlskdWithConfig(runtime);
+    } finally {
+      watchdogBusy = false;
+    }
+  };
+  watchdog = setInterval(() => void tick(), WATCHDOG_INTERVAL_MS);
+};
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]),
   );
-  tray = createTray({
+  trayHandle = createTray({
     open: openWindow,
     quit: () => app.quit(),
     stopEngine: () => {
       const runtime = slskdRuntime(resourcesDir(), dataDir());
+      engineStoppedByUser = true;
       void stopSlskd(runtime).then(() => {
         if (tray !== null) updateTrayTooltip(tray, "engine-stopped");
+        trayHandle?.setEngineRunning(false);
+      });
+    },
+    startEngine: () => {
+      const runtime = slskdRuntime(resourcesDir(), dataDir());
+      engineStoppedByUser = false;
+      if (tray !== null) updateTrayTooltip(tray, "starting");
+      void startSlskdWithConfig(runtime).then((state) => {
+        const running = state === "ok";
+        trayHandle?.setEngineRunning(running);
+        if (running) engineStoppedByUser = false;
+        if (tray !== null) updateTrayTooltip(tray, running ? "ready" : "starting-failed");
       });
     },
   });
+  tray = trayHandle.tray;
   createSplash();
   createWindow();
   void boot();

@@ -2,18 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { logActivity } from "../monitor/activity-log.ts";
 import type { SlskdClient } from "../slskd/client.ts";
+import { isSlskdLinkUp } from "../slskd/link.ts";
 import type { ClockStore } from "./clock-store.ts";
-
-// The app's link to slskd works when slskd answers and both the Soulseek connection and the login are up (KTD3).
-// Any error, or a 5xx, counts as down. A login that dropped counts as down too.
-const isLinkUp = async (client: SlskdClient): Promise<boolean> => {
-  try {
-    const server = await client.getServer();
-    return server.isConnected && server.isLoggedIn;
-  } catch {
-    return false;
-  }
-};
 
 type LinkState = "unknown" | "up" | "down";
 
@@ -32,7 +22,7 @@ export const createLinkMonitor = (deps: {
   let state: LinkState = "unknown";
   return {
     check: async () => {
-      if (!(await isLinkUp(deps.client))) {
+      if (!(await isSlskdLinkUp(deps.client))) {
         state = "down";
         return;
       }

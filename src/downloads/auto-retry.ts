@@ -50,9 +50,14 @@ export const autoRetryFailedReleases = async (
   db: DatabaseSync,
   retry: (releaseId: number) => Promise<unknown>,
   onExhausted?: (releaseId: number) => void,
+  // Absent means "assume the link is up": the caller that knows about Soulseek passes this.
+  isLinkUp?: () => Promise<boolean>,
 ): Promise<number> => {
   const settings = loadAutoRetrySettings(db);
   if (!settings.enabled) return 0;
+  // A dead engine would spend the whole budget on attempts that could not run, then give up for good. The wait
+  // resets only after an attempt, so skipping here leaves every release exactly where it was.
+  if (isLinkUp !== undefined && !(await isLinkUp())) return 0;
 
   const rows = db
     .prepare(

@@ -2,6 +2,7 @@ import { RELEASE_STATUS } from "../db/schema.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { classifyDownloadFailure, FAILURE_REASON } from "../releases/failure-reason.ts";
+import { isSlskdLinkUp } from "../slskd/link.ts";
 import { autoRetryFailedReleases, resetAutoRetryAttempts } from "./auto-retry.ts";
 import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 import { settleRelease } from "./settle-release.ts";
@@ -182,6 +183,7 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
           deps.db,
           (releaseId) => retryRelease(releaseId, false),
           hooks.onAutoRetryExhausted,
+          () => isSlskdLinkUp(deps.client),
         );
       }
     },
