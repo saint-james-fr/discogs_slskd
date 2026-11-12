@@ -97,6 +97,14 @@ export const userFacingFailure = (message: string): string => {
     return "That release is not in your collection.";
   }
   if (text.includes("batch not found")) return "That batch is no longer running.";
+  if (
+    text === "failed to fetch" ||
+    text.includes("networkerror") ||
+    text.includes("network request failed") ||
+    text.includes("load failed")
+  ) {
+    return "Could not reach the app. The connection should come back on its own.";
+  }
   if (text.includes("fetch failed") || text.includes("econnrefused") || text.includes("enotfound")) {
     return "Could not reach Soulseek";
   }

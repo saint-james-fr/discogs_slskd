@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, provide, ref, useTemplateRef, watch } from "vue";
-import { useDebounceFn, useDocumentVisibility, useEventListener } from "@vueuse/core";
+import { useDebounceFn, useDocumentVisibility, useEventListener, useIntervalFn } from "@vueuse/core";
 
 import type { ReleaseStatus } from "../../src/db/schema.ts";
 import type { AutoHuntPhase } from "../../src/auto-hunt/orchestrator.ts";
@@ -30,6 +30,7 @@ import {
   fetchAutoHunt,
   fetchDiskSpace,
   fetchConfig,
+  fetchHealth,
   fetchOnboarding,
   fetchFacetSummary,
   fetchInboxCounts,
@@ -700,8 +701,8 @@ const loadWaiting = async (): Promise<void> => {
     waitingGroupCounts.value = huntQueueCounts;
     counts.value = countsSnapshot;
     collectionTotal.value = collectionSnapshot;
-  } catch (error) {
-    errorMessage.value = errorMessageFor(error);
+  } catch {
+    // The hunt waiting list is auxiliary data; a blip must not paint the Collection banner red.
   } finally {
     waitingLoaded.value = true;
   }
@@ -1855,6 +1856,40 @@ const visibility = useDocumentVisibility();
 watch(visibility, (state) => {
   if (state === "visible") refreshOnChange();
 });
+
+const TRANSIENT_NOTICE =
+  /could not reach the app|failed to fetch|networkerror|load failed|something went wrong/i;
+
+const clearTransientNotices = (): void => {
+  if (batchNotice.value !== null && TRANSIENT_NOTICE.test(batchNotice.value)) batchNotice.value = null;
+};
+
+const recoverAfterOutage = async (): Promise<void> => {
+  try {
+    await fetchHealth();
+  } catch {
+    return;
+  }
+  clearTransientNotices();
+  await refreshAll();
+};
+
+// A dead live socket stops refreshLive, so a one-shot fetch failure can leave a red banner until restart.
+useIntervalFn(
+  () => {
+    if (errorMessage.value === null && activeDownloadsError.value === null) return;
+    void recoverAfterOutage();
+  },
+  20_000,
+);
+
+watch(
+  () => live.status.value,
+  (status, previous) => {
+    if (status !== "connected" || previous === undefined || previous === "connected") return;
+    void recoverAfterOutage();
+  },
+);
 
 const openDownloadFolder = async (): Promise<void> => {
   headerNotice.value = null;

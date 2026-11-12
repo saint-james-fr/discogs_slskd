@@ -18,4 +18,10 @@ describe("userFacingFailure", () => {
   it("strips slskd path errors", () => {
     expect(userFacingFailure("slskd POST /searches failed with 500")).toBe("Soulseek did not answer");
   });
+
+  it("rewrites browser fetch outages", () => {
+    expect(userFacingFailure("Failed to fetch")).toBe(
+      "Could not reach the app. The connection should come back on its own.",
+    );
+  });
 });
