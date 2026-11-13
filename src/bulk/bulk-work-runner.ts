@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRunner, SearchQueueSummary, SkippedRelease } from "../batches/batch-runner.ts";
+import type { DiscogsClient } from "../discogs/client.ts";
 import {
   BULK_PACE_MS,
   queueBestOneRelease,
@@ -54,6 +55,7 @@ type BulkWorkRunnerDeps = {
   batchRunner: BatchRunner;
   searchSummary: () => SearchQueueSummary;
   paceMs?: number;
+  discogsClient?: DiscogsClient | null;
 };
 
 const OPEN_STATES: readonly BulkJobState[] = ["queued", "running"];
@@ -256,7 +258,7 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
     let message: string | null = null;
     try {
       if (job.kind === "retry") {
-        const outcome = await retryOneRelease(db, downloads, batchRunner, releaseId);
+        const outcome = await retryOneRelease(db, downloads, batchRunner, releaseId, deps.discogsClient);
         switch (outcome.kind) {
           case "redownloading":
           case "searching":
@@ -448,7 +450,7 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
       await processOne();
     }
     draining = false;
-    halt();
+    pacing = false;
   };
 
   return {

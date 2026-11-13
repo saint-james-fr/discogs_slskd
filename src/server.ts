@@ -25,7 +25,11 @@ import { finishStartup, setStartupMessage } from "./startup-status.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 import { DEFAULT_SEARCH_FILE_LIMIT, DEFAULT_SEARCH_RESPONSE_LIMIT } from "./settings/search-tuning-settings.ts";
 import { createAutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
-import { finishEscalationAfterSearch, queueEscalationSearch } from "./downloads/post-retry-escalation.ts";
+import {
+  finishEscalationAfterSearch,
+  queueEscalationSearch,
+} from "./downloads/post-retry-escalation.ts";
+import { runDownloadStartupRepairs } from "./downloads/startup-repairs.ts";
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
@@ -107,10 +111,12 @@ const downloadDeps = slskdClient
     }
   : null;
 
+let discogsClient: ReturnType<typeof createDiscogsClient> | null = null;
+
 const downloadService = downloadDeps
   ? createDownloadService(downloadDeps, {
-      onAutoRetryExhausted: (releaseId) => {
-        if (batchRunner !== null) queueEscalationSearch(db, batchRunner, releaseId);
+      onAutoRetryExhausted: async (releaseId) => {
+        if (batchRunner !== null) await queueEscalationSearch(db, batchRunner, releaseId, discogsClient);
       },
     })
   : null;
@@ -151,6 +157,8 @@ batchRunner = slskdClient
     })
   : null;
 
+discogsClient = config.discogs === null ? null : createDiscogsClient(config.discogs);
+
 bulkWorkRunner =
   batchRunner !== null && downloadService !== null
     ? createBulkWorkRunner({
@@ -159,12 +167,12 @@ bulkWorkRunner =
         batchRunner,
         searchSummary: () => batchRunner!.summary(),
         paceMs: Number(process.env["BULK_PACE_MS"]) || undefined,
+        discogsClient,
       })
     : null;
 const webDistDir =
   process.env["DARKSOULSEEK_WEB"]?.trim() || fileURLToPath(new URL("../dist/web", import.meta.url));
 // Null when either DISCOGS_USERNAME or DISCOGS_TOKEN is missing, so enrichment and sync answer 503.
-const discogsClient = config.discogs === null ? null : createDiscogsClient(config.discogs);
 const app = buildApp(db, {
   config,
   webDistDir,
@@ -209,6 +217,12 @@ setImmediate(() => {
         try {
           recoverInterruptedWork(db);
           recoverInterruptedBulkWork(db);
+          const repairs = runDownloadStartupRepairs(db);
+          if (repairs.unblockedEscalations > 0) {
+            console.log(
+              `Cleared escalation lock on ${repairs.unblockedEscalations} release(s) that still have failed files.`,
+            );
+          }
           batchRunner?.resume();
           bulkWorkRunner?.resume();
           autoHunt?.onBoot();

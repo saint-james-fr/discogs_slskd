@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRunner } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
+import type { DiscogsClient } from "../discogs/client.ts";
+import { resolveTracklist } from "../discogs/tracklist-cache.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { FAILURE_REASON } from "../releases/failure-reason.ts";
@@ -32,6 +34,11 @@ const escalationRow = (
     .prepare("SELECT escalation_pending, escalation_at FROM releases WHERE release_id = ?")
     .get(releaseId) as { escalation_pending: number; escalation_at: string | null } | undefined;
 
+const markEscalationFinished = (db: DatabaseSync, releaseId: number): void => {
+  db.prepare("UPDATE releases SET escalation_pending = 0, escalation_at = ? WHERE release_id = ?").run(nowIso(), releaseId);
+  emitChange({ kind: "release", releaseId });
+};
+
 const missingFailedRows = (db: DatabaseSync, releaseId: number): FailedRow[] => {
   const artist = artistOf(db, releaseId);
   const owned = ownedTracksOf(db, releaseId, artist);
@@ -47,12 +54,47 @@ const missingFailedRows = (db: DatabaseSync, releaseId: number): FailedRow[] => 
   ).filter((row) => !owned.has(trackKeyOf(row.remote_filename, artist)));
 };
 
-export const queueEscalationSearch = (db: DatabaseSync, runner: BatchRunner, releaseId: number): boolean => {
+// Older escalations stamped `escalation_at` before the hunt finished, so a failed hunt blocked another try forever.
+export const repairEscalationBlockers = (db: DatabaseSync): number => {
+  const result = db
+    .prepare(
+      `UPDATE releases SET escalation_at = NULL, escalation_pending = 0
+       WHERE escalation_at IS NOT NULL
+         AND status IN (?, ?, ?)
+         AND EXISTS (
+           SELECT 1 FROM downloads d
+           WHERE d.release_id = releases.release_id AND d.state = 'failed'
+         )`,
+    )
+    .run(RELEASE_STATUS.no_good_match, RELEASE_STATUS.candidates_found, RELEASE_STATUS.failed);
+  return Number(result.changes);
+};
+
+export const queueEscalationSearch = async (
+  db: DatabaseSync,
+  runner: BatchRunner,
+  releaseId: number,
+  discogs?: DiscogsClient | null,
+): Promise<boolean> => {
   const settings = loadAutoRetrySettings(db);
   if (!settings.escalateOnExhaust) return false;
   const row = escalationRow(db, releaseId);
   if (row?.escalation_at !== null && row?.escalation_at !== undefined) return false;
   if (row?.escalation_pending === 1) return false;
+
+  if (discogs !== null && discogs !== undefined) {
+    try {
+      await resolveTracklist(db, discogs, releaseId);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Discogs request failed";
+      logActivity(db, {
+        level: "warn",
+        scope: "download",
+        releaseId,
+        message: `After auto-retry gave up, the Discogs tracklist could not be loaded (${detail}). Hunting anyway.`,
+      });
+    }
+  }
 
   db.prepare("UPDATE releases SET escalation_pending = 1 WHERE release_id = ?").run(releaseId);
   emitChange({ kind: "release", releaseId });
@@ -84,6 +126,7 @@ export const queueEscalationSearch = (db: DatabaseSync, runner: BatchRunner, rel
 // it. So the short cause is stored, and the sentence with the advice goes to the activity log instead.
 const failWithEscalationMessage = (deps: DownloadDeps, releaseId: number, detail: string): void => {
   const failedAt = nowIso();
+  clearEscalationMarkers(deps.db, releaseId);
   deps.db
     .prepare(
       "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
@@ -106,12 +149,12 @@ export const finishEscalationAfterSearch = async (
   const row = escalationRow(deps.db, releaseId);
   if (row?.escalation_pending !== 1) return;
 
-  const stamp = nowIso();
-  deps.db.prepare("UPDATE releases SET escalation_pending = 0, escalation_at = ? WHERE release_id = ?").run(stamp, releaseId);
+  deps.db.prepare("UPDATE releases SET escalation_pending = 0 WHERE release_id = ?").run(releaseId);
   emitChange({ kind: "release", releaseId });
 
   const missingRows = missingFailedRows(deps.db, releaseId);
   if (missingRows.length === 0) {
+    markEscalationFinished(deps.db, releaseId);
     settleRelease(deps, releaseId);
     return;
   }
@@ -191,6 +234,7 @@ export const finishEscalationAfterSearch = async (
   }
 
   summarize(deps, releaseId);
+  markEscalationFinished(deps.db, releaseId);
   logActivity(deps.db, {
     level: "info",
     scope: "download",

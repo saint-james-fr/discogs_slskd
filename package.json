@@ -26,7 +26,7 @@
     "verify:release": "tsx scripts/verify-release.ts",
     "bench:api": "tsx scripts/bench-api.ts",
     "test": "vitest run",
-    "test:critical": "vitest run tests/critical-paths.test.ts",
+    "test:critical": "vitest run tests/critical-paths.test.ts tests/retry-escalation-pipeline.test.ts tests/retry-escalation-api.test.ts",
     "audit:library": "tsx scripts/audit-library-paths.ts",
     "hooks:install": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.web.json",

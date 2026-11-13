@@ -39,7 +39,7 @@ export type RetryOutcome = QueueResult & {
 };
 
 export type DownloadServiceHooks = {
-  onAutoRetryExhausted?: (releaseId: number) => void;
+  onAutoRetryExhausted?: (releaseId: number) => void | Promise<void>;
 };
 
 export type DownloadService = {

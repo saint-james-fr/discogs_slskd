@@ -6,10 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createBatchRunner, type BatchRunner } from "../src/batches/batch-runner.ts";
 import { createSchema } from "../src/db/schema.ts";
-import { autoRetryDelayMs } from "../src/downloads/auto-retry.ts";
+import { autoRetryDelayMs, repairAggressiveAutoRetryInterval } from "../src/downloads/auto-retry.ts";
 import { createDownloadService, type DownloadService } from "../src/downloads/download-service.ts";
 import type { DownloadDeps } from "../src/downloads/deps.ts";
-import { finishEscalationAfterSearch, queueEscalationSearch } from "../src/downloads/post-retry-escalation.ts";
+import {
+  finishEscalationAfterSearch,
+  queueEscalationSearch,
+  repairEscalationBlockers,
+} from "../src/downloads/post-retry-escalation.ts";
 import { importCollection } from "../src/import/upsert-releases.ts";
 import { createSlskdClient } from "../src/slskd/client.ts";
 import {
@@ -65,7 +69,9 @@ describe("auto-retry of failed downloads", () => {
     clock = createMemoryClock();
     downloadDeps = { db, client, telemetry, downloadsDir, libraryDir, clock };
     downloads = createDownloadService(downloadDeps, {
-      onAutoRetryExhausted: (releaseId) => queueEscalationSearch(db, runner, releaseId),
+      onAutoRetryExhausted: async (releaseId) => {
+        await queueEscalationSearch(db, runner, releaseId);
+      },
     });
     runner = createBatchRunner({
       db,
@@ -173,7 +179,7 @@ describe("auto-retry of failed downloads", () => {
     expect(releaseStatus(releaseId)).not.toBe("failed");
   });
 
-  it("waits a full interval after an attempt that could not send anything", async () => {
+  it("does not spend an attempt when every failed file waits on an offline skip", async () => {
     saveAutoRetrySettings(db, { enabled: true, minutes: 30 });
     const { releaseId } = await failOneTrack();
     const batches = fake.enqueued.length;
@@ -184,11 +190,12 @@ describe("auto-retry of failed downloads", () => {
     await downloads.pollOnce();
     expect(releaseStatus(releaseId)).toBe("failed");
     expect(fake.enqueued).toHaveLength(batches);
-    expect(attemptsOf(releaseId)).toBe(1);
+    expect(attemptsOf(releaseId)).toBe(0);
 
-    // The attempt counted: the next tick is not due, even though the release is still failed and old.
+    // Still no send while the skip holds, and still no attempt burned.
     await downloads.pollOnce();
     expect(fake.enqueued).toHaveLength(batches);
+    expect(attemptsOf(releaseId)).toBe(0);
   });
 
   it("doubles the wait for each attempt, so a dead peer is asked less and less often", async () => {
@@ -299,15 +306,37 @@ describe("auto-retry of failed downloads", () => {
     await finishEscalationAfterSearch(downloadDeps, releaseId, "no_good_match");
 
     const row = db
-      .prepare("SELECT status, status_message FROM releases WHERE release_id = ?")
-      .get(releaseId) as { status: string; status_message: string };
+      .prepare("SELECT status, status_message, escalation_at FROM releases WHERE release_id = ?")
+      .get(releaseId) as { status: string; status_message: string; escalation_at: string | null };
     expect(row.status).toBe("failed");
     expect(row.status_message).toBe("no source matched");
+    expect(row.escalation_at).toBeNull();
     // The advice still exists, just where it is not clipped.
     expect(
       db
         .prepare("SELECT COUNT(*) AS n FROM activity_log WHERE release_id = ? AND message LIKE '%lower the floor%'")
         .get(releaseId),
     ).toEqual({ n: 1 });
+  });
+
+  it("raises a too-short auto-retry interval on repair", () => {
+    saveAutoRetrySettings(db, { minutes: 5 });
+    expect(repairAggressiveAutoRetryInterval(db)).toBe(true);
+    expect(loadAutoRetrySettings(db).minutes).toBe(15);
+    expect(repairAggressiveAutoRetryInterval(db)).toBe(false);
+  });
+
+  it("clears a stale escalation lock when failed files remain", async () => {
+    const { releaseId } = await failOneTrack();
+    db.prepare("UPDATE releases SET escalation_at = ?, status = ? WHERE release_id = ?").run(
+      new Date().toISOString(),
+      "no_good_match",
+      releaseId,
+    );
+    expect(repairEscalationBlockers(db)).toBe(1);
+    const row = db
+      .prepare("SELECT escalation_at FROM releases WHERE release_id = ?")
+      .get(releaseId) as { escalation_at: string | null };
+    expect(row.escalation_at).toBeNull();
   });
 });

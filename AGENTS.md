@@ -53,7 +53,7 @@ src/app.ts        Fastify routes (no ORM; node:sqlite prepared statements)
 src/<domain>/     One folder per capability; each owns its SQL
 src/db/schema.ts  Schema + startup repairs, runs on every boot
 src/live/         SQLite journal -> WebSocket
-tests/            Vitest, mostly end-to-end through `app.inject`
+tests/            Vitest; `yarn test:critical` — see tests/README.md; fakes in tests/helpers/
 ```
 
 Dependencies flow one way: `web` may import **types** from `src`, never runtime code. `src/app.ts` takes its collaborators through `BuildAppOptions` so tests inject fakes (`fake-slskd.ts`, `memory-telemetry.ts`, `memory-clock.ts`).

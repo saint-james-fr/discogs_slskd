@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { BatchRunner, SkippedRelease } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
-import { storedTrackCount } from "../discogs/tracklist-cache.ts";
+import type { DiscogsClient } from "../discogs/client.ts";
+import { resolveTracklist, storedTrackCount } from "../discogs/tracklist-cache.ts";
 import { IS_DOWNLOAD_ERROR_SQL } from "../releases/failure-kind.ts";
 import {
   releaseIdsInInboxLane,
@@ -164,18 +165,34 @@ export const retryInboxLane = async (
   downloads: DownloadService,
   runner: BatchRunner,
   lane: RetryableInboxLane,
-): Promise<RetryResult> => retryReleases(db, downloads, runner, releaseIdsInInboxLane(db, lane));
+  discogs?: DiscogsClient | null,
+): Promise<RetryResult> =>
+  retryReleases(db, downloads, runner, releaseIdsInInboxLane(db, lane), discogs);
 
 export type RetryOneOutcome =
   | { kind: "redownloading" }
   | { kind: "searching" }
   | { kind: "skipped"; reason: string };
 
+const ensureTracklistForSearch = async (
+  db: DatabaseSync,
+  discogs: DiscogsClient | null | undefined,
+  releaseId: number,
+): Promise<void> => {
+  if (discogs === null || discogs === undefined) return;
+  try {
+    await resolveTracklist(db, discogs, releaseId);
+  } catch {
+    // The hunt still runs; ranking is weaker without a list, which is better than blocking the whole lane.
+  }
+};
+
 export const retryOneRelease = async (
   db: DatabaseSync,
   downloads: DownloadService,
   runner: BatchRunner,
   releaseId: number,
+  discogs?: DiscogsClient | null,
 ): Promise<RetryOneOutcome> => {
   const row = db
     .prepare(`SELECT status, ${IS_DOWNLOAD_ERROR_SQL} AS is_download_error FROM releases WHERE release_id = ?`)
@@ -184,6 +201,7 @@ export const retryOneRelease = async (
     return { kind: "skipped", reason: "not in the collection" };
   }
   if (row.status === RELEASE_STATUS.no_good_match || (row.status === RELEASE_STATUS.failed && row.is_download_error === 0)) {
+    await ensureTracklistForSearch(db, discogs, releaseId);
     const started = runner.start([releaseId]);
     if (started.kind === "started") return { kind: "searching" };
     const [skip] = started.skipped;
@@ -216,11 +234,12 @@ export const retryReleases = async (
   downloads: DownloadService,
   runner: BatchRunner,
   releaseIds: number[],
+  discogs?: DiscogsClient | null,
 ): Promise<RetryResult> => {
   const result: RetryResult = { redownloading: 0, searching: 0, skipped: [] };
   for (const [index, releaseId] of [...new Set(releaseIds)].entries()) {
     if (index > 0) await sleep(BULK_PACE_MS);
-    const outcome = await retryOneRelease(db, downloads, runner, releaseId);
+    const outcome = await retryOneRelease(db, downloads, runner, releaseId, discogs);
     switch (outcome.kind) {
       case "redownloading":
         result.redownloading += 1;
