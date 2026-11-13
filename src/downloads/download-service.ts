@@ -204,6 +204,7 @@ export const startDownloadPolling = (
   service: DownloadService,
   intervalMs: number,
   onError: (error: unknown) => void,
+  onTick?: () => void,
 ): (() => void) => {
   let running = false;
   const timer = setInterval(() => {
@@ -214,6 +215,7 @@ export const startDownloadPolling = (
       .catch(onError)
       .finally(() => {
         running = false;
+        onTick?.();
       });
   }, intervalMs);
   return () => clearInterval(timer);

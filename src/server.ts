@@ -130,7 +130,10 @@ batchRunner = slskdClient
       db,
       batchSize: config.batchSize,
       concurrency: config.searchConcurrency,
-      onBatchCompleted: () => autoHunt?.maybeTopUpHunts(),
+      onBatchCompleted: () => {
+        autoHunt?.maybeSweepDownloads();
+        autoHunt?.maybeTopUpHunts();
+      },
       search: {
         client: slskdClient,
         searchTimeoutMs: config.searchTimeoutMs,
@@ -215,9 +218,16 @@ setImmediate(() => {
             if (interrupted > 0) {
               console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
             }
-            startDownloadPolling(downloadService, DOWNLOAD_POLL_MS, (error) => {
-              reportError(db, { scope: "system", message: "Download poll failed", error });
-            });
+            startDownloadPolling(
+              downloadService,
+              DOWNLOAD_POLL_MS,
+              (error) => {
+                reportError(db, { scope: "system", message: "Download poll failed", error });
+              },
+              () => {
+                autoHunt?.onDownloadPollTick();
+              },
+            );
           }
           emitChange({ kind: "collection" });
         } catch (error: unknown) {

@@ -18,6 +18,8 @@ import {
   selectIdsForHuntStatuses,
 } from "./eligibility.ts";
 
+const downloadSweepRetryMs = 15_000;
+
 export type AutoHuntCounts = {
   needSearch: number;
   searching: number;
@@ -43,6 +45,8 @@ export type AutoHuntOrchestrator = {
   onEnabledTurnedOff: () => FlushSearchQueueResult;
   onReleaseSearchSettled: (releaseId: number, status: ReleaseStatus) => void;
   maybeTopUpHunts: () => void;
+  maybeSweepDownloads: () => void;
+  onDownloadPollTick: () => void;
 };
 
 type AutoHuntDeps = {
@@ -56,6 +60,9 @@ type AutoHuntDeps = {
 
 export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestrator => {
   let topUpBusy = false;
+  let sweepBusy = false;
+  let infrastructureWasBlocking = false;
+  let lastDownloadSweepAt = 0;
 
   const settings = (): AutoHuntSettings => loadAutoHuntSettings(deps.db);
 
@@ -118,23 +125,38 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
   };
 
   const sweepDownloads = (): void => {
+    if (sweepBusy) return;
     const current = settings();
     if (!current.enabled || isInfrastructureBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
     const ids = selectIdsForDownloadStatuses(deps.db, current.filter, MAX_BATCH_CHUNK);
     if (ids.length === 0) return;
-    void queueBestCandidates(deps.db, downloads, ids).then((result) => {
-      if (result.queued > 0) {
-        logActivity(deps.db, {
-          level: "info",
-          scope: "download",
-          releaseId: null,
-          message: `Auto: download best for ${result.queued} releases.`,
-        });
-      }
-      runTopUp();
-    });
+    sweepBusy = true;
+    lastDownloadSweepAt = Date.now();
+    void queueBestCandidates(deps.db, downloads, ids)
+      .then((result) => {
+        if (result.queued > 0) {
+          logActivity(deps.db, {
+            level: "info",
+            scope: "download",
+            releaseId: null,
+            message: `Auto: download best for ${result.queued} releases.`,
+          });
+        }
+        runTopUp();
+        if (ids.length === MAX_BATCH_CHUNK) {
+          const remaining = selectIdsForDownloadStatuses(deps.db, current.filter, 1);
+          if (remaining.length > 0) return true;
+        }
+        return false;
+      })
+      .finally(() => {
+        sweepBusy = false;
+      })
+      .then((chain) => {
+        if (chain === true) sweepDownloads();
+      });
   };
 
   const tryDownloadOne = (releaseId: number): void => {
@@ -230,6 +252,25 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
 
     maybeTopUpHunts: () => {
       runTopUp();
+    },
+
+    maybeSweepDownloads: () => {
+      sweepDownloads();
+    },
+
+    onDownloadPollTick: () => {
+      const blocking = isInfrastructureBlocking();
+      if (infrastructureWasBlocking && !blocking) {
+        sweepDownloads();
+        runTopUp();
+      }
+      infrastructureWasBlocking = blocking;
+      const current = settings();
+      if (!current.enabled || blocking || sweepBusy) return;
+      const { needDownload } = autoHuntCounts(deps.db, current.filter);
+      if (needDownload === 0) return;
+      if (Date.now() - lastDownloadSweepAt < downloadSweepRetryMs) return;
+      sweepDownloads();
     },
   };
 };

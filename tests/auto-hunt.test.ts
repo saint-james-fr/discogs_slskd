@@ -81,7 +81,10 @@ describe("auto hunt", () => {
       db,
       batchSize: 25,
       concurrency: 2,
-      onBatchCompleted: () => orchestrator.maybeTopUpHunts(),
+      onBatchCompleted: () => {
+        orchestrator.maybeSweepDownloads();
+        orchestrator.maybeTopUpHunts();
+      },
       search: {
         client,
         searchTimeoutMs: 1000,
@@ -130,7 +133,10 @@ describe("auto hunt", () => {
       db,
       batchSize: 25,
       concurrency: 1,
-      onBatchCompleted: () => orchestrator.maybeTopUpHunts(),
+      onBatchCompleted: () => {
+        orchestrator.maybeSweepDownloads();
+        orchestrator.maybeTopUpHunts();
+      },
       search: {
         client,
         searchTimeoutMs: 1000,
@@ -213,6 +219,69 @@ describe("auto hunt", () => {
     const inFlight = orchestrator.snapshot();
     expect(inFlight.counts.transferring).toBe(1);
     expect(inFlight.phase).toBe("running");
+  });
+
+  const waitForReleaseStatus = async (releaseId: number, status: string): Promise<void> => {
+    for (let attempt = 0; attempt < 400; attempt += 1) {
+      const row = db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
+        | { status: string }
+        | undefined;
+      if (row?.status === status) return;
+      await sleep(25);
+    }
+    throw new Error(`release ${releaseId} did not reach status ${status}`);
+  };
+
+  it("onReleaseSearchSettled queues download best when a hunt finds candidates", async () => {
+    saveAutoHuntSettings(db, { enabled: true, filter: {} });
+    const row = db
+      .prepare("SELECT release_id FROM releases WHERE status = 'not_searched' LIMIT 1")
+      .get() as { release_id: number };
+    const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
+    const bareRunner = createBatchRunner({
+      db,
+      batchSize: 25,
+      concurrency: 2,
+      search: {
+        client,
+        searchTimeoutMs: 1000,
+        responseLimit: 100,
+        fileLimit: 1000,
+        pollIntervalMs: 5,
+      },
+    });
+    const started = bareRunner.start([row.release_id]);
+    if (started.kind !== "started") throw new Error("expected hunt to start");
+    await waitForReleaseStatus(row.release_id, "candidates_found");
+    orchestrator.onReleaseSearchSettled(row.release_id, "candidates_found");
+    await waitForReleaseStatus(row.release_id, "queued");
+    expect(fake.enqueued.length).toBeGreaterThan(0);
+  });
+
+  it("maybeSweepDownloads picks up candidates that missed per-release auto queue", async () => {
+    saveAutoHuntSettings(db, { enabled: true, filter: {} });
+    const row = db
+      .prepare("SELECT release_id FROM releases WHERE status = 'not_searched' LIMIT 1")
+      .get() as { release_id: number };
+    const client = createSlskdClient({ baseUrl: fake.baseUrl, apiKey: FAKE_API_KEY, rateLimitBackoffMs: 5 });
+    const bareRunner = createBatchRunner({
+      db,
+      batchSize: 25,
+      concurrency: 2,
+      search: {
+        client,
+        searchTimeoutMs: 1000,
+        responseLimit: 100,
+        fileLimit: 1000,
+        pollIntervalMs: 5,
+      },
+    });
+    const started = bareRunner.start([row.release_id]);
+    if (started.kind !== "started") throw new Error("expected hunt to start");
+    await waitForReleaseStatus(row.release_id, "candidates_found");
+    orchestrator.maybeSweepDownloads();
+    await waitForReleaseStatus(row.release_id, "queued");
+    expect(fake.enqueued.length).toBeGreaterThan(0);
   });
 
   it("GET reports counts for the saved filter", async () => {
