@@ -26,7 +26,7 @@ import {
   partitionWithSurface,
 } from "../composables/action-eligibility-context.ts";
 
-const NEEDS_YOU_LIMIT = 500;
+import type { PageSize } from "../../../src/settings/page-size.ts";
 
 const { listCompact, listRowHeight } = useListDensity();
 
@@ -34,6 +34,8 @@ const props = defineProps<{
   lane: InboxLane;
   counts: InboxCounts;
   refreshToken: number;
+  page: number;
+  pageSize: PageSize;
   busy: boolean;
   notice: string | null;
   selected: ReadonlySet<number>;
@@ -54,10 +56,9 @@ const emit = defineEmits<{
   toggle: [releaseId: number];
   selectAll: [releaseIds: number[]];
   openSettings: [];
-  // The rows this lane holds, so App can weigh a selection the list page never fetched.
-  loaded: [items: ReleaseListItem[]];
-  // Actions over the whole lane, resolved on the server. The list here stops at NEEDS_YOU_LIMIT rows, so a
-  // button that queued what it had loaded would silently leave the rest behind.
+  // Rows plus lane total so App can paginate and weigh selections against releases the Collection never fetched.
+  loaded: [items: ReleaseListItem[], total: number];
+  // Hunt/retry-all buttons resolve the whole lane on the server — not only the visible page.
   huntLane: [lane: InboxLane];
 }>();
 
@@ -98,16 +99,15 @@ const load = async (): Promise<void> => {
   try {
     const result = await fetchReleases({
       lane: props.lane,
-      limit: NEEDS_YOU_LIMIT,
-      offset: 0,
+      limit: props.pageSize,
+      offset: (props.page - 1) * props.pageSize,
       facets: false,
       sort: props.sort,
     });
     items.value = result.items;
     loadError.value = null;
     reasonFilter.value = "all";
-    // App weighs selections against release rows; this lane's rows are not in the Collection page.
-    emit("loaded", items.value);
+    emit("loaded", items.value, result.total);
   } catch (error) {
     loadError.value = errorMessageFor(error);
   } finally {
@@ -117,6 +117,7 @@ const load = async (): Promise<void> => {
 
 watch(() => props.lane, () => void load());
 watch(() => props.sort, () => void load());
+watch(() => [props.page, props.pageSize] as const, () => void load());
 watch(
   () => props.refreshToken,
   () => {
@@ -320,8 +321,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         <AppIcon name="refresh" />
         {{ huntAgainLabel }}
       </button>
-      <!-- These three ask the server for the whole lane. The list here stops at NEEDS_YOU_LIMIT rows, so a
-           button that queued what it had loaded would silently leave the rest behind. -->
+      <!-- These three ask the server for the whole lane, not only the page on screen. -->
       <button
         v-else-if="lane === 'searched_no_match' && counts.searched_no_match > 0"
         type="button"

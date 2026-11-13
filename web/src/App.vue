@@ -154,7 +154,10 @@ const TRANSFER_FILTER_STATUSES = new Set<ReleaseStatus | "all">([...TRANSFER_STA
 // nothing broke, and the genre and style filters are how you find better terms for it.
 const COLLECTION_STATUSES: ReleaseStatus[] = [...STATUS_ORDER];
 const WAITING_PAGE_SIZE = 500;
-const TRANSFER_LIMIT = 500;
+
+const scrollListToTop = (): void => {
+  document.querySelector<HTMLElement>(".main")?.scrollTo({ top: 0 });
+};
 
 // The setup wizard owns its own path and is shown instead of a view, not as one of them.
 const isSetup = ref(isSetupPath(window.location.pathname));
@@ -313,9 +316,12 @@ const isStartingBatch = ref(false);
 // Rows a Needs-you lane has loaded. The collection list holds one page; a lane holds its own releases, so a
 // selection made there has no row in releaseItemsById without this.
 const inboxItems = ref<ReleaseListItem[]>([]);
-const adoptInboxItems = (loaded: ReleaseListItem[]): void => {
+const inboxLaneTotal = ref(0);
+const adoptInboxItems = (loaded: ReleaseListItem[], total: number): void => {
   inboxItems.value = loaded;
+  inboxLaneTotal.value = total;
 };
+const inboxLaneTotalPages = computed(() => Math.max(1, Math.ceil(inboxLaneTotal.value / pageSize.value)));
 
 const releaseItemsById = computed(() => {
   const map = new Map<number, ReleaseListItem>();
@@ -595,10 +601,6 @@ const buildQuery = (): ReleasesQuery => {  const query: ReleasesQuery = {
   if (isUnfilteredCollectionRead()) query.shortCount = true;
   if (isLibraryView.value && (isFacetsOpen.value || hasActiveFacet.value)) query.facets = true;
   else query.facets = false;
-  if (isHuntTransfers.value) {
-    query.limit = TRANSFER_LIMIT;
-    query.offset = 0;
-  }
   return query;
 };
 
@@ -749,7 +751,12 @@ let pageLoadSeq = 0;
 const startPageLoad = (): void => {
   const seq = ++pageLoadSeq;
   pageLoading.value = true;
-  void load().finally(() => {
+  const run = async (): Promise<void> => {
+    if (isNeedsYouView.value) refreshToken.value += 1;
+    if (isHuntQueue.value) await loadWaiting();
+    await load();
+  };
+  void run().finally(() => {
     if (seq === pageLoadSeq) pageLoading.value = false;
   });
 };
@@ -757,7 +764,7 @@ const startPageLoad = (): void => {
 const goToPage = (next: number): void => {
   page.value = next;
   writeUrl();
-  document.querySelector<HTMLElement>(".main")?.scrollTo({ top: 0 });
+  scrollListToTop();
   startPageLoad();
 };
 
@@ -765,6 +772,7 @@ const goToPage = (next: number): void => {
 const resetToFirstPage = (): void => {
   page.value = 1;
   writeUrl();
+  scrollListToTop();
   startPageLoad();
 };
 
@@ -774,6 +782,7 @@ watch([statusFilter, coverageFilter, decadeFilter, genreFilter, styleFilter, let
 watch(sortKey, () => {
   page.value = 1;
   writeUrl();
+  scrollListToTop();
   startPageLoad();
   void loadWaiting();
   refreshToken.value += 1;
@@ -1125,6 +1134,7 @@ const showNeedsYouLane = (lane: InboxLane): void => {
   if (lane !== needsYouLane.value) clearSelection();
   needsYouLane.value = lane;
   sortKey.value = defaultSortForNeedsYou(lane);
+  page.value = 1;
   const path = pathOfNeedsYouLane(lane);
   if (view.value !== "needs-you") {
     window.history.pushState(null, "", path);
@@ -2253,6 +2263,8 @@ const leaveSetup = async (): Promise<void> => {
       :counts="inboxCounts"
       :busy="isStartingBatch"
       :refresh-token="refreshToken"
+      :page="page"
+      :page-size="pageSize"
       :sort="sortKey"
       :sort-options="listSortOptions"
       :selected="selected"
@@ -2272,6 +2284,21 @@ const leaveSetup = async (): Promise<void> => {
       @loaded="adoptInboxItems"
       @open-settings="showView('settings')"
     />
+    <nav
+      v-if="view === 'needs-you' && inboxLaneTotalPages > 1"
+      class="footer"
+      aria-label="Pages"
+    >
+      <button type="button" :disabled="pageLoading || page <= 1" @click="goToPage(page - 1)">
+        <AppIcon name="chevron-left" />
+        Previous
+      </button>
+      <span class="muted">Page {{ page }} of {{ inboxLaneTotalPages }}</span>
+      <button type="button" :disabled="pageLoading || page >= inboxLaneTotalPages" @click="goToPage(page + 1)">
+        Next
+        <AppIcon name="chevron-right" />
+      </button>
+    </nav>
 
     <HandlingView
       v-else-if="view === 'handling'"
@@ -2359,6 +2386,17 @@ const leaveSetup = async (): Promise<void> => {
           Show active transfers
         </button>
       </div>
+      <nav v-if="totalPages > 1" class="footer" aria-label="Pages">
+        <button type="button" :disabled="pageLoading || page <= 1" @click="goToPage(page - 1)">
+          <AppIcon name="chevron-left" />
+          Previous
+        </button>
+        <span class="muted">Page {{ page }} of {{ totalPages }}</span>
+        <button type="button" :disabled="pageLoading || page >= totalPages" @click="goToPage(page + 1)">
+          Next
+          <AppIcon name="chevron-right" />
+        </button>
+      </nav>
     </template>
 
     <template v-else-if="view === 'hunt' && huntStage === 'auto'">
