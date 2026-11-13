@@ -66,11 +66,18 @@ export const cancelDownloads = async (deps: DownloadDeps, releaseId: number): Pr
   } else {
     // Nothing left to download. Back to the candidates, or to downloaded when the library still has an earlier album.
     const inLibrary = countRows(deps, "SELECT COUNT(*) AS n FROM library_files WHERE release_id = ?", releaseId);
-    db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?").run(
-      inLibrary > 0 ? RELEASE_STATUS.downloaded : RELEASE_STATUS.candidates_found,
-      new Date().toISOString(),
-      releaseId,
-    );
+    const now = new Date().toISOString();
+    if (inLibrary > 0) {
+      db.prepare(
+        `UPDATE releases SET status = ?, status_message = NULL, updated_at = ?, in_library_at = ? WHERE release_id = ?`,
+      ).run(RELEASE_STATUS.downloaded, now, now, releaseId);
+    } else {
+      db.prepare("UPDATE releases SET status = ?, status_message = NULL, updated_at = ? WHERE release_id = ?").run(
+        RELEASE_STATUS.candidates_found,
+        now,
+        releaseId,
+      );
+    }
   }
   emitChange({ kind: "release", releaseId });
 

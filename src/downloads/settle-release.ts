@@ -49,11 +49,21 @@ const setStatus = (
   message: string | null,
   failureReason: FailureReason | null = null,
 ): void => {
-  deps.db
-    .prepare(
-      "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
-    )
-    .run(status, message, failureReason, new Date().toISOString(), releaseId);
+  const now = new Date().toISOString();
+  if (status === RELEASE_STATUS.downloaded) {
+    deps.db
+      .prepare(
+        `UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ?, in_library_at = ?
+         WHERE release_id = ?`,
+      )
+      .run(status, message, failureReason, now, now, releaseId);
+  } else {
+    deps.db
+      .prepare(
+        "UPDATE releases SET status = ?, status_message = ?, failure_reason = ?, updated_at = ? WHERE release_id = ?",
+      )
+      .run(status, message, failureReason, now, releaseId);
+  }
   emitChange({ kind: "release", releaseId });
 };
 

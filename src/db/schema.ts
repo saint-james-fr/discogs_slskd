@@ -305,6 +305,11 @@ export const createSchema = (db: DatabaseSync): void => {
   // Collection list, the counts, the filters or "search all matching". The sync sets it back to 1 if the record is
   // ever added to the Discogs collection.
   addColumnIfMissing(db, "releases", "in_collection", "INTEGER NOT NULL DEFAULT 1");
+  // When files last landed in the library folder (successful settle), not Discogs date_added.
+  addColumnIfMissing(db, "releases", "in_library_at", "TEXT");
+  db.exec(
+    `UPDATE releases SET in_library_at = updated_at WHERE status = 'downloaded' AND in_library_at IS NULL`,
+  );
   // Library list, auto hunt, inbox counts, and bulk actions all filter in_collection + status; sort walks artist/title.
   db.exec(`
     CREATE INDEX IF NOT EXISTS releases_in_collection_status_idx ON releases(in_collection, status);

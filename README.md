@@ -320,7 +320,7 @@ The app has seven pages, each with its own URL:
 
 Filters live in the URL, so a filtered view is a link and reload keeps it: `/?genres=House&decades=1990&sort=added&page=2`. Typing in the search box replaces the current history entry rather than adding one, so Back still leaves the page.
 
-1. In the Collection, filter to what you want and pick a status tab (**Not searched**, **All**, **Downloaded**) or a sort order (Artist, Title, Year, Recently added).
+1. In the Collection, filter to what you want and pick a status tab (**Not searched**, **All**, **Downloaded**) or a sort order (Artist, Title, Year, **Recently added** = last filed to your library, **Added to Discogs** = collection import date).
 2. **Search all N** queues everything the current filter matches, not only the visible page. The limit is 2,000 releases per run, and the button says so when the filter is wider. Tick individual rows to search a subset instead. Searches go out in waves of `BATCH_SIZE` (default 25), with `SEARCH_CONCURRENCY` (default 2) at a time across all batches.
 3. **Waiting** lists what is queued, being searched, or has candidates to pick from. Select releases there and **Remove from search** to put them back in the collection.
 4. Open a release to review its candidates. They are ranked by quality (FLAC, WAV, ALAC, MP3 320, Low MP3, other), then size check, then completeness within a tier (a single track ranks below a full folder of the same release), then match score, upload speed, free slot, and queue length. Nothing downloads without an explicit click. The panel also shows the cover, genres, styles, condition and any collection note.

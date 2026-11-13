@@ -34,7 +34,7 @@ export const EMPTY_QUERY: ListQuery = {
   page: 1,
 };
 
-const SORT_VALUES: readonly SortKey[] = ["artist", "title", "year", "added", "searched", "updated"];
+const SORT_VALUES: readonly SortKey[] = ["artist", "title", "year", "added", "in_library", "searched", "updated"];
 const DECADE_TOKEN = /^(19|20)\d0$/;
 const LETTER_TOKEN = /^([A-Za-z]|#)$/;
 const STATUS_TOKEN = /^[a-z_]+$/;

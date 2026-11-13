@@ -591,6 +591,27 @@ describe("releases API", () => {
       expect(right.total).toBe(1);
     });
 
+    it("sorts by in_library_at for downloaded releases, newest first", async () => {
+      const pair = db
+        .prepare("SELECT release_id FROM releases ORDER BY release_id LIMIT 2")
+        .all() as { release_id: number }[];
+      const [a, b] = pair;
+      expect(a).toBeDefined();
+      expect(b).toBeDefined();
+      const older = "2024-01-01 10:00:00";
+      const newer = "2025-06-01 12:00:00";
+      db.prepare(
+        `UPDATE releases SET status = 'downloaded', in_library_at = ?, updated_at = ? WHERE release_id = ?`,
+      ).run(older, older, a!.release_id);
+      db.prepare(
+        `UPDATE releases SET status = 'downloaded', in_library_at = ?, updated_at = ? WHERE release_id = ?`,
+      ).run(newer, newer, b!.release_id);
+      const body = (
+        await app.inject({ method: "GET", url: "/api/releases?sort=in_library&status=downloaded&limit=10" })
+      ).json<ListReleasesResult>();
+      expect(body.items[0]?.releaseId).toBe(b!.release_id);
+    });
+
     it("sorts by added date, newest first, and by year with unknown years last", async () => {
       const added = (
         await app.inject({ method: "GET", url: "/api/releases?sort=added&limit=3" })

@@ -7,7 +7,8 @@ export type SortOption = { value: SortKey; label: string };
 const byArtist: SortOption = { value: "artist", label: "Artist" };
 const byTitle: SortOption = { value: "title", label: "Title" };
 const byYear: SortOption = { value: "year", label: "Year" };
-const byAdded: SortOption = { value: "added", label: "Recently added" };
+const byDiscogsAdded: SortOption = { value: "added", label: "Added to Discogs" };
+const byInLibrary: SortOption = { value: "in_library", label: "Recently added" };
 const bySearched: SortOption = { value: "searched", label: "Last searched" };
 const byUpdated: SortOption = { value: "updated", label: "Last updated" };
 
@@ -15,7 +16,8 @@ export const sortOptionsForLibrary = (): SortOption[] => [
   byArtist,
   byTitle,
   byYear,
-  byAdded,
+  byInLibrary,
+  byDiscogsAdded,
   bySearched,
 ];
 

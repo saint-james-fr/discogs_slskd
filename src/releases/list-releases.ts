@@ -150,10 +150,18 @@ const isHuntQueueItem = (item: ReleaseListItem): boolean => {
   return false;
 };
 
-export type SortKey = "artist" | "title" | "year" | "added" | "searched" | "updated";
+export type SortKey = "artist" | "title" | "year" | "added" | "in_library" | "searched" | "updated";
 
 // Looked up, never interpolated: a caller's string can never reach the SQL.
-export const SORT_KEYS: readonly SortKey[] = ["artist", "title", "year", "added", "searched", "updated"];
+export const SORT_KEYS: readonly SortKey[] = [
+  "artist",
+  "title",
+  "year",
+  "added",
+  "in_library",
+  "searched",
+  "updated",
+];
 
 export const isSortKey = (value: unknown): value is SortKey =>
   typeof value === "string" && (SORT_KEYS as readonly string[]).includes(value);
@@ -167,6 +175,7 @@ const ORDER_BY: Record<SortKey, string> = {
   // SQLite sorts NULLs first; the explicit flag keeps unknown years at the end.
   year: "released_year IS NULL, released_year DESC, artist_normalized COLLATE NOCASE, release_id",
   added: "date_added IS NULL, date_added DESC, artist_normalized COLLATE NOCASE, release_id",
+  in_library: "in_library_at IS NULL, in_library_at DESC, artist_normalized COLLATE NOCASE, release_id",
   searched: `${LAST_SEARCHED_AT_SQL} IS NULL, ${LAST_SEARCHED_AT_SQL} DESC, artist_normalized COLLATE NOCASE, release_id`,
   updated: "updated_at DESC, artist_normalized COLLATE NOCASE, release_id",
 };
