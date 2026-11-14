@@ -43,7 +43,22 @@ const titleOf = (stem: string): string => {
   }
 };
 
-// The library name of a file, used to recognize one already on disk for the same track. The number is taken off
-// first and the copy marker second, because a peer can put the marker before the title ("2. Song (2).flac").
-export const libraryStemOf = (fileName: string, artist?: string): string =>
-  titleOf(trackKeyOf(fileName, artist).replace(/^\d+\s+/, ""));
+// The library name of a file, used to recognize one already on disk for the same track.
+//
+// Everything before the title is a position, in whichever notation the source used, and all of it has to go or the
+// two spellings of one track never meet:
+//   1 Pure Love        digital numbering,
+//   01 - Pure Love     digital with a separator,
+//   A1 - Pure Love     vinyl side + track,
+//   1-03 Trinidad Rock disc and track,
+//   2. 03 Track        a counter in front of a disc-track.
+// The vinyl form is the one that used to be missed: "A1 - Pure Love" kept "a1 " while "1 Pure Love" did not, so a
+// vinyl tracklist and a digital one in the same folder shared no key at all and every track looked unique.
+const POSITION_PREFIX = /^(?:(?:[a-d]|[1-9])\s*[-.)_]\s*|\d{1,3}\s+|(?=[a-d]\d))/i;
+const SIDE_TRACK = /^[a-d]\d{1,2}\s*[-._)]*\s*/i;
+
+export const libraryStemOf = (fileName: string, artist?: string): string => {
+  const key = trackKeyOf(fileName, artist);
+  const withoutPosition = key.replace(POSITION_PREFIX, "").replace(SIDE_TRACK, "");
+  return titleOf(withoutPosition === "" ? key : withoutPosition);
+};

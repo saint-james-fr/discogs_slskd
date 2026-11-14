@@ -14,11 +14,13 @@ import {
   stopSlskdListener,
   type SlskdRuntime,
 } from "./slskd.ts";
-import { migrateSlskdRuntime, RUNTIME_MARKER, type MigrationDeps } from "./slskd-migration.ts";
+import { RUNTIME_MARKER, type MigrationDeps } from "./slskd-migration.ts";
+import { runInstallMigrations } from "../src/migrations/runner.ts";
 import { slskdEnvFromConfig, type SlskdEnvInput } from "../src/slskd/env.ts";
 import { loadConfig } from "../src/config.ts";
+import { trimLogFileIfNeeded } from "../src/log-trim.ts";
 import { readPackagedBuildInfo } from "./build-info.ts";
-import { createTray, showWindow, updateTrayTooltip, writeInstallMeta, type TrayHandle } from "./tray.ts";
+import { createTray, readInstallMeta, showWindow, updateTrayTooltip, writeInstallMeta, type TrayHandle } from "./tray.ts";
 
 // One instance. A second launch is almost always a stray double-click while the window is hidden, and a
 // second server on the same port and database would fight the first.
@@ -169,7 +171,8 @@ const boot = async (): Promise<void> => {
   const slskdTask = (async (): Promise<"ok" | "failed" | "not_configured"> => {
     if (!existsSync(envFile())) return "not_configured";
     setSplashStatus("Checking Soulseek…");
-    const migration = await runSlskdMigration();
+    const previousVersion = readInstallMeta()?.appVersion ?? null;
+    const migration = await runSlskdMigration(previousVersion);
     if (migration === "failed") return "failed";
     // Already running from a previous session: reattach rather than restart the engine under active transfers.
     if (await isSlskdRunning(slskd)) return "ok";
@@ -222,11 +225,11 @@ const boot = async (): Promise<void> => {
 };
 
 // The marker is a file beside .env, so a rollback to Docker is one line in .env plus this file's absence.
-const runSlskdMigration = async (): Promise<"ok" | "failed"> => {
+const runSlskdMigration = async (previousVersion: string | null): Promise<"ok" | "failed"> => {
   const envText = existsSync(envFile()) ? readFileSync(envFile(), "utf8") : "";
   const isConfigured = /^SLSKD_API_KEY=.+$/m.test(envText);
   const markerPath = join(dataDir(), RUNTIME_MARKER);
-  const deps: MigrationDeps = {
+  const slskdRuntimeDeps: MigrationDeps = {
     dataDir: dataDir(),
     isConfigured,
     composeDir: resourcesDir(),
@@ -234,13 +237,18 @@ const runSlskdMigration = async (): Promise<"ok" | "failed"> => {
     readMarker: () => (existsSync(markerPath) ? readFileSync(markerPath, "utf8").trim() : null),
     writeMarker: (value) => writeFileSync(markerPath, value, "utf8"),
   };
-  const outcome = await migrateSlskdRuntime(deps);
-  if (outcome.kind === "failed") {
-    setSplashStatus("Soulseek is still running in Docker");
+  const outcome = await runInstallMigrations({
+    phase: "electron",
+    dataDir: dataDir(),
+    currentVersion: app.getVersion(),
+    previousVersion,
+    slskdRuntimeDeps,
+  });
+  if (!outcome.ok) {
+    if (outcome.blocking) setSplashStatus("Soulseek is still running in Docker");
     return "failed";
   }
-  if (outcome.kind === "stopped_container") {
-    // Two slskd instances on port 5030 is a bind failure, so wait for the port to free before spawning.
+  if (outcome.ran.includes("docker-slskd-off")) {
     await new Promise<void>((resolve) => setTimeout(resolve, 2_000));
   }
   return "ok";
@@ -276,12 +284,15 @@ const startSlskdWithConfig = async (runtime: SlskdRuntime): Promise<"ok" | "fail
 const WATCHDOG_INTERVAL_MS = 30_000;
 // HTTP can answer while Soulseek is wedged (e.g. Disconnecting). Three ticks before a full engine restart.
 const SOULSEEK_DOWN_TICKS = 3;
+// isLoggingIn can stay true indefinitely while HTTP keeps answering; without a cap the watchdog never restarts.
+const SOULSEEK_CONNECTING_MAX_TICKS = 40;
 // A crash loop must not spin: each failed restart waits longer, up to a minute, and a success resets it.
 const RESTART_BACKOFF_MS = [5_000, 15_000, 30_000, 60_000];
 let watchdog: NodeJS.Timeout | null = null;
 let watchdogFailures = 0;
 let watchdogBusy = false;
 let soulseekDownTicks = 0;
+let soulseekConnectingTicks = 0;
 
 // Set when the user stops the engine from the menu bar. The watchdog respects it, so a deliberate stop stays stopped.
 let engineStoppedByUser = false;
@@ -291,6 +302,22 @@ const slskdApiKey = (): string | null => {
   process.loadEnvFile(envFile());
   const key = process.env.SLSKD_API_KEY?.trim() ?? "";
   return key === "" ? null : key;
+};
+
+const trySlskdSoftReconnect = async (runtime: SlskdRuntime, apiKey: string): Promise<boolean> => {
+  try {
+    const response = await fetch(`${runtime.baseUrl}/api/v0/server`, {
+      method: "PUT",
+      headers: { "X-API-Key": apiKey },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) return false;
+    await new Promise<void>((resolve) => setTimeout(resolve, 8_000));
+    const link = await readSoulseekLink(runtime.baseUrl, apiKey);
+    return link.loggedIn;
+  } catch {
+    return false;
+  }
 };
 
 const restartSlskdEngine = async (runtime: SlskdRuntime, reason: string): Promise<void> => {
@@ -312,17 +339,30 @@ const startSlskdWatchdog = (runtime: SlskdRuntime, onRecovered?: () => void): vo
       if (apiKey === null) return;
 
       if (await isSlskdRunning(runtime)) {
+        trimLogFileIfNeeded(runtime.logFile);
         const link = await readSoulseekLink(runtime.baseUrl, apiKey);
         if (link.loggedIn) {
           soulseekDownTicks = 0;
+          soulseekConnectingTicks = 0;
           if (watchdogFailures > 0) onRecovered?.();
           watchdogFailures = 0;
           return;
         }
-        if (link.reachable && link.connecting) return;
+        if (link.reachable && link.connecting) {
+          soulseekConnectingTicks += 1;
+          if (soulseekConnectingTicks < SOULSEEK_CONNECTING_MAX_TICKS) return;
+          soulseekConnectingTicks = 0;
+        } else {
+          soulseekConnectingTicks = 0;
+        }
         soulseekDownTicks += 1;
         if (soulseekDownTicks < SOULSEEK_DOWN_TICKS) return;
         soulseekDownTicks = 0;
+        if (await trySlskdSoftReconnect(runtime, apiKey)) {
+          if (watchdogFailures > 0) onRecovered?.();
+          watchdogFailures = 0;
+          return;
+        }
         await restartSlskdEngine(
           runtime,
           `slskd answers HTTP but Soulseek is not logged in (state: ${link.state})`,
@@ -393,6 +433,11 @@ ipcMain.handle("darksoulseek:restart-server", async () => {
   } finally {
     isRestarting = false;
   }
+});
+
+ipcMain.handle("darksoulseek:relaunch-app", () => {
+  app.relaunch();
+  app.quit();
 });
 
 // macOS convention: the app stays alive with no window. Quitting is explicit, from the menu bar or Cmd+Q.

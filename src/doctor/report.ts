@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { AppConfig } from "../config.ts";
@@ -6,6 +7,9 @@ import { readVolumeReachability, type VolumePaths } from "../downloads/volume-re
 import { recentErrors, type ActivityScope } from "../monitor/activity-log.ts";
 import type { AutoHuntOrchestrator } from "../auto-hunt/orchestrator.ts";
 import type { TelemetryStore } from "../downloads/telemetry-store.ts";
+import { dataDir as resolveDataDir, slskdHostDataDir } from "../paths.ts";
+import { buildHostDoctorChecks, type HostDoctorDeps } from "./host.ts";
+import { fetchSlskdLinkStatus } from "../slskd/link.ts";
 
 // One sweep over every layer, for the Diagnostics page.
 //
@@ -78,19 +82,13 @@ export type DoctorDeps = {
   // Null when slskd is not configured, which is a legitimate install state.
   slskd: { baseUrl: string; apiKey: string } | null;
   // Injected so a test never reaches the network or the filesystem.
-  probeSlskd?: (baseUrl: string, apiKey: string) => Promise<{ state: string; loggedIn: boolean }>;
+  probeSlskd?: (baseUrl: string, apiKey: string) => Promise<{ state: string; loggedIn: boolean; reachable?: boolean; connecting?: boolean }>;
   appVersion: string;
   nowMs?: number;
-};
-
-const slskdProbe = async (baseUrl: string, apiKey: string): Promise<{ state: string; loggedIn: boolean }> => {
-  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v0/server`, {
-    headers: { "X-API-Key": apiKey },
-    signal: AbortSignal.timeout(3_000),
-  });
-  if (!response.ok) throw new Error(`slskd answered HTTP ${response.status}`);
-  const body = (await response.json()) as { state?: string; isLoggedIn?: boolean };
-  return { state: body.state ?? "unknown", loggedIn: body.isLoggedIn === true };
+  // Where .env, slskd.log and .slskd.pid live. Defaults from the database path.
+  dataDir?: string;
+  env?: NodeJS.ProcessEnv;
+  probeListenPort?: HostDoctorDeps["probeListenPort"];
 };
 
 export const buildDoctorReport = async (deps: DoctorDeps): Promise<DoctorReport> => {
@@ -202,7 +200,7 @@ export const buildDoctorReport = async (deps: DoctorDeps): Promise<DoctorReport>
         detail:
           rows.length === 0
             ? "Every release marked downloaded has files indexed."
-            : `${rows.length} release(s) are marked downloaded with no indexed files, so "in library" is over-counted.`,
+            : `${rows.length} release(s) are marked downloaded with no indexed files, so "in library" is over-counted. This is OK if you intentionally removed these files.`,
         evidence: { count: rows.length, releases: rows.slice(0, 50) },
       };
     }),
@@ -290,20 +288,42 @@ export const buildDoctorReport = async (deps: DoctorDeps): Promise<DoctorReport>
       durationMs: 0,
     });
   } else {
-    const probe = deps.probeSlskd ?? slskdProbe;
     const started = performance.now();
     try {
-      const state = await probe(slskd.baseUrl, slskd.apiKey);
+      const link =
+        deps.probeSlskd !== undefined
+          ? await deps.probeSlskd(slskd.baseUrl, slskd.apiKey)
+          : await fetchSlskdLinkStatus(slskd, { attempts: 1, gapMs: 0, timeoutMs: 3_000 });
+      const reachable = link.reachable ?? true;
+      const connecting = link.connecting === true;
+      let status: CheckStatus = "fail";
+      let detail = "";
+      if (!reachable) {
+        detail = `slskd did not answer on ${slskd.baseUrl} (${link.state}).`;
+      } else if (link.loggedIn) {
+        status = "ok";
+        detail = `Connected and signed in (${link.state}).`;
+      } else if (connecting) {
+        status = "idle";
+        detail = `Still signing in (${link.state})…`;
+      } else {
+        detail = `slskd is running but not signed in (${link.state}). Fully quit darksoulseek and reopen it, or run setup again.`;
+      }
       checks.push({
         id: "slskd.api",
         label: "Soulseek",
-        status: state.loggedIn ? "ok" : "fail",
-        detail: state.loggedIn ? `Connected to Soulseek (${state.state}).` : `slskd is running but not logged in (${state.state}).`,
-        evidence: { baseUrl: slskd.baseUrl, state: state.state, loggedIn: state.loggedIn },
+        status,
+        detail,
+        evidence: {
+          baseUrl: slskd.baseUrl,
+          state: link.state,
+          reachable,
+          loggedIn: link.loggedIn,
+          connecting,
+        },
         durationMs: Math.round(performance.now() - started),
       });
     } catch (error) {
-      // A dead slskd must not hang the page: the probe has a 3 s deadline and lands here as a readable failure.
       checks.push({
         id: "slskd.api",
         label: "Soulseek",
@@ -314,6 +334,18 @@ export const buildDoctorReport = async (deps: DoctorDeps): Promise<DoctorReport>
       });
     }
   }
+
+  const installDir = deps.dataDir ?? dirname(config.dbPath);
+  const resolvedInstall = installDir === "" ? resolveDataDir(deps.env) : installDir;
+  checks.push(
+    ...(await buildHostDoctorChecks({
+      config,
+      dataDir: resolvedInstall,
+      runtimeDir: slskdHostDataDir(deps.env),
+      env: deps.env,
+      probeListenPort: deps.probeListenPort,
+    })),
+  );
 
   // --- auto hunt -----------------------------------------------------------------------------------------------
 

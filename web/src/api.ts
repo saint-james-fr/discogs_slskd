@@ -537,8 +537,6 @@ export type SetupRequest = {
     // Gigabytes that must stay free before a download starts. The wizard prefills the shipped default.
     minFreeDiskGb?: number;
   };
-  startContainers: boolean;
-  // Sent only when the user confirmed replacing a different account already in .env.
   confirmReplace?: boolean;
 };
 
@@ -558,7 +556,7 @@ export type SetupState = {
     puid: number;
     pgid: number;
   };
-  composeAvailable: boolean;
+  platform: string;
 };
 
 export const fetchOnboarding = (): Promise<SetupState> => getJson("/api/onboarding");
@@ -573,9 +571,91 @@ export const runSetup = async (request: SetupRequest): Promise<SetupResponse> =>
   return data;
 };
 
-export type SetupCheck = { slskd: boolean; port: { reachable: boolean; detail: string } };
+export type SlskdStatusSeverity = "ok" | "pending" | "fail";
+
+export type SlskdCheckStatus = {
+  reachable: boolean;
+  loggedIn: boolean;
+  connecting: boolean;
+  state: string;
+  detail: string;
+  severity: SlskdStatusSeverity;
+};
+
+export type SetupCheck = {
+  platform: string;
+  onboardingDone: boolean;
+  folders: {
+    downloads: string;
+    incomplete: string;
+    library: string;
+    downloadsOk: boolean;
+    incompleteOk: boolean;
+    libraryOk: boolean;
+  };
+  slskd: SlskdCheckStatus;
+  port: { reachable: boolean; detail: string };
+  discogs: { configured: boolean; username: string | null };
+};
 
 export const checkSetup = (): Promise<SetupCheck> => postJson("/api/onboarding/check");
+
+export type SlskdLogBody = {
+  excerpt: string;
+  path: string;
+  found: boolean;
+};
+
+export const fetchSlskdLog = (lines = 80): Promise<SlskdLogBody> =>
+  getJson(`/api/slskd/log?lines=${lines}`);
+
+export type ServerLogBody = {
+  excerpt: string;
+  path: string;
+  found: boolean;
+};
+
+export const fetchServerLog = (lines = 80): Promise<ServerLogBody> =>
+  getJson(`/api/server/log?lines=${lines}`);
+
+export type SlskdMaintenanceResult = {
+  ok: boolean;
+  link: {
+    reachable: boolean;
+    loggedIn: boolean;
+    connecting: boolean;
+    state: string;
+  };
+  message?: string;
+  started?: boolean;
+  reattached?: boolean;
+};
+
+export const slskdReconnectFromSettings = (): Promise<SlskdMaintenanceResult> =>
+  postJson("/api/maintenance/slskd-reconnect");
+
+export const slskdRestartEngineFromSettings = (): Promise<SlskdMaintenanceResult> =>
+  postJson("/api/maintenance/slskd-restart-engine");
+
+export type SoulseekSignInView = {
+  username: string;
+  passwordConfigured: boolean;
+};
+
+export const fetchSoulseekSignIn = (): Promise<SoulseekSignInView> => getJson("/api/soulseek/sign-in");
+
+export const saveSoulseekSignIn = async (
+  request: { username: string; password: string; confirmReplace?: boolean },
+): Promise<{ ok: true }> => {
+  const response = await fetch("/api/soulseek/sign-in", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const data = (await response.json()) as { ok?: true; error?: string };
+  if (!response.ok) throw new Error(data.error ?? `Save failed with ${response.status}`);
+  return { ok: true };
+};
 
 // Opens the native folder dialog on the server's machine. Blocks until the user picks or cancels,
 // so there is no timeout: the dialog is waiting for a human, not the other way round.
@@ -636,11 +716,29 @@ export const saveSettings = async (
 export const openLibraryFolder = (): Promise<{ ok: true }> => postJson("/api/library/open");
 
 // Tidies folders and file names this app already wrote. A dry run unless apply is true.
+export type TracklistRepair = {
+  releaseId: number;
+  artist: string;
+  title: string;
+  sourceReleaseId: number;
+  tracks: { position: string; from: string; to: string }[];
+};
+
+export type TracklistRepairReport = {
+  repaired: TracklistRepair[];
+  unmatched: { releaseId: number; artist: string; title: string }[];
+  failed: { releaseId: number; message: string }[];
+  placeholderCount: number;
+  dryRun: boolean;
+};
+
 export type LibraryCleanupReport = {
   merged: { releaseId: number; from: string; to: string; moved: number; removed: number }[];
   renamed: { releaseId: number; from: string; to: string }[];
   untracked: string[];
   dangling: { releaseId: number; path: string }[];
+  // Tracklists that are only track numbers, and the titles another pressing of the same record gives them.
+  tracklists: { placeholders: number; repair: TracklistRepairReport | null };
   dryRun: boolean;
 };
 

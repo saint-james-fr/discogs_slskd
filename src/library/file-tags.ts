@@ -34,7 +34,8 @@ const TAG_ROW_COLUMNS = `release_id AS releaseId, library_path AS folder, artist
 
 const TAG_ROWS_SQL = `SELECT ${TAG_ROW_COLUMNS}
   FROM releases
-  WHERE library_path IS NOT NULL OR cover_url IS NOT NULL OR thumb_url IS NOT NULL`;
+  WHERE status = 'downloaded'
+    AND (library_path IS NOT NULL OR cover_url IS NOT NULL OR thumb_url IS NOT NULL)`;
 
 export type TagSummary = {
   tagged: number;

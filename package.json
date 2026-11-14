@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,magenta \"yarn dev:server\" \"yarn dev:web\"",
     "dev:server": "tsx scripts/dev-guard.ts && tsx watch src/server.ts",
-    "dev:web": "vite",
+    "dev:web": "tsx scripts/dev-wait-api.ts && vite",
     "start": "tsx src/server.ts",
     "build:versio": "tsx scripts/versio-local-release.ts",
     "write-build-info": "tsx scripts/write-build-info.ts",

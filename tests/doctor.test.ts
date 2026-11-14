@@ -31,6 +31,11 @@ const deps = (over: Partial<DoctorDeps> = {}): DoctorDeps => ({
   slskd: null,
   appVersion: "1.0.0",
   nowMs: Date.parse("2026-11-10T12:00:00.000Z"),
+  dataDir: "/tmp/darksoulseek-test",
+  probeListenPort: async () => ({
+    reachable: false,
+    detail: "Port check stubbed in tests.",
+  }),
   ...over,
 });
 
@@ -94,11 +99,23 @@ describe("doctor report", () => {
     // warn, never fail: it inflates a count but stops nothing.
     expect(orphans.status).toBe("warn");
     expect(orphans.detail).toContain("1 release");
+    expect(orphans.detail).toContain("intentionally removed");
   });
 
   it("skips Soulseek when it is not configured, instead of reporting a failure", async () => {
     const report = await buildDoctorReport(deps({ db, slskd: null }));
     expect((byId(report.checks, "slskd.api")).status).toBe("skipped");
+    expect((byId(report.checks, "host.port.internet")).status).toBe("warn");
+  });
+
+  it("reports incomplete Soulseek credentials from .env", async () => {
+    const report = await buildDoctorReport(
+      deps({
+        db,
+        env: { SLSKD_SLSK_USERNAME: "me", SLSKD_SLSK_PASSWORD: "", SLSKD_API_KEY: "k" },
+      }),
+    );
+    expect(byId(report.checks, "host.credentials").status).toBe("fail");
   });
 
   it("reports a dead slskd as a failure with the reason, not a hang", async () => {
@@ -235,7 +252,10 @@ describe("doctor bundle", () => {
     expect(readEntry(bundle.bytes, "note.txt")).toBe("it broke");
     expect(readEntry(bundle.bytes, "README.txt")).toContain("No credentials are included");
     // The full log travels too: "it stopped at 14:02" is only actionable with the lines either side.
-    expect(readEntry(bundle.bytes, "activity.json")).toContain("a routine line");
+    const activity = JSON.parse(readEntry(bundle.bytes, "activity.json") ?? "{}") as { items: { message: string }[] };
+    expect(activity.items.map((entry) => entry.message)).toContain("a routine line");
+    expect(readEntry(bundle.bytes, "slskd-log.txt")).toContain("# slskd engine log");
+    expect(readEntry(bundle.bytes, "server-log.txt")).toContain("# API server log");
   });
 
   it("never includes a credential", async () => {
@@ -243,7 +263,12 @@ describe("doctor bundle", () => {
     const bundle = buildDoctorBundle({ report, db, note: "x" });
     // Check the entry that would carry it, not the whole archive: the README legitimately says "no password" and
     // would otherwise satisfy a naive search for the word.
-    const payload = [readEntry(bundle.bytes, "report.json"), readEntry(bundle.bytes, "errors.json"), readEntry(bundle.bytes, "note.txt")].join("\n");
+    const payload = [
+      readEntry(bundle.bytes, "report.json"),
+      readEntry(bundle.bytes, "errors.json"),
+      readEntry(bundle.bytes, "note.txt"),
+      readEntry(bundle.bytes, "context.json"),
+    ].join("\n");
     expect(payload).not.toContain("apiKey");
     expect(payload).not.toContain("SLSKD_API_KEY");
     expect(payload).not.toContain("SLSKD_SLSK_PASSWORD");
@@ -253,9 +278,36 @@ describe("doctor bundle", () => {
 
   it("is deterministic, so two runs of the same report produce the same bytes", async () => {
     const report = await buildDoctorReport(deps({ db }));
-    const first = buildDoctorBundle({ report, db, note: "same" }).bytes;
-    const second = buildDoctorBundle({ report, db, note: "same" }).bytes;
+    const input = {
+      report,
+      db,
+      note: "same",
+      slskdLogPath: "/tmp/slskd.log",
+      serverLogPath: "/tmp/server.log",
+      context: { commitSha: "abc1234", workingTreeDirty: false, settings: { mode: "strict" } },
+    };
+    const first = buildDoctorBundle(input).bytes;
+    const second = buildDoctorBundle(input).bytes;
     expect(first.equals(second)).toBe(true);
+  });
+
+  it("marks errors.json truncated when the 24h window has more rows than the cap", async () => {
+    const report = await buildDoctorReport(deps({ db }));
+    const at = new Date(Date.parse(report.generatedAt) - 60_000).toISOString();
+    const insert = db.prepare(
+      "INSERT INTO activity_log (created_at, level, scope, release_id, message) VALUES (?, 'error', 'download', NULL, ?)",
+    );
+    for (let i = 0; i < 205; i += 1) {
+      insert.run(at, `failure ${i}`);
+    }
+    const errors = JSON.parse(readEntry(buildDoctorBundle({ report, db, note: "" }).bytes, "errors.json") ?? "{}") as {
+      total: number;
+      truncated: boolean;
+      items: unknown[];
+    };
+    expect(errors.total).toBe(205);
+    expect(errors.truncated).toBe(true);
+    expect(errors.items).toHaveLength(200);
   });
 
   it("builds a valid zip container for several entries", () => {

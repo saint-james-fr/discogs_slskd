@@ -3,7 +3,9 @@ import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, w
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { trimLogFileIfNeeded } from "../src/log-trim.ts";
 import { slskdChildEnv, slskdRefusedFolders, SLSKD_HTTP_PORT, type SlskdEnvInput } from "../src/slskd/env.ts";
+import { fetchSlskdLinkStatus, type SlskdLinkStatus } from "../src/slskd/link.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -59,12 +61,7 @@ const answersHealth = async (url: string, timeoutMs = 1_500): Promise<boolean> =
   }
 };
 
-export type SoulseekLinkState = {
-  reachable: boolean;
-  loggedIn: boolean;
-  connecting: boolean;
-  state: string;
-};
+export type SoulseekLinkState = SlskdLinkStatus;
 
 // Same contract as src/slskd/link.ts, for the Electron watchdog (no SlskdClient in main).
 export const readSoulseekLink = async (
@@ -72,34 +69,8 @@ export const readSoulseekLink = async (
   apiKey: string,
   timeoutMs = 3_000,
   fetchFn: typeof fetch = fetch,
-): Promise<SoulseekLinkState> => {
-  try {
-    const response = await fetchFn(`${baseUrl.replace(/\/$/, "")}/api/v0/server`, {
-      headers: { "X-API-Key": apiKey },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) {
-      return { reachable: false, loggedIn: false, connecting: false, state: `http-${response.status}` };
-    }
-    const body = (await response.json()) as {
-      isConnected?: boolean;
-      isLoggedIn?: boolean;
-      isLoggingIn?: boolean;
-      isConnecting?: boolean;
-      isTransitioning?: boolean;
-      state?: string;
-    };
-    const state = body.state ?? "unknown";
-    const loggedIn = body.isConnected === true && body.isLoggedIn === true;
-    const connecting =
-      body.isLoggingIn === true ||
-      body.isConnecting === true ||
-      (body.isTransitioning === true && state !== "Disconnecting" && !loggedIn);
-    return { reachable: true, loggedIn, connecting, state };
-  } catch {
-    return { reachable: false, loggedIn: false, connecting: false, state: "unreachable" };
-  }
-};
+): Promise<SoulseekLinkState> =>
+  fetchSlskdLinkStatus({ baseUrl, apiKey }, { attempts: 1, gapMs: 0, timeoutMs, fetchFn });
 
 // Which pid is listening on a port. macOS has lsof; Windows has Get-NetTCPConnection. Either can be absent, and
 // returning [] there means "no extra pid to kill", never "the port is free".
@@ -218,6 +189,7 @@ export const stopSlskd = async (runtime: SlskdRuntime, timeoutMs = 5_000): Promi
 };
 
 export const startSlskd = async (runtime: SlskdRuntime, env: SlskdEnvInput): Promise<SlskdStartResult> => {
+  trimLogFileIfNeeded(runtime.logFile);
   if (await isSlskdRunning(runtime)) {
     const pid = readPid(runtime.pidFile);
     return { kind: "running", pid: pid ?? 0, reattached: true };

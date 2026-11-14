@@ -106,6 +106,8 @@ export type DiscogsRelease = {
     title: string;
     duration: string;
   }[];
+  // The master most releases belong to: one record, every pressing of it. Absent on a release filed outside one.
+  master_id?: number;
 };
 
 // A row of GET /database/search, reduced to what the manual search page reads. Its year is text, and its title
@@ -128,6 +130,8 @@ const API_BASE = "https://api.discogs.com";
 const RATE_LIMIT_ATTEMPTS = 2;
 const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
 const USER_AGENT = "darksoulseek/1.0";
+// A popular record has hundreds of pressings and the first few share the tracklist; 25 is one page and enough.
+const MASTER_VERSIONS_PER_PAGE = 25;
 
 // A collection folder. Id 1 is "Uncategorized", 0 is the virtual "All" folder.
 export type DiscogsFolder = { id: number; name: string };
@@ -146,6 +150,9 @@ export type DiscogsClient = {
   // One release, for its tracklist. The collection endpoint does not carry tracklists, so this is one
   // request per release and only worth it when a candidate choice is genuinely open.
   fetchRelease: (releaseId: number) => Promise<DiscogsRelease>;
+  // The other pressings of a master, each with its own tracklist, for a release whose stored titles say nothing.
+  // Capped: a popular record has hundreds of pressings and the first handful hold the same tracks.
+  fetchMasterVersions: (masterId: number, excludeReleaseId?: number) => Promise<DiscogsRelease[]>;
   // The public database, not the user's collection: how a manual search names a release they do not own.
   searchReleases: (query: string, limit?: number) => Promise<DiscogsSearchRaw[]>;
 };
@@ -214,6 +221,17 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
       return requestJson<DiscogsWantPage>(url);
     },
     fetchRelease: (releaseId) => requestJson<DiscogsRelease>(`${API_BASE}/releases/${releaseId}`),
+    // The master's pressings, one capped page in Discogs' own order. A version entry carries no tracklist, so each
+    // one that could name the tracks is fetched on its own; the caller stops at the first that matches.
+    fetchMasterVersions: async (masterId, excludeReleaseId) => {
+      const listed = await requestJson<{ versions?: { id: number }[] }>(
+        `${API_BASE}/masters/${masterId}/versions?per_page=${MASTER_VERSIONS_PER_PAGE}&page=1`,
+      );
+      const ids = (listed.versions ?? []).map((version) => version.id).filter((id) => id !== excludeReleaseId);
+      const releases: DiscogsRelease[] = [];
+      for (const id of ids) releases.push(await requestJson<DiscogsRelease>(`${API_BASE}/releases/${id}`));
+      return releases;
+    },
     searchReleases: async (query, limit = 10) => {
       const params = new URLSearchParams({ q: query, type: "release", per_page: String(limit) });
       const response = await requestJson<{ results?: DiscogsSearchRaw[] }>(`${API_BASE}/database/search?${params}`);

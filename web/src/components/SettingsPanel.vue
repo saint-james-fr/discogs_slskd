@@ -30,21 +30,35 @@ import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../../src/downloads/disk-guard.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, checkSetup, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, fillMissingTags, fetchTagProgress, type CoverProgress, type CoverSummary, type TagProgress, type TagSummary, type LibraryCleanupReport, type SetupCheck } from "../api.ts";
+import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, fillMissingTags, fetchTagProgress, type CoverProgress, type CoverSummary, type TagProgress, type TagSummary, type LibraryCleanupReport } from "../api.ts";
+import ConnectionsSetupSection from "./ConnectionsSetupSection.vue";
+import SoulseekEngineSection from "./SoulseekEngineSection.vue";
 import { errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
 import { pathOf } from "../route.ts";
 import DangerZoneView from "./DangerZoneView.vue";
+import DiagnosticsView from "./DiagnosticsView.vue";
 import { useServerRestart } from "../composables/use-server-restart.ts";
 import { useToast } from "../composables/use-toast.ts";
 import type { IconName } from "../icons.ts";
 import { applyTheme, readThemeChoice, type ThemeChoice } from "../theme.ts";
 
 const toast = useToast();
-const { canRestart, isRestarting, restartFailed, restartNow } = useServerRestart();
+const { canRestart, canRelaunchApp, isRestarting, restartFailed, restartNow, relaunchAppNow } =
+  useServerRestart();
+
+const relaunchSidebarFailed = ref(false);
+
+const runRelaunchApp = (): void => {
+  relaunchSidebarFailed.value = false;
+  void relaunchAppNow().then((ok) => {
+    if (!ok) relaunchSidebarFailed.value = true;
+  });
+};
 
 const props = defineProps<{
   openDiagnostics?: boolean;
+  diagnosticsEmail: string;
 }>();
 
 const emit = defineEmits<{ saved: [settings: SettingsResponse]; openDiagnostics: []; closeDiagnostics: [] }>();
@@ -54,7 +68,7 @@ const diagnosticsHref = pathOf("diagnostics");
 
 const settingsSections = [
   { id: "connections", label: "Connections" },
-  { id: "collection", label: "Your collection" },
+  { id: "collection", label: "Discogs" },
   { id: "hunting", label: "Hunting rules" },
   { id: "quality", label: "Quality" },
   { id: "transfers", label: "Transfers" },
@@ -67,6 +81,7 @@ type SettingsSectionId = (typeof settingsSections)[number]["id"];
 
 const activeSection = ref<SettingsSectionId>("connections");
 const showDangerZone = ref(false);
+const showSoulseekEngine = ref(false);
 
 const THEME_OPTIONS: readonly { id: ThemeChoice; label: string; icon: IconName }[] = [
   { id: "system", label: "Auto", icon: "monitor" },
@@ -81,17 +96,26 @@ const setTheme = (choice: ThemeChoice): void => {
 
 const jumpSection = (id: SettingsSectionId): void => {
   showDangerZone.value = false;
+  showSoulseekEngine.value = false;
   activeSection.value = id;
   if (props.openDiagnostics) emit("closeDiagnostics");
 };
 
 const openDangerZone = (): void => {
   showDangerZone.value = true;
+  showSoulseekEngine.value = false;
+  emit("closeDiagnostics");
+};
+
+const openSoulseekEngine = (): void => {
+  showDangerZone.value = false;
+  showSoulseekEngine.value = true;
   emit("closeDiagnostics");
 };
 
 const openDiagnosticsPanel = (): void => {
   showDangerZone.value = false;
+  showSoulseekEngine.value = false;
   emit("openDiagnostics");
 };
 
@@ -235,12 +259,9 @@ const draftLibraryDir = ref("");
 const draftDownloadsDir = ref("");
 const draftIncompleteDir = ref("");
 const pickingField = ref<"downloads" | "incomplete" | "library" | null>(null);
-const connectionCheck = ref<SetupCheck | null>(null);
-const isChecking = ref(false);
 const isPicking = computed(() => pickingField.value !== null);
 const loadError = ref<string | null>(null);
 const saveError = ref<string | null>(null);
-const checkError = ref<string | null>(null);
 const pickError = ref<string | null>(null);
 const isSaving = ref(false);
 const settingsHydrated = ref(false);
@@ -570,21 +591,6 @@ const refreshDisk = async (): Promise<void> => {
   }
 };
 
-// Re-checks slskd and the forwarded port. The port check answers for the public internet, so it is
-// the only honest way to know whether searches will return anything.
-const runCheck = async (): Promise<void> => {
-  if (isChecking.value) return;
-  isChecking.value = true;
-  checkError.value = null;
-  try {
-    connectionCheck.value = await checkSetup();
-  } catch (error) {
-    checkError.value = errorMessageFor(error, "The check failed.");
-  } finally {
-    isChecking.value = false;
-  }
-};
-
 // Tidies folders and file names this app already wrote. Preview first, because it moves real files.
 const cleanupReport = ref<LibraryCleanupReport | null>(null);
 const cleanupJob = ref<"preview" | "apply" | null>(null);
@@ -718,12 +724,19 @@ onUnmounted(stopCoversPoll);
             v-for="entry in settingsSections"
             :key="entry.id"
             type="button"
-            :aria-current="activeSection === entry.id && !props.openDiagnostics && !showDangerZone ? 'page' : undefined"
+            :aria-current="activeSection === entry.id && !props.openDiagnostics && !showDangerZone && !showSoulseekEngine ? 'page' : undefined"
             @click="jumpSection(entry.id)"
           >
             {{ entry.label }}
           </button>
           <span class="menu-subheading">Advanced</span>
+          <button
+            type="button"
+            :aria-current="showSoulseekEngine ? 'page' : undefined"
+            @click="openSoulseekEngine"
+          >
+            Soulseek engine
+          </button>
           <a
             class="menu-link"
             :href="diagnosticsHref"
@@ -739,55 +752,30 @@ onUnmounted(stopCoversPoll);
           >
             Danger zone
           </button>
+          <button
+            type="button"
+            class="menu-relaunch"
+            :disabled="!canRelaunchApp || isRestarting"
+            :title="canRelaunchApp ? 'Quit and open darksoulseek again' : 'Quit darksoulseek from the menu bar and open it again'"
+            @click="runRelaunchApp"
+          >
+            {{ isRestarting ? "Relaunching…" : "Relaunch app" }}
+          </button>
         </div>
+        <p v-if="relaunchSidebarFailed" class="relaunch-failed error" role="alert">Relaunch failed. Quit and reopen.</p>
       </nav>
 
       <DangerZoneView v-if="showDangerZone" />
+      <SoulseekEngineSection v-else-if="showSoulseekEngine" />
+      <DiagnosticsView v-else-if="props.openDiagnostics" :email-to="props.diagnosticsEmail" class="settings-main" />
       <div v-else-if="settings" class="settings-main">
       <section v-show="activeSection === 'connections'" class="settings-page">
       <h2 id="settings-connections"><AppIcon name="link" /> Connections</h2>
-      <div class="block">
-        <dl class="facts">
-          <dt>Soulseek</dt>
-          <dd>
-            <span class="pill" :class="settings.slskdConfigured ? 'tone-done' : 'tone-failed'">
-              {{ settings.slskdConfigured ? "Connected" : "Not set up" }}
-            </span>
-            <span>{{ settings.slskdConfigured ? "Ready to search and download" : "Not set up yet" }}</span>
-          </dd>
-          <dt>Discogs</dt>
-          <dd>
-            <span class="pill" :class="settings.discogsConfigured ? 'tone-done' : 'tone-attention'">
-              {{ settings.discogsConfigured ? "Connected" : "Optional" }}
-            </span>
-            <span>
-              {{
-                settings.discogsConfigured
-                  ? `Signed in as ${settings.discogsUsername}`
-                  : "Not connected. Import your collection from a CSV instead."
-              }}
-            </span>
-          </dd>
-        </dl>
-        <div class="actions">
-          <button type="button" :disabled="isChecking" @click="runCheck">
-            <AppIcon name="refresh" />
-            {{ isChecking ? "Checking…" : "Check connections" }}
-          </button>
-        </div>
-        <p v-if="connectionCheck" :class="connectionCheck.slskd ? 'notice success' : 'error'" role="status">
-          Soulseek {{ connectionCheck.slskd ? "is connected" : "is not answering" }}.
-          {{ connectionCheck.port.detail }}
-        </p>
-        <p v-if="checkError" class="error" role="alert">{{ checkError }}</p>
-        <p class="muted">
-          Your Soulseek sign-in is stored on this machine and never sent to the browser. To change it, run setup again.
-        </p>
-      </div>
+      <ConnectionsSetupSection />
       </section>
 
       <section v-show="activeSection === 'collection'" class="settings-page">
-      <h2 id="settings-collection"><AppIcon name="library" /> Your collection</h2>
+      <h2 id="settings-collection"><AppIcon name="library" /> Discogs</h2>
       <p class="when">These run straight away. Nothing here needs saving.</p>
       <div class="block">
         <template v-if="settings.discogsConfigured">
@@ -1312,6 +1300,15 @@ onUnmounted(stopCoversPoll);
             </template>
           </li>
           <li>{{ cleanupReport.renamed.length }} {{ cleanupReport.renamed.length === 1 ? "track name" : "track names" }} tidied</li>
+          <li v-if="cleanupReport.tracklists.placeholders > 0">
+            {{ cleanupReport.tracklists.placeholders }}
+            {{ cleanupReport.tracklists.placeholders === 1 ? "tracklist is" : "tracklists are" }} only track numbers{{
+              cleanupReport.tracklists.repair === null
+                ? "" : cleanupReport.tracklists.repair.repaired.length > 0
+                  ? `, ${cleanupReport.dryRun ? "recoverable" : "recovered"} from another pressing: ${cleanupReport.tracklists.repair.repaired.length}`
+                  : `, none recoverable`
+            }}
+          </li>
           <li v-if="cleanupReport.untracked.length > 0">
             {{ cleanupReport.untracked.length }} unrecognised
             {{ cleanupReport.untracked.length === 1 ? "folder" : "folders" }} left untouched
@@ -1343,7 +1340,7 @@ onUnmounted(stopCoversPoll);
                 {{ isRestarting ? "Restarting…" : "Restart now" }}
               </button>
               <p v-else class="muted restart-hint">
-                Quit darksoulseek from the menu bar and open it again. In dev, restart <code>yarn dev</code>.
+                Quit darksoulseek from the menu bar and open it again. Closing the window is not enough.
               </p>
             </div>
             <p v-if="restartFailed" class="error" role="alert">

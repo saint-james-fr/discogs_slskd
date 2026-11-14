@@ -6,7 +6,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createSchema } from "../src/db/schema.ts";
 import type { AppConfig } from "../src/config.ts";
-import { setEnvValues, readEnvValues, generateApiKey, applySetup, readOnboardingState } from "../src/onboarding/setup.ts";
+import {
+  setEnvValues,
+  readEnvValues,
+  generateApiKey,
+  applySetup,
+  readOnboardingState,
+  patchSoulseekSignIn,
+  readSoulseekSignIn,
+} from "../src/onboarding/setup.ts";
 import { loadRuntimeConfig, saveRuntimeSettings, seedRuntimeSettings } from "../src/settings/runtime-settings.ts";
 import { clearInitialSync, loadInitialSyncPending, markInitialSyncPending } from "../src/settings/startup-sync.ts";
 import { loadMatchSettings } from "../src/settings/match-settings.ts";
@@ -175,7 +183,6 @@ describe("applySetup", () => {
     soulseekUsername: "user",
     soulseekPassword: "pass",
     discogs: null,
-    startContainers: false,
   });
 
   it("writes the keys Compose needs and creates the folders", async () => {
@@ -234,19 +241,21 @@ describe("applySetup", () => {
     expect(values.get("SLSKD_DOWNLOADS_HOST_DIR")).toBe("C:\\Users\\me\\Music\\slskd\\downloads");
   });
 
-  it("probes slskd when asked, and starts nothing", async () => {
-    const calls: string[][] = [];
-    const result = await applySetup(db, { ...input(repoRoot), startContainers: true }, {
+  it("probes slskd after saving .env", async () => {
+    const result = await applySetup(db, input(repoRoot), {
       repoRoot,
-      compose: async (args) => {
-        calls.push(args);
-        return { ok: true, output: "" };
-      },
-      probe: async () => true,
+      probe: async () => ({ reachable: true, loggedIn: true, connecting: false, state: "Connected, LoggedIn" }),
     });
-    // There is no container to start any more: the engine is the binary the app ships, spawned on the next boot.
-    expect(calls).toEqual([]);
     expect(result.slskdReachable).toBe(true);
+  });
+
+  it("patches only Soulseek sign-in in .env", async () => {
+    const dirs = join(repoRoot, "media-signin");
+    await applySetup(db, input(dirs), { repoRoot });
+    patchSoulseekSignIn(repoRoot, { username: "user", password: "new-secret" });
+    expect(readSoulseekSignIn(repoRoot)).toEqual({ username: "user", passwordConfigured: true });
+    const values = readEnvValues(readFileSync(join(repoRoot, ".env"), "utf8"));
+    expect(values.get("SLSKD_SLSK_PASSWORD")).toBe("new-secret");
   });
 
   it("refuses to replace a different account in a running install without confirmation", async () => {

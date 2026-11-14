@@ -13,11 +13,15 @@ import { execFileSync } from "node:child_process";
 
 const force = process.argv.includes("--force");
 const APP = "/Applications/darksoulseek.app";
+// The Electron binary, not the bundle path. `pgrep -f` matches the command line, and the bundle path also matches
+// the slskd daemon bundled inside it ("…/darksoulseek.app/Contents/Resources/slskd/slskd"), which outlives a quit
+// app. Only the app itself writes the library, so only it is the conflict this guard is about.
+const APP_BINARY = `${APP}/Contents/MacOS/`;
 
 const runningProcesses = (): string[] => {
   try {
     // pgrep -f matches the full command line; the app runs its Electron binary plus a bundled server and slskd.
-    const out = execFileSync("/usr/bin/pgrep", ["-fl", APP], { encoding: "utf8" });
+    const out = execFileSync("/usr/bin/pgrep", ["-fl", APP_BINARY], { encoding: "utf8" });
     return out
       .split("\n")
       .map((line) => line.trim())

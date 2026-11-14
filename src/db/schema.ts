@@ -202,6 +202,17 @@ export const createSchema = (db: DatabaseSync): void => {
       change TEXT NOT NULL
     );
 
+    -- Whether a file carries album art, keyed by the file's own size and mtime so any rewrite invalidates it. A
+    -- probe is an ffmpeg spawn plus a full read on the volume (~300 ms on a NAS); the answer never changes unless
+    -- the bytes do, and a whole-library pass asks the same 6,000 questions every time. Not tied to releases: the
+    -- file is the thing that holds the art.
+    CREATE TABLE IF NOT EXISTS file_art_cache (
+      path TEXT PRIMARY KEY,
+      size INTEGER NOT NULL,
+      mtime_ms INTEGER NOT NULL,
+      has_art INTEGER NOT NULL
+    );
+
     -- Per-download progress, formerly Redis hashes. Survives a restart, so a reload keeps showing progress.
     -- ON DELETE CASCADE: removing a download row must not leave a sample nobody can expire.
     CREATE TABLE IF NOT EXISTS download_telemetry (

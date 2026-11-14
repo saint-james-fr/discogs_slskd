@@ -5,6 +5,8 @@ import {
   fetchDoctor,
   fetchDoctorBundle,
   fetchDoctorIntegrity,
+  fetchServerLog,
+  fetchSlskdLog,
   type CheckStatus,
   type DoctorCheck,
   type DoctorReport,
@@ -31,6 +33,10 @@ const note = ref("");
 const exporting = ref(false);
 const exportError = ref<string | null>(null);
 const savedFilename = ref<string | null>(null);
+const slskdLog = ref<string | null>(null);
+const slskdLogError = ref<string | null>(null);
+const serverLog = ref<string | null>(null);
+const serverLogError = ref<string | null>(null);
 
 const STATUS_LABEL: Record<CheckStatus, string> = {
   ok: "OK",
@@ -48,11 +54,50 @@ const STATUS_TONE: Record<CheckStatus, string> = {
   idle: "tone-waiting",
 };
 
+const loadSlskdLog = async (): Promise<void> => {
+  slskdLogError.value = null;
+  try {
+    const body = await fetchSlskdLog(80);
+    slskdLog.value = body.excerpt.trim() === "" ? null : body.excerpt;
+  } catch (cause) {
+    slskdLogError.value = errorMessageFor(cause, "Could not read the Soulseek engine log.");
+    slskdLog.value = null;
+  }
+};
+
+const copySlskdLog = async (): Promise<void> => {
+  if (slskdLog.value === null) return;
+  try {
+    await navigator.clipboard.writeText(slskdLog.value);
+  } catch {
+  slskdLogError.value = "Could not copy to the clipboard.";
+  }
+};
+
+const loadServerLog = async (): Promise<void> => {
+  serverLogError.value = null;
+  try {
+    const body = await fetchServerLog(80);
+    serverLog.value = body.found ? body.excerpt.trim() : null;
+  } catch (cause) {
+    serverLogError.value = errorMessageFor(cause, "Could not read the API log.");
+    serverLog.value = null;
+  }
+};
+
 const load = async (): Promise<void> => {
   loading.value = true;
   try {
-    report.value = await fetchDoctor();
+    const [doctor] = await Promise.all([
+      fetchDoctor(),
+      runIntegrity().catch(() => undefined),
+      loadServerLog(),
+    ]);
+    report.value = doctor;
     error.value = null;
+    const soulseek = report.value.checks.find((check) => check.id === "slskd.api");
+    if (soulseek !== undefined && soulseek.status !== "ok") await loadSlskdLog();
+    else slskdLog.value = null;
   } catch (cause) {
     error.value = errorMessageFor(cause, "Could not run the checks.");
   } finally {
@@ -200,23 +245,44 @@ onMounted(() => void load());
         {{ counts.skipped }} skipped
       </p>
 
+      <section v-if="serverLog !== null || serverLogError" class="diag-panel">
+        <h3>API log</h3>
+        <p class="muted">Tail of server.log (stdout from the API process). The export zip includes a longer slice.</p>
+        <details class="diag-evidence" open>
+          <summary>Log excerpt</summary>
+          <pre v-if="serverLog !== null">{{ serverLog }}</pre>
+        </details>
+        <p v-if="serverLogError" class="error" role="alert">{{ serverLogError }}</p>
+      </section>
+
+      <section v-if="slskdLog !== null || slskdLogError" class="diag-panel">
+        <h3>Soulseek engine log</h3>
+        <p class="muted">Last lines from slskd.log on this machine (passwords redacted).</p>
+        <details class="diag-evidence" open>
+          <summary>Log excerpt</summary>
+          <pre v-if="slskdLog !== null">{{ slskdLog }}</pre>
+        </details>
+        <button v-if="slskdLog !== null" type="button" @click="copySlskdLog">Copy log</button>
+        <p v-if="slskdLogError" class="error" role="alert">{{ slskdLogError }}</p>
+      </section>
+
       <section class="diag-panel">
         <h3>Database integrity</h3>
         <p class="muted">
-          A full scan of every page and index. It takes a few hundred milliseconds on a database this size, so it is a
-          separate click rather than part of the sweep.
+          Runs with the sweep above and is included in the export zip. You can run it again if the database changed since
+          this page opened.
         </p>
         <button type="button" :disabled="integrityRunning" @click="runIntegrity">
           <AppIcon name="search" />
-          {{ integrityRunning ? "Scanning…" : "Run the full scan" }}
+          {{ integrityRunning ? "Scanning…" : "Run again" }}
         </button>
       </section>
 
       <section class="diag-panel">
         <h3>Send a report</h3>
         <p class="muted">
-          Builds a zip with this report, the errors from the last 24 hours, and whatever you write below. It contains no
-          passwords or API keys. Save it, then attach it to the email that opens.
+          Builds a zip with this report, integrity, activity, API and Soulseek log tails (including rotated .1 files), and
+          whatever you write below. No passwords or API keys. Save it, then attach it to the email that opens.
         </p>
         <label class="diag-note">
           <span>What went wrong?</span>

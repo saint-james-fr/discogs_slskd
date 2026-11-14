@@ -188,8 +188,50 @@ describe("cover art", () => {
       return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
     }) as unknown as typeof fetch;
 
+    // The counts are read while the pass runs, so they must be live rather than filled in at the end. The exact
+    // values are not asserted: folders are scanned in parallel, so by the time a fetch happens a sibling folder may
+    // already be counted. What matters is that both fetches saw the pass still in progress.
     expect(await fillMissingCovers(db, { fetchImpl: watchingFetch })).toEqual({ embedded: 2, written: 0, skipped: 0, failed: 1 });
-    expect(seen).toEqual([0, 1]);
+    expect(seen.length).toBe(2);
+    expect(seen.every((done) => done < 3)).toBe(true);
     expect(readCoverProgress()).toEqual({ running: false, done: 3, total: 3, embedded: 2, written: 0, skipped: 0, failed: 1 });
+  });
+
+  it("does not probe the same unchanged file twice across passes", async () => {
+    const folder = join(tmp, "Folder 1");
+    const track = join(folder, "01.flac");
+    makeAudio(track);
+    insertRelease(db, 1, folder, "https://i.discogs.com/1.jpg");
+
+    await fillMissingCovers(db, { fetchImpl: fakeFetch(), libraryDir: tmp });
+    expect(pictureOf(track)).toBe(true);
+    const stamped = db.prepare("SELECT size, mtime_ms AS mtimeMs, has_art AS hasArt FROM file_art_cache WHERE path = ?").get(track) as
+      | { size: number; mtimeMs: number; hasArt: number }
+      | undefined;
+    // The answer is stored against the file as the embed left it, not as it was before.
+    expect(stamped?.hasArt).toBe(1);
+
+    // A second pass finds the art already there from the cache. Corrupting the file proves the cache was consulted:
+    // if it probed afresh, this would now report a missing picture.
+    writeFileSync(track, "not audio at all");
+    await fillMissingCovers(db, { fetchImpl: fakeFetch(), libraryDir: tmp });
+    expect(pictureOf(track)).toBe(false);
+  });
+
+  it("probes again once the file changes, so a lost cover is not remembered", async () => {
+    const folder = join(tmp, "Folder 2");
+    const track = join(folder, "01.flac");
+    makeAudio(track);
+    insertRelease(db, 2, folder, "https://i.discogs.com/2.jpg");
+
+    await fillMissingCovers(db, { fetchImpl: fakeFetch(), libraryDir: tmp });
+    expect(pictureOf(track)).toBe(true);
+
+    // A rewrite (retagging, a re-download) moves the mtime, which must invalidate the cached answer.
+    makeAudio(track);
+    expect(pictureOf(track)).toBe(false);
+    const again = await fillMissingCovers(db, { fetchImpl: fakeFetch(), libraryDir: tmp });
+    expect(again.embedded).toBe(1);
+    expect(pictureOf(track)).toBe(true);
   });
 });

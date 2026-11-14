@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useIntervalFn } from "@vueuse/core";
 
 import { checkSetup, fetchOnboarding, pickFolder, runSetup, type SetupCheck, type SetupState } from "../api.ts";
+import SetupStatusPanel from "./SetupStatusPanel.vue";
 import { errorMessageFor } from "../format.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
@@ -87,8 +88,8 @@ const soulseekValid = computed(
 
 // Every step needs its own fields. Discogs and Preferences are optional.
 const canContinue = computed(() => {
-  if (step.value === 1) return foldersValid.value;
-  if (step.value === 2) return soulseekValid.value;
+  if (step.value === 0) return foldersValid.value;
+  if (step.value === 1) return soulseekValid.value;
   return true;
 });
 
@@ -139,7 +140,6 @@ const submit = async (confirmReplace = false): Promise<void> => {
       soulseekPassword: soulseekPassword.value,
       discogs,
       preferences: { floorTier: floorTier.value, syncDiscogsNow: syncDiscogsNow.value, minFreeDiskGb: minFreeDiskGb.value },
-      startContainers: state.value?.composeAvailable === true,
       confirmReplace,
     });
     needsReplaceConfirm.value = false;
@@ -168,8 +168,7 @@ const recheck = async (): Promise<void> => {
   }
 };
 
-// The shell owns the server process, so only it can read the fresh .env. In a browser there is no bridge and
-// the same effect comes from restarting `yarn dev`, which the message says instead.
+// The shell owns the server process, so only it can read the fresh .env. Without the bridge, the user quits and reopens the app.
 type ShellBridge = { restartServer?: () => Promise<boolean> };
 
 const restartNow = async (): Promise<void> => {
@@ -203,6 +202,7 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
       <p class="muted intro">
         About five minutes. Everything runs inside the app; you pick folders,
         sign in to Soulseek, and set a few preferences. Nothing goes in a terminal.
+        Search results need your router to forward <strong>TCP 50300</strong> inbound — the app checks that after setup.
       </p>
     </header>
 
@@ -240,54 +240,10 @@ const canRestart = computed(() => (window as unknown as { darksoulseek?: ShellBr
       <p v-if="restartFailed" class="error" role="alert">
 darksoulseek did not come back. Quit it from the menu bar and open it again. Your setup is saved.
       </p>
-      <div v-if="check" class="checks">
-        <p :class="check.slskd ? 'notice success' : 'error'">
-          Soulseek: {{ check.slskd ? "connected" : "not answering yet" }}
-        </p>
-        <p :class="check.port.reachable ? 'notice success' : 'error'">{{ check.port.detail }}</p>
-      </div>
-
-      <!-- The one step no program can do for you. Written out in full, because "forward a port" means nothing
-           to someone who has never opened a router page. Only once Soulseek answers: a dead port while it is also
-           down says nothing about the router, and pointing at it then sends the user to the wrong place. -->
-      <template v-if="result.slskdReachable && check && !check.port.reachable">
-        <h2 class="howto-title">One last thing: let Soulseek reach you</h2>
-        <p class="muted">
-          On Soulseek, other people connect <em>to</em> you, not the other way round. Your router blocks that until
-          you tell it not to, once. It sounds technical; it is five clicks in a web page.
-        </p>
-        <ol class="howto">
-          <li>
-            <strong>Keep this Mac on one address.</strong> Apple menu → System Settings → Wi-Fi → Details, and set
-            <em>Private Wi-Fi address</em> to <em>Fixed</em>. Without this the Mac changes address and the rule below
-            quietly stops working.
-          </li>
-          <li>
-            <strong>Open your router's page.</strong> In a browser, go to <code>192.168.1.1</code> (or the address
-            printed on the router's sticker). The password is usually on that sticker too, unless someone changed it.
-          </li>
-          <li>
-            <strong>Pin the Mac to one address.</strong> Look for <em>DHCP reservation</em>, <em>Static lease</em> or
-            <em>Bind IP</em>, and reserve an address for this Mac, for example <code>192.168.1.36</code>. Every router
-            names this differently; it is the page that lists your devices by name.
-          </li>
-          <li>
-            <strong>Forward the port.</strong> Find <em>Port forwarding</em> (sometimes <em>NAT</em> or
-            <em>Virtual server</em>) and add one rule: protocol <code>TCP</code>, external port <code>50300</code>,
-            internal port <code>50300</code>, destination the address you just reserved. Leave the source empty.
-          </li>
-          <li>
-            <strong>Come back and press Check again.</strong> It can take a minute to apply. This check runs from the
-            internet, not from inside your home, so it reports what a stranger's Soulseek client would see.
-          </li>
-        </ol>
-        <p class="muted">
-          Still closed? Give it two minutes and press again. Then make sure macOS's firewall is not blocking darksoulseek
-          (System Settings → Network → Firewall), and that the Mac is on the same Wi-Fi as when you reserved the
-          address. You can also open the app anyway: everything except search results works, and this can be done
-          later from Settings.
-        </p>
-      </template>
+      <p v-if="check && !result.slskdReachable" class="muted">
+        When Soulseek is not up yet, fix the router after you fully quit and reopen the app.
+      </p>
+      <SetupStatusPanel v-if="check" :check="check" :port-guide-open="check !== null && !check.port.reachable" />
     </section>
 
     <template v-else>
@@ -344,19 +300,44 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
 
       <!-- Step 1: the Soulseek account the app signs in with. A new username creates a new account. -->
       <section v-else-if="step === 1" class="block">
-        <p class="muted">
-          darksoulseek signs in to Soulseek with its own account. Pick a username you are not already using
-          elsewhere. Whatever you type here becomes that account's password.
-        </p>
+        <div class="soulseek-account" role="note">
+          <p><strong>This signs in to the Soulseek network.</strong> Not Discogs. Not your Windows or Mac password.</p>
+          <ul>
+            <li>
+              <strong>Recommended:</strong> pick a <em>new</em> username you do <em>not</em> use in SoulseekQt. Soulseek
+              creates that account the first time you connect. Username and password are whatever you type below.
+            </li>
+            <li>
+              <strong>Reusing SoulseekQt?</strong> Use the <em>same</em> Soulseek username and the
+              <em>exact same</em> password as in SoulseekQt. One typo means “not connected” and hunts find nothing
+              (<code>INVALIDPASS</code> in the engine log).
+            </li>
+            <li>SoulseekQt and darksoulseek can run at the same time with <em>different</em> Soulseek accounts.</li>
+          </ul>
+        </div>
         <label class="field stack">
           <span>Soulseek username</span>
-          <input v-model="soulseekUsername" type="text" autocomplete="off" spellcheck="false" />
+          <input
+            v-model="soulseekUsername"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="e.g. a new name, not necessarily your SoulseekQt nick"
+          />
         </label>
         <label class="field stack">
           <span>Soulseek password</span>
-          <input v-model="soulseekPassword" type="password" autocomplete="new-password" />
+          <input
+            v-model="soulseekPassword"
+            type="password"
+            autocomplete="new-password"
+            placeholder="New account: choose a password; SoulseekQt reuse: same password as there"
+          />
         </label>
-        <p class="muted">Your sign-in is stored on this computer and is never sent to the browser.</p>
+        <p class="muted">
+          Stored only in a file on this computer (<code>.env</code>). After changing it, <strong>fully quit</strong>
+          darksoulseek (menu bar → Quit — closing the window is not enough) so the engine reloads it.
+        </p>
         <p v-if="!soulseekValid" class="error" role="alert">Enter a username and a password.</p>
       </section>
 
@@ -580,6 +561,23 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
 .block a {
   color: var(--link);
 }
+.soulseek-account {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--hover);
+}
+.soulseek-account ul {
+  margin: 8px 0 0;
+  padding-left: 1.2rem;
+}
+.soulseek-account li {
+  margin: 6px 0;
+}
+.soulseek-account li::marker {
+  color: var(--muted);
+}
 .discogs-token-figure {
   margin: 10px 0 4px;
 }
@@ -592,22 +590,6 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
   border-radius: 6px;
 }
 /* A numbered walkthrough: readable line height, and a little air so the numbers do not crowd the text. */
-.howto {
-  margin: 8px 0;
-  padding-left: 24px;
-  display: grid;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-.howto li::marker {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.howto-title {
-  font-size: 15px;
-  margin: 20px 0 6px;
-}
 /* The image pull: a thin bar that fills as the layers arrive. Width is the only animated part. */
 .bar {
   height: 4px;

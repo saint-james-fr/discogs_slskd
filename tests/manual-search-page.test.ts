@@ -60,6 +60,7 @@ const fakeDiscogs = (found: DiscogsRelease | null) => {
       if (found === null || found.id !== releaseId) throw new Error("not found");
       return found;
     },
+    fetchMasterVersions: async () => [],
     searchReleases: async (query) => {
       searched.push(query);
       return found === null
@@ -226,6 +227,7 @@ describe("manual search page", () => {
       fetchFolders: async () => [],
       fetchFields: async () => [],
       fetchRelease: async (releaseId) => discogsRelease(releaseId, "Kerri Chandler", "Track 1 Revisited"),
+      fetchMasterVersions: async () => [],
       searchReleases: async () => [
         { id: 11, type: "release", title: "Risksoundsystem - Tsiy (Kerri Chandler Instrumental)", year: "2008" },
         { id: 22, type: "release", title: "Kerri Chandler - Track 1 Revisited", year: "2009" },

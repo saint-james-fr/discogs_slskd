@@ -64,9 +64,15 @@ scariest and is the quickest: it is five clicks in a web page, and the wizard li
 5. **Press Check again in the wizard.** It tests the port from the internet, the way a stranger's Soulseek client
    would. It can take a minute to apply.
 
-Still closed after two minutes? Check that macOS's firewall is not blocking Docker (System Settings → Network →
+Still closed after two minutes? Check that macOS's firewall is not blocking darksoulseek (System Settings → Network →
 Firewall), and that nothing else on the network changed your reserved address. You can also press **Open the app**
 anyway: everything except search results works, and the same check lives in Settings for later.
+
+### Windows
+
+Reserve this PC in the router (DHCP reservation), forward **TCP 50300** to that address, then allow inbound **TCP
+50300** in **Windows Defender Firewall** (Advanced settings → Inbound Rules → New Rule → Port). The wizard and
+**Settings → Connections** show the same checklist and **Check again** button as on macOS.
 
 ## Closing and quitting
 

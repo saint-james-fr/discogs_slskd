@@ -1,15 +1,22 @@
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import { resourcesDir } from "../paths.ts";
+import { runPool } from "../batches/batch-runner.ts";
 import { audioFilesIn, claimedFolders, folderFor, readFolderEntries, type LibraryReleaseRow } from "./release-folder.ts";
 
 // The cover goes inside the audio file, never beside it: a folder holds only music, and a track copied
 // anywhere on its own still shows its album. ffmpeg does that.
 const MAX_COVER_BYTES = 20 * 1024 * 1024;
+
+// Releases scanned at once. Per-release work is mostly waiting on the volume, so lanes overlap that wait; the cap
+// keeps ffmpeg spawns and SMB readahead from saturating a NAS or the machine running the app.
+const COVER_CONCURRENCY = 4;
+// Art probes in flight within one album: small files, cheap processes, and the whole cost is the volume read.
+const PROBE_CONCURRENCY = 6;
 
 // The binary ships with the app, so nobody is asked to install anything: build-electron copies it to
 // <resources>/ffmpeg/, and a dev checkout resolves the same package under node_modules (resourcesDir() is the
@@ -60,9 +67,12 @@ type CoverRow = LibraryReleaseRow & {
 // by name instead. cover_url is the full-size image, thumb_url the 150px one.
 const COVER_ROW_COLUMNS = `release_id AS releaseId, library_path AS folder, artist_normalized AS artist,
     title, cover_url AS coverUrl, thumb_url AS thumbUrl`;
+// Only a downloaded release has files to write into. Anything else resolves to no folder and costs a filesystem
+// probe to find that out — on a full collection that is most of the rows and most of the pass.
 const COVER_ROWS_SQL = `SELECT ${COVER_ROW_COLUMNS}
   FROM releases
-  WHERE library_path IS NOT NULL OR cover_url IS NOT NULL OR thumb_url IS NOT NULL`;
+  WHERE status = 'downloaded'
+    AND (library_path IS NOT NULL OR cover_url IS NOT NULL OR thumb_url IS NOT NULL)`;
 
 export type CoverSummary = {
   // Folders whose audio now carries the art.
@@ -104,6 +114,45 @@ const imageFilesIn = (folder: string): string[] | null => {
 const hasPicture = async (file: string): Promise<boolean> => {
   const result = await run(["-v", "error", "-i", file, "-map", "0:v", "-c", "copy", "-f", "null", "-"]);
   return result.ok;
+};
+
+// The file's identity for cache purposes. A rewrite of any kind changes one of these two, which is what makes the
+// cached answer safe to trust: an embed, a re-download and a manual edit all move the mtime.
+const stampOf = (file: string): { size: number; mtimeMs: number } | null => {
+  try {
+    const info = statSync(file);
+    return { size: info.size, mtimeMs: Math.round(info.mtimeMs) };
+  } catch {
+    return null;
+  }
+};
+
+// Answers "does this file carry art?" from the cache when the file has not changed since the last answer, and probes
+// with ffmpeg when it has. A whole-library pass asks the same questions every run, and a probe on a network volume
+// costs a process spawn plus a full read while a stat costs microseconds — so the cache is the difference between a
+// pass that is dominated by rediscovering known facts and one that is dominated by real work.
+const hasPictureCached = async (db: DatabaseSync, file: string): Promise<boolean> => {
+  const stamp = stampOf(file);
+  if (stamp === null) return false;
+  const cached = db
+    .prepare("SELECT size, mtime_ms AS mtimeMs, has_art AS hasArt FROM file_art_cache WHERE path = ?")
+    .get(file) as { size: number; mtimeMs: number; hasArt: number } | undefined;
+  if (cached !== undefined && cached.size === stamp.size && cached.mtimeMs === stamp.mtimeMs) return cached.hasArt === 1;
+
+  const hasArt = await hasPicture(file);
+  rememberArt(db, file, hasArt);
+  return hasArt;
+};
+
+// Records the answer under the file's *current* stamp. Called again after an embed, so the entry describes the file
+// as it now sits rather than as it was before this pass rewrote it.
+const rememberArt = (db: DatabaseSync, file: string, hasArt: boolean): void => {
+  const stamp = stampOf(file);
+  if (stamp === null) return;
+  db.prepare(
+    `INSERT INTO file_art_cache (path, size, mtime_ms, has_art) VALUES (?, ?, ?, ?)
+     ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, has_art = excluded.has_art`,
+  ).run(file, stamp.size, stamp.mtimeMs, hasArt ? 1 : 0);
 };
 
 // Streams are copied, never re-encoded, so tags and bit depth survive. -map 0:a drops any picture the file
@@ -190,17 +239,27 @@ const copyCoverBeside = (folder: string, image: string): boolean => {
 
 type FolderResult = "embedded" | "written" | "skipped" | "failed";
 
-const coverFolder = async (row: CoverRow, folder: string, fetchImpl: typeof fetch, scratch: string): Promise<FolderResult> => {
+const coverFolder = async (
+  db: DatabaseSync,
+  row: CoverRow,
+  folder: string,
+  fetchImpl: typeof fetch,
+  scratch: string,
+): Promise<FolderResult> => {
   if (!existsSync(folder)) return "skipped";
 
   const audio = audioFilesIn(folder);
   if (audio === null) return "failed";
   if (audio.length === 0) return "skipped";
 
-  const bare: string[] = [];
-  for (const name of audio) {
-    if (!(await hasPicture(join(folder, name)))) bare.push(name);
-  }
+  // One probe per file, but the probes wait on the volume rather than on each other, so they run together. The
+  // order of `bare` is what the embeds follow, so results are gathered by index rather than by completion.
+  const probe = audio.map((name, index) => ({ name, index }));
+  const pictured = new Array<boolean>(probe.length);
+  await runPool(probe, PROBE_CONCURRENCY, async ({ name, index }) => {
+    pictured[index] = await hasPictureCached(db, join(folder, name));
+  });
+  const bare = probe.filter((entry) => !pictured[entry.index]).map((entry) => entry.name);
   if (bare.length === 0) {
     dropImages(folder);
     return "skipped";
@@ -211,6 +270,9 @@ const coverFolder = async (row: CoverRow, folder: string, fetchImpl: typeof fetc
   let uncovered = 0;
   for (const name of bare) {
     if (image !== null && PICTURE_CONTAINERS.has(extensionOf(name)) && (await embedPicture(join(folder, name), image))) {
+      // The embed just rewrote the file, so its old stamp names bytes that no longer exist. Record the answer
+      // against the file as it now sits, or the next pass probes it again.
+      rememberArt(db, join(folder, name), true);
       embedded += 1;
       continue;
     }
@@ -250,15 +312,18 @@ export const fillMissingCovers = async (
   const scratch = mkdtempSync(join(tmpdir(), "cover-art-"));
   progress = { running: true, done: 0, total: rows.length, embedded: 0, written: 0, skipped: 0, failed: 0 };
   try {
-    for (const row of rows) {
+    // Each release is its own folder, so a lane per release never has two workers in one directory. The work is
+    // dominated by waiting on the volume (an art probe on a network share is ~300 ms of idle), which is what makes
+    // running several at once worth it. Kept modest: this is a whole-library pass, not a race.
+    await runPool(rows, COVER_CONCURRENCY, async (row) => {
       const folder = folderFor(row, libraryDir, claimedFolders(db, row.releaseId), existsSync);
       if (folder === null) {
         progress.skipped += 1;
       } else {
-        progress[await coverFolder(row, folder, fetchImpl, scratch)] += 1;
+        progress[await coverFolder(db, row, folder, fetchImpl, scratch)] += 1;
       }
       progress.done += 1;
-    }
+    });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
     progress = { ...progress, running: false };
@@ -281,7 +346,7 @@ export const ensureCoverArt = async (
   try {
     const folder = folderFor(row, libraryDir, claimedFolders(db, releaseId), existsSync);
     if (folder === null) return false;
-    const result = await coverFolder(row, folder, fetchImpl, scratch);
+    const result = await coverFolder(db, row, folder, fetchImpl, scratch);
     return result === "embedded" || result === "written";
   } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -77,7 +77,8 @@
   .rail-foot button:not(:disabled):hover,
   .rail .rail-toggle:not(:disabled):hover,
   .rail .menu-subnav a:hover,
-  .rail .menu-subnav button:hover {
+  .rail .menu-subnav button:hover,
+  .rail .rail-dest:hover {
     background: var(--surface-hover);
     color: var(--fg);
   }
@@ -85,7 +86,8 @@
   /* Hovering the open section must stay heavier than hovering its neighbours, or pointing at one row makes two
      look selected. */
   .rail .menu-subnav a[aria-current="page"]:hover,
-  .rail .menu-subnav button[aria-current="page"]:hover {
+  .rail .menu-subnav button[aria-current="page"]:hover,
+  .rail .rail-dest[aria-current="page"]:hover {
     background: var(--surface-pressed);
   }
 }
@@ -98,7 +100,8 @@
 }
 
 .rail .menu-subnav a[aria-current="page"],
-.rail .menu-subnav button[aria-current="page"] {
+.rail .menu-subnav button[aria-current="page"],
+.rail .rail-dest[aria-current="page"] {
   background: var(--surface-active);
   color: var(--fg);
   font-weight: 600;
@@ -106,6 +109,7 @@
 }
 
 .rail .menu-subnav a:focus-visible,
+.rail .rail-dest:focus-visible,
 .rail .rail-toggle:focus-visible,
 .rail-foot a:focus-visible,
 .rail-foot button:focus-visible {

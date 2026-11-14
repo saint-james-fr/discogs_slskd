@@ -26,11 +26,10 @@ If `yarn install` stops with `The engine "node" is incompatible`, you are on the
 
 | Step | What it asks for | What it does |
 | --- | --- | --- |
-| 1. Prerequisites | Nothing | Checks Docker, the Docker engine, and the slskd image, each with an install link when it is missing. Docker is what runs slskd, so this is checked before anything is typed. A missing image starts downloading in the background, and the step shows its progress |
-| 2. Folders | Downloads, incomplete, library | Creates them (Docker would otherwise create a missing mount as `root`) and prefills `PUID`/`PGID` from your own user id. **Browse…** opens the native folder dialog |
-| 3. Soulseek | The slskd account | Generates the slskd API key, writes `.env`, runs `docker compose up -d`, and waits for slskd to answer |
-| 4. Discogs | Optional username and token | Skippable. It enables genres, styles and covers |
-| 5. Preferences | Quality floor, whether to sync now | Writes both to the database. The sync is a one-shot at the next launch, not a standing policy |
+| 1. Folders | Downloads, incomplete, library | Creates them if needed. **Browse…** opens the native folder dialog |
+| 2. Soulseek | The slskd account | Generates the slskd API key, writes `.env`, probes the bundled engine when it is already running |
+| 3. Discogs | Optional username and token | Skippable. It enables genres, styles and covers |
+| 4. Preferences | Quality floor, whether to sync now | Writes both to the database. The sync is a one-shot at the next launch, not a standing policy |
 
 At the end the wizard offers **Restart and open the app**. The restart is not cosmetic: the server reads `.env` at boot, so the slskd key the wizard just wrote is invisible to the process that wrote it.
 

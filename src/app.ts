@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, access } from "node:fs/promises";
 import { homedir } from "node:os";
+import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import fastifyStatic from "@fastify/static";
@@ -14,6 +15,7 @@ import { recoverStuckSearches } from "./batches/recover-stuck-searches.ts";
 import { cancelAllActiveDownloads } from "./downloads/cancel-all-downloads.ts";
 import { readPendingWork } from "./maintenance/pending-work.ts";
 import { stopAutomation } from "./maintenance/stop-automation.ts";
+import { restartSlskdEngine, slskdReconnect } from "./maintenance/slskd-engine.ts";
 import type { AppConfig } from "./config.ts";
 import { dataDir, resourcesDir } from "./paths.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "./db/schema.ts";
@@ -44,7 +46,7 @@ import { movesOnByDownload } from "./downloads/hedge-downloads.ts";
 import { readPendingTelemetry, type Telemetry, type TelemetryStore } from "./downloads/telemetry-store.ts";
 import { CollectionCsvError } from "./import/parse-collection-csv.ts";
 import { importCollection } from "./import/upsert-releases.ts";
-import { readBuildInfo } from "./build-info.ts";
+import { gitWorkingTreeDirty, readBuildInfo } from "./build-info.ts";
 import { logActivity } from "./monitor/activity-log.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
 import { clearCachedReads, emitChange } from "./live/events.ts";
@@ -120,16 +122,22 @@ import { loadRuntimeConfig, saveRuntimeSettings, type RuntimePatch } from "./set
 import {
   applySetup,
   patchSlskdHostDirs,
+  patchSoulseekSignIn,
   readHostDirsFromEnv,
-  checkListenPort,
-  checkSlskdHealth,
   readOnboardingState,
+  readSoulseekSignIn,
   type SetupInput,
 } from "./onboarding/setup.ts";
+import { buildSetupStatus } from "./onboarding/setup-status.ts";
 import { pickFolder } from "./onboarding/folder-picker.ts";
 import { readActivityEntry } from "./monitor/activity-log.ts";
-import { buildDoctorReport, runIntegrityCheck } from "./doctor/report.ts";
+import { buildDoctorReport, runIntegrityCheck, worstStatus } from "./doctor/report.ts";
 import { buildDoctorBundle, noteExport } from "./doctor/bundle.ts";
+import { readSlskdLogBundleExcerpt, readSlskdLogExcerpt } from "./doctor/host.ts";
+import { BUNDLE_LOG_MAX_BYTES, BUNDLE_LOG_MAX_LINES } from "./log-excerpt.ts";
+import { trimLogFileIfNeeded } from "./log-trim.ts";
+import { readServerLogExcerpt } from "./server-log.ts";
+import { serverLogPath, slskdHostDataDir, slskdLogPath } from "./paths.ts";
 import { cleanupLibrary } from "./library/cleanup.ts";
 import { fillMissingCovers, readCoverProgress } from "./library/cover-art.ts";
 import { fillMissingTags, readTagProgress } from "./library/file-tags.ts";
@@ -649,6 +657,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   // it diagnoses.
   app.get("/api/doctor", async () => {
     const runtime = runtimeConfig();
+    const installDir = dirname(runtime.dbPath);
     return buildDoctorReport({
       db,
       config: runtime,
@@ -662,6 +671,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       telemetry: options.telemetry,
       slskd: runtime.slskd,
       appVersion: buildInfo.version,
+      dataDir: installDir,
+      env: process.env,
     });
   });
 
@@ -675,6 +686,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const body = (request.body ?? {}) as { note?: unknown };
     const note = typeof body.note === "string" ? body.note.slice(0, 4_000) : "";
     const runtime = runtimeConfig();
+    const installDir = dirname(runtime.dbPath);
     const report = await buildDoctorReport({
       db,
       config: runtime,
@@ -688,9 +700,32 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       telemetry: options.telemetry,
       slskd: runtime.slskd,
       appVersion: buildInfo.version,
+      dataDir: installDir,
+      env: process.env,
     });
-    const bundle = buildDoctorBundle({ report, db, note });
-    noteExport(db, report.overall);
+    const integrity = runIntegrityCheck(db);
+    const overall = worstStatus([report.overall, integrity.status]);
+    noteExport(db, overall);
+    trimLogFileIfNeeded(serverLogPath(process.env));
+    trimLogFileIfNeeded(slskdLogPath(process.env));
+    const bundle = buildDoctorBundle({
+      report,
+      db,
+      note,
+      slskdLogExcerpt: readSlskdLogBundleExcerpt(process.env),
+      serverLogExcerpt: readServerLogExcerpt(process.env, {
+        lines: BUNDLE_LOG_MAX_LINES,
+        maxBytes: BUNDLE_LOG_MAX_BYTES,
+      }),
+      slskdLogPath: slskdLogPath(process.env),
+      serverLogPath: serverLogPath(process.env),
+      context: {
+        commitSha: buildInfo.commitSha,
+        workingTreeDirty: gitWorkingTreeDirty(),
+        settings: readSettings(),
+      },
+      integrity,
+    });
     return reply
       .header("Content-Type", "application/zip")
       .header("Content-Disposition", `attachment; filename="${bundle.filename}"`)
@@ -736,6 +771,49 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       downloads: options.downloadService ?? null,
       cancelDownloads: body.cancelDownloads === true,
     });
+  });
+
+  app.post("/api/maintenance/slskd-reconnect", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const runtime = runtimeConfig();
+    const connection = runtime.slskd;
+    if (connection === null) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    try {
+      const link = await slskdReconnect(connection);
+      logActivity(db, {
+        level: link.loggedIn ? "info" : "warn",
+        scope: "system",
+        releaseId: null,
+        message: `Soulseek reconnect from Settings (state: ${link.state}, loggedIn: ${link.loggedIn}).`,
+      });
+      return { ok: true, link };
+    } catch (error) {
+      return reply.code(502).send({ error: apiErrorOf(error, "Soulseek reconnect failed.") });
+    }
+  });
+
+  app.post("/api/maintenance/slskd-restart-engine", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const runtime = runtimeConfig();
+    if (runtime.slskd === null) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    try {
+      const result = await restartSlskdEngine(runtime);
+      logActivity(db, {
+        level: result.link.loggedIn ? "info" : "warn",
+        scope: "system",
+        releaseId: null,
+        message: `Soulseek engine restart from Settings (${result.message}; state: ${result.link.state}).`,
+      });
+      return { ok: true, ...result };
+    } catch (error) {
+      return reply.code(502).send({ error: apiErrorOf(error, "Soulseek engine restart failed.") });
+    }
   });
 
   app.post("/api/maintenance/recover-stuck-searches", async (_request, reply) => {
@@ -1198,7 +1276,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         throw error;
       }
     }
-    return cleanupLibrary(db, libraryDir, { apply });
+    return cleanupLibrary(db, libraryDir, { apply, discogs: options.discogsClient ?? null });
   });
 
   // Embeds the Discogs cover inside the audio files of every downloaded release, then drops stray images there.
@@ -1484,7 +1562,6 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       soulseekUsername: stringField("soulseekUsername"),
       soulseekPassword: stringField("soulseekPassword"),
       discogs: null,
-      startContainers: body.startContainers !== false,
       confirmReplace: body.confirmReplace === true,
     };
     // The last step's choices. Dropped silently before this, so the wizard's quality floor never reached the database.
@@ -1524,13 +1601,65 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
   });
 
-  // Re-checks an existing install after the user fixes Docker, a credential or the router.
+  // Re-checks an existing install after the user fixes a credential or the router.
   app.post("/api/onboarding/check", async (request, reply) => {
     const denied = rejectRemote(request, reply);
     if (denied !== null) return denied;
-    const slskdOk = await checkSlskdHealth(options.config.slskd);
-    const port = await checkListenPort();
-    return { slskd: slskdOk, port };
+    const runtime = runtimeConfig();
+    return buildSetupStatus({
+      db,
+      config: runtime,
+      envDirs: readHostDirsFromEnv(envDir),
+    });
+  });
+
+  app.get("/api/soulseek/sign-in", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    return readSoulseekSignIn(envDir);
+  });
+
+  app.patch("/api/soulseek/sign-in", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const body = (request.body ?? {}) as { username?: unknown; password?: unknown; confirmReplace?: unknown };
+    const username = typeof body.username === "string" ? body.username : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    try {
+      patchSoulseekSignIn(envDir, { username, password, confirmReplace: body.confirmReplace === true });
+      return { ok: true as const };
+    } catch (error) {
+      return reply.code(400).send({ error: apiErrorOf(error, "Could not save Soulseek sign-in.") });
+    }
+  });
+
+  app.get("/api/slskd/log", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const query = request.query as { lines?: unknown };
+    const rawLines = typeof query.lines === "string" ? Number(query.lines) : 80;
+    const lines = Number.isFinite(rawLines) ? Math.min(200, Math.max(1, Math.floor(rawLines))) : 80;
+    const runtimeDir = slskdHostDataDir(process.env);
+    const excerpt = readSlskdLogExcerpt(runtimeDir, lines);
+    return {
+      excerpt: excerpt ?? "",
+      path: slskdLogPath(process.env),
+      found: excerpt !== null && excerpt.trim() !== "",
+    };
+  });
+
+  app.get("/api/server/log", async (request, reply) => {
+    const denied = rejectRemote(request, reply);
+    if (denied !== null) return denied;
+    const query = request.query as { lines?: unknown };
+    const rawLines = typeof query.lines === "string" ? Number(query.lines) : 80;
+    const lines = Number.isFinite(rawLines) ? Math.min(200, Math.max(1, Math.floor(rawLines))) : 80;
+    const excerpt = readServerLogExcerpt(process.env, { lines });
+    return {
+      excerpt: excerpt ?? "",
+      path: serverLogPath(process.env),
+      found: excerpt !== null && excerpt.trim() !== "",
+    };
   });
 
   // Opens the folder where finished albums end up (LIBRARY_DIR) in the file manager.

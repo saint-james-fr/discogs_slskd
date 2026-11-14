@@ -115,8 +115,10 @@ const chunk = <T>(items: T[], size: number): T[][] => {
   return waves;
 };
 
-// Runs worker over items with at most `concurrency` in flight at once.
-const runPool = async <T>(
+// Runs worker over items with at most `concurrency` in flight at once. Exported for any pass that is I/O-bound on a
+// network volume: the per-item cost is mostly waiting, so a handful of lanes at once turns a serial walk into a short
+// one without flooding the host.
+export const runPool = async <T>(
   items: T[],
   concurrency: number,
   worker: (item: T) => Promise<void>,

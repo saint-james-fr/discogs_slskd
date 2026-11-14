@@ -68,7 +68,7 @@ tests/            Vitest; `yarn test:critical` — see tests/README.md; fakes in
 
 Dependencies flow one way: `web` may import **types** from `src`, never runtime code. `src/app.ts` takes its collaborators through `BuildAppOptions` so tests inject fakes (`fake-slskd.ts`, `memory-telemetry.ts`, `memory-clock.ts`).
 
-- **`node:sqlite` only.** `DatabaseSync`, synchronous, prepared statements. No ORM, no async DB layer. There is no migration framework: `createSchema` uses `CREATE TABLE IF NOT EXISTS`, so a new column needs an idempotent `ALTER TABLE` guarded by a `PRAGMA table_info` check.
+- **`node:sqlite` only.** `DatabaseSync`, synchronous, prepared statements. No ORM, no async DB layer. **Schema** still uses `CREATE TABLE IF NOT EXISTS` plus idempotent `ALTER TABLE` guarded by `PRAGMA table_info`. **Install upgrades** use version-gated scripts in `src/migrations/` (ledger: `migration-state.json` in the data dir).
 - **SQLite is the only store.** Offline-peer skips (`peer_skips`), download telemetry (`download_telemetry`) and the live-event journal (`live_events`) are tables in `app.db`; there is no external daemon. The journal trims every 100 inserts, not on each one — see `scripts/bench-live-events-options.ts`.
 - **slskd is the only network dependency that matters.** Every call goes through `src/slskd/client.ts` so tests can substitute `fake-slskd.ts`. Never `fetch` slskd from a route or a component.
 

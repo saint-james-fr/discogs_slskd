@@ -102,7 +102,6 @@ describe("setup writes .env outside the bundle", () => {
           libraryDir: join(media, "library"),
           soulseekUsername: "someone",
           soulseekPassword: "a-password",
-          startContainers: false,
         },
       });
       expect(response.statusCode).toBe(200);

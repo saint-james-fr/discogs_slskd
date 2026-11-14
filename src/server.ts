@@ -15,9 +15,12 @@ import { emitChange, setChangePublisher } from "./live/events.ts";
 import { registerLiveSocket } from "./live/socket.ts";
 import { createLiveJournal } from "./live/journal.ts";
 import { reportError } from "./monitor/activity-log.ts";
-import { migrateRedisState, type RawRedisKeys } from "./db/redis-migration.ts";
+import type { RawRedisKeys } from "./db/redis-migration.ts";
 import { readRedisState, stopRedisContainer } from "./db/redis-reader.ts";
-import { dataDir } from "./paths.ts";
+import { runInstallMigrations } from "./migrations/runner.ts";
+import { trimLogFileIfNeeded } from "./log-trim.ts";
+import { installServerLogging } from "./server-log.ts";
+import { dataDir, serverLogPath, slskdLogPath } from "./paths.ts";
 import { createSlskdClient } from "./slskd/client.ts";
 import { createDiscogsClient } from "./discogs/client.ts";
 import { runPendingInitialSync } from "./discogs/startup-sync.ts";
@@ -36,10 +39,21 @@ import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 const DOWNLOAD_POLL_MS = 3_000;
 // How often stale telemetry rows are dropped. A week is the Redis TTL the samples used to have.
 const TELEMETRY_SWEEP_MS = 60 * 60 * 1000;
+// slskd outlives dev server restarts; trim on a timer so Application Support logs do not grow without Electron.
+const LOG_MAINTENANCE_MS = 30 * 60 * 1000;
 
 if (existsSync(envFilePath())) {
   process.loadEnvFile(envFilePath());
 }
+
+installServerLogging(process.env);
+
+const maintainDiskLogs = (): void => {
+  trimLogFileIfNeeded(serverLogPath(process.env));
+  trimLogFileIfNeeded(slskdLogPath(process.env));
+};
+maintainDiskLogs();
+setInterval(maintainDiskLogs, LOG_MAINTENANCE_MS);
 
 const baseConfig = loadConfig(process.env);
 
@@ -51,17 +65,25 @@ const journal = createLiveJournal(db);
 // A trim that a burst deferred is caught up here, so a restart cannot leave the table over its cap.
 journal.trim();
 
-// An install that had Redis gets its telemetry and skip windows copied across once. A fresh install has no Redis and
-// just writes the marker.
-const redisMigration = await migrateRedisState(db, {
-  dataDir: dataDir(),
-  readRedis: readRedisState,
-  stopRedis: stopRedisContainer,
-  // A refused migration used to be a console line nobody could read.
+const installDataDir = dataDir();
+const migrationResult = await runInstallMigrations({
+  phase: "server",
+  dataDir: installDataDir,
+  currentVersion: "",
+  db,
+  redisDeps: {
+    readRedis: readRedisState,
+    stopRedis: stopRedisContainer,
+    log: (message) => reportError(db, { scope: "system", message }),
+  },
   log: (message) => reportError(db, { scope: "system", message }),
 });
-if (redisMigration.kind === "failed") {
-  reportError(db, { scope: "system", message: "Redis state could not be moved to SQLite", error: redisMigration.message });
+if (!migrationResult.ok) {
+  reportError(db, {
+    scope: "system",
+    message: "Install migration did not finish",
+    error: migrationResult.message,
+  });
 }
 let resyncBrowsers = (): void => {};
 // Every emit writes a journal row and broadcasts it. A failed write tells the browsers to refetch instead, which is

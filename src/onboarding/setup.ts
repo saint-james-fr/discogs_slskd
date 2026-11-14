@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { Agent, fetch as fetchIpv4 } from "undici";
 
 import { saveDiskSpaceSettings } from "../settings/disk-space-settings.ts";
 import { saveMatchSettings } from "../settings/match-settings.ts";
@@ -12,6 +12,7 @@ import { markInitialSyncPending } from "../settings/startup-sync.ts";
 import { readSetting, writeSetting } from "../settings/store.ts";
 import type { QualityTier } from "../search/audio.ts";
 import type { SlskdConnection, AppConfig } from "../config.ts";
+import { fetchSlskdLinkStatus, type SlskdLinkStatus } from "../slskd/link.ts";
 
 // First-launch setup. It does the three things nobody types correctly by hand: create the folders,
 // generate the slskd API key, and write the .env the engine and the server read at startup.
@@ -31,8 +32,7 @@ export type OnboardingState = {
     puid: number;
     pgid: number;
   };
-  // False when this directory has no compose file, so the wizard can hide the "start containers" step.
-  composeAvailable: boolean;
+  platform: NodeJS.Platform;
 };
 
 // Where the wizard points a fresh install: the conventional folder for this platform, under the user's home.
@@ -53,7 +53,7 @@ export type OnboardingInput = {
 
 export const readOnboardingState = (
   db: DatabaseSync,
-  repoRoot: string,
+  _repoRoot: string,
   { base }: OnboardingInput,
 ): OnboardingState => {
   const flaggedDone = readSetting(db, ONBOARDING_DONE_KEY) === "1";
@@ -72,7 +72,7 @@ export const readOnboardingState = (
       puid: process.getuid?.() ?? 0,
       pgid: process.getgid?.() ?? 0,
     },
-    composeAvailable: existsSync(join(repoRoot, "docker-compose.yml")),
+    platform: process.platform,
   };
 };
 
@@ -86,7 +86,6 @@ export type SetupInput = {
   discogs: { username: string; token: string } | null;
   // Preferences chosen in the wizard's last step. All optional: the defaults are what a first install wants.
   preferences?: SetupPreferences;
-  startContainers: boolean;
   // Required to overwrite an install that already has a different Soulseek account in .env.
   confirmReplace?: boolean;
 };
@@ -164,6 +163,57 @@ export const readHostDirsFromEnv = (envDir: string): { downloadsDir: string; inc
 };
 
 // Updates the folder paths in .env. The engine reads them when it next starts.
+export type SoulseekSignInView = {
+  username: string;
+  passwordConfigured: boolean;
+};
+
+export type SoulseekSignInPatch = {
+  username: string;
+  password: string;
+  confirmReplace?: boolean;
+};
+
+export const readSoulseekSignIn = (envDir: string): SoulseekSignInView => {
+  const envPath = join(envDir, ".env");
+  if (!existsSync(envPath)) return { username: "", passwordConfigured: false };
+  const values = readEnvValues(readFileSync(envPath, "utf8"));
+  const username = values.get("SLSKD_SLSK_USERNAME") ?? "";
+  const password = values.get("SLSKD_SLSK_PASSWORD") ?? "";
+  return { username, passwordConfigured: password.trim() !== "" };
+};
+
+export const patchSoulseekSignIn = (envDir: string, input: SoulseekSignInPatch): void => {
+  if (input.username.trim() === "") throw new Error("A Soulseek username is required.");
+  if (input.password === "") throw new Error("A Soulseek password is required.");
+
+  mkdirSync(envDir, { recursive: true });
+  const envPath = join(envDir, ".env");
+  const previous = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
+  const previousValues = readEnvValues(previous);
+  const existingKey = previousValues.get("SLSKD_API_KEY") ?? "";
+
+  const alreadyConfigured =
+    existingKey.trim() !== "" && (previousValues.get("SLSKD_DOWNLOADS_HOST_DIR") ?? "").trim() !== "";
+  const usernameChanges =
+    alreadyConfigured && (previousValues.get("SLSKD_SLSK_USERNAME") ?? "") !== input.username.trim();
+  if (usernameChanges && input.confirmReplace !== true) {
+    throw new Error(
+      "This install is already set up with a different Soulseek account. Continuing would sign out the running " +
+        "connection and use the new sign-in. Confirm to replace it.",
+    );
+  }
+
+  writeFileSync(
+    envPath,
+    setEnvValues(previous, {
+      SLSKD_SLSK_USERNAME: input.username.trim(),
+      SLSKD_SLSK_PASSWORD: input.password,
+    }),
+    { mode: 0o600 },
+  );
+};
+
 export const patchSlskdHostDirs = (
   envDir: string,
   dirs: { downloadsDir?: string; incompleteDir?: string },
@@ -200,56 +250,10 @@ export const readEnvValues = (text: string): Map<string, string> => {
   return values;
 };
 
-const runCompose = (
-  repoRoot: string,
-  args: string[],
-  envFile: string,
-): Promise<{ ok: boolean; output: string }> =>
-  new Promise((resolve) => {
-    execFile(
-      "docker",
-      ["compose", "--env-file", envFile, ...args],
-      // SLSKD_ENV_FILE is what the compose file's service-level env_file resolves, and it must be absolute:
-      // relative paths there are resolved against the compose file, which in a packaged app holds no .env.
-      { cwd: repoRoot, timeout: 180_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, SLSKD_ENV_FILE: envFile } },
-      (error, stdout, stderr) => {
-        const output = `${stdout}${stderr}`.trim();
-        if (error !== null) {
-          resolve({ ok: false, output: output === "" ? error.message : output });
-          return;
-        }
-        resolve({ ok: true, output });
-      },
-    );
-  });
-
-// Asks slskd whether it will accept the key. 200 means the container is up and logged in enough to answer.
-const probeSlskd = async (connection: SlskdConnection, attempts: number, gapMs: number): Promise<boolean> => {
-  const url = `${connection.baseUrl.replace(/\/$/, "")}/api/v0/server`;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const response = await fetch(url, {
-        headers: { "X-API-Key": connection.apiKey },
-        signal: AbortSignal.timeout(5_000),
-      });
-      if (response.ok) return true;
-    } catch {
-      // The engine is still starting, or it is not listening yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, gapMs));
-  }
-  return false;
-};
-
 export type SetupOptions = {
-  // Where docker-compose.yml lives: the bundle's Resources in a packaged build, the repo in dev.
   repoRoot: string;
-  // Where .env is written and read. Defaults to repoRoot, which is what a contributor expects; a packaged
-  // build passes the data dir so nothing is written inside the .app.
   dataDir?: string;
-  // Overridable so tests do not touch Docker.
-  compose?: (args: string[]) => Promise<{ ok: boolean; output: string }>;
-  probe?: (connection: SlskdConnection) => Promise<boolean>;
+  probe?: (connection: SlskdConnection) => Promise<SlskdLinkStatus>;
 };
 
 export const applySetup = async (db: DatabaseSync, input: SetupInput, options: SetupOptions): Promise<SetupResult> => {
@@ -320,50 +324,64 @@ export const applySetup = async (db: DatabaseSync, input: SetupInput, options: S
   }
 
   const connection: SlskdConnection = { baseUrl: slskdUrl, apiKey };
-  const probe = options.probe ?? ((target: SlskdConnection) => probeSlskd(target, 20, 1_500));
+  const probe =
+    options.probe ??
+    ((target: SlskdConnection) => fetchSlskdLinkStatus(target, { attempts: 1, gapMs: 0, timeoutMs: 3_000 }));
 
-  let slskdReachable = false;
-  if (input.startContainers) {
-    // Nothing to start: Soulseek is the binary the app ships, and the live-update store is the app's own database.
-    // The shell restarts the server, and the next boot spawns slskd with the values just written here. This probe
-    // only reports whether an already-running engine answers.
-    slskdReachable = await probe(connection);
-  }
+  const link = await probe(connection);
+  const slskdReachable = link.loggedIn;
 
   writeSetting(db, ONBOARDING_DONE_KEY, "1");
-  const message = input.startContainers
-    ? slskdReachable
-      ? "You are connected to Soulseek. One restart and you are ready to go."
-      : "Saved. Soulseek starts on the next launch of darksoulseek."
-    : "Saved. Restart darksoulseek to begin.";
+  const message = slskdReachable
+    ? "You are connected to Soulseek. One restart and you are ready to go."
+    : "Saved. Fully quit darksoulseek and open it again so Soulseek picks up your sign-in.";
   return { ok: true, slskdReachable, message, envPath };
 };
 
 // Used by the Settings screen to re-check an existing install after the user fixes the router.
-export const checkSlskdHealth = async (connection: SlskdConnection | null): Promise<boolean> => {
-  if (connection === null) return false;
-  return probeSlskd(connection, 1, 0);
+export const checkSlskdHealth = async (connection: SlskdConnection | null): Promise<SlskdLinkStatus> => {
+  if (connection === null) {
+    return { reachable: false, loggedIn: false, connecting: false, state: "not configured" };
+  }
+  return fetchSlskdLinkStatus(connection, { attempts: 1, gapMs: 0 });
 };
+
+// echoip (ifconfig.co) probes whichever public IP matches the caller's address family. Soulseek is IPv4;
+// Node's default fetch often prefers IPv6, which makes a working IPv4 forward look "closed" (README: curl -4).
+const ifconfigIpv4 = new Agent({ connect: { family: 4, autoSelectFamily: false } });
+
+type PortProbeBody = { reachable?: unknown; ip?: unknown };
+
+const portProbeReachable = (value: unknown): boolean => value === true || value === "true";
 
 // Port forwarding is the one step no wizard can perform: it lives in the router's admin page.
 // Reachability is published by an external service, so it answers for the public internet, not this LAN.
 export const checkListenPort = async (port = 50300): Promise<{ reachable: boolean; detail: string }> => {
   try {
-    const response = await fetch(`https://ifconfig.co/port/${port}`, {
+    const response = await fetchIpv4(`https://ifconfig.co/port/${port}`, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
+      dispatcher: ifconfigIpv4,
     });
     if (!response.ok) {
       return { reachable: false, detail: "The port check did not finish. Press Check again in a moment." };
     }
-    const body = (await response.json()) as { reachable?: unknown };
-    return body.reachable === true
-      ? { reachable: true, detail: "Your computer is reachable on port 50300 from the internet." }
-      : {
-          reachable: false,
-          detail:
-            "Not reachable from outside yet. That is normal until your router is set up; the steps below are the whole job.",
-        };
+    const body = (await response.json()) as PortProbeBody;
+    if (portProbeReachable(body.reachable)) {
+      return { reachable: true, detail: `Your computer is reachable on port ${port} from the internet (IPv4).` };
+    }
+    const publicIp = typeof body.ip === "string" && body.ip.trim() !== "" ? body.ip.trim() : null;
+    if (publicIp !== null) {
+      return {
+        reachable: false,
+        detail: `TCP ${port} is not reachable on your public IPv4 address (${publicIp}). If you already forwarded the port, confirm this IP matches your router's WAN address and that slskd is listening (not only a LAN self-test).`,
+      };
+    }
+    return {
+      reachable: false,
+      detail:
+        "Not reachable from outside on IPv4 yet. That is normal until your router is set up; the steps below are the whole job.",
+    };
   } catch {
     return { reachable: false, detail: "Could not run the port check. Check your internet connection, then press Check again." };
   }

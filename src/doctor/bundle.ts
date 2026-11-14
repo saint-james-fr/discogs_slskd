@@ -1,7 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
 
-import type { DoctorReport } from "./report.ts";
-import { logActivity, recentActivity, recentErrors } from "../monitor/activity-log.ts";
+import { worstStatus, type DoctorCheck, type DoctorReport } from "./report.ts";
+import { BUNDLE_LOG_MAX_BYTES, BUNDLE_LOG_MAX_LINES } from "../log-excerpt.ts";
+import { DEFAULT_LOG_MAX_BYTES } from "../log-trim.ts";
+import {
+  countActivityLog,
+  countErrorsSince,
+  logActivity,
+  recentActivity,
+  recentErrors,
+  type ActivityEntry,
+  type RecentError,
+} from "../monitor/activity-log.ts";
 
 // The bundle someone attaches to an email: the report, the recent log, and the shape of the database. Built on the
 // server because the browser cannot read app.db, and because the zip must be reproducible from a bug report.
@@ -96,23 +106,104 @@ export const buildZip = (entries: Entry[]): Buffer => {
   return Buffer.concat([...locals, centralBytes, end]);
 };
 
+export type BundleContext = {
+  commitSha: string;
+  workingTreeDirty: boolean;
+  settings: unknown;
+};
+
 export type BundleInput = {
   report: DoctorReport;
   db: DatabaseSync;
   // Everything the user typed into the form, so the report is attached to a real description.
   note: string;
+  // Redacted tail of slskd.log (+ .1) when present.
+  slskdLogExcerpt?: string | null;
+  serverLogExcerpt?: string | null;
+  slskdLogPath?: string;
+  serverLogPath?: string;
+  context?: BundleContext;
+  integrity?: DoctorCheck;
 };
 
 const encoder = new TextEncoder();
 // How many log lines travel with a report. Enough to tell the story around a failure, small enough to email.
 const ACTIVITY_LINES = 300;
+const ERROR_LINES = 200;
+const ERROR_WINDOW_HOURS = 24;
+
+type BundleErrorsFile = {
+  windowHours: number;
+  since: string;
+  limit: number;
+  total: number;
+  truncated: boolean;
+  items: RecentError[];
+};
+
+type BundleActivityFile = {
+  limit: number;
+  totalInLog: number;
+  truncated: boolean;
+  oldestAt: string | null;
+  newestAt: string | null;
+  items: ActivityEntry[];
+};
+
+const formatLogFile = (
+  title: string,
+  path: string,
+  excerpt: string | null | undefined,
+  caps: { lines: number; maxBytes: number },
+): string => {
+  const status =
+    excerpt?.trim() !== undefined && excerpt !== null && excerpt.trim() !== ""
+      ? "excerpt below (newest last)"
+      : "no readable lines (missing, empty, or unreadable)";
+  return [
+    `# ${title}`,
+    `# path: ${path}`,
+    `# cap: ${caps.lines} lines, ${caps.maxBytes} bytes`,
+    `# status: ${status}`,
+    "",
+    excerpt?.trim() ?? "",
+  ].join("\n");
+};
 
 export const buildDoctorBundle = (input: BundleInput): { filename: string; bytes: Buffer } => {
-  const { report, db } = input;
-  const errors = recentErrors(db, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), 200);
+  const { report: baseReport, db } = input;
+  const report =
+    input.integrity === undefined
+      ? baseReport
+      : {
+          ...baseReport,
+          checks: [...baseReport.checks, input.integrity],
+          overall: worstStatus([baseReport.overall, input.integrity.status]),
+        };
+  const endMs = Date.parse(report.generatedAt);
+  const since = new Date(endMs - ERROR_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+  const errorTotal = countErrorsSince(db, since);
+  const errorItems = recentErrors(db, since, ERROR_LINES);
+  const errors: BundleErrorsFile = {
+    windowHours: ERROR_WINDOW_HOURS,
+    since,
+    limit: ERROR_LINES,
+    total: errorTotal,
+    truncated: errorTotal > errorItems.length,
+    items: errorItems,
+  };
   // The full log, not just the errors: a report that says "it stopped at 14:02" is far easier to act on when the
   // lines either side are attached. Newest first, capped so the zip stays emailable.
-  const activity = recentActivity(db, ACTIVITY_LINES);
+  const activityItems = recentActivity(db, ACTIVITY_LINES, true);
+  const activityTotal = countActivityLog(db);
+  const activity: BundleActivityFile = {
+    limit: ACTIVITY_LINES,
+    totalInLog: activityTotal,
+    truncated: activityTotal > activityItems.length,
+    oldestAt: activityItems.at(-1)?.at ?? null,
+    newestAt: activityItems[0]?.at ?? null,
+    items: activityItems,
+  };
 
   const readme = [
     "darksoulseek diagnostics",
@@ -124,11 +215,18 @@ export const buildDoctorBundle = (input: BundleInput): { filename: string; bytes
     "Files:",
     "  report.json  - every check, with the numbers it was based on",
     "  report.md    - the same thing, readable",
-    "  errors.json  - errors recorded in the last 24 hours",
-    `  activity.json - the last ${ACTIVITY_LINES} log lines, including ordinary ones`,
+    `  errors.json  - errors in the last ${ERROR_WINDOW_HOURS}h (newest first; see total/truncated)`,
+    `  activity.json - newest activity lines (cap ${ACTIVITY_LINES}; see totalInLog/truncated)`,
+    "  context.json - settings snapshot, commit, dirty working tree (no secrets)",
     "  note.txt     - what the sender wrote",
+    "  slskd-log.txt - tail of slskd.log and slskd.log.1 (passwords redacted), or path/status header",
+    "  server-log.txt - tail of server.log and server.log.1 (API stdout), or path/status header",
+    "  integrity.json - SQLite integrity + foreign-key check at export time",
     "",
     "No credentials are included: no API key, no password, no token.",
+    "",
+    `On-disk logs are capped at ${Math.round(DEFAULT_LOG_MAX_BYTES / (1024 * 1024))} MB active + one .1 backup (copy-truncate).`,
+    `Log excerpts in this zip are capped at ${ACTIVITY_LINES} activity lines, ${ERROR_LINES} errors (24h), and ${BUNDLE_LOG_MAX_LINES} lines / ${Math.round(BUNDLE_LOG_MAX_BYTES / 1024)} KB per slskd/server log file.`,
   ].join("\n");
 
   const markdown = [
@@ -155,16 +253,36 @@ export const buildDoctorBundle = (input: BundleInput): { filename: string; bytes
   ].join("\n");
 
   const stamp = report.generatedAt.replace(/[:.]/g, "-");
+  const logCaps = { lines: BUNDLE_LOG_MAX_LINES, maxBytes: BUNDLE_LOG_MAX_BYTES };
+  const entries: Entry[] = [
+    { name: "README.txt", data: encoder.encode(readme) },
+    { name: "report.json", data: encoder.encode(JSON.stringify(report, null, 2)) },
+    { name: "report.md", data: encoder.encode(markdown) },
+    { name: "errors.json", data: encoder.encode(JSON.stringify(errors, null, 2)) },
+    { name: "activity.json", data: encoder.encode(JSON.stringify(activity, null, 2)) },
+    { name: "note.txt", data: encoder.encode(input.note) },
+  ];
+  if (input.context !== undefined) {
+    entries.push({ name: "context.json", data: encoder.encode(JSON.stringify(input.context, null, 2)) });
+  }
+  entries.push({
+    name: "slskd-log.txt",
+    data: encoder.encode(
+      formatLogFile("slskd engine log", input.slskdLogPath ?? "(unknown)", input.slskdLogExcerpt, logCaps),
+    ),
+  });
+  entries.push({
+    name: "server-log.txt",
+    data: encoder.encode(
+      formatLogFile("API server log", input.serverLogPath ?? "(unknown)", input.serverLogExcerpt, logCaps),
+    ),
+  });
+  if (input.integrity !== undefined) {
+    entries.push({ name: "integrity.json", data: encoder.encode(JSON.stringify(input.integrity, null, 2)) });
+  }
   return {
     filename: `darksoulseek-diagnostics-${stamp}.zip`,
-    bytes: buildZip([
-      { name: "README.txt", data: encoder.encode(readme) },
-      { name: "report.json", data: encoder.encode(JSON.stringify(report, null, 2)) },
-      { name: "report.md", data: encoder.encode(markdown) },
-      { name: "errors.json", data: encoder.encode(JSON.stringify(errors, null, 2)) },
-      { name: "activity.json", data: encoder.encode(JSON.stringify(activity, null, 2)) },
-      { name: "note.txt", data: encoder.encode(input.note) },
-    ]),
+    bytes: buildZip(entries),
   };
 };
 

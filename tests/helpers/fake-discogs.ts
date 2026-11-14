@@ -18,6 +18,8 @@ const defaultAlbumTracklist = (): DiscogsTracklistEntry[] =>
 
 export type FakeDiscogsOptions = {
   tracklists?: ReadonlyMap<number, DiscogsTracklistEntry[]>;
+  // master id -> its other pressings, each with the tracklist that pressing names.
+  masterVersions?: ReadonlyMap<number, DiscogsRelease[]>;
   // The wantlist, one array per page. A page past the end answers empty, so a fake walk always terminates.
   wantlistPages?: readonly (readonly DiscogsWantItem[])[];
 };
@@ -25,6 +27,7 @@ export type FakeDiscogsOptions = {
 // Injected DiscogsClient for integration tests — no network, records fetchRelease calls.
 export const createFakeDiscogsClient = (options: FakeDiscogsOptions = {}): DiscogsClient & { fetchReleaseCalls: number[] } => {
   const tracklists = options.tracklists ?? new Map<number, DiscogsTracklistEntry[]>();
+  const masterVersions = new Map<number, DiscogsRelease[]>(options.masterVersions ?? []);
   const wantlistPages = options.wantlistPages ?? [];
   const fetchReleaseCalls: number[] = [];
   const client: DiscogsClient & { fetchReleaseCalls: number[] } = {
@@ -40,11 +43,20 @@ export const createFakeDiscogsClient = (options: FakeDiscogsOptions = {}): Disco
     fetchFields: async () => [],
     fetchRelease: async (releaseId) => {
       fetchReleaseCalls.push(releaseId);
+      // A release that is one of the pressings belongs to that pressing's master.
+      // Every release in a master list belongs to it, this one included: a version list names the release itself.
+      let owner: number | undefined;
+      for (const [masterId, pressings] of masterVersions) {
+        if (pressings.some((pressing) => pressing.id === releaseId)) owner = masterId;
+      }
+      owner ??= [...masterVersions.keys()][0];
       return {
         id: releaseId,
+        master_id: owner,
         tracklist: tracklists.get(releaseId) ?? defaultAlbumTracklist(),
       };
     },
+    fetchMasterVersions: async (masterId) => [...(masterVersions.get(masterId) ?? [])],
     searchReleases: async () => [],
   };
   return client;

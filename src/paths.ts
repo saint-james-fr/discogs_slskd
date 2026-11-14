@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -30,3 +31,21 @@ export const resourcesDir = (env: NodeJS.ProcessEnv = process.env): string => {
 };
 
 export const envFilePath = (env: NodeJS.ProcessEnv = process.env): string => join(dataDir(env), ".env");
+
+const hostMarkerPresent = (dir: string): boolean =>
+  existsSync(join(dir, "slskd.log")) || existsSync(join(dir, ".slskd.pid"));
+
+// Electron writes .slskd.pid and slskd.log next to userData. `yarn dev` often keeps SQLite under the repo while
+// the engine still runs from ~/Library/Application Support/darksoulseek.
+export const slskdHostDataDir = (env: NodeJS.ProcessEnv = process.env): string => {
+  const install = dataDir(env);
+  if (hostMarkerPresent(install)) return install;
+  const packaged = defaultDataDir(process.platform, env);
+  if (packaged !== install && hostMarkerPresent(packaged)) return packaged;
+  if ((env["DARKSOULSEEK_DATA"]?.trim() ?? "") === "") return packaged;
+  return install;
+};
+
+export const slskdLogPath = (env: NodeJS.ProcessEnv = process.env): string => join(slskdHostDataDir(env), "slskd.log");
+
+export const serverLogPath = (env: NodeJS.ProcessEnv = process.env): string => join(dataDir(env), "server.log");

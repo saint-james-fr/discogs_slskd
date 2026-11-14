@@ -56,6 +56,32 @@
   box-shadow: inset 0 0 0 0.5px var(--line-2);
 }
 
+.settings-subnav .menu-subnav button.menu-relaunch {
+  margin-top: 10px;
+  border: 0.5px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 500;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .settings-subnav .menu-subnav button.menu-relaunch:not(:disabled):hover {
+    background: color-mix(in srgb, var(--danger-bg) 75%, var(--danger) 25%);
+    color: var(--danger);
+  }
+}
+
+.settings-subnav .menu-subnav button.menu-relaunch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.settings-subnav .relaunch-failed {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
 /* Prose and forms, not a list: a reading measure keeps a three-line panel from spanning a 1440px window. */
 .settings-main {
   min-width: 0;

@@ -53,6 +53,8 @@ body {
   padding: 8px;
   border-right: 0.5px solid var(--line);
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   overflow-x: clip;
 }
 
@@ -63,14 +65,93 @@ body {
   flex-direction: column;
   gap: 1px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+/* Short laptop viewports (768px minus a Windows taskbar, or browser chrome): tighten rows before scroll kicks in. */
+@media (max-height: 760px) and (min-width: 1181px) {
+  .rail-brand-wrap {
+    padding-bottom: 6px;
+  }
+
+  .rail-branch-head {
+    min-height: 24px;
+    padding-bottom: 1px;
+  }
+
+  .rail-dest,
+  .rail .menu-subnav a,
+  .rail .menu-subnav button {
+    min-height: 26px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .rail-foot {
+    padding-top: 6px;
+    gap: 2px;
+  }
+
+  .rail-foot a,
+  .rail-foot button {
+    min-height: 28px;
+  }
 }
 
 .rail-branch {
   min-width: 0;
 }
 
-.rail-branch + .rail-branch {
+.rail-branch + .rail-branch,
+.rail-branch + .rail-dest,
+.rail-dest + .rail-branch {
   margin-top: 2px;
+}
+
+.rail-dest {
+  display: grid;
+  grid-template-columns: var(--rail-leading-w) minmax(0, 1fr) var(--rail-count-w);
+  align-items: center;
+  gap: var(--rail-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 5px var(--rail-pad-x);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: none;
+  transition:
+    background-color var(--duration-fast, 150ms) var(--ease-out, ease),
+    color var(--duration-fast, 150ms) var(--ease-out, ease);
+}
+
+.rail-dest .rail-label {
+  grid-column: 2;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: inherit;
+}
+
+.rail-dest > .count {
+  grid-column: 3;
+  justify-self: stretch;
+  text-align: end;
+}
+
+.rail-dest[aria-current="page"] .rail-icon {
+  color: var(--accent);
 }
 
 /* Section header — labels + counts; navigation is only on submenu rows. */
@@ -312,6 +393,17 @@ body {
      block. 4px is half the group's own 8px inset — a visible break, still one group. */
   display: grid;
   gap: 4px;
+}
+
+/* Labeled rail: keep folder / settings on screen; the middle destinations scroll above them. */
+@media (min-width: 1181px) {
+  .rail-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--vibrancy-rail);
+    padding-bottom: 2px;
+  }
 }
 
 .main {

@@ -110,7 +110,6 @@ import type { ActiveDownload } from "../../src/downloads/active-downloads.ts";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import HelpView from "./components/HelpView.vue";
 import StatisticsView from "./components/StatisticsView.vue";
-import DiagnosticsView from "./components/DiagnosticsView.vue";
 import SetupWizard from "./components/SetupWizard.vue";
 import WaitingView from "./components/WaitingView.vue";
 import AutoHuntView from "./components/AutoHuntView.vue";
@@ -167,7 +166,8 @@ const scrollListToTop = (): void => {
 const isSetup = ref(isSetupPath(window.location.pathname));
 
 // An unknown path is not a page. Clear it before anything reads the address bar again.
-const initialView = isSetup.value ? "library" : parseRoute(window.location.pathname);
+const routeAtLoad = isSetup.value ? "library" : parseRoute(window.location.pathname);
+const initialView = routeAtLoad === "diagnostics" ? "settings" : routeAtLoad;
 if (
   !isSetup.value &&
   initialView === null &&
@@ -192,7 +192,11 @@ const view = ref<AppView>(initialView ?? "library");
 const huntStage = ref<HuntStage>(
   parseHuntStage(window.location.pathname) ?? huntStageForPath(window.location.pathname),
 );
-const showDiagnostics = ref(normalizePath(window.location.pathname) === "/monitor");
+const diagnosticsFromPath = (pathname: string): boolean => {
+  const path = normalizePath(pathname);
+  return path === pathOf("diagnostics") || path === "/monitor";
+};
+const showDiagnostics = ref(!isSetup.value && diagnosticsFromPath(window.location.pathname));
 const pageSize = ref<PageSize>(DEFAULT_PAGE_SIZE);
 const page = ref(initialQuery.query.page);
 const statusFilter = ref<ReleaseStatus | "all">(initialQuery.query.status);
@@ -233,7 +237,7 @@ const needsYouLane = ref<InboxLane>(
   parseNeedsYouLane(window.location.pathname) ?? "contested",
 );
 
-type RailBranch = "library" | "hunt" | "handling" | "needsYou" | "search";
+type RailBranch = "library" | "hunt" | "needsYou";
 
 const railBranchActive = (branch: RailBranch): boolean => {
   switch (branch) {
@@ -241,12 +245,8 @@ const railBranchActive = (branch: RailBranch): boolean => {
       return view.value === "library";
     case "hunt":
       return view.value === "hunt";
-    case "handling":
-      return view.value === "handling";
     case "needsYou":
       return view.value === "needs-you";
-    case "search":
-      return view.value === "search";
     default: {
       const _never: never = branch;
       return _never;
@@ -510,9 +510,7 @@ const syncReleaseReviewFromLocation = (): void => {
 const pathForView = (): string => {
   if (view.value === "needs-you") return pathOfNeedsYouLane(needsYouLane.value);
   if (view.value === "hunt") return pathOfHuntStage(huntStage.value);
-  // Diagnostics sits inside Settings but has its own address, so a filter write must not send /monitor back to
-  // /settings underneath the reader and leave the page unlinkable.
-  if (view.value === "settings" && showDiagnostics.value) return "/monitor";
+  if (view.value === "settings" && showDiagnostics.value) return pathOf("diagnostics");
   return pathOf(view.value);
 };
 
@@ -1739,9 +1737,16 @@ const pickSort = (sort: SortKey): void => {
 // anyway.
 const activate = (next: AppView, restore = false, keepList = false): void => {
   syncReleaseReviewFromLocation();
+  if (next === "diagnostics") {
+    showDiagnostics.value = true;
+    next = "settings";
+  } else if (next === "settings") {
+    showDiagnostics.value = restore ? diagnosticsFromPath(window.location.pathname) : false;
+  } else {
+    showDiagnostics.value = false;
+  }
   if (next === view.value && next !== "hunt") return;
   view.value = next;
-  showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   clearSelection();
   // The view's defaults are written BEFORE the load, not after it. A sort assigned below used to fire the sortKey
   // watcher, which started a second load — and did it against the old view's loader, so landing on Hunt read the
@@ -1858,8 +1863,12 @@ const showView = (next: AppView): void => {
 };
 
 const openSettingsDiagnostics = (): void => {
-  // Diagnostics is its own view now: navigating keeps the URL honest, so back returns to Settings.
-  showView("diagnostics");
+  const path = pathOf("diagnostics");
+  if (normalizePath(window.location.pathname) !== path) {
+    window.history.pushState(null, "", path);
+  }
+  activate("diagnostics");
+  syncDocumentTitle();
 };
 
 const closeSettingsDiagnostics = (): void => {
@@ -1935,10 +1944,7 @@ const paletteCommands = computed<CommandItem[]>(() => [
     label: "Diagnostics",
     icon: "activity",
     keywords: "monitor batches log",
-    run: () => {
-      showView("settings");
-      openSettingsDiagnostics();
-    },
+    run: () => openSettingsDiagnostics(),
   },
 ]);
 
@@ -2009,7 +2015,7 @@ const applyRoute = (): void => {
     return;
   }
   // Back and forward restore the filters as well as the page, so a filtered view is a real history entry (R17).
-  showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
+  showDiagnostics.value = diagnosticsFromPath(window.location.pathname);
   const routeSearch = window.location.search;
   const { query } = parseListQuery(routeSearch);
   routeStartsItsOwnLoad = true;
@@ -2404,35 +2410,29 @@ const leaveSetup = async (): Promise<void> => {
             </a>
           </RailMenuBranch>
 
-          <RailMenuBranch
-            icon="refresh"
-            label="Handling"
-            :count="handlingCount"
-            :active="railBranchActive('handling')"
+          <a
+            class="rail-dest"
+            :href="pathOf('handling')"
+            :aria-current="view === 'handling' ? 'page' : undefined"
+            @click.prevent="showView('handling')"
           >
-            <a
-              :href="pathOf('handling')"
-              :aria-current="view === 'handling' ? 'page' : undefined"
-              @click.prevent="showView('handling')"
-            >
-              <span class="rail-label">Auto-retrying</span>
-              <span v-if="handlingCount > 0" class="count">{{ handlingCount.toLocaleString() }}</span>
-            </a>
-          </RailMenuBranch>
-
-          <RailMenuBranch
-            icon="search"
-            label="Manual search"
-            :active="railBranchActive('search')"
+            <span class="rail-leading" aria-hidden="true">
+              <AppIcon name="refresh" class="rail-icon" />
+            </span>
+            <span class="rail-label">Auto-retrying</span>
+            <span v-if="handlingCount > 0" class="count">{{ handlingCount.toLocaleString() }}</span>
+          </a>
+          <a
+            class="rail-dest"
+            :href="pathOf('search')"
+            :aria-current="view === 'search' ? 'page' : undefined"
+            @click.prevent="showView('search')"
           >
-            <a
-              :href="pathOf('search')"
-              :aria-current="view === 'search' ? 'page' : undefined"
-              @click.prevent="showView('search')"
-            >
-              <span class="rail-label">Soulseek lookup</span>
-            </a>
-          </RailMenuBranch>
+            <span class="rail-leading" aria-hidden="true">
+              <AppIcon name="search" class="rail-icon" />
+            </span>
+            <span class="rail-label">Soulseek lookup</span>
+          </a>
 
           <!-- Inside the nav so the narrow sheet carries it too; `margin-top: auto` pins it to the rail's foot. -->
           <div class="rail-foot">
@@ -2556,15 +2556,14 @@ const leaveSetup = async (): Promise<void> => {
     <template v-if="view === 'settings'">
       <SettingsPanel
         :open-diagnostics="showDiagnostics"
+        :diagnostics-email="DIAGNOSTICS_EMAIL"
         @saved="applyPageSize"
         @open-diagnostics="openSettingsDiagnostics"
         @close-diagnostics="closeSettingsDiagnostics"
       />
     </template>
 
-    <HelpView v-else-if="view === 'help'" @navigate="navigateFromHelp" @diagnostics="showView('diagnostics')" />
-
-    <DiagnosticsView v-else-if="view === 'diagnostics'" :email-to="DIAGNOSTICS_EMAIL" />
+    <HelpView v-else-if="view === 'help'" @navigate="navigateFromHelp" @diagnostics="openSettingsDiagnostics" />
 
     <StatisticsView v-else-if="view === 'stats'" @navigate="navigateFromStatistics" @loaded="onStatsLoaded" />
 

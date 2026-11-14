@@ -22,6 +22,15 @@ const gitCommitSha = (): string => {
   }
 };
 
+/** Whether the git checkout has uncommitted changes (for diagnostics export). */
+export const gitWorkingTreeDirty = (): boolean => {
+  try {
+    return execSync("git status --porcelain", { encoding: "utf8" }).trim() !== "";
+  } catch {
+    return false;
+  }
+};
+
 /** Written on each production build; in dev falls back to package.json + current git HEAD. */
 export const readBuildInfo = (): BuildInfo => {
   const candidates = [

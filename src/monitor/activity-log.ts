@@ -16,6 +16,7 @@ export type ActivityEntry = {
   // "Artist — Title" of the release, or null for entries about the whole queue.
   releaseLabel: string | null;
   message: string;
+  detail?: string | null;
 };
 
 export type NewActivity = {
@@ -118,10 +119,12 @@ export const reportError = (db: DatabaseSync, options: ReportErrorOptions): bool
 };
 
 // Newest first.
-export const recentActivity = (db: DatabaseSync, limit: number): ActivityEntry[] =>
+export const recentActivity = (db: DatabaseSync, limit: number, withDetail = false): ActivityEntry[] =>
   db
     .prepare(
-      `SELECT a.id, a.created_at AS at, a.level, a.scope, a.release_id AS releaseId, a.message,
+      `SELECT a.id, a.created_at AS at, a.level, a.scope, a.release_id AS releaseId, a.message${
+        withDetail ? ", a.detail" : ""
+      },
               CASE WHEN r.release_id IS NULL THEN NULL ELSE r.artist || ' — ' || r.title END AS releaseLabel
        FROM activity_log a
        LEFT JOIN releases r ON r.release_id = a.release_id
@@ -129,6 +132,12 @@ export const recentActivity = (db: DatabaseSync, limit: number): ActivityEntry[]
        LIMIT ?`,
     )
     .all(limit) as ActivityEntry[];
+
+export const countActivityLog = (db: DatabaseSync): number =>
+  (db.prepare("SELECT COUNT(*) AS n FROM activity_log").get() as { n: number }).n;
+
+export const countErrorsSince = (db: DatabaseSync, sinceIso: string): number =>
+  (db.prepare("SELECT COUNT(*) AS n FROM activity_log WHERE level = 'error' AND created_at >= ?").get(sinceIso) as { n: number }).n;
 
 // One line, by id. The live event carries only the id, so this is what a tab reads to find out what it said.
 export const readActivityEntry = (db: DatabaseSync, id: number): ActivityEntry | null => {

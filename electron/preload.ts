@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld("darksoulseek", {
   // Resolves true once the API answers again, false if it did not come back. Never throws: the wizard shows
   // the result and the user can restart from the menu bar instead.
   restartServer: (): Promise<boolean> => ipcRenderer.invoke("darksoulseek:restart-server") as Promise<boolean>,
+  // Quits and starts a fresh process (menu-bar Quit + reopen). Use after .env / Soulseek sign-in changes.
+  relaunchApp: (): Promise<void> => ipcRenderer.invoke("darksoulseek:relaunch-app") as Promise<void>,
 });
