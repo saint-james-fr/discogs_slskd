@@ -13,6 +13,7 @@ import { isBelowFloor, type QualityTier } from "../search/audio.ts";
 import { rankedCandidateRows } from "../search/ranked-candidates.ts";
 import { checkFile, toCheckVerdict, type CandidateCheck, type FileVerdict } from "../search/transcode-check.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
+import { releaseTrackSpineOf, type ReleaseTrackSpine } from "./track-alignment.ts";
 
 export type CandidateFileView = {
   id: number;
@@ -101,6 +102,8 @@ export type ReleaseDetail = {
     mediaCondition: string | null;
     sleeveCondition: string | null;
     collectionNotes: string | null;
+    // Set when the release is on the Discogs wantlist, with the date it was added there.
+    wantlistAddedAt: string | null;
   };
   latestSearch: {
     id: number;
@@ -115,6 +118,7 @@ export type ReleaseDetail = {
   libraryFileCount: number;
   // Same rule as the resolution dialog and contested Needs-you lane.
   hasContestedCandidates: boolean;
+  trackSpine: ReleaseTrackSpine;
 };
 
 const lastSegment = (path: string): string => path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
@@ -138,6 +142,7 @@ type ReleaseRow = {
   media_condition: string | null;
   sleeve_condition: string | null;
   collection_notes: string | null;
+  wantlist_added_at: string | null;
   tracklist: string | null;
 };
 
@@ -183,7 +188,7 @@ export const getReleaseDetail = (
     .prepare(
       `SELECT release_id, artist, title, catalog_number, label, format, released_year, status, status_message,
               library_path, genres, styles, cover_url, country, media_condition, sleeve_condition, collection_notes,
-              tracklist
+              wantlist_added_at, tracklist
        FROM releases WHERE release_id = ?`,
     )
     .get(releaseId) as ReleaseRow | undefined;
@@ -281,6 +286,64 @@ export const getReleaseDetail = (
     return files.filter((file) => wantedNames.has(file.remoteFilename)).map((file) => file.id);
   };
 
+  const candidateViews = candidateRows.map((row, index) => ({
+    rank: index + 1,
+    id: row.id,
+    username: row.peer_username,
+    folder: row.directory,
+    folderName: lastSegment(row.directory),
+    fileCount: row.file_count,
+    totalBytes: row.total_bytes,
+    tier: row.quality_tier,
+    uploadSpeed: row.upload_speed ?? 0,
+    hasFreeUploadSlot: row.free_upload_slots === 1,
+    queueLength: row.queue_length ?? 0,
+    score: row.score,
+    matchStrength: row.match_strength,
+    isChosen: row.is_chosen === 1,
+    isBelowFloor: isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier),
+    missingFileIds: missingFileIdsOf(filesByCandidate.get(row.id) ?? []),
+    check: {
+      verdict: toCheckVerdict(row.check_verdict),
+      checkedFiles: row.check_checked_files ?? 0,
+      suspectFiles: row.check_suspect_files ?? 0,
+    },
+    files: filesByCandidate.get(row.id) ?? [],
+  }));
+
+  const downloadViews = downloadRows.map((row) => {
+    const completed = row.state === DOWNLOAD_STATE.completed;
+    const sample = telemetryFor(telemetry, row.id, row.slskd_batch_id);
+    const bytesTransferred = completed ? row.size : (sample?.bytesTransferred ?? null);
+    const speedBps = sample?.speedBps ?? null;
+    const deadline = movesOn.get(row.id);
+    const replacement = row.state === DOWNLOAD_STATE.superseded ? replacementOf(row, downloadRows) : undefined;
+    return {
+      id: row.id,
+      candidateFileId: row.candidate_file_id,
+      name: lastSegment(row.remote_filename),
+      size: row.size,
+      state: row.state,
+      errorMessage: row.error_message,
+      localPath: row.local_path,
+      bytesTransferred,
+      percentComplete: completed ? 100 : (sample?.percentComplete ?? null),
+      speedBps,
+      etaSeconds:
+        row.state === DOWNLOAD_STATE.downloading
+          ? etaSecondsOf(row.size, bytesTransferred ?? 0, speedBps)
+          : null,
+      stalled: isStalled(row.state, sample?.progressChangedAt ?? null, new Date()),
+      peerUsername: row.peer_username,
+      movesOnAt: deadline?.at ?? null,
+      movesOnKind: deadline?.kind ?? null,
+      replacementId: replacement?.id ?? null,
+      replacedBy: replacement?.peer_username ?? null,
+    };
+  });
+
+  const trackSpine = releaseTrackSpineOf(db, releaseId, candidateViews, downloadViews);
+
   return {
     release: {
       releaseId: release.release_id,
@@ -301,6 +364,7 @@ export const getReleaseDetail = (
       mediaCondition: release.media_condition,
       sleeveCondition: release.sleeve_condition,
       collectionNotes: release.collection_notes,
+      wantlistAddedAt: release.wantlist_added_at,
     },
     latestSearch: latestSearchRow
       ? {
@@ -311,61 +375,8 @@ export const getReleaseDetail = (
           finishedAt: latestSearchRow.finished_at,
         }
       : null,
-    candidates: candidateRows.map((row, index) => ({
-      rank: index + 1,
-      id: row.id,
-      username: row.peer_username,
-      folder: row.directory,
-      folderName: lastSegment(row.directory),
-      fileCount: row.file_count,
-      totalBytes: row.total_bytes,
-      tier: row.quality_tier,
-      uploadSpeed: row.upload_speed ?? 0,
-      hasFreeUploadSlot: row.free_upload_slots === 1,
-      queueLength: row.queue_length ?? 0,
-      score: row.score,
-      matchStrength: row.match_strength,
-      isChosen: row.is_chosen === 1,
-      isBelowFloor: isBelowFloor(tierOrder, row.quality_tier as QualityTier, floorTier),
-      missingFileIds: missingFileIdsOf(filesByCandidate.get(row.id) ?? []),
-      check: {
-        verdict: toCheckVerdict(row.check_verdict),
-        checkedFiles: row.check_checked_files ?? 0,
-        suspectFiles: row.check_suspect_files ?? 0,
-      },
-      files: filesByCandidate.get(row.id) ?? [],
-    })),
-    downloads: downloadRows.map((row) => {
-      // A finished file is whole. Its sample may be gone (Redis expires them after a week), so it does not depend on one.
-      const completed = row.state === DOWNLOAD_STATE.completed;
-      const sample = telemetryFor(telemetry, row.id, row.slskd_batch_id);
-      const bytesTransferred = completed ? row.size : (sample?.bytesTransferred ?? null);
-      const speedBps = sample?.speedBps ?? null;
-      const deadline = movesOn.get(row.id);
-      const replacement = row.state === DOWNLOAD_STATE.superseded ? replacementOf(row, downloadRows) : undefined;
-      return {
-        id: row.id,
-        candidateFileId: row.candidate_file_id,
-        name: lastSegment(row.remote_filename),
-        size: row.size,
-        state: row.state,
-        errorMessage: row.error_message,
-        localPath: row.local_path,
-        bytesTransferred,
-        percentComplete: completed ? 100 : (sample?.percentComplete ?? null),
-        speedBps,
-        etaSeconds:
-          row.state === DOWNLOAD_STATE.downloading
-            ? etaSecondsOf(row.size, bytesTransferred ?? 0, speedBps)
-            : null,
-        stalled: isStalled(row.state, sample?.progressChangedAt ?? null, new Date()),
-        peerUsername: row.peer_username,
-        movesOnAt: deadline?.at ?? null,
-        movesOnKind: deadline?.kind ?? null,
-        replacementId: replacement?.id ?? null,
-        replacedBy: replacement?.peer_username ?? null,
-      };
-    }),
+    candidates: candidateViews,
+    downloads: downloadViews,
     libraryFileCount,
     hasContestedCandidates:
       candidateRows.length >= 2 &&
@@ -374,5 +385,6 @@ export const getReleaseDetail = (
         candidateRows,
         readStoredTracklist(release.tracklist)?.length ?? null,
       ),
+    trackSpine,
   };
 };

@@ -159,6 +159,7 @@ describe("reconcileCompletedCopies", () => {
         staging_dir: "release-1/gone",
         local_path: null,
         remote_filename: "batch/01-01 Blue Lights.flac",
+        size: 100,
       }),
     ).toBe(true);
   });

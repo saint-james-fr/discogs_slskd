@@ -55,6 +55,7 @@ export const createRetryHarness = async (): Promise<RetryHarness> => {
   const downloadsDir = join(tmp, "downloads");
   const libraryDir = join(tmp, "library");
   mkdirSync(downloadsDir);
+  mkdirSync(libraryDir, { recursive: true });
 
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
@@ -190,9 +191,10 @@ export const createRetryHarness = async (): Promise<RetryHarness> => {
   };
 
   const teardown = async (): Promise<void> => {
-    bulkWork.halt();
+    await bulkWork.halt();
     await bulkWork.drainForTests();
     await drainBatchQueue();
+    await runner.drain();
     await fake.close();
     db.close();
     rmSync(tmp, { recursive: true, force: true });

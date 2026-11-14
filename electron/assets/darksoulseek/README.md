@@ -5,6 +5,7 @@
 | `darksoulseek.png` | Master artwork (menu bar source + Dock colour) |
 | `darksoulseek-Template.png`, `darksoulseek-Template@2x.png` | macOS menu bar (`Tray.setTemplateImage(true)`) |
 | `darksoulseek.icns` | `electron-builder` `mac.icon` → `darksoulseek.app` |
+| `darksoulseek.ico` | `electron-builder` `win.icon` → `darksoulseek.exe` |
 
 The web assets in `web/public/` come from this same master in full colour — never copy the menu bar
 template there, it is greyscale by design:

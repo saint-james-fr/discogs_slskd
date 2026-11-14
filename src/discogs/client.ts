@@ -40,6 +40,16 @@ export type DiscogsCollectionPage = {
   releases: DiscogsCollectionItem[];
 };
 
+// GET /users/{username}/wants. Same basic_information as a collection item. A want carries no folder, and its
+// rating and notes come back as empty rather than absent, so the shared type keeps them but the mapper must never
+// read them as if the user had set them.
+export type DiscogsWantItem = DiscogsCollectionItem;
+
+export type DiscogsWantPage = {
+  pagination: DiscogsCollectionPage["pagination"];
+  wants: DiscogsWantItem[];
+};
+
 export class DiscogsError extends Error {
   // The HTTP status, so a caller can tell a rate limit from a bad token.
   constructor(
@@ -127,6 +137,8 @@ export type DiscogsCollectionField = { id: number; name: string };
 
 export type DiscogsClient = {
   fetchCollectionPage: (input: FetchPageInput) => Promise<DiscogsCollectionPage>;
+  // The user's wantlist. Same paging and sorting as the collection, one page of 100 at a time.
+  fetchWantlistPage: (input: FetchPageInput) => Promise<DiscogsWantPage>;
   // One request, for the folder names: a collection item only carries its folder_id.
   fetchFolders: () => Promise<DiscogsFolder[]>;
   // One request, for which custom field holds conditions and which holds notes.
@@ -189,6 +201,17 @@ export const createDiscogsClient = (options: DiscogsClientOptions): DiscogsClien
       });
       const url = `${API_BASE}/users/${encodeURIComponent(options.username)}/collection/folders/0/releases?${params}`;
       return requestJson<DiscogsCollectionPage>(url);
+    },
+    fetchWantlistPage: async (input) => {
+      const perPage = input.perPage ?? 100;
+      const params = new URLSearchParams({
+        per_page: String(perPage),
+        page: String(input.page),
+        sort: input.sort ?? "added",
+        sort_order: input.sortOrder ?? "desc",
+      });
+      const url = `${API_BASE}/users/${encodeURIComponent(options.username)}/wants?${params}`;
+      return requestJson<DiscogsWantPage>(url);
     },
     fetchRelease: (releaseId) => requestJson<DiscogsRelease>(`${API_BASE}/releases/${releaseId}`),
     searchReleases: async (query, limit = 10) => {

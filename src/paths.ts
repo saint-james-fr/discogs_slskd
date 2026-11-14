@@ -11,8 +11,16 @@ export const dataDir = (env: NodeJS.ProcessEnv = process.env): string => {
   return configured === "" ? process.cwd() : resolve(configured);
 };
 
-// Home for a fresh install, before anything exists. macOS convention; other platforms get the same shape.
-export const defaultDataDir = (): string => join(homedir(), "Library", "Application Support", "darksoulseek");
+// Home for a fresh install, before anything exists. Per-platform: ~/Library/Application Support on macOS,
+// %APPDATA% on Windows. The Electron shell hands the server its own app.getPath("userData") instead, so this
+// only matters to the non-Electron entry point (yarn start, scripts, tests).
+export const defaultDataDir = (platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string => {
+  if (platform === "win32") {
+    const appData = env["APPDATA"]?.trim() ?? "";
+    return join(appData === "" ? homedir() : appData, "darksoulseek");
+  }
+  return join(homedir(), "Library", "Application Support", "darksoulseek");
+};
 
 // Where docker-compose.yml, the built web UI and the server bundle live. A packaged build points at the
 // Electron resources directory; in dev it is the repo root.

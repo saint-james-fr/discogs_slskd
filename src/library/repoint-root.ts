@@ -38,14 +38,16 @@ export const repointLibraryRoot = (db: DatabaseSync, fromDir: string, toDir: str
       touched.add(row.releaseId);
     }
 
+    // `id`, not `rowid`: node:sqlite does not surface a bare `rowid` in a result row, so selecting it yielded
+    // undefined and the update below matched nothing — silently leaving every local_path on the old root.
     const downloads = db
       .prepare(
-        "SELECT rowid, release_id AS releaseId, local_path AS localPath FROM downloads WHERE local_path IS NOT NULL AND local_path LIKE ?",
+        "SELECT id, release_id AS releaseId, local_path AS localPath FROM downloads WHERE local_path IS NOT NULL AND local_path LIKE ?",
       )
-      .all(`${prefix}%`) as { rowid: number; releaseId: number; localPath: string }[];
+      .all(`${prefix}%`) as { id: number; releaseId: number; localPath: string }[];
     for (const row of downloads) {
       const next = `${to}/${row.localPath.slice(prefixLen)}`;
-      db.prepare("UPDATE downloads SET local_path = ? WHERE rowid = ?").run(next, row.rowid);
+      db.prepare("UPDATE downloads SET local_path = ? WHERE id = ?").run(next, row.id);
       touched.add(row.releaseId);
     }
   });

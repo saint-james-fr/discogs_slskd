@@ -72,6 +72,167 @@
 .empty-state button {
   margin-top: 4px;
 }
+
+/* While a page switch is in flight. Rows reuse the list's own grid — same row height, same columns, same density
+   class — so the placeholder spans the page at any width and the real rows land exactly where the bones were. */
+.page-skeleton {
+  --skeleton-fill: color-mix(in srgb, var(--fg-2) 14%, transparent);
+  --row-h: 52px;
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.page-skeleton.compact {
+  --row-h: 36px;
+  --col-cover: 24px;
+}
+
+.page-skeleton-row {
+  display: grid;
+  grid-template-columns:
+    var(--col-check, 26px)
+    var(--col-cover, 36px)
+    minmax(0, 1fr)
+    var(--col-state, 176px)
+    var(--col-act, 136px);
+  align-items: center;
+  column-gap: 10px;
+  min-height: var(--row-h);
+  padding: 0 6px;
+}
+
+/* Each cell keeps its column's width, so the bones stretch with the page instead of sitting in a fixed block. */
+.skel-cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skel-bar {
+  height: 10px;
+  border-radius: 6px;
+  background: var(--skeleton-fill);
+  animation: page-skeleton-pulse 1.4s var(--ease-in-out) infinite;
+}
+
+.skel-check {
+  height: 16px;
+  width: 16px;
+  justify-self: center;
+  border-radius: 4px;
+  background: var(--skeleton-fill);
+  animation: page-skeleton-pulse 1.4s var(--ease-in-out) infinite;
+}
+
+.skel-cover {
+  width: var(--col-cover, 36px);
+  height: var(--col-cover, 36px);
+  border-radius: 6px;
+  background: var(--skeleton-fill);
+  animation: page-skeleton-pulse 1.4s var(--ease-in-out) infinite;
+}
+
+/* The title bar stops short of the column edge on purpose: a bar that fills its track reads as a rule, not text. */
+.skel-title {
+  width: min(100%, 34ch);
+}
+
+.skel-meta {
+  width: min(60%, 22ch);
+  opacity: 0.7;
+}
+
+.skel-state {
+  gap: 5px;
+}
+
+.skel-state .skel-bar {
+  width: 70%;
+}
+
+.skel-detail {
+  width: 90%;
+  height: 8px;
+  opacity: 0.7;
+}
+
+.skel-act {
+  align-items: flex-end;
+}
+
+.skel-button {
+  width: 96px;
+  height: 26px;
+  border-radius: var(--r-sm, 6px);
+}
+
+/* Later rows pulse out of phase, so the block reads as one moving surface instead of sixty blinking bars. */
+.page-skeleton-row:nth-child(even) .skel-bar,
+.page-skeleton-row:nth-child(even) .skel-check,
+.page-skeleton-row:nth-child(even) .skel-cover {
+  animation-delay: 0.18s;
+}
+
+@keyframes page-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Narrow windows: the list rows stack (release-row.css), so the bones do too instead of ellipsing their state. */
+@media (max-width: 640px) {
+  .page-skeleton-row {
+    grid-template-columns: var(--col-check, 26px) var(--col-cover, 36px) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "check cover rec rec"
+      "check cover state act";
+    row-gap: 4px;
+    min-height: var(--row-h);
+    align-items: center;
+  }
+
+  .skel-check {
+    grid-area: check;
+    align-self: start;
+    justify-self: start;
+  }
+
+  .skel-cover {
+    grid-area: cover;
+  }
+
+  .skel-rec {
+    grid-area: rec;
+  }
+
+  .skel-state {
+    grid-area: state;
+  }
+
+  .skel-act {
+    grid-area: act;
+    align-items: flex-start;
+  }
+
+  .skel-button {
+    width: 84px;
+    height: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-bar,
+  .skel-check,
+  .skel-cover {
+    animation: none;
+  }
+}
 /* Tokens live in tokens.css. On :root, not body, so form controls inherit one family. */
 :root {
   font-family: var(--sans);

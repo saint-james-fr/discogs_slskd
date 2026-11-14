@@ -42,8 +42,16 @@ const readPositiveInt = (value: string | undefined, fallback: number, name: stri
   return parsed;
 };
 
+// A value coming from .env. Older builds wrote quoted paths, and `process.loadEnvFile` passes the quotes through
+// unchanged, so they are stripped here: a path must never reach an fs call with a leading `"`.
+const readEnv = (env: NodeJS.ProcessEnv, name: string): string => {
+  const raw = env[name]?.trim() ?? "";
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) return raw.slice(1, -1).replace(/\\"/g, '"');
+  return raw;
+};
+
 const requireEnv = (env: NodeJS.ProcessEnv, name: string): string => {
-  const value = env[name]?.trim() ?? "";
+  const value = readEnv(env, name);
   if (value === "") {
     throw new Error(`${name} is required when SLSKD_API_KEY is set`);
   }
@@ -78,11 +86,11 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     // hard deadline for a search is twice this plus 10 s, to allow for the queue before the window starts.
     searchTimeoutMs: readPositiveInt(env["SEARCH_TIMEOUT_MS"], 15_000, "SEARCH_TIMEOUT_MS"),
     slskd: slskdEnabled ? { baseUrl: env["SLSKD_URL"] ?? "http://127.0.0.1:5030", apiKey } : null,
-    downloadsDir: slskdEnabled ? requireEnv(env, "SLSKD_DOWNLOADS_HOST_DIR") : (env["SLSKD_DOWNLOADS_HOST_DIR"] ?? ""),
-    incompleteDir: slskdEnabled ? requireEnv(env, "SLSKD_INCOMPLETE_HOST_DIR") : (env["SLSKD_INCOMPLETE_HOST_DIR"] ?? ""),
+    downloadsDir: slskdEnabled ? requireEnv(env, "SLSKD_DOWNLOADS_HOST_DIR") : readEnv(env, "SLSKD_DOWNLOADS_HOST_DIR"),
+    incompleteDir: slskdEnabled ? requireEnv(env, "SLSKD_INCOMPLETE_HOST_DIR") : readEnv(env, "SLSKD_INCOMPLETE_HOST_DIR"),
     // Not required: the setup wizard keeps this one in the database, not in .env, so a fresh install has no
     // value here yet. seedRuntimeSettings stores it on first boot, and Settings can change it later.
-    libraryDir: env["LIBRARY_DIR"]?.trim() ?? "",
+    libraryDir: readEnv(env, "LIBRARY_DIR"),
     discogs: discogsEnabled ? { username: discogsUsername, token: discogsToken } : null,
   };
 };

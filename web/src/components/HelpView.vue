@@ -71,6 +71,35 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
     </section>
 
     <section class="help-section">
+      <h2><AppIcon name="bookmark" /> Your Discogs wantlist</h2>
+      <p>
+        <a class="help-link" :href="helpNavHref({ kind: 'wantlist' })" @click="follow({ kind: 'wantlist' })">
+          Wantlist
+        </a>
+        is a second list, beside your collection: the records you saved on Discogs but do not own yet. It comes down
+        with the same Discogs sync as your collection, so there is no separate button to press.
+      </p>
+      <p>
+        A want is never counted as a record you own. The record total, the status tabs and every filter keep describing
+        your collection only; the summary line reports wants beside it instead of adding them in
+        (<em>1,204 of 2,029 records · 37 wanted</em>). A record that is on both lists stays one row, marked
+        <strong>Wanted</strong> with the date Discogs recorded, and it appears in both places.
+      </p>
+      <p>
+        The Wantlist page uses the same tabs and filters as your collection, but the wording says what a want is: what
+        still needs a search, and what is already <strong>On disk</strong>. You can search and download from there
+        exactly as you would from the collection. A want that lands on disk stays on the list marked
+        <em>On disk</em> — the app will not take it off for you, because only you decide when you are done with it.
+        Clear it on Discogs and the next sync mirrors that here.
+      </p>
+      <p>
+        Opening a wanted record shows “On your Discogs wantlist since …” with a
+        <strong>Remove from wantlist</strong> button. That removal is local: darksoulseek has never written to your
+        Discogs account, so the next sync puts the want back until you remove it on Discogs itself.
+      </p>
+    </section>
+
+    <section class="help-section">
       <h2><AppIcon name="music" /> Best candidates and quality</h2>
       <p>
         A search usually turns up more than one upload. The app ranks them by how many Discogs tracks each folder actually
@@ -129,15 +158,26 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         until you choose or the hunt clearly has one full folder at the top.
       </p>
       <p>
-        If you queue a partial mix and only part of the album lands in your library, the release stays in
+        Short albums in your collection open with a <strong>Tracklist</strong> panel on the release page: one row per
+        Discogs position, what is on disc, and what a peer could still supply. On the collection list the row stays
+        <strong>Open folder</strong> and only shows the count (<em>3 of 11 tracks</em>) — there is no Download missing
+        button there.
+      </p>
+      <p>
         <a
           class="help-link"
           :href="helpNavHref({ kind: 'needs-you', lane: 'incomplete_album' })"
           @click="follow({ kind: 'needs-you', lane: 'incomplete_album' })"
-        >Still missing tracks</a>
-        until every track is filed or you dismiss it. A cherry-pick partial only counts the
-        <strong>tracks you selected</strong> toward that lane, not the whole Discogs listing. Folder downloads of an
-        incomplete copy do not use that lane—you picked that folder as-is.
+        >Incomplete tracklist</a>
+        is one list of every album in your library that is short of its Discogs tracklist. Albums you already committed
+        to (a partial mix or a cherry-pick) come first; albums you accepted as a shorter folder are listed below them
+        with an <strong>Add to Incomplete tracklist</strong> button. Open any row to reach the Tracklist panel and queue
+        or hunt only the missing positions. An album with no files on disk at all is a download problem, not an
+        incomplete tracklist, so it appears under Needs you → Out of retries instead.
+      </p>
+      <p>
+        A release leaves the list once every wanted track is in your library, or when you dismiss it. A cherry-pick
+        partial only counts the <strong>tracks you selected</strong>, not the whole Discogs listing.
       </p>
     </section>
 
@@ -186,6 +226,16 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         </a>.
         Turn auto off to change the filter. If the disk space guard trips, auto pauses until there is room again; you can
         still start hunts manually from the collection.
+      </p>
+      <p>
+        Auto only touches your collection by default. The <strong>Include wantlist</strong> switch on that page widens
+        it to your
+        <a class="help-link" :href="helpNavHref({ kind: 'wantlist' })" @click="follow({ kind: 'wantlist' })">
+          Discogs wantlist
+        </a>
+        as well, so unattended runs can go after records you saved but never bought. It stays off until you turn it on,
+        and it composes with the scope you already set rather than replacing it. You can flip it while auto is running;
+        it applies on the next pass.
       </p>
     </section>
 

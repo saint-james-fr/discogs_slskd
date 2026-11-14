@@ -184,9 +184,17 @@ const runDiscogs = async (job: "enrich" | "sync" | "sync-full"): Promise<void> =
       discogsNotice.value = `${summary.updated} updated, ${summary.unchanged} already current, over ${summary.pages} page(s).`;
     } else {
       const summary = await syncFromDiscogs(job === "sync-full");
+      // The wantlist is part of the same sync, so it is reported in the same line rather than as a second run the
+      // user would have to remember to start.
+      const wanted =
+        summary.wantlist === undefined
+          ? ""
+          : ` · wantlist: ${summary.wantlist.added} added, ${summary.wantlist.removed} removed, ` +
+            `${summary.wantlist.unchanged} unchanged`;
       discogsNotice.value =
         `${summary.inserted} added, ${summary.refreshed} refreshed, ` +
-        `${summary.updated} with new metadata, over ${summary.requests} request(s).`;
+        `${summary.updated} with new metadata, over ${summary.requests + (summary.wantlist?.requests ?? 0)} request(s)` +
+        `${wanted}.`;
     }
   } catch (error) {
     discogsError.value = errorMessageFor(error, "Discogs request failed.");
@@ -547,13 +555,14 @@ const save = async (): Promise<void> => {
   }
 };
 
-// The disk fills while the app runs, so this is asked again on demand rather than polled.
+// The disk fills while the app runs, so this is asked again on demand rather than polled. Settings is where a user
+// looks when a folder misbehaves, so this is the deep read: it probes each volume instead of trusting the cache.
 const refreshDisk = async (): Promise<void> => {
   if (isCheckingDisk.value) return;
   isCheckingDisk.value = true;
   diskCheckError.value = null;
   try {
-    diskReport.value = await fetchDiskSpace();
+    diskReport.value = await fetchDiskSpace(true);
   } catch (error) {
     diskCheckError.value = errorMessageFor(error, "The disk could not be read.");
   } finally {

@@ -6,6 +6,7 @@ defineOptions({ inheritAttrs: false });
 
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { formatDuration, formatSpeed } from "../format.ts";
+import AppIcon from "./AppIcon.vue";
 import ManualSearchForm from "./ManualSearchForm.vue";
 import MovesOnCountdown from "./MovesOnCountdown.vue";
 import {
@@ -28,6 +29,9 @@ const props = defineProps<{
   bestCandidateAction?: boolean;
   downloadBusy?: boolean;
   compact?: boolean;
+  /** Replaces the row's own action (Incomplete tracklist offers "Add to Incomplete tracklist" on rows not on the list yet). */
+  overrideActionLabel?: string;
+  overrideActionDisabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -41,7 +45,7 @@ const emit = defineEmits<{
   downloadBest: [];
   resolve: [];
   retry: [];
-  fillGap: [];
+  overrideAction: [];
 }>();
 
 const attrs = useAttrs();
@@ -209,9 +213,6 @@ const onPrimaryAction = (): void => {
     case "open_folder":
       emit("openFolder");
       break;
-    case "fill_gap":
-      emit("fillGap");
-      break;
     case "review":
       emit("review");
       break;
@@ -226,7 +227,6 @@ const PRIMARY_ACTION_KINDS = new Set([
   "take_anyway",
   "compare",
   "try_peer",
-  "fill_gap",
 ]);
 
 const actionButtonClass = computed(() =>
@@ -293,9 +293,19 @@ const actionBlockReason = computed(() => actionEligibility.value?.reason ?? null
         />
       </span>
 
-      <span class="rec" :class="{ 'opens-review': selectable && reviewOnRowClick }" @click="onTitleClick">
+        <span class="rec" :class="{ 'opens-review': selectable && reviewOnRowClick }" @click="onTitleClick">
         <span class="rec-title" :title="`${item.artist} — ${item.title}`"><strong>{{ item.artist }}</strong> — {{ item.title }}</span>
-        <span v-if="discogsLine" class="rec-meta" :title="discogsLine">{{ discogsLine }}</span>
+        <span class="rec-meta" :title="discogsLine">{{ discogsLine }}</span>
+        <!-- Wanted, with the date Discogs recorded. Shown in both scopes: a record you own and still want is a
+             normal thing to see, and hiding the marker there would make the two lists look unrelated. -->
+        <span
+          v-if="item.wantlistAddedAt !== null"
+          class="rec-wanted"
+          :title="`On your Discogs wantlist since ${item.wantlistAddedAt.slice(0, 10)}`"
+        >
+          <AppIcon name="bookmark" />
+          Wanted
+        </span>
       </span>
 
       <span class="state">
@@ -323,7 +333,16 @@ const actionBlockReason = computed(() => actionEligibility.value?.reason ?? null
 
       <span class="act">
         <button
-          v-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded' || item.next.kind === 'review')"
+          v-if="overrideActionLabel"
+          type="button"
+          class="primary compact btn-text"
+          :disabled="overrideActionDisabled"
+          @click.prevent.stop="emit('overrideAction')"
+        >
+          {{ overrideActionLabel }}
+        </button>
+        <button
+          v-else-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded' || item.next.kind === 'review')"
           type="button"
           :class="actionButtonClass"
           :disabled="actionDisabled"

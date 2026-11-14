@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { SEARCHABLE_STATUSES } from "../batches/batch-runner.ts";
 import { RELEASE_STATUS, type ReleaseStatus } from "../db/schema.ts";
 import { selectionWhere, type SelectionFilter } from "../releases/list-releases.ts";
+import type { AutoHuntSettings } from "../settings/auto-hunt-settings.ts";
 
 /**
  * What auto hunts on its own: releases it has never searched. A release that came back `no_good_match` or `failed`
@@ -11,10 +12,33 @@ import { selectionWhere, type SelectionFilter } from "../releases/list-releases.
  */
 const AUTO_HUNT_DEFAULT_HUNT_STATUSES: readonly ReleaseStatus[] = [RELEASE_STATUS.not_searched];
 
+/**
+ * The scope Auto Hunt actually works in. "Include wantlist" is a scope change, not a filter change: it is applied
+ * here, at the one point every selection and count passes through, so nothing else has to know the setting exists
+ * and the persisted filter never carries it (R24, KTD6). Read fresh by the caller, so flipping it applies to the
+ * next top-up without a restart.
+ */
+export const effectiveAutoHuntFilter = (settings: AutoHuntSettings): SelectionFilter =>
+  settings.includeWantlist ? { ...settings.filter, wantlist: true } : settings.filter;
+
 /** Collection scope (decades, genres, …) without the status tab — used when a hunt finishes and status moves on. */
-export const scopeWithoutStatus = (filter: SelectionFilter): SelectionFilter => {
+const scopeWithoutStatus = (filter: SelectionFilter): SelectionFilter => {
   const { status: _s, statuses: _ss, ...rest } = filter;
   return rest;
+};
+
+/** The ids the download sweep may consider, resolved through the filter's own scope so a wanted record that auto
+ * already hunted can be downloaded when include-wantlist is on. */
+export const downloadCandidateIds = (db: DatabaseSync, filter: SelectionFilter, limit: number): number[] => {
+  const { where, params } = selectionWhere({ ...filter, statuses: downloadStatusesForAuto(filter) });
+  const rows = db
+    .prepare(
+      `SELECT release_id FROM releases ${where}
+       ORDER BY artist_normalized COLLATE NOCASE, title COLLATE NOCASE, release_id
+       LIMIT ?`,
+    )
+    .all(...params, limit) as { release_id: number }[];
+  return rows.map((row) => row.release_id);
 };
 
 export const releaseMatchesScope = (db: DatabaseSync, releaseId: number, filter: SelectionFilter): boolean =>

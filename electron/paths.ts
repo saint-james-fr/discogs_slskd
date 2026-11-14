@@ -22,7 +22,4 @@ export const serverPidFile = (): string => join(dataDir(), ".server.pid");
 
 export const trayIcon = (): string => join(resourcesDir(), "darksoulseek", "darksoulseek-Template.png");
 
-// A fixed stack name, so an update restarts the same containers instead of starting a second set beside them.
-export const composeProject = "darksoulseek";
-
 export const appPort = 3847;

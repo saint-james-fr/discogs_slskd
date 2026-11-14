@@ -4,6 +4,7 @@ import { isInboxLaneName, type InboxLane } from "../../src/releases/inbox-lanes.
 
 export type AppView =
   | "library"
+  | "wantlist"
   | "hunt"
   | "needs-you"
   | "handling"
@@ -17,6 +18,7 @@ export type HuntStage = "queue" | "transfers" | "auto";
 
 export const VIEW_TITLES: Record<AppView, string> = {
   library: "Library",
+  wantlist: "Wantlist",
   hunt: "Hunt",
   "needs-you": "Needs you",
   handling: "Handling",
@@ -29,6 +31,7 @@ export const VIEW_TITLES: Record<AppView, string> = {
 
 const VIEW_PATHS: Record<AppView, string> = {
   library: "/",
+  wantlist: "/wantlist",
   hunt: "/hunt",
   "needs-you": "/needs-you",
   handling: "/handling",
@@ -163,6 +166,8 @@ export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
     switch (legacy) {
       case "library":
         return pathOf("library");
+      case "wantlist":
+        return pathOf("wantlist");
       case "hunt":
         return pathOfHuntStage(path === "/downloads" ? "transfers" : "queue");
       case "needs-you":

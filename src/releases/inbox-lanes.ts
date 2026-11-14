@@ -29,7 +29,7 @@ export const INBOX_LANES: readonly InboxLane[] = [
 
 // Backlog, not an alarm: the hunt ran and found nothing, so it is listed but never added to the Needs-you
 // badge. A lane of hundreds of settled records would drown the rows that actually need a decision.
-export const BACKLOG_LANES: ReadonlySet<InboxLane> = new Set(["searched_no_match"]);
+const BACKLOG_LANES: ReadonlySet<InboxLane> = new Set(["searched_no_match"]);
 
 export const isInboxLaneName = (value: string): value is InboxLane =>
   (INBOX_LANES as readonly string[]).includes(value);
@@ -39,6 +39,7 @@ export type InboxCounts = {
   contested: number;
   below_floor: number;
   incomplete_album: number;
+  incomplete_album_addable: number;
   search_failed: number;
   download_gave_up: number;
   handling: number;

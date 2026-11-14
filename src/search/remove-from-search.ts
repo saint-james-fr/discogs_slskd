@@ -5,7 +5,7 @@ import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
 
 // Waiting for a search, being searched, or with candidates to pick from. Later statuses are past the search.
-export const REMOVABLE_STATUSES: readonly ReleaseStatus[] = [
+const REMOVABLE_STATUSES: readonly ReleaseStatus[] = [
   RELEASE_STATUS.search_queued,
   RELEASE_STATUS.searching,
   RELEASE_STATUS.candidates_found,

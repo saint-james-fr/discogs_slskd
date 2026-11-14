@@ -70,6 +70,7 @@ const fakeClient = (pages: DiscogsCollectionPage[], folders = { id: 1, name: "Un
       if (response === undefined) throw new Error(`No page ${input.page} in the fake`);
       return response;
     },
+    fetchWantlistPage: async () => ({ pagination: { page: 1, pages: 1, per_page: 100, items: 0 }, wants: [] }),
     fetchRelease: async (releaseId) => ({ id: releaseId, tracklist: [] }),
     searchReleases: async () => [],
     fetchFolders: async () => [folders],
@@ -351,6 +352,9 @@ describe("Discogs enrichment and sync", () => {
     it("propagates the Discogs status", async () => {
       const client: DiscogsClient = {
         fetchCollectionPage: async () => {
+          throw new DiscogsError("Discogs GET failed with HTTP 401", 401);
+        },
+        fetchWantlistPage: async () => {
           throw new DiscogsError("Discogs GET failed with HTTP 401", 401);
         },
         fetchRelease: async (releaseId) => ({ id: releaseId, tracklist: [] }),

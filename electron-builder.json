@@ -12,9 +12,7 @@
   "extraResources": [
     { "from": "dist/server", "to": "server" },
     { "from": "dist/web", "to": "web" },
-    { "from": "dist/ffmpeg", "to": "ffmpeg" },
-    { "from": "dist/slskd", "to": "slskd" },
-    { "from": "electron/assets/darksoulseek", "to": "darksoulseek" }
+    { "from": "electron/assets/darksoulseek", "to": "darksoulseek", "filter": ["**/*", "!README.md"] }
   ],
   "mac": {
     "icon": "electron/assets/darksoulseek/darksoulseek.icns",

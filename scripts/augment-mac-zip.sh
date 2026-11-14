@@ -2,7 +2,6 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-readme="$root/electron/dist-readme/README.txt"
 
 zip="$(ls -t "$root"/release/darksoulseek-*-arm64-mac.zip 2>/dev/null | head -1)"
 if [[ -z "$zip" ]]; then
@@ -10,14 +9,4 @@ if [[ -z "$zip" ]]; then
   exit 1
 fi
 
-if [[ ! -f "$readme" ]]; then
-  echo "Missing $readme" >&2
-  exit 1
-fi
-
-(
-  cd "$(dirname "$readme")"
-  zip -q -u "$zip" "$(basename "$readme")"
-)
-
-echo "Bundled $(basename "$readme") in $(basename "$zip")"
+bash "$root/scripts/bundle-readme.sh" "$zip" "$root/electron/dist-readme/README.txt"

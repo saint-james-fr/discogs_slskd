@@ -16,6 +16,21 @@ export type LiveChange =
 
 export type LiveChangeKind = LiveChange["kind"];
 
+// The reads behind the rail counts cache themselves between changes: the waiting-lane ranking costs ~100 ms and the
+// Still missing table scans every downloaded album, and the counts are asked for on every load, nav and inbox read.
+// A change to a release, a search, candidates or files is exactly what can move them, so the cache is dropped here,
+// where every such write already announces itself (see .cursor/rules/live-updates-events.mdc). Settings edits do not
+// emit, so they clear it through clearCachedReads directly.
+const cachedReadInvalidators: (() => void)[] = [];
+
+export const registerCachedReadInvalidator = (invalidate: () => void): void => {
+  cachedReadInvalidators.push(invalidate);
+};
+
+export const clearCachedReads = (): void => {
+  for (const invalidate of cachedReadInvalidators) invalidate();
+};
+
 export type ChangePublisher = (change: LiveChange) => Promise<void>;
 
 // Until the server installs a publisher, changes are dropped. The server installs one at startup, and tests install a recorder.
@@ -29,6 +44,7 @@ export const setChangePublisher = (next: ChangePublisher): void => {
 // The console is deliberate here: this IS the fallback path a database-backed logger would call, so it must not
 // depend on the database it is reporting about.
 export const emitChange = (change: LiveChange): void => {
+  if (change.kind === "release" || change.kind === "collection") clearCachedReads();
   const publish = async (): Promise<void> => publisher(change);
   publish().catch((error: unknown) => {
     console.error(`Live update not published (${change.kind})`, error);

@@ -4,7 +4,7 @@ import type { CollectionRecord } from "../import/parse-collection-csv.ts";
 import { stripDiscogsSuffix } from "../import/normalize.ts";
 
 // The columns the collection itself owns: everything a CSV row carries, and nothing a search or download writes.
-export const COLLECTION_COLUMNS = [
+const COLLECTION_COLUMNS = [
   "catalog_number",
   "artist",
   "artist_normalized",

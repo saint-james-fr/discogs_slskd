@@ -4,7 +4,7 @@ import { MAX_BATCH_CHUNK } from "../batches/start-chunked.ts";
 import { selectionWhere, type SelectionFilter } from "./list-releases.ts";
 
 /** Per-request cap for APIs that resolve a filter to ids without chunking (see auto hunt top-up). */
-export const MAX_BATCH_REQUEST = MAX_BATCH_CHUNK;
+const MAX_BATCH_REQUEST = MAX_BATCH_CHUNK;
 
 export type Selection = {
   ids: number[];

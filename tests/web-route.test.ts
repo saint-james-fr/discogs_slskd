@@ -18,11 +18,20 @@ import {
   type AppView,
 } from "../web/src/route.ts";
 
-const VIEWS: AppView[] = ["library", "hunt", "needs-you", "handling", "search", "help", "stats", "settings"];
+// "wantlist" is its own page under Library, not a filter on the collection: it round-trips like every other view.
+const VIEWS: AppView[] = ["library", "wantlist", "hunt", "needs-you", "handling", "search", "help", "stats", "settings"];
 
 describe("parseRoute", () => {
   it("round-trips every view through its path", () => {
     for (const view of VIEWS) expect(parseRoute(pathOf(view))).toBe(view);
+  });
+
+  it("gives the wantlist its own address under the library", () => {
+    expect(pathOf("wantlist")).toBe("/wantlist");
+    expect(parseRoute("/wantlist")).toBe("wantlist");
+    expect(parseRoute("/wantlist/")).toBe("wantlist");
+    // Distinct from the collection page, so back and forward treat them as two destinations.
+    expect(parseRoute("/")).toBe("library");
   });
 
   it("ignores a trailing slash", () => {

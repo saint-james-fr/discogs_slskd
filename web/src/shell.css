@@ -275,6 +275,11 @@ body {
   color: var(--success);
 }
 
+.rail .count.soft {
+  color: var(--muted);
+  font-weight: 500;
+}
+
 /* Menu button: only the narrow top bar uses it (responsive.css decides when it shows).
    styles.css excludes it from the global `button:not(.rail-parent)` chrome. */
 .rail-toggle {

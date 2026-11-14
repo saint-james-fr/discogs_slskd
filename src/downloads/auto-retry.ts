@@ -18,7 +18,7 @@ const AUTO_RETRY_PACE_MS = 1_000;
 const exhaustedCount = (settings: AutoRetrySettings): number => settings.maxAttempts + 1;
 
 // Auto-retry at 5 min burned the whole budget in hours while peers sat on the offline skip list.
-export const RECOMMENDED_AUTO_RETRY_MINUTES = 15;
+const RECOMMENDED_AUTO_RETRY_MINUTES = 15;
 
 type FailedRow = {
   release_id: number;

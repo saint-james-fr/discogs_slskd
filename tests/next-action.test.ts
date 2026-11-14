@@ -143,23 +143,16 @@ describe("computeNextAction", () => {
       expect(next.tone).toBe("warn");
     });
 
-    it("offers the fix instead of a dead end when a source can still fill the gap", () => {
-      const next = downloaded({ coveredTracks: 1, albumTracks: 3, canFillGap: true });
-      expect(next.kind).toBe("fill_gap");
-      expect(next.detail).toBe("1 of 3 tracks");
-      expect(next.label).toBe("Download missing");
-      expect(next.tone).toBe("warn");
-    });
-
-    it("keeps Open folder when no source holds the missing tracks", () => {
-      const next = downloaded({ coveredTracks: 1, albumTracks: 3, canFillGap: false });
+    it("keeps Open folder when the album is short", () => {
+      const next = downloaded({ coveredTracks: 1, albumTracks: 3 });
       expect(next.kind).toBe("open_folder");
+      expect(next.detail).toBe("1 of 3 tracks");
       expect(next.label).toBe("Open folder");
       expect(next.tone).toBe("warn");
     });
 
-    it("never offers a gap action on a complete album", () => {
-      const next = downloaded({ coveredTracks: 3, albumTracks: 3, canFillGap: true });
+    it("never nags on a complete album", () => {
+      const next = downloaded({ coveredTracks: 3, albumTracks: 3 });
       expect(next.kind).toBe("open_folder");
       expect(next.detail).toBe("3 tracks");
       expect(next.tone).toBe("ok");

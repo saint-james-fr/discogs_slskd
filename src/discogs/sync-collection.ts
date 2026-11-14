@@ -8,6 +8,7 @@ import type { DiscogsClient } from "./client.ts";
 import { fieldIdsOf, toCollectionRecord, type CollectionRecordContext } from "./map-item.ts";
 import { writeCollectionFields } from "./write-fields.ts";
 import { writeDiscogsMetadata } from "./write-metadata.ts";
+import { syncWantlist, type SyncWantlistSummary } from "./sync-wantlist.ts";
 
 export type SyncSummary = {
   requests: number;
@@ -17,6 +18,8 @@ export type SyncSummary = {
   unchanged: number;
   // Existing rows whose artist, title, label, format, year, folder or collection fields changed.
   refreshed: number;
+  // The wantlist half. Absent when the caller skipped it.
+  wantlist?: SyncWantlistSummary;
 };
 
 export type SyncInput = {
@@ -25,6 +28,8 @@ export type SyncInput = {
   now?: () => Date;
   // Walks every page instead of stopping at the first known one, so a record added long ago is still found.
   full?: boolean;
+  // Off when a caller wants the collection only. The route leaves it on, so one button keeps both in step.
+  wantlist?: boolean;
 };
 
 const DEFAULT_MAX_PAGES = 200;
@@ -77,7 +82,15 @@ export const syncCollection = async (db: DatabaseSync, input: SyncInput): Promis
   }
 
   if (inserted > 0 || updated > 0 || refreshed > 0) emitChange({ kind: "collection" });
-  return { requests, inserted, updated, unchanged, refreshed };
+
+  // After the collection, so a record on both lists is one row with both flags (R7). A wantlist failure must not
+  // undo a collection pass that already committed, so it is reported, not thrown.
+  const wantlist =
+    input.wantlist === false
+      ? undefined
+      : await syncWantlist(db, { client: input.client, ...(full ? { full } : {}) });
+
+  return { requests, inserted, updated, unchanged, refreshed, ...(wantlist !== undefined ? { wantlist } : {}) };
 };
 
 // Folder names and custom field ids, both of which a collection item only carries by id. A collection whose

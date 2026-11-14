@@ -1,5 +1,5 @@
 // index.html copies this key so a saved choice applies before the first paint.
-export const THEME_KEY = "discogs_slskd.theme";
+const THEME_KEY = "discogs_slskd.theme";
 
 export const THEME_CHOICES = ["system", "light", "dark"] as const;
 export type ThemeChoice = (typeof THEME_CHOICES)[number];

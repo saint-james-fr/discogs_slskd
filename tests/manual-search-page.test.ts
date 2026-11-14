@@ -52,6 +52,7 @@ const fakeDiscogs = (found: DiscogsRelease | null) => {
   const fetched: number[] = [];
   const client: DiscogsClient = {
     fetchCollectionPage: async () => ({ pagination: { page: 1, pages: 1, per_page: 100, items: 0 }, releases: [] }),
+    fetchWantlistPage: async () => ({ pagination: { page: 1, pages: 1, per_page: 100, items: 0 }, wants: [] }),
     fetchFolders: async () => [],
     fetchFields: async () => [],
     fetchRelease: async (releaseId) => {
@@ -221,6 +222,7 @@ describe("manual search page", () => {
   it("picks the Discogs suggestion that matches the typed words, not simply the first", async () => {
     const client: DiscogsClient = {
       fetchCollectionPage: async () => ({ pagination: { page: 1, pages: 1, per_page: 100, items: 0 }, releases: [] }),
+      fetchWantlistPage: async () => ({ pagination: { page: 1, pages: 1, per_page: 100, items: 0 }, wants: [] }),
       fetchFolders: async () => [],
       fetchFields: async () => [],
       fetchRelease: async (releaseId) => discogsRelease(releaseId, "Kerri Chandler", "Track 1 Revisited"),

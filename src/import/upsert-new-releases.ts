@@ -10,6 +10,12 @@ export type UpsertNewReleasesResult = {
   skipped: number;
 };
 
+export type UpsertNewReleasesOptions = {
+  // 1 for a collection record, 0 for a want. A want is a record the user does not hold, and every collection
+  // count reads this flag, so marking it 1 would count it as owned. Defaults to 1: the collection is the rule.
+  inCollection?: 0 | 1;
+};
+
 // "Pink Floyd" from "Pink Floyd (2)". Discogs disambiguates artist names with a numeric suffix.
 const normalizeArtist = (artist: string): string => stripDiscogsSuffix(artist);
 
@@ -20,15 +26,17 @@ export const upsertNewReleases = (
   db: DatabaseSync,
   records: readonly CollectionRecord[],
   importedAt: string,
+  options: UpsertNewReleasesOptions = {},
 ): UpsertNewReleasesResult => {
   const exists = db.prepare("SELECT 1 AS present FROM releases WHERE release_id = ?");
+  const inCollection = options.inCollection ?? 1;
   const insert = db.prepare(`
     INSERT INTO releases (
       release_id, catalog_number, artist, artist_normalized, title, label, format,
       released_year, rating, collection_folder, date_added,
       media_condition, sleeve_condition, collection_notes,
-      status, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      status, in_collection, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   let inserted = 0;
@@ -55,6 +63,8 @@ export const upsertNewReleases = (
       record.sleeveCondition,
       record.collectionNotes,
       RELEASE_STATUS.not_searched,
+      // A want is not a record the user holds: the collection counts read this flag (KTD2).
+      inCollection,
       importedAt,
       importedAt,
     );

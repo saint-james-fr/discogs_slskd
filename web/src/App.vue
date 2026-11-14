@@ -35,6 +35,7 @@ import {
   fetchFacetSummary,
   fetchInboxCounts,
   fetchReleases,
+  fetchReleasesIfChanged,
   cancelBulkJob,
   fetchWorkQueue,
   type EnqueueBulkResult,
@@ -85,6 +86,7 @@ import {
 import {
   NEEDS_YOU_LANES,
   countForNeedsYouLane,
+  railCountForNeedsYouLane,
   defaultNeedsYouLane,
   needsYouLaneLabel,
 } from "./needs-you-lanes.ts";
@@ -117,6 +119,8 @@ import CommandPalette from "./components/CommandPalette.vue";
 import type { CommandItem } from "./components/CommandPalette.vue";
 import ToastHost from "./components/ToastHost.vue";
 import { createToastApi, provideToast } from "./composables/use-toast.ts";
+import { beginPageLoad, endPageLoad, pageSwitching } from "./composables/use-page-loading.ts";
+import PageSkeleton from "./components/PageSkeleton.vue";
 import { useVirtualWindowList } from "./use-virtual-window-list.ts";
 import { useListDensity } from "./use-list-density.ts";
 import ListActionBar from "./components/ListActionBar.vue";
@@ -201,6 +205,9 @@ const letterFilter = ref(initialQuery.query.letter);
 // Narrows the Collection to albums on disk that are short of their tracklist. It sits beside the status tabs
 // rather than in the lane list: the user comes back to it from the In library tab, it is not a destination.
 const coverageFilter = ref<CoverageFilter | undefined>(initialQuery.query.coverage);
+// The Wantlist is its own page (view === "wantlist"), not a switch inside Library. Every read and every count then
+// keys off the view, so the two lists cannot disagree about which scope they are showing.
+const wantlistFilter = computed(() => view.value === "wantlist");
 const sortKey = ref<SortKey>(initialQuery.query.sort);
 
 const items = ref<ReleaseListItem[]>([]);
@@ -211,10 +218,14 @@ const waitingTotal = ref(0);
 const waitingLoaded = ref(false);
 const waitingGroupCounts = ref<ListReleasesResult["huntQueueCounts"]>();
 const counts = ref<ListReleasesResult["counts"] | null>(null);
+// The wantlist's own status split. The collection `counts` never describe wants, so the scope keeps its own.
+const wantlistCounts = ref<Record<ReleaseStatus, number> | null>(null);
 const decadeCounts = ref<Record<string, number>>({});
 const genreCounts = ref<Record<string, number>>({});
 const styleCounts = ref<Record<string, number>>({});
 const collectionTotal = ref(0);
+// Records on the Discogs wantlist, owned or not. Shown beside the record total, never added to it.
+const wantlistTotal = ref(0);
 // How many albums on disk are short of their tracklist. Null until the first list read, and on views that do
 // not compute it, so the tab simply does not appear rather than claiming zero.
 const shortAlbumCount = ref<number | null>(null);
@@ -248,6 +259,7 @@ const inboxCounts = ref<InboxCounts>({
   contested: 0,
   below_floor: 0,
   incomplete_album: 0,
+  incomplete_album_addable: 0,
   search_failed: 0,
   download_gave_up: 0,
   searched_no_match: 0,
@@ -322,6 +334,13 @@ const adoptInboxItems = (loaded: ReleaseListItem[], total: number): void => {
   inboxLaneTotal.value = total;
 };
 const inboxLaneTotalPages = computed(() => Math.max(1, Math.ceil(inboxLaneTotal.value / pageSize.value)));
+// A lane read landing is what a lane click was waiting for. Any other reload of Needs you arrives after the page was
+// already ready, so nothing was waiting on it. Either way this is the overlay's off switch for that read: dropping
+// the skeleton is what used to be forgotten here, and the app sat under a blank sheet until the ceiling fired.
+const onNeedsYouSettled = (): void => {
+  needsYouDataFresh.value = true;
+  endPageLoad();
+};
 
 const releaseItemsById = computed(() => {
   const map = new Map<number, ReleaseListItem>();
@@ -366,6 +385,11 @@ const volumePathsNotice = ref<string | null>(null);
 const volumePathsLastCheckAt = ref(0);
 const VOLUME_PATHS_IDLE_MS = 30_000;
 
+// The volume banner follows the server's `paths` live event (see the live subscription below): the download poll
+// runs every few seconds, probes the volumes and emits only when the state flips. Reading it over HTTP here as well
+// used to fire on every navigation, and that read is a statfs plus a readdir of each volume on the server's single
+// thread — ~250 ms with the folders on /Volumes, holding every other request on the page behind it. The event is
+// both fresher (it fires the moment a mount drops) and free.
 const loadVolumePaths = async (force = false): Promise<void> => {
   const now = Date.now();
   if (
@@ -376,6 +400,8 @@ const loadVolumePaths = async (force = false): Promise<void> => {
     return;
   }
   volumePathsLastCheckAt.value = now;
+  // The server answers this from its own short-lived disk cache when it can, and never probes the volumes for it:
+  // the probe belongs to the poll, which already reports through the event.
   try {
     const report = await fetchDiskSpace();
     volumePathsNotice.value =
@@ -416,12 +442,42 @@ const isHuntView = computed(() => view.value === "hunt");
 const isHuntQueue = computed(() => isHuntView.value && huntStage.value === "queue");
 const isHuntTransfers = computed(() => isHuntView.value && huntStage.value === "transfers");
 const isHuntAuto = computed(() => isHuntView.value && huntStage.value === "auto");
-const isLibraryView = computed(() => view.value === "library");
+// Both Library pages render the same list, so "is this the release list" covers either one.
+const isLibraryView = computed(() => view.value === "library" || view.value === "wantlist");
 const isNeedsYouView = computed(() => view.value === "needs-you");
 const isHandlingView = computed(() => view.value === "handling");
+
+// Views that load their own data say when the first response for the page now on screen has landed. A lane click
+// marks Needs you stale; switching to any of the others always does, and each stamps its own readiness on arrival.
+// The readiness is also what stops the overlay being raised again by this watcher, so it must be set before the
+// matching endPageLoad: an "end" that arrives while the flag is still false leaves the next render to raise it anew.
+const needsYouDataFresh = ref(false);
+const statsDataFresh = ref(false);
+const handlingDataFresh = ref(false);
+const onStatsLoaded = (): void => {
+  statsDataFresh.value = true;
+  endPageLoad();
+};
+const onHandlingLoaded = (): void => {
+  handlingDataFresh.value = true;
+  endPageLoad();
+};
+const pageFirstLoadsData = (): boolean =>
+  (isNeedsYouView.value && !needsYouDataFresh.value) ||
+  (view.value === "stats" && !statsDataFresh.value) ||
+  (isHandlingView.value && !handlingDataFresh.value);
+// Fires once the view is on screen and has started its own read; the view's "loaded" is what clears it.
+watch(pageFirstLoadsData, (pending) => {
+  if (pending) beginPageLoad(true);
+}, { flush: "post" });
 const isSearchView = computed(() => view.value === "search");
 const isLibraryEmpty = computed(
-  () => isLibraryView.value && hasLoadedOnce.value && collectionTotal.value === 0 && !loading.value,
+  () =>
+    isLibraryView.value &&
+    !wantlistFilter.value &&
+    hasLoadedOnce.value &&
+    collectionTotal.value === 0 &&
+    !loading.value,
 );
 
 // Opening the release that is already open closes its panel.
@@ -596,6 +652,7 @@ const buildQuery = (): ReleasesQuery => {  const query: ReleasesQuery = {
   if (styleFilter.value.length > 0) query.styles = styleFilter.value;
   if (letterFilter.value !== "all") query.letter = letterFilter.value;
   if (coverageFilter.value === "short") query.coverage = "short";
+  if (isLibraryView.value && wantlistFilter.value) query.wantlist = true;
   // Only when no filter is narrowing the list: that is the first load, a reload after a release is filed, and the
   // page a user lands on. A keystroke in the search box or a facet change does not move the count.
   if (isUnfilteredCollectionRead()) query.shortCount = true;
@@ -603,6 +660,27 @@ const buildQuery = (): ReleasesQuery => {  const query: ReleasesQuery = {
   else query.facets = false;
   return query;
 };
+
+// A stable identity for a read's query. Two reads of the same page must produce the same key, and a read whose
+// filters moved on must not — object key order is the caller's, so the key is built explicitly rather than by
+// serializing whatever shape `buildQuery` happened to produce.
+const queryKeyOf = (query: ReleasesQuery): string =>
+  [
+    query.limit,
+    query.offset,
+    query.sort ?? "",
+    query.status ?? "",
+    (query.statuses ?? []).join(","),
+    query.q ?? "",
+    (query.decades ?? []).map(String).join(","),
+    (query.genres ?? []).join("|"),
+    (query.styles ?? []).join("|"),
+    query.letter ?? "",
+    query.coverage ?? "",
+    query.wantlist === true ? "w" : "",
+    query.shortCount === true ? "s" : "",
+    query.facets === true ? "f" : "",
+  ].join("\u0000");
 
 // The current filter state, for the URL and for "search everything matching".
 const currentQuery = (): ListQuery => ({
@@ -613,6 +691,7 @@ const currentQuery = (): ListQuery => ({
   styles: styleFilter.value,
   status: statusFilter.value,
   ...(coverageFilter.value === "short" ? { coverage: "short" as const } : {}),
+  wantlist: wantlistFilter.value,
   sort: sortKey.value,
   page: page.value,
 });
@@ -623,6 +702,14 @@ const writeUrl = (): void => {
   // A release has its own address and no filters of its own. Writing the list's URL here would close it.
   if (reviewReleaseId.value !== null || compareReleaseId.value !== null) return;
   const params = new URLSearchParams();
+  // The filters belong to the library list. Carrying them to another view put "?wantlist=1" on the Auto page and
+  // left it there on the next back-navigation.
+  if (view.value !== "library") {
+    const baseOnly = pathForView();
+    const currentOnly = `${window.location.pathname}${window.location.search}`;
+    if (baseOnly !== currentOnly) window.history.replaceState(null, "", baseOnly);
+    return;
+  }
   const filterSearch = toSearch(currentQuery());
   if (filterSearch.startsWith("?")) {
     const extra = new URLSearchParams(filterSearch.slice(1));
@@ -651,19 +738,18 @@ const syncCanonicalPath = (): void => {
 };
 
 const showHuntStage = (stage: HuntStage): void => {
-  huntStage.value = stage;
-  if (stage === "queue") sortKey.value = defaultSortForHuntQueue();
-  else if (stage === "transfers") sortKey.value = defaultSortForTransfers();
-  if (stage === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
-    statusFilter.value = "all";
-  }
   const path = pathOfHuntStage(stage);
+  // Leaving Hunt for a stage of it: activate resets the defaults itself, AFTER the view is set. Assigning sortKey
+  // and the status tab here first fired their watchers while `view` was still the old one, so they reloaded the old
+  // page's list and activate then reloaded the right one — two reads to land on one stage.
   if (view.value !== "hunt") {
+    huntStage.value = stage;
     window.history.pushState(null, "", path);
     activate("hunt");
     syncDocumentTitle();
     return;
   }
+  applyHuntStageDefaults(stage);
   if (normalizePath(window.location.pathname) !== path) {
     window.history.pushState(null, "", path);
     syncReleaseReviewFromLocation();
@@ -673,40 +759,73 @@ const showHuntStage = (stage: HuntStage): void => {
   void load();
 };
 
+// The stage's own toolbar state. Separate from the navigation above so the defaults are written to the view that is
+// about to read them, never to the one being left.
+const applyHuntStageDefaults = (stage: HuntStage): void => {
+  huntStage.value = stage;
+  if (stage === "queue") sortKey.value = defaultSortForHuntQueue();
+  else if (stage === "transfers") sortKey.value = defaultSortForTransfers();
+  if (stage === "transfers" && !TRANSFER_FILTER_STATUSES.has(statusFilter.value)) {
+    statusFilter.value = "all";
+  }
+};
+
 // Not filtered by the toolbar or decades: this is the list of releases still to act on.
+// Single-flight: one navigation asks for the queue from loadForView, from the sort reset and from the live refresh,
+// and all three land in the same tick. They all want the same page, so they share one read instead of sending three
+// (the third always answered with what the first two already had).
+let waitingInFlight: Promise<void> | null = null;
+let waitingAgain = false;
 const loadWaiting = async (): Promise<void> => {
-  try {
-    const items: ReleaseListItem[] = [];
-    let offset = 0;
-    let total = 0;
-    let huntQueueCounts: ListReleasesResult["huntQueueCounts"];
-    let countsSnapshot: ListReleasesResult["counts"] | null = null;
-    let collectionSnapshot = 0;
-    for (;;) {
-      const result = await fetchReleases({
-        huntQueue: true,
-        limit: WAITING_PAGE_SIZE,
-        offset,
-        facets: false,
-        sort: sortKey.value,
-      });
-      total = result.total;
-      huntQueueCounts = result.huntQueueCounts;
-      countsSnapshot = result.counts;
-      collectionSnapshot = result.collectionTotal;
-      items.push(...result.items);
-      offset += result.items.length;
-      if (items.length >= total || result.items.length === 0) break;
+  if (waitingInFlight !== null) {
+    waitingAgain = true;
+    return waitingInFlight;
+  }
+  waitingInFlight = (async (): Promise<void> => {
+    try {
+      const items: ReleaseListItem[] = [];
+      let offset = 0;
+      let total = 0;
+      let huntQueueCounts: ListReleasesResult["huntQueueCounts"];
+      let countsSnapshot: ListReleasesResult["counts"] | null = null;
+      let collectionSnapshot = 0;
+      for (;;) {
+        const result = await fetchReleases({
+          huntQueue: true,
+          limit: WAITING_PAGE_SIZE,
+          offset,
+          facets: false,
+          sort: sortKey.value,
+        });
+        total = result.total;
+        huntQueueCounts = result.huntQueueCounts;
+        countsSnapshot = result.counts;
+        collectionSnapshot = result.collectionTotal;
+        items.push(...result.items);
+        offset += result.items.length;
+        if (items.length >= total || result.items.length === 0) break;
+      }
+      waitingItems.value = items;
+      waitingTotal.value = total;
+      waitingGroupCounts.value = huntQueueCounts;
+      counts.value = countsSnapshot;
+      collectionTotal.value = collectionSnapshot;
+    } catch {
+      // The hunt waiting list is auxiliary data; a blip must not paint the Collection banner red.
+    } finally {
+      waitingLoaded.value = true;
     }
-    waitingItems.value = items;
-    waitingTotal.value = total;
-    waitingGroupCounts.value = huntQueueCounts;
-    counts.value = countsSnapshot;
-    collectionTotal.value = collectionSnapshot;
-  } catch {
-    // The hunt waiting list is auxiliary data; a blip must not paint the Collection banner red.
+  })();
+  try {
+    await waitingInFlight;
   } finally {
-    waitingLoaded.value = true;
+    waitingInFlight = null;
+  }
+  // A caller that arrived while this read was running asked for the newest data, not the copy it had when it
+  // asked: run once more, and only once.
+  if (waitingAgain) {
+    waitingAgain = false;
+    await loadWaiting();
   }
 };
 
@@ -721,9 +840,27 @@ const load = async (options?: LoadOptions): Promise<void> => {
   const showLoading = options?.background !== true;
   if (showLoading) loading.value = true;
   errorMessage.value = null;
+  // The query this read was started for. A read that lands after the filters moved on is describing a page nothing
+  // on screen asks for any more: applying it wrote an empty page over a full one (clearing a status tab that had
+  // matched nothing left the list stuck at "0 matching" until a reload), and its empty answer was then remembered
+  // under an ETag, so every later conditional read for that URL was a 304.
+  const query = buildQuery();
+  const queryKey = queryKeyOf(query);
   try {
-    const result = await fetchReleases(buildQuery());
+    // Every read asks conditionally: an untouched page answers 304 with no body instead of ~100 KB, and that is the
+    // case the app hits most (a live refresh, a page switch back to a list that has not moved). A changed list still
+    // arrives in full, because the request only says "the tag is X", never "only send what changed".
+    const fetched = await fetchReleasesIfChanged(query);
+    // The filters can move while this read is in flight (a keystroke, then its 250 ms debounce, then this answer).
+    // A late answer describes a page nothing on screen asks for any more; applying it put an empty page over a full
+    // list. The key is compared again here, not only below, because this is the read that owns `items`.
     if (requestId !== latestRequest) return;
+    if (queryKeyOf(buildQuery()) !== queryKey) return;
+    if (!fetched.changed) {
+      hasLoadedOnce.value = true;
+      return;
+    }
+    const result = fetched.value;
     items.value = result.items;
     total.value = result.total;
     counts.value = result.counts;
@@ -731,6 +868,8 @@ const load = async (options?: LoadOptions): Promise<void> => {
     genreCounts.value = result.genreCounts;
     styleCounts.value = result.styleCounts;
     collectionTotal.value = result.collectionTotal;
+    wantlistTotal.value = result.wantlistTotal ?? 0;
+    if (result.wantlistCounts !== undefined) wantlistCounts.value = result.wantlistCounts;
     shortAlbumCount.value = result.shortAlbumCount ?? null;
     // A status change can shrink the list past the current page. Jump to the last page instead.
     if (result.items.length === 0 && page.value > totalPages.value) {
@@ -748,16 +887,22 @@ const load = async (options?: LoadOptions): Promise<void> => {
 };
 
 let pageLoadSeq = 0;
+// What the page on screen has to read. One list, so a navigation cannot ask for the same read twice: the queue tab
+// renders loadWaiting's rows, the library list renders load's, and the other views fetch their own.
+const loadForView = async (): Promise<void> => {
+  if (isNeedsYouView.value) refreshToken.value += 1;
+  if (isHuntQueue.value) await loadWaiting();
+  else await load();
+};
 const startPageLoad = (): void => {
+  if (view.value === "settings") return;
   const seq = ++pageLoadSeq;
   pageLoading.value = true;
-  const run = async (): Promise<void> => {
-    if (isNeedsYouView.value) refreshToken.value += 1;
-    if (isHuntQueue.value) await loadWaiting();
-    await load();
-  };
-  void run().finally(() => {
-    if (seq === pageLoadSeq) pageLoading.value = false;
+  beginPageLoad();
+  void loadForView().finally(() => {
+    if (seq !== pageLoadSeq) return;
+    pageLoading.value = false;
+    endPageLoad();
   });
 };
 
@@ -778,13 +923,37 @@ const resetToFirstPage = (): void => {
 
 const debouncedReset = useDebounceFn(resetToFirstPage, 250);
 
-watch([statusFilter, coverageFilter, decadeFilter, genreFilter, styleFilter, letterFilter, pageSize], resetToFirstPage);
+// The scope is part of "what is listed", so crossing between Collection and Wantlist starts again from page one,
+// like a status tab. Every route into either view already calls startPageLoad through activate (nav, back/forward,
+// palette, page summary), which reads the list with the new scope. This watcher therefore only resets the page
+// number: reloading here as well sent the library list twice for one navigation.
+watch(
+  () => view.value,
+  (next, previous) => {
+    if (next === previous) return;
+    if (!isLibraryView.value || (previous !== "library" && previous !== "wantlist")) return;
+    if (next !== "library" && next !== "wantlist") return;
+    page.value = 1;
+    writeUrl();
+    scrollListToTop();
+  },
+);
+
+// The rest of the list's filters reload on any change, independently of the scope.
+watch(
+  [statusFilter, coverageFilter, decadeFilter, genreFilter, styleFilter, letterFilter, pageSize],
+  resetToFirstPage,
+);
+// startPageLoad already reloads the queue tab (loadWaiting) or the library list; asking for the queue again here
+// sent the waiting list twice per sort change.
 watch(sortKey, () => {
   page.value = 1;
   writeUrl();
   scrollListToTop();
+  // A sort is a filter on the list this page shows. Views that read their own rows do not reload from here: a
+  // sort assigned while a panel covers the list would otherwise fetch a page nothing renders.
+  if (view.value === "settings" || isSearchView.value || isHandlingView.value || view.value === "stats") return;
   startPageLoad();
-  void loadWaiting();
   refreshToken.value += 1;
 });
 watch(searchText, () => debouncedReset());
@@ -855,6 +1024,16 @@ const COLLECTION_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
   { value: "downloaded", label: "In library" },
 ];
 
+// The Wantlist page uses the same three tabs in the same places — same design, same facets, same columns — but the
+// wording says what a want is: something to hunt, and something that is or is not on disk yet.
+const WANTLIST_TABS: { value: ReleaseStatus | "all"; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "not_searched", label: "Not hunted" },
+  { value: "downloaded", label: "On disk" },
+];
+
+const statusTabs = computed(() => (wantlistFilter.value ? WANTLIST_TABS : COLLECTION_TABS));
+
 const pickLetter = (letter: string): void => {
   letterFilter.value = letter;
 };
@@ -875,6 +1054,7 @@ const libraryFacetFilter = (): SelectionFilter => {
   const q = searchText.value.trim();
   if (q !== "") filter.q = q;
   if (statusFilter.value !== "all") filter.status = statusFilter.value;
+  if (wantlistFilter.value) filter.wantlist = true;
   if (decadeFilter.value.length > 0) filter.decades = [...decadeFilter.value];
   if (genreFilter.value.length > 0) filter.genres = [...genreFilter.value];
   if (styleFilter.value.length > 0) filter.styles = [...styleFilter.value];
@@ -917,8 +1097,13 @@ const facetCount = computed(
 );
 
 const filterSummary = computed(() => {
-  if (!hasActiveFacet.value) return `${total.value.toLocaleString()} of ${collectionTotal.value.toLocaleString()} records`;
-  return `${facetCount.value} filter${facetCount.value === 1 ? "" : "s"} · ${total.value.toLocaleString()} of ${collectionTotal.value.toLocaleString()} records`;
+  // The wantlist is reported beside the record total and never folded into it: a want is not a record you hold.
+  const wanted = wantlistTotal.value > 0 ? ` · ${wantlistTotal.value.toLocaleString()} wanted` : "";
+  const records = wantlistFilter.value
+    ? `${total.value.toLocaleString()} on your wantlist`
+    : `${total.value.toLocaleString()} of ${collectionTotal.value.toLocaleString()} records`;
+  if (!hasActiveFacet.value) return `${records}${wanted}`;
+  return `${facetCount.value} filter${facetCount.value === 1 ? "" : "s"} · ${records}${wanted}`;
 });
 
 const clearAllFilters = (): void => {
@@ -961,21 +1146,41 @@ const clearSelection = (): void => {
 const countFor = (status: ReleaseStatus | "all"): number =>
   status === "all" ? collectionTotal.value : (counts.value?.[status] ?? 0);
 
+// What the status tabs and the summary strip read: the wantlist's own split while the scope is on, the
+// collection's otherwise. Keeping them apart is what stops "170 Records" sitting above four rows.
+const scopeCountFor = (status: ReleaseStatus | "all"): number =>
+  wantlistFilter.value
+    ? status === "all"
+      ? wantlistTotal.value
+      : (wantlistCounts.value?.[status] ?? 0)
+    : countFor(status);
+
 // The active transfer set. Downloads reads this instead of the release list, because the rows need the reason and
 // the peer, which the list response does not carry (R30).
 const activeDownloads = ref<ActiveDownload[]>([]);
 const activeDownloadsError = ref<string | null>(null);
 const activeDownloadsLoading = ref(false);
 
+// Single-flight like loadWaiting: the navigation's own shell read and the live refresh that follows it ask for the
+// same transfer list in the same tick, and the second request only repeats the first.
+let activeDownloadsInFlight: Promise<void> | null = null;
 const loadActiveDownloads = async (): Promise<void> => {
-  activeDownloadsLoading.value = true;
+  if (activeDownloadsInFlight !== null) return activeDownloadsInFlight;
+  activeDownloadsInFlight = (async (): Promise<void> => {
+    activeDownloadsLoading.value = true;
+    try {
+      activeDownloads.value = await fetchActiveDownloads();
+      activeDownloadsError.value = null;
+    } catch (error) {
+      activeDownloadsError.value = errorMessageFor(error);
+    } finally {
+      activeDownloadsLoading.value = false;
+    }
+  })();
   try {
-    activeDownloads.value = await fetchActiveDownloads();
-    activeDownloadsError.value = null;
-  } catch (error) {
-    activeDownloadsError.value = errorMessageFor(error);
+    await activeDownloadsInFlight;
   } finally {
-    activeDownloadsLoading.value = false;
+    activeDownloadsInFlight = null;
   }
 };
 
@@ -1025,14 +1230,23 @@ const autoHuntPhase = ref<AutoHuntPhase>("off");
 // Where a diagnostics report is emailed. One constant, so changing the address is one edit.
 const DIAGNOSTICS_EMAIL = "contact@maxencerobinet.fr";
 
+let autoHuntInFlight: Promise<void> | null = null;
 const loadAutoHuntStatus = async (): Promise<void> => {
   // AutoHuntView already loads the full snapshot on /hunt/auto; skip duplicate GET /api/auto-hunt.
   if (isHuntAuto.value) return;
+  if (autoHuntInFlight !== null) return autoHuntInFlight;
+  autoHuntInFlight = (async (): Promise<void> => {
+    try {
+      const status = await fetchAutoHunt();
+      autoHuntPhase.value = status.phase;
+    } catch {
+      autoHuntPhase.value = "off";
+    }
+  })();
   try {
-    const status = await fetchAutoHunt();
-    autoHuntPhase.value = status.phase;
-  } catch {
-    autoHuntPhase.value = "off";
+    await autoHuntInFlight;
+  } finally {
+    autoHuntInFlight = null;
   }
 };
 
@@ -1048,16 +1262,19 @@ const loadInboxCounts = async (): Promise<void> => {
   }
 };
 
+// Everything except the list. The list belongs to exactly one loader (loadForView): activate and startPageLoad already
+// call it, and asking for it here as well sent the same URL to the server twice per navigation — two identical reads,
+// two payloads, and every view's own onMounted arriving after a `refreshToken` bump that had already reloaded it.
+const refreshShell = async (): Promise<void> => {
+  // Not forced: this runs on every navigation, and an unforced disk read is answered from the server's cached
+  // free-space read instead of statting the volumes again. Forced, one navigation cost a statfs plus a readdir of
+  // each network volume on the server's single thread, which held every other request on the page behind it.
+  await Promise.all([loadActiveDownloads(), loadInboxCounts(), loadAutoHuntStatus(), loadVolumePaths()]);
+};
+
 const refreshAll = async (): Promise<void> => {
   refreshToken.value += 1;
-  await Promise.all([
-    load(),
-    loadWaiting(),
-    loadActiveDownloads(),
-    loadInboxCounts(),
-    loadAutoHuntStatus(),
-    loadVolumePaths(true),
-  ]);
+  await Promise.all([loadForView(), refreshShell()]);
 };
 const releaseTitleFromLists = (releaseId: number): string | null => {
   const hit =
@@ -1132,6 +1349,9 @@ const showNeedsYouLane = (lane: InboxLane): void => {
   // A selection belongs to the lane it was made in: the rows behind it are gone from the list, so the footer
   // would count ids nothing can act on.
   if (lane !== needsYouLane.value) clearSelection();
+  // Switching lanes is a page switch, and these are raised before the refs change so the template repaints once:
+  // the skeleton comes up in the same frame the old rows leave.
+  needsYouDataFresh.value = false;
   needsYouLane.value = lane;
   sortKey.value = defaultSortForNeedsYou(lane);
   page.value = 1;
@@ -1139,12 +1359,21 @@ const showNeedsYouLane = (lane: InboxLane): void => {
   if (view.value !== "needs-you") {
     window.history.pushState(null, "", path);
     activate("needs-you");
+    syncDocumentTitle();
     return;
   }
   if (normalizePath(window.location.pathname) !== path) {
     window.history.pushState(null, "", path);
     syncReleaseReviewFromLocation();
   }
+  // Moving between lanes used to swap the lane and nothing else: NeedsYouView kept the previous lane's rows on
+  // screen until its own read landed, which is the "old list still there" on a page switch. The view now watches
+  // its own lane, clears its rows and reads again, so this only refreshes what the shell itself shows.
+  // Only what this page shows is reloaded. refreshAll also re-reads the library list, which this page never
+  // renders and which is the slowest read in the app: it was holding the switch open long after the lane arrived.
+  inboxItems.value = [];
+  inboxLaneTotal.value = 0;
+  void Promise.all([loadInboxCounts(), loadWaiting(), loadActiveDownloads(), loadAutoHuntStatus()]);
   syncDocumentTitle();
 };
 
@@ -1158,6 +1387,15 @@ const onPageSummaryActivate = (item: PageSummaryItem): void => {
 
 const pageSummary = computed((): PageSummaryItem[] => {
   if (!isLibraryView.value) return [];
+  // In the wantlist scope the strip describes what is listed, not the collection. Mixing the two is how "170
+  // Records" ends up sitting above four rows.
+  if (wantlistFilter.value) {
+    return [
+      { label: "On your wantlist", value: wantlistTotal.value, icon: "bookmark", tone: "active" },
+      { label: "On disk", value: scopeCountFor("downloaded"), icon: STATUS_ICONS.downloaded, tone: STATUS_TONES.downloaded },
+      { label: "To hunt", value: scopeCountFor("not_searched"), icon: STATUS_ICONS.not_searched, tone: "waiting" },
+    ];
+  }
   return [
     { label: "Records", value: collectionTotal.value, icon: "library", tone: "active" },
     { label: "In library", value: countFor("downloaded"), icon: STATUS_ICONS.downloaded, tone: STATUS_TONES.downloaded },
@@ -1481,6 +1719,9 @@ const pickStatus = (status: ReleaseStatus | "all"): void => {
   coverageFilter.value = undefined;
 };
 
+// Switching between the two Library pages is a view change, and `activate` resets the status tab and page for it.
+// The reload comes from the route watcher below, the same path every other destination uses.
+
 const pickShortAlbums = (): void => {
   statusFilter.value = "downloaded";
   coverageFilter.value = "short";
@@ -1493,23 +1734,34 @@ const pickSort = (sort: SortKey): void => {
 // Switching views resets the status tab, the selection and the page, and the address bar follows.
 // `restore` is for back, forward and a cold load: the filters have just been read out of the URL, so the reset a
 // nav click wants would throw them away and writeUrl would then erase them from the address bar too.
-const activate = (next: AppView, restore = false): void => {
+// `keepList` is for switching lanes inside Needs you, which swaps the lane rather than the route: the list there is
+// already the empty one the lane change produced, and a skeleton would cover rows that are about to be replaced
+// anyway.
+const activate = (next: AppView, restore = false, keepList = false): void => {
   syncReleaseReviewFromLocation();
   if (next === view.value && next !== "hunt") return;
   view.value = next;
   showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   clearSelection();
+  // The view's defaults are written BEFORE the load, not after it. A sort assigned below used to fire the sortKey
+  // watcher, which started a second load — and did it against the old view's loader, so landing on Hunt read the
+  // whole collection list instead of the queue. One assignment, then one read.
   if (!restore) {
     statusFilter.value = "all";
+    coverageFilter.value = undefined;
     page.value = 1;
-    if (next === "library") sortKey.value = "artist";
+    // Both Library pages are the same list in two scopes, so they share the default sort.
+    if (next === "library" || next === "wantlist") sortKey.value = "artist";
     else if (next === "hunt") {
       if (huntStage.value === "queue") sortKey.value = defaultSortForHuntQueue();
       else if (huntStage.value === "transfers") sortKey.value = defaultSortForTransfers();
     } else if (next === "needs-you") sortKey.value = defaultSortForNeedsYou(needsYouLane.value);
   }
   writeUrl();
-  if (next !== "settings") void refreshAll();
+  // The view reads; the shell reads what the rail shows. refreshAll would read the list a second time on top of
+  // startPageLoad, and bump refreshToken for views that have just mounted and are already fetching.
+  if (!keepList) startPageLoad();
+  if (next !== "settings") void refreshShell();
 };
 
 // Every view has its own URL, so a link can point at one and back and forward move between pages.
@@ -1525,6 +1777,7 @@ const navigateFromStatistics = (target: StatisticsNavTarget): void => {
   genreFilter.value = query.genres;
   page.value = 1;
   view.value = "library";
+  startPageLoad();
   showDiagnostics.value = false;
   clearSelection();
   window.history.pushState(null, "", statisticsNavHref(target));
@@ -1540,9 +1793,22 @@ const navigateFromHelp = (target: HelpNavTarget): void => {
       statusFilter.value = query.status;
       page.value = 1;
       view.value = "library";
+      startPageLoad();
       showDiagnostics.value = false;
       clearSelection();
       window.history.pushState(null, "", helpNavHref(target));
+      syncReleaseReviewFromLocation();
+      syncDocumentTitle();
+      void refreshAll();
+      return;
+    }
+    case "wantlist": {
+      statusFilter.value = target.status ?? "all";
+      page.value = 1;
+      showDiagnostics.value = false;
+      clearSelection();
+      window.history.pushState(null, "", helpNavHref(target));
+      activate("wantlist");
       syncReleaseReviewFromLocation();
       syncDocumentTitle();
       void refreshAll();
@@ -1746,7 +2012,12 @@ const applyRoute = (): void => {
   showDiagnostics.value = normalizePath(window.location.pathname) === "/monitor";
   const routeSearch = window.location.search;
   const { query } = parseListQuery(routeSearch);
-  applyQuery(query);
+  routeStartsItsOwnLoad = true;
+  try {
+    applyQuery(query);
+  } finally {
+    routeStartsItsOwnLoad = false;
+  }
   if (next === "hunt") {
     const legacyStage = new URLSearchParams(routeSearch).get("stage") === "transfers" ? "transfers" : null;
     huntStage.value =
@@ -1784,6 +2055,8 @@ const applyRoute = (): void => {
 };
 
 // Writes a parsed URL state into the refs. Does not touch the address bar.
+// Set by applyRoute around its applyQuery call, the one caller that activates a view straight after.
+let routeStartsItsOwnLoad = false;
 const applyQuery = (query: ListQuery): void => {
   searchText.value = query.q;
   letterFilter.value = query.letter;
@@ -1794,7 +2067,8 @@ const applyQuery = (query: ListQuery): void => {
   coverageFilter.value = query.coverage;
   sortKey.value = query.sort;
   page.value = query.page;
-  startPageLoad();
+  // applyRoute activates the view itself, which starts the load: a second one here would race for the list.
+  if (!routeStartsItsOwnLoad) startPageLoad();
 };
 
 useEventListener(window, "popstate", applyRoute);
@@ -1808,6 +2082,18 @@ const applyPageSize = (next: SettingsResponse): void => {
 // and a change that arrives during a reload triggers one more reload, so nothing is left stale.
 let liveRefreshing = false;
 let liveAgain = false;
+// Reads only what the page on screen can show. Opening a release puts its panel over the list, so a live refresh
+// behind it (or the background re-read every few seconds) has no row to update: the panel reloads on `changed`.
+const viewReadsList = (): boolean =>
+  view.value !== "settings" &&
+  !isSearchView.value &&
+  !isHandlingView.value &&
+  view.value !== "stats" &&
+  view.value !== "help" &&
+  (reviewReleaseId.value === null || compareReleaseId.value !== null) &&
+  compareReleaseId.value === null;
+
+// The background re-read the live socket drives. It asks for the list only when a list is on screen.
 const refreshLive = async (): Promise<void> => {
   if (liveRefreshing) {
     liveAgain = true;
@@ -1819,8 +2105,8 @@ const refreshLive = async (): Promise<void> => {
       liveAgain = false;
       const previousCounts = JSON.stringify(counts.value);
       await Promise.all([
-        load({ background: true }),
-        loadWaiting(),
+        viewReadsList() ? load({ background: true }) : Promise.resolve(),
+        isHuntQueue.value || isLibraryView.value || isNeedsYouView.value ? loadWaiting() : Promise.resolve(),
         loadActiveDownloads(),
         loadAutoHuntStatus(),
         loadVolumePaths(),
@@ -2016,7 +2302,7 @@ const leaveSetup = async (): Promise<void> => {
 <template>
   <SetupWizard v-if="isSetup" @done="leaveSetup" />
   <div v-else class="app">
-    <div class="shell">
+    <div class="shell" :aria-busy="pageSwitching ? 'true' : undefined">
       <aside class="rail" aria-label="Destinations" :class="{ 'nav-open': isNavOpen }">
         <div class="rail-brand-wrap">
           <AppBrand />
@@ -2035,15 +2321,27 @@ const leaveSetup = async (): Promise<void> => {
           <RailMenuBranch
             icon="library"
             label="Library"
-            :count="collectionTotal"
             :active="railBranchActive('library')"
           >
+            <!-- Each destination carries its own count, so "Collection" and "Wantlist" read as two lists rather
+                 than one group total that happens to sit next to whichever is first. -->
             <a
               :href="pathOf('library')"
               :aria-current="view === 'library' ? 'page' : undefined"
               @click.prevent="showView('library')"
             >
               <span class="rail-label">Collection</span>
+              <span v-if="collectionTotal > 0" class="count">{{ collectionTotal.toLocaleString() }}</span>
+            </a>
+            <!-- The wantlist is its own page with its own URL, not a filter on Collection: the same list in a
+                 different scope, so back and forward and bookmarks treat it as one destination. -->
+            <a
+              :href="pathOf('wantlist')"
+              :aria-current="view === 'wantlist' ? 'page' : undefined"
+              @click.prevent="showView('wantlist')"
+            >
+              <span class="rail-label">Wantlist</span>
+              <span v-if="wantlistTotal > 0" class="count">{{ wantlistTotal.toLocaleString() }}</span>
             </a>
           </RailMenuBranch>
 
@@ -2096,10 +2394,13 @@ const leaveSetup = async (): Promise<void> => {
             >
               <span class="rail-label">{{ lane.label }}</span>
               <span
-                v-if="countForNeedsYouLane(inboxCounts, lane.lane) > 0"
+                v-if="railCountForNeedsYouLane(inboxCounts, lane.lane) > 0"
                 class="count"
-                :class="{ live: view === 'needs-you' && needsYouLane === lane.lane }"
-              >{{ countForNeedsYouLane(inboxCounts, lane.lane).toLocaleString() }}</span>
+                :class="{
+                  live: view === 'needs-you' && needsYouLane === lane.lane,
+                  soft: lane.lane === 'incomplete_album' && inboxCounts.incomplete_album === 0 && inboxCounts.incomplete_album_addable > 0,
+                }"
+              >{{ railCountForNeedsYouLane(inboxCounts, lane.lane).toLocaleString() }}</span>
             </a>
           </RailMenuBranch>
 
@@ -2167,6 +2468,15 @@ const leaveSetup = async (): Promise<void> => {
         </nav>
       </aside>
       <div class="main-column" :class="{ 'has-bottom-dock': showBottomDock }">
+      <!-- A page switch starts at the top: the old scroll offset would otherwise land half-way down the new page. -->
+      <Transition name="page-switch">
+        <div v-if="pageSwitching" class="page-switch-mode" role="status" aria-label="Loading page">
+          <div class="page-switch-shell">
+            <span class="page-switch-bar"><span class="page-switch-bar-fill" /></span>
+            <PageSkeleton />
+          </div>
+        </div>
+      </Transition>
       <div
         ref="mainScroll"
         class="main"
@@ -2194,6 +2504,7 @@ const leaveSetup = async (): Promise<void> => {
       v-else-if="reviewReleaseId !== null"
       :release-id="reviewReleaseId"
       full-page
+      :focus-gaps="view === 'needs-you' && needsYouLane === 'incomplete_album'"
       @close="closeReview"
       @changed="refreshAll()"
       @titled="releaseTabTitle = $event"
@@ -2255,7 +2566,7 @@ const leaveSetup = async (): Promise<void> => {
 
     <DiagnosticsView v-else-if="view === 'diagnostics'" :email-to="DIAGNOSTICS_EMAIL" />
 
-    <StatisticsView v-else-if="view === 'stats'" @navigate="navigateFromStatistics" />
+    <StatisticsView v-else-if="view === 'stats'" @navigate="navigateFromStatistics" @loaded="onStatsLoaded" />
 
     <NeedsYouView
       v-else-if="view === 'needs-you'"
@@ -2282,6 +2593,8 @@ const leaveSetup = async (): Promise<void> => {
       @toggle="toggleSelect"
       @select-all="selectAll"
       @loaded="adoptInboxItems"
+      @settled="onNeedsYouSettled"
+      @inbox-refresh="loadInboxCounts"
       @open-settings="showView('settings')"
     />
     <nav
@@ -2304,6 +2617,7 @@ const leaveSetup = async (): Promise<void> => {
       v-else-if="view === 'handling'"
       :refresh-token="refreshToken"
       :notice="batchNotice"
+      @loaded="onHandlingLoaded"
       @retry="retryRow"
       @review="openReview"
       @resolve="openResolution"
@@ -2421,9 +2735,11 @@ const leaveSetup = async (): Promise<void> => {
       />
     </template>
 
-    <template v-else-if="view === 'library'">
-      <p v-if="isLibraryCsvDrag" class="drop-hint" role="status">Drop a Discogs collection CSV to import</p>
-      <div v-if="isLibraryEmpty" class="empty-state" role="status">
+    <template v-else-if="isLibraryView">
+      <p v-if="isLibraryCsvDrag && !wantlistFilter" class="drop-hint" role="status">Drop a Discogs collection CSV to import</p>
+      <!-- The collection's empty state is about importing; the wantlist's is about connecting Discogs, because an
+           empty wantlist is not something a CSV can fill. -->
+      <div v-if="isLibraryEmpty && !wantlistFilter" class="empty-state" role="status">
         <div class="empty-state-icon" aria-hidden="true">
           <AppIcon name="library" />
         </div>
@@ -2431,6 +2747,20 @@ const leaveSetup = async (): Promise<void> => {
         <p class="empty-state-body muted">
           Import your Discogs collection to start hunting sources on Soulseek. You can also drop a collection CSV
           anywhere on this page.
+        </p>
+        <button type="button" class="primary" @click="showView('settings')">
+          <AppIcon name="sliders" />
+          Open Settings
+        </button>
+      </div>
+      <div v-else-if="wantlistFilter && wantlistTotal === 0 && !loading" class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">
+          <AppIcon name="bookmark" />
+        </div>
+        <p class="empty-state-title">Your wantlist is empty</p>
+        <p class="empty-state-body muted">
+          Records you want on Discogs are synced here, with your collection. Add some there, then run a Discogs sync
+          from Settings.
         </p>
         <button type="button" class="primary" @click="showView('settings')">
           <AppIcon name="sliders" />
@@ -2451,18 +2781,19 @@ const leaveSetup = async (): Promise<void> => {
         </label>
         <nav class="status-seg" aria-label="Status">
           <button
-            v-for="tab in COLLECTION_TABS"
+            v-for="tab in statusTabs"
             :key="tab.value"
             type="button"
             :aria-pressed="coverageFilter === undefined && statusFilter === tab.value"
             @click="pickStatus(tab.value)"
           >
-            {{ tab.label }} <span class="count">{{ countFor(tab.value).toLocaleString() }}</span>
+            {{ tab.label }} <span class="count">{{ scopeCountFor(tab.value).toLocaleString() }}</span>
           </button>
           <!-- The way back to a gap the user scrolled past. Only shown when there is one, so it is never a tab
-               that leads nowhere; it narrows the In library list rather than opening a lane. -->
+               that leads nowhere; it narrows the In library list rather than opening a lane. Collection only:
+               coverage describes records on disk, which is not what a wantlist is about. -->
           <button
-            v-if="(shortAlbumCount ?? 0) > 0"
+            v-if="!wantlistFilter && (shortAlbumCount ?? 0) > 0"
             type="button"
             class="status-seg-extra"
             :aria-pressed="coverageFilter === 'short'"
@@ -2602,7 +2933,6 @@ const leaveSetup = async (): Promise<void> => {
           @manual-search="(query) => searchManually(entry.data.releaseId, query)"
           @review="openReview(entry.data.releaseId)"
           @open-folder="openFolderOfRelease(entry.data.releaseId)"
-          @fill-gap="openReview(entry.data.releaseId)"
           @retry="retryRow(entry.data.releaseId)"
         />
       </ul>
@@ -2746,6 +3076,73 @@ const leaveSetup = async (): Promise<void> => {
 .release-panel-enter-from,
 .release-panel-leave-to {
   transform: translateX(100%);
+}
+/* Covers the page body for the beat a switch takes, so the old page's rows are never read as the new page's. */
+.main-column {
+  position: relative;
+}
+.page-switch-mode {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: var(--page-bg);
+  /* Same inset as .main's own padding: the bones must sit exactly where the rows they replace will land. */
+  padding: 16px 20px;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Full width of the page body: the skeleton mirrors the list it stands in for, and a list spans its page. */
+.page-switch-shell {
+  width: 100%;
+  min-width: 0;
+}
+/* One hairline sweep at the top: the one thing in the overlay that says "in progress" rather than "empty". */
+.page-switch-bar {
+  display: block;
+  height: 2px;
+  margin-bottom: 18px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg-2) 12%, transparent);
+  overflow: hidden;
+}
+.page-switch-bar-fill {
+  display: block;
+  width: 30%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: page-switch-sweep 1s var(--ease-in-out) infinite;
+}
+@keyframes page-switch-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+/* The transition name is not the element's class: sharing one made Vue's leave class match the element itself and
+   the overlay never finished leaving, leaving a blank sheet over the page. */
+.page-switch-enter-active {
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+.page-switch-leave-active {
+  transition: opacity var(--duration-press) linear;
+}
+.page-switch-enter-from,
+.page-switch-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-switch-bar-fill {
+    animation: none;
+    width: 100%;
+  }
+  .page-switch-enter-active,
+  .page-switch-leave-active {
+    transition: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .release-panel-enter-active,

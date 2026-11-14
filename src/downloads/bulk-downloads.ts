@@ -50,7 +50,9 @@ type RetryRow = { status: ReleaseStatus; is_download_error: number };
 const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : "Unknown error");
 
 // Bulk actions are collection actions: a manual search's tracking row is never downloaded unattended. The row stays
-// out of in_collection, so "download best" cannot pick a release the library does not hold.
+// out of in_collection, so "download best" cannot pick a release the library does not hold. A want is reachable
+// only when it is named explicitly (the Wanted list's selection, or Auto Hunt's include-wantlist scope resolved the
+// ids itself), never through the no-ids sweep this function serves.
 const releaseIdsWithStatus = (db: DatabaseSync, status: ReleaseStatus): number[] =>
   (
     db
@@ -58,6 +60,9 @@ const releaseIdsWithStatus = (db: DatabaseSync, status: ReleaseStatus): number[]
       .all(status) as { release_id: number }[]
   ).map((row) => row.release_id);
 
+// Explicit ids are trusted: the caller resolved them through a scope (a page selection, or an Auto Hunt filter
+// that may include the wantlist). The sweep without ids stays collection-only, which is what keeps a want out of
+// an unattended run nobody asked for.
 const waitingCandidateIds = (db: DatabaseSync, releaseIds?: number[]): Set<number> => {
   if (releaseIds === undefined) return new Set(releaseIdsWithStatus(db, RELEASE_STATUS.candidates_found));
   if (releaseIds.length === 0) return new Set();
@@ -65,7 +70,7 @@ const waitingCandidateIds = (db: DatabaseSync, releaseIds?: number[]): Set<numbe
   const rows = db
     .prepare(
       `SELECT release_id FROM releases
-       WHERE in_collection = 1 AND status = ? AND release_id IN (${marks})`,
+       WHERE status = ? AND (in_collection = 1 OR wantlist_added_at IS NOT NULL) AND release_id IN (${marks})`,
     )
     .all(RELEASE_STATUS.candidates_found, ...releaseIds) as { release_id: number }[];
   return new Set(rows.map((row) => row.release_id));

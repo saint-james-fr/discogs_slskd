@@ -10,7 +10,7 @@ export const isTagEmpty = (value: string | undefined): boolean => {
   return PLACEHOLDER_VALUES.has(trimmed.toLowerCase());
 };
 
-export const isNumberTagEmpty = (value: number | undefined): boolean => value === undefined || Number.isNaN(value) || value <= 0;
+const isNumberTagEmpty = (value: number | undefined): boolean => value === undefined || Number.isNaN(value) || value <= 0;
 
 export type LogicalTagPatch = {
   title?: string;

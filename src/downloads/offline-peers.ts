@@ -7,7 +7,7 @@ import type { DownloadDeps } from "./deps.ts";
 const OFFLINE_TEXT = "appears to be offline";
 
 // Every error_message of a file whose peer is offline starts with this, so other code can tell offline from other failures.
-export const OFFLINE_ERROR_PREFIX = "Peer offline";
+const OFFLINE_ERROR_PREFIX = "Peer offline";
 
 export const isOfflineMessage = (message: string): boolean => message.includes(OFFLINE_TEXT);
 

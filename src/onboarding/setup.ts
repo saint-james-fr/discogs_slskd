@@ -19,7 +19,7 @@ import type { SlskdConnection, AppConfig } from "../config.ts";
 // It writes only the keys Compose needs at container start. Everything else goes to the settings table,
 // so it can be changed later without editing a file.
 
-export const ONBOARDING_DONE_KEY = "onboarding_done";
+const ONBOARDING_DONE_KEY = "onboarding_done";
 
 export type OnboardingState = {
   needsSetup: boolean;
@@ -35,7 +35,10 @@ export type OnboardingState = {
   composeAvailable: boolean;
 };
 
-const soulseekRoot = (): string => join(homedir(), "Soulseek Downloads", "slskd");
+// Where the wizard points a fresh install: the conventional folder for this platform, under the user's home.
+// Windows has no "Soulseek Downloads" convention, so it uses the Music library.
+const soulseekRoot = (platform: NodeJS.Platform = process.platform): string =>
+  platform === "win32" ? join(homedir(), "Music", "slskd") : join(homedir(), "Soulseek Downloads", "slskd");
 
 // An install that already has a filled .env is configured, whether or not this version ever ran its wizard.
 // Without this, upgrading an existing setup would be sent back through first-run and asked to retype values
@@ -62,10 +65,12 @@ export const readOnboardingState = (
       // An existing install's real folders, so even a deliberate re-run shows what is in use.
       downloadsDir: base.downloadsDir.trim() === "" ? join(soulseekRoot(), "downloads") : base.downloadsDir,
       incompleteDir: base.incompleteDir.trim() === "" ? join(soulseekRoot(), "incomplete") : base.incompleteDir,
-      libraryDir: base.libraryDir.trim() === "" ? join(homedir(), "Soulseek Downloads", "library") : base.libraryDir,
-      // What the slskd container should run as, so the files it writes belong to the user running this app.
-      puid: process.getuid?.() ?? 1000,
-      pgid: process.getgid?.() ?? 1000,
+      libraryDir:
+        base.libraryDir.trim() === "" ? join(homedir(), process.platform === "win32" ? "Music" : "Soulseek Downloads", "library") : base.libraryDir,
+      // What the slskd process should run as. A POSIX-only concept the Docker era needed; the native engine runs
+      // as this user either way, so Windows gets a neutral default rather than a meaningless uid.
+      puid: process.getuid?.() ?? 0,
+      pgid: process.getgid?.() ?? 0,
     },
     composeAvailable: existsSync(join(repoRoot, "docker-compose.yml")),
   };
@@ -106,22 +111,31 @@ export type SetupResult = {
   envPath: string;
 };
 
+// A path must be absolute, or it is created relative to the app's working directory, which is not where the user
+// means. Windows paths start with a drive letter or a UNC share, not a slash, so both shapes are accepted; the
+// browser-side check in SetupWizard.vue mirrors this one.
+const isAbsoluteDir = (value: string): boolean => isAbsolute(value) || /^[A-Za-z]:[\\/]/.test(value);
+
 const requireAbsoluteDir = (label: string, value: string): string => {
   const trimmed = value.trim();
   if (trimmed === "") throw new Error(`${label} cannot be empty.`);
-  if (!isAbsolute(trimmed)) throw new Error(`${label} must be a full path starting with /.`);
+  if (!isAbsoluteDir(trimmed)) {
+    throw new Error(`${label} must be a full path (starting with / on macOS, or a drive letter on Windows).`);
+  }
   return trimmed;
 };
 
 // 43 URL-safe characters, inside slskd's 16 to 255 range. Random per install.
 export const generateApiKey = (): string => randomBytes(32).toString("base64url");
 
-// A .env line editor: keeps comments, ordering and unrelated keys, replaces a value in place,
-// and appends a key that is not there yet. Values are quoted when they contain characters a
-// shell-style parser would otherwise eat (the default paths contain spaces).
-const formatEnvValue = (value: string): string =>
-  /\s|["'#$\\]/.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value;
-
+// A .env line editor: keeps comments, ordering and unrelated keys, replaces a value in place, and appends a key
+// that is not there yet.
+//
+// Values are written bare, never quoted. `process.loadEnvFile` does NOT strip surrounding quotes, so a quoted
+// path reaches the app as `"C:\Users\me\My Music"` — quotes included — and every fs call on it fails with ENOENT.
+// A Windows path is always the quoted case (it contains a backslash), so quoting it would break a fresh install
+// there outright; the same bug already bit any macOS path with a space. Bare values are the format Node reads
+// back verbatim, which is what the engine and the server both want.
 export const setEnvValues = (text: string, values: Record<string, string>): string => {
   const pending = new Map(Object.entries(values));
   const lines = text.split(/\r?\n/).map((line) => {
@@ -131,11 +145,11 @@ export const setEnvValues = (text: string, values: Record<string, string>): stri
     const next = pending.get(key);
     if (next === undefined) return line;
     pending.delete(key);
-    return `${key}=${formatEnvValue(next)}`;
+    return `${key}=${next}`;
   });
   // A trailing blank line would otherwise end up above the appended keys.
   while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-  for (const [key, value] of pending) lines.push(`${key}=${formatEnvValue(value)}`);
+  for (const [key, value] of pending) lines.push(`${key}=${value}`);
   return `${lines.join("\n")}\n`;
 };
 
@@ -177,7 +191,10 @@ export const readEnvValues = (text: string): Map<string, string> => {
     if (match === null) continue;
     const key = match[1] ?? "";
     let value = (match[2] ?? "").trim();
-    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) value = value.slice(1, -1);
+    // Older builds quoted paths. loadEnvFile hands those quotes straight through, so strip them here as well.
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1).replace(/\\"/g, '"');
+    }
     values.set(key, value);
   }
   return values;
@@ -341,7 +358,7 @@ export const checkListenPort = async (port = 50300): Promise<{ reachable: boolea
     }
     const body = (await response.json()) as { reachable?: unknown };
     return body.reachable === true
-      ? { reachable: true, detail: "Your Mac is reachable on port 50300 from the internet." }
+      ? { reachable: true, detail: "Your computer is reachable on port 50300 from the internet." }
       : {
           reachable: false,
           detail:

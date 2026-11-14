@@ -68,6 +68,8 @@ export const startServer = (): void => {
       APP_PORT: String(appPort),
       NODE_ENV: "production",
     },
+    // A console would flash on Windows for the server child, which has no window of its own.
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
   if (child.pid !== undefined) writePid(child.pid);
@@ -83,6 +85,8 @@ export const stopServer = (): void => {
   const pid = child?.pid ?? readPid();
   child = null;
   if (pid === undefined || pid === null) return;
+  // Windows maps every signal onto TerminateProcess, so this is a kill there either way; POSIX gets the graceful
+  // SIGTERM first, and waitForExit's deadline covers a process that ignores it.
   try {
     process.kill(pid, "SIGTERM");
   } catch {
@@ -140,8 +144,6 @@ export const pollHealth = async (
   }
   return false;
 };
-
-export const waitForHealth = (url: string, timeoutMs: number): Promise<boolean> => pollHealth(url, timeoutMs);
 
 // Stops and restarts the API child. Needed once, right after the wizard: the server reads .env at boot, so
 // the slskd key the wizard just wrote does not exist for the running process, and no amount of reloading the

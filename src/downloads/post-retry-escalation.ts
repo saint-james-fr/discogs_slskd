@@ -22,7 +22,7 @@ type FailedRow = { id: number; remote_filename: string };
 
 const nowIso = (): string => new Date().toISOString();
 
-export const clearEscalationMarkers = (db: DatabaseSync, releaseId: number): void => {
+const clearEscalationMarkers = (db: DatabaseSync, releaseId: number): void => {
   db.prepare("UPDATE releases SET escalation_pending = 0, escalation_at = NULL WHERE release_id = ?").run(releaseId);
 };
 

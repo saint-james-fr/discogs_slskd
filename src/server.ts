@@ -30,6 +30,7 @@ import {
   queueEscalationSearch,
 } from "./downloads/post-retry-escalation.ts";
 import { runDownloadStartupRepairs } from "./downloads/startup-repairs.ts";
+import { repairLibraryRoot } from "./library/root-repair.ts";
 import { reSearchLowQualityDaily } from "./search/re-search-low-quality.ts";
 
 const DOWNLOAD_POLL_MS = 3_000;
@@ -90,6 +91,11 @@ setStartupMessage("Starting web API…");
 // .env is the seed, the database wins from the first boot on. Values stored by the setup wizard land here.
 seedRuntimeSettings(db, baseConfig);
 const config = loadRuntimeConfig(db, baseConfig);
+
+// A library moved while the app was closed leaves every stored path on the old root. Reattaching them here, before
+// any service reads a path, is what keeps a moved library from looking empty (and re-downloaded from scratch).
+setStartupMessage("Checking library paths…");
+repairLibraryRoot(db, config.libraryDir);
 
 const slskdClient = config.slskd
   ? createSlskdClient({ baseUrl: config.slskd.baseUrl, apiKey: config.slskd.apiKey })

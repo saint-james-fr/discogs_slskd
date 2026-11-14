@@ -173,6 +173,39 @@ const missingFilenamesOf = (
   );
 };
 
+// The files of one source that would fill a hole in the library, and the ones it would only download twice.
+// This is the same rule the row's "fill the gap" offer uses, applied at queue time so the second copy is never
+// asked for: a file whose position is already covered is left out, and the caller reports it rather than sending
+// it. Null when the album's length is unknown (no tracklist), which is not the same as "everything is covered":
+// without a tracklist there is nothing to judge against, so the caller keeps the whole folder.
+export type TrackSkip = {
+  // Remote filenames to queue.
+  wanted: Set<string>;
+  // Remote filenames left out because the library already has that position.
+  alreadyFiled: string[];
+};
+
+export const filedTracksOf = (
+  db: DatabaseSync,
+  releaseId: number,
+  filenames: readonly string[],
+): TrackSkip | null => {
+  const row = db.prepare("SELECT tracklist FROM releases WHERE release_id = ?").get(releaseId) as
+    | { tracklist: string | null }
+    | undefined;
+  const tracklist = readStoredTracklist(row?.tracklist ?? null);
+  if (tracklist === null || tracklist.length === 0) return null;
+
+  const paths = (
+    db.prepare("SELECT path FROM library_files WHERE release_id = ? ORDER BY path").all(releaseId) as { path: string }[]
+  ).map((entry) => entry.path);
+  const uncovered = uncoveredPositions(tracklist, paths);
+  if (uncovered.size === 0) return { wanted: new Set(), alreadyFiled: [...filenames] };
+
+  const wanted = missingFilenamesOf(tracklist, uncovered, filenames);
+  return { wanted, alreadyFiled: filenames.filter((name) => !wanted.has(name)) };
+};
+
 // Releases whose best source still holds tracks the library lacks. This is what lets the row offer the fix
 // instead of "Open folder": the gap is not just visible, it is reachable. No tracklist means no answer — the
 // row falls back to "Open folder" rather than promising a download that would refile what is already there.

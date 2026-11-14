@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { DOWNLOAD_STATE, RELEASE_STATUS } from "../db/schema.ts";
 import { withTransaction } from "../db/transaction.ts";
+import { filedTracksOf } from "../library/album-coverage.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { latestCompletedSearchId } from "../search/latest-search.ts";
@@ -66,6 +67,11 @@ const QUEUEABLE_STATUSES: readonly string[] = [
 
 // Each submitted batch writes to its own staging folder, so the file names of different batches never collide.
 const stagingDirFor = (releaseId: number, batchId: string): string => `release-${releaseId}/${batchId}`;
+
+// How long a "peer is skipped" retry note is remembered per release and peer. Long enough to cover a poll burst
+// and a user retry, short enough that the next one still says something new. See the call site.
+const SKIPPED_PEER_LOG_WINDOW_MS = 10 * 60_000;
+const skippedPeerLoggedAt = new Map<string, number>();
 
 export const requireReleaseStatus = (deps: DownloadDeps, releaseId: number): { status: string } => {
   const row = deps.db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
@@ -264,9 +270,29 @@ export const queueMix = async (
     ).map((row) => [row.id, row]),
   );
 
+  // A pick is an explicit choice and is honoured — except for a file whose tracklist position the library already
+  // covers: that download would only refile a copy, which is exactly what the " (2)" folders were. A `partial` mix
+  // comes from the gap plan and already excludes covered positions, so in practice this catches a whole-folder
+  // pick (or a stale dialog) made after part of the album landed.
+  const { alreadyFiled } = skipFiledTracks(
+    deps,
+    releaseId,
+    picks.flatMap((pick) => {
+      const file = fileById.get(pick.fileId);
+      return file === undefined ? [] : [{ id: file.id, remote_filename: file.remote_filename, size: file.size }];
+    }),
+  );
+  const filedNames = new Set(alreadyFiled);
+  const keptPicks =
+    filedNames.size === 0 ? picks : picks.filter((pick) => !filedNames.has(fileById.get(pick.fileId)?.remote_filename ?? ""));
+  if (keptPicks.length === 0) {
+    throw new DownloadError("Every track picked is already in your library, so nothing was downloaded.", 409);
+  }
+  if (keptPicks.length < picks.length) noteSkippedTracks(deps, releaseId, alreadyFiled);
+
   const byCandidate = new Map<number, { id: number; remote_filename: string; size: number }[]>();
   const peerOf = new Map<number, string>();
-  for (const pick of picks) {
+  for (const pick of keptPicks) {
     const file = fileById.get(pick.fileId);
     if (file === undefined || file.candidate_id !== pick.candidateId) {
       throw new DownloadError("Each track must come from the source it was picked from.", 400);
@@ -327,6 +353,36 @@ export const queueMix = async (
   return summarize(deps, releaseId);
 };
 
+// A file the library already covers is not asked for again. Only decidable with a stored tracklist: without one
+// there is nothing to judge a file against, so the whole folder is kept rather than guessed at. Returns the files
+// to send, and the names left out, so the caller can say what it skipped instead of silently sending less.
+const skipFiledTracks = (
+  deps: DownloadDeps,
+  releaseId: number,
+  files: { id: number; remote_filename: string; size: number }[],
+): { send: { id: number; remote_filename: string; size: number }[]; alreadyFiled: string[] } => {
+  const verdict = filedTracksOf(
+    deps.db,
+    releaseId,
+    files.map((file) => file.remote_filename),
+  );
+  if (verdict === null) return { send: files, alreadyFiled: [] };
+  if (verdict.alreadyFiled.length === 0) return { send: files, alreadyFiled: [] };
+  // Nothing left to fetch: the caller decides between "nothing to do" and queueing nothing.
+  return { send: files.filter((file) => verdict.wanted.has(file.remote_filename)), alreadyFiled: verdict.alreadyFiled };
+};
+
+const noteSkippedTracks = (deps: DownloadDeps, releaseId: number, skipped: readonly string[]): void => {
+  if (skipped.length === 0) return;
+  const noun = skipped.length === 1 ? "track" : "tracks";
+  logActivity(deps.db, {
+    level: "info",
+    scope: "download",
+    releaseId,
+    message: `Not downloaded again: ${skipped.length} ${noun} already in the library.`,
+  });
+};
+
 // Queues a chosen candidate's files: the whole folder, or the chosen files.
 export const queueCandidate = async (
   deps: DownloadDeps,
@@ -364,6 +420,24 @@ export const queueCandidate = async (
   }
   if (chosen.length === 0) {
     throw new DownloadError("This source has no tracks to download.", 400);
+  }
+
+  // A track the library already holds is not downloaded a second time. Only the whole-folder queue does this:
+  // an explicit pick of a file is the user asking for that file, and is honoured.
+  if (input.fileIds === undefined) {
+    const { send, alreadyFiled } = skipFiledTracks(deps, releaseId, chosen);
+    noteSkippedTracks(deps, releaseId, alreadyFiled);
+    if (send.length === 0) {
+      throw new DownloadError(
+        alreadyFiled.length === 1
+          ? "That track is already in your library, so nothing was downloaded."
+          : `All ${alreadyFiled.length} tracks in this source are already in your library, so nothing was downloaded.`,
+        409,
+      );
+    }
+    if (alreadyFiled.length > 0) {
+      return startDownload(deps, releaseId, candidate, send, "all");
+    }
   }
 
   return startDownload(deps, releaseId, candidate, chosen, "all");
@@ -524,12 +598,27 @@ export const resendFailedDownloads = async (deps: DownloadDeps, releaseId: numbe
     const remaining = skipped.get(username);
     if (remaining !== undefined) {
       heldForSkippedPeers += rows.length;
-      logActivity(deps.db, {
-        level: "warn",
-        scope: "download",
-        releaseId,
-        message: `Not retried: ${username} is skipped as offline. It returns in ${formatMinutes(remaining)}.`,
-      });
+      // Auto-retry runs every few seconds, and an offline skip lasts up to a day: this line described the same
+      // unchanged condition on every attempt. Each write emits an activity event, so the browser re-read the whole
+      // list on each one (a change is never a 304) and the log filled with a minute counter that only ever went
+      // down. One line per release and peer per window, like the disk-full and volume-outage notes above.
+      const nowMs = Date.now();
+      const key = `${releaseId}|${username}`;
+      const previous = skippedPeerLoggedAt.get(key);
+      if (previous === undefined || nowMs - previous >= SKIPPED_PEER_LOG_WINDOW_MS) {
+        skippedPeerLoggedAt.set(key, nowMs);
+        if (skippedPeerLoggedAt.size > 500) {
+          for (const [existing, at] of skippedPeerLoggedAt) {
+            if (nowMs - at >= SKIPPED_PEER_LOG_WINDOW_MS) skippedPeerLoggedAt.delete(existing);
+          }
+        }
+        logActivity(deps.db, {
+          level: "warn",
+          scope: "download",
+          releaseId,
+          message: `Not retried: ${username} is skipped as offline. It returns in ${formatMinutes(remaining)}.`,
+        });
+      }
       continue;
     }
     const batchId = randomUUID();

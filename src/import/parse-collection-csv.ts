@@ -1,6 +1,6 @@
 import { parse } from "csv-parse/sync";
 
-export const EXPECTED_HEADERS = [
+const EXPECTED_HEADERS = [
   "Catalog#",
   "Artist",
   "Title",

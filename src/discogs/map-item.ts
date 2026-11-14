@@ -54,6 +54,17 @@ const dateAddedOf = (item: DiscogsCollectionItem): string | null => {
   return trimmed.slice(0, 19).replace("T", " ");
 };
 
+// The wantlist entry as the same collection record a collection item maps to, plus the date the user wanted it.
+// A want item carries no folder and no custom fields, so those stay null rather than borrowing the collection's:
+// saying "folder: Uncategorized" for a record the user does not own would be a lie the Library could display.
+// Sharing toCollectionRecord means a release that is both wanted and owned cannot describe itself two ways.
+export const toWantRecord = (
+  item: DiscogsCollectionItem,
+): { record: CollectionRecord; wantlistAddedAt: string | null } => ({
+  record: toCollectionRecord(item, { folderNames: new Map(), fieldIds: { media: null, sleeve: null, notes: null } }),
+  wantlistAddedAt: dateAddedOf(item),
+});
+
 // Which custom field holds what. Discogs creates the three for every account, but a user can rename them,
 // so the ids come from the fields endpoint rather than being assumed.
 export type DiscogsFieldIds = {

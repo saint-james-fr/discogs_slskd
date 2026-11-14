@@ -87,7 +87,7 @@ describe("retry and escalation over HTTP", () => {
   });
 
   it("GET /api/work-queue lists pending bulk retry release ids", async () => {
-    harness.bulkWork.halt();
+    await harness.bulkWork.halt();
     const { releaseId } = await harness.failOneTrack();
     const enqueued = await app.inject({
       method: "POST",

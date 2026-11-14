@@ -121,4 +121,95 @@ describe("library cleanup", () => {
     expect(stored).toEqual([join(clean, "01 Track.flac")]);
     expect(existsSync(join(clean, "01 Track.flac"))).toBe(true);
   });
+
+  // An unreadable folder is not an empty one. Different processes on this machine are granted different access to
+  // the same SMB mount, so a denial is reported for the reader and nothing is planned from the partial view.
+  it("reports a folder it cannot list instead of planning from an empty one", () => {
+    const locked = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "01 Track.flac"), "a");
+    insertRelease(db, 42, locked);
+
+    chmodSync(locked, 0o000);
+    let report;
+    try {
+      report = cleanupLibrary(db, libraryDir);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+
+    // Readable as root (a CI container), where the case cannot happen: then the folder is simply empty of copies.
+    if (report.unreadable.length === 0) return;
+    expect(report.unreadable[0]).toMatchObject({ releaseId: 42, path: locked, code: expect.stringMatching(/^E/) });
+    expect(report.renamed).toEqual([]);
+    expect(report.collapsed).toEqual([]);
+  });
+
+  it("never treats a permission denial as proof the share is gone", () => {
+    // The caller can act on the report, so make sure it is shaped to be acted on and not thrown as an outage.
+    const locked = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(locked);
+    insertRelease(db, 42, locked);
+    chmodSync(locked, 0o000);
+    try {
+      const report = cleanupLibrary(db, libraryDir, { apply: true });
+      if (report.unreadable.length === 0) return;
+      // The run completes: a denial is data in the report, not a failure of the whole pass.
+      expect(report.dryRun).toBe(false);
+      expect(report.unreadable.map((entry) => entry.releaseId)).toContain(42);
+      expect(existsSync(locked)).toBe(true);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  it("collapses byte-identical copies of a track, keeping the plainest name", () => {
+    const album = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(album);
+    writeFileSync(join(album, "01 Track.flac"), "same-audio");
+    writeFileSync(join(album, "01 Track (2).flac"), "same-audio");
+    writeFileSync(join(album, "01 Track (3).flac"), "same-audio");
+    insertRelease(db, 42, album);
+    for (const name of ["01 Track.flac", "01 Track (2).flac", "01 Track (3).flac"]) {
+      db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 42)").run(join(album, name));
+    }
+
+    const preview = cleanupLibrary(db, libraryDir);
+    expect(preview.collapsed.map((entry) => entry.removed.split("/").pop())).toEqual(["01 Track (2).flac", "01 Track (3).flac"]);
+
+    const report = cleanupLibrary(db, libraryDir, { apply: true });
+    expect(report.collapsed).toHaveLength(2);
+    expect(readdirSync(album)).toEqual(["01 Track.flac"]);
+    // The index names what is really there, so coverage cannot count a file that was deleted.
+    expect((db.prepare("SELECT path FROM library_files").all() as { path: string }[]).map((row) => row.path)).toEqual([
+      join(album, "01 Track.flac"),
+    ]);
+  });
+
+  it("keeps copies whose bytes differ, whatever their names suggest", () => {
+    const album = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(album);
+    writeFileSync(join(album, "01 Track.flac"), "one-pressing");
+    writeFileSync(join(album, "01 Track (2).flac"), "another-master");
+    insertRelease(db, 42, album);
+
+    const report = cleanupLibrary(db, libraryDir, { apply: true });
+
+    expect(report.collapsed).toEqual([]);
+    expect(readdirSync(album).sort()).toEqual(["01 Track (2).flac", "01 Track.flac"]);
+  });
+
+  it("keeps a flac and an mp3 of the same track: two formats, not duplicates", () => {
+    const album = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(album);
+    // Same size on purpose, so only the bytes decide.
+    writeFileSync(join(album, "01 Track.flac"), "abc");
+    writeFileSync(join(album, "01 Track.mp3"), "xyz");
+    insertRelease(db, 42, album);
+
+    const report = cleanupLibrary(db, libraryDir, { apply: true });
+
+    expect(report.collapsed).toEqual([]);
+    expect(readdirSync(album).sort()).toEqual(["01 Track.flac", "01 Track.mp3"]);
+  });
 });

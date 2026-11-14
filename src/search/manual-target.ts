@@ -78,7 +78,7 @@ const overlapScore = (typed: readonly string[], suggestion: DiscogsSuggestion): 
   return typed.filter((token) => haystack.includes(` ${token} `)).length;
 };
 
-export const rankSuggestions = (query: string, suggestions: DiscogsSuggestion[]): DiscogsSuggestion[] => {
+const rankSuggestions = (query: string, suggestions: DiscogsSuggestion[]): DiscogsSuggestion[] => {
   const typed = foldText(query).split(" ").filter((token) => token !== "");
   if (typed.length === 0) return suggestions;
   return suggestions

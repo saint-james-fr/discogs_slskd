@@ -12,7 +12,7 @@ export type LibraryReleaseRow = {
   title: string;
 };
 
-export const LIBRARY_RELEASE_COLUMNS = `release_id AS releaseId, library_path AS folder, artist_normalized AS artist, title`;
+const LIBRARY_RELEASE_COLUMNS = `release_id AS releaseId, library_path AS folder, artist_normalized AS artist, title`;
 
 export const claimedFolders = (db: DatabaseSync, exceptReleaseId: number): Set<string> => {
   const rows = db

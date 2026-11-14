@@ -387,7 +387,7 @@ export const runIntegrityCheck = (db: DatabaseSync): DoctorCheck => {
 };
 
 // Errors grouped by scope, for the export. Kept here so the route and the zip agree on the shape.
-export const errorSummary = (db: DatabaseSync, nowMs = Date.now()): Record<ActivityScope, number> => {
+const errorSummary = (db: DatabaseSync, nowMs = Date.now()): Record<ActivityScope, number> => {
   const since = new Date(nowMs - ERROR_WINDOW_MS).toISOString();
   const rows = db
     .prepare("SELECT scope, COUNT(*) AS n FROM activity_log WHERE level = 'error' AND created_at >= ? GROUP BY scope")
@@ -397,4 +397,4 @@ export const errorSummary = (db: DatabaseSync, nowMs = Date.now()): Record<Activ
   return counts;
 };
 
-export const doctorRetentionNote = (): string => `Errors are kept for ${ERROR_WINDOW_MS / DAY_MS} day(s) in the report window.`;
+const doctorRetentionNote = (): string => `Errors are kept for ${ERROR_WINDOW_MS / DAY_MS} day(s) in the report window.`;

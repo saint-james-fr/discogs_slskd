@@ -48,6 +48,8 @@ describe("hedging a slow queued file", () => {
     incompleteDir = join(tmp, "incomplete");
     libraryDir = join(tmp, "library");
     mkdirSync(downloadsDir);
+    // The library folder is created on the first album, but the guard lists it: it has to exist on disk.
+    mkdirSync(libraryDir, { recursive: true });
     mkdirSync(incompleteDir, { recursive: true });
     mkdirSync(libraryDir, { recursive: true });
     peerBFiles = albumFor;

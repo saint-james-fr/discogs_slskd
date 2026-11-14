@@ -69,9 +69,18 @@ export type ReleasesQuery = {
   facets?: boolean;
   huntQueue?: boolean;
   coverage?: "short";
+  // Lists the Discogs wantlist instead of the collection. See src/releases/list-releases.ts (scopeClause).
+  wantlist?: boolean;
+  wantlistTotal?: number;
+  // Status counts within the wantlist, for the scope's own tabs and summary.
+  wantlistCounts?: Record<ReleaseStatus, number>;
   // Ask the server for the short-album count (a full coverage pass). Sent only when the tab's count can have
   // changed, not on every filter keystroke.
   shortCount?: boolean;
+  // A read whose result the caller will throw away unless something changed: the shell's "has anything in this list
+  // moved" poll. The server answers with its ETag (304, no body) when nothing has, so a tab sitting on a quiet page
+  // costs one conditional request instead of a 100 KB list per few seconds.
+  conditional?: boolean;
 };
 
 export type { InboxCounts };
@@ -85,6 +94,7 @@ const toQueryString = (query: ReleasesQuery): string => {
   if (query.lane !== undefined) params.set("lane", query.lane);
   if (query.coverage !== undefined) params.set("coverage", query.coverage);
   if (query.shortCount === true) params.set("shortCount", "1");
+  if (query.wantlist === true) params.set("wantlist", "1");
   if (query.q !== undefined) params.set("q", query.q);
   if (query.decades !== undefined && query.decades.length > 0) {
     params.set("decades", query.decades.join(","));
@@ -98,8 +108,14 @@ const toQueryString = (query: ReleasesQuery): string => {
   }
   if (query.letter !== undefined) params.set("letter", query.letter);
   if (query.sort !== undefined) params.set("sort", query.sort);
-  if (query.facets === false) params.set("facets", "0");
-  if (query.huntQueue === true) params.set("huntQueue", "1");
+  // Always written, true or false, so a read's URL is a complete description of what it asked for. The browser
+  // remembers a list's ETag per URL, and a query that omitted its false flags produced the SAME URL as a different
+  // read: switching facets off asked for the address that was cached while a narrowed list held it, got its 304,
+  // and kept rows nothing had asked for. The server fingerprints its answer by content, so an explicit `0` is free.
+  params.set("facets", query.facets === true ? "1" : "0");
+  params.set("shortCount", query.shortCount === true ? "1" : "0");
+  params.set("huntQueue", query.huntQueue === true ? "1" : "0");
+  params.set("wantlist", query.wantlist === true ? "1" : "0");
   params.set("limit", String(query.limit));
   params.set("offset", String(query.offset));
   return params.toString();
@@ -174,7 +190,7 @@ export const fetchRecentManualSearches = (): Promise<{ searches: RecentManualSea
   getJson("/api/manual-search/recent");
 
 // One Discogs release, read only. The left column of the manual search page.
-export const fetchDiscogsRelease = (discogsReleaseId: number): Promise<DiscogsReleaseDetail> =>
+const fetchDiscogsRelease = (discogsReleaseId: number): Promise<DiscogsReleaseDetail> =>
   getJson(`/api/manual-search/discogs/${discogsReleaseId}`);
 
 export type ManualSearchRequest = {
@@ -213,7 +229,7 @@ export const startManualSearch = async (
   return body as ManualSearchResponse;
 };
 
-export const fetchSearchQueue = (): Promise<SearchQueueSummary> => getJson("/api/search-queue");
+const fetchSearchQueue = (): Promise<SearchQueueSummary> => getJson("/api/search-queue");
 
 export type EnqueueBulkResult = import("../../src/bulk/bulk-work-runner.ts").EnqueueBulkResult;
 export type WorkQueueSnapshot = import("../../src/bulk/bulk-work-runner.ts").WorkQueueSnapshot;
@@ -327,6 +343,60 @@ export const fetchStatistics = (): Promise<StatisticsSnapshot> => getJson("/api/
 export const fetchReleases = (query: ReleasesQuery): Promise<ListReleasesResult> =>
   getJson(`/api/releases?${toQueryString(query)}`);
 
+// ETags already seen, per URL, so a conditional read can ask "has this changed since the copy I have?".
+// Bounded: list URLs carry filters and pages, and a session only revisits a handful of them.
+const etags = new Map<string, string>();
+// The body that tag belongs to, per URL. A 304 says "the copy you have is still right", so a caller that has since
+// dropped its copy (the list was emptied by a filter, then the filter was cleared) must be able to restore THIS one
+// rather than be left with nothing: that is how a cleared search used to leave "0 matching" on a full collection.
+const bodies = new Map<string, ListReleasesResult>();
+const ETAG_LIMIT = 200;
+
+const remember = (url: string, etag: string | null, value: ListReleasesResult): void => {
+  if (etag !== null) {
+    etags.delete(url);
+    etags.set(url, etag);
+    if (etags.size > ETAG_LIMIT) etags.delete(etags.keys().next().value as string);
+  }
+  bodies.delete(url);
+  bodies.set(url, value);
+  if (bodies.size > ETAG_LIMIT) bodies.delete(bodies.keys().next().value as string);
+};
+
+export type ConditionalResult<T> = { changed: true; value: T } | { changed: false };
+
+// The same read, skipped when the server says the list has not changed. A 304 carries no body, so a tab idling on a
+// quiet page costs a header exchange instead of the full payload; the caller keeps what it already shows.
+export const fetchReleasesIfChanged = async (query: ReleasesQuery): Promise<ConditionalResult<ListReleasesResult>> => {
+  const url = `/api/releases?${toQueryString(query)}`;
+  const known = etags.get(url);
+  if (known === undefined) return readFull(url);
+  const response = await fetch(url, { headers: { "If-None-Match": known } });
+  if (response.status === 304) {
+    const remembered = bodies.get(url);
+    // A tag with no body is a cache that cannot answer the read; ask for the full one instead of returning nothing.
+    return remembered === undefined ? readFull(url) : { changed: true, value: remembered };
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Request to ${url} failed with ${response.status}`);
+  }
+  const value = (await response.json()) as ListReleasesResult;
+  remember(url, response.headers.get("ETag"), value);
+  return { changed: true, value };
+};
+
+const readFull = async (url: string): Promise<ConditionalResult<ListReleasesResult>> => {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Request to ${url} failed with ${response.status}`);
+  }
+  const value = (await response.json()) as ListReleasesResult;
+  remember(url, response.headers.get("ETag"), value);
+  return { changed: true, value };
+};
+
 const toFacetSummaryQuery = (filter: SelectionFilter): string => {
   const params = new URLSearchParams();
   params.set("facetSummary", "1");
@@ -345,6 +415,7 @@ const toFacetSummaryQuery = (filter: SelectionFilter): string => {
     for (const style of filter.styles) params.append("styles", style);
   }
   if (filter.letter !== undefined) params.set("letter", filter.letter);
+  if (filter.wantlist === true) params.set("wantlist", "1");
   return params.toString();
 };
 
@@ -390,6 +461,15 @@ const patchJson = async <T>(url: string, body: unknown): Promise<T> => {
   return data;
 };
 
+const deleteJson = async <T>(url: string): Promise<T> => {
+  const response = await fetch(url, { method: "DELETE" });
+  const data = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? `Request to ${url} failed with ${response.status}`);
+  }
+  return data;
+};
+
 export const fetchReleaseDetail = (releaseId: number): Promise<ReleaseDetail> =>
   getJson(`/api/releases/${releaseId}`);
 
@@ -402,6 +482,9 @@ export const fetchTracklist = (releaseId: number): Promise<Resolution> =>
   postJson(`/api/releases/${releaseId}/tracklist`);
 
 // One track from each of several candidates, as the resolution modal's plan proposes.
+export const queueGapTracks = (releaseId: number, positions?: readonly string[]): Promise<QueueResponse> =>
+  postJson(`/api/releases/${releaseId}/queue-gap`, positions === undefined || positions.length === 0 ? {} : { positions });
+
 export const queueMix = (
   releaseId: number,
   picks: { candidateId: number; fileId: number }[],
@@ -411,8 +494,18 @@ export const queueMix = (
 export const dismissIncompleteAlbum = (releaseId: number): Promise<{ ok: true }> =>
   postJson(`/api/releases/${releaseId}/dismiss-incomplete-album`, {});
 
+export const optInIncompleteAlbum = (releaseId: number): Promise<{ ok: true }> =>
+  postJson(`/api/releases/${releaseId}/opt-in-incomplete-album`, {});
+
+const fetchIncompleteOptInCandidates = (): Promise<Pick<ListReleasesResult, "items" | "total">> =>
+  getJson("/api/incomplete-album/opt-in-candidates");
+
 export const queueDownload = (releaseId: number, request: QueueRequest): Promise<QueueResponse> =>
   postJson(`/api/releases/${releaseId}/queue`, request);
+
+// Drops a record from the wantlist locally. The next Discogs sync restores it until it is removed on Discogs.
+export const removeWantFromDiscogs = (releaseId: number): Promise<{ ok: true }> =>
+  deleteJson(`/api/releases/${releaseId}/wantlist`);
 
 export const retryDownloads = (releaseId: number): Promise<QueueResponse> =>
   postJson(`/api/releases/${releaseId}/retry`);
@@ -513,7 +606,10 @@ export type RuntimeSettingsPatch = {
   discogs?: { username: string; token: string } | null;
 };
 
-export const fetchDiskSpace = (): Promise<DiskSpaceReport> => getJson("/api/disk-space");
+// `deep` probes the folders for real (a readdir of each volume). The shell's banner read leaves it off: the download
+// poll already reports an outage through its `paths` event, and a page load should not pay a filesystem probe.
+export const fetchDiskSpace = (deep = false): Promise<DiskSpaceReport> =>
+  getJson(deep ? "/api/disk-space?deep=1" : "/api/disk-space");
 
 export const saveSettings = async (
   patch: Partial<MatchSettings> &
@@ -610,6 +706,16 @@ export type DiscogsSyncSummary = {
   updated: number;
   unchanged: number;
   refreshed: number;
+  // The wantlist half of the same sync run. Absent when the caller skipped it.
+  wantlist?: {
+    requests: number;
+    added: number;
+    removed: number;
+    moved: number;
+    unchanged: number;
+    touchedIds: number[];
+    withoutTracklist: number[];
+  };
 };
 
 export const syncFromDiscogs = (full = false): Promise<DiscogsSyncSummary> =>
@@ -639,5 +745,8 @@ export const retryInboxLane = (lane: RetryableInboxLane): Promise<EnqueueBulkRes
 
 export const fetchAutoHunt = (): Promise<AutoHuntSnapshot> => getJson("/api/auto-hunt");
 
-export const patchAutoHunt = (patch: { enabled?: boolean; filter?: SelectionFilter }): Promise<AutoHuntSnapshot> =>
-  patchJson("/api/auto-hunt", patch);
+export const patchAutoHunt = (patch: {
+  enabled?: boolean;
+  filter?: SelectionFilter;
+  includeWantlist?: boolean;
+}): Promise<AutoHuntSnapshot> => patchJson("/api/auto-hunt", patch);

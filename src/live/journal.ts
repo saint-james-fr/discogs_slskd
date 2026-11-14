@@ -15,7 +15,7 @@ import type { LiveChange } from "./events.ts";
 
 // The same bounds the Redis stream had.
 export const MAX_EVENTS = 10_000;
-export const MAX_EVENT_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_EVENT_AGE_MS = 24 * 60 * 60 * 1000;
 // Measured (scripts/bench-live-events-options.ts): the trim's DELETE costs 0.38 ms of every 0.42 ms an insert takes.
 // Running it every 100 inserts takes an emit from 0.424 ms to 0.047 ms.
 export const TRIM_EVERY = 100;

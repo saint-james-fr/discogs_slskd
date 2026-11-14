@@ -14,7 +14,7 @@ export type SlskdChildEnv = Record<string, string>;
 // Ports the app and slskd agree on. Fixed rather than configurable: the API client, the wizard's probe and the
 // container all hard-code them today.
 export const SLSKD_HTTP_PORT = 5030;
-export const SLSKD_HTTPS_PORT = 5031;
+const SLSKD_HTTPS_PORT = 5031;
 export const SLSKD_LISTEN_PORT = 50300;
 
 export type SlskdEnvInput = {

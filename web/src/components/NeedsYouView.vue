@@ -11,7 +11,12 @@ import {
   searchStoppedUserHint,
   type FailureReason,
 } from "../../../src/releases/failure-reason.ts";
-import { fetchMonitor, fetchReleases, recoverStuckSearches } from "../api.ts";
+import {
+  fetchMonitor,
+  fetchReleases,
+  optInIncompleteAlbum,
+  recoverStuckSearches,
+} from "../api.ts";
 import { errorMessageFor } from "../format.ts";
 import { NEEDS_YOU_LANES } from "../needs-you-lanes.ts";
 import { useListDensity } from "../use-list-density.ts";
@@ -58,6 +63,10 @@ const emit = defineEmits<{
   openSettings: [];
   // Rows plus lane total so App can paginate and weigh selections against releases the Collection never fetched.
   loaded: [items: ReleaseListItem[], total: number];
+  // The lane read finished (or failed). App drops the skeleton a lane switch raised on this, not on `loaded`,
+  // which also fires for shell-triggered reloads over a list that is already on screen.
+  settled: [];
+  inboxRefresh: [];
   // Hunt/retry-all buttons resolve the whole lane on the server — not only the visible page.
   huntLane: [lane: InboxLane];
 }>();
@@ -65,7 +74,27 @@ const emit = defineEmits<{
 const items = ref<ReleaseListItem[]>([]);
 const loadError = ref<string | null>(null);
 const loading = ref(false);
+const optInBusy = ref<number | null>(null);
+const laneTotal = ref(0);
 const reasonFilter = ref<FailureReason | "all">("all");
+
+const showIncompleteAlbumActionBar = computed(
+  () =>
+    props.lane === "incomplete_album" &&
+    (props.counts.incomplete_album > 0 ||
+      props.counts.incomplete_album_addable > 0 ||
+      visibleItems.value.length > 0),
+);
+
+/** One release in Incomplete tracklist → open the track spine (gaps) instead of a list with a single row. */
+let autoReviewedForLane = false;
+
+const maybeAutoOpenSoleIncomplete = (): void => {
+  if (props.lane !== "incomplete_album" || loading.value || autoReviewedForLane) return;
+  if (visibleItems.value.length !== 1) return;
+  autoReviewedForLane = true;
+  emit("review", visibleItems.value[0]!.releaseId);
+};
 
 const laneConfig = computed(
   () => NEEDS_YOU_LANES.find((entry) => entry.lane === props.lane) ?? NEEDS_YOU_LANES[0]!,
@@ -91,10 +120,35 @@ const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(visibl
   itemHeight: listRowHeight,
 });
 
+/** Short albums listed beside the backlog: the row offers to add them instead of a plain gap view. */
+const needsAddToBacklog = (item: ReleaseListItem): boolean =>
+  props.lane === "incomplete_album" && item.incompleteBacklog === false;
+
 const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
   item.hasContestedCandidates && !item.allCandidatesBelowFloor ? "resolve" : laneConfig.value.rowClick;
 
+const addToIncompleteLane = async (releaseId: number): Promise<void> => {
+  optInBusy.value = releaseId;
+  try {
+    await optInIncompleteAlbum(releaseId);
+    autoReviewedForLane = true;
+    emit("inboxRefresh");
+    emit("review", releaseId);
+  } catch (error) {
+    loadError.value = errorMessageFor(error);
+  } finally {
+    optInBusy.value = null;
+  }
+};
+
+// Live events can ask for a reload while one is already running. Coalesce those into a single
+// follow-up load instead of overlapping fetches that flap `loading` and hide the list.
+let loadAgain = false;
 const load = async (): Promise<void> => {
+  if (loading.value) {
+    loadAgain = true;
+    return;
+  }
   loading.value = true;
   try {
     const result = await fetchReleases({
@@ -105,17 +159,36 @@ const load = async (): Promise<void> => {
       sort: props.sort,
     });
     items.value = result.items;
+    laneTotal.value = result.total;
     loadError.value = null;
     reasonFilter.value = "all";
     emit("loaded", items.value, result.total);
+    maybeAutoOpenSoleIncomplete();
   } catch (error) {
     loadError.value = errorMessageFor(error);
   } finally {
     loading.value = false;
+    // Reported even on failure: a failed read is an answer, and the shell should not keep a skeleton up over it.
+    // A follow-up load is queued below, and its own end is the one the shell needs.
+    if (!loadAgain) emit("settled");
+    if (loadAgain) {
+      loadAgain = false;
+      void load();
+    }
   }
 };
 
-watch(() => props.lane, () => void load());
+watch(() => props.lane, (lane) => {
+  autoReviewedForLane = false;
+  // The previous lane's rows are not this lane's. Dropping them in the same tick as the lane change repaints once:
+  // no frame where the new title sits above the old rows. The empty list is the visual placeholder here.
+  items.value = [];
+  laneTotal.value = 0;
+  // One read per switch: the lane watcher is the only thing that loads on a lane change. The shell used to bump
+  // refreshToken as well, which sent the same request a second time and held the switch open until the slower copy
+  // answered.
+  void load();
+});
 watch(() => props.sort, () => void load());
 watch(() => [props.page, props.pageSize] as const, () => void load());
 watch(
@@ -291,7 +364,11 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
     </div>
 
     <ListActionBar
-      v-if="visibleItems.length > 0 || (lane === 'download_gave_up' && reasonGroups.length > 1)"
+      v-if="
+        showIncompleteAlbumActionBar ||
+        visibleItems.length > 0 ||
+        (lane === 'download_gave_up' && reasonGroups.length > 1)
+      "
       :hint="
         lane === 'library'
           ? (libraryIncident?.detail ?? laneConfig.hint)
@@ -352,7 +429,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
     </ListActionBar>
 
     <ul
-      v-if="visibleItems.length > 0"
+      v-if="lane !== 'incomplete_album' && visibleItems.length > 0"
       ref="needsList"
       class="releases virtual-list"
       :style="listStyle"
@@ -380,13 +457,51 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
         @download-best="emit('downloadBestRelease', entry.data.releaseId)"
       />
     </ul>
-    <div v-else-if="!loading" class="empty-state" role="status">
-      <div class="empty-state-icon" aria-hidden="true">
-        <AppIcon :name="laneConfig.icon" />
+    <template v-else-if="lane === 'incomplete_album'">
+      <ul
+        v-if="visibleItems.length > 0"
+        ref="needsList"
+        class="releases virtual-list"
+        :style="listStyle"
+      >
+        <ReleaseRow
+          v-for="entry in visibleSlice"
+          :key="entry.data.releaseId"
+          :style="rowStyle(entry.index)"
+          :item="entry.data"
+          :selectable="false"
+          :selected="false"
+          :search-busy="busy"
+          :compact="listCompact"
+          :review-on-row-click="true"
+          :override-action-label="needsAddToBacklog(entry.data) ? 'Add to Incomplete tracklist' : undefined"
+          :override-action-disabled="needsAddToBacklog(entry.data) && optInBusy !== null"
+          @review="
+            rowClickOf(entry.data) === 'resolve'
+              ? emit('resolve', entry.data.releaseId)
+              : emit('review', entry.data.releaseId)
+          "
+          @resolve="emit('resolve', entry.data.releaseId)"
+          @override-action="addToIncompleteLane(entry.data.releaseId)"
+        />
+      </ul>
+      <div v-else-if="!loading" class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">
+          <AppIcon :name="laneConfig.icon" />
+        </div>
+        <p class="empty-state-title">{{ laneConfig.emptyTitle }}</p>
+        <p class="empty-state-body muted">{{ laneConfig.empty }}</p>
       </div>
-      <p class="empty-state-title">{{ laneConfig.emptyTitle }}</p>
-      <p class="empty-state-body muted">{{ laneConfig.empty }}</p>
-    </div>
+    </template>
+    <template v-else-if="visibleItems.length === 0 && !loading">
+      <div class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">
+          <AppIcon :name="laneConfig.icon" />
+        </div>
+        <p class="empty-state-title">{{ laneConfig.emptyTitle }}</p>
+        <p class="empty-state-body muted">{{ laneConfig.empty }}</p>
+      </div>
+    </template>
   </section>
 </template>
 

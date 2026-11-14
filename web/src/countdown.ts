@@ -1,7 +1,7 @@
 import type { MovesOn } from "../../src/downloads/moves-on.ts";
 
 // m:ss for a span of milliseconds. Rounds up, so the last second still shows.
-export const formatRemaining = (remainingMs: number): string => {
+const formatRemaining = (remainingMs: number): string => {
   const totalSeconds = Math.ceil(remainingMs / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;

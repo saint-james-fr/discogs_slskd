@@ -1,0 +1,45 @@
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+
+import { createSchema, RELEASE_STATUS } from "../src/db/schema.ts";
+import { releaseTrackSpineOf } from "../src/releases/track-alignment.ts";
+
+const now = "2026-01-01T00:00:00.000Z";
+
+describe("releaseTrackSpineOf", () => {
+  it("lists acquisition gaps against the tracklist", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const tracklist = JSON.stringify([
+      { position: "A1", title: "One" },
+      { position: "A2", title: "Two" },
+      ]);
+    db.prepare(
+    "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, tracklist, created_at, updated_at) VALUES (1, 'CAT', 'A', 'a', 'B', ?, ?, ?, ?)",
+    ).run(RELEASE_STATUS.downloaded, tracklist, now, now);
+    db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 1)").run("/lib/01 One.flac");
+
+    const spine = releaseTrackSpineOf(db, 1, [], []);
+    expect(spine.rows).toHaveLength(2);
+    expect(spine.rows[0]?.kind).toBe("stale_index");
+    expect(spine.rows[1]?.kind).toBe("acquisition_gap");
+    expect(spine.canOptIn).toBe(true);
+  });
+
+  it("keeps a covered track on disc even when the wanted set names only the gaps", () => {
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    const tracklist = JSON.stringify([
+      { position: "1", title: "One" },
+      { position: "2", title: "Two" },
+      { position: "3", title: "Three" },
+    ]);
+    db.prepare(
+      "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, tracklist, partial_mix_at, partial_mix_wanted_positions, created_at, updated_at) VALUES (1, 'CAT', 'A', 'a', 'B', ?, ?, ?, ?, ?, ?)",
+    ).run(RELEASE_STATUS.candidates_found, tracklist, now, JSON.stringify(["2"]), now, now);
+    db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 1)").run("/lib/01 One.flac");
+
+    const spine = releaseTrackSpineOf(db, 1, [], []);
+    expect(spine.rows.map((row) => row.kind)).toEqual(["stale_index", "acquisition_gap", "skipped"]);
+  });
+});

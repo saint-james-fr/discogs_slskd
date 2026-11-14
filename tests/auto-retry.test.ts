@@ -58,6 +58,9 @@ describe("auto-retry of failed downloads", () => {
     downloadsDir = join(tmp, "downloads");
     libraryDir = join(tmp, "library");
     mkdirSync(downloadsDir);
+    // Both folders must be readable: with no injected free-space reader the guard probes the real disk, and a
+    // library path that does not exist is genuinely unreadable.
+    mkdirSync(libraryDir, { recursive: true });
 
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");

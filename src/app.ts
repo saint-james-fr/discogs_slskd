@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, access } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,14 +21,22 @@ import type { DiscogsClient } from "./discogs/client.ts";
 import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
+import { removeWant, WANTLIST_TRACKLIST_BATCH } from "./discogs/sync-wantlist.ts";
 import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
 import type { BulkWorkRunner } from "./bulk/bulk-work-runner.ts";
 import { releaseIdsInInboxLane } from "./releases/inbox-lanes.ts";
+import { optInIncompleteAlbum } from "./releases/incomplete-album.ts";
+import { userFacingFailure } from "./releases/failure-reason.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
 import { DownloadError, type QueueInput } from "./downloads/queue-downloads.ts";
 import type { ClockStore } from "./downloads/clock-store.ts";
 import type { DiskSpaceReport } from "./downloads/disk-guard.ts";
-import { readDiskSpace, statfsFreeSpace, type FreeSpaceReader } from "./downloads/disk-guard.ts";
+import {
+  readerFrom,
+  readDiskSpace,
+  statfsFreeSpaceAsync,
+  type FreeSpaceReader,
+} from "./downloads/disk-guard.ts";
 import { readVolumeReachability, requireReachableVolumes, volumeOutageMessage } from "./downloads/volume-reachability.ts";
 import { readStartupStatus } from "./startup-status.ts";
 import type { DownloadService } from "./downloads/download-service.ts";
@@ -38,16 +47,19 @@ import { importCollection } from "./import/upsert-releases.ts";
 import { readBuildInfo } from "./build-info.ts";
 import { logActivity } from "./monitor/activity-log.ts";
 import { buildMonitorSnapshot } from "./monitor/monitor-snapshot.ts";
-import { emitChange } from "./live/events.ts";
+import { clearCachedReads, emitChange } from "./live/events.ts";
 import { buildStatisticsSnapshot } from "./statistics/build-statistics-snapshot.ts";
 import {
+  countWantlist,
   inboxCounts,
   listFacetSummary,
+  listIncompleteOptInCandidates,
   listReleases,
   listReleasesNeedsLiveDownloads,
   releaseIdsForListPage,
   SORT_KEYS,
   isSortKey,
+  wantlistStatusCounts,
   type DecadeFilter,
   type SelectionFilter,
 } from "./releases/list-releases.ts";
@@ -286,6 +298,11 @@ const parseSelectionFilter = (value: unknown): SelectionFilter | null => {
     const styles = stringArrayOf(body["styles"]);
     if (styles === null) return null;
     filter.styles = styles;
+  }
+  // The wantlist scope, for "search everything matching" and Auto Hunt. Absent is the collection.
+  if (body["wantlist"] !== undefined) {
+    if (typeof body["wantlist"] !== "boolean") return null;
+    if (body["wantlist"]) filter.wantlist = true;
   }
   return filter;
 };
@@ -866,6 +883,30 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
   });
 
+  app.post("/api/releases/:id/queue-gap", async (request, reply) => {
+    const downloads = options.downloadService;
+    if (!downloads) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
+    }
+    const body = (request.body ?? {}) as { positions?: unknown };
+    const positions =
+      Array.isArray(body.positions) && body.positions.every((entry) => typeof entry === "string")
+        ? body.positions
+        : undefined;
+    try {
+      return reply.code(202).send(await downloads.queueGap(releaseId, positions));
+    } catch (error) {
+      if (error instanceof DownloadError) {
+        return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
+      }
+      throw error;
+    }
+  });
+
   app.post("/api/releases/:id/dismiss-incomplete-album", async (request, reply) => {
     const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
     if (releaseId === null) {
@@ -879,6 +920,28 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     );
     emitChange({ kind: "release", releaseId });
     return reply.code(200).send({ ok: true });
+  });
+
+  app.post("/api/releases/:id/opt-in-incomplete-album", async (request, reply) => {
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
+    }
+    try {
+      optInIncompleteAlbum(db, releaseId);
+      emitChange({ kind: "release", releaseId });
+      return reply.code(200).send({ ok: true });
+    } catch (error) {
+      if (error instanceof Error) {
+        return reply.code(400).send({ error: userFacingFailure(error.message) });
+      }
+      throw error;
+    }
+  });
+
+  app.get("/api/incomplete-album/opt-in-candidates", async (_request, reply) => {
+    const result = listIncompleteOptInCandidates(db, { limit: 25, offset: 0, sort: "searched" });
+    return reply.code(200).send({ items: result.items, total: result.total });
   });
 
   app.post("/api/releases/:id/retry", async (request, reply) => {
@@ -949,6 +1012,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       return {
         enabled: false,
         filter: {},
+        includeWantlist: false,
         counts: { needSearch: 0, searching: 0, needDownload: 0, transferring: 0, diskBlocking: false, pathsBlocking: false },
         scopeTotal: 0,
         pausedReason: null,
@@ -987,6 +1051,14 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       saveAutoHuntSettings(db, { enabled: record["enabled"] });
       if (record["enabled"] && !wasEnabled) orchestrator.onEnabledTurnedOn();
       if (!record["enabled"] && wasEnabled) orchestrator.onEnabledTurnedOff();
+    }
+    // A scope, not a filter: allowed while running, and the next top-up reads it. The persisted filter never
+    // carries it, so changing the hunt scope by hand cannot silently turn it on (R24, R25).
+    if (record["includeWantlist"] !== undefined) {
+      if (typeof record["includeWantlist"] !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidAutoHuntShape });
+      }
+      saveAutoHuntSettings(db, { includeWantlist: record["includeWantlist"] });
     }
     return orchestrator.snapshot();
   });
@@ -1040,33 +1112,61 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   // Read on demand: the disk fills while the app runs, so Settings asks again when the screen is opened
   // or the button is pressed. Never polled, because nothing in the browser listens for a disk getting full.
-  app.get("/api/disk-space", async () => {
+  // Free space and folder reachability. The shell asks on every page load (to draw its outage banner), the Settings
+  // screen asks when it opens, and the download poller answers the same questions every three seconds; none of that
+  // has to stat a volume per request. Answers are cached for a few seconds and collected off the event loop, so a
+  // slow or dead mount delays this route alone instead of every request queued behind it.
+  const DISK_SPACE_TTL_MS = 3_000;
+  let diskSpaceCache: { at: number; value: DiskSpaceReport } | null = null;
+  let diskSpaceInFlight: Promise<DiskSpaceReport> | null = null;
+
+  const buildDiskSpaceReport = (read: FreeSpaceReader, deep: boolean): DiskSpaceReport => {
     const runtime = runtimeConfig();
-    const baseRead = options.freeSpace ?? statfsFreeSpace;
-    const spaceCache = new Map<string, ReturnType<typeof statfsFreeSpace>>();
-    const readOnce: FreeSpaceReader = (dir) => {
-      if (!spaceCache.has(dir)) spaceCache.set(dir, baseRead(dir));
-      return spaceCache.get(dir)!;
+    const dirs = {
+      downloadsDir: runtime.downloadsDir,
+      libraryDir: runtime.libraryDir,
+      incompleteDir: runtime.incompleteDir,
     };
-    const report = readDiskSpace(
-      db,
-      { downloadsDir: runtime.downloadsDir, libraryDir: runtime.libraryDir },
-      readOnce,
-    );
-    const paths = readVolumeReachability(
-      {
-        downloadsDir: runtime.downloadsDir,
-        libraryDir: runtime.libraryDir,
-        incompleteDir: runtime.incompleteDir,
-      },
-      readOnce,
-    );
+    const report = readDiskSpace(db, dirs, read);
+    // `deep` is the Settings screen: it probes readability for real, because that is where a user looks when a
+    // folder misbehaves. A page load only needs the verdict, and the download poll already keeps that current
+    // through its `paths` event, so it never pays a readdir of each volume.
+    const paths = readVolumeReachability(dirs, read, {
+      probeReadable: deep,
+      honourInjectedReader: options.freeSpace !== undefined,
+    });
     const pathsReachable = paths.ok;
     return {
       ...report,
       pathsReachable,
       pathOutageMessage: pathsReachable ? null : volumeOutageMessage(paths),
-    } satisfies DiskSpaceReport;
+      ...(paths.denials !== undefined ? { pathDenials: paths.denials } : {}),
+    };
+  };
+
+  const readDiskSpaceReport = async (deep: boolean): Promise<DiskSpaceReport> => {
+    // A test or embedder owns the reader; ask it on every read so a simulated change is seen immediately.
+    if (options.freeSpace !== undefined) return buildDiskSpaceReport(options.freeSpace, deep);
+    const runtime = runtimeConfig();
+    const answers = await statfsFreeSpaceAsync([runtime.downloadsDir, runtime.libraryDir, runtime.incompleteDir]);
+    return buildDiskSpaceReport(readerFrom(answers), deep);
+  };
+
+  app.get("/api/disk-space", async (request) => {
+    const deep = (request.query as Record<string, unknown>)["deep"] === "1";
+    if (!deep && diskSpaceCache !== null && Date.now() - diskSpaceCache.at < DISK_SPACE_TTL_MS) {
+      return diskSpaceCache.value;
+    }
+    // One read at a time: a burst of navigations shares the scan rather than stacking statfs calls.
+    diskSpaceInFlight ??= readDiskSpaceReport(deep)
+      .then((value) => {
+        diskSpaceCache = { at: Date.now(), value };
+        return value;
+      })
+      .finally(() => {
+        diskSpaceInFlight = null;
+      });
+    return diskSpaceInFlight;
   });
 
   // Tidies the library this app already wrote. A dry run unless apply is true, since it moves real files.
@@ -1277,6 +1377,8 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       diskSpace = { enabled: enabled as boolean | undefined, minFreeGb: minFreeGb as number | undefined };
     }
     saveMatchSettings(db, patch);
+    // The floor and tier order shape the cached waiting-lane ranking, and saving settings does not emit a change.
+    clearCachedReads();
     if (pageSize !== undefined) savePageSize(db, pageSize);
     if (autoRetry !== undefined) saveAutoRetrySettings(db, autoRetry);
     if (diskSpace !== undefined) saveDiskSpaceSettings(db, diskSpace);
@@ -1551,6 +1653,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     // The tab's count is asked for only when the browser wants it (?shortCount=1), because computing it costs a
     // full coverage pass and the list is re-read on every filter change.
     const includeShortCount = query["shortCount"] === "1";
+    // ?wantlist=1 lists the Discogs wantlist instead of the collection. It replaces the scope rather than widening
+    // it, and leaves every collection count untouched (KTD3, R11).
+    const wantlist = query["wantlist"] === "1" || query["wantlist"] === "true";
 
     const laneParam = query["lane"];
     let lane: InboxLane | undefined;
@@ -1573,6 +1678,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
         decades,
         genres,
         styles,
+        ...(wantlist ? { wantlist: true } : {}),
         limit: 1,
         offset: 0,
         includeFacets: true,
@@ -1585,6 +1691,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       ...(typeof searchParam === "string" ? { q: searchParam } : {}),
       ...(letter !== undefined ? { letter } : {}),
       ...(sort !== undefined ? { sort } : {}),
+      ...(wantlist ? { wantlist: true } : {}),
       decades,
       genres,
       styles,
@@ -1598,18 +1705,16 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     };
     const needsLiveDownloads = listReleasesNeedsLiveDownloads(listQuery);
     const liveScope = needsLiveDownloads ? { releaseIds: releaseIdsForListPage(db, listQuery) } : undefined;
+    // The page ids are compared against the page, not joined: a join here let the planner walk `releases` row by row
+    // for a 100-id page, and the read answered in ~500 ms from one client while staying flat under plain curl.
+    // A hundred integers is far cheaper to match in memory, and this probe runs on every list read.
     const pageNeedsRedisLiveDownloads = ((): boolean => {
       if (!needsLiveDownloads || liveScope === undefined || liveScope.releaseIds.length === 0) return false;
-      const marks = liveScope.releaseIds.map(() => "?").join(", ");
-      return (
-        db
-          .prepare(
-            `SELECT 1 AS ok FROM releases
-             WHERE release_id IN (${marks}) AND status IN ('queued', 'downloading')
-             LIMIT 1`,
-          )
-          .get(...liveScope.releaseIds) !== undefined
-      );
+      const liveRows = db
+        .prepare("SELECT release_id FROM releases WHERE status IN ('queued', 'downloading')")
+        .all() as { release_id: number }[];
+      const wanted = new Set(liveScope.releaseIds);
+      return liveRows.some((row) => wanted.has(row.release_id));
     })();
     const [telemetry, offlinePeersList] = needsLiveDownloads
       ? await Promise.all([
@@ -1631,7 +1736,20 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const client = options.discogsClient ?? null;
     if (client !== null) fetchTracklistsInBackground(db, client, result.missingTracklists);
     const { missingTracklists: _missing, ...page } = result;
-    return page;
+    // The scope switch renders next to the record total on the library list, which is the only place it appears.
+    // A lane read has no use for it and pays nothing.
+    const body =
+      lane === undefined && !huntQueue && result.wantlistCounts === undefined
+        ? { ...page, wantlistTotal: result.wantlistTotal ?? countWantlist(db), wantlistCounts: wantlistStatusCounts(db) }
+        : page;
+    // The shell re-reads what it shows after every live change, and its rows carry live progress, so most of those
+    // reads return the same bytes. An ETag over the page lets it ask "still the same?" and get a 304 with no body.
+    // Only the list's own content is fingerprinted — not telemetry, which changes on every poll tick — so a tab on a
+    // quiet page stops paying 100 KB per refresh, while a real status change still busts the tag.
+    const etag = `"${createHash("sha1").update(JSON.stringify(body.items)).update(JSON.stringify(body.counts)).digest("base64url").slice(0, 22)}"`;
+    reply.header("ETag", etag);
+    if (request.headers["if-none-match"] === etag) return reply.code(304).send();
+    return body;
   });
 
   // What the resolution modal shows: the top candidates of the latest search, each against the release
@@ -1693,6 +1811,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   // Adds releases Discogs has and the database does not. Never removes one.
   // `{ full: true }` walks every page, for a record added long ago that the newest-first walk would never reach.
+  // The wantlist syncs in the same call, after the collection, so one button keeps both in step (R5).
   app.post("/api/discogs/sync", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
@@ -1700,13 +1819,38 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     }
     const full = (request.body as { full?: unknown } | null)?.full === true;
     try {
-      return await syncCollection(db, { client, full });
+      const summary = await syncCollection(db, { client, full });
+      // A want row with no tracklist cannot be settled or resolved. Fetching 800 of them inside the sync would take
+      // a quarter of an hour at Discogs' 60 requests a minute, so a capped batch goes in the background and the
+      // next sync takes the next batch. Each arrival emits its own release change (KTD7).
+      const missing = summary.wantlist?.withoutTracklist ?? [];
+      if (missing.length > 0) fetchTracklistsInBackground(db, client, missing.slice(0, WANTLIST_TRACKLIST_BATCH));
+      return summary;
     } catch (error) {
       if (error instanceof DiscogsError) {
         return reply.code(error.status === 401 ? 400 : 502).send({ error: apiErrorOf(error, API_ERROR.discogsUnavailable) });
       }
       throw error;
     }
+  });
+
+  // Takes a record off the wantlist, locally. Discogs is not written to, so the next sync restores the flag until
+  // it is removed there; the activity line says so (KTD8).
+  app.delete("/api/releases/:id/wantlist", async (request, reply) => {
+    const releaseId = parsePositiveIntParam((request.params as { id: string }).id);
+    if (releaseId === null) {
+      return reply.code(400).send({ error: API_ERROR.releaseNotFound });
+    }
+    if (!removeWant(db, releaseId)) {
+      return reply.code(404).send({ error: API_ERROR.releaseNotFound });
+    }
+    logActivity(db, {
+      level: "info",
+      scope: "system",
+      releaseId,
+      message: "Removed from the wantlist here. Discogs still lists it until you remove it there.",
+    });
+    return { ok: true };
   });
 
   app.post("/api/imports", async (request, reply) => {

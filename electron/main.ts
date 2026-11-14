@@ -3,12 +3,15 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type Tray } from "electron";
 
-import { appPort, dataDir, envFile, resourcesDir } from "./paths.ts";import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
+import { appPort, dataDir, envFile, resourcesDir } from "./paths.ts";
+import { isServerRunning, pollHealth, restartServer, startServer, stopServer } from "./server.ts";
 import {
   isSlskdRunning,
+  readSoulseekLink,
   slskdRuntime,
   startSlskd,
   stopSlskd,
+  stopSlskdListener,
   type SlskdRuntime,
 } from "./slskd.ts";
 import { migrateSlskdRuntime, RUNTIME_MARKER, type MigrationDeps } from "./slskd-migration.ts";
@@ -132,6 +135,10 @@ const createWindow = (): void => {
     show: false,
     title: "darksoulseek",
     backgroundColor: windowBackground(),
+    // Windows and Linux draw the taskbar and title-bar icon from here; on macOS the bundle's icon is used.
+    ...(process.platform === "darwin"
+      ? {}
+      : { icon: join(resourcesDir(), "darksoulseek", "darksoulseek.png") }),
     webPreferences: {
       preload: join(app.getAppPath(), "dist", "electron", "preload.cjs"),
       contextIsolation: true,
@@ -267,14 +274,33 @@ const startSlskdWithConfig = async (runtime: SlskdRuntime): Promise<"ok" | "fail
 // machine sat idle until the user noticed hours later. Nothing in the app touched slskd's process after `boot()`.
 // The watchdog asks the engine's own HTTP port, so it also catches a process that is alive but wedged.
 const WATCHDOG_INTERVAL_MS = 30_000;
+// HTTP can answer while Soulseek is wedged (e.g. Disconnecting). Three ticks before a full engine restart.
+const SOULSEEK_DOWN_TICKS = 3;
 // A crash loop must not spin: each failed restart waits longer, up to a minute, and a success resets it.
 const RESTART_BACKOFF_MS = [5_000, 15_000, 30_000, 60_000];
 let watchdog: NodeJS.Timeout | null = null;
 let watchdogFailures = 0;
 let watchdogBusy = false;
+let soulseekDownTicks = 0;
 
 // Set when the user stops the engine from the menu bar. The watchdog respects it, so a deliberate stop stays stopped.
 let engineStoppedByUser = false;
+
+const slskdApiKey = (): string | null => {
+  if (!existsSync(envFile())) return null;
+  process.loadEnvFile(envFile());
+  const key = process.env.SLSKD_API_KEY?.trim() ?? "";
+  return key === "" ? null : key;
+};
+
+const restartSlskdEngine = async (runtime: SlskdRuntime, reason: string): Promise<void> => {
+  watchdogFailures += 1;
+  const wait = RESTART_BACKOFF_MS[Math.min(watchdogFailures - 1, RESTART_BACKOFF_MS.length - 1)];
+  console.error(`${reason}; restarting in ${wait} ms (attempt ${watchdogFailures}).`);
+  await stopSlskdListener(runtime);
+  await new Promise<void>((resolve) => setTimeout(resolve, wait));
+  await startSlskdWithConfig(runtime);
+};
 
 const startSlskdWatchdog = (runtime: SlskdRuntime, onRecovered?: () => void): void => {
   if (watchdog !== null) return;
@@ -282,18 +308,30 @@ const startSlskdWatchdog = (runtime: SlskdRuntime, onRecovered?: () => void): vo
     if (watchdogBusy || engineStoppedByUser) return;
     watchdogBusy = true;
     try {
+      const apiKey = slskdApiKey();
+      if (apiKey === null) return;
+
       if (await isSlskdRunning(runtime)) {
-        // A restart that took: the backoff resets so the next outage is retried promptly.
-        if (watchdogFailures > 0) onRecovered?.();
-        watchdogFailures = 0;
+        const link = await readSoulseekLink(runtime.baseUrl, apiKey);
+        if (link.loggedIn) {
+          soulseekDownTicks = 0;
+          if (watchdogFailures > 0) onRecovered?.();
+          watchdogFailures = 0;
+          return;
+        }
+        if (link.reachable && link.connecting) return;
+        soulseekDownTicks += 1;
+        if (soulseekDownTicks < SOULSEEK_DOWN_TICKS) return;
+        soulseekDownTicks = 0;
+        await restartSlskdEngine(
+          runtime,
+          `slskd answers HTTP but Soulseek is not logged in (state: ${link.state})`,
+        );
         return;
       }
-      if (!existsSync(envFile())) return;
-      watchdogFailures += 1;
-      const wait = RESTART_BACKOFF_MS[Math.min(watchdogFailures - 1, RESTART_BACKOFF_MS.length - 1)];
-      console.error(`slskd is not running; restarting in ${wait} ms (attempt ${watchdogFailures}).`);
-      await new Promise<void>((resolve) => setTimeout(resolve, wait));
-      if (!(await isSlskdRunning(runtime))) await startSlskdWithConfig(runtime);
+
+      soulseekDownTicks = 0;
+      await restartSlskdEngine(runtime, "slskd is not running");
     } finally {
       watchdogBusy = false;
     }
@@ -302,9 +340,15 @@ const startSlskdWatchdog = (runtime: SlskdRuntime, onRecovered?: () => void): vo
 };
 
 app.whenReady().then(() => {
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]),
-  );
+  // The macOS role-based menu (appMenu/editMenu/…) has no Windows equivalent: Windows resolves it into entries
+  // with no labels. A Windows build gets no menu bar at all, which is what the tray-only shell wants there.
+  if (process.platform === "darwin") {
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]),
+    );
+  } else {
+    Menu.setApplicationMenu(null);
+  }
   trayHandle = createTray({
     open: openWindow,
     quit: () => app.quit(),

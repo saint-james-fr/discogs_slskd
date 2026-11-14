@@ -17,11 +17,21 @@ yarn build          # bumps version via versio (local tags), writes build-info, 
 yarn verify:release # test:critical + typecheck + bundle build + packaged-server boot smoke (run before dist).
 yarn dist:mac       # verify is not automatic here — run verify:release first unless using dist:mac:archive.
 yarn dist:mac:archive # verify:release, dist:mac, verify app in release/mac-arm64, sync zip to Drive.
+yarn dist:win       # Windows payload (cross-built x64), verify, package, boot check, sync zip to Drive.
+yarn build:all      # both archives, mac first. Installs nothing.
+yarn install:mac    # separate step: copy release/mac-arm64 into /Applications.
 ```
 
 Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/versio` (downloaded macOS binary from releases). Each `yarn build` patches `package.json`, moves `versio-prev`, and tags the commit locally—no push.
 
 **Before any release handoff:** run `yarn verify:release` and, after `dist:mac`, `yarn verify:packaged-boot --app release/mac-arm64/darksoulseek.app`. `dist:mac:archive` runs both. Do not install or upload until they pass.
+
+**Two binaries are per-target, and each lives in its own `dist/` folder.** `dist/slskd-<target>/` and
+`dist/ffmpeg-<target>/`, because a shared folder is whichever platform built last — a Mach-O ffmpeg inside the
+Windows zip builds fine and breaks on the user's machine. `scripts/verify-release-target.ts` gates on the magic
+number, so a cross-platform mix-up fails the build rather than the user. Adding a platform means a target in
+`fetch-slskd.ts`, a `fetch-ffmpeg-*` path, and an `electron-builder.<platform>.json` that appends its two
+`extraResources` entries to the shared base config.
 
 `yarn test` needs nothing running. The live stream, download telemetry and peer clocks are SQLite tables in the same process, so no daemon has to be up.
 

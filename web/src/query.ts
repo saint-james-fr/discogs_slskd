@@ -19,6 +19,9 @@ export type ListQuery = {
   status: ReleaseStatus | "all";
   // Narrows the list without changing its lane: a filter on the same list, not a destination of its own.
   coverage?: CoverageFilter;
+  // The list's scope. It belongs to the page (/ vs /wantlist), not to the query string, so it is not serialized:
+  // `buildQuery` reads the route instead. Kept on the type so the list's query object stays one shape.
+  wantlist: boolean;
   sort: SortKey;
   page: number;
 };
@@ -30,6 +33,7 @@ export const EMPTY_QUERY: ListQuery = {
   genres: [],
   styles: [],
   status: "all",
+  wantlist: false,
   sort: "artist",
   page: 1,
 };
@@ -154,6 +158,7 @@ export const parseListQuery = (search: string): ParsedQuery => {
   }
 
   // Any key this app does not write is junk too, so it is removed rather than left to be copied around.
+  // "wantlist" is listed so a URL written by the previous scope switch is dropped cleanly rather than kept as junk.
   const known = new Set(["q", "letter", "decades", "genres", "styles", "status", "coverage", "sort", "page"]);
   for (const key of params.keys()) {
     if (!known.has(key)) cleaned = true;
@@ -168,6 +173,8 @@ export const parseListQuery = (search: string): ParsedQuery => {
       styles,
       status,
       ...(coverage !== undefined ? { coverage } : {}),
+      // The scope is the page, never the query string.
+      wantlist: false,
       sort,
       page,
     },
@@ -197,7 +204,7 @@ export const toSearch = (query: ListQuery): string => {
 export const withFirstPage = (query: ListQuery): ListQuery => ({ ...query, page: 1 });
 
 // Statuses of a Collection tab. "All" is every status except no_good_match, which has its own page.
-export const collectionStatusesOf = (status: ReleaseStatus | "all"): ReleaseStatus[] | ReleaseStatus | undefined => {
+const collectionStatusesOf = (status: ReleaseStatus | "all"): ReleaseStatus[] | ReleaseStatus | undefined => {
   if (status === "all") return undefined;
   return status;
 };

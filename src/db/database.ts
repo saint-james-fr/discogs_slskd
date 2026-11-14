@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { clearCachedReads } from "../live/events.ts";
 import { createSchema } from "./schema.ts";
 
 export const openDatabase = (path: string): DatabaseSync => {
@@ -17,5 +18,9 @@ export const openDatabase = (path: string): DatabaseSync => {
     db.exec("PRAGMA journal_mode = WAL;");
   }
   createSchema(db);
+  // Startup repairs and migrations write rows before any browser is listening, so no change event drops the cached
+  // reads. A store opened after one was computed (a second process, a test reusing the module) must not read rows
+  // the startup pass just rewrote.
+  clearCachedReads();
   return db;
 };

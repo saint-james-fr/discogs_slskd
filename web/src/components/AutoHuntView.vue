@@ -141,8 +141,24 @@ const saveFilter = async (): Promise<void> => {
 
 const debouncedSave = useDebounceFn(() => void saveFilter(), 250);
 
-const toggleEnabled = async (): Promise<void> => {
+const toggleWantlist = async (): Promise<void> => {
   if (snapshot.value === null) return;
+  saving.value = true;
+  try {
+    // Allowed while running: the toggle is a scope, and the next top-up reads it (R25). The response's scopeTotal
+    // and counts already reflect it, so nothing else has to be reloaded.
+    snapshot.value = await patchAutoHunt({ includeWantlist: !snapshot.value.includeWantlist });
+    scopedTotal.value = snapshot.value.scopeTotal;
+    emit("phaseChange", snapshot.value.phase);
+    error.value = null;
+  } catch (cause) {
+    error.value = errorMessageFor(cause);
+  } finally {
+    saving.value = false;
+  }
+};
+
+const toggleEnabled = async (): Promise<void> => {  if (snapshot.value === null) return;
   saving.value = true;
   try {
     if (!snapshot.value.enabled) {
@@ -213,7 +229,8 @@ onMounted(() => void load());
 
     <template v-if="snapshot !== null">
       <p class="muted auto-hunt-intro">
-        Narrow the collection the same way as the library, then start auto hunt from the card below.
+        Narrow what auto hunts the same way as the library, then start it from the card below. Auto works the
+        collection by default; "Include wantlist" also reaches your Discogs wantlist.
       </p>
 
       <fieldset class="auto-scope" :disabled="!editable || saving">
@@ -361,6 +378,26 @@ onMounted(() => void load());
             <AppIcon :name="snapshot.enabled ? 'x-circle' : 'refresh'" />
             {{ snapshot.enabled ? "Turn auto hunt off" : "Turn auto hunt on" }}
           </button>
+          <!-- A scope, not a filter: it widens what auto may touch, so it is stated next to the switch that starts
+               it rather than buried in the facets, and it stays editable while auto is running. -->
+          <label class="auto-hunt-scope-toggle">
+            <input
+              type="checkbox"
+              :checked="snapshot.includeWantlist"
+              :disabled="saving"
+              @change="toggleWantlist"
+            />
+            <span>
+              <strong>Include wantlist</strong>
+              <small>
+                {{
+                  snapshot.includeWantlist
+                    ? "Auto also hunts records on your Discogs wantlist."
+                    : "Auto only hunts records in your collection."
+                }}
+              </small>
+            </span>
+          </label>
         </div>
       </article>
     </template>
@@ -426,6 +463,27 @@ onMounted(() => void load());
 
 .auto-hunt-card-actions {
   padding-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auto-hunt-scope-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--control-font);
+  cursor: pointer;
+}
+
+.auto-hunt-scope-toggle input {
+  margin-top: 2px;
+}
+
+.auto-hunt-scope-toggle small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--type-caption, 0.8125rem);
 }
 
 .auto-hunt-toggle {

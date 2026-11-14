@@ -233,6 +233,12 @@
     display: none;
   }
 
+  /* The page-switch skeleton tracks that: it drops its metadata lines and takes the compact row height. */
+  .page-skeleton {
+    --row-h: 36px;
+    --col-cover: 24px;
+  }
+
   .manual .search-bar {
     flex-direction: column;
     align-items: stretch;

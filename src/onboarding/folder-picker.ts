@@ -34,16 +34,24 @@ const linuxPicker = (start: string): Command => ({
   args: ["--file-selection", "--directory", `--filename=${start.endsWith("/") ? start : `${start}/`}`],
 });
 
+// WinForms needs a single-threaded apartment, which Windows PowerShell has but a future pwsh may not, so the flag
+// is explicit. Warnings are sent to stderr on purpose: pickFolder merges stdout and stderr and reads the last
+// line as the path, so anything informational printed to stdout would be mistaken for the answer.
 const windowsPicker = (start: string): Command => ({
   file: "powershell.exe",
   args: [
     "-NoProfile",
+    "-STA",
     "-Command",
     [
+      "$ErrorActionPreference = 'Stop';",
       "Add-Type -AssemblyName System.Windows.Forms;",
       "$d = New-Object System.Windows.Forms.FolderBrowserDialog;",
-      `$d.SelectedPath = '${start.replace(/'/g, "''")}';`,
-      "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath } else { exit 1 }",
+      "$d.Description = 'Choose a folder';",
+      "$d.ShowNewFolderButton = $true;",
+      `if (Test-Path -LiteralPath '${start.replace(/'/g, "''")}') { $d.SelectedPath = '${start.replace(/'/g, "''")}' };`,
+      // Written explicitly rather than via the pipeline so no other object can share the stream.
+      "if ($d.ShowDialog() -eq 'OK') { [Console]::Out.WriteLine($d.SelectedPath) } else { exit 1 }",
     ].join(" "),
   ],
 });
@@ -73,9 +81,10 @@ export const pickFolder = async (
       // Long, because the user may take a while. The picker waits for them, not the other way round.
       { timeout: 5 * 60_000 },
       (error, stdout, stderr) => {
-        const output = `${stdout}${stderr}`.trim();
+        // On success stdout is the answer and nothing else: PowerShell can emit a warning on stderr (a missing
+        // profile, a deprecation notice), and appending it would turn the picked path into "<path>\n<warning>".
         if (error === null) {
-          const path = output.split("\n").pop()?.trim() ?? "";
+          const path = stdout.trim().split(/\r?\n/).pop()?.trim() ?? "";
           if (path !== "") {
             resolve({ kind: "picked", path });
             return;
@@ -83,6 +92,7 @@ export const pickFolder = async (
           resolve({ kind: "cancelled" });
           return;
         }
+        const output = `${stdout}${stderr}`.trim();
         // ENOENT: the helper program is not installed (zenity on a bare Linux, for example).
         if ("code" in error && error.code === "ENOENT") {
           resolve({ kind: "unavailable", reason: `${command.file} is not installed.` });

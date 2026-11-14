@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, unlinkSync } from "node:fs";
+import { readdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -10,6 +10,7 @@ import { looseTrackKeyOf, trackKeyOf } from "../search/track-key.ts";
 import { SlskdError } from "../slskd/client.ts";
 import type { ClockStore } from "./clock-store.ts";
 import type { DownloadDeps } from "./deps.ts";
+import { defaultPathExists } from "./disk-guard.ts";
 import { skippedPeersAmong } from "./offline-peers.ts";
 import { movesOnOf, type QueuedMovesOn } from "./moves-on.ts";
 import { startHedge } from "./queue-downloads.ts";
@@ -32,13 +33,20 @@ const markSuperseded = (deps: DownloadDeps, downloadId: number, releaseId: numbe
 
 // slskd keeps a cancelled transfer's partial file under <incomplete>/<user>/, in the folders of the remote path.
 // The file is found by name. A username that is not a plain folder name is never used as a path.
+//
+// The root check is cached: a supersede happens on a poll tick, and statting a wedged share per supersede is the
+// same class of stall as the poll's own. The walk itself is unavoidable (the remote path's subfolders are only
+// known to slskd), but it stops at the first match rather than visiting the whole tree.
 const removePartial = (incompleteDir: string | undefined, username: string, fileName: string): void => {
   if (incompleteDir === undefined || incompleteDir === "") return;
   if (username === "" || username === "." || username === ".." || /[\\/]/.test(username)) return;
   const root = join(incompleteDir, username);
-  if (!existsSync(root)) return;
+  if (!defaultPathExists(root)) return;
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile() && entry.name === fileName) unlinkSync(join(entry.parentPath, entry.name));
+    if (entry.isFile() && entry.name === fileName) {
+      unlinkSync(join(entry.parentPath, entry.name));
+      return;
+    }
   }
 };
 
@@ -191,7 +199,7 @@ export const removeSupersededFiles = (deps: DownloadDeps): void => {
   for (const row of rows) {
     const staging = join(deps.downloadsDir, row.staging_dir);
     const file = join(staging, baseNameOf(row.remote_filename));
-    if (!existsSync(file)) continue;
+    if (!defaultPathExists(file)) continue;
     try {
       unlinkSync(file);
       removeIfEmpty(staging);
@@ -226,7 +234,7 @@ type HedgeSource = { peer: string; file: { id: number; remote_filename: string; 
 // The second source a queued file would be hedged to, or null. Used both to send the hedge and to show the
 // countdown, so the two always agree. A source needs a free upload slot at search time, a copy of the same track,
 // and no offline skip. The primary's own peer and peers that already failed for this release are never used.
-export const findHedgeSource = async (
+const findHedgeSource = async (
   db: DatabaseSync,
   clock: ClockStore | undefined,
   primary: PrimaryRow,

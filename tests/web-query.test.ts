@@ -10,6 +10,7 @@ const filled: ListQuery = {
   styles: ["Deep House", "Garage House"],
   status: "downloaded",
   coverage: "short",
+  wantlist: false,
   sort: "added",
   page: 3,
 };

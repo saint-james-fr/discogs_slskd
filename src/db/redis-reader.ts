@@ -23,7 +23,7 @@ const DOCKER_BIN_DIRS = [
   "/Applications/Docker.app/Contents/Resources/bin",
 ];
 
-export const ensureDockerOnPath = (dirs: string[] = DOCKER_BIN_DIRS): void => {
+const ensureDockerOnPath = (dirs: string[] = DOCKER_BIN_DIRS): void => {
   const current = process.env.PATH ?? "";
   const known = new Set(current.split(":"));
   const missing = dirs.filter((dir) => !known.has(dir) && existsSync(join(dir, "docker")));

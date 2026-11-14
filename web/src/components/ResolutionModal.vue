@@ -301,9 +301,9 @@ const heroDisabled = computed(() => {
 
 const partialConfirmLead = computed((): string => {
   if (mode.value === "cherry") {
-    return `Queue ${picks.value.length} of ${cherrySelected.value.size} selected tracks? The release stays in Still missing tracks until those picks are in your library.`;
+    return `Queue ${picks.value.length} of ${cherrySelected.value.size} selected tracks? The release stays in Incomplete tracklist until those picks are in your library.`;
   }
-  return "Queue a partial mix? The release stays in Still missing tracks until you fill or dismiss.";
+  return "Queue a partial mix? The release stays in Incomplete tracklist until you fill or dismiss.";
 });
 
 const heroButtonLabel = computed((): string => {

@@ -199,26 +199,49 @@ on, and names it `ffmpeg.exe` on Windows, so both the copy in `build-electron.ts
 install either. On Linux, `ffmpeg-static` ships a glibc build; an Alpine or musl-based dev container is the one
 case that will not start it.
 
-What is macOS-only today is the shell, not the media:
+### Windows
 
-- **Packaging.** Only `dist:mac` exists, and `electron-builder.json` has a `mac` block alone. Windows needs
-  `--win nsis` and Linux `--linux AppImage` (or `deb`) added to the scripts and a matching config block. The
-  `extraResources` entry for `dist/ffmpeg` is platform-neutral, so the binary follows the bundle as is.
-- **Data directory.** `defaultDataDir()` hardcodes `~/Library/Application Support/darksoulseek`. Electron's
-  `app.getPath("userData")` already resolves the right place per platform, so a Windows or Linux build should be
-  pointed at that instead.
-- **Docker on `PATH`.** `ensureDockerOnPath()` appends macOS locations
-  (`/opt/homebrew/bin`, `/usr/local/bin`, Docker.app). A Windows build usually gets `docker` from an ordinary
-  `PATH` entry; Docker Desktop on Linux puts it in `/usr/bin`, which is already there.
-- **Tray and menu.** `createTray` sets a macOS template image, which only tints on macOS; elsewhere it renders
-  untinted, which is fine. The `appMenu` role in `main.ts` is macOS-only, so a Windows/Linux build needs an
-  explicit menu template or none. `window-all-closed` is a no-op there, so the app keeps running with no window:
-  that is the intent, but Windows and Linux users expect to quit from the menu, so give the tray a Quit entry or
-  handle that event.
+`build:all` builds both platforms and copies both zips to Google Drive. `yarn dist:win` builds only the Windows
+one. Nothing is installed on this machine: the Windows artifact is a portable zip, so you unzip it and run
+`darksoulseek.exe`.
 
-The server itself does not care about the platform: every OS-specific call already branches (`open` / `explorer` /
-`xdg-open` for folders, PowerShell / `zenity` / `osascript` for the folder dialog). A Windows or Linux user can run
-it today with `yarn dev` or `yarn build:web && yarn start`, and gets cover art from the bundled binary.
+```bash
+yarn build:all      # verify:release, mac zip + boot check, Windows zip + boot check, both to Drive
+yarn dist:win       # Windows payload only; still copies to Drive
+yarn install:mac    # separately, installs release/mac-arm64 into /Applications
+```
+
+The Windows build is cross-built from macOS. That is safe because the server and the Electron shell are plain
+JavaScript; only the two binaries differ, and each is fetched per target:
+
+| Piece | macOS | Windows |
+| --- | --- | --- |
+| slskd | `slskd-0.26.2-osx-arm64.zip` → `dist/slskd-darwin-arm64/` | `slskd-0.26.2-win-x64.zip` → `dist/slskd-win32-x64/` |
+| ffmpeg | `node_modules/ffmpeg-static/ffmpeg` | `ffmpeg-static` `b6.1.1` win32-x64 → `dist/ffmpeg-win32-x64/` |
+
+Both are checksum-pinned (`scripts/fetch-slskd.ts`, `scripts/fetch-ffmpeg-win.ts`). Each target gets its own
+folder, so building one platform never overwrites the other's payload — a shared `dist/ffmpeg` used to be exactly
+how a Mach-O binary ends up inside a Windows zip, where it builds fine and fails on the user's machine.
+
+`scripts/verify-release-target.ts` is the gate that catches that: it checks each binary's magic number against the
+target, so a mac binary in the Windows payload fails the build with a message naming the file.
+
+What a Windows install uses at runtime:
+
+- **Data directory.** `%APPDATA%\darksoulseek`, via `app.getPath("userData")` in the shell and `defaultDataDir()`
+  for the non-Electron entry point.
+- **Folder defaults.** `%HOMEPATH%\Music\slskd`, and drive-letter paths (`C:\…`) are accepted by the wizard.
+- **Engine lifecycle.** `slskd.exe` is spawned with `windowsHide`, so no console window appears; the tray menu's
+  Quit and Start/Stop entries are the only window-less controls.
+- **`.env` values** are written bare, never quoted: `process.loadEnvFile` does not strip quotes, and every Windows
+  path contains a backslash, so a quoted path would arrive with literal `"` characters and fail every `fs` call.
+
+Linux is not built: slskd and ffmpeg both publish Linux builds, so it would follow the same two-binary pattern,
+but nobody has asked for it and there is no verification path here.
+
+The server itself was already portable: every OS-specific call branches (`open` / `explorer` / `xdg-open` for
+folders, PowerShell / `zenity` / `osascript` for the folder dialog). A Linux user can still run it with
+`yarn dev` or `yarn build:web && yarn start`, and gets cover art from the bundled binary.
 
 ## Importing your collection
 

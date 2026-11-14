@@ -41,8 +41,9 @@ export type TrayHandle = {
 
 export const createTray = (actions: TrayActions): TrayHandle => {
   const image = nativeImage.createFromPath(trayIcon());
-  // Template images are tinted by macOS for the light and dark menu bar, and by invert-on-click.
-  image.setTemplateImage(true);
+  // Template images are tinted by macOS for the light and dark menu bar, and by invert-on-click. On Windows a
+  // template image would render as a flat black silhouette, so the untinted artwork is the correct default there.
+  if (process.platform === "darwin") image.setTemplateImage(true);
   const tray = new Tray(image);
   tray.setToolTip("darksoulseek");
   // The engine entry flips between Stop and Start, so a deliberate stop is undone from where it was made.
@@ -61,7 +62,8 @@ export const createTray = (actions: TrayActions): TrayHandle => {
     );
   };
   setEngineRunning(true);
-  // Clicking the icon is the fastest way back to the window when it is hidden.
+  // Clicking the icon is the fastest way back to the window when it is hidden. On Windows a left click is what
+  // opens the window, and the context menu belongs to right click, which Electron already wires up.
   tray.on("click", actions.open);
   return { tray, setEngineRunning };
 };

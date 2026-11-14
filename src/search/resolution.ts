@@ -14,7 +14,7 @@ import { checkFile, type FileVerdict } from "./transcode-check.ts";
 
 // How many candidates the resolution modal puts side by side. Enough to show the trade-off without a table
 // of scrolling columns; the panel shows every candidate after.
-export const RESOLUTION_COLUMNS = 3;
+const RESOLUTION_COLUMNS = 3;
 
 const coverageSignature = (tracks: readonly { covered: boolean }[]): string =>
   tracks.map((track) => (track.covered ? "1" : "0")).join("");
@@ -256,7 +256,7 @@ type StoredFileRow = {
   length: number | null;
 };
 
-const toResolutionFile = (row: StoredFileRow): ResolutionFile => ({
+export const toResolutionFile = (row: StoredFileRow): ResolutionFile => ({
   id: row.id,
   remoteFilename: row.remote_filename,
   name: lastSegment(row.remote_filename),
@@ -279,7 +279,7 @@ const toResolutionFile = (row: StoredFileRow): ResolutionFile => ({
 
 // Every file of the search's candidates, by candidate. The mix plan compares all of them, so this does not
 // stop at the columns shown.
-const fileRowsOf = (db: DatabaseSync, releaseId: number, searchId: number): Map<number, StoredFileRow[]> => {
+export const fileRowsOf = (db: DatabaseSync, releaseId: number, searchId: number): Map<number, StoredFileRow[]> => {
   const rows = db
     .prepare(
       `SELECT cf.id, cf.candidate_id, cf.remote_filename, cf.size, cf.extension, cf.bit_rate, cf.bit_depth,

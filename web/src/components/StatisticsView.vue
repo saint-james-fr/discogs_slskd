@@ -19,7 +19,11 @@ import StatsChart, { type StatsChartDataset } from "./StatsChart.vue";
 
 const GENRE_CHART_LIMIT = 12;
 
-const emit = defineEmits<{ navigate: [target: StatisticsNavTarget] }>();
+const emit = defineEmits<{
+  navigate: [target: StatisticsNavTarget];
+  // The first response for this page, so the shell can drop the skeleton it raised for the switch.
+  loaded: [];
+}>();
 
 const snapshot = ref<StatisticsSnapshot | null>(null);
 const errorMessage = ref<string | null>(null);
@@ -39,6 +43,8 @@ const load = async (): Promise<void> => {
     errorMessage.value = null;
   } catch (error) {
     errorMessage.value = errorMessageFor(error);
+  } finally {
+    emit("loaded");
   }
 };
 

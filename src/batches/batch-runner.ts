@@ -161,6 +161,15 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
   const jobs = new Map<string, Job>();
   // Batches cancelled while queued. Their waiting releases must not start a search.
   const cancelled = new Set<string>();
+  // The in-flight run() of every started batch. Work is fire-and-forget from the caller's point of view, so this is
+  // the only handle on it: without it a test that closes the database once the API call returns races the search
+  // that is still writing, and fails with "database is not open".
+  const running = new Set<Promise<void>>();
+
+  const track = (work: Promise<void>): void => {
+    const tracked = work.finally(() => running.delete(tracked));
+    running.add(tracked);
+  };
 
   const findRelease = (releaseId: number): ReleaseRow | undefined =>
     db
@@ -400,7 +409,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     });
     const job: Job = { batchId, releaseIds: accepted, overrides, modes };
     jobs.set(batchId, job);
-    void run(job);
+    track(run(job));
     return { kind: "started", batchId, accepted, skipped, batchesAhead };
   };
 
@@ -577,7 +586,7 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
         }
         const job: Job = { batchId, releaseIds: rows.map((row) => row.release_id), overrides, modes };
         jobs.set(batchId, job);
-        void run(job);
+        track(run(job));
         resumed += 1;
       }
       if (resumed > 0) {
@@ -592,6 +601,12 @@ export const createBatchRunner = (deps: BatchRunnerDeps) => {
     },
 
     describeQueue,
+
+    // Resolves once every started batch has finished. For tests and shutdown: the API returns while a batch is
+    // still searching, so anything that tears the database down has to wait for this first.
+    drain: async (): Promise<void> => {
+      while (running.size > 0) await Promise.allSettled([...running]);
+    },
 
     summary: (): SearchQueueSummary => {
       // in_collection keeps a manual search's tracking row out: the Waiting list only ever shows library rows, so

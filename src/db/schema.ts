@@ -307,6 +307,11 @@ export const createSchema = (db: DatabaseSync): void => {
   addColumnIfMissing(db, "releases", "in_collection", "INTEGER NOT NULL DEFAULT 1");
   // When files last landed in the library folder (successful settle), not Discogs date_added.
   addColumnIfMissing(db, "releases", "in_library_at", "TEXT");
+  // The wantlist entry's date_added, or NULL. A release is owned (in_collection = 1) and/or wanted (this is set);
+  // the two are independent, and a pure want is in_collection = 0 with this set. Collection counts keep reading
+  // in_collection = 1, so a want can never be counted as a record the user owns. A want that leaves Discogs has
+  // this cleared rather than its row deleted: the row may still hold candidates or files.
+  addColumnIfMissing(db, "releases", "wantlist_added_at", "TEXT");
   db.exec(
     `UPDATE releases SET in_library_at = updated_at WHERE status = 'downloaded' AND in_library_at IS NULL`,
   );
@@ -318,6 +323,12 @@ export const createSchema = (db: DatabaseSync): void => {
   `);
   db.exec(
     `CREATE INDEX IF NOT EXISTS searches_release_id_max_idx ON searches(release_id, id)`,
+  );
+  // The wantlist scope and the wantlist size read filter on this column; the partial index keeps the cost off
+  // the 45k-row table for the rows that are not wants.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS releases_wantlist_idx
+       ON releases(wantlist_added_at) WHERE wantlist_added_at IS NOT NULL`,
   );
   dedupePeerQueueExpiries(db);
   migrateDefaultTierOrder(db);

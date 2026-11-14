@@ -24,7 +24,7 @@ export const actionEligibilityKey: InjectionKey<ComputedRef<ActionEligibilitySur
 export const pendingFromWorkQueue = (workQueue: WorkQueueSnapshot): ActionEligibilityContext["pendingByKind"] =>
   workQueue.bulk.pendingByKind ?? emptyPendingByKind();
 
-export const inputFromListItem = (item: ReleaseListItem): ActionEligibilityInput => ({
+const inputFromListItem = (item: ReleaseListItem): ActionEligibilityInput => ({
   releaseId: item.releaseId,
   status: item.status,
   hasCandidates: item.hasCandidates,
@@ -57,10 +57,10 @@ export const eligibilityForItem = (
     onHandlingView: surface.onHandlingView,
   });
 
-export const itemsById = (items: ReleaseListItem[]): Map<number, ReleaseListItem> =>
+const itemsById = (items: ReleaseListItem[]): Map<number, ReleaseListItem> =>
   new Map(items.map((item) => [item.releaseId, item]));
 
-export const partitionItems = (
+const partitionItems = (
   items: ReleaseListItem[],
   action: ReleaseActionKind,
   surface: ActionEligibilitySurface,

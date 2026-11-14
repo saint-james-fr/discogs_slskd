@@ -14,8 +14,12 @@ type Layout = {
   resourcesDir: string;
 };
 
+// Two packaged shapes: a macOS .app keeps resources under Contents/Resources, and electron-builder's Windows
+// output keeps them in resources/ beside the exe. Only the layout differs; the smoke test is identical.
 const layoutFromApp = (appPath: string): Layout => {
-  const resources = join(appPath, "Contents", "Resources");
+  const resolved = resolve(appPath);
+  const macResources = join(resolved, "Contents", "Resources");
+  const resources = existsSync(macResources) ? macResources : join(resolved, "resources");
   return {
     serverEntry: join(resources, "server", "server.js"),
     webDir: join(resources, "web"),

@@ -395,6 +395,21 @@ button.primary:disabled {
   max-width: calc(100% - 84px);
 }
 
+/* The scope switch inside the status bar: Collection | Wantlist. Separated by a hairline so it reads as "what the
+   tabs count", not as one more tab among them. */
+.status-seg .scope-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  margin-right: 4px;
+  border-right: 0.5px solid var(--hairline-strong);
+}
+
+.status-seg .scope-seg button {
+  font-weight: 600;
+}
+
 .status-seg button .tab-icon {
   width: 18px;
   height: 18px;

@@ -25,6 +25,8 @@ const emit = defineEmits<{
   retry: [releaseId: number];
   review: [releaseId: number];
   resolve: [releaseId: number];
+  // The first response for this page, so the shell can drop the skeleton it raised for the switch.
+  loaded: [];
 }>();
 
 const items = ref<ReleaseListItem[]>([]);
@@ -70,6 +72,7 @@ const load = async (): Promise<void> => {
     loadError.value = errorMessageFor(error);
   } finally {
     loading.value = false;
+    emit("loaded");
   }
 };
 

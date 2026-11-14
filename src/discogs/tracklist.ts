@@ -26,25 +26,43 @@ const titleKeyOf = (title: string): string =>
 
 // Stripped key first so "Shine On" still matches a file named Shine On; full title second for peers that
 // keep "(Guess Who Mix)" or "(Tech-No Jazz Mix)" in the filename while Discogs abbreviates inside.
-const titleKeysOf = (title: string): string[] => {
-  const stripped = titleKeyOf(title);
-  const full = normalizeForMatch(title.trim());
-  if (stripped === full) return stripped === "" ? [] : [stripped];
-  return [...new Set([stripped, full].filter((key) => key !== ""))];
-};
+const titleKeysOf = (title: string): readonly string[] =>
+  remembered(titleKeysCache, title, () => {
+    const stripped = titleKeyOf(title);
+    const full = normalizeForMatch(title.trim());
+    if (stripped === full) return stripped === "" ? [] : [stripped];
+    return [...new Set([stripped, full].filter((key) => key !== ""))];
+  });
 
 // Discogs typography vs peer filenames. Only applied at match time, not when storing titles.
 const relaxMatchKey = (key: string): string => key.replace(/\bjazz\b/g, "jaz");
+
+// foldText + the leading-number strip is most of a tracklist match's cost, and the same input comes back every
+// time: a page of downloaded rows asks coverTracklist for the same library paths on every list read, and a row can
+// be judged several times inside one read. Both transforms are pure, so one small map serves them all.
+const KEY_CACHE_LIMIT = 4_000;
+const fileKeyCache = new Map<string, string>();
+const titleKeysCache = new Map<string, readonly string[]>();
+
+const remembered = <T>(cache: Map<string, T>, key: string, build: () => T): T => {
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const value = build();
+  cache.set(key, value);
+  if (cache.size > KEY_CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
+  return value;
+};
 
 // The same track in a peer's file name, matched against a Discogs title. Track names on the wire carry a
 // number, often the artist, and their own punctuation; foldText and the leading-number strip remove that.
 // A file whose name the title sits inside of ("01 Artist - Title (Live)") still counts, which is what makes
 // this useful across the different naming habits of peers.
-const fileKeyOf = (remoteFilename: string): string => {
-  const baseName = remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
-  const withoutExtension = baseName.replace(/\.[^.]+$/, "");
-  return normalizeForMatch(withoutExtension.replace(/^\s*\d{1,3}\s*[-.)_\s]+/, ""));
-};
+const fileKeyOf = (remoteFilename: string): string =>
+  remembered(fileKeyCache, remoteFilename, () => {
+    const baseName = remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
+    const withoutExtension = baseName.replace(/\.[^.]+$/, "");
+    return normalizeForMatch(withoutExtension.replace(/^\s*\d{1,3}\s*[-.)_\s]+/, ""));
+  });
 
 // Words left after a title in a file name. Null when the title is not there as its own words.
 // The last occurrence wins, so "Album - 05 - Album" is the track, not the album name in front of it.

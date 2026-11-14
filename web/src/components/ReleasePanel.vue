@@ -8,7 +8,18 @@ import type {
   CandidateFileView,
   DownloadView,
 } from "../../../src/releases/release-detail.ts";
-import { fetchReleaseDetail, openReleaseFolder, queueDownload, retryDownloads } from "../api.ts";
+import type { TrackAlignmentRow } from "../../../src/releases/track-alignment.ts";
+import {
+  dismissIncompleteAlbum,
+  fetchReleaseDetail,
+  openReleaseFolder,
+  optInIncompleteAlbum,
+  queueDownload,
+  queueGapTracks,
+  removeWantFromDiscogs,
+  retryDownloads,
+  startReleaseSearch,
+} from "../api.ts";
 import {
   CHECK_LABELS,
   TIER_LABELS,
@@ -34,6 +45,8 @@ const props = defineProps<{
   releaseId: number;
   /** Full-page review route instead of a slide-over drawer. */
   fullPage?: boolean;
+  /** Incomplete tracklist lane: land on the Missing track filter when gaps exist. */
+  focusGaps?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -159,6 +172,14 @@ const downloadEntries = computed<DownloadEntry[]>(() => {
 });
 const candidates = computed<CandidateView[]>(() => detail.value?.candidates ?? []);
 
+const SOURCES_PREVIEW = 3;
+const sourcesFolded = ref(true);
+const sourcesListExpanded = ref(false);
+const visibleCandidates = computed(() =>
+  sourcesListExpanded.value ? candidates.value : candidates.value.slice(0, SOURCES_PREVIEW),
+);
+const hiddenSourceCount = computed(() => Math.max(0, candidates.value.length - SOURCES_PREVIEW));
+
 const releaseHeading = computed(() => {
   const release = detail.value?.release;
   if (release !== undefined) return `${release.artist} — ${release.title}`;
@@ -194,11 +215,25 @@ const searchSummary = computed(() => {
   return `Last hunted ${when} · ${answers} from Soulseek`;
 });
 
+type SpineFilter = "gaps" | "issues" | "on_disc" | "all";
+
+const spineFilter = ref<SpineFilter>("all");
+
+const defaultSpineFilter = (): SpineFilter => {
+  if (!props.focusGaps) return "all";
+  const rows = detail.value?.trackSpine?.rows ?? [];
+  const gaps = rows.filter((row) => row.kind === "acquisition_gap").length;
+  return gaps > 0 ? "gaps" : "all";
+};
+
 const loadDetail = async (): Promise<void> => {
   try {
     const next = await fetchReleaseDetail(props.releaseId);
     const previous = detail.value?.release.status;
+    const firstPaint = detail.value === null;
     detail.value = next;
+    if (firstPaint) spineFilter.value = defaultSpineFilter();
+    syncSpineGapSelection();
     loadError.value = null;
     emit("titled", `${next.release.artist} — ${next.release.title}`);
     if (previous !== undefined && previous !== next.release.status) {
@@ -223,12 +258,27 @@ watch(
   () => props.releaseId,
   () => {
     detail.value = null;
+    spineFilter.value = "all";
+    sourcesListExpanded.value = false;
+    spineGapSelected.value = new Set();
     openCandidateId.value = null;
     chosenFileIds.value = new Set();
     void loadDetail();
   },
   { immediate: true },
 );
+
+// Drops the record from the wantlist here. Discogs is not written to, so the hint in the markup says the next
+// sync brings it back until it is removed there.
+const removingWant = ref(false);
+const removeFromWantlist = async (): Promise<void> => {
+  removingWant.value = true;
+  try {
+    await runAction(() => removeWantFromDiscogs(props.releaseId));
+  } finally {
+    removingWant.value = false;
+  }
+};
 
 const runAction = async (action: () => Promise<unknown>): Promise<void> => {
   isBusy.value = true;
@@ -380,6 +430,191 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   if (file.check === "inferred") return "small for lossless";
   return null;
 };
+
+const trackSpine = computed(() => detail.value?.trackSpine ?? null);
+const hasSpine = computed(() => (trackSpine.value?.rows.length ?? 0) > 0);
+
+const spineFilterCounts = computed(() => {
+  const rows = trackSpine.value?.rows ?? [];
+  return {
+    gaps: rows.filter((row) => row.kind === "acquisition_gap").length,
+    issues: rows.filter((row) => row.kind === "acquisition_gap" || row.kind === "stale_index").length,
+    on_disc: rows.filter((row) => row.kind === "in_library").length,
+    all: rows.filter((row) => row.kind !== "skipped").length,
+  };
+});
+
+const showSpineFilter = computed(() => spineFilterCounts.value.all > 1);
+
+const visibleSpineRows = computed((): TrackAlignmentRow[] => {
+  const rows = trackSpine.value?.rows ?? [];
+  switch (spineFilter.value) {
+    case "gaps":
+      return rows.filter((row) => row.kind === "acquisition_gap");
+    case "issues":
+      return rows.filter((row) => row.kind === "acquisition_gap" || row.kind === "stale_index");
+    case "on_disc":
+      return rows.filter((row) => row.kind === "in_library");
+    case "all":
+      return rows.filter((row) => row.kind !== "skipped");
+    default: {
+      const never: never = spineFilter.value;
+      return never;
+    }
+  }
+});
+
+const showDownloadsSection = computed(() => {
+  const downloads = detail.value?.downloads ?? [];
+  if (downloads.length === 0) return false;
+  if (!hasSpine.value) return true;
+  return downloads.some(
+    (row) => row.state === "queued" || row.state === "downloading" || row.state === "failed",
+  );
+});
+
+const spineSummary = computed(() => {
+  const rows = trackSpine.value?.rows ?? [];
+  const stale = rows.filter((row) => row.kind === "stale_index").length;
+  if (stale > 0) {
+    const onDisc = rows.filter((row) => row.kind === "in_library").length;
+    return `${onDisc}/${rows.length} on disc · ${stale} not found on disk`;
+  }
+  const coverage = trackSpine.value?.coverage;
+  if (coverage === null || coverage === undefined) return null;
+  const gaps = rows.filter((row) => row.kind === "acquisition_gap").length;
+  if (gaps === 0) return `${coverage.covered}/${coverage.total} on disc`;
+  return `${coverage.covered}/${coverage.total} on disc · ${gaps} missing`;
+});
+watch(
+  () => detail.value?.release.status,
+  (next) => {
+    sourcesFolded.value = next === "downloaded";
+  },
+);
+
+const spineKindLabel = (
+  kind: "in_library" | "acquisition_gap" | "skipped" | "stale_index",
+): string => {
+  switch (kind) {
+    case "in_library":
+      return "On disc";
+    case "acquisition_gap":
+      return "Missing";
+    case "skipped":
+      return "Skipped";
+    case "stale_index":
+      return "Index only";
+    default: {
+      const never: never = kind;
+      return never;
+    }
+  }
+};
+
+const optInMissingTracks = (): Promise<void> =>
+  runAction(async () => {
+    await optInIncompleteAlbum(props.releaseId);
+    await loadDetail();
+    emit("changed");
+  });
+
+const spineGapSelected = ref<Set<string>>(new Set());
+
+const queueableGapPositions = computed(() =>
+  (trackSpine.value?.rows ?? [])
+    .filter((row) => row.kind === "acquisition_gap" && row.sourceFileId !== null)
+    .map((row) => row.position),
+);
+
+const showSpineCherry = computed(() => queueableGapPositions.value.length > 0);
+
+const spineQueueCount = computed(() => trackSpine.value?.queueableGaps ?? 0);
+
+const spineQueueSelectedCount = computed(() =>
+  queueableGapPositions.value.filter((position) => spineGapSelected.value.has(position)).length,
+);
+
+const syncSpineGapSelection = (): void => {
+  const next = new Set(queueableGapPositions.value);
+  const previous = spineGapSelected.value;
+  if (previous.size === 0) {
+    spineGapSelected.value = next;
+    return;
+  }
+  const kept = new Set([...previous].filter((position) => next.has(position)));
+  spineGapSelected.value = kept.size > 0 ? kept : next;
+};
+
+const toggleSpineGap = (position: string): void => {
+  const next = new Set(spineGapSelected.value);
+  if (next.has(position)) next.delete(position);
+  else next.add(position);
+  spineGapSelected.value = next;
+};
+
+const setAllSpineGaps = (checked: boolean): void => {
+  spineGapSelected.value = checked ? new Set(queueableGapPositions.value) : new Set();
+};
+
+const gapCount = computed(
+  () => trackSpine.value?.rows.filter((row) => row.kind === "acquisition_gap").length ?? 0,
+);
+
+const lastHuntWhen = computed(() => {
+  const search = detail.value?.latestSearch;
+  if (!search) return null;
+  return new Date(search.finishedAt ?? search.startedAt).toLocaleDateString(undefined, {
+    dateStyle: "medium",
+  });
+});
+
+const spineHuntNote = computed<string | null>(() => {
+  if (gapCount.value === 0) return null;
+  if (spineQueueCount.value > 0) {
+    const rest = gapCount.value - spineQueueCount.value;
+    const base = `${spineQueueCount.value} of ${gapCount.value} missing can be queued from your last hunt${lastHuntWhen.value !== null ? ` (${lastHuntWhen.value})` : ""}.`;
+    return rest > 0 ? `${base} No source there for the other ${rest}.` : base;
+  }
+  if (detail.value?.latestSearch === null || detail.value?.latestSearch === undefined) {
+    return "Never hunted, so no source is known yet for the missing tracks.";
+  }
+  return `Your last hunt${lastHuntWhen.value !== null ? ` (${lastHuntWhen.value})` : ""} found no source for the missing tracks.`;
+});
+
+const canHuntMissing = computed(
+  () =>
+    gapCount.value > 0 &&
+    !["search_queued", "searching", "queued", "downloading"].includes(status.value),
+);
+
+// Tracking alone does not hunt. This does both: keep the album in Incomplete tracklist, then run a fresh Soulseek
+// search for it. A downloaded release is only searchable this way (a typed/manual hunt), not via the batch hunt.
+const huntMissingTracks = (): Promise<void> =>
+  runAction(async () => {
+    if (trackSpine.value?.canOptIn) await optInIncompleteAlbum(props.releaseId);
+    const release = detail.value?.release;
+    const query = release !== undefined ? `${release.artist} ${release.title}`.trim() : "";
+    const started = await startReleaseSearch(props.releaseId, query);
+    const skipped = started.skipped[0];
+    if (skipped !== undefined) throw new Error(`Could not hunt just now: ${skipped.reason}.`);
+  });
+
+const dismissMissingTracks = (): Promise<void> =>
+  runAction(async () => {
+    await dismissIncompleteAlbum(props.releaseId);
+    await loadDetail();
+    emit("changed");
+  });
+
+const queueSpineMissing = (): Promise<void> =>
+  runAction(async () => {
+    const positions = [...spineGapSelected.value];
+    await queueGapTracks(props.releaseId, positions);
+    await loadDetail();
+    emit("changed");
+  });
+
 </script>
 
 <template>
@@ -411,6 +646,16 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           <p class="muted">{{ releaseMeta }}</p>
           <p v-if="conditionLine" class="muted small">{{ conditionLine }}</p>
           <p v-if="detail?.release.collectionNotes" class="notes">{{ detail.release.collectionNotes }}</p>
+          <!-- The wantlist entry, with a way to drop it here. The hint matters: this app never writes to Discogs,
+               so a local removal comes back on the next sync until it is removed there too. -->
+          <p v-if="detail !== null && detail.release.wantlistAddedAt !== null" class="wanted-note">
+            <AppIcon name="bookmark" />
+            On your Discogs wantlist since {{ detail.release.wantlistAddedAt.slice(0, 10) }}.
+            <button type="button" class="linkish" :disabled="removingWant" @click="removeFromWantlist">
+              {{ removingWant ? "Removing…" : "Remove from wantlist" }}
+            </button>
+            <span class="muted">The next Discogs sync restores it until you remove it there.</span>
+          </p>
           <p v-if="(detail?.release.genres.length ?? 0) + (detail?.release.styles.length ?? 0) > 0" class="tags">
             <span v-for="genre in detail?.release.genres" :key="`g-${genre}`" class="tag genre">{{ genre }}</span>
             <span v-for="style in detail?.release.styles" :key="`s-${style}`" class="tag">{{ style }}</span>
@@ -445,6 +690,198 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
 
+    <div class="panel-body" :class="{ 'panel-body--page': fullPage, 'panel-body--solo': fullPage && !hasSpine }">
+      <section v-if="hasSpine && trackSpine" class="track-spine">
+        <div class="spine-head">
+          <div class="spine-head-main">
+            <h3 class="spine-title">Tracklist</h3>
+            <p v-if="spineSummary" class="muted small spine-summary">{{ spineSummary }}</p>
+          </div>
+          <button
+            v-if="detail?.hasContestedCandidates"
+            type="button"
+            class="compact"
+            @click="emit('resolve')"
+          >
+            Compare sources
+          </button>
+        </div>
+        <div v-if="showSpineFilter" class="spine-toolbar">
+          <nav class="appearance spine-filter" aria-label="Show tracks">
+            <button
+              type="button"
+              :class="{ active: spineFilter === 'all' }"
+              :aria-pressed="spineFilter === 'all'"
+              @click="spineFilter = 'all'"
+            >
+              All <span class="count">{{ spineFilterCounts.all }}</span>
+            </button>
+            <button
+              v-if="spineFilterCounts.gaps > 0"
+              type="button"
+              :class="{ active: spineFilter === 'gaps' }"
+              :aria-pressed="spineFilter === 'gaps'"
+              @click="spineFilter = 'gaps'"
+            >
+              Missing <span class="count">{{ spineFilterCounts.gaps }}</span>
+            </button>
+            <button
+              v-if="spineFilterCounts.on_disc > 0"
+              type="button"
+              :class="{ active: spineFilter === 'on_disc' }"
+              :aria-pressed="spineFilter === 'on_disc'"
+              @click="spineFilter = 'on_disc'"
+            >
+              On disc <span class="count">{{ spineFilterCounts.on_disc }}</span>
+            </button>
+            <button
+              v-if="spineFilterCounts.issues > spineFilterCounts.gaps"
+              type="button"
+              :class="{ active: spineFilter === 'issues' }"
+              :aria-pressed="spineFilter === 'issues'"
+              @click="spineFilter = 'issues'"
+            >
+              Problems <span class="count">{{ spineFilterCounts.issues }}</span>
+            </button>
+          </nav>
+        </div>
+        <p v-if="trackSpine.libraryIndexDrift" class="warning small spine-note" role="note">
+          Some indexed files are not on disk. Run Tidy the library in Settings when you have edited folders by hand.
+        </p>
+        <div
+          v-if="visibleSpineRows.length > 0"
+          class="spine-columns-head small muted"
+          :class="{ 'spine-columns-head--cherry': showSpineCherry }"
+          role="row"
+          aria-hidden="true"
+        >
+          <span v-if="showSpineCherry" class="spine-cherry-head">Queue</span>
+          <span class="position">#</span>
+          <span class="title">Track</span>
+          <span class="spine-state">State</span>
+          <span class="spine-source">File or source</span>
+          <span class="spine-tier">Quality</span>
+        </div>
+        <p v-else class="muted small spine-empty" role="status">Nothing in this view.</p>
+        <ul
+          v-if="visibleSpineRows.length > 0"
+          class="spine-tracks"
+          :class="{ 'spine-tracks--cherry': showSpineCherry }"
+        >
+          <li v-for="row in visibleSpineRows" :key="row.position" :class="`spine-${row.kind}`">
+            <label
+              v-if="showSpineCherry && row.kind === 'acquisition_gap' && row.sourceFileId !== null"
+              class="spine-cherry"
+            >
+              <input
+                type="checkbox"
+                :checked="spineGapSelected.has(row.position)"
+                @change="toggleSpineGap(row.position)"
+              />
+            </label>
+            <span v-else-if="showSpineCherry" class="spine-cherry-empty" aria-hidden="true" />
+            <span class="position muted">{{ row.position }}</span>
+            <span class="title" :title="row.title">{{ row.title }}</span>
+            <span class="spine-state small" :class="`kind-${row.kind}`">{{ spineKindLabel(row.kind) }}</span>
+            <span
+              class="spine-source muted small"
+              :title="row.libraryFile ?? row.peerUsername ?? undefined"
+            >
+              <template v-if="row.libraryFile !== null">{{ row.libraryFile }}</template>
+              <template v-else-if="row.kind === 'acquisition_gap'">
+                <template v-if="row.peerUsername !== null">
+                  {{ row.peerUsername }}<span v-if="row.bitRate !== null"> · {{ row.bitRate }} kbps</span>
+                </template>
+                <template v-else>{{ detail?.latestSearch ? "No source on last hunt" : "Not hunted yet" }}</template>
+              </template>
+            </span>
+            <span class="spine-tier">
+              <DownloadStatePill v-if="row.downloadState !== null" :state="row.downloadState" />
+              <TierPill
+                v-else-if="row.sourceTier !== null"
+                :tier="row.sourceTier"
+                :below-floor="row.sourceBelowFloor"
+              />
+            </span>
+          </li>
+        </ul>
+        <footer
+          v-if="
+            spineHuntNote ||
+            trackSpine.belowFloorAny ||
+            trackSpine.canOptIn ||
+            trackSpine.canDismiss ||
+            spineQueueSelectedCount > 0 ||
+            canHuntMissing
+          "
+          class="spine-footer"
+        >
+        <p v-if="showSpineCherry" class="muted small spine-note spine-footer-note">
+          Tick the missing tracks you want. The source and quality in each row is what will download.
+        </p>
+        <p v-if="spineHuntNote" class="muted small spine-note spine-footer-note">{{ spineHuntNote }}</p>
+        <p v-if="trackSpine.belowFloorAny" class="warning small spine-note spine-footer-note">
+          The best available copy of at least one gap is below your quality floor. You can still queue it here or compare sources.
+        </p>
+        <div
+          v-if="trackSpine.canOptIn || trackSpine.canDismiss || spineQueueSelectedCount > 0 || canHuntMissing"
+          class="actions spine-actions"
+        >
+          <button
+            v-if="queueableGapPositions.length > 1"
+            type="button"
+            class="compact link"
+            @click="setAllSpineGaps(spineQueueSelectedCount < queueableGapPositions.length)"
+          >
+            {{
+              spineQueueSelectedCount === queueableGapPositions.length ? "Clear selection" : "Select all missing"
+            }}
+          </button>
+          <button
+            v-if="spineQueueSelectedCount > 0"
+            type="button"
+            class="primary compact"
+            :disabled="isBusy || !canPickTracks"
+            @click="queueSpineMissing"
+          >
+            <AppIcon name="download" />
+            Queue {{ spineQueueSelectedCount }} missing
+          </button>
+          <button
+            v-if="canHuntMissing"
+            type="button"
+            class="compact"
+            :disabled="isBusy"
+            :title="spineQueueCount > 0 ? 'Run a fresh Soulseek search for this album' : 'Search Soulseek for the missing tracks'"
+            @click="huntMissingTracks"
+          >
+            <AppIcon name="search" />
+            {{ detail?.latestSearch ? "Hunt again" : "Hunt for missing tracks" }}
+          </button>
+          <button
+            v-if="trackSpine.canOptIn"
+            type="button"
+            class="compact"
+            :disabled="isBusy"
+            title="Keep this album in Incomplete tracklist until the gaps are filled. This does not hunt or download anything."
+            @click="optInMissingTracks"
+          >
+            Add to Incomplete tracklist
+          </button>
+          <button
+            v-if="trackSpine.canDismiss"
+            type="button"
+            class="compact"
+            :disabled="isBusy"
+            @click="dismissMissingTracks"
+          >
+            Mark complete
+          </button>
+        </div>
+        </footer>
+      </section>
+
+      <div class="panel-secondary">
     <!-- Tied to the tracks, not to the release's status: a release can be back on "Sources found" after a new hunt
          and still have stopped tracks listed below, and without this the page shows eight problems and no way out. -->
     <div v-if="hasFailedDownloads" class="actions">
@@ -459,7 +896,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
       </button>
     </div>
 
-    <section v-if="detail && detail.downloads.length > 0">
+    <section v-if="detail && showDownloadsSection">
       <h3>Downloads</h3>
       <ul class="downloads">
         <li
@@ -505,15 +942,27 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
     <section>
       <div class="sources-head">
         <h3>Sources</h3>
-        <button
-          v-if="detail?.hasContestedCandidates"
-          type="button"
-          class="compact"
-          @click="emit('resolve')"
-        >
-          Compare sources
-        </button>
+        <div class="sources-head-actions">
+          <button
+            v-if="hasSpine"
+            type="button"
+            class="compact link"
+            :aria-expanded="!sourcesFolded"
+            @click="sourcesFolded = !sourcesFolded"
+          >
+            {{ sourcesFolded ? "Show sources" : "Hide sources" }}
+          </button>
+          <button
+            v-if="detail?.hasContestedCandidates"
+            type="button"
+            class="compact"
+            @click="emit('resolve')"
+          >
+            Compare sources
+          </button>
+        </div>
       </div>
+      <template v-if="!sourcesFolded || !hasSpine">
       <p class="muted small">{{ searchSummary }}</p>
       <p v-if="candidates.length > 0" class="muted small">{{ RANKING_NOTE }}</p>
       <p v-if="detail && candidates.length === 0" class="muted">
@@ -522,7 +971,7 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
 
       <ol v-if="candidates.length > 0" class="candidates">
         <li
-          v-for="candidate in candidates"
+          v-for="candidate in visibleCandidates"
           :key="candidate.id"
           class="candidate"
           :class="{ chosen: candidate.isChosen, 'below-floor': candidate.isBelowFloor, best: candidate.rank === 1 }"
@@ -618,7 +1067,23 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
           </div>
         </li>
       </ol>
+      <p v-if="hiddenSourceCount > 0" class="sources-more">
+        <button
+          v-if="!sourcesListExpanded"
+          type="button"
+          class="compact link"
+          @click="sourcesListExpanded = true"
+        >
+          Show {{ hiddenSourceCount }} more…
+        </button>
+        <button v-else type="button" class="compact link" @click="sourcesListExpanded = false">
+          Show less
+        </button>
+      </p>
+      </template>
     </section>
+      </div>
+    </div>
   </aside>
 </template>
 
@@ -649,6 +1114,9 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
   background: transparent;
   padding: 0 4px 56px;
   z-index: 0;
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .page-bar {
   display: flex;
@@ -680,6 +1148,189 @@ const fileCheckNote = (file: CandidateFileView): string | null => {
 }
 .panel-page section {
   margin-top: 4px;
+}
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+.panel-body--page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  align-items: start;
+  width: 100%;
+}
+.panel-body--solo .panel-secondary {
+  grid-column: 1 / -1;
+}
+.panel-secondary {
+  min-width: 0;
+}
+.panel-body--page .track-spine {
+  min-width: 0;
+}
+.track-spine {
+  padding: 10px 12px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--panel) 94%, var(--bg));
+}
+.spine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.spine-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.spine-toolbar {
+  margin-bottom: 10px;
+}
+.spine-filter .count {
+  margin-left: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.spine-filter button.active .count {
+  color: inherit;
+}
+.spine-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.spine-summary {
+  margin: 0;
+}
+.spine-note {
+  margin: 0 0 8px;
+}
+.spine-empty {
+  margin: 8px 0;
+}
+.spine-columns-head,
+.spine-tracks li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 84px minmax(0, 170px) 92px;
+  gap: 8px;
+  align-items: center;
+}
+.spine-columns-head--cherry,
+.spine-tracks--cherry li {
+  grid-template-columns: 28px 30px minmax(0, 1fr) 84px minmax(0, 170px) 92px;
+}
+.spine-cherry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.spine-cherry-empty {
+  display: block;
+  width: 28px;
+}
+.spine-columns-head {
+  padding: 2px 0 6px;
+  border-bottom: 0.5px solid var(--hairline-strong);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.spine-columns-head .spine-source,
+.spine-columns-head .spine-tier {
+  text-align: right;
+}
+.spine-columns-head .spine-tier {
+  text-align: center;
+}
+.spine-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--hairline);
+}
+.spine-footer-note {
+  margin: 0 0 8px;
+}
+.spine-footer-note:last-of-type {
+  margin-bottom: 10px;
+}
+.spine-tracks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+}
+/* Fixed columns like the Compare-sources spine, plus a state column: position, track, state,
+   source (file on disc, or peer + bitrate for a gap), then the quality pill in a 92px column so
+   pills line up on every row and nothing wraps inside a row. */
+.spine-tracks li {
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.spine-tracks .title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The gaps are the point of the card: their titles carry full weight, tracks already on disc stay quiet. */
+.spine-tracks li.spine-acquisition_gap .title {
+  font-weight: 600;
+}
+.spine-tracks li.spine-skipped .title {
+  color: var(--muted);
+}
+.spine-state.kind-in_library {
+  color: var(--muted);
+}
+.spine-state.kind-acquisition_gap {
+  color: var(--warning);
+  font-weight: 600;
+}
+.spine-state.kind-stale_index,
+.spine-state.kind-skipped {
+  color: var(--muted);
+}
+.spine-source {
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spine-tier {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+.spine-actions {
+  margin-top: 0;
+}
+.sources-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.sources-more {
+  margin: 6px 0 0;
+  text-align: center;
+}
+@media (max-width: 900px) {
+  .panel-body--page {
+    grid-template-columns: 1fr;
+  }
 }
 .heading {
   display: flex;

@@ -1,9 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { DownloadDeps } from "../downloads/deps.ts";
 import { readVolumeReachability, volumeOutageMessage } from "../downloads/volume-reachability.ts";
-import { cleanFileName, pickAlbumFolder, uniqueFilePath } from "./library-path.ts";
+import { cleanFileName, pickAlbumFolder, targetForTrack } from "./library-path.ts";
 
 type ReleaseRow = {
   artist_normalized: string;
@@ -14,6 +14,7 @@ type ReleaseRow = {
 type MoveRow = {
   id: number;
   remote_filename: string;
+  size: number;
   staging_dir: string | null;
   local_path: string | null;
 };
@@ -21,10 +22,17 @@ type MoveRow = {
 export type FinalizeResult = {
   libraryPath: string;
   moved: number;
+  // Files whose track was already in the folder: the completed download was the same audio, so the file already
+  // there is the one of record and the staged copy is not added.
+  reused: number;
+  // Completed downloads that filed nothing because another row of the release wrote the same file.
+  covered: number;
 };
 
 const baseNameOf = (remoteFilename: string): string => remoteFilename.split(/[\\/]/).pop() ?? remoteFilename;
 
+// An earlier file of this release for the same track, by basename or by the library index. The index row is what a
+// repeated attempt files its own file under, so it is checked first.
 const libraryFileForTrack = (db: DownloadDeps["db"], releaseId: number, remoteFilename: string): string | null => {
   const want = baseNameOf(remoteFilename);
   const rows = db
@@ -37,6 +45,20 @@ const libraryFileForTrack = (db: DownloadDeps["db"], releaseId: number, remoteFi
     if (name === want) return row.path;
   }
   return null;
+};
+
+// The path of a file this release already holds for the same track, from either table.
+const filedFor = (db: DownloadDeps["db"], releaseId: number, remoteFilename: string): string | null => {
+  const indexed = libraryFileForTrack(db, releaseId, remoteFilename);
+  if (indexed !== null) return indexed;
+  const want = baseNameOf(remoteFilename);
+  const row = db
+    .prepare(
+      `SELECT d.local_path AS path FROM downloads d JOIN candidate_files cf ON cf.id = d.candidate_file_id
+       WHERE d.release_id = ? AND d.local_path IS NOT NULL`,
+    )
+    .all(releaseId) as { path: string }[];
+  return row.find((entry) => (entry.path.split(/[\\/]/).pop() ?? entry.path) === want)?.path ?? null;
 };
 
 // Rename is a move on one volume. Across volumes it falls back to copy and delete.
@@ -104,7 +126,7 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
 
   const rows = db
     .prepare(
-      `SELECT d.id, cf.remote_filename, d.staging_dir, d.local_path
+      `SELECT d.id, cf.remote_filename, cf.size, d.staging_dir, d.local_path
        FROM downloads d
        JOIN candidate_files cf ON cf.id = d.candidate_file_id
        WHERE d.release_id = ? AND d.state = 'completed'
@@ -129,7 +151,7 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
   // Check every file that still has to move before the library is touched, so a missing file cannot
   // cost the earlier download.
   const pending: { row: MoveRow; source: string }[] = [];
-  const now = new Date().toISOString();
+  const now = () => new Date().toISOString();
   for (const row of rows) {
     if (row.local_path !== null && existsSync(row.local_path)) continue;
 
@@ -142,10 +164,10 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
       continue;
     }
 
-    const alreadyFiled = libraryFileForTrack(db, releaseId, row.remote_filename);
+    const alreadyFiled = filedFor(db, releaseId, row.remote_filename);
     if (alreadyFiled !== null) {
       if (row.local_path !== alreadyFiled) {
-        db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(alreadyFiled, now, row.id);
+        db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(alreadyFiled, now(), row.id);
       }
       continue;
     }
@@ -156,17 +178,41 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
     throw new Error(`Downloaded file not found on disk: ${baseNameOf(row.remote_filename)}`);
   }
 
-  // Files from an earlier source stay in the folder. A name already taken gets " (2)" from uniqueFilePath.
+  // An attempt that finds its track already in the folder adds nothing: the bytes it has are the bytes filing
+  // already wrote for this release, so a second copy would only make the folder longer. `covered` counts them so
+  // the caller can say what it skipped. Checked inside the loop too, because a release can carry two rows for one
+  // track (hedging and failover write one row per source).
+  const coveredPaths = new Set<string>();
   let moved = 0;
+  let reused = 0;
+  let covered = 0;
+  const size = (path: string): number => statSync(path).size;
   for (const { row, source } of pending) {
-    const target = uniqueFilePath(folder, cleanFileName(baseNameOf(row.remote_filename)));
-    moveFile(source, target);
-    db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(
-      target,
-      new Date().toISOString(),
-      row.id,
+    const target = targetForTrack(
+      folder,
+      cleanFileName(baseNameOf(row.remote_filename)),
+      baseNameOf(row.remote_filename),
+      row.size,
+      release.artist_normalized,
+      size,
     );
+    if (coveredPaths.has(target)) {
+      covered += 1;
+      continue;
+    }
+    if (existsSync(target)) {
+      // The track is on disk under this name and holds the same audio: this download is a second copy.
+      unlinkSync(source);
+      db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(target, now(), row.id);
+      db.prepare("INSERT OR IGNORE INTO library_files (path, release_id) VALUES (?, ?)").run(target, releaseId);
+      coveredPaths.add(target);
+      reused += 1;
+      continue;
+    }
+    moveFile(source, target);
+    db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(target, now(), row.id);
     db.prepare("INSERT OR REPLACE INTO library_files (path, release_id) VALUES (?, ?)").run(target, releaseId);
+    coveredPaths.add(target);
     moved += 1;
   }
 
@@ -178,5 +224,5 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
     removeIfEmpty(dirname(staging));
   }
 
-  return { libraryPath: folder, moved };
+  return { libraryPath: folder, moved, reused, covered };
 };

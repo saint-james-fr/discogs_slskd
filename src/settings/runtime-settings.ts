@@ -14,7 +14,7 @@ import { readSetting, writeSetting } from "./store.ts";
 // Everything here reaches the app only through a service built at boot, so a change applies on restart.
 // The Settings screen says so next to these fields rather than pretending otherwise.
 
-export const RUNTIME_KEYS = [
+const RUNTIME_KEYS = [
   "batch_size",
   "search_concurrency",
   "search_timeout_ms",

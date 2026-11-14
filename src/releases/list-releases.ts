@@ -8,8 +8,13 @@ import { etaSecondsOf } from "../downloads/transfer-progress.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { isBelowFloor, tierLabelOf, type QualityTier } from "../search/audio.ts";
 import { rankedRowsByRelease, type CandidateRow } from "../search/ranked-candidates.ts";
-import { albumTrackCoverageFor, releasesWithFillableGap, shortAlbumReleaseIds, type AlbumTrackCoverage } from "../library/album-coverage.ts";
-import { incompleteAlbumReleaseIds } from "./incomplete-album.ts";
+import { albumTrackCoverageFor, shortAlbumReleaseIds, type AlbumTrackCoverage } from "../library/album-coverage.ts";
+import {
+  incompleteAlbumOptInCandidateIds,
+  incompleteAlbumReleaseIds,
+  incompleteAlbumTableIds,
+  incompleteAlbumTableIdsMemo,
+} from "./incomplete-album.ts";
 import { isContested } from "../search/resolution.ts";
 import { loadAutoRetrySettings } from "../settings/auto-retry-settings.ts";
 import { loadMatchSettings } from "../settings/match-settings.ts";
@@ -22,6 +27,7 @@ import {
   type InboxLane,
 } from "./inbox-lanes.ts";
 import { computeNextAction, type NextAction } from "./next-action.ts";
+import { registerCachedReadInvalidator } from "../live/events.ts";
 
 // A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
 export type DecadeFilter = number | "unknown";
@@ -73,7 +79,12 @@ export type ReleaseListItem = {
   failureReason: FailureReason | null;
   autoRetryCount: number;
   autoRetriedAt: string | null;
+  // Set when the release is on the Discogs wantlist, with the date it was added there.
+  wantlistAddedAt: string | null;
   next: NextAction;
+  // Still missing lane only: true when the release is on the backlog (partial mix, cherry-pick or an explicit add),
+  // false for a short album the lane lists because it could be added. Undefined outside that lane.
+  incompleteBacklog?: boolean;
 };
 
 export type ListReleasesQuery = {
@@ -104,6 +115,9 @@ export type ListReleasesQuery = {
   // Ask for the short-album count. Off by default because it is a full coverage pass over the library, and the
   // list is re-read on every filter change while the count only moves when an album is filed.
   includeShortCount?: boolean;
+  // The wantlist scope: list the records on the Discogs wantlist instead of the collection. Absent is the
+  // collection, so every existing caller keeps its behavior.
+  wantlist?: boolean;
 };
 
 const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
@@ -113,7 +127,6 @@ const LIVE_DOWNLOAD_LANE_BLOCKLIST: ReadonlySet<InboxLane> = new Set([
   "handling",
   "contested",
   "below_floor",
-  "incomplete_album",
   "searched_no_match",
 ]);
 
@@ -180,7 +193,7 @@ const ORDER_BY: Record<SortKey, string> = {
   updated: "updated_at DESC, artist_normalized COLLATE NOCASE, release_id",
 };
 
-export const orderByOf = (sort: SortKey | undefined): string => ORDER_BY[sort ?? "artist"];
+const orderByOf = (sort: SortKey | undefined): string => ORDER_BY[sort ?? "artist"];
 
 export type HuntQueueCounts = {
   ready: number;
@@ -209,6 +222,16 @@ export type ListReleasesResult = {
   // Counts per style, ignoring the style filter for the same reason.
   styleCounts: Record<string, number>;
   collectionTotal: number;
+  // Records on the Discogs wantlist, owned or not. Reported beside the record total, never folded into it: a want
+  // is not a record the user holds (R11, R19). Optional because the lane builders below do not compute it; the
+  // route fills it for the library list, which is the only place the scope switch renders.
+  wantlistTotal?: number;
+  // Status counts within the wantlist, for the scope's own tabs. The collection counts above never describe it, so
+  // the two are kept apart rather than one being reused for both.
+  wantlistCounts?: Record<ReleaseStatus, number>;
+  // Still missing lane only: the releases on the backlog, so the browser can mark the shorts it offers to add.
+  // The rail count stays backlog-only; `total` above counts every row the table shows.
+  incompleteBacklog?: Set<number>;
 };
 
 type ReleaseRow = {
@@ -231,6 +254,8 @@ type ReleaseRow = {
   failure_reason: string | null;
   auto_retry_count: number;
   auto_retried_at: string | null;
+  // The wantlist entry's date_added, or null. Non-null means the row is on the Discogs wantlist (owned or not).
+  wantlist_added_at: string | null;
   // The stored Discogs tracklist, so the row can judge how much of the album is on disk without a second read.
   tracklist: string | null;
   last_search_query: string | null;
@@ -316,19 +341,27 @@ const whereOf = (clauses: Clause[]): { where: string; params: (string | number)[
 const RELEASE_PAGE_COLUMNS = `
   release_id, catalog_number, artist, artist_normalized, title, label, format,
   released_year, rating, genres, styles, thumb_url, status, status_message, library_path,
-  failure_reason, auto_retry_count, auto_retried_at, tracklist
+  failure_reason, auto_retry_count, auto_retried_at, wantlist_added_at, tracklist
 `;
 
 // Correlated subqueries on the full releases table run once per row before LIMIT, which is painfully slow
 // on a large collection. Page first, then join search metadata for those ids only.
+//
+// The id list is repeated in the joins on purpose: grouping `searches` under a join to the page made SQLite
+// aggregate every release's whole search history first, then throw most of it away (a flat ~85 ms on each read, on
+// 54k search rows). With the page ids named inside the aggregate, it reads one index range per row on the page.
+const PAGE_IDS_SQL = (filtered: { where: string }, sort: SortKey | undefined): string =>
+  `SELECT release_id FROM releases ${filtered.where} ORDER BY ${orderByOf(sort)} LIMIT ? OFFSET ?`;
+
 const listPageRows = (
   db: DatabaseSync,
   filtered: { where: string; params: (string | number)[] },
   sort: SortKey | undefined,
   limit: number,
   offset: number,
-): Omit<ReleaseRow, "is_download_error">[] =>
-  db
+): Omit<ReleaseRow, "is_download_error">[] => {
+  const pageIds = PAGE_IDS_SQL(filtered, sort);
+  return db
     .prepare(
       `SELECT page.*,
               latest.query AS last_search_query,
@@ -344,19 +377,30 @@ const listPageRows = (
          SELECT s.release_id, s.query
          FROM searches s
          INNER JOIN (
-           SELECT release_id, MAX(id) AS max_id FROM searches GROUP BY release_id
+           SELECT release_id, MAX(id) AS max_id FROM searches
+           WHERE release_id IN (${pageIds})
+           GROUP BY release_id
          ) latest_ids ON latest_ids.max_id = s.id
        ) latest ON latest.release_id = page.release_id
        LEFT JOIN (
-         SELECT c.release_id
+         SELECT DISTINCT c.release_id
          FROM candidates c
-         INNER JOIN (
-           SELECT release_id, MAX(id) AS max_id FROM searches WHERE state = 'completed' GROUP BY release_id
-         ) completed_ids ON c.search_id = completed_ids.max_id
-         GROUP BY c.release_id
+         INNER JOIN searches s ON s.id = c.search_id
+         WHERE s.state = 'completed' AND c.release_id IN (${pageIds})
        ) has_cand ON has_cand.release_id = page.release_id`,
     )
-    .all(...filtered.params, limit, offset) as Omit<ReleaseRow, "is_download_error">[];
+    .all(
+      ...filtered.params,
+      limit,
+      offset,
+      ...filtered.params,
+      limit,
+      offset,
+      ...filtered.params,
+      limit,
+      offset,
+    ) as Omit<ReleaseRow, "is_download_error">[];
+};
 
 // Only failed rows need this, and only to tell a download error from a search error.
 const downloadErrorsOf = (db: DatabaseSync, releaseIds: readonly number[]): Set<number> => {
@@ -379,11 +423,28 @@ const downloadErrorsOf = (db: DatabaseSync, releaseIds: readonly number[]): Set<
 };
 
 // One entry per distinct value across the matching releases, most common first.
+// Memoised on its WHERE clause: the facet strip only changes when a release does, and a navigation reads the same
+// clause several times (Collection -> Hunt -> Collection, and the shell's refresh behind it). The three json_each
+// scans are ~8 ms of the ~25 ms a list read costs, so an unbounded Collection read is answered from the last one.
+const FACET_MEMO_TTL_MS = 15_000;
+const facetMemo = new Map<string, { at: number; value: Record<string, number> }>();
+const FACET_MEMO_LIMIT = 40;
+
+const clearFacetMemo = (): void => {
+  facetMemo.clear();
+};
+
+registerCachedReadInvalidator(clearFacetMemo);
+
 const facetCounts = (
   db: DatabaseSync,
   column: "genres" | "styles",
   where: { where: string; params: (string | number)[] },
 ): Record<string, number> => {
+  const key = `${column}|${where.where}|${JSON.stringify(where.params)}`;
+  const now = Date.now();
+  const hit = facetMemo.get(key);
+  if (hit !== undefined && now - hit.at < FACET_MEMO_TTL_MS) return hit.value;
   const rows = db
     .prepare(
       `SELECT t.value AS value, COUNT(*) AS n
@@ -393,7 +454,11 @@ const facetCounts = (
        ORDER BY n DESC, t.value`,
     )
     .all(...where.params) as { value: string; n: number }[];
-  return Object.fromEntries(rows.map((row) => [row.value, row.n]));
+  const value = Object.fromEntries(rows.map((row) => [row.value, row.n]));
+  facetMemo.delete(key);
+  facetMemo.set(key, { at: now, value });
+  if (facetMemo.size > FACET_MEMO_LIMIT) facetMemo.delete(facetMemo.keys().next().value as string);
+  return value;
 };
 
 type ProgressFileRow = {
@@ -596,7 +661,7 @@ const waitingCandidatesReleaseIds = (db: DatabaseSync): number[] => {
 };
 
 // One ranked pass for below-floor and contested lanes (shared by inbox counts and Needs-you lists).
-export const waitingLaneSnapshot = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): WaitingLaneSnapshot => {
+const waitingLaneSnapshot = (db: DatabaseSync, offlinePeers: ReadonlySet<string>): WaitingLaneSnapshot => {
   const waitingIds = waitingCandidatesReleaseIds(db);
   const ranked = rankedRowsByRelease(db, waitingIds);
   const belowPart = belowFloorDetailFromRanked(db, ranked, offlinePeers);
@@ -608,6 +673,34 @@ export const waitingLaneSnapshot = (db: DatabaseSync, offlinePeers: ReadonlySet<
     contestDetails: contestedPart.details,
     missingTracklists: contestedPart.missingTracklists,
   };
+};
+
+// The snapshot above ranks every waiting release: ~100 ms on a 2,000-record collection, and the shell asks for it
+// on load, on every nav and from every inbox count. It only moves when a search, download or tracklist write lands,
+// and those all call invalidateWaitingLaneSnapshot, so one read per change is enough at any number of tabs.
+// The key covers everything else it depends on: the match floor and the peers being skipped right now.
+// Keyed by store as well as settings: tests open a fresh in-memory database per case, and a value from the
+// previous one would answer for rows it never saw.
+let waitingSnapshotMemo: { db: DatabaseSync; key: string; value: WaitingLaneSnapshot } | null = null;
+
+const invalidateWaitingLaneSnapshot = (): void => {
+  waitingSnapshotMemo = null;
+};
+
+registerCachedReadInvalidator(invalidateWaitingLaneSnapshot);
+
+const memoizedWaitingLaneSnapshot = (
+  db: DatabaseSync,
+  offlinePeers: ReadonlySet<string>,
+): WaitingLaneSnapshot => {
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+  const key = JSON.stringify([floorTier, tierOrder, [...offlinePeers].sort()]);
+  if (waitingSnapshotMemo !== null && waitingSnapshotMemo.db === db && waitingSnapshotMemo.key === key) {
+    return waitingSnapshotMemo.value;
+  }
+  const value = waitingLaneSnapshot(db, offlinePeers);
+  waitingSnapshotMemo = { db, key, value };
+  return value;
 };
 
 const sortedReleaseIdsPage = (
@@ -683,11 +776,6 @@ export const huntQueueTotal = (db: DatabaseSync, offlinePeers: ReadonlySet<strin
 const coveredPages = (rows: readonly ReleaseRow[]): number[] =>
   rows.filter((row) => row.status === RELEASE_STATUS.downloaded).map((row) => row.release_id);
 
-// Which of those short albums a source can still finish. Same page, same statuses: a release that is not in the
-// library has no gap to fill, and asking about it would only cost the candidate scan.
-const fillablePages = (db: DatabaseSync, rows: readonly ReleaseRow[]): Set<number> =>
-  releasesWithFillableGap(db, coveredPages(rows));
-
 // Short albums whose album length is unknown: the count on disk is below what the best source holds, but with no
 // tracklist there is no denominator, so the row can only say "2 tracks". The caller fetches these the same way it
 // already fetches the contested ones, and the next read names the real length.
@@ -727,9 +815,8 @@ const toItem = (
   allCandidatesBelowFloor: Set<number>,
   contested: Set<number>,
   candidateNotes: Map<number, string>,
-  incompleteAlbum: Set<number> = new Set(),
+  incompleteAlbum: ReadonlySet<number> = new Set(),
   albumCoverage: Map<number, AlbumTrackCoverage> = new Map(),
-  fillable: ReadonlySet<number> = new Set(),
 ): ReleaseListItem => ({
   releaseId: row.release_id,
   catalogNumber: row.catalog_number,
@@ -761,6 +848,7 @@ const toItem = (
   failureReason: row.failure_reason as FailureReason | null,
   autoRetryCount: row.auto_retry_count,
   autoRetriedAt: row.auto_retried_at,
+  wantlistAddedAt: row.wantlist_added_at,
   next: computeNextAction({
     status: row.status,
     statusMessage: row.status_message,
@@ -781,7 +869,6 @@ const toItem = (
     filesTotal: progress?.filesTotal ?? null,
     coveredTracks: albumCoverage.get(row.release_id)?.covered ?? null,
     albumTracks: albumCoverage.get(row.release_id)?.total ?? null,
-    canFillGap: fillable.has(row.release_id),
   }),
 });
 
@@ -789,7 +876,7 @@ const toItem = (
 // so the two cannot drift (see the plan, KTD7). Not exported as SQL: callers get the clause, not a string to build.
 export type SelectionFilter = Pick<
   ListReleasesQuery,
-  "status" | "statuses" | "q" | "letter" | "decades" | "genres" | "styles"
+  "status" | "statuses" | "q" | "letter" | "decades" | "genres" | "styles" | "wantlist"
 >;
 
 const baseClausesOf = (query: SelectionFilter): Clause[] => [
@@ -802,9 +889,62 @@ const baseClausesOf = (query: SelectionFilter): Clause[] => [
 // somewhere to live, but it is not part of the library: never listed, counted, filtered or bulk-searched.
 const IN_COLLECTION = { sql: "in_collection = 1", params: [] } satisfies Clause;
 
+// The Collection tab's "Short albums" count, remembered for a few seconds. The pass behind it measures every
+// downloaded album's files against its tracklist (~12 ms at 1,000 albums, the most expensive statement in a list
+// read), and a navigation runs one read per view: Collection -> Hunt -> Collection asked for it twice in a second
+// for an answer that only changes when an album is filed, which is itself a write that clears the reads cache.
+const SHORT_COUNT_TTL_MS = 15_000;
+let shortCountMemo: { at: number; count: number } | null = null;
+
+const clearShortCountMemo = (): void => {
+  shortCountMemo = null;
+};
+
+const shortAlbumCount = (db: DatabaseSync): number => {
+  const now = Date.now();
+  if (shortCountMemo !== null && now - shortCountMemo.at < SHORT_COUNT_TTL_MS) return shortCountMemo.count;
+  const count = shortAlbumReleaseIds(db).length;
+  shortCountMemo = { at: now, count };
+  return count;
+};
+
+registerCachedReadInvalidator(clearShortCountMemo);
+
+// The wantlist scope for the LIST: the records on the Discogs wantlist, owned or not. It replaces IN_COLLECTION
+// rather than widening it, matching what the scope switch shows on screen.
+const ON_WANTLIST = { sql: "wantlist_added_at IS NOT NULL", params: [] } satisfies Clause;
+
+// The wantlist as a FILTER widens instead of replacing: a hunt scope that includes the wantlist must still hunt
+// the collection it already covered, or flipping "Include wantlist" would silently stop hunting everything else
+// (R24). A pure want (in_collection = 0 with the flag set) is the only row this adds.
+const WITH_WANTLIST = { sql: "(in_collection = 1 OR wantlist_added_at IS NOT NULL)", params: [] } satisfies Clause;
+
+// One switch, read by the list, the facet summary, bulk search and Auto Hunt. Absent means the collection scope,
+// so no existing caller changes behavior by omission.
+// `replace` is for the library's scope switch, where Wantlist means "show only the wantlist".
+const scopeClause = (wantlist: boolean | undefined, mode: "replace" | "widen" = "replace"): Clause =>
+  wantlist !== true ? IN_COLLECTION : mode === "widen" ? WITH_WANTLIST : ON_WANTLIST;
+
+// The wantlist's size, for the scope switch. Uses the partial index, so it does not scan the collection.
+export const countWantlist = (db: DatabaseSync): number =>
+  (db.prepare("SELECT COUNT(*) AS n FROM releases WHERE wantlist_added_at IS NOT NULL").get() as { n: number }).n;
+
+// The wantlist's own status split, for its tabs. Deliberately separate from the collection counts: the same
+// "downloaded" means "on disk" here, and reusing the collection's numbers would put 170 above four rows.
+export const wantlistStatusCounts = (db: DatabaseSync): Record<ReleaseStatus, number> => {
+  const counts = emptyStatusCounts();
+  for (const row of db
+    .prepare("SELECT status, COUNT(*) AS n FROM releases WHERE wantlist_added_at IS NOT NULL GROUP BY status")
+    .all() as { status: ReleaseStatus; n: number }[]) {
+    counts[row.status] = row.n;
+  }
+  return counts;
+};
+
+// The selection is a FILTER, so `wantlist` widens (R24). The library list and its facets pass replace explicitly.
 export const selectionWhere = (filter: SelectionFilter): { where: string; params: (string | number)[] } =>
   whereOf([
-    IN_COLLECTION,
+    scopeClause(filter.wantlist, "widen"),
     ...baseClausesOf(filter),
     ...decadeClause(filter.decades),
     ...tagClause("genres", filter.genres),
@@ -832,11 +972,12 @@ const laneTotal = (db: DatabaseSync, lane: InboxLane, offlinePeers: ReadonlySet<
     case "searched_no_match":
       return countClause(inboxLaneClauses(lane, maxAutoRetryAttempts)[0]!);
     case "contested":
-      return waitingLaneSnapshot(db, offlinePeers).contested.size;
+      return memoizedWaitingLaneSnapshot(db, offlinePeers).contested.size;
     case "below_floor":
-      return waitingLaneSnapshot(db, offlinePeers).below.size;
+      return memoizedWaitingLaneSnapshot(db, offlinePeers).below.size;
     case "incomplete_album":
-      return incompleteAlbumReleaseIds(db).length;
+      // Same table the page shows, not the backlog alone.
+      return incompleteAlbumTableIdsMemo(db).length;
     default: {
       const _exhaustive: never = lane;
       return _exhaustive;
@@ -859,15 +1000,22 @@ export const inboxCounts = (db: DatabaseSync, offlinePeers: ReadonlySet<string>)
   const handling = countClause(inboxLaneClauses("handling", maxAutoRetryAttempts)[0]!);
   const searched_no_match = countClause(inboxLaneClauses("searched_no_match")[0]!);
 
-  const snapshot = waitingLaneSnapshot(db, offlinePeers);
+  const snapshot = memoizedWaitingLaneSnapshot(db, offlinePeers);
 
+  // Rail and page show one table, so the addable half is the backlog's complement in it. It used to be suppressed
+  // whenever the backlog had a row, which read "1" beside a page listing a dozen shorts. One measured pass serves
+  // both numbers instead of computing the table twice.
+  // The table leads with the backlog, deduplicated, so the backlog's length is how many of its members are backlog rows.
+  const incompleteTable = incompleteAlbumTableIdsMemo(db);
   const incomplete_album = incompleteAlbumReleaseIds(db).length;
+  const incomplete_album_addable = incompleteTable.length - incomplete_album;
 
   return {
     library,
     contested: snapshot.contested.size,
     below_floor: snapshot.below.size,
     incomplete_album,
+    incomplete_album_addable,
     search_failed,
     download_gave_up,
     handling,
@@ -886,7 +1034,7 @@ const listWaitingQualityLane = (
   movesOn: Map<number, QueuedMovesOn>,
   offlinePeers: ReadonlySet<string>,
 ): ListReleasesResult => {
-  const snapshot = waitingLaneSnapshot(db, offlinePeers);
+  const snapshot = memoizedWaitingLaneSnapshot(db, offlinePeers);
   const isContestedLane = lane === "contested";
   const memberSet = isContestedLane ? snapshot.contested : snapshot.below;
   const total = memberSet.size;
@@ -923,7 +1071,6 @@ const listWaitingQualityLane = (
   const contestNotes = isContestedLane ? pickDetails(snapshot.contestDetails, pageIds) : new Map<number, string>();
   const candidateNotes = new Map([...floorNotes, ...contestNotes]);
   const albumCoverage = albumTrackCoverageFor(db, coveredPages(rows));
-  const fillable = fillablePages(db, rows);
   const items = rows.map((row) =>
     toItem(
       row,
@@ -934,7 +1081,6 @@ const listWaitingQualityLane = (
       candidateNotes,
       new Set(),
       albumCoverage,
-      fillable,
     ),
   );
   return {
@@ -949,14 +1095,41 @@ const listWaitingQualityLane = (
   };
 };
 
+// Still missing is one table, not a backlog plus a separate list of shorts. Backlog members come first (they are
+// what the rail count means), then every other short album in the library that a source could still fill, so the
+// gaps are visible in the same list. Opt-in candidates are only fetched for the lane's own pages, never for the
+// collection.
 const listIncompleteAlbumLane = (
   db: DatabaseSync,
   listQuery: ListReleasesQuery,
   telemetry: Map<number, Telemetry>,
   movesOn: Map<number, QueuedMovesOn>,
 ): ListReleasesResult => {
-  const memberIds = incompleteAlbumReleaseIds(db);
-  const incomplete = new Set(memberIds);
+  const backlogSet = new Set(incompleteAlbumReleaseIds(db));
+  const table = incompleteAlbumTableIdsMemo(db);
+  const page = listIncompleteMembers(db, listQuery, telemetry, movesOn, table, backlogSet);
+  return { ...page, incompleteBacklog: backlogSet };
+};
+
+// Short albums that could join Still missing. Same rows the lane itself renders, so the page that offers
+// them looks and behaves like every other list instead of inventing a second table.
+export const listIncompleteOptInCandidates = (
+  db: DatabaseSync,
+  listQuery: ListReleasesQuery,
+  telemetry: Map<number, Telemetry> = new Map(),
+  movesOn: Map<number, QueuedMovesOn> = new Map(),
+): ListReleasesResult => listIncompleteMembers(db, listQuery, telemetry, movesOn, incompleteAlbumOptInCandidateIds(db, 500), null);
+
+const listIncompleteMembers = (
+  db: DatabaseSync,
+  listQuery: ListReleasesQuery,
+  telemetry: Map<number, Telemetry>,
+  movesOn: Map<number, QueuedMovesOn>,
+  memberIds: number[],
+  // The backlog set. Null for the old opt-in-only read, which has no backlog rows at all.
+  backlogIds: ReadonlySet<number> | null,
+): ListReleasesResult => {
+  const incomplete = backlogIds ?? new Set<number>();
   const total = memberIds.length;
   const pageIds = sortedReleaseIdsPage(db, memberIds, listQuery.sort, listQuery.limit, listQuery.offset);
   const emptyCounts = emptyStatusCounts();
@@ -981,20 +1154,20 @@ const listIncompleteAlbumLane = (
   const progress = progressFor(db, pageIds, telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
   const albumCoverage = albumTrackCoverageFor(db, coveredPages(pageRows));
-  const fillable = fillablePages(db, pageRows);
-  const items = pageRows.map((row) =>
-    toItem(
+  const backlog = backlogIds ?? new Set<number>();
+  const items = pageRows.map((row) => ({
+    ...toItem(
       row,
       progress.get(row.release_id) ?? null,
       deadlines.get(row.release_id) ?? null,
       new Set(),
       new Set(),
       new Map(),
-      incomplete,
+      backlog,
       albumCoverage,
-      fillable,
     ),
-  );
+    ...(backlogIds === null ? {} : { incompleteBacklog: backlog.has(row.release_id) }),
+  }));
   return {
     items,
     total,
@@ -1056,7 +1229,6 @@ const listHuntQueue = (
   const { contested, details: contestNotes, missingTracklists } = contestedOnly(db, pickIds);
   const candidateNotes = new Map([...floorNotes, ...contestNotes]);
   const albumCoverage = albumTrackCoverageFor(db, coveredPages(rows));
-  const fillable = fillablePages(db, rows);
   const items = rows.map((row) =>
     toItem(
       row,
@@ -1067,7 +1239,6 @@ const listHuntQueue = (
       candidateNotes,
       new Set(),
       albumCoverage,
-      fillable,
     ),
   );
   return {
@@ -1112,10 +1283,10 @@ export const releaseIdsForListPage = (db: DatabaseSync, query: ListReleasesQuery
     return sortedReleaseIdsPage(db, ids, listQuery.sort, listQuery.limit, listQuery.offset);
   }
   if (listQuery.lane === "incomplete_album") {
-    return sortedReleaseIdsPage(db, incompleteAlbumReleaseIds(db), listQuery.sort, listQuery.limit, listQuery.offset);
+    return sortedReleaseIdsPage(db, incompleteAlbumTableIdsMemo(db), listQuery.sort, listQuery.limit, listQuery.offset);
   }
   if (listQuery.lane === "contested" || listQuery.lane === "below_floor") {
-    const snapshot = waitingLaneSnapshot(db, new Set());
+    const snapshot = memoizedWaitingLaneSnapshot(db, new Set());
     const memberSet = listQuery.lane === "contested" ? snapshot.contested : snapshot.below;
     return sortedReleaseIdsPage(db, [...memberSet], listQuery.sort, listQuery.limit, listQuery.offset);
   }
@@ -1195,7 +1366,6 @@ const listShortAlbums = (
   const progress = progressFor(db, pageIds, telemetry);
   const deadlines = earliestMovesOnByRelease(movesOn.values());
   const albumCoverage = albumTrackCoverageFor(db, pageIds);
-  const fillable = releasesWithFillableGap(db, pageIds);
   const items = rows.map((row) =>
     toItem(
       row,
@@ -1206,7 +1376,6 @@ const listShortAlbums = (
       new Map(),
       new Set(),
       albumCoverage,
-      fillable,
     ),
   );
   return {
@@ -1248,16 +1417,28 @@ export const listReleases = (
   const maxAutoRetryAttempts = loadAutoRetrySettings(db).maxAttempts;
   const laneClauses =
     listQuery.lane === undefined ? [] : inboxLaneClauses(listQuery.lane, maxAutoRetryAttempts);
+  // The lane views are collection-only by definition (they exist to triage records the user owns), so the wantlist
+  // scope never reaches them: only the plain library list carries a scope.
+  const scope = listQuery.lane === undefined ? scopeClause(listQuery.wantlist, "replace") : IN_COLLECTION;
   const baseClauses =
     listQuery.lane === undefined
-      ? [IN_COLLECTION, ...baseClausesOf(listQuery)]
+      ? [scope, ...baseClausesOf(listQuery)]
       : [IN_COLLECTION, ...laneClauses, ...searchClause(listQuery.q), ...letterClause(listQuery.letter)];
   const base = whereOf(baseClauses);
   // The genre counts ignore their own filter, like the decade counts ignore theirs.
   const withoutGenres = whereOf([...baseClauses, ...decadeClause(listQuery.decades)]);
+  // The list is not a selection filter: its scope was decided above, so the where clause is built from baseClauses
+  // directly. selectionWhere widens for filters (Auto Hunt, bulk search), which is the opposite of what the
+  // library's Wantlist switch shows.
   const filtered =
     listQuery.lane === undefined
-      ? selectionWhere(listQuery)
+      ? whereOf([
+          scope,
+          ...baseClausesOf(listQuery),
+          ...decadeClause(listQuery.decades),
+          ...tagClause("genres", listQuery.genres),
+          ...tagClause("styles", listQuery.styles),
+        ])
       : whereOf([
           ...baseClauses,
           ...decadeClause(listQuery.decades),
@@ -1319,7 +1500,6 @@ export const listReleases = (
   }
 
   const albumCoverage = albumTrackCoverageFor(db, coveredPages(rows));
-  const fillable = fillablePages(db, rows);
   const items = rows.map((row) =>
     toItem(
       row,
@@ -1330,7 +1510,6 @@ export const listReleases = (
       candidateNotes,
       new Set(),
       albumCoverage,
-      fillable,
     ),
   );
 
@@ -1344,28 +1523,36 @@ export const listReleases = (
     // The tab's count changes only when an album is filed, and this costs a full coverage pass over the library
     // (~40 ms at 2,000 albums, against ~24 ms for the rest of the read). A list read fires per keystroke, so the
     // count is computed when the browser asks for it rather than on every filter the user types.
-    ...(listQuery.includeShortCount === true ? { shortAlbumCount: shortAlbumReleaseIds(db).length } : {}),
+    ...(listQuery.includeShortCount === true ? { shortAlbumCount: shortAlbumCount(db) } : {}),
     decadeCounts,
     genreCounts,
     styleCounts,
     collectionTotal: Object.values(counts).reduce((sum, n) => sum + n, 0),
+    wantlistTotal: countWantlist(db),
   };
 };
 
 export type FacetSummaryResult = Pick<
   ListReleasesResult,
   "total" | "collectionTotal" | "decadeCounts" | "genreCounts" | "styleCounts"
->;
+> & { wantlistTotal: number };
 
 /** Facet counts and scope total without Redis, telemetry, or row hydration — for auto-hunt scope UI. */
 export const listFacetSummary = (db: DatabaseSync, query: ListReleasesQuery): FacetSummaryResult => {
   if (query.lane !== undefined || query.huntQueue === true) {
     throw new Error("facet summary does not support inbox lanes or hunt queue");
   }
-  const baseClauses = [IN_COLLECTION, ...baseClausesOf(query)];
+  const baseClauses = [scopeClause(query.wantlist, "replace"), ...baseClausesOf(query)];
   const base = whereOf(baseClauses);
   const withoutGenres = whereOf([...baseClauses, ...decadeClause(query.decades)]);
-  const filtered = selectionWhere(query);
+  // Built from baseClauses, like the list: the facet summary describes the scope it is asked about (the library's),
+  // while selectionWhere widens for filters.
+  const filtered = whereOf([
+    ...baseClauses,
+    ...decadeClause(query.decades),
+    ...tagClause("genres", query.genres),
+    ...tagClause("styles", query.styles),
+  ]);
 
   const total = (db.prepare(`SELECT COUNT(*) AS n FROM releases ${filtered.where}`).get(...filtered.params) as { n: number }).n;
   const collectionTotal = (db.prepare(`SELECT COUNT(*) AS n FROM releases WHERE in_collection = 1`).get() as { n: number }).n;
@@ -1385,5 +1572,5 @@ export const listFacetSummary = (db: DatabaseSync, query: ListReleasesQuery): Fa
   const stylesWhere = whereOf([...baseClauses, ...decadeClause(query.decades), ...tagClause("genres", query.genres)]);
   const styleCounts = facetCounts(db, "styles", stylesWhere);
 
-  return { total, collectionTotal, decadeCounts, genreCounts, styleCounts };
+  return { total, collectionTotal, wantlistTotal: countWantlist(db), decadeCounts, genreCounts, styleCounts };
 };

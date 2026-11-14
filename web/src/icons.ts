@@ -52,6 +52,8 @@ export const ICON_PATHS = {
   chart: ["M3 20h18", "M7 16V10", "M12 16V6", "M17 16v-4"],
   // Full release: vinyl disc.
   album: [CIRCLE, "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  // On the Discogs wantlist: a saved-for-later bookmark.
+  bookmark: ["M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"],
   // Subset of tracks: checklist with two picks.
   "cherry-pick": [
     "M5 7l2 2 4-4",

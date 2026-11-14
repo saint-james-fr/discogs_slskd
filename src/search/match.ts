@@ -17,7 +17,7 @@ export type ScoredCandidate = {
   matchStrength: string;
 };
 
-export const LOOSE_THRESHOLD = 0.8;
+const LOOSE_THRESHOLD = 0.8;
 export const CATALOG_BONUS = 0.25;
 export const MAX_CANDIDATES_PER_RELEASE = 20;
 

@@ -321,9 +321,14 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
     followUpTimer = setTimeout(() => {
       followUpTimer = undefined;
       pacing = false;
-      void tick();
+      void runTick();
     }, paceMs);
   };
+
+  // The tick currently awaiting a download. Kept so halt() can wait for it: processOne writes, and tearing the
+  // database down underneath it fails with "database is not open" — a race that shows up only when the close
+  // happens to land mid-write.
+  let inFlight: Promise<void> | null = null;
 
   const tick = async (): Promise<void> => {
     if (halted) return;
@@ -333,9 +338,17 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
     else if (ran && draining) await tick();
   };
 
+  const runTick = (): Promise<void> => {
+    const started = tick().finally(() => {
+      if (inFlight === started) inFlight = null;
+    });
+    inFlight = started;
+    return started;
+  };
+
   const kick = (): void => {
     if (pacing || draining) return;
-    void tick();
+    void runTick();
   };
 
   const enqueue = (
@@ -432,9 +445,12 @@ export const createBulkWorkRunner = (deps: BulkWorkRunnerDeps) => {
     return open.n;
   };
 
-  const halt = (): void => {
+  // Stops scheduling and resolves once the in-flight tick has finished, so a caller that closes the database next
+  // cannot race a write. Awaiting is optional: the flag takes effect immediately either way.
+  const halt = async (): Promise<void> => {
     halted = true;
     if (followUpTimer !== undefined) clearTimeout(followUpTimer);
+    await inFlight;
   };
 
   const drainForTests = async (): Promise<void> => {

@@ -43,7 +43,7 @@ export const titleVariants = (title: string): string[] => {
 };
 
 // The A side of a title, which is what a record is filed under: "Patinete / Sus 4 Jam" is a Patinete record.
-export const aSideOf = (title: string): string => titlePhrases(title)[0] ?? normalizeForMatch(title);
+const aSideOf = (title: string): string => titlePhrases(title)[0] ?? normalizeForMatch(title);
 
 // "Various" compilations are searched by title alone, since the artist is not meaningful.
 // The Discogs collision number ("Carthago (2)") is never in a peer's folder name, so it is not searched for either.

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 // ponytail: first guesses. Check them against the activity log after a week of use.
 // A peer with this many queue expiries inside the window ranks after the other peers.
-export const DEMOTE_AFTER_EXPIRIES = 2;
+const DEMOTE_AFTER_EXPIRIES = 2;
 export const PEER_MEMORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const recordQueueExpiry = (

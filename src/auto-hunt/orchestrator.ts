@@ -10,9 +10,11 @@ import { logActivity } from "../monitor/activity-log.ts";
 import { loadAutoHuntSettings, type AutoHuntSettings } from "../settings/auto-hunt-settings.ts";
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
 import { MAX_BATCH_CHUNK, startBatchesChunked } from "../batches/start-chunked.ts";
+import type { SelectionFilter } from "../releases/list-releases.ts";
 import { selectionWhere } from "../releases/list-releases.ts";
 import {
   autoHuntCounts,
+  effectiveAutoHuntFilter,
   releaseMatchesScope,
   selectIdsForDownloadStatuses,
   selectIdsForHuntStatuses,
@@ -66,15 +68,32 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
 
   const settings = (): AutoHuntSettings => loadAutoHuntSettings(deps.db);
 
+  // The scope every selection and count works in. One call site reads the setting, so "Include wantlist" cannot be
+  // applied to the hunt and forgotten in the sweep, or vice versa (R23, KTD6).
+  const scopeFilter = (current: AutoHuntSettings): SelectionFilter => effectiveAutoHuntFilter(current);
+
   const volumePaths = (): VolumePaths => ({
     downloadsDir: deps.dirs.downloadsDir,
     libraryDir: deps.dirs.libraryDir,
     incompleteDir: deps.incompleteDir,
   });
 
+  // Cached disk-space read for the guard. statfs on a dead network share costs hundreds of ms per call, and
+  // isInfrastructureBlocking runs before every top-up and sweep, so an uncached read here was the bulk of the
+  // main-thread blocking measured in production. The value only needs to be fresh enough to block a queue.
+  let diskSpaceCache: { at: number; report: ReturnType<typeof readDiskSpace> } | null = null;
+  const DISK_SPACE_CACHE_MS = 10_000;
+  const diskReportCached = (): ReturnType<typeof readDiskSpace> => {
+    const now = Date.now();
+    if (diskSpaceCache !== null && now - diskSpaceCache.at < DISK_SPACE_CACHE_MS) return diskSpaceCache.report;
+    const report = readDiskSpace(deps.db, deps.dirs, deps.freeSpace);
+    diskSpaceCache = { at: now, report };
+    return report;
+  };
+
   const volumeHealth = () => {
     const volumeReport = readVolumeReachability(volumePaths(), deps.freeSpace);
-    const diskReport = readDiskSpace(deps.db, deps.dirs, deps.freeSpace);
+    const diskReport = diskReportCached();
     const guard = loadDiskSpaceSettings(deps.db);
     const pathsBlocking = !volumeReport.ok;
     const diskBlocking = guard.enabled && !diskReport.ok;
@@ -106,7 +125,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (runner === null) return;
     const waiting = waitingReleases();
     if (waiting >= MAX_WAITING_RELEASES) return;
-    const { ids } = selectIdsForHuntStatuses(deps.db, current.filter, MAX_WAITING_RELEASES - waiting);
+    const { ids } = selectIdsForHuntStatuses(deps.db, scopeFilter(current), MAX_WAITING_RELEASES - waiting);
     if (ids.length === 0) return;
     topUpBusy = true;
     try {
@@ -130,7 +149,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (!current.enabled || isInfrastructureBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
-    const ids = selectIdsForDownloadStatuses(deps.db, current.filter, MAX_BATCH_CHUNK);
+    const ids = selectIdsForDownloadStatuses(deps.db, scopeFilter(current), MAX_BATCH_CHUNK);
     if (ids.length === 0) return;
     sweepBusy = true;
     lastDownloadSweepAt = Date.now();
@@ -146,7 +165,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
         }
         runTopUp();
         if (ids.length === MAX_BATCH_CHUNK) {
-          const remaining = selectIdsForDownloadStatuses(deps.db, current.filter, 1);
+          const remaining = selectIdsForDownloadStatuses(deps.db, scopeFilter(current), 1);
           if (remaining.length > 0) return true;
         }
         return false;
@@ -179,7 +198,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
   return {
     snapshot: () => {
       const current = settings();
-      const { where, params } = selectionWhere(current.filter);
+      const { where, params } = selectionWhere(scopeFilter(current));
       const scopeTotal = (deps.db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
       const { volumeReport, pathsBlocking, diskBlocking } = volumeHealth();
       const pausedReason =
@@ -191,7 +210,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
               ? "Disk space guard: not enough free space for auto hunts and downloads."
               : null;
       const counts: AutoHuntCounts = {
-        ...autoHuntCounts(deps.db, current.filter),
+        ...autoHuntCounts(deps.db, scopeFilter(current)),
         diskBlocking,
         pathsBlocking,
       };
@@ -242,7 +261,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
 
     onReleaseSearchSettled: (releaseId, status) => {
       const current = settings();
-      if (!current.enabled || !releaseMatchesScope(deps.db, releaseId, current.filter)) return;
+      if (!current.enabled || !releaseMatchesScope(deps.db, releaseId, scopeFilter(current))) return;
       if (status === RELEASE_STATUS.candidates_found) {
         tryDownloadOne(releaseId);
         return;
@@ -267,7 +286,7 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       infrastructureWasBlocking = blocking;
       const current = settings();
       if (!current.enabled || blocking || sweepBusy) return;
-      const { needDownload } = autoHuntCounts(deps.db, current.filter);
+      const { needDownload } = autoHuntCounts(deps.db, scopeFilter(current));
       if (needDownload === 0) return;
       if (Date.now() - lastDownloadSweepAt < downloadSweepRetryMs) return;
       sweepDownloads();

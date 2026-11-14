@@ -17,3 +17,24 @@ export const looseTrackKeyOf = (remoteFilename: string, artist?: string): string
   const stripped = key.replace(/^\d+\s+/, "");
   return stripped === "" ? key : stripped;
 };
+
+// A copy marker: "Title (2)", "Title (3)" or "2. Title", written by anything that could not overwrite an existing
+// file. Removed on the way into the library and ignored when recognizing a track, so "Title (3)" is not a new track.
+const COPY_MARKER = /(?:^|\s)\(\d+\)$/;
+
+// "Song (Extended Mix)", "Song (Instrumental)": what a peer adds after a title. A parenthetical that starts with a
+// number is a copy marker or a year, never a name, so it is left for COPY_MARKER to take off.
+const LOOSE_NOTE = /\s*\((?!\d)[^()]*\)$/;
+// The counter a copy marker leaves behind once folding turns "(3)" into " 3".
+const TRAILING_NUMBER = /\s+\d+$/;
+
+// A title with its copy marker and its trailing note removed, so "Song (3)" and "Song (Extended Mix)" both read as
+// "song". Folded first, because normalizeForMatch keeps "(3)" as the word "3" rather than punctuation. Only for
+// matching a filed file against the filename an attempt is about to write.
+const titleOf = (stem: string): string =>
+  normalizeForMatch(normalizeForMatch(stem).replace(COPY_MARKER, "").replace(LOOSE_NOTE, "").replace(TRAILING_NUMBER, ""));
+
+// The library name of a file, used to recognize one already on disk for the same track. The number is taken off
+// first and the copy marker second, because a peer can put the marker before the title ("2. Song (2).flac").
+export const libraryStemOf = (fileName: string, artist?: string): string =>
+  titleOf(trackKeyOf(fileName, artist).replace(/^\d+\s+/, ""));

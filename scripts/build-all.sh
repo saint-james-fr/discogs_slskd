@@ -1,18 +1,11 @@
 #!/usr/bin/env bash
+# Builds both payloads and copies the zips to Google Drive. Installs nothing.
+#
+# `build:all` used to be `dist:mac:archive` plus a ditto into /Applications, which conflated "make a release"
+# with "put it on this Mac". Those are separate jobs now: this makes the artifacts, `yarn install:mac` installs.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-app="$root/release/mac-arm64/darksoulseek.app"
-install_dest="/Applications/darksoulseek.app"
-
 cd "$root"
-yarn dist:mac:archive
 
-osascript -e 'quit app "darksoulseek"' 2>/dev/null || true
-sleep 1
-
-rm -rf "$install_dest"
-ditto "$app" "$install_dest"
-xattr -cr "$install_dest"
-
-echo "Installed -> $install_dest"
+bash scripts/dist-all-archive.sh

@@ -128,7 +128,13 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
     // "All 1 files done" was true of the transfer set and false of the album. The count that matters to the
     // reader is how much of the album is on disk now, so this reads coverage rather than the download rows.
     const coverage = albumTrackCoverage(deps.db, releaseId);
-    const filed = `Filed ${pluralOf(counts.total, "file")} into ${result.libraryPath}`;
+    // What the folder gained, not what was downloaded: an attempt whose tracks were already there adds nothing,
+    // and saying "Filed 12 files" for a folder that stayed the same is what made the duplicates look expected.
+    const filed = `Filed ${pluralOf(result.moved, "file")} into ${result.libraryPath}`;
+    const skipped =
+      result.covered > 0
+        ? `; ${pluralOf(result.covered, "file")} already in the folder, not added again`
+        : "";
     const short =
       coverage !== null && coverage.covered < coverage.total
         ? ` — ${coverage.covered} of ${coverage.total} tracks on disk, ${pluralOf(coverage.total - coverage.covered, "track")} still missing`
@@ -137,7 +143,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
       level: "info",
       scope: "library",
       releaseId,
-      message: `${filed}${short}`,
+      message: `${filed}${skipped}${short}`,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

@@ -300,8 +300,8 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
       <!-- Step 0: the folders. They must exist before a download can be staged into them. -->
       <section v-if="step === 0" class="block">
         <p class="muted">
-          Where downloads arrive and where finished albums are filed. The defaults are fine on a Mac. Change them if
-          you keep your music somewhere else.
+          Where downloads arrive and where finished albums are filed. The defaults are fine on most machines. Change
+          them if you keep your music somewhere else.
         </p>
         <div class="field stack">
           <span>Downloads</span>
@@ -337,7 +337,9 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
         <p v-if="pickerUnavailable" class="muted">
           The folder dialog is not available here ({{ pickerUnavailable }}). Type the path instead.
         </p>
-        <p v-if="!foldersValid" class="error" role="alert">Each folder needs a full path, starting with a slash.</p>
+        <p v-if="!foldersValid" class="error" role="alert">
+          Each folder needs a full path, starting with a slash (or a drive letter on Windows).
+        </p>
       </section>
 
       <!-- Step 1: the Soulseek account the app signs in with. A new username creates a new account. -->
@@ -354,7 +356,7 @@ darksoulseek did not come back. Quit it from the menu bar and open it again. You
           <span>Soulseek password</span>
           <input v-model="soulseekPassword" type="password" autocomplete="new-password" />
         </label>
-        <p class="muted">Your sign-in is stored on this Mac and is never sent to the browser.</p>
+        <p class="muted">Your sign-in is stored on this computer and is never sent to the browser.</p>
         <p v-if="!soulseekValid" class="error" role="alert">Enter a username and a password.</p>
       </section>
 

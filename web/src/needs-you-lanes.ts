@@ -39,13 +39,14 @@ export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
   },
   {
     lane: "incomplete_album",
-    label: "Still missing tracks",
+    label: "Incomplete tracklist",
     icon: "list",
     tone: "attention",
-    hint: "Partial mix: some Discogs tracks are not filed yet.",
+    hint: "Albums in your library missing part of their Discogs tracklist. Open one to see the missing positions and hunt only those.",
     rowClick: "resolve",
-    emptyTitle: "Every album is complete",
-    empty: "No release is waiting for missing tracks after a partial mix.",
+    emptyTitle: "No incomplete tracklists",
+    empty:
+      "Every album in your library matches its Discogs tracklist, or you dismissed the ones you did not want to finish.",
   },
   {
     lane: "below_floor",
@@ -88,6 +89,13 @@ export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
     empty: "Every hunted release either landed in your library or still has work to do.",
   },
 ];
+
+// The lane is one table: its count is every row the page lists (backlog plus the shorts shown below them), so the
+// rail never says "1" beside a page of rows. Counted as the sum the server already computed for both halves.
+export const railCountForNeedsYouLane = (counts: InboxCounts, lane: InboxLane): number => {
+  if (lane === "incomplete_album") return counts.incomplete_album + counts.incomplete_album_addable;
+  return countForNeedsYouLane(counts, lane);
+};
 
 export const countForNeedsYouLane = (counts: InboxCounts, lane: InboxLane): number => {
   switch (lane) {

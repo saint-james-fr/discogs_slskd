@@ -32,6 +32,7 @@ import {
   type QueueResult,
 } from "./queue-downloads.ts";
 import { failOverRelease } from "./switch-candidate.ts";
+import { queueGapTracks } from "../releases/gap-queue.ts";
 
 export type RetryOutcome = QueueResult & {
   // Failed files left failed because their peer is skipped as offline.
@@ -46,6 +47,7 @@ export type DownloadService = {
   queue: (releaseId: number, input: QueueInput) => Promise<QueueResult>;
   // One track from each of several candidates, as the resolution dialog's plan proposes.
   mix: (releaseId: number, picks: readonly MixPickInput[], options?: QueueMixOptions) => Promise<QueueResult>;
+  queueGap: (releaseId: number, positions?: readonly string[]) => Promise<QueueResult>;
   retry: (releaseId: number) => Promise<RetryOutcome>;
   cancel: (releaseId: number) => Promise<CancelResult>;
   pollOnce: () => Promise<void>;
@@ -76,6 +78,8 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     incompleteDir: deps.incompleteDir,
   });
   const guard = (): void => {
+    // Not probed: the queue path runs per release, and a readdir per release on a slow share costs more than the
+    // stat it replaces. The poll tick probes instead, and its finding blocks this guard through pathsBlocking.
     requireReachableVolumes(volumePaths(), deps.freeSpace);
     requireFreeSpace(deps.db, dirs, deps.freeSpace);
   };
@@ -136,11 +140,24 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       await failOverRelease(deps, releaseId);
       return summarize(deps, releaseId);
     },
+    queueGap: async (releaseId, positions) => {
+      guard();
+      clearDiskFull();
+      await queueGapTracks(deps, releaseId, positions);
+      resetAutoRetryAttempts(deps.db, releaseId);
+      await failOverRelease(deps, releaseId);
+      return summarize(deps, releaseId);
+    },
     retry: (releaseId) => retryRelease(releaseId, true),
     cancel: (releaseId) => cancelDownloads(deps, releaseId),
     // The link is checked first, so a return from an outage clears the skips before the downloads are polled.
     pollOnce: async () => {
-      const reachability = readVolumeReachability(volumePaths(), deps.freeSpace);
+      const reachability = readVolumeReachability(volumePaths(), deps.freeSpace, {
+        probeReadable: true,
+        // A test or a caller that injected a reader owns the reachability answer; probing the real disk would
+        // overrule the outage it is simulating.
+        honourInjectedReader: deps.freeSpace !== undefined,
+      });
       const pathsOffline = !reachability.ok;
 
       if (pathsOffline) {

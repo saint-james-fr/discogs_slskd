@@ -5,7 +5,7 @@ import { telemetryFor, type Telemetry } from "./telemetry-store.ts";
 
 // The active transfer set: releases queued, downloading or failed, with the reason each is where it is.
 // Read by GET /api/downloads and by the Monitor snapshot, so both describe a transfer the same way.
-export const DOWNLOAD_STATUSES: readonly ReleaseStatus[] = [
+const DOWNLOAD_STATUSES: readonly ReleaseStatus[] = [
   RELEASE_STATUS.downloading,
   RELEASE_STATUS.queued,
   RELEASE_STATUS.failed,

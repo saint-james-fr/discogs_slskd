@@ -63,11 +63,18 @@ export const ownedTracksOf = (db: DatabaseSync, releaseId: number, artist: strin
 };
 
 // A peer that failed for this release is marked here, in any search. Its candidates are never used for the release again.
-const markFailedPeers = (db: DatabaseSync, failed: FailedRow[]): void => {
+// Returns whether a row actually changed: the poll runs every few seconds and re-enters this with the same failed
+// rows, where the `rejected_at IS NULL` guard makes every update a no-op. The event below must follow the write.
+const markFailedPeers = (db: DatabaseSync, failed: FailedRow[]): boolean => {
   const failedAt = new Date().toISOString();
+  let changed = false;
   for (const candidateId of new Set(failed.map((row) => row.candidate_id))) {
-    db.prepare("UPDATE candidates SET rejected_at = ? WHERE id = ? AND rejected_at IS NULL").run(failedAt, candidateId);
+    const result = db
+      .prepare("UPDATE candidates SET rejected_at = ? WHERE id = ? AND rejected_at IS NULL")
+      .run(failedAt, candidateId);
+    changed = changed || Number(result.changes) > 0;
   }
+  return changed;
 };
 
 // Peers that have candidates in the latest search and have not failed this release.
@@ -163,6 +170,28 @@ const noSourceMessage = (missingCount: number, skipped: Map<string, number>): st
   return `No other source in this search has ${files}. ${peers} skipped as offline; the first returns in ${formatMinutes(soonest)}. Retry after that to use them.`;
 };
 
+// One "nowhere left to go" line per release per window. The sentence itself names how many peers are skipped and
+// when the first returns, so its minute count is free to differ between polls; the release is what identifies the
+// condition. The window matches reportError's, which is what keeps a failing poll from becoming a write load.
+// Keyed by the database: a test that builds its own store starts with nothing remembered, and a store that is gone
+// cannot keep a release suppressed in the next one.
+const EXHAUSTED_WINDOW_MS = 10 * 60_000;
+const exhaustedLoggedAt = new WeakMap<DatabaseSync, Map<number, number>>();
+
+const logExhaustedOnce = (db: DatabaseSync, releaseId: number, message: string, nowMs = Date.now()): void => {
+  const remembered = exhaustedLoggedAt.get(db) ?? new Map<number, number>();
+  exhaustedLoggedAt.set(db, remembered);
+  const previous = remembered.get(releaseId);
+  if (previous !== undefined && nowMs - previous < EXHAUSTED_WINDOW_MS) return;
+  remembered.set(releaseId, nowMs);
+  if (remembered.size > 500) {
+    for (const [id, at] of remembered) {
+      if (nowMs - at >= EXHAUSTED_WINDOW_MS) remembered.delete(id);
+    }
+  }
+  logActivity(db, { level: "error", scope: "download", releaseId, message });
+};
+
 export const failOverRelease = async (deps: DownloadDeps, releaseId: number): Promise<number> => {
   const { db } = deps;
   let started = 0;
@@ -177,8 +206,10 @@ export const failOverRelease = async (deps: DownloadDeps, releaseId: number): Pr
     for (const row of failed) {
       if (isOfflineFailure(row.error_message)) offlineThisCall.add(row.peer_username);
     }
-    markFailedPeers(db, refused);
-    emitChange({ kind: "release", releaseId });
+    // One event per actual change. A release that already has every peer rejected writes nothing here, and emitting
+    // anyway told the browser to refetch it every poll tick — the tab re-downloaded its list once a second behind a
+    // "Failed" row that had not moved since the night before.
+    if (markFailedPeers(db, refused)) emitChange({ kind: "release", releaseId });
 
     const artist = artistOf(db, releaseId);
     const owned = ownedTracksOf(db, releaseId, artist);
@@ -189,12 +220,11 @@ export const failOverRelease = async (deps: DownloadDeps, releaseId: number): Pr
     const excluded = new Set([...skipped.keys(), ...offlineThisCall]);
     const assignments = assignSources(untriedSources(db, releaseId, artist, excluded), missing, artist);
     if (assignments.length === 0) {
-      logActivity(db, {
-        level: "error",
-        scope: "download",
-        releaseId,
-        message: noSourceMessage(missing.length, skipped),
-      });
+      // The poll runs every few seconds and a release with nowhere left to go fails here on every tick. Each
+      // write emits `activity` AND clears the cached reads, so an unfiltered log line every 3 s meant the browser
+      // re-downloaded the whole list every 3 s (a change is never a 304) and the user watched the same error
+      // arrive forever. One line per distinct message per release per window, the same rule reportError applies.
+      logExhaustedOnce(db, releaseId, noSourceMessage(missing.length, skipped));
       return started;
     }
 

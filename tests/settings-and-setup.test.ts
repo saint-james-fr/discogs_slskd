@@ -38,10 +38,19 @@ describe("setEnvValues", () => {
     expect(after).toBe("A=1\nB=2\n");
   });
 
-  it("quotes a value with spaces so a dotenv parser keeps it whole", () => {
+  it("writes a path with spaces bare, because loadEnvFile does not strip quotes", () => {
+    // Quoting this used to look like the safe choice. It is not: process.loadEnvFile hands the quotes through
+    // verbatim, so a quoted path reaches statSync as `"/Users/me/Soulseek Downloads/x"` and fails with ENOENT —
+    // which is every Windows path, and any mac path with a space.
     const after = setEnvValues("", { PATH_WITH_SPACES: "/Users/me/Soulseek Downloads/x" });
-    expect(after).toBe('PATH_WITH_SPACES="/Users/me/Soulseek Downloads/x"\n');
+    expect(after).toBe("PATH_WITH_SPACES=/Users/me/Soulseek Downloads/x\n");
     expect(readEnvValues(after).get("PATH_WITH_SPACES")).toBe("/Users/me/Soulseek Downloads/x");
+  });
+
+  it("round-trips a Windows path without mangling its backslashes", () => {
+    const path = "C:\\Users\\me\\Music\\slskd\\downloads";
+    const values = readEnvValues(setEnvValues("", { SLSKD_DOWNLOADS_HOST_DIR: path }));
+    expect(values.get("SLSKD_DOWNLOADS_HOST_DIR")).toBe(path);
   });
 
   it("round-trips through readEnvValues", () => {
@@ -203,8 +212,26 @@ describe("applySetup", () => {
   it("refuses a relative path before touching anything", async () => {
     await expect(
       applySetup(db, { ...input(repoRoot), downloadsDir: "relative/downloads" }, { repoRoot }),
-    ).rejects.toThrow(/full path starting with \//);
+    ).rejects.toThrow(/must be a full path/);
     expect(existsSync(join(repoRoot, ".env"))).toBe(false);
+  });
+
+  // The Windows wizard sends drive-letter paths, which isAbsolute() rejects on macOS. Validating with it here would
+  // make a fresh Windows install impossible to complete, since every folder would be refused.
+  it("accepts a Windows drive-letter path", async () => {
+    const result = await applySetup(
+      db,
+      {
+        ...input(repoRoot),
+        downloadsDir: "C:\\Users\\me\\Music\\slskd\\downloads",
+        incompleteDir: "C:\\Users\\me\\Music\\slskd\\incomplete",
+        libraryDir: "C:\\Users\\me\\Music\\slskd\\library",
+      },
+      { repoRoot },
+    );
+    expect(result.ok).toBe(true);
+    const values = readEnvValues(readFileSync(result.envPath, "utf8"));
+    expect(values.get("SLSKD_DOWNLOADS_HOST_DIR")).toBe("C:\\Users\\me\\Music\\slskd\\downloads");
   });
 
   it("probes slskd when asked, and starts nothing", async () => {

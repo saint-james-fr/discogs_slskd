@@ -14,6 +14,7 @@ type FalseFailureRow = {
   staging_dir: string | null;
   local_path: string | null;
   remote_filename: string;
+  size: number;
 };
 
 // Rows that failed only because reconcile ran while a volume was away. Restore completed when the files are back.
@@ -21,7 +22,7 @@ export const restoreFalseDiskFailures = (deps: DownloadDeps): number[] => {
   const { db } = deps;
   const rows = db
     .prepare(
-      `SELECT d.id, d.release_id, d.staging_dir, d.local_path, cf.remote_filename
+      `SELECT d.id, d.release_id, d.staging_dir, d.local_path, cf.remote_filename, cf.size
        FROM downloads d
        JOIN candidate_files cf ON cf.id = d.candidate_file_id
        WHERE d.state = ? AND d.error_message LIKE ?`,

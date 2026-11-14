@@ -18,7 +18,6 @@ export type NextActionKind =
   | "fix_terms"
   | "complete"
   | "open_folder"
-  | "fill_gap"
   | "hunt"
   | "cancel"
   | "review";
@@ -53,7 +52,6 @@ type NextActionInput = {
   coveredTracks?: number | null;
   albumTracks?: number | null;
   /** A candidate still holds files the library lacks, so the gap can be filled without hunting again. */
-  canFillGap?: boolean;
 };
 
 const pluralOf = (count: number, noun: string): string => `${count} ${count === 1 ? noun : `${noun}s`}`;
@@ -106,7 +104,6 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
     filesTotal,
     coveredTracks = null,
     albumTracks = null,
-    canFillGap = false,
   } = input;
 
   if (status === "candidates_found") {
@@ -256,18 +253,7 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
       : coveredTracks !== null
         ? pluralOf(coveredTracks, "track")
         : inLibraryDetail(filesDone, filesTotal);
-    // The row used to offer "Open folder" over a gap: the one action that does not address it. When a source
-    // still holds the missing tracks, the row offers to fetch them. The label stays short because the action
-    // column is a fixed 136px and a longer string is clipped at both ends; the count is already in the detail.
-    if (gapKnown && canFillGap) {
-      return {
-        kind: "fill_gap",
-        headline: "In library",
-        detail,
-        label: "Download missing",
-        tone: "warn",
-      };
-    }
+    // Gap fill lives on the release page and in Still missing — the collection row stays Open folder only.
     return {
       kind: libraryPath !== null ? "open_folder" : "none",
       headline: "In library",

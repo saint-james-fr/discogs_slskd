@@ -52,6 +52,9 @@ describe("bulk download actions", () => {
     downloadsDir = join(tmp, "downloads");
     libraryDir = join(tmp, "library");
     mkdirSync(downloadsDir);
+    // The library folder is created on the first finished album, but its parent must exist: the reachability probe
+    // lists the volume, and a path whose parent is missing is genuinely unreadable.
+    mkdirSync(libraryDir, { recursive: true });
 
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
@@ -78,7 +81,10 @@ describe("bulk download actions", () => {
   });
 
   afterEach(async () => {
-    bulkWork.halt();
+    // Both runners write: the bulk runner's tick and the batch runner's fire-and-forget search. Closing the
+    // database before they settle is what produced the intermittent "database is not open" errors.
+    await bulkWork.halt();
+    await runner.drain();
     await fake.close();
     db.close();
     rmSync(tmp, { recursive: true, force: true });
@@ -383,7 +389,7 @@ describe("bulk download actions", () => {
     const snap = bulkWork.workQueue();
     expect(snap.bulk.pendingByKind.retry).toEqual(releaseIds);
     expect(snap.bulk.pendingByKind.download_best).toEqual([]);
-    bulkWork.halt();
+    await bulkWork.halt();
     bulkWork.cancelJob(enqueued.jobId);
   });
 
@@ -394,7 +400,7 @@ describe("bulk download actions", () => {
     }
     const enqueued = bulkWork.enqueueRetry(releaseIds);
     if (enqueued.kind !== "enqueued") throw new Error("expected enqueue");
-    bulkWork.halt();
+    await bulkWork.halt();
     const cancelled = bulkWork.cancelJob(enqueued.jobId);
     expect(cancelled.kind).toBe("cancelled");
     if (cancelled.kind === "cancelled") {

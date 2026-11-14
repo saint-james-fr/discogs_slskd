@@ -127,6 +127,27 @@
   white-space: nowrap;
 }
 
+/* The wantlist marker: a small, quiet line under the metadata so it reads in both scopes without competing with
+   the status column, which is where a row's actual state lives. */
+.release-grid .rec-wanted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--fg-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.release-grid .rec-wanted svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
 .release-grid .act {
   display: flex;
   justify-content: flex-end;

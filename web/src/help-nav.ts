@@ -5,6 +5,8 @@ import { pathOf, pathOfHuntStage, pathOfNeedsYouLane, type HuntStage } from "./r
 
 export type HelpNavTarget =
   | { kind: "library"; status?: ReleaseStatus | "all" }
+  // The wantlist is its own page (/wantlist), so the scope is in the path and only the tab travels in the query.
+  | { kind: "wantlist"; status?: ReleaseStatus | "all" }
   | { kind: "hunt"; stage: HuntStage }
   | { kind: "needs-you"; lane?: InboxLane }
   | { kind: "handling" }
@@ -16,6 +18,10 @@ export const helpNavHref = (target: HelpNavTarget): string => {
     case "library": {
       const query: ListQuery = { ...EMPTY_QUERY, status: target.status ?? "all", page: 1 };
       return `${pathOf("library")}${toSearch(query)}`;
+    }
+    case "wantlist": {
+      const query: ListQuery = { ...EMPTY_QUERY, status: target.status ?? "all", wantlist: true, page: 1 };
+      return `${pathOf("wantlist")}${toSearch(query)}`;
     }
     case "hunt":
       return pathOfHuntStage(target.stage);

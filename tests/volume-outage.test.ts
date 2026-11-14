@@ -29,6 +29,74 @@ describe("volume reachability", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  // statfs answers "is the filesystem registered", not "can this process read it". A dropped SMB session stats
+  // fine while every readdir returns EPERM, and the app reported 423 GB free with a healthy banner while no
+  // The case that must NOT pause downloads. EPERM means this process may not look, which proves nothing about the
+  // share: the GUI app, Finder, or any process with different TCC/POSIX rights can be writing to it happily. There
+  // is real evidence for this — a terminal and an agent both got EPERM on a folder another process was using.
+  it("does not call a permission denial an outage", () => {
+    const root = mkdtempSync(join(tmpdir(), "vol-probe-denied-"));
+    const read: FreeSpaceReader = () => ({ freeBytes: 1_000, totalBytes: 10_000 });
+    const report = readVolumeReachability(
+      { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
+      read,
+      { probeReadable: true, list: () => ({ ok: false, failure: "denied" }) },
+    );
+    // Reachable: the denial is kept as a diagnostic, never as a reason to pause or remount.
+    expect(report.ok).toBe(true);
+    expect(report.paths.map((p) => p.reachable)).toEqual([true, true]);
+    expect(report.denials?.map((entry) => entry.id)).toEqual(["downloads", "library"]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // The case that IS an outage: the folder is gone or the share answered with an I/O failure.
+  it("reports a path unreadable when listing fails for any reason other than permission", () => {
+    const root = mkdtempSync(join(tmpdir(), "vol-probe-"));
+    // statfs fails too, as it does for a share that is really gone: nothing can rescue the library through its
+    // parent, so both paths are outages.
+    const read: FreeSpaceReader = () => null;
+    const report = readVolumeReachability(
+      { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
+      read,
+      { probeReadable: true, list: () => ({ ok: false, failure: "unreadable" }) },
+    );
+    expect(report.ok).toBe(false);
+    expect(report.paths.map((p) => p.reachable)).toEqual([false, false]);
+    expect(report.denials).toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // The library folder has not been created yet on a volume that is up: not an outage, and the rule the app has
+  // always had, now expressed through the probe as well.
+  it("treats a missing library folder on a live volume as reachable", () => {
+    const root = mkdtempSync(join(tmpdir(), "vol-lib-missing-"));
+    const read: FreeSpaceReader = () => ({ freeBytes: 1_000, totalBytes: 10_000 });
+    const report = readVolumeReachability(
+      { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
+      read,
+      {
+        probeReadable: true,
+        list: (path) => (path.endsWith("library") ? { ok: false, failure: "unreadable" } : { ok: true }),
+      },
+    );
+    expect(report.ok).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // The same probe, on a volume that really is listable: the folder exists and is readable.
+  it("reports a path reachable when stat and listing both succeed", () => {
+    const root = mkdtempSync(join(tmpdir(), "vol-probe-ok-"));
+    mkdirSync(join(root, "downloads"), { recursive: true });
+    const read: FreeSpaceReader = (dir) => ({ freeBytes: 1_000, totalBytes: 10_000 });
+    const report = readVolumeReachability(
+      { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
+      read,
+      { probeReadable: true },
+    );
+    expect(report.ok).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("reports unreachable paths on GET /api/disk-space", async () => {
     const unreachable: FreeSpaceReader = () => null;
     const db = new DatabaseSync(":memory:");

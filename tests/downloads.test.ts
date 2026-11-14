@@ -51,6 +51,8 @@ describe("downloads from a candidate", () => {
     downloadsDir = join(tmp, "downloads");
     libraryDir = join(tmp, "library");
     mkdirSync(downloadsDir);
+    // The library folder is created on the first album, but the guard lists it: it has to exist on disk.
+    mkdirSync(libraryDir, { recursive: true });
 
     db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON;");
