@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { DownloadDeps } from "../downloads/deps.ts";
@@ -178,23 +178,29 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
     throw new Error(`Downloaded file not found on disk: ${baseNameOf(row.remote_filename)}`);
   }
 
-  // An attempt that finds its track already in the folder adds nothing: the bytes it has are the bytes filing
-  // already wrote for this release, so a second copy would only make the folder longer. `covered` counts them so
-  // the caller can say what it skipped. Checked inside the loop too, because a release can carry two rows for one
-  // track (hedging and failover write one row per source).
+  // An attempt that finds its track already in the folder adds nothing: this app filed it already, so a second copy
+  // would only make the folder longer. `covered` counts them so the caller can say what it skipped. Checked inside
+  // the loop too, because a release can carry two rows for one track (hedging and failover write one row per source).
+  //
+  // A second source the user asked for is the exception: that batch files beside the first copy under a numbered
+  // name, which is the whole point of choosing another pressing.
+  const addingSecondSource =
+    (
+      db.prepare("SELECT adding_second_source AS flag FROM releases WHERE release_id = ?").get(releaseId) as
+        | { flag: number }
+        | undefined
+    )?.flag === 1;
   const coveredPaths = new Set<string>();
   let moved = 0;
   let reused = 0;
   let covered = 0;
-  const size = (path: string): number => statSync(path).size;
   for (const { row, source } of pending) {
     const target = targetForTrack(
       folder,
       cleanFileName(baseNameOf(row.remote_filename)),
       baseNameOf(row.remote_filename),
-      row.size,
       release.artist_normalized,
-      size,
+      addingSecondSource,
     );
     if (coveredPaths.has(target)) {
       covered += 1;
@@ -222,6 +228,12 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
     const staging = join(deps.downloadsDir, stagingDir);
     removeIfEmpty(staging);
     removeIfEmpty(dirname(staging));
+  }
+
+  // The batch this flag described is filed, so it must not colour the next attempt: a retry after a second-source
+  // download is an ordinary retry again.
+  if (addingSecondSource) {
+    db.prepare("UPDATE releases SET adding_second_source = 0 WHERE release_id = ?").run(releaseId);
   }
 
   return { libraryPath: folder, moved, reused, covered };

@@ -46,6 +46,15 @@ describe("libraryStemOf", () => {
     // A track number read as a title is not one.
     expect(looseTrackKeyOf("1-01 Listen.mp3", "Leon Lowman")).toBe("listen");
   });
+
+  it("strips the copy marker before the note, so a named take still pairs with its copy", () => {
+    // The real pair that survived a cleanup: the marker sits after the note, so it has to come off first and the
+    // note after, or "alt take 1" never equals "alt take".
+    const plain = libraryStemOf("13 - Free Will (Alt Take 1).flac", ARTIST);
+    expect(libraryStemOf("13 - Free Will (Alt Take 1) (2).flac", ARTIST)).toBe(plain);
+    // And the named take is still not the base track.
+    expect(plain).not.toBe(libraryStemOf("13 - Free Will.flac", ARTIST));
+  });
 });
 
 describe("finalizeRelease does not add a second copy of a track", () => {
@@ -139,18 +148,27 @@ describe("finalizeRelease does not add a second copy of a track", () => {
     expect(trackNames()).toEqual(["01 - Free Will.flac"]);
   });
 
-  it("keeps a different track whose name collides, and a second format of the same track", () => {
+  it("keeps a second format of the same track", () => {
     stage("a", "01 - Free Will.flac", BYTES);
     finalizeRelease(deps(), 1);
 
-    // Same name, different audio: a real second track, so it keeps the counter.
-    stage("b", "01 - Free Will.flac", BYTES * 2);
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1 });
-    // Same track in another format with other bytes: the user has both formats.
+    // Same track in another format: a different track key, so the user keeps both formats.
     stage("c", "01 - Free Will.mp3", BYTES * 3);
     expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1 });
 
-    expect(trackNames()).toEqual(["01 - Free Will (2).flac", "01 - Free Will.flac", "01 - Free Will.mp3"]);
+    expect(trackNames()).toEqual(["01 - Free Will.flac", "01 - Free Will.mp3"]);
+  });
+
+  it("reuses the file for the same name even when the bytes differ, because tagging changes the bytes", () => {
+    stage("a", "01 - Free Will.flac", BYTES);
+    finalizeRelease(deps(), 1);
+
+    // This app rewrites files after download (tags, embedded cover), so a re-download's declared size no longer
+    // matches what is on disk. Treating that as "a different track" is what produced the " (2)" copies.
+    stage("b", "01 - Free Will.flac", BYTES * 2);
+    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
+
+    expect(trackNames()).toEqual(["01 - Free Will.flac"]);
   });
 });
 

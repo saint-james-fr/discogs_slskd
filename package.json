@@ -10,7 +10,7 @@
   "main": "dist/electron/main.cjs",
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,magenta \"yarn dev:server\" \"yarn dev:web\"",
-    "dev:server": "tsx watch src/server.ts",
+    "dev:server": "tsx scripts/dev-guard.ts && tsx watch src/server.ts",
     "dev:web": "vite",
     "start": "tsx src/server.ts",
     "build:versio": "tsx scripts/versio-local-release.ts",

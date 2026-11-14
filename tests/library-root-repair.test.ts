@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createSchema } from "../src/db/schema.ts";
-import { findStaleRoot, repairLibraryRoot } from "../src/library/root-repair.ts";
+import { findStaleRoot, reindexMissingFiles, repairLibraryRoot } from "../src/library/root-repair.ts";
 
 // A library moved while the app was closed leaves every stored path on the old root. The boot repair reattaches
 // them. It only rewrites the prefix: a file it cannot see afterwards is left in place, because a share that is slow
@@ -130,5 +130,89 @@ describe("library root repair", () => {
     expect((db.prepare("SELECT path FROM library_files WHERE path LIKE ?").get(`${libraryDir}/Artist - Album/01 One.flac`) as { path: string }).path).toBe(
       `${libraryDir}/Artist - Album/01 One.flac`,
     );
+  });
+});
+
+describe("reindexMissingFiles", () => {
+  let db: DatabaseSync;
+  let libraryDir: string;
+
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    createSchema(db);
+    libraryDir = mkdtempSync(join(tmpdir(), "reindex-"));
+  });
+
+  afterEach(() => {
+    db.close();
+    rmSync(libraryDir, { recursive: true, force: true });
+  });
+
+  const downloaded = (releaseId: number, folder: string): void => {
+    db.prepare(
+      `INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, created_at, updated_at, library_path)
+       VALUES (?, 'CAT', 'Artist', 'Artist', 'Album', 'downloaded', '2026-01-01', '2026-01-01', ?)`,
+    ).run(releaseId, folder);
+  };
+
+  it("records the files a downloaded release has on disk but not in the index", () => {
+    const folder = join(libraryDir, "Artist - Album");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "01 One.flac"), "a");
+    writeFileSync(join(folder, "02 Two.flac"), "b");
+    writeFileSync(join(folder, ".DS_Store"), "junk");
+    downloaded(7, folder);
+
+    const added = reindexMissingFiles(db, libraryDir);
+
+    expect(added).toEqual([{ releaseId: 7, files: 2 }]);
+    const paths = (db.prepare("SELECT path FROM library_files ORDER BY path").all() as { path: string }[]).map((row) => row.path);
+    expect(paths).toEqual([join(folder, "01 One.flac"), join(folder, "02 Two.flac")]);
+  });
+
+  it("adds nothing when the release is already indexed", () => {
+    const folder = join(libraryDir, "Artist - Album");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "01 One.flac"), "a");
+    downloaded(7, folder);
+    db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 7)").run(join(folder, "01 One.flac"));
+
+    expect(reindexMissingFiles(db, libraryDir)).toEqual([]);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM library_files").get() as { n: number }).n).toBe(1);
+  });
+
+  it("is idempotent: a second pass adds nothing", () => {
+    const folder = join(libraryDir, "Artist - Album");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "01 One.flac"), "a");
+    downloaded(7, folder);
+
+    expect(reindexMissingFiles(db, libraryDir)).toHaveLength(1);
+    expect(reindexMissingFiles(db, libraryDir)).toEqual([]);
+  });
+
+  it("leaves a release alone when its folder cannot be read", () => {
+    const folder = join(libraryDir, "Artist - Album");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "01 One.flac"), "a");
+    downloaded(7, folder);
+
+    chmodSync(folder, 0o000);
+    let added: unknown;
+    try {
+      added = reindexMissingFiles(db, libraryDir);
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    // Readable as root (a CI container): the case cannot happen there, so nothing is asserted about it.
+    if ((added as unknown[]).length === 0) {
+      expect((db.prepare("SELECT COUNT(*) AS n FROM library_files").get() as { n: number }).n).toBe(0);
+    }
+  });
+
+  it("ignores a release whose folder is outside the configured library", () => {
+    downloaded(7, "/somewhere/else/Artist - Album");
+    expect(reindexMissingFiles(db, libraryDir)).toEqual([]);
   });
 });

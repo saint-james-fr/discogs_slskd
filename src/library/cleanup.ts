@@ -344,6 +344,10 @@ export const cleanupLibrary = (
         continue;
       }
       fileMoves.set(collapse.removed, collapse.kept);
+      // The survivor may never have had a row of its own (it was the earlier copy the index never tracked), so it is
+      // recorded here. Deleting the copy's row without this left a release with files on disk and no index at all:
+      // coverage read zero, and the next pass saw nothing to work with.
+      db.prepare("INSERT OR IGNORE INTO library_files (path, release_id) VALUES (?, ?)").run(collapse.kept, collapse.releaseId);
       collapsedReport.push({ ...collapse, why: marked ? "copy-marker" : "identical-bytes" });
     }
 

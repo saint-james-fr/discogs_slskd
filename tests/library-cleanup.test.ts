@@ -234,6 +234,27 @@ describe("library cleanup", () => {
     expect(readdirSync(album)).toEqual([kept]);
   });
 
+  // The survivor usually had no index row of its own — that is how it came to be the survivor. Deleting the copy's
+  // row without recording the survivor left a release with files on disk and no index at all.
+  it("leaves the surviving file indexed after the copy's row is removed", () => {
+    const album = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(album);
+    const kept = "01 Track.flac";
+    const copy = "01 Track (2).flac";
+    writeFileSync(join(album, kept), "audio");
+    writeFileSync(join(album, copy), "other-audio");
+    insertRelease(db, 42, album);
+    // Only the copy is tracked, which is the shape that produced the empty-index bug.
+    db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 42)").run(join(album, copy));
+
+    cleanupLibrary(db, libraryDir, { apply: true });
+
+    const indexed = (db.prepare("SELECT path FROM library_files WHERE release_id = 42").all() as { path: string }[]).map(
+      (row) => row.path,
+    );
+    expect(indexed).toEqual([join(album, kept)]);
+  });
+
   it("keeps a numbered copy that is a different track with the marker in its real title", () => {
     // "Song (2)" as a name is a copy; but two *different* titles must never be merged by the marker alone.
     const album = join(libraryDir, "Kraftwerk - Radioactivity");

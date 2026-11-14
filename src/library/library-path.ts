@@ -69,15 +69,6 @@ export const uniqueFilePath = (folder: string, fileName: string): string => {
   return candidate;
 };
 
-// What an earlier file in this folder with the same name and size is: the same track, downloaded again.
-const isSameContent = (path: string, bytes: number, size: (path: string) => number): boolean => {
-  try {
-    return size(path) === bytes;
-  } catch {
-    return false;
-  }
-};
-
 const filesIn = (folder: string): Dirent[] => {
   try {
     return readdirSync(folder, { withFileTypes: true });
@@ -89,36 +80,41 @@ const filesIn = (folder: string): Dirent[] => {
 // The name a file can be written under without asking the folder to hold its track twice. A file already there for
 // the same track is found by its title, not its exact name: a retry, a failover or a second search that produced the
 // same filename was renamed to " (2)" every time, so a downloaded album ended up with two or three copies of every
-// track. The earlier file is reused when it is the same track, and the copy marker is not part of the title it was
-// matched by. A track in another format (flac beside mp3) whose audio differs is the user's second format and is
-// filed beside it, never dropped.
+// track.
+//
+// The contents are deliberately not compared. They cannot be: this app rewrites files after download (tags, embedded
+// cover), so the size on disk stops matching the size the peer declared, and an equality test answers "different"
+// for a file this app itself filed — which is how a re-download became a " (2)" copy every time. A track in another
+// format is a different track key and never matches here, so it is kept beside this one rather than dropped.
+//
+// `addingSecondSource` is the one case where a second copy is wanted: the user asked for another source for a
+// release already in the library (a different pressing, a better rip). Those files are filed under a numbered name
+// so both copies stay. Everything else — a retry, a failover, a re-queue, a re-hunt — finds the track already there
+// and reuses it, which is what stops an album from growing a copy of every track per attempt.
 // Returns a path that already exists when the caller must reuse that file instead of moving over it.
 export const targetForTrack = (
   folder: string,
   fileName: string,
   remoteName: string,
-  bytes: number,
   artist: string | undefined,
-  size: (path: string) => number,
+  addingSecondSource: boolean,
 ): string => {
-  // Two names for the same track: the peer's filename and the one written into the library. Either identifies the
-  // file already there, because a peer that says "01 Free Will (2).flac" and one that says "01 - Free Will.flac"
-  // are giving the same track two spellings, and both must find the copy on disk. This is checked before "is the
-  // name free?", because a free name is exactly the case that used to be answered with a second copy of the track.
-  const names = [libraryStemOf(remoteName, artist), libraryStemOf(fileName, artist)].filter((stem) => stem !== "");
+  const own = join(folder, fileName);
+  if (addingSecondSource) return existsSync(own) ? uniqueFilePath(folder, fileName) : own;
+
+  // Only a file of the *same format* is this track's copy. A flac and an mp3 of one title share a track key (the
+  // key is the title), but they are two files the user wants, so one never stands in for the other.
+  const wanted = [libraryStemOf(remoteName, artist), libraryStemOf(fileName, artist)].filter((stem) => stem !== "");
+  const formatOf = (name: string): string => extname(name).toLowerCase();
+  const format = formatOf(fileName);
   for (const entry of filesIn(folder)) {
     if (!entry.isFile() || entry.name.startsWith(".")) continue;
-    const twin = join(folder, entry.name);
-    if (!names.includes(libraryStemOf(entry.name, artist))) continue;
-    if (isSameContent(twin, bytes, size)) return twin;
+    if (formatOf(entry.name) !== format) continue;
+    if (wanted.includes(libraryStemOf(entry.name, artist))) return join(folder, entry.name);
   }
 
-  const own = join(folder, fileName);
-  if (!existsSync(own)) return own;
-
-  // The track is here in another form with other audio (flac beside mp3, or a different pressing): the user's other
-  // copy, so the new one joins it under a numbered name rather than replacing it.
-  return uniqueFilePath(folder, fileName);
+  // No copy of this track in this format: the name is free, or taken by a different track (kept apart by counter).
+  return existsSync(own) ? uniqueFilePath(folder, fileName) : own;
 };
 
 // The path a file is renamed to inside its own folder. Returns `current` when the name is already free or

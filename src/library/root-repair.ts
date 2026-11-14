@@ -1,5 +1,8 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { withTransaction } from "../db/transaction.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
 import { repointLibraryRoot } from "./repoint-root.ts";
@@ -77,4 +80,57 @@ export const repairLibraryRoot = (db: DatabaseSync, libraryDir: string): StaleRo
     message: `Library folder changed: repointed ${stale.rows} files from ${stale.from} to ${libraryDir} (${touched} releases).`,
   });
   return stale;
+};
+
+// Files on disk for a release the index has no rows for. The folders are the truth here: a release is only treated
+// as done when it has files, and the index is derived from them.
+export type ReindexedRelease = { releaseId: number; files: number };
+
+// Records the files that are really in a release folder but missing from library_files.
+//
+// A collapsed copy used to have its row deleted while the surviving file had none, which left 31 releases marked
+// "downloaded" with an empty index: coverage read zero and the next cleanup had nothing to match against. Rebuilding
+// from the folder is safe and idempotent — it only ever adds rows for files that exist, and never removes one.
+// A folder that cannot be read is skipped, not emptied: an unreadable share reports nothing, and that is not evidence
+// that the album is gone.
+export const reindexMissingFiles = (db: DatabaseSync, libraryDir: string): ReindexedRelease[] => {
+  const empty = db
+    .prepare(
+      `SELECT release_id AS releaseId, library_path AS folder FROM releases
+       WHERE status = 'downloaded' AND library_path IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM library_files lf WHERE lf.release_id = releases.release_id)`,
+    )
+    .all() as { releaseId: number; folder: string }[];
+  if (empty.length === 0) return [];
+
+  const insert = db.prepare("INSERT OR IGNORE INTO library_files (path, release_id) VALUES (?, ?)");
+  const added: ReindexedRelease[] = [];
+  for (const release of empty) {
+    if (!release.folder.startsWith(libraryDir)) continue;
+    let names: string[];
+    try {
+      names = readdirSync(release.folder, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && !entry.name.startsWith("."))
+        .map((entry) => entry.name);
+    } catch {
+      continue;
+    }
+    if (names.length === 0) continue;
+    withTransaction(db, () => {
+      for (const name of names) insert.run(join(release.folder, name), release.releaseId);
+    });
+    added.push({ releaseId: release.releaseId, files: names.length });
+    emitChange({ kind: "release", releaseId: release.releaseId });
+  }
+
+  if (added.length > 0) {
+    const files = added.reduce((sum, entry) => sum + entry.files, 0);
+    logActivity(db, {
+      level: "info",
+      scope: "library",
+      releaseId: null,
+      message: `Re-indexed ${files} files in ${added.length} releases whose folder had files but no index rows.`,
+    });
+  }
+  return added;
 };

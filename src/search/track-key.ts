@@ -29,10 +29,19 @@ const LOOSE_NOTE = /\s*\((?!\d)[^()]*\)$/;
 const TRAILING_NUMBER = /\s+\d+$/;
 
 // A title with its copy marker and its trailing note removed, so "Song (3)" and "Song (Extended Mix)" both read as
-// "song". Folded first, because normalizeForMatch keeps "(3)" as the word "3" rather than punctuation. Only for
-// matching a filed file against the filename an attempt is about to write.
-const titleOf = (stem: string): string =>
-  normalizeForMatch(normalizeForMatch(stem).replace(COPY_MARKER, "").replace(LOOSE_NOTE, "").replace(TRAILING_NUMBER, ""));
+// "song". Folded first, because normalizeForMatch keeps "(3)" as the word "3" rather than punctuation.
+//
+// The marker must go before the note, and repeatedly: "Song (Alt Take 1) (2)" ends with a marker, but removing it
+// leaves "Song (Alt Take 1)", whose note only the next pass takes off. Stripping in the other order left the two
+// spellings reading as different tracks ("alt take" vs "alt take 1"), which is why some copies were never paired.
+const titleOf = (stem: string): string => {
+  let current = normalizeForMatch(stem);
+  for (;;) {
+    const next = current.replace(COPY_MARKER, "").replace(TRAILING_NUMBER, "").replace(LOOSE_NOTE, "").trim();
+    if (next === current || next === "") return next === "" ? current : next;
+    current = next;
+  }
+};
 
 // The library name of a file, used to recognize one already on disk for the same track. The number is taken off
 // first and the copy marker second, because a peer can put the marker before the title ("2. Song (2).flac").

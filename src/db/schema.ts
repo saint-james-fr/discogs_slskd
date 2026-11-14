@@ -298,6 +298,9 @@ export const createSchema = (db: DatabaseSync): void => {
   // the collection endpoint does not carry it, and one call per release is worth it only when a choice is open.
   addColumnIfMissing(db, "releases", "tracklist", "TEXT");
   addColumnIfMissing(db, "releases", "partial_mix_at", "TEXT");
+  // 1 while the batch being queued is a second source for a release already in the library. Its files are filed
+  // under numbered names next to the first copy, which is what the user asked for. Cleared once the batch settles.
+  addColumnIfMissing(db, "releases", "adding_second_source", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing(db, "releases", "incomplete_album_dismissed_at", "TEXT");
   addColumnIfMissing(db, "releases", "partial_mix_wanted_positions", "TEXT");
   // 1 for every release the collection holds. A manual search that is not in the collection gets a row of its own

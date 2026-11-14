@@ -270,18 +270,21 @@ export const queueMix = async (
     ).map((row) => [row.id, row]),
   );
 
-  // A pick is an explicit choice and is honoured — except for a file whose tracklist position the library already
-  // covers: that download would only refile a copy, which is exactly what the " (2)" folders were. A `partial` mix
-  // comes from the gap plan and already excludes covered positions, so in practice this catches a whole-folder
-  // pick (or a stale dialog) made after part of the album landed.
-  const { alreadyFiled } = skipFiledTracks(
-    deps,
-    releaseId,
-    picks.flatMap((pick) => {
-      const file = fileById.get(pick.fileId);
-      return file === undefined ? [] : [{ id: file.id, remote_filename: file.remote_filename, size: file.size }];
-    }),
-  );
+  // A pick is an explicit choice and is honoured. The one exception is a file whose tracklist position the library
+  // already covers *while the release is still being assembled*: that download would only refile a copy. A release
+  // already in the library is the user asking for another source, so its picks are kept. A `partial` mix comes from
+  // the gap plan and already excludes covered positions, so in practice this catches a stale dialog.
+  const addingSecondSource = requireReleaseStatus(deps, releaseId).status === RELEASE_STATUS.downloaded;
+  const { alreadyFiled } = addingSecondSource
+    ? { alreadyFiled: [] as string[] }
+    : skipFiledTracks(
+        deps,
+        releaseId,
+        picks.flatMap((pick) => {
+          const file = fileById.get(pick.fileId);
+          return file === undefined ? [] : [{ id: file.id, remote_filename: file.remote_filename, size: file.size }];
+        }),
+      );
   const filedNames = new Set(alreadyFiled);
   const keptPicks =
     filedNames.size === 0 ? picks : picks.filter((pick) => !filedNames.has(fileById.get(pick.fileId)?.remote_filename ?? ""));
@@ -422,9 +425,17 @@ export const queueCandidate = async (
     throw new DownloadError("This source has no tracks to download.", 400);
   }
 
-  // A track the library already holds is not downloaded a second time. Only the whole-folder queue does this:
-  // an explicit pick of a file is the user asking for that file, and is honoured.
-  if (input.fileIds === undefined) {
+  // A track the library already holds is not downloaded a second time — unless the user is deliberately adding a
+  // *second source* to a release already in the library. That is what the status says: a release that was
+  // "downloaded" before this click is a request for another copy (a different pressing, a better rip), and asking
+  // for it and then refusing to file it would be broken. A retry, a failover or a re-queue arrives here while the
+  // release is still `failed`/`candidates_found`, and those must never duplicate.
+  const addingSecondSource = release.status === RELEASE_STATUS.downloaded;
+  if (addingSecondSource) {
+    // Read at settle time, when the status has already moved on. Cleared below once this batch is filed.
+    db.prepare("UPDATE releases SET adding_second_source = 1 WHERE release_id = ?").run(releaseId);
+  }
+  if (input.fileIds === undefined && !addingSecondSource) {
     const { send, alreadyFiled } = skipFiledTracks(deps, releaseId, chosen);
     noteSkippedTracks(deps, releaseId, alreadyFiled);
     if (send.length === 0) {
