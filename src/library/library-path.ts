@@ -107,14 +107,22 @@ export const targetForTrack = (
   const wanted = [libraryStemOf(remoteName, artist), libraryStemOf(fileName, artist)].filter((stem) => stem !== "");
   const formatOf = (name: string): string => extname(name).toLowerCase();
   const format = formatOf(fileName);
-  for (const entry of filesIn(folder)) {
-    if (!entry.isFile() || entry.name.startsWith(".")) continue;
-    if (formatOf(entry.name) !== format) continue;
-    if (wanted.includes(libraryStemOf(entry.name, artist))) return join(folder, entry.name);
+  // The same track has arrived under its other spelling ("01 - X.flac" when "01 X.flac" is filed).
+  if (existsSync(own)) return own;
+  if (wanted.length > 0) {
+    const spelling = filesIn(folder).find(
+      (entry) =>
+        entry.isFile() &&
+        !entry.name.startsWith(".") &&
+        formatOf(entry.name) === format &&
+        wanted.includes(libraryStemOf(entry.name, artist)),
+    );
+    // Writing beside the old spelling would leave the index pointing at a file that is no longer there.
+    if (spelling !== undefined) return join(folder, spelling.name);
   }
 
-  // No copy of this track in this format: the name is free, or taken by a different track (kept apart by counter).
-  return existsSync(own) ? uniqueFilePath(folder, fileName) : own;
+  // The name is taken by a *different* track: it keeps its file, and this one joins under a numbered name.
+  return uniqueFilePath(folder, fileName);
 };
 
 // The path a file is renamed to inside its own folder. Returns `current` when the name is already free or

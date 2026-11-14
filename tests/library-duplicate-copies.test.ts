@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -169,6 +169,23 @@ describe("finalizeRelease does not add a second copy of a track", () => {
     expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
 
     expect(trackNames()).toEqual(["01 - Free Will.flac"]);
+  });
+
+  it("files a second source beside the first copy without overwriting it", () => {
+    stage("a", "01 - Free Will.flac", BYTES);
+    finalizeRelease(deps(), 1);
+
+    // The user asked for another source of a release already in the library: its copies get numbered names.
+    stage("b", "01 - Free Will.flac", BYTES * 2);
+    db.prepare("UPDATE releases SET adding_second_source = 1 WHERE release_id = 1").run();
+    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, reused: 0, covered: 0 });
+
+    // The numbered name is new, so it is moved into, not mistaken for a copy of the plain one.
+    expect(trackNames()).toEqual(["01 - Free Will (2).flac", "01 - Free Will.flac"]);
+    const first = readFileSync(join(libraryDir, `${ARTIST} - ${ALBUM}`, "01 - Free Will.flac"));
+    expect(first.equals(Buffer.alloc(BYTES, 1))).toBe(true);
+    // The flag is one batch's, not the release's.
+    expect((db.prepare("SELECT adding_second_source AS f FROM releases WHERE release_id = 1").get() as { f: number }).f).toBe(0);
   });
 });
 

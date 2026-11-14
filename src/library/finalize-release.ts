@@ -190,6 +190,12 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
         | { flag: number }
         | undefined
     )?.flag === 1;
+  // A move can throw midway through a batch, and clearing the flag at the end alone would leave it set: the next
+  // retry would then be treated as one more second source, copying every track a second time. Cleared here, before
+  // anything is read from it, since `addingSecondSource` above already holds this batch's answer.
+  if (addingSecondSource) {
+    db.prepare("UPDATE releases SET adding_second_source = 0 WHERE release_id = ?").run(releaseId);
+  }
   const coveredPaths = new Set<string>();
   let moved = 0;
   let reused = 0;
@@ -203,11 +209,16 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
       addingSecondSource,
     );
     if (coveredPaths.has(target)) {
+      // Two rows of one batch for one track (two sources, one filename each): the first was filed under the plain
+      // name, so this is its copy. Deleting the staged file is what the reuse below does, and dropping the row only
+      // by path left the second staging folder holding a file forever.
+      unlinkSync(source);
       covered += 1;
       continue;
     }
     if (existsSync(target)) {
-      // The track is on disk under this name and holds the same audio: this download is a second copy.
+      // The name belongs to this track (targetForTrack only returns a taken name for a copy of it), so the file
+      // already there is the one of record and this download is a duplicate of it.
       unlinkSync(source);
       db.prepare("UPDATE downloads SET local_path = ?, updated_at = ? WHERE id = ?").run(target, now(), row.id);
       db.prepare("INSERT OR IGNORE INTO library_files (path, release_id) VALUES (?, ?)").run(target, releaseId);
@@ -230,11 +241,6 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
     removeIfEmpty(dirname(staging));
   }
 
-  // The batch this flag described is filed, so it must not colour the next attempt: a retry after a second-source
-  // download is an ordinary retry again.
-  if (addingSecondSource) {
-    db.prepare("UPDATE releases SET adding_second_source = 0 WHERE release_id = ?").run(releaseId);
-  }
-
+  // The batch this flag described is filed.
   return { libraryPath: folder, moved, reused, covered };
 };

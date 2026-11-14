@@ -192,6 +192,19 @@ describe("reindexMissingFiles", () => {
     expect(reindexMissingFiles(db, libraryDir)).toEqual([]);
   });
 
+  it("rebuilds the index of a release whose indexed files are gone from disk", () => {
+    const folder = join(libraryDir, "Artist - Album");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "01 One.flac"), "a");
+    downloaded(7, folder);
+    // The shape the collapse bug left: a row pointing at a file that was never there.
+    db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 7)").run(join(folder, "01 Ghost.flac"));
+
+    expect(reindexMissingFiles(db, libraryDir)).toEqual([{ releaseId: 7, files: 1 }]);
+    const paths = (db.prepare("SELECT path FROM library_files").all() as { path: string }[]).map((row) => row.path);
+    expect(paths).toEqual([join(folder, "01 One.flac")]);
+  });
+
   it("leaves a release alone when its folder cannot be read", () => {
     const folder = join(libraryDir, "Artist - Album");
     mkdirSync(folder, { recursive: true });

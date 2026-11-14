@@ -108,6 +108,46 @@ describe("downloading the same release repeatedly never grows the folder", () =>
     expect(duplicates).toEqual([]);
   });
 
+  // The user asking for a second source of a release already in the library is honoured once. If that batch dies,
+  // the release is `failed`, and the retry that follows must not go looking for another source: the album on disk is
+  // already complete, so every file the retry fetches is a copy of a track that is already there.
+  it("does not refetch the album when a second-source batch fails and is retried", async () => {
+    await downloadOnce();
+    const before = readdirSync(albumFolder()).sort();
+
+    // A finished release is not searched again; re-hunt first, which is what the UI does.
+    allowAnotherDownload();
+    await harness.searchRelease(harness.firstReleaseId());
+    harness.db
+      .prepare("UPDATE releases SET status = 'downloaded' WHERE release_id = ?")
+      .run(harness.firstReleaseId());
+    const searchId = (
+      harness.db
+        .prepare("SELECT id FROM searches WHERE release_id = ? AND state = 'completed' ORDER BY id DESC LIMIT 1")
+        .get(harness.firstReleaseId()) as { id: number }
+    ).id;
+    const candidateId = (
+      harness.db
+        .prepare("SELECT id FROM candidates WHERE release_id = ? AND search_id = ? ORDER BY id LIMIT 1")
+        .get(harness.firstReleaseId(), searchId) as { id: number }
+    ).id;
+    const failing = (
+      harness.db
+        .prepare("SELECT remote_filename FROM candidate_files WHERE candidate_id = ? ORDER BY id LIMIT 1")
+        .get(candidateId) as { remote_filename: string }
+    ).remote_filename;
+    fake.failingFiles.add(failing);
+    await harness.downloads.queue(harness.firstReleaseId(), { candidateId });
+    await harness.downloads.pollOnce();
+    expect(harness.releaseStatus(harness.firstReleaseId())).toBe("failed");
+
+    fake.failingFiles.clear();
+    await harness.downloads.retry(harness.firstReleaseId());
+
+    // Whatever the retry does, the library is exactly what it was: no track gained a copy.
+    expect(readdirSync(albumFolder()).sort()).toEqual(before);
+  });
+
   it("leaves no staged files behind in the downloads folder", async () => {
     await downloadOnce();
     allowAnotherDownload();

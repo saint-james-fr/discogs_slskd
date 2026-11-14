@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -101,7 +101,29 @@ export const reindexMissingFiles = (db: DatabaseSync, libraryDir: string): Reind
          AND NOT EXISTS (SELECT 1 FROM library_files lf WHERE lf.release_id = releases.release_id)`,
     )
     .all() as { releaseId: number; folder: string }[];
-  if (empty.length === 0) return [];
+  // A release whose indexed files are all gone from disk. It kept rows, so the "no rows" query above skipped it for
+  // good and its folder could never be rebuilt: coverage said 0 of N forever, and the next hunt re-downloaded the
+  // whole album. Dropping the rows first puts it back in that set, and the scan below re-adds what is really there.
+  const emptied = db
+    .prepare(
+      `SELECT r.release_id AS releaseId, r.library_path AS folder FROM releases r
+       WHERE r.status = 'downloaded' AND r.library_path IS NOT NULL
+         AND EXISTS (SELECT 1 FROM library_files lf WHERE lf.release_id = r.release_id)`,
+    )
+    .all() as { releaseId: number; folder: string }[];
+  const stale = emptied.filter((release) => {
+    const paths = db.prepare("SELECT path FROM library_files WHERE release_id = ?").all(release.releaseId) as {
+      path: string;
+    }[];
+    return paths.length > 0 && paths.every((row) => !existsSync(row.path));
+  });
+  if (empty.length === 0 && stale.length === 0) return [];
+
+  const drop = db.prepare("DELETE FROM library_files WHERE release_id = ?");
+  for (const release of stale) {
+    withTransaction(db, () => drop.run(release.releaseId));
+    empty.push(release);
+  }
 
   const insert = db.prepare("INSERT OR IGNORE INTO library_files (path, release_id) VALUES (?, ?)");
   const added: ReindexedRelease[] = [];
