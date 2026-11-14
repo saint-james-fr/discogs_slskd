@@ -23,8 +23,9 @@ export type CleanupReport = {
   merged: { releaseId: number; from: string; to: string; moved: number; removed: number }[];
   // Files renamed inside their own folder.
   renamed: { releaseId: number; from: string; to: string }[];
-  // Copies of a track already in the folder, deleted because their bytes are identical to the file kept.
-  collapsed: { releaseId: number; kept: string; removed: string }[];
+  // Copies of a track already in the folder, deleted because the name says so or the bytes are identical.
+  // `why` records which, so a deletion can be justified after the fact.
+  collapsed: { releaseId: number; kept: string; removed: string; why: "copy-marker" | "identical-bytes" }[];
   // Folders on disk no release points at. Left alone: guessing an owner is not safe.
   untracked: string[];
   // Releases pointing at a folder that is gone. Left alone: the files may have been moved by hand.
@@ -54,16 +55,6 @@ const unreadableOf = (error: unknown): { code: string; message: string } => {
 
 // Every name in the folder, or null when it cannot be listed. Callers must treat null as "unknown", not "empty":
 // a preview that reads an EPERM folder as empty plans a merge that would move nothing and report success.
-const listFolder = (folder: string): string[] | null => {
-  try {
-    return readdirSync(folder, { withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => entry.name);
-  } catch {
-    return null;
-  }
-};
-
 const filesIn = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -133,7 +124,7 @@ type Plan = {
   // moved and removed are what the preview shows, and what apply overwrites with the real counts.
   merges: { releaseId: number; from: string; to: string; moved: number; removed: number }[];
   renames: { releaseId: number; from: string; to: string }[];
-  collapses: { releaseId: number; kept: string; removed: string }[];
+  collapses: { releaseId: number; kept: string; removed: string; why: "copy-marker" | "identical-bytes" }[];
   untracked: string[];
   dangling: { releaseId: number; path: string }[];
   // Folders the plan could not read. Nothing is planned for them: acting on a partial view is how a merge moves
@@ -141,10 +132,22 @@ type Plan = {
   unreadable: UnreadableFolder[];
 };
 
-// The byte-for-byte copies of one track inside a folder: a group of files that all hold the same audio, out of
-// which one is kept. Membership is the same track key, then the same size, then the same bytes: the last two are
-// what make a deletion safe, so a flac beside an mp3 of one track is never one of these.
-const copyGroupsOf = (folder: string, names: readonly string[], artist: string): { kept: string; removed: string[] }[] => {
+// The copies of one track inside a folder, and which one survives.
+//
+// Two kinds, and they are not equally certain:
+//
+// 1. A name carrying a " (N)" marker. That marker is written by this app, and only when it could not use the name —
+//    so it is the app's own record that the track was filed twice. It is evidence by itself, and the audio is not
+//    compared: a re-download from another peer is a different rip of the same track (58 bytes apart in one real
+//    case), and byte equality would keep both forever.
+// 2. Two different names for the same title, with no marker. Nothing records why they both exist, so the bytes have
+//    to agree before one is removed. This is what keeps a genuine alternate master, and "Untitled" appearing three
+//    times on one record, from being collapsed.
+const copyGroupsOf = (
+  folder: string,
+  names: readonly string[],
+  artist: string,
+): { kept: string; removed: string[]; why: "copy-marker" | "identical-bytes" | undefined }[] => {
   const byTrack = new Map<string, string[]>();
   for (const name of names) {
     const key = libraryStemOf(name, artist);
@@ -153,21 +156,27 @@ const copyGroupsOf = (folder: string, names: readonly string[], artist: string):
     group.push(name);
     byTrack.set(key, group);
   }
-  const groups: { kept: string; removed: string[] }[] = [];
-  for (const names of byTrack.values()) {
-    if (names.length < 2) continue;
+  const groups: { kept: string; removed: string[]; why: "copy-marker" | "identical-bytes" | undefined }[] = [];
+  for (const group of byTrack.values()) {
+    if (group.length < 2) continue;
     // The plainest name first, so "Song.flac" survives over "Song (2).flac" whatever the folder order was.
-    const ordered = [...names].sort((left, right) => {
+    const ordered = [...group].sort((left, right) => {
       const leftCopy = COPY_MARKER.test(left) ? 1 : 0;
       const rightCopy = COPY_MARKER.test(right) ? 1 : 0;
       return leftCopy - rightCopy || left.length - right.length || left.localeCompare(right);
     });
     const kept = ordered[0];
     if (kept === undefined) continue;
-    const duplicates = ordered
-      .slice(1)
-      .filter((name) => looksIdentical(join(folder, kept), join(folder, name)));
-    if (duplicates.length > 0) groups.push({ kept: join(folder, kept), removed: duplicates.map((name) => join(folder, name)) });
+    const removed: { name: string; why: "copy-marker" | "identical-bytes" }[] = [];
+    for (const name of ordered.slice(1)) {
+      const marked = COPY_MARKER.test(name);
+      // A marker is the app's own word; without one, only identical bytes are safe.
+      if (marked) removed.push({ name, why: "copy-marker" });
+      else if (looksIdentical(join(folder, kept), join(folder, name))) removed.push({ name, why: "identical-bytes" });
+    }
+    if (removed.length > 0) {
+      groups.push({ kept: join(folder, kept), removed: removed.map((entry) => join(folder, entry.name)), why: removed[0]?.why });
+    }
   }
   return groups;
 };
@@ -226,7 +235,7 @@ const buildPlan = (db: DatabaseSync, libraryDir: string, folders: ReleaseFolder[
     if (names === null) continue;
     for (const group of copyGroupsOf(folder.libraryPath, names, folder.artist)) {
       for (const removed of group.removed) {
-        plan.collapses.push({ releaseId: folder.releaseId, kept: group.kept, removed });
+        plan.collapses.push({ releaseId: folder.releaseId, kept: group.kept, removed, why: group.why ?? "copy-marker" });
       }
     }
     for (const name of names) {
@@ -323,8 +332,11 @@ export const cleanupLibrary = (
   try {
     for (const collapse of plan.collapses) {
       if (!existsSync(collapse.removed) || !existsSync(collapse.kept)) continue;
-      // Re-checked at the moment of acting: the plan was built earlier, and this is a delete.
-      if (!looksIdentical(collapse.kept, collapse.removed)) continue;
+      // Re-checked at the moment of acting: the plan was built earlier, and this is a delete. A marked name needs
+      // no byte check (the marker is the app's own record); an unmarked one still has to prove identical bytes,
+      // because the folder may have changed since the plan was made.
+      const marked = COPY_MARKER.test(collapse.removed);
+      if (!marked && !looksIdentical(collapse.kept, collapse.removed)) continue;
       try {
         unlinkSync(collapse.removed);
       } catch (error) {
@@ -332,7 +344,7 @@ export const cleanupLibrary = (
         continue;
       }
       fileMoves.set(collapse.removed, collapse.kept);
-      collapsedReport.push(collapse);
+      collapsedReport.push({ ...collapse, why: marked ? "copy-marker" : "identical-bytes" });
     }
 
     for (const merge of plan.merges) {

@@ -20,6 +20,9 @@ const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Long enough for a detached auto sweep's 1s bulk pace to elapse and finish its work against an open store.
+const BULK_SETTLE_MS = 1_500;
+
 const waitForOpenBatches = async (database: DatabaseSync): Promise<void> => {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const row = database
@@ -99,6 +102,9 @@ describe("auto hunt", () => {
   afterEach(async () => {
     await waitForOpenBatches(db);
     await fake.close();
+    // Auto's own sweeps are detached and wait on the bulk pace, so one can still be mid-flight here. The orchestrator
+    // swallows a closed store, but closing underneath a write is still a race worth not running: let the last tick land.
+    await sleep(BULK_SETTLE_MS);
     db.close();
     rmSync(tmp, { recursive: true, force: true });
   });

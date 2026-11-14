@@ -22,6 +22,12 @@ import {
 
 const downloadSweepRetryMs = 15_000;
 
+// Detached sweeps outlive the caller that started them: `tryDownloadOne` waits for the bulk pace, and a shutdown can
+// close the store inside that wait. Once it has, every later read throws `database is not open` (ERR_INVALID_STATE),
+// and an unhandled rejection that no user will ever see is a crash on the way out. Nothing is left to write, so stop.
+const isStoreClosed = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && (error as { code?: unknown }).code === "ERR_INVALID_STATE";
+
 export type AutoHuntCounts = {
   needSearch: number;
   searching: number;
@@ -175,6 +181,10 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       })
       .then((chain) => {
         if (chain === true) sweepDownloads();
+      })
+      .catch((error: unknown) => {
+        // Same teardown race as tryDownloadOne: the recursion above can outlive the store it reads.
+        if (!isStoreClosed(error)) console.error("Auto: download sweep failed", error);
       });
   };
 
@@ -182,17 +192,22 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     if (!settings().enabled || isInfrastructureBlocking()) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
-    void queueBestCandidates(deps.db, downloads, [releaseId]).then((result) => {
-      if (result.queued > 0) {
-        logActivity(deps.db, {
-          level: "info",
-          scope: "download",
-          releaseId,
-          message: "Auto: download best queued.",
-        });
-      }
-      runTopUp();
-    });
+    void queueBestCandidates(deps.db, downloads, [releaseId])
+      .then((result) => {
+        if (result.queued > 0) {
+          logActivity(deps.db, {
+            level: "info",
+            scope: "download",
+            releaseId,
+            message: "Auto: download best queued.",
+          });
+        }
+        runTopUp();
+      })
+      .catch((error: unknown) => {
+        // A sweep that outlived the store has nothing left to do; anything else is worth hearing about.
+        if (!isStoreClosed(error)) console.error("Auto: download best failed", error);
+      });
   };
 
   return {

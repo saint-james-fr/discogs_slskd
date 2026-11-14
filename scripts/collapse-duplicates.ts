@@ -101,7 +101,12 @@ for (const folder of folders) {
     try {
       bytes = statSync(join(folder.path, kept)).size;
       for (const name of rest) {
-        if (identical(join(folder.path, kept), join(folder.path, name))) removed.push(join(folder.path, name));
+        // A " (N)" marker is the app's own record that it filed this track twice, so it is evidence on its own: a
+        // re-download from another peer is a different rip of the same track. Without a marker, nothing says why the
+        // second name is there, so the bytes must agree before it is removed.
+        if (COPY_MARKER.test(name) || identical(join(folder.path, kept), join(folder.path, name))) {
+          removed.push(join(folder.path, name));
+        }
       }
     } catch (error) {
       unreadable.push({ releaseId: folder.releaseId, path: folder.path, error: describe(error) });
@@ -163,20 +168,22 @@ if (groups.length > 0) {
   }
 }
 
-const deleted: { releaseId: number; kept: string; removed: string; bytes: number }[] = [];
+const deleted: { releaseId: number; kept: string; removed: string; bytes: number; why: string }[] = [];
 const failed: { removed: string; error: string }[] = [];
 
 if (APPLY) {
   for (const group of groups) {
     for (const path of group.removed) {
       try {
-        // Re-checked at the moment of acting: the listing above was a while ago, and this is a delete.
-        if (!identical(group.kept, path)) {
+        // Re-checked at the moment of acting: the listing above was a while ago, and this is a delete. A marked
+        // name keeps its evidence; an unmarked one must still prove the bytes agree.
+        const marked = COPY_MARKER.test(path);
+        if (!marked && !identical(group.kept, path)) {
           failed.push({ removed: path, error: "no longer identical, kept" });
           continue;
         }
         unlinkSync(path);
-        deleted.push({ releaseId: group.releaseId, kept: group.kept, removed: path, bytes: group.bytes });
+        deleted.push({ releaseId: group.releaseId, kept: group.kept, removed: path, bytes: group.bytes, why: marked ? "copy-marker" : "identical-bytes" });
       } catch (error) {
         failed.push({ removed: path, error: describe(error) });
       }

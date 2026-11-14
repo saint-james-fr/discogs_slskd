@@ -53,6 +53,10 @@ describe("retry and escalation over HTTP", () => {
     harness.fake.failingFiles.clear();
     const enqueuedBefore = harness.fake.enqueued.length;
 
+    // The route kicks the real runner, whose tick is a detached promise. Drain only what the route enqueued, or the
+    // two race and this can find no pending row left to process (see the same halt() in the harness teardown).
+    await harness.bulkWork.halt();
+
     const response = await app.inject({
       method: "POST",
       url: "/api/retry",

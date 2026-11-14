@@ -186,17 +186,65 @@ describe("library cleanup", () => {
     ]);
   });
 
-  it("keeps copies whose bytes differ, whatever their names suggest", () => {
+  it("keeps an unmarked second name whose bytes differ, because nothing records why it is there", () => {
     const album = join(libraryDir, "Kraftwerk - Radioactivity");
     mkdirSync(album);
+    // Two spellings of one title that cleaning leaves alone, and no copy marker: could be a different master, so the
+    // bytes decide — and they differ.
     writeFileSync(join(album, "01 Track.flac"), "one-pressing");
-    writeFileSync(join(album, "01 Track (2).flac"), "another-master");
+    writeFileSync(join(album, "01. Track.flac"), "another-master");
     insertRelease(db, 42, album);
 
     const report = cleanupLibrary(db, libraryDir, { apply: true });
 
     expect(report.collapsed).toEqual([]);
-    expect(readdirSync(album).sort()).toEqual(["01 Track (2).flac", "01 Track.flac"]);
+    expect(readdirSync(album).sort()).toEqual(["01 Track.flac", "01. Track.flac"]);
+  });
+
+  it("collapses an unmarked second name when the bytes do agree", () => {
+    const album = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(album);
+    writeFileSync(join(album, "01 Track.flac"), "same-audio");
+    writeFileSync(join(album, "01. Track.flac"), "same-audio");
+    insertRelease(db, 42, album);
+
+    const report = cleanupLibrary(db, libraryDir, { apply: true });
+
+    expect(report.collapsed).toHaveLength(1);
+    expect(report.collapsed[0]?.why).toBe("identical-bytes");
+    expect(readdirSync(album)).toEqual(["01 Track.flac"]);
+  });
+
+  // The real case: a re-download from another peer is the same track but a different rip, 58 bytes apart. The
+  // " (2)" marker is the app's own record that it filed the track twice, so the bytes are not the deciding vote.
+  it("collapses a (2) copy even when its bytes differ, because the marker is the evidence", () => {
+    const album = join(libraryDir, "A Taste Of Honey - Boogie Oogie Oogie World Spin");
+    mkdirSync(album);
+    const kept = "01 - Boogie Oogie Oogie [FLAC 16bit - 947 kbps - 44.1kHz].flac";
+    const copy = "01 - Boogie Oogie Oogie [FLAC 16bit - 947 kbps - 44.1kHz] (2).flac";
+    writeFileSync(join(album, kept), Buffer.alloc(1000, 1));
+    writeFileSync(join(album, copy), Buffer.alloc(1058, 2));
+    insertRelease(db, 42, album);
+
+    const preview = cleanupLibrary(db, libraryDir);
+    expect(preview.collapsed).toEqual([{ releaseId: 42, kept: join(album, kept), removed: join(album, copy), why: "copy-marker" }]);
+
+    const report = cleanupLibrary(db, libraryDir, { apply: true });
+    expect(report.collapsed).toHaveLength(1);
+    expect(readdirSync(album)).toEqual([kept]);
+  });
+
+  it("keeps a numbered copy that is a different track with the marker in its real title", () => {
+    // "Song (2)" as a name is a copy; but two *different* titles must never be merged by the marker alone.
+    const album = join(libraryDir, "Kraftwerk - Radioactivity");
+    mkdirSync(album);
+    writeFileSync(join(album, "01 One.flac"), "a");
+    writeFileSync(join(album, "02 Two.flac"), "b");
+    insertRelease(db, 42, album);
+
+    const report = cleanupLibrary(db, libraryDir, { apply: true });
+    expect(report.collapsed).toEqual([]);
+    expect(readdirSync(album).sort()).toEqual(["01 One.flac", "02 Two.flac"]);
   });
 
   it("keeps a flac and an mp3 of the same track: two formats, not duplicates", () => {
