@@ -77,6 +77,31 @@ const destroyChart = (): void => {
   chart.value = null;
 };
 
+const syncChartData = (): void => {
+  const existing = chart.value;
+  if (existing === null) return;
+  existing.data.labels = [...props.labels];
+  if (props.type === "doughnut") {
+    const set = props.datasets[0];
+    if (set === undefined) return;
+    const doughnut = existing.data.datasets[0];
+    if (doughnut !== undefined) {
+      doughnut.data = [...set.data];
+      doughnut.backgroundColor = [...set.colors];
+    }
+  } else {
+    existing.data.datasets = props.datasets.map((set) => ({
+      label: set.label,
+      data: [...set.data],
+      backgroundColor: [...set.colors],
+      borderWidth: 0,
+      borderRadius: 4,
+      maxBarThickness: props.horizontal ? 22 : 48,
+    }));
+  }
+  existing.update("none");
+};
+
 const buildChart = (): void => {
   const canvas = canvasRef.value;
   if (canvas === null || props.labels.length === 0) return;
@@ -187,8 +212,18 @@ const buildChart = (): void => {
 };
 
 watch(
-  () => [props.type, props.labels, props.datasets, props.horizontal, props.stacked, themeRevision.value],
-  () => buildChart(),
+  () => [props.type, props.labels, props.datasets, props.horizontal, props.stacked, themeRevision.value] as const,
+  (next, prev) => {
+    const typeChanged = prev !== undefined && next[0] !== prev[0];
+    const layoutChanged =
+      prev !== undefined &&
+      (next[3] !== prev[3] || next[4] !== prev[4] || next[5] !== prev[5]);
+    if (chart.value !== null && !typeChanged && !layoutChanged) {
+      syncChartData();
+      return;
+    }
+    buildChart();
+  },
   { deep: true },
 );
 

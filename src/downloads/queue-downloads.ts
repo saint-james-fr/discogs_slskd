@@ -5,7 +5,7 @@ import { withTransaction } from "../db/transaction.ts";
 import { filedTracksOf } from "../library/album-coverage.ts";
 import { emitChange } from "../live/events.ts";
 import { logActivity } from "../monitor/activity-log.ts";
-import { latestCompletedSearchId } from "../search/latest-search.ts";
+import { latestCompletedSearchId, recentCompletedSearchIds } from "../search/latest-search.ts";
 import { SlskdError } from "../slskd/client.ts";
 import type { EnqueueBatchRequest, EnqueueBatchResponse, SlskdBatch } from "../slskd/types.ts";
 import type { DownloadDeps } from "./deps.ts";
@@ -250,25 +250,26 @@ export const queueMix = async (
     throw new DownloadError("Pick at least one track.", 400);
   }
 
-  const searchId = latestCompletedSearchId(db, releaseId);
-  const fileById = new Map(
-    (
-      db
-        .prepare(
-          `SELECT cf.id, cf.remote_filename, cf.size, cf.candidate_id, c.peer_username
-           FROM candidate_files cf
-           JOIN candidates c ON c.id = cf.candidate_id
-           WHERE c.release_id = ? AND c.search_id = ?`,
-        )
-        .all(releaseId, searchId ?? -1) as {
-        id: number;
-        remote_filename: string;
-        size: number;
-        candidate_id: number;
-        peer_username: string;
-      }[]
-    ).map((row) => [row.id, row]),
-  );
+  // Gap-fill picks can reference files from an older per-track hunt after a newer album hunt (see gapMixContextOf).
+  const searchIds = recentCompletedSearchIds(db, releaseId);
+  const fileRows =
+    searchIds.length === 0
+      ? []
+      : (db
+          .prepare(
+            `SELECT cf.id, cf.remote_filename, cf.size, cf.candidate_id, c.peer_username
+             FROM candidate_files cf
+             JOIN candidates c ON c.id = cf.candidate_id
+             WHERE c.release_id = ? AND c.search_id IN (${searchIds.map(() => "?").join(",")})`,
+          )
+          .all(releaseId, ...searchIds) as {
+          id: number;
+          remote_filename: string;
+          size: number;
+          candidate_id: number;
+          peer_username: string;
+        }[]);
+  const fileById = new Map(fileRows.map((row) => [row.id, row]));
 
   // A pick is an explicit choice and is honoured. The one exception is a file whose tracklist position the library
   // already covers *while the release is still being assembled*: that download would only refile a copy. A release

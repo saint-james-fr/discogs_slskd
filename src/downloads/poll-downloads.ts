@@ -51,6 +51,7 @@ const logFileChange = (deps: DownloadDeps, row: PendingRow, next: DownloadState,
 };
 
 const setRowState = (deps: DownloadDeps, row: PendingRow, state: DownloadState, message: string | null): void => {
+  if (state === row.state) return;
   deps.db
     .prepare("UPDATE downloads SET state = ?, error_message = ?, updated_at = ? WHERE id = ?")
     .run(state, message, nowIso(), row.id);

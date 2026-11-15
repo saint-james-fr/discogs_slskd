@@ -49,6 +49,19 @@ const setStatus = (
   message: string | null,
   failureReason: FailureReason | null = null,
 ): void => {
+  const current = deps.db
+    .prepare("SELECT status, status_message, failure_reason FROM releases WHERE release_id = ?")
+    .get(releaseId) as
+    | { status: string; status_message: string | null; failure_reason: string | null }
+    | undefined;
+  if (
+    current !== undefined &&
+    current.status === status &&
+    current.status_message === message &&
+    (current.failure_reason ?? null) === (failureReason ?? null)
+  ) {
+    return;
+  }
   const now = new Date().toISOString();
   if (status === RELEASE_STATUS.downloaded) {
     deps.db
