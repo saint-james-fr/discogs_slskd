@@ -86,6 +86,11 @@ await build({
   format: "cjs",
   target: "node24",
   external: ["electron"],
+  // src/build-info.ts resolves build-info.json beside main.cjs; CJS bundles need __dirname, not import_meta = {}.
+  define: { "import.meta.dirname": "__dirname", "import.meta.url": "__import_meta_url" },
+  banner: {
+    js: 'const __import_meta_url = require("node:url").pathToFileURL(__filename).href;',
+  },
   logLevel: "info",
 });
 

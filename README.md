@@ -200,14 +200,13 @@ case that will not start it.
 
 ### Windows
 
-`build:all` builds both platforms and copies both zips to Google Drive. `yarn dist:win` builds only the Windows
-one. Nothing is installed on this machine: the Windows artifact is a portable zip, so you unzip it and run
-`darksoulseek.exe`.
+`build:all` builds both platforms, copies both zips to Google Drive, and installs the mac build into
+`/Applications`. `yarn dist:win` builds only the Windows one (portable zip; unzip and run `darksoulseek.exe`).
 
 ```bash
-yarn build:all      # verify:release, mac zip + boot check, Windows zip + boot check, both to Drive
+yarn build:all      # verify:release, both zips to Drive, then install:mac
 yarn dist:win       # Windows payload only; still copies to Drive
-yarn install:mac    # separately, installs release/mac-arm64 into /Applications
+yarn install:mac    # install release/mac-arm64 into /Applications without a full build:all
 ```
 
 The Windows build is cross-built from macOS. That is safe because the server and the Electron shell are plain

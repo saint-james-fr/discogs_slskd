@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Installs the mac build from release/ into /Applications. Separate from `build:all` on purpose: making a release
-# and replacing the copy on this machine are different decisions.
+# Installs the mac build from release/ into /Applications. Also invoked at the end of `build:all`.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

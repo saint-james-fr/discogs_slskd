@@ -18,8 +18,8 @@ yarn verify:release # test:critical + typecheck + bundle build + packaged-server
 yarn dist:mac       # verify is not automatic here — run verify:release first unless using dist:mac:archive.
 yarn dist:mac:archive # verify:release, dist:mac, verify app in release/mac-arm64, sync zip to Drive.
 yarn dist:win       # Windows payload (cross-built x64), verify, package, boot check, sync zip to Drive.
-yarn build:all      # both archives, mac first. Installs nothing.
-yarn install:mac    # separate step: copy release/mac-arm64 into /Applications.
+yarn build:all      # both archives, mac first, Drive upload, then install:mac.
+yarn install:mac    # copy release/mac-arm64 into /Applications (also run at end of build:all).
 ```
 
 Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/versio` (downloaded macOS binary from releases). Each `yarn build` patches `package.json`, moves `versio-prev`, and tags the commit locally—no push.
