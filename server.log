@@ -22,3 +22,8 @@
 2026-11-15T00:41:17.064Z [info] Listening on http://127.0.0.1:3000 (db: /Users/maxencerobinet/code/apps/discogs_slskd/data/app.db)
 2026-11-15T00:55:46.976Z [info] Listening on http://127.0.0.1:3000 (db: /Users/maxencerobinet/code/apps/discogs_slskd/data/app.db)
 2026-11-15T00:56:35.023Z [info] Listening on http://127.0.0.1:3000 (db: /Users/maxencerobinet/code/apps/discogs_slskd/data/app.db)
+2026-11-15T11:29:08.314Z [error] Migration drop-search-concurrency-setting finished. 
+2026-11-15T11:37:36.167Z [info] Listening on http://127.0.0.1:3000 (db: /Users/maxencerobinet/code/apps/discogs_slskd/data/app.db)
+2026-11-15T11:44:49.014Z [info] Listening on http://127.0.0.1:3000 (db: /Users/maxencerobinet/code/apps/discogs_slskd/data/app.db)
+2026-11-15T11:44:49.981Z [info] Marked 1 interrupted download(s) as failed. They can be retried.
+2026-11-15T12:07:03.403Z [info] Listening on http://127.0.0.1:3000 (db: /Users/maxencerobinet/code/apps/discogs_slskd/data/app.db)

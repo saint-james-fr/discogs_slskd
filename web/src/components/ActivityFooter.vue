@@ -93,6 +93,7 @@ const hasContent = computed(
   <div
     v-if="visible && hasContent"
     class="activity-footer"
+    :class="{ 'activity-footer--compact': compactLayout }"
     role="region"
     aria-label="Activity"
   >
@@ -145,10 +146,9 @@ const hasContent = computed(
 .activity-footer {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
   width: 100%;
   box-sizing: border-box;
   margin: 0;
@@ -159,6 +159,15 @@ const hasContent = computed(
   background: var(--vibrancy-bar);
   backdrop-filter: saturate(180%) blur(20px);
   box-shadow: var(--shadow-lg);
+}
+
+/* One short status line can share a row with actions; anything with progress or multiple rows stacks. */
+.activity-footer--compact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
 }
 
 .activity-footer__status {
@@ -228,23 +237,10 @@ const hasContent = computed(
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  width: 100%;
 }
 
-@media (max-width: 520px) {
-  .activity-footer {
-    flex-direction: column;
-    align-items: stretch;
-  gap: 10px;
-  }
-
-  .activity-footer__actions {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .activity-footer__actions .primary {
-    flex: 1;
-    min-width: 8rem;
-  }
+.activity-footer--compact .activity-footer__actions {
+  width: auto;
 }
 </style>

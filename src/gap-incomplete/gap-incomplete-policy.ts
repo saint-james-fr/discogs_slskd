@@ -74,3 +74,25 @@ export const applyIncompleteGapPolicy = async (
     console.error("Gap auto-queue failed", releaseId, error);
   }
 };
+
+// After opt-in or boot, backlog rows can already be fully ready without a fresh search.
+export const sweepIncompleteGapAutoQueue = async (deps: GapIncompletePolicyDeps): Promise<void> => {
+  for (const releaseId of incompleteAlbumReleaseIds(deps.db)) {
+    await applyIncompleteGapPolicy(deps, releaseId);
+  }
+};
+
+// Drain one eligible release per tick so download polls do not hammer queueGap.
+export const maybeAutoQueueBacklogTick = async (deps: GapIncompletePolicyDeps): Promise<void> => {
+  if (!loadGapScoutSettings(deps.db).autoQueueWhenReady) return;
+  for (const releaseId of incompleteAlbumReleaseIds(deps.db)) {
+    const readiness = gapReadinessOf(deps.db, releaseId);
+    if (readiness === null || !readiness.fullyReady) continue;
+    const row = deps.db
+      .prepare("SELECT status FROM releases WHERE release_id = ?")
+      .get(releaseId) as { status: string } | undefined;
+    if (row === undefined || BUSY.has(row.status)) continue;
+    await applyIncompleteGapPolicy(deps, releaseId);
+    return;
+  }
+};

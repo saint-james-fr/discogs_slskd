@@ -1,8 +1,12 @@
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 
 import type { BatchRunner } from "../src/batches/batch-runner.ts";
 import { createGapScoutScheduler } from "../src/gap-scout/scheduler.ts";
+import { gapScoutSnapshot } from "../src/gap-scout/snapshot.ts";
 import { SEARCH_IDLE_LOW_WATERMARK } from "../src/search/search-idle.ts";
 import { createSchema, RELEASE_STATUS } from "../src/db/schema.ts";
 import { writeSetting } from "../src/settings/store.ts";
@@ -60,5 +64,35 @@ describe("gap scout scheduler", () => {
     scheduler.maybeIdleTick();
     expect(startManual).toHaveBeenCalledOnce();
     expect(startManual).toHaveBeenCalledWith(1, "Scout Album", expect.anything());
+  });
+
+  it("snapshot reports hunting when a backlog release is searching", () => {
+    const root = mkdtempSync(join(tmpdir(), "gap-scout-snap-"));
+    const volumePaths = {
+      downloadsDir: join(root, "dl"),
+      libraryDir: join(root, "lib"),
+      incompleteDir: join(root, "inc"),
+    };
+    mkdirSync(volumePaths.downloadsDir);
+    mkdirSync(volumePaths.libraryDir);
+    mkdirSync(volumePaths.incompleteDir);
+
+    const db = new DatabaseSync(":memory:");
+    createSchema(db);
+    writeSetting(db, "gap_scout_enabled", "on");
+    db.prepare(
+      "INSERT INTO releases (release_id, catalog_number, artist, artist_normalized, title, status, tracklist, partial_mix_at, created_at, updated_at) VALUES (1, 'CAT', 'Scout', 'scout', 'Album', ?, ?, ?, ?, ?)",
+    ).run(
+      RELEASE_STATUS.searching,
+      JSON.stringify([{ position: "A1", title: "One" }]),
+      now,
+      now,
+      now,
+    );
+
+    const snap = gapScoutSnapshot(db, volumePaths);
+    expect(snap.activity).toBe("hunting");
+    expect(snap.huntingReleaseId).toBe(1);
+    expect(snap.activityLabel).toBe("Scout — Album");
   });
 });

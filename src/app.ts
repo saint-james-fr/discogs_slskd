@@ -27,6 +27,7 @@ import { removeWant, WANTLIST_TRACKLIST_BATCH } from "./discogs/sync-wantlist.ts
 import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
 import type { BulkWorkRunner } from "./bulk/bulk-work-runner.ts";
 import { releaseIdsInInboxLane } from "./releases/inbox-lanes.ts";
+import { applyIncompleteGapPolicy } from "./gap-incomplete/gap-incomplete-policy.ts";
 import { optInIncompleteAlbum } from "./releases/incomplete-album.ts";
 import { userFacingFailure } from "./releases/failure-reason.ts";
 import { readActiveDownloads } from "./downloads/active-downloads.ts";
@@ -1040,6 +1041,22 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     try {
       optInIncompleteAlbum(db, releaseId);
       emitChange({ kind: "release", releaseId });
+      const downloads = options.downloadService;
+      const runtime = options.config;
+      if (downloads !== undefined && downloads !== null) {
+        await applyIncompleteGapPolicy(
+          {
+            db,
+            queueGap: (id, request) => downloads.queueGap(id, request),
+            volumePaths: {
+              downloadsDir: runtime.downloadsDir,
+              libraryDir: runtime.libraryDir,
+              incompleteDir: runtime.incompleteDir,
+            },
+          },
+          releaseId,
+        );
+      }
       return reply.code(200).send({ ok: true });
     } catch (error) {
       if (error instanceof Error) {

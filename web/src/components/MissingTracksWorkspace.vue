@@ -8,6 +8,7 @@ import type { GapSourceOption } from "../../../src/releases/gap-queue.ts";
 import {
   dismissIncompleteAlbum,
   fetchReleaseDetail,
+  openReleaseFolder,
   queueGapTracks,
   startReleaseSearch,
 } from "../api.ts";
@@ -18,10 +19,15 @@ import { BLOCK_REASON, blockReasonSentence } from "../../../src/releases/reason-
 import AppIcon from "./AppIcon.vue";
 import TierPill from "./TierPill.vue";
 import MissingTrackSourcePicker from "./MissingTrackSourcePicker.vue";
+import ReleaseDetailHero from "./ReleaseDetailHero.vue";
 import { huntTracksSequential } from "../gap-hunt.ts";
 import { SEARCH_MODE } from "../../../src/search/search-mode.ts";
+import { useGapScoutStatus } from "../composables/gap-scout-status.ts";
 
 const props = defineProps<{ releaseId: number }>();
+
+const gapScoutStatus = useGapScoutStatus();
+const gapScoutBadge = computed(() => gapScoutStatus?.releaseBadge(props.releaseId) ?? null);
 
 const emit = defineEmits<{
   close: [];
@@ -136,8 +142,12 @@ watch(
   { immediate: true },
 );
 
-// Gap queue uses per-track picks on an already-downloaded release — not the full-album download_best rule.
-const canPickTracks = computed(() => !isBusy.value && QUEUEABLE_STATUSES.includes(status.value));
+// Gap queue uses per-track picks — queueMix partial is allowed while an album transfer runs.
+const canPickTracks = computed(() => {
+  if (isBusy.value) return false;
+  if (QUEUEABLE_STATUSES.includes(status.value)) return true;
+  return queueableGapPositions.value.length > 0;
+});
 
 const pickBlockReason = computed((): string | null => {
   if (isBusy.value || canPickTracks.value) return null;
@@ -160,6 +170,13 @@ const spineHuntSelectedCount = computed(() =>
 const canHuntMissing = computed(
   () => gapRows.value.length > 0 && !["search_queued", "searching", "queued", "downloading"].includes(status.value),
 );
+
+const huntBlockReason = computed((): string | null => {
+  if (canHuntMissing.value || gapRows.value.length === 0) return null;
+  if (["search_queued", "searching"].includes(status.value)) return "Wait for the hunt to finish.";
+  if (["queued", "downloading"].includes(status.value)) return "Wait for the album transfer before hunting again.";
+  return "Hunt is not available right now.";
+});
 
 const huntTrackRows = computed((): TrackAlignmentRow[] => {
   const byPos = new Map(gapRows.value.map((row) => [row.position, row]));
@@ -202,25 +219,70 @@ const lastHuntWhen = computed(() => {
 const spineHuntNote = computed((): string | null => {
   const total = gapRows.value.length;
   if (total === 0) return null;
+  const when = lastHuntWhen.value;
+  const hadSearch = detail.value?.latestSearch !== null && detail.value?.latestSearch !== undefined;
   const queueable = queueableGapPositions.value.length;
-  if (queueable > 0) {
-    const rest = total - queueable;
-    const base = `${queueable} of ${total} missing can be queued from your last hunt${lastHuntWhen.value !== null ? ` (${lastHuntWhen.value})` : ""}.`;
-    return rest > 0 ? `${base} No source there for the other ${rest}.` : base;
+  if (!hadSearch) return "Hunt on Soulseek to find sources for the gaps.";
+  if (queueable === 0) {
+    return when !== null ? `Last hunt (${when}) found no queueable sources.` : "Last hunt found no queueable sources.";
   }
-  if (detail.value?.latestSearch === null || detail.value?.latestSearch === undefined) {
-    return "Never hunted, so no source is known yet for the missing tracks.";
+  const rest = total - queueable;
+  if (rest > 0) {
+    const prefix = when !== null ? `Last hunt (${when})` : "Last hunt";
+    return `${prefix} — ${rest} ${rest === 1 ? "gap still needs" : "gaps still need"} a track hunt.`;
   }
-  return `Your last hunt${lastHuntWhen.value !== null ? ` (${lastHuntWhen.value})` : ""} found no source for the missing tracks.`;
+  return null;
 });
 
-const showMissingActions = computed(
-  () =>
-    spineHuntNote.value !== null ||
-    spineQueueSelectedCount.value > 0 ||
-    canHuntMissing.value ||
-    canHuntSelectedTracks.value,
-);
+const missingActionsNote = computed((): string | null => {
+  if (pickBlockReason.value !== null) return pickBlockReason.value;
+  if (huntBlockReason.value !== null && queueableGapPositions.value.length > 0) {
+    return `${huntBlockReason.value} Queue ready gaps below.`;
+  }
+  return spineHuntNote.value ?? huntBlockReason.value;
+});
+
+const libraryFileCount = computed(() => detail.value?.libraryFileCount ?? 0);
+
+const onOpenReleaseFolder = async (): Promise<void> => {
+  actionError.value = null;
+  try {
+    await openReleaseFolder(props.releaseId);
+  } catch (error) {
+    actionError.value = errorMessageFor(error, "Could not open the folder.");
+  }
+};
+
+const queueGapRow = (row: TrackAlignmentRow): Promise<void> =>
+  run(async () => {
+    if (!isGapQueueable(row)) return;
+    const fileId = gapQueueFileId(row);
+    if (fileId === null) return;
+    await queueGapTracks(props.releaseId, {
+      positions: [row.position],
+      picks: [{ position: row.position, fileId }],
+    });
+  });
+
+const huntGapRow = (row: TrackAlignmentRow): Promise<void> =>
+  run(async () => {
+    if (!canHuntMissing.value) return;
+    const release = detail.value?.release;
+    if (release === undefined) return;
+    detail.value = await huntTracksSequential({
+      releaseId: props.releaseId,
+      artist: release.artist,
+      rows: [row],
+      startSearch: startReleaseSearch,
+      fetchDetail: fetchReleaseDetail,
+    });
+    syncSelection();
+  });
+
+const showMissingActions = computed(() => gapRows.value.length > 0);
+
+const showSpineQueueCol = computed(() => gapRows.value.length > 0);
+const showSpineHuntCol = computed(() => gapRows.value.length > 0);
 
 const run = async (action: () => Promise<void>): Promise<void> => {
   isBusy.value = true;
@@ -313,79 +375,105 @@ const dismiss = (): Promise<void> =>
         Back
       </button>
     </div>
-    <header class="mw-header">
-      <div class="mw-title-block">
-        <h1 class="mw-title">{{ detail?.release.artist }} — {{ detail?.release.title }}</h1>
-      </div>
-      <button
-        v-if="trackSpine?.canDismiss"
-        type="button"
-        class="compact link"
-        :disabled="isBusy"
-        @click="dismiss"
-      >
-        Mark complete
-      </button>
-    </header>
+    <ReleaseDetailHero
+      :detail="detail"
+      :status="status"
+      :load-error="loadError"
+      :library-file-count="libraryFileCount"
+      title-tag="h1"
+      show-status-message
+      @open-folder="onOpenReleaseFolder"
+    >
+      <template #title-extra>
+        <span v-if="gapScoutBadge" class="pill pill-compact tone-active gap-scout-pill" role="status">
+          {{ gapScoutBadge }}
+        </span>
+      </template>
+      <template #header-actions>
+        <button
+          v-if="trackSpine?.canDismiss"
+          type="button"
+          class="compact link"
+          :disabled="isBusy"
+          title="Stop tracking gaps in Needs you → Incomplete tracklist (does not delete files)."
+          @click="dismiss"
+        >
+          Remove from incomplete
+        </button>
+      </template>
+    </ReleaseDetailHero>
 
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
 
     <div v-if="detail && trackSpine" class="mw-body">
-      <div class="mw-list-wrap">
-        <div class="mw-list-head">
-          <span class="mw-list-head-title">Missing tracks</span>
-          <span class="mw-list-head-meta muted small"
-            >{{ gapRows.length }} {{ gapRows.length === 1 ? "position" : "positions" }}</span
+      <div class="mw-list">
+        <header
+          v-if="showMissingActions"
+          class="spine-missing-actions list-head mw-missing-actions"
+          aria-label="Queue missing tracks"
+        >
+          <p v-if="missingActionsNote" class="muted small spine-missing-actions-note">{{ missingActionsNote }}</p>
+          <div
+            class="spine-missing-actions-toolbar spine-actions-grid"
           >
-        </div>
-        <header v-if="showMissingActions" class="spine-missing-actions" aria-label="Queue missing tracks">
-          <p class="muted small spine-missing-actions-note">
-            Tick the missing tracks you want. The source and quality in each row is what will download.
-          </p>
-          <p v-if="spineHuntNote" class="muted small spine-missing-actions-note">{{ spineHuntNote }}</p>
-          <div class="actions spine-actions">
-            <button
-              v-if="gapRows.length > 1"
-              type="button"
-              class="compact link"
-              @click="setAllGaps(!allMissingSelected)"
-            >
-              {{ allMissingSelected ? "Clear selection" : "Select all missing" }}
-            </button>
-            <button
-              v-if="spineQueueSelectedCount > 0"
-              type="button"
-              class="primary compact"
-              :disabled="isBusy || !canPickTracks || pickBlockReason !== null"
-              :title="pickBlockReason ?? undefined"
-              @click="queueSelected"
-            >
-              <AppIcon name="download" />
-              Queue {{ spineQueueSelectedCount }} missing
-            </button>
-            <button
-              v-if="canHuntSelectedTracks"
-              type="button"
-              class="compact"
-              :disabled="isBusy"
-              title="Search Soulseek for each selected missing title (track mode). Results stack with album hunts."
-              @click="huntSelectedTracks"
-            >
-              <AppIcon name="search" />
-              {{ huntTracksButtonLabel }}
-            </button>
-            <button
-              v-if="canHuntMissing"
-              type="button"
-              class="compact"
-              :disabled="isBusy"
-              title="Search Soulseek for the whole release (folder mode)."
-              @click="huntMissing"
-            >
-              <AppIcon name="search" />
-              {{ huntAlbumButtonLabel }}
-            </button>
+            <section v-if="showSpineQueueCol" class="spine-actions-col" aria-label="Queue missing tracks">
+              <h4 class="spine-actions-col-title">
+                <AppIcon name="cherry-pick" />
+                Queue
+              </h4>
+              <div class="spine-actions-col-body">
+                <button
+                  v-if="gapRows.length > 1"
+                  type="button"
+                  class="compact link"
+                  @click="setAllGaps(!allMissingSelected)"
+                >
+                  {{ allMissingSelected ? "Clear selection" : "Select all missing" }}
+                </button>
+                <button
+                  v-if="spineQueueSelectedCount > 0"
+                  type="button"
+                  class="primary compact"
+                  :disabled="isBusy || !canPickTracks || pickBlockReason !== null"
+                  :title="pickBlockReason ?? undefined"
+                  @click="queueSelected"
+                >
+                  <AppIcon name="download" />
+                  Queue selected
+                </button>
+              </div>
+            </section>
+            <section v-if="showSpineHuntCol" class="spine-actions-col" aria-label="Hunt on Soulseek">
+              <h4 class="spine-actions-col-title">
+                <AppIcon name="search" />
+                Hunt
+              </h4>
+              <div class="spine-actions-col-body">
+                <button
+                  v-if="canHuntSelectedTracks"
+                  type="button"
+                  class="compact"
+                  :disabled="isBusy || !canHuntSelectedTracks"
+                  :title="huntBlockReason ?? 'Search Soulseek for each selected missing title (track mode).'"
+                  @click="huntSelectedTracks"
+                >
+                  <AppIcon name="search" />
+                  {{ huntTracksButtonLabel }}
+                </button>
+                <button
+                  v-if="canHuntMissing"
+                  type="button"
+                  class="compact"
+                  :disabled="isBusy || !canHuntMissing"
+                  :title="huntBlockReason ?? 'Search Soulseek for the whole release (folder mode).'"
+                  @click="huntMissing"
+                >
+                  <AppIcon name="search" />
+                  {{ huntAlbumButtonLabel }}
+                </button>
+              </div>
+            </section>
           </div>
         </header>
         <div class="mw-cols-head small muted" aria-hidden="true">
@@ -394,6 +482,7 @@ const dismiss = (): Promise<void> =>
           <span>Track</span>
           <span class="mw-col-peer">Source</span>
           <span class="mw-col-tier">Quality</span>
+          <span class="mw-col-actions" aria-hidden="true" />
         </div>
         <ul class="mw-tracks">
           <li
@@ -423,6 +512,30 @@ const dismiss = (): Promise<void> =>
               :below-floor="resolvedGapSource(row)!.belowFloor"
             />
             <span v-else-if="!isGapQueueable(row)" class="mw-badge muted">Hunt</span>
+            <div class="mw-row-actions" @click.stop>
+              <button
+                v-if="isGapQueueable(row)"
+                type="button"
+                class="icon-button"
+                aria-label="Queue this track"
+                :disabled="isBusy || !canPickTracks || pickBlockReason !== null"
+                :title="pickBlockReason ?? 'Queue this track'"
+                @click="queueGapRow(row)"
+              >
+                <AppIcon name="download" />
+              </button>
+              <button
+                v-if="canHuntMissing"
+                type="button"
+                class="icon-button"
+                aria-label="Hunt this track on Soulseek"
+                :disabled="isBusy || !canHuntMissing"
+                :title="huntBlockReason ?? 'Search Soulseek for this title'"
+                @click="huntGapRow(row)"
+              >
+                <AppIcon name="search" />
+              </button>
+            </div>
           </li>
         </ul>
       </div>
@@ -490,24 +603,8 @@ const dismiss = (): Promise<void> =>
     color: var(--fg);
   }
 }
-.mw-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.mw-title-block {
-  flex: 1;
-  min-width: 0;
-}
-.mw-title {
-  margin: 0;
-  font-size: var(--type-title-2, 1.25rem);
-  font-weight: 700;
-  line-height: var(--type-title-2-lh, 1.25);
-  letter-spacing: -0.02em;
+.gap-scout-pill {
+  font-size: 11px;
 }
 .mw-body {
   display: grid;
@@ -521,52 +618,34 @@ const dismiss = (): Promise<void> =>
     grid-template-columns: 1fr;
   }
 }
-.mw-list-wrap {
-  border: 0.5px solid var(--hairline-strong);
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--panel) 94%, var(--bg));
-  overflow: hidden;
+.mw-list {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 200px;
   max-height: min(62vh, 560px);
 }
-.mw-list-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border-bottom: 0.5px solid var(--hairline);
-}
-.mw-list-head-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-.mw-list-head-meta {
-  flex: 1;
-  min-width: 0;
-}
-.spine-missing-actions {
-  padding: 0 12px 10px;
-  border-bottom: 0.5px solid var(--hairline);
+.mw-missing-actions {
+  margin: 0;
+  padding: 10px 0 6px;
+  border-top: 0.5px solid var(--hairline);
+  border-bottom: none;
 }
 .spine-missing-actions-note {
-  margin: 0 0 8px;
-}
-.spine-missing-actions-note:last-of-type {
-  margin-bottom: 10px;
-}
-.spine-actions {
-  margin-top: 0;
+  margin: 0;
 }
 .mw-cols-head {
   display: grid;
-  grid-template-columns: 28px 36px 1fr minmax(0, 120px) auto;
-  gap: 8px;
+  grid-template-columns: 28px 36px minmax(0, 2fr) minmax(0, 88px) auto 56px;
+  gap: 8px 12px;
   align-items: center;
-  padding: 6px 12px;
+  padding: 8px 6px 6px;
+  border-top: 0.5px solid var(--hairline);
   border-bottom: 0.5px solid var(--hairline);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 .mw-col-check {
   width: 28px;
@@ -584,16 +663,33 @@ const dismiss = (): Promise<void> =>
   padding: 0;
   overflow-y: auto;
   flex: 1;
+  border-top: 0.5px solid var(--hairline);
 }
 .mw-track {
   display: grid;
-  grid-template-columns: 28px 36px 1fr minmax(0, 120px) auto;
-  gap: 8px;
+  grid-template-columns: 28px 36px minmax(0, 2fr) minmax(0, 88px) auto 56px;
+  gap: 8px 12px;
   align-items: center;
-  padding: 10px 12px;
+  padding: 8px 6px;
   border-bottom: 0.5px solid var(--hairline);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12px;
+}
+.mw-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.mw-row-actions .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 14px;
+  color: var(--fg-2);
 }
 .mw-track:hover {
   background: var(--hover);

@@ -28,7 +28,12 @@ import { finishStartup, setStartupMessage } from "./startup-status.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 import { DEFAULT_SEARCH_FILE_LIMIT, DEFAULT_SEARCH_RESPONSE_LIMIT } from "./settings/search-tuning-settings.ts";
 import { createAutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
-import { applyIncompleteGapPolicy } from "./gap-incomplete/gap-incomplete-policy.ts";
+import {
+  applyIncompleteGapPolicy,
+  maybeAutoQueueBacklogTick,
+  sweepIncompleteGapAutoQueue,
+  type GapIncompletePolicyDeps,
+} from "./gap-incomplete/gap-incomplete-policy.ts";
 import { createGapScoutScheduler } from "./gap-scout/scheduler.ts";
 import {
   finishEscalationAfterSearch,
@@ -154,6 +159,16 @@ const downloadService = downloadDeps
     })
   : null;
 
+const gapIncompletePolicyDeps = (): GapIncompletePolicyDeps => ({
+  db,
+  queueGap: downloadService ? (releaseId, request) => downloadService.queueGap(releaseId, request) : null,
+  volumePaths: {
+    downloadsDir: config.downloadsDir,
+    libraryDir: config.libraryDir,
+    incompleteDir: config.incompleteDir,
+  },
+});
+
 autoHunt = slskdClient
   ? createAutoHuntOrchestrator({
       db,
@@ -173,6 +188,7 @@ batchRunner = slskdClient
         autoHunt?.maybeSweepDownloads();
         autoHunt?.maybeTopUpHunts();
         gapScoutScheduler?.maybeIdleTick();
+        void maybeAutoQueueBacklogTick(gapIncompletePolicyDeps());
       },
       search: {
         client: slskdClient,
@@ -185,18 +201,7 @@ batchRunner = slskdClient
           ? async (releaseId, status) => {
               await finishEscalationAfterSearch(downloadDeps, releaseId, status);
               autoHunt?.onReleaseSearchSettled(releaseId, status);
-              await applyIncompleteGapPolicy(
-                {
-                  db,
-                  queueGap: downloadService ? (id, request) => downloadService.queueGap(id, request) : null,
-                  volumePaths: {
-                    downloadsDir: config.downloadsDir,
-                    libraryDir: config.libraryDir,
-                    incompleteDir: config.incompleteDir,
-                  },
-                },
-                releaseId,
-              );
+              await applyIncompleteGapPolicy(gapIncompletePolicyDeps(), releaseId);
             }
           : undefined,
       },
@@ -280,6 +285,7 @@ setImmediate(() => {
           batchRunner?.resume();
           bulkWorkRunner?.resume();
           autoHunt?.onBoot();
+          void sweepIncompleteGapAutoQueue(gapIncompletePolicyDeps());
           if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
           if (downloadService) {
             const interrupted = downloadService.recover();
@@ -295,6 +301,7 @@ setImmediate(() => {
               () => {
                 autoHunt?.onDownloadPollTick();
                 gapScoutScheduler?.maybeIdleTick();
+                void maybeAutoQueueBacklogTick(gapIncompletePolicyDeps());
               },
             );
           }

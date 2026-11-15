@@ -70,10 +70,14 @@ const parseWantedPositions = (value: string | null): string[] | null => {
   }
 };
 
+const fileBaseName = (path: string): string =>
+  path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
+
 const downloadStateForFile = (
   remoteFilename: string,
   downloads: readonly AlignmentDownload[],
 ): { state: DownloadState; peerUsername: string } | null => {
+  const want = fileBaseName(remoteFilename);
   const active = new Set<string>([
     DOWNLOAD_STATE.queued,
     DOWNLOAD_STATE.downloading,
@@ -82,7 +86,7 @@ const downloadStateForFile = (
   ]);
   for (const row of downloads) {
     if (!active.has(row.state)) continue;
-    if (row.name !== remoteFilename && !row.name.endsWith(remoteFilename)) continue;
+    if (fileBaseName(row.name) !== want) continue;
     return { state: row.state, peerUsername: row.peerUsername };
   }
   return null;

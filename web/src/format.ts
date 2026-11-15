@@ -9,6 +9,16 @@ export { TIER_LABELS, tierLabelOf };
 export const errorMessageFor = (error: unknown, fallback = "Something went wrong."): string =>
   error instanceof Error ? userFacingFailure(error.message) : fallback;
 
+export const TRANSIENT_NOTICE =
+  /could not reach the app|failed to fetch|networkerror|load failed|something went wrong/i;
+
+/** Drop a contextual notice when the shell already shows the same connectivity failure. */
+export const duplicateShellNotice = (notice: string | null, shell: string | null): boolean => {
+  if (notice === null || shell === null) return false;
+  if (notice === shell) return true;
+  return TRANSIENT_NOTICE.test(notice) && TRANSIENT_NOTICE.test(shell);
+};
+
 // Worded as evidence, never as a verdict on the file.
 export const CHECK_LABELS: Record<CheckVerdict, string> = {
   clean: "Looks genuine",

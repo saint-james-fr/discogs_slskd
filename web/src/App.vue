@@ -15,7 +15,7 @@ import type {
   SortKey,
 } from "../../src/releases/list-releases.ts";
 import { DEFAULT_PAGE_SIZE, isPageSize, type PageSize } from "../../src/settings/page-size.ts";
-import { errorMessageFor } from "./format.ts";
+import { duplicateShellNotice, errorMessageFor, TRANSIENT_NOTICE } from "./format.ts";
 import {
   actionEligibilityKey,
   partitionSelectedReleases,
@@ -121,6 +121,7 @@ import CommandPalette from "./components/CommandPalette.vue";
 import type { CommandItem } from "./components/CommandPalette.vue";
 import ToastHost from "./components/ToastHost.vue";
 import { createToastApi, provideToast } from "./composables/use-toast.ts";
+import { useGapScoutStatusProvider } from "./composables/gap-scout-status.ts";
 import { beginPageLoad, endPageLoad, pageSwitching } from "./composables/use-page-loading.ts";
 import PageSkeleton from "./components/PageSkeleton.vue";
 import { useVirtualWindowList } from "./use-virtual-window-list.ts";
@@ -140,6 +141,7 @@ import {
 
 const toast = createToastApi();
 provideToast(toast);
+const gapScoutStatus = useGapScoutStatusProvider();
 
 const commandPaletteOpen = ref(false);
 // Narrow windows only: the rail is a top bar there, and its menu opens as a panel.
@@ -277,6 +279,10 @@ const pageLoading = ref(false);
 // cold load, because the collection total is still 0 and nothing is in flight yet.
 const hasLoadedOnce = ref(false);
 const errorMessage = ref<string | null>(null);
+
+const activeDownloads = ref<ActiveDownload[]>([]);
+const activeDownloadsError = ref<string | null>(null);
+const activeDownloadsLoading = ref(false);
 const selected = ref<Set<number>>(new Set());
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
@@ -436,14 +442,11 @@ const surfaceActivity = async (activityId: number): Promise<void> => {
   }
 };
 
-watch(batchNotice, (message) => {
-  if (message === null) return;
-  const error = message === "Something went wrong." || message.toLowerCase().includes("failed");
-  toast.push(message, error ? "error" : "success", error ? 4500 : 3200);
-});
-
-watch(headerNotice, (message) => {
-  if (message !== null) toast.push(message, "error", 4500);
+const visibleBatchNotice = computed((): string | null => {
+  const notice = batchNotice.value;
+  if (notice === null) return null;
+  const shell = errorMessage.value ?? activeDownloadsError.value;
+  return duplicateShellNotice(notice, shell) ? null : notice;
 });
 
 const isHuntView = computed(() => view.value === "hunt");
@@ -626,6 +629,21 @@ const showBottomDock = computed(
     showActivityFooter.value ||
     activeDownloads.value.some((row) => row.status === "downloading" || row.status === "queued"),
 );
+
+const bottomDockHeightPx = ref(0);
+
+watch(showBottomDock, (show) => {
+  if (!show) bottomDockHeightPx.value = 0;
+});
+
+const onBottomDockLayout = (height: number) => {
+  bottomDockHeightPx.value = height;
+};
+
+const mainColumnStyle = computed(() => {
+  if (!showBottomDock.value || bottomDockHeightPx.value <= 0) return undefined;
+  return { "--bottom-dock-clearance": `${bottomDockHeightPx.value}px` };
+});
 
 // Icon matches the action: a retry is a refresh, a search is a search.
 const bulkSelectionIcon = computed((): IconName => {
@@ -1181,12 +1199,6 @@ const scopeCountFor = (status: ReleaseStatus | "all"): number =>
       : (wantlistCounts.value?.[status] ?? 0)
     : countFor(status);
 
-// The active transfer set. Downloads reads this instead of the release list, because the rows need the reason and
-// the peer, which the list response does not carry (R30).
-const activeDownloads = ref<ActiveDownload[]>([]);
-const activeDownloadsError = ref<string | null>(null);
-const activeDownloadsLoading = ref(false);
-
 // Single-flight like loadWaiting: the navigation's own shell read and the live refresh that follows it ask for the
 // same transfer list in the same tick, and the second request only repeats the first.
 let activeDownloadsInFlight: Promise<void> | null = null;
@@ -1436,6 +1448,11 @@ const huntBatchLabel = computed(() => {
   const running = queue.value.running;
   if (!isHuntQueue.value || running === null) return null;
   return `Batch ${running.completed} of ${running.total}`;
+});
+
+const gapScoutHeaderBadge = computed(() => {
+  if (!isNeedsYouView.value || needsYouLane.value !== "incomplete_album") return null;
+  return gapScoutStatus.headerBadge.value;
 });
 
 // Reads the queue. When the queue drains, the lists reload so the new statuses show.
@@ -1967,7 +1984,7 @@ const paletteCommands = computed<CommandItem[]>(() => [
     id: "open-library-folder",
     label: "Open library folder",
     icon: "folder",
-    keywords: "finder files",
+    keywords: "folder files explorer finder",
     run: () => void openDownloadFolder(),
   },
   {
@@ -2199,11 +2216,12 @@ watch(visibility, (state) => {
   if (state === "visible") refreshOnChange();
 });
 
-const TRANSIENT_NOTICE =
-  /could not reach the app|failed to fetch|networkerror|load failed|something went wrong/i;
-
 const clearTransientNotices = (): void => {
   if (batchNotice.value !== null && TRANSIENT_NOTICE.test(batchNotice.value)) batchNotice.value = null;
+  if (errorMessage.value !== null && TRANSIENT_NOTICE.test(errorMessage.value)) errorMessage.value = null;
+  if (activeDownloadsError.value !== null && TRANSIENT_NOTICE.test(activeDownloadsError.value)) {
+    activeDownloadsError.value = null;
+  }
 };
 
 const recoverAfterOutage = async (): Promise<void> => {
@@ -2507,7 +2525,11 @@ const leaveSetup = async (): Promise<void> => {
           </div>
         </nav>
       </aside>
-      <div class="main-column" :class="{ 'has-bottom-dock': showBottomDock }">
+      <div
+        class="main-column"
+        :class="{ 'has-bottom-dock': showBottomDock }"
+        :style="mainColumnStyle"
+      >
       <!-- A page switch starts at the top: the old scroll offset would otherwise land half-way down the new page. -->
       <Transition name="page-switch">
         <div v-if="pageSwitching" class="page-switch-mode" role="status" aria-label="Loading page">
@@ -2568,6 +2590,16 @@ const leaveSetup = async (): Promise<void> => {
       <div class="page-header-top">
         <div class="page-title">
           <h1>{{ viewTitle }}</h1>
+          <p
+            v-if="gapScoutHeaderBadge"
+            class="hunt-batch pill page-title-badge"
+            :class="`tone-${gapScoutHeaderBadge.tone}`"
+            role="status"
+            :title="gapScoutHeaderBadge.title"
+          >
+            <AppIcon name="search" />
+            {{ gapScoutHeaderBadge.text }}
+          </p>
           <button
             type="button"
             class="shell-command-compact"
@@ -2624,7 +2656,7 @@ const leaveSetup = async (): Promise<void> => {
       :sort="sortKey"
       :sort-options="listSortOptions"
       :selected="selected"
-      :notice="batchNotice"
+      :notice="visibleBatchNotice"
       @sort="pickSort"
       @search="searchManually"
       @retry="retryRow"
@@ -2661,7 +2693,7 @@ const leaveSetup = async (): Promise<void> => {
     <HandlingView
       v-else-if="view === 'handling'"
       :refresh-token="refreshToken"
-      :notice="batchNotice"
+      :notice="visibleBatchNotice"
       @loaded="onHandlingLoaded"
       @retry="retryRow"
       @review="openReview"
@@ -2695,7 +2727,7 @@ const leaveSetup = async (): Promise<void> => {
         <SortSelect :sort="sortKey" :options="listSortOptions" @pick="pickSort" />
       </div>
       <p v-if="activeDownloadsError" class="error" role="alert">{{ activeDownloadsError }}</p>
-      <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
+      <p v-if="visibleBatchNotice" class="notice" role="status">{{ visibleBatchNotice }}</p>
       <ListActionBar v-if="transferItems.length > 0">
         <button
           v-if="failedTransferIds.length > 0"
@@ -2767,7 +2799,7 @@ const leaveSetup = async (): Promise<void> => {
         :items="waitingItems"
         :group-counts="waitingGroupCounts"
         :loaded="waitingLoaded"
-        :notice="batchNotice"
+        :notice="visibleBatchNotice"
         :sort="sortKey"
         :sort-options="listSortOptions"
         @sort="pickSort"
@@ -2940,7 +2972,7 @@ const leaveSetup = async (): Promise<void> => {
       </div>
 
       <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
-      <p v-if="batchNotice" class="notice" role="status">{{ batchNotice }}</p>
+      <p v-if="visibleBatchNotice" class="notice" role="status">{{ visibleBatchNotice }}</p>
 
       <div v-if="pageSummary.length > 0 || items.length > 0 || total > 0" class="library-list-head">
         <PageSummaryStrip v-if="pageSummary.length > 0" :items="pageSummary" />
@@ -3032,6 +3064,7 @@ const leaveSetup = async (): Promise<void> => {
         @primary="runSelected"
         @cancel-bulk="cancelActiveBulkJob"
         @open-transfers="showHuntStage('transfers')"
+        @layout="onBottomDockLayout"
       />
       </div>
     </div>
@@ -3050,6 +3083,10 @@ const leaveSetup = async (): Promise<void> => {
 .page-title h1 {
   flex: 1;
   min-width: 0;
+}
+.page-title-badge {
+  flex-shrink: 0;
+  max-width: min(42vw, 20rem);
 }
 .page-header h1 {
   margin: 0;

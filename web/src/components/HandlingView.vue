@@ -5,7 +5,7 @@ import { failureDetail } from "../../../src/releases/failure-reason.ts";
 import type { ReleaseListItem } from "../../../src/releases/list-releases.ts";
 import { DEFAULT_MAX_AUTO_RETRY_ATTEMPTS } from "../../../src/settings/auto-retry-settings.ts";
 import { fetchReleases, fetchSettings } from "../api.ts";
-import { errorMessageFor } from "../format.ts";
+import { duplicateShellNotice, errorMessageFor } from "../format.ts";
 import { useListDensity } from "../use-list-density.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
 import AppIcon from "./AppIcon.vue";
@@ -57,6 +57,12 @@ const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(rowsFo
   itemHeight: listRowHeight,
 });
 
+const visibleNotice = computed(() => {
+  const notice = props.notice;
+  if (notice === null || duplicateShellNotice(notice, loadError.value)) return null;
+  return notice;
+});
+
 const load = async (): Promise<void> => {
   loading.value = true;
   try {
@@ -93,7 +99,7 @@ onMounted(() => {
 <template>
   <section class="handling">
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="visibleNotice" class="notice" role="status">{{ visibleNotice }}</p>
 
     <ListActionBar v-if="items.length > 0" :density="true" />
 

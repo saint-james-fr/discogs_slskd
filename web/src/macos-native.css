@@ -214,16 +214,8 @@
 }
 
 .main.is-release-review {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 12px 20px 12px;
-}
-
-@media (max-width: 840px) {
-  .main.is-release-review {
-    overflow-y: auto;
-  }
+  padding-top: 12px;
+  padding-inline: 20px;
 }
 
 .page-header h1 {
@@ -534,8 +526,10 @@ button.primary:disabled {
 }
 
 .main-column.has-bottom-dock .main {
-  /* Room for transport strip + activity card (work mode can be tall). */
-  padding-bottom: max(6.5rem, 18vh);
+  /* Measured in BottomDock; fallback until the first resize event. */
+  padding-bottom: calc(
+    var(--bottom-dock-clearance, 7.5rem) + 10px + env(safe-area-inset-bottom, 0px) + 16px
+  );
 }
 
 .bottom-dock__transports {

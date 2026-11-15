@@ -17,7 +17,7 @@ import {
   optInIncompleteAlbum,
   recoverStuckSearches,
 } from "../api.ts";
-import { errorMessageFor } from "../format.ts";
+import { duplicateShellNotice, errorMessageFor } from "../format.ts";
 import { NEEDS_YOU_LANES } from "../needs-you-lanes.ts";
 import { useListDensity } from "../use-list-density.ts";
 import { useVirtualWindowList } from "../use-virtual-window-list.ts";
@@ -293,6 +293,12 @@ const libraryRetryLabel = computed(() =>
 );
 const huntAgainLabel = computed(() => laneActionLabel("Hunt again", huntAgainPartition.value));
 
+const visibleNotice = computed(() => {
+  const notice = props.notice;
+  if (notice === null || duplicateShellNotice(notice, loadError.value)) return null;
+  return notice;
+});
+
 const loadLibraryIncidentMessages = async (): Promise<void> => {
   if (props.counts.library === 0) return;
   try {
@@ -307,7 +313,7 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
 <template>
   <section class="needs-you">
     <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="visibleNotice" class="notice" role="status">{{ visibleNotice }}</p>
     <p v-if="recoverNotice" class="notice" role="status">{{ recoverNotice }}</p>
 
     <div v-if="searchIncident && lane === 'search_failed'" class="library-incident-banner" role="status">

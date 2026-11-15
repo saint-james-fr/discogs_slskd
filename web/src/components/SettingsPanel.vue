@@ -819,8 +819,12 @@ onUnmounted(stopCoversPoll);
         <p v-if="relaunchSidebarFailed" class="relaunch-failed error" role="alert">Relaunch failed. Quit and reopen.</p>
       </nav>
 
-      <DangerZoneView v-if="showDangerZone" />
-      <SoulseekEngineSection v-else-if="showSoulseekEngine" />
+      <div v-if="showDangerZone" class="settings-main">
+        <DangerZoneView />
+      </div>
+      <div v-else-if="showSoulseekEngine" class="settings-main">
+        <SoulseekEngineSection />
+      </div>
       <DiagnosticsView v-else-if="props.openDiagnostics" :email-to="props.diagnosticsEmail" class="settings-main" />
       <div v-else-if="settings" class="settings-main">
       <section v-show="activeSection === 'connections'" class="settings-page">
@@ -945,61 +949,78 @@ onUnmounted(stopCoversPoll);
       <p class="when">{{ catalogHint }}</p>
       </section>
 
-      <section v-show="activeSection === 'still-missing'" class="settings-page">
+      <section v-show="activeSection === 'still-missing'" class="settings-page still-missing-settings">
         <h2 id="settings-still-missing"><AppIcon name="list" /> Still missing</h2>
-        <p class="when">
-          For albums you saved with track gaps. This is separate from
-          <a :href="pathOfHuntStage('auto')" class="settings-inline-link">Hunt → Auto</a>.
+        <p class="when still-missing-lead">
+          Background hunts and downloads for albums you track in the <strong>Still missing</strong> lane.
         </p>
         <p v-if="gapScout?.pausedReason" class="notice" role="status">{{ gapScout.pausedReason }}</p>
-        <p v-if="gapScout !== null" class="muted">
-          {{ gapScout.backlog }} in the backlog
-          <span v-if="gapScout.fullyReadyCount > 0">· {{ gapScout.fullyReadyCount }} ready to queue</span>
+        <p v-else-if="gapScout !== null" class="gap-scout-status" role="status">
+          <template v-if="gapScout.backlog === 0">No albums in the backlog right now.</template>
+          <template v-else>
+            <span class="gap-scout-stat"
+              ><strong>{{ gapScout.backlog }}</strong> in backlog</span
+            >
+            <span v-if="gapScout.fullyReadyCount > 0" class="gap-scout-stat"
+              ><strong>{{ gapScout.fullyReadyCount }}</strong> ready to download</span
+            >
+          </template>
         </p>
-        <div v-if="gapScout !== null" class="block">
-          <label class="option">
+        <div v-if="gapScout !== null" class="block still-missing-block">
+          <label class="option still-missing-option">
             <input
               type="checkbox"
               :checked="gapScout.scoutEnabled"
               :disabled="gapScoutSaving"
               @change="saveGapScoutField({ scoutEnabled: ($event.target as HTMLInputElement).checked })"
             />
-            <span><strong>Gap scout</strong> — quietly hunts missing tracks when the search queue has room.</span>
+            <span class="option-copy">
+              <span class="option-label">Gap scout</span>
+              <span class="option-detail">Hunts missing tracks when the search queue has spare capacity.</span>
+            </span>
           </label>
-          <label class="option">
+          <label class="option still-missing-option">
             <input
               type="checkbox"
               :checked="gapScout.autoQueueWhenReady"
               :disabled="gapScoutSaving"
               @change="saveGapScoutField({ autoQueueWhenReady: ($event.target as HTMLInputElement).checked })"
             />
-            <span>
-              <strong>Auto-queue when ready</strong> — after any hunt, queue all missing picks above your floor
-              (manual or scout).
+            <span class="option-copy">
+              <span class="option-label">Auto-queue when ready</span>
+              <span class="option-detail"
+                >When every wanted track has a source at or above your floor, queue those downloads without opening the
+                release.</span
+              >
             </span>
           </label>
-          <fieldset class="choices">
-            <legend>Scout passes</legend>
-            <label class="option">
-              <input
-                type="checkbox"
-                :checked="gapScout.albumPass"
-                :disabled="gapScoutSaving"
-                @change="saveGapScoutField({ albumPass: ($event.target as HTMLInputElement).checked })"
-              />
-              <span>Album search when nothing completed yet.</span>
-            </label>
-            <label class="option">
-              <input
-                type="checkbox"
-                :checked="gapScout.trackPass"
-                :disabled="gapScoutSaving"
-                @change="saveGapScoutField({ trackPass: ($event.target as HTMLInputElement).checked })"
-              />
-              <span>Per-track search for positions still missing on the network.</span>
-            </label>
-          </fieldset>
+          <p class="block-title scout-passes-title">Scout passes</p>
+          <label class="option still-missing-option">
+            <input
+              type="checkbox"
+              :checked="gapScout.albumPass"
+              :disabled="gapScoutSaving"
+              @change="saveGapScoutField({ albumPass: ($event.target as HTMLInputElement).checked })"
+            />
+            <span class="option-copy">
+              <span class="option-label">Album search</span>
+              <span class="option-detail">Run once when this release has no completed hunt yet.</span>
+            </span>
+          </label>
+          <label class="option still-missing-option">
+            <input
+              type="checkbox"
+              :checked="gapScout.trackPass"
+              :disabled="gapScoutSaving"
+              @change="saveGapScoutField({ trackPass: ($event.target as HTMLInputElement).checked })"
+            />
+            <span class="option-copy">
+              <span class="option-label">Per-track search</span>
+              <span class="option-detail">Hunt individual positions that still have no peer match.</span>
+            </span>
+          </label>
         </div>
+        <p v-else-if="gapScoutError === null" class="when">Loading gap scout settings…</p>
         <p v-if="gapScoutError" class="error" role="alert">{{ gapScoutError }}</p>
       </section>
 
@@ -1472,20 +1493,6 @@ onUnmounted(stopCoversPoll);
   width: 100%;
   margin-top: 0;
 }
-h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 24px 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-}
-.when {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
 .block {
   border: 0.5px solid var(--hairline);
   border-radius: 8px;
@@ -1856,6 +1863,62 @@ h2 {
   list-style: none;
   color: var(--muted);
   font-size: 13px;
+}
+.still-missing-lead {
+  max-width: 42rem;
+  line-height: 1.5;
+}
+.gap-scout-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--hairline);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--accent) 8%);
+  font-size: 13px;
+  color: var(--fg);
+}
+.gap-scout-stat strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.still-missing-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.still-missing-option {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.still-missing-option + .still-missing-option {
+  border-top: 0.5px solid var(--hairline);
+}
+.still-missing-block .option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.45;
+}
+.still-missing-block .option-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.still-missing-block .option-detail {
+  font-size: 12px;
+  color: var(--muted);
+}
+.still-missing-block .scout-passes-title {
+  margin: 6px 0 2px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--hairline);
+}
+.still-missing-block .scout-passes-title + .still-missing-option {
+  border-top: none;
+  padding-top: 4px;
 }
 @media (max-width: 640px) {
   .choices,

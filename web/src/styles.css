@@ -357,6 +357,68 @@ button.danger {
   }
 }
 
+/* Missing-track spine: utility link, then primary queue + secondary hunts (not one flat row of styles). */
+.spine-missing-actions-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+}
+.spine-missing-actions-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.spine-missing-actions-hunt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.spine-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 12px 20px;
+  width: 100%;
+}
+@media (max-width: 720px) {
+  .spine-actions-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.spine-actions-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.spine-actions-col-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.spine-actions-col-title svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.85;
+}
+.spine-actions-col-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Transfer bar — native <progress> with an explicit track and fill (accent-color alone is too faint). */
 progress.bar {
   display: block;

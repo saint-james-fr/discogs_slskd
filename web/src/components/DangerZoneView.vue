@@ -112,7 +112,7 @@ onMounted(() => void load());
 </script>
 
 <template>
-  <section class="danger-zone">
+  <section class="settings-page danger-zone">
     <h2 id="settings-danger"><AppIcon name="alert" /> Danger zone</h2>
     <p class="when">
       Stop pending hunts, searches, and transfers when something is stuck or you want a clean slate. These cannot be

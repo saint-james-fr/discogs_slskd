@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef, watch } from "vue";
+import { useResizeObserver } from "@vueuse/core";
 
 import type { ActiveDownload } from "../../../src/downloads/active-downloads.ts";
 import type { BulkWorkSummary } from "../../../src/bulk/bulk-work-runner.ts";
@@ -30,7 +31,19 @@ const emit = defineEmits<{
   primary: [];
   cancelBulk: [];
   openTransfers: [];
+  layout: [height: number];
 }>();
+
+const dockEl = useTemplateRef<HTMLElement>("dockEl");
+
+useResizeObserver(dockEl, (entries) => {
+  const height = entries[0]?.contentRect.height ?? 0;
+  emit("layout", height);
+});
+
+watch(dockEl, (el) => {
+  if (!el) emit("layout", 0);
+});
 
 const showTransport = computed(() =>
   props.downloads.some((row) => row.status === "downloading" || row.status === "queued"),
@@ -40,6 +53,7 @@ const showTransport = computed(() =>
 <template>
   <div
     v-if="activityVisible || showTransport"
+    ref="dockEl"
     class="bottom-dock"
     role="complementary"
     aria-label="Downloads and background work"
