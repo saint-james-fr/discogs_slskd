@@ -32,7 +32,7 @@ import {
   type QueueResult,
 } from "./queue-downloads.ts";
 import { failOverRelease } from "./switch-candidate.ts";
-import { queueGapTracks } from "../releases/gap-queue.ts";
+import { queueGapTracks, type GapQueueRequest } from "../releases/gap-queue.ts";
 
 export type RetryOutcome = QueueResult & {
   // Failed files left failed because their peer is skipped as offline.
@@ -47,7 +47,7 @@ export type DownloadService = {
   queue: (releaseId: number, input: QueueInput) => Promise<QueueResult>;
   // One track from each of several candidates, as the resolution dialog's plan proposes.
   mix: (releaseId: number, picks: readonly MixPickInput[], options?: QueueMixOptions) => Promise<QueueResult>;
-  queueGap: (releaseId: number, positions?: readonly string[]) => Promise<QueueResult>;
+  queueGap: (releaseId: number, request?: GapQueueRequest) => Promise<QueueResult>;
   retry: (releaseId: number) => Promise<RetryOutcome>;
   cancel: (releaseId: number) => Promise<CancelResult>;
   pollOnce: () => Promise<void>;
@@ -140,10 +140,10 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       await failOverRelease(deps, releaseId);
       return summarize(deps, releaseId);
     },
-    queueGap: async (releaseId, positions) => {
+    queueGap: async (releaseId, request) => {
       guard();
       clearDiskFull();
-      await queueGapTracks(deps, releaseId, positions);
+      await queueGapTracks(deps, releaseId, request);
       resetAutoRetryAttempts(deps.db, releaseId);
       await failOverRelease(deps, releaseId);
       return summarize(deps, releaseId);

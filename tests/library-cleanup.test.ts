@@ -1,11 +1,16 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSchema } from "../src/db/schema.ts";
 import { cleanupLibrary } from "../src/library/cleanup.ts";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, openSync: vi.fn(fs.openSync), readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const insertRelease = (db: DatabaseSync, releaseId: number, libraryPath: string | null): void => {
   db.prepare(
@@ -426,6 +431,70 @@ describe("library cleanup", () => {
     buf[at + 7] = totalSamples & 0xff;
     return buf;
   };
+
+  it("reads each duration once per folder, including unreadable headers, rather than once per pair", async () => {
+    const album = join(libraryDir, "Distinct tracks");
+    mkdirSync(album);
+    const count = 20;
+    for (let index = 0; index < count; index += 1) {
+      writeFileSync(join(album, `${index + 1} Song ${index}.flac`), flacHeader(100 + index * 10));
+    }
+    writeFileSync(join(album, "99 Broken.flac"), "not a flac");
+    insertRelease(db, 42, album);
+    vi.mocked(openSync).mockClear();
+
+    expect((await cleanupLibrary(db, libraryDir)).collapsed).toEqual([]);
+    expect(openSync).toHaveBeenCalledTimes(count + 1);
+  });
+
+  it("does not read audio bytes or headers for copy-marked pairs, even when applying", async () => {
+    const album = join(libraryDir, "Marked copies");
+    mkdirSync(album);
+    writeFileSync(join(album, "01 Track.flac"), flacHeader(100));
+    writeFileSync(join(album, "01 Track (2).flac"), flacHeader(100));
+    insertRelease(db, 42, album);
+    vi.mocked(readFileSync).mockClear();
+    vi.mocked(openSync).mockClear();
+
+    const report = await cleanupLibrary(db, libraryDir, { apply: true });
+    expect(report.collapsed).toHaveLength(1);
+    expect(report.collapsed[0]?.why).toBe("copy-marker");
+    expect(readFileSync).not.toHaveBeenCalled();
+    expect(openSync).not.toHaveBeenCalled();
+  });
+
+  it("reports scoped scan progress before applying and rechecks durations after planning", async () => {
+    const album = join(libraryDir, "Changing recordings");
+    mkdirSync(album);
+    const kept = join(album, "01 Track.flac");
+    const candidate = join(album, "01 - Track.flac");
+    writeFileSync(kept, flacHeader(100));
+    writeFileSync(candidate, Buffer.concat([flacHeader(100), Buffer.alloc(100)]));
+    insertRelease(db, 42, album);
+    insertRelease(db, 43, join(libraryDir, "Not selected"));
+    const progress = vi.fn((folder: string | null) => {
+      if (folder === null) writeFileSync(candidate, flacHeader(200));
+    });
+
+    const report = await cleanupLibrary(db, libraryDir, { apply: true, folders: [album], onProgress: progress });
+
+    expect(progress.mock.calls).toEqual([[album, 0, 1], [null, 1, 1]]);
+    expect(report.collapsed).toEqual([]);
+    expect(existsSync(candidate)).toBe(true);
+  });
+
+  it("does not reuse duration metadata from an earlier cleanup run", async () => {
+    const album = join(libraryDir, "Changing durations");
+    mkdirSync(album);
+    writeFileSync(join(album, "01 Track.flac"), flacHeader(100));
+    const candidate = join(album, "01 - Track.flac");
+    writeFileSync(candidate, Buffer.concat([flacHeader(100), Buffer.alloc(100)]));
+    insertRelease(db, 42, album);
+
+    expect((await cleanupLibrary(db, libraryDir)).collapsed).toHaveLength(1);
+    writeFileSync(candidate, flacHeader(200));
+    expect((await cleanupLibrary(db, libraryDir)).collapsed).toEqual([]);
+  });
 
   it("collapses two FLACs of one track that differ in size but have the same duration", async () => {
     const album = join(libraryDir, "Rude Jude - Heart To Heart");

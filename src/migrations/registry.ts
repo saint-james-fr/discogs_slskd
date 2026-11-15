@@ -6,7 +6,8 @@ import {
   type MigrationDeps as SlskdRuntimeDeps,
   type MigrationOutcome as SlskdMigrationOutcome,
 } from "../slskd/docker-migration.ts";
-import { waveOneInstallMigrationsIntroducedIn } from "./versions.ts";
+import { dropLegacySearchConcurrencySetting } from "../settings/runtime-settings.ts";
+import { dropSearchConcurrencyMigrationIntroducedIn, waveOneInstallMigrationsIntroducedIn } from "./versions.ts";
 
 export type MigrationPhase = "electron" | "server";
 
@@ -50,6 +51,21 @@ const redisToSqlite: InstallMigration = {
   },
 };
 
+const dropSearchConcurrency: InstallMigration = {
+  id: "drop-search-concurrency-setting",
+  introducedIn: dropSearchConcurrencyMigrationIntroducedIn,
+  platforms: "all",
+  phase: "server",
+  blocking: false,
+  run: async (ctx) => {
+    if (ctx.db === undefined) {
+      return { ok: false, blocking: true, message: "Database required for drop-search-concurrency-setting." };
+    }
+    dropLegacySearchConcurrencySetting(ctx.db);
+    return { ok: true };
+  },
+};
+
 const dockerSlskdOff: InstallMigration = {
   id: "docker-slskd-off",
   introducedIn: waveOne,
@@ -67,7 +83,8 @@ const dockerSlskdOff: InstallMigration = {
   },
 };
 
-export const INSTALL_MIGRATIONS: readonly InstallMigration[] = [redisToSqlite, dockerSlskdOff].sort((a, b) =>
+export const INSTALL_MIGRATIONS: readonly InstallMigration[] = [redisToSqlite, dropSearchConcurrency, dockerSlskdOff].sort(
+  (a, b) =>
   a.introducedIn.localeCompare(b.introducedIn) === 0 ? a.id.localeCompare(b.id) : a.introducedIn.localeCompare(b.introducedIn),
 );
 

@@ -146,6 +146,16 @@ export const releasePath = (releaseId: number): string => `/release/${releaseId}
 
 export const releaseComparePath = (releaseId: number): string => `/release/${releaseId}/compare`;
 
+export const releaseMissingPath = (releaseId: number): string => `/release/${releaseId}/missing`;
+
+export const parseReleaseMissingId = (pathname: string): number | null => {
+  const path = normalize(pathname);
+  const match = /^\/release\/(\d+)\/missing$/.exec(path);
+  if (match === null) return null;
+  const id = Number(match[1]);
+  return Number.isFinite(id) ? id : null;
+};
+
 export type CanonicalPathInput = {
   pathname: string;
   view: AppView;
@@ -158,6 +168,8 @@ export type CanonicalPathInput = {
 export const preferredCanonicalPath = (input: CanonicalPathInput): string => {
   const compareId = parseReleaseCompareId(input.pathname);
   if (compareId !== null) return releaseComparePath(compareId);
+  const missingId = parseReleaseMissingId(input.pathname);
+  if (missingId !== null) return releaseMissingPath(missingId);
   if (parseReleaseId(input.pathname) !== null) return normalize(input.pathname);
 
   const path = normalize(input.pathname);

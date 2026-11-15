@@ -6,7 +6,9 @@ import { coverTracklist, type TracklistEntry } from "../discogs/tracklist.ts";
 import { readStoredTracklist } from "../discogs/tracklist-cache.ts";
 import { defaultPathExists, type PathExists } from "../downloads/disk-guard.ts";
 import { albumTrackCoverage, type AlbumTrackCoverage } from "../library/album-coverage.ts";
-import { gapQueuePlanOf } from "./gap-queue.ts";
+import { gapQueuePlanOf, type GapSourceOption } from "./gap-queue.ts";
+import type { QualityTier } from "../search/audio.ts";
+import { loadMatchSettings } from "../settings/match-settings.ts";
 import { incompleteAlbumReleaseIds } from "./incomplete-album.ts";
 
 type AlignmentCandidateFile = {
@@ -39,6 +41,8 @@ export type TrackAlignmentRow = {
   sourceTier: string | null;
   sourceBelowFloor: boolean;
   bitRate: number | null;
+  sourceOptions: GapSourceOption[];
+  sourceOptionTotal: number;
 };
 
 export type ReleaseTrackSpine = {
@@ -51,6 +55,8 @@ export type ReleaseTrackSpine = {
   queueableGaps: number;
   belowFloorAny: boolean;
   missingOnNetwork: number;
+  tierOrder: QualityTier[];
+  floorTier: QualityTier | null;
 };
 
 const parseWantedPositions = (value: string | null): string[] | null => {
@@ -141,6 +147,11 @@ export const releaseTrackSpineOf = (
 
   const gapPlan = gapQueuePlanOf(db, releaseId);
   const pickOf = new Map(gapPlan?.picks.map((pick) => [pick.position, pick]) ?? []);
+  const optionsOf = gapPlan?.optionsByPosition ?? {};
+  const optionTotalsOf = gapPlan?.optionTotalsByPosition ?? {};
+  const { tierOrder, floorTier } = loadMatchSettings(db);
+
+  const emptyRowExtras = { sourceOptions: [] as GapSourceOption[], sourceOptionTotal: 0 };
 
   const rows: TrackAlignmentRow[] = [];
   if (tracklist === null || tracklist.length === 0) {
@@ -154,6 +165,8 @@ export const releaseTrackSpineOf = (
       queueableGaps: 0,
       belowFloorAny: false,
       missingOnNetwork: 0,
+      tierOrder,
+      floorTier,
     };
   }
 
@@ -182,6 +195,7 @@ export const releaseTrackSpineOf = (
         sourceTier: null,
         sourceBelowFloor: false,
         bitRate: null,
+        ...emptyRowExtras,
       });
       continue;
     }
@@ -199,6 +213,7 @@ export const releaseTrackSpineOf = (
         sourceTier: null,
         sourceBelowFloor: false,
         bitRate: null,
+        ...emptyRowExtras,
       });
       continue;
     }
@@ -217,6 +232,7 @@ export const releaseTrackSpineOf = (
       }
     }
 
+    const positionOptions = optionsOf[entry.position] ?? [];
     rows.push({
       position: entry.position,
       title: entry.title,
@@ -228,6 +244,8 @@ export const releaseTrackSpineOf = (
       sourceTier: pick?.tier ?? null,
       sourceBelowFloor: pick?.belowFloor ?? false,
       bitRate: pick?.bitRate ?? null,
+      sourceOptions: positionOptions,
+      sourceOptionTotal: optionTotalsOf[entry.position] ?? positionOptions.length,
     });
   }
 
@@ -241,5 +259,7 @@ export const releaseTrackSpineOf = (
     queueableGaps: gapPlan?.picks.length ?? 0,
     belowFloorAny: gapPlan?.belowFloorAny ?? false,
     missingOnNetwork: gapPlan?.missingOnNetwork.length ?? 0,
+    tierOrder,
+    floorTier,
   };
 };

@@ -75,10 +75,12 @@ import {
   HUNT_STAGE_LABELS,
   parseHuntStage,
   parseReleaseCompareId,
+  parseReleaseMissingId,
   parseReleaseId,
   pathOfHuntStage,
   preferredCanonicalPath,
   releaseComparePath,
+  releaseMissingPath,
   releasePath,
   type AppView,
   type HuntStage,
@@ -96,6 +98,7 @@ import { EMPTY_QUERY, parseListQuery, toSearch, type CoverageFilter, type ListQu
 import type { IconName } from "./icons.ts";
 import { liveKey, useLive } from "./live/use-live.ts";
 import ReleasePanel from "./components/ReleasePanel.vue";
+import MissingTracksWorkspace from "./components/MissingTracksWorkspace.vue";
 import ResolutionModal from "./components/ResolutionModal.vue";
 import NeedsYouView from "./components/NeedsYouView.vue";
 import HandlingView from "./components/HandlingView.vue";
@@ -370,8 +373,13 @@ const selectedBulkPartition = computed(() => {
 });
 
 // The release whose sources panel is open.
+const reviewMissingTracks = ref(
+  !isSetup.value ? parseReleaseMissingId(window.location.pathname) !== null : false,
+);
 const reviewReleaseId = ref<number | null>(
-  !isSetup.value ? parseReleaseId(window.location.pathname) : null,
+  !isSetup.value
+    ? (parseReleaseMissingId(window.location.pathname) ?? parseReleaseId(window.location.pathname))
+    : null,
 );
 // Set when ReleasePanel loads; used for the tab title on /release/:id deep links.
 const releaseTabTitle = ref<string | null>(null);
@@ -483,6 +491,7 @@ const isLibraryEmpty = computed(
 // Opening the release that is already open closes its panel.
 const closeReview = (): void => {
   reviewReleaseId.value = null;
+  reviewMissingTracks.value = false;
   releaseTabTitle.value = null;
   window.history.replaceState(null, "", `${pathForView()}${window.location.search}`);
 };
@@ -497,13 +506,22 @@ const syncReleaseReviewFromLocation = (): void => {
     return;
   }
   compareReleaseId.value = null;
+  const missingId = parseReleaseMissingId(window.location.pathname);
+  if (missingId !== null) {
+    reviewReleaseId.value = missingId;
+    reviewMissingTracks.value = true;
+    releaseTabTitle.value ??= releaseTitleFromLists(missingId);
+    return;
+  }
   const releaseId = parseReleaseId(window.location.pathname);
   if (releaseId === null) {
     reviewReleaseId.value = null;
+    reviewMissingTracks.value = false;
     releaseTabTitle.value = null;
     return;
   }
   reviewReleaseId.value = releaseId;
+  reviewMissingTracks.value = false;
   releaseTabTitle.value ??= releaseTitleFromLists(releaseId);
 };
 
@@ -515,8 +533,18 @@ const pathForView = (): string => {
 };
 
 const openReview = (releaseId: number): void => {
+  const hit =
+    items.value.find((row) => row.releaseId === releaseId) ??
+    waitingItems.value.find((row) => row.releaseId === releaseId);
+  reviewMissingTracks.value =
+    (view.value === "needs-you" && needsYouLane.value === "incomplete_album") || hit?.next.kind === "review";
   reviewReleaseId.value = releaseId;
-  window.history.pushState(null, "", releasePath(releaseId));
+  window.history.pushState(
+    null,
+    "",
+    reviewMissingTracks.value ? releaseMissingPath(releaseId) : releasePath(releaseId),
+  );
+  endPageLoad();
 };
 
 // What the search queue is doing: the batch running, and how many more are waiting behind it.
@@ -1287,6 +1315,9 @@ const viewTitle = computed(() => {
     return `Compare · ${releaseTabTitle.value ?? releaseTitleFromLists(compareReleaseId.value) ?? "Release"}`;
   }
   if (reviewReleaseId.value !== null) {
+    if (reviewMissingTracks.value) {
+      return `Missing tracks · ${releaseTabTitle.value ?? releaseTitleFromLists(reviewReleaseId.value) ?? "Release"}`;
+    }
     return releaseTabTitle.value ?? releaseTitleFromLists(reviewReleaseId.value) ?? "Release";
   }
   if (view.value === "needs-you") return needsYouLaneLabel(needsYouLane.value);
@@ -1999,13 +2030,22 @@ const applyRoute = (): void => {
     return;
   }
   compareReleaseId.value = null;
+  const missingId = parseReleaseMissingId(window.location.pathname);
+  if (missingId !== null) {
+    reviewReleaseId.value = missingId;
+    reviewMissingTracks.value = true;
+    releaseTabTitle.value = releaseTitleFromLists(missingId);
+    return;
+  }
   const releaseId = parseReleaseId(window.location.pathname);
   if (releaseId !== null) {
     reviewReleaseId.value = releaseId;
+    reviewMissingTracks.value = false;
     releaseTabTitle.value = releaseTitleFromLists(releaseId);
     return;
   }
   reviewReleaseId.value = null;
+  reviewMissingTracks.value = false;
   releaseTabTitle.value = null;
   const next = parseRoute(window.location.pathname);
   if (next === null) {
@@ -2500,11 +2540,17 @@ const leaveSetup = async (): Promise<void> => {
       @queued="onResolutionQueued"
       @all="showAllCandidates"
     />
+    <MissingTracksWorkspace
+      v-else-if="reviewReleaseId !== null && reviewMissingTracks"
+      :release-id="reviewReleaseId"
+      @close="closeReview"
+      @changed="refreshAll()"
+      @titled="releaseTabTitle = $event"
+    />
     <ReleasePanel
       v-else-if="reviewReleaseId !== null"
       :release-id="reviewReleaseId"
       full-page
-      :focus-gaps="view === 'needs-you' && needsYouLane === 'incomplete_album'"
       @close="closeReview"
       @changed="refreshAll()"
       @titled="releaseTabTitle = $event"
@@ -2926,6 +2972,7 @@ const leaveSetup = async (): Promise<void> => {
           :selected="selected.has(entry.data.releaseId)"
           :search-busy="isStartingBatch"
           :compact="listCompact"
+          :show-wanted-marker="!wantlistFilter"
           :review-on-row-click="true"
           @toggle="toggleSelect(entry.data.releaseId)"
           @search="searchRow(entry.data.releaseId)"

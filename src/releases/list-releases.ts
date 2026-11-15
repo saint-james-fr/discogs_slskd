@@ -26,7 +26,10 @@ import {
   type InboxCounts,
   type InboxLane,
 } from "./inbox-lanes.ts";
+import { gapReadinessForReleaseIds } from "./gap-readiness.ts";
+import { nextForIncompleteGap } from "./incomplete-lane-next.ts";
 import { computeNextAction, type NextAction } from "./next-action.ts";
+import type { GapReadiness } from "./gap-readiness.ts";
 import { registerCachedReadInvalidator } from "../live/events.ts";
 
 // A decade is identified by its first year (1980 = 1980-1989), or "unknown" for releases without a year.
@@ -85,6 +88,7 @@ export type ReleaseListItem = {
   // Still missing lane only: true when the release is on the backlog (partial mix, cherry-pick or an explicit add),
   // false for a short album the lane lists because it could be added. Undefined outside that lane.
   incompleteBacklog?: boolean;
+  gapReadiness?: GapReadiness;
 };
 
 export type ListReleasesQuery = {
@@ -1155,19 +1159,34 @@ const listIncompleteMembers = (
   const deadlines = earliestMovesOnByRelease(movesOn.values());
   const albumCoverage = albumTrackCoverageFor(db, coveredPages(pageRows));
   const backlog = backlogIds ?? new Set<number>();
-  const items = pageRows.map((row) => ({
-    ...toItem(
-      row,
-      progress.get(row.release_id) ?? null,
-      deadlines.get(row.release_id) ?? null,
-      new Set(),
-      new Set(),
-      new Map(),
-      backlog,
-      albumCoverage,
-    ),
-    ...(backlogIds === null ? {} : { incompleteBacklog: backlog.has(row.release_id) }),
-  }));
+  const incompleteForRow = (releaseId: number): ReadonlySet<number> =>
+    backlog.has(releaseId) || backlogIds === null ? backlog : new Set([releaseId]);
+  const readinessById =
+    backlogIds === null ? new Map() : gapReadinessForReleaseIds(db, pageIds);
+  const items = pageRows.map((row) => {
+    const onBacklog = backlogIds === null ? null : backlog.has(row.release_id);
+    const readiness = readinessById.get(row.release_id);
+    const item: ReleaseListItem = {
+      ...toItem(
+        row,
+        progress.get(row.release_id) ?? null,
+        deadlines.get(row.release_id) ?? null,
+        new Set(),
+        new Set(),
+        new Map(),
+        incompleteForRow(row.release_id),
+        albumCoverage,
+      ),
+      ...(onBacklog === null ? {} : { incompleteBacklog: onBacklog }),
+      ...(readiness === undefined ? {} : { gapReadiness: readiness }),
+    };
+    if (onBacklog === false) {
+      item.next = { ...item.next, headline: "Short on disc", label: "Track gaps" };
+    } else if (readiness !== undefined) {
+      item.next = nextForIncompleteGap(readiness, item.next);
+    }
+    return item;
+  });
   return {
     items,
     total,

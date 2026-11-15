@@ -16,7 +16,6 @@ import { readSetting, writeSetting } from "./store.ts";
 
 const RUNTIME_KEYS = [
   "batch_size",
-  "search_concurrency",
   "search_timeout_ms",
   "library_dir",
   "discogs_username",
@@ -44,6 +43,11 @@ const intOr = (db: DatabaseSync, key: RuntimeKey, fallback: number, name: string
 export const loadSearchTimeoutMs = (db: DatabaseSync, fallback: number): number =>
   intOr(db, "search_timeout_ms", fallback, "search_timeout_ms");
 
+// Older builds stored this in settings; a raised value overloads slskd and spams search_error rows.
+export const dropLegacySearchConcurrencySetting = (db: DatabaseSync): void => {
+  db.prepare("DELETE FROM settings WHERE key = 'search_concurrency'").run();
+};
+
 export const loadRuntimeConfig = (db: DatabaseSync, base: AppConfig): RuntimeConfig => {
   const discogsUsername = readSetting(db, "discogs_username") ?? base.discogs?.username ?? "";
   const discogsToken = readSetting(db, "discogs_token") ?? base.discogs?.token ?? "";
@@ -57,7 +61,7 @@ export const loadRuntimeConfig = (db: DatabaseSync, base: AppConfig): RuntimeCon
     port: base.port,
     dbPath: base.dbPath,
     batchSize: intOr(db, "batch_size", base.batchSize, "BATCH_SIZE"),
-    searchConcurrency: intOr(db, "search_concurrency", base.searchConcurrency, "SEARCH_CONCURRENCY"),
+    searchConcurrency: base.searchConcurrency,
     searchTimeoutMs: intOr(db, "search_timeout_ms", base.searchTimeoutMs, "SEARCH_TIMEOUT_MS"),
     slskd: base.slskd,
     downloadsDir: base.downloadsDir,
@@ -76,8 +80,8 @@ export const seedRuntimeSettings = (db: DatabaseSync, base: AppConfig): void => 
     if (readSetting(db, key) !== null) return;
     writeSetting(db, key, String(value));
   };
+  dropLegacySearchConcurrencySetting(db);
   seed("batch_size", base.batchSize);
-  seed("search_concurrency", base.searchConcurrency);
   seed("search_timeout_ms", base.searchTimeoutMs);
   seed("library_dir", base.libraryDir);
   seed("discogs_username", base.discogs?.username ?? null);

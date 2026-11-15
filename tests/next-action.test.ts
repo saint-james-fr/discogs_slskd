@@ -83,7 +83,7 @@ describe("computeNextAction", () => {
     expect(next.headline).toBe("Could not file");
   });
 
-  it("offers compare for a partial mix still short of the tracklist", () => {
+  it("offers view missing for a partial mix still short of the tracklist", () => {
     const next = computeNextAction({
       status: RELEASE_STATUS.downloaded,
       statusMessage: null,
@@ -98,8 +98,31 @@ describe("computeNextAction", () => {
       filesDone: 5,
       filesTotal: 7,
     });
-    expect(next.kind).toBe("compare");
-    expect(next.headline).toBe("Still missing tracks");
+    expect(next.kind).toBe("review");
+    expect(next.headline).toBe("Incomplete tracklist");
+    expect(next.detail).toBe("");
+    expect(next.label).toBe("View missing");
+  });
+
+  it("counts the track gap on an incomplete album row", () => {
+    const next = computeNextAction({
+      status: RELEASE_STATUS.downloaded,
+      statusMessage: null,
+      hasCandidates: true,
+      allCandidatesBelowFloor: false,
+      hasContestedCandidates: false,
+      hasIncompleteAlbum: true,
+      candidateNote: null,
+      failureKind: null,
+      failureReason: null,
+      libraryPath: "/music/ep",
+      filesDone: null,
+      filesTotal: null,
+      coveredTracks: 1,
+      albumTracks: 3,
+    });
+    expect(next.headline).toBe("Incomplete tracklist");
+    expect(next.detail).toBe("1 of 3 tracks");
   });
 
   describe("a downloaded album's count", () => {

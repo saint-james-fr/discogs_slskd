@@ -28,6 +28,8 @@ import { finishStartup, setStartupMessage } from "./startup-status.ts";
 import { loadRuntimeConfig, seedRuntimeSettings } from "./settings/runtime-settings.ts";
 import { DEFAULT_SEARCH_FILE_LIMIT, DEFAULT_SEARCH_RESPONSE_LIMIT } from "./settings/search-tuning-settings.ts";
 import { createAutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
+import { applyIncompleteGapPolicy } from "./gap-incomplete/gap-incomplete-policy.ts";
+import { createGapScoutScheduler } from "./gap-scout/scheduler.ts";
 import {
   finishEscalationAfterSearch,
   queueEscalationSearch,
@@ -128,6 +130,7 @@ const slskdClient = config.slskd
 let batchRunner: ReturnType<typeof createBatchRunner> | null = null;
 let bulkWorkRunner: ReturnType<typeof createBulkWorkRunner> | null = null;
 let autoHunt: ReturnType<typeof createAutoHuntOrchestrator> | null = null;
+let gapScoutScheduler: ReturnType<typeof createGapScoutScheduler> | null = null;
 
 const downloadDeps = slskdClient
   ? {
@@ -169,6 +172,7 @@ batchRunner = slskdClient
       onBatchCompleted: () => {
         autoHunt?.maybeSweepDownloads();
         autoHunt?.maybeTopUpHunts();
+        gapScoutScheduler?.maybeIdleTick();
       },
       search: {
         client: slskdClient,
@@ -181,11 +185,31 @@ batchRunner = slskdClient
           ? async (releaseId, status) => {
               await finishEscalationAfterSearch(downloadDeps, releaseId, status);
               autoHunt?.onReleaseSearchSettled(releaseId, status);
+              await applyIncompleteGapPolicy(
+                {
+                  db,
+                  queueGap: downloadService ? (id, request) => downloadService.queueGap(id, request) : null,
+                  volumePaths: {
+                    downloadsDir: config.downloadsDir,
+                    libraryDir: config.libraryDir,
+                    incompleteDir: config.incompleteDir,
+                  },
+                },
+                releaseId,
+              );
             }
           : undefined,
       },
     })
   : null;
+
+gapScoutScheduler =
+  batchRunner !== null
+    ? createGapScoutScheduler({
+        db,
+        getRunner: () => batchRunner,
+      })
+    : null;
 
 discogsClient = config.discogs === null ? null : createDiscogsClient(config.discogs);
 
@@ -270,6 +294,7 @@ setImmediate(() => {
               },
               () => {
                 autoHunt?.onDownloadPollTick();
+                gapScoutScheduler?.maybeIdleTick();
               },
             );
           }

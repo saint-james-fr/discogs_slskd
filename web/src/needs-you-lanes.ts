@@ -42,8 +42,8 @@ export const NEEDS_YOU_LANES: NeedsYouLaneConfig[] = [
     label: "Incomplete tracklist",
     icon: "list",
     tone: "attention",
-    hint: "Albums in your library missing part of their Discogs tracklist. Open one to see the missing positions and hunt only those.",
-    rowClick: "resolve",
+    hint: "Albums you are finishing and short folder copies you can add. Each row shows tracks on disc; open to hunt or queue gaps.",
+    rowClick: "review",
     emptyTitle: "No incomplete tracklists",
     empty:
       "Every album in your library matches its Discogs tracklist, or you dismissed the ones you did not want to finish.",

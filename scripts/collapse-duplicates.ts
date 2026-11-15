@@ -35,7 +35,8 @@ const APPLY = process.argv.includes("--apply");
 //   same-length     two FLACs whose durations agree (read from the header; a different take differs by seconds),
 //   rerip           two lossless files whose sizes agree within 1% (the weakest: a proxy, listed last).
 // `--reasons=a,b` narrows the set when you want a narrower run.
-const REASONS_FLAG = process.argv.find((arg) => arg.startsWith("--reasons="));const REASONS: readonly CopyReason[] | undefined =
+const REASONS_FLAG = process.argv.find((arg) => arg.startsWith("--reasons="));
+const REASONS: readonly CopyReason[] | undefined =
   REASONS_FLAG === undefined
     ? undefined
     : (REASONS_FLAG.slice("--reasons=".length).split(",").map((part) => part.trim()) as CopyReason[]);
@@ -58,10 +59,21 @@ if (libraryDir === undefined || libraryDir.trim() === "") {
 }
 
 const releases = readReleaseFolders(db);
+console.error(`${APPLY ? "Apply" : "Dry run"}: scanning library folders in ${libraryDir}`);
+let lastProgressAt = 0;
 const report = await cleanupLibrary(db, libraryDir, {
   apply: APPLY,
   ...(REASONS === undefined ? {} : { reasons: REASONS }),
   ...(FOLDERS.length === 0 ? {} : { folders: FOLDERS }),
+  onProgress: (folder, index, total) => {
+    const now = Date.now();
+    if (folder === null) {
+      console.error(`Scanned ${total} folders.${APPLY ? " Applying cleanup plan..." : ""}`);
+    } else if (index === 0 || now - lastProgressAt >= 1000) {
+      console.error(`[scan ${index + 1}/${total}] ${folder}`);
+      lastProgressAt = now;
+    }
+  },
 });
 
 const denied = report.unreadable.filter((entry) => /^E(ACCES|PERM):/.test(`${entry.code}:`));

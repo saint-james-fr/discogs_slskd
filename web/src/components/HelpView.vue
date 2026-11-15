@@ -171,7 +171,7 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         >Incomplete tracklist</a>
         is one list of every album in your library that is short of its Discogs tracklist. Albums you already committed
         to (a partial mix or a cherry-pick) come first; albums you accepted as a shorter folder are listed below them
-        with an <strong>Add to Incomplete tracklist</strong> button. Open any row to reach the Tracklist panel and queue
+        with the same <strong>View missing</strong> action as committed albums. Open any row to reach the Tracklist panel and queue
         or hunt only the missing positions. An album with no files on disk at all is a download problem, not an
         incomplete tracklist, so it appears under Needs you → Out of retries instead.
       </p>
@@ -204,6 +204,34 @@ const follow = (target: HelpNavTarget) => (event: Event) => {
         If a banner says a library or download folder could not be read, macOS cannot see that path (unmounted NAS, asleep
         volume, wrong path). Remount the disk or fix the path under Settings → Library files; downloads resume on their own
         when the folder is readable again.
+      </p>
+    </section>
+
+    <section class="help-section">
+      <h2><AppIcon name="list" /> Still missing, gap scout, and auto-queue</h2>
+      <p>
+        <a
+          class="help-link"
+          :href="helpNavHref({ kind: 'needs-you', lane: 'incomplete_album' })"
+          @click="follow({ kind: 'needs-you', lane: 'incomplete_album' })"
+        >Needs you → Still missing</a>
+        lists albums you downloaded as a partial mix. When every missing track has a source above your quality floor,
+        the row shows a green <strong>Ready to queue</strong> status. You can still open the release and pick files
+        yourself.
+      </p>
+      <p>
+        Under
+        <a class="help-link" :href="helpNavHref({ kind: 'settings' })" @click="follow({ kind: 'settings' })">
+          Settings → Still missing
+        </a>,
+        <strong>Gap scout</strong> prefetches hunts for that backlog only when your search queue is not busy — unlike
+        <a
+          class="help-link"
+          :href="helpNavHref({ kind: 'hunt', stage: 'auto' })"
+          @click="follow({ kind: 'hunt', stage: 'auto' })"
+        >Hunt → Auto</a>, which runs on a filtered slice of the collection.
+        <strong>Auto-queue when ready</strong> is separate: after any hunt settles (yours or the scout’s), the app can
+        queue every missing pick above your floor.
       </p>
     </section>
 

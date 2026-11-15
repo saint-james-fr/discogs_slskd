@@ -68,6 +68,8 @@ import {
 import { isInboxLaneName, isRetryableInboxLane, type InboxLane } from "./releases/inbox-lanes.ts";
 import type { AutoHuntOrchestrator } from "./auto-hunt/orchestrator.ts";
 import { loadAutoHuntSettings, saveAutoHuntSettings } from "./settings/auto-hunt-settings.ts";
+import { gapScoutSnapshot } from "./gap-scout/snapshot.ts";
+import { loadGapScoutSettings, saveGapScoutSettings } from "./gap-scout/settings.ts";
 import { selectReleaseIds } from "./releases/select-releases.ts";
 import { getReleaseDetail } from "./releases/release-detail.ts";
 import { isQualityTier, type QualityTier } from "./search/audio.ts";
@@ -432,18 +434,22 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseId === null) {
       return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
-    const body = (request.body ?? {}) as { query?: unknown };
+    const body = (request.body ?? {}) as { query?: unknown; mode?: unknown };
     if (body.query === undefined) {
       return sendStartResult(reply, runner.start([releaseId]));
     }
     if (typeof body.query !== "string") {
       return reply.code(400).send({ error: API_ERROR.searchQueryNotText });
     }
+    if (body.mode !== undefined && !isSearchMode(body.mode)) {
+      return reply.code(400).send({ error: API_ERROR.invalidSearchMode });
+    }
     const query = body.query.trim();
     if (query === "" || query.length > MAX_SEARCH_LENGTH) {
       return reply.code(400).send({ error: API_ERROR.searchTooShort(MAX_SEARCH_LENGTH) });
     }
-    return sendStartResult(reply, runner.startManual(releaseId, query));
+    const mode = isSearchMode(body.mode) ? body.mode : SEARCH_MODE.release;
+    return sendStartResult(reply, runner.startManual(releaseId, query, mode));
   });
 
   // The manual search page: what Discogs thinks a typed query names. Read-only, so the page shows the match before
@@ -888,6 +894,20 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseId === null) {
       return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
+    const client = options.discogsClient ?? null;
+    if (client !== null) {
+      const unfetched = db
+        .prepare("SELECT tracklist FROM releases WHERE release_id = ?")
+        .get(releaseId) as { tracklist: string | null } | undefined;
+      if (unfetched?.tracklist === null) {
+        try {
+          await resolveTracklist(db, client, releaseId);
+        } catch (error) {
+          // The panel still loads; the spine stays empty until a later open or background fetch succeeds.
+          if (!(error instanceof DiscogsError)) throw error;
+        }
+      }
+    }
     const scope = { releaseId };
     const telemetry = await readPendingTelemetry(db, options.telemetry, scope);
     const detail = getReleaseDetail(
@@ -970,13 +990,25 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     if (releaseId === null) {
       return reply.code(400).send({ error: API_ERROR.releaseNotFound });
     }
-    const body = (request.body ?? {}) as { positions?: unknown };
+    const body = (request.body ?? {}) as { positions?: unknown; picks?: unknown };
     const positions =
       Array.isArray(body.positions) && body.positions.every((entry) => typeof entry === "string")
         ? body.positions
         : undefined;
+    const picks =
+      Array.isArray(body.picks) &&
+      body.picks.every(
+        (entry) =>
+          entry !== null &&
+          typeof entry === "object" &&
+          typeof (entry as { position?: unknown }).position === "string" &&
+          typeof (entry as { fileId?: unknown }).fileId === "number" &&
+          Number.isFinite((entry as { fileId: number }).fileId),
+      )
+        ? (body.picks as { position: string; fileId: number }[])
+        : undefined;
     try {
-      return reply.code(202).send(await downloads.queueGap(releaseId, positions));
+      return reply.code(202).send(await downloads.queueGap(releaseId, { positions, picks }));
     } catch (error) {
       if (error instanceof DownloadError) {
         return reply.code(error.status).send({ error: apiErrorOf(error, API_ERROR.downloadActionFailed) });
@@ -1139,6 +1171,65 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       saveAutoHuntSettings(db, { includeWantlist: record["includeWantlist"] });
     }
     return orchestrator.snapshot();
+  });
+
+  app.get("/api/gap-scout", async () => {
+    if (options.batchRunner === null || options.batchRunner === undefined) {
+      const settings = loadGapScoutSettings(db);
+      return {
+        ...settings,
+        backlog: 0,
+        fullyReadyCount: 0,
+        pausedReason: "Soulseek is not set up yet. Open Settings and finish Connections.",
+      };
+    }
+    return gapScoutSnapshot(db, {
+      downloadsDir: options.config.downloadsDir,
+      libraryDir: options.config.libraryDir,
+      incompleteDir: options.config.incompleteDir,
+    });
+  });
+
+  app.patch("/api/gap-scout", async (request, reply) => {
+    if (options.batchRunner === null || options.batchRunner === undefined) {
+      return reply.code(503).send({ error: API_ERROR.soulseekNotConfigured });
+    }
+    const body = request.body;
+    if (typeof body !== "object" || body === null) {
+      return reply.code(400).send({ error: API_ERROR.invalidGapScoutShape });
+    }
+    const record = body as Record<string, unknown>;
+    const patch: Parameters<typeof saveGapScoutSettings>[1] = {};
+    if (record["scoutEnabled"] !== undefined) {
+      if (typeof record["scoutEnabled"] !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidGapScoutShape });
+      }
+      patch.scoutEnabled = record["scoutEnabled"];
+    }
+    if (record["autoQueueWhenReady"] !== undefined) {
+      if (typeof record["autoQueueWhenReady"] !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidGapScoutShape });
+      }
+      patch.autoQueueWhenReady = record["autoQueueWhenReady"];
+    }
+    if (record["albumPass"] !== undefined) {
+      if (typeof record["albumPass"] !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidGapScoutShape });
+      }
+      patch.albumPass = record["albumPass"];
+    }
+    if (record["trackPass"] !== undefined) {
+      if (typeof record["trackPass"] !== "boolean") {
+        return reply.code(400).send({ error: API_ERROR.invalidGapScoutShape });
+      }
+      patch.trackPass = record["trackPass"];
+    }
+    if (Object.keys(patch).length > 0) saveGapScoutSettings(db, patch);
+    return gapScoutSnapshot(db, {
+      downloadsDir: options.config.downloadsDir,
+      libraryDir: options.config.libraryDir,
+      incompleteDir: options.config.incompleteDir,
+    });
   });
 
   // Retries the releases picked in the Failed view. Each one gets the retry for its own error.

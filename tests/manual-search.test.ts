@@ -106,6 +106,24 @@ describe("manual search from a failed release", () => {
     expect(row.query).toBe("Kraftwerk   Radioactivity 1975");
   });
 
+  it("passes track mode through to the batch job for a typed release search", async () => {
+    const releaseId = firstReleaseId();
+    db.prepare("UPDATE releases SET status = 'failed', status_message = 'slskd unreachable' WHERE release_id = ?").run(releaseId);
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/releases/${releaseId}/search`,
+      payload: { query: "artist one track", mode: "track" },
+    });
+    expect(response.statusCode).toBe(202);
+    await waitForIdle();
+
+    const mode = db
+      .prepare("SELECT mode FROM batch_releases WHERE release_id = ? ORDER BY rowid DESC LIMIT 1")
+      .get(releaseId) as { mode: string };
+    expect(mode.mode).toBe("track");
+  });
+
   it("shows the last searched terms on the release list, so the failed view can prefill them", async () => {
     const releaseId = firstReleaseId();
     db.prepare("UPDATE releases SET status = 'failed' WHERE release_id = ?").run(releaseId);

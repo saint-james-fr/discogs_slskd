@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createSchema, RELEASE_STATUS } from "../src/db/schema.ts";
 import { incompleteAlbumOptInCandidateIds, incompleteAlbumReleaseIds, incompleteAlbumTableIds } from "../src/releases/incomplete-album.ts";
+import { gapReadinessOf } from "../src/releases/gap-readiness.ts";
 import { inboxCounts, listIncompleteOptInCandidates, listReleases } from "../src/releases/list-releases.ts";
 
 describe("incomplete album lane", () => {
@@ -28,7 +29,22 @@ describe("incomplete album lane", () => {
 
     const page = listReleases(db, { lane: "incomplete_album", limit: 10, offset: 0 }, new Map());
     expect(page.total).toBe(1);
-    expect(page.items[0]?.next.kind).toBe("compare");
+    expect(page.items[0]?.next.kind).toBe("review");
+    expect(page.items[0]?.next.label).toBe("View missing");
+
+    db.prepare(
+      "INSERT INTO searches (release_id, slskd_search_id, query, state, response_count, started_at, finished_at) VALUES (1, 'seed', 'q', 'completed', 1, ?, ?)",
+    ).run(now, now);
+    db.prepare(
+      "INSERT INTO candidates (id, release_id, search_id, peer_username, directory, file_count, total_bytes, quality_tier, score, match_strength, is_chosen, check_verdict, check_checked_files, check_suspect_files) VALUES (1, 1, 1, 'peer-a', '/x', 2, 1000, 'flac', 1, 'strong', 0, 'clean', 2, 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO candidate_files (id, candidate_id, remote_filename, size, extension, bit_rate) VALUES (1, 1, '02 Two.flac', 500, 'flac', 1411)",
+    ).run();
+    expect(gapReadinessOf(db, 1)?.fullyReady).toBe(true);
+    const readyPage = listReleases(db, { lane: "incomplete_album", limit: 10, offset: 0 }, new Map());
+    expect(readyPage.items[0]?.next.headline).toBe("Ready to queue");
+    expect(readyPage.items[0]?.next.tone).toBe("ok");
 
     db.prepare("UPDATE releases SET incomplete_album_dismissed_at = ? WHERE release_id = 1").run(now);
     expect(incompleteAlbumReleaseIds(db)).toEqual([]);
@@ -101,7 +117,6 @@ describe("incomplete album lane", () => {
     const page = listIncompleteOptInCandidates(db, { limit: 10, offset: 0 });
     expect(page.total).toBe(1);
     expect(page.items[0]?.releaseId).toBe(1);
-    // Not a lane member yet, so the row keeps its calm library action; the lane adds "Add to Still missing" on top.
     expect(page.items[0]?.next.kind).toBe("open_folder");
     expect(page.items[0]?.next.detail).toBe("1 of 2 tracks");
 
@@ -111,6 +126,10 @@ describe("incomplete album lane", () => {
     expect(lane.total).toBe(1);
     expect(lane.items[0]?.releaseId).toBe(1);
     expect(lane.items[0]?.incompleteBacklog).toBe(false);
+    expect(lane.items[0]?.next.kind).toBe("review");
+    expect(lane.items[0]?.next.label).toBe("Track gaps");
+    expect(lane.items[0]?.next.headline).toBe("Short on disc");
+    expect(lane.items[0]?.next.detail).toBe("1 of 2 tracks");
     expect(lane.incompleteBacklog?.size).toBe(0);
     expect(inboxCounts(db, new Set()).incomplete_album).toBe(0);
   });

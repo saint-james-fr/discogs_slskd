@@ -20,6 +20,8 @@ import {
   retryDownloads,
   startReleaseSearch,
 } from "../api.ts";
+import { huntTracksSequential } from "../gap-hunt.ts";
+import { SEARCH_MODE } from "../../../src/search/search-mode.ts";
 import {
   CHECK_LABELS,
   TIER_LABELS,
@@ -73,6 +75,7 @@ const isBusy = ref(false);
 // The candidate whose track list is open, and the tracks ticked in it.
 const openCandidateId = ref<number | null>(null);
 const chosenFileIds = ref<Set<number>>(new Set());
+const spineGapSelected = ref<Set<string>>(new Set());
 
 const status = computed(() => detail.value?.release.status ?? "not_searched");
 const eligibilitySurface = inject(actionEligibilityKey, null);
@@ -519,15 +522,23 @@ const optInMissingTracks = (): Promise<void> =>
     emit("changed");
   });
 
-const spineGapSelected = ref<Set<string>>(new Set());
-
 const queueableGapPositions = computed(() =>
   (trackSpine.value?.rows ?? [])
     .filter((row) => row.kind === "acquisition_gap" && row.sourceFileId !== null)
     .map((row) => row.position),
 );
 
-const showSpineCherry = computed(() => queueableGapPositions.value.length > 0);
+const gapPositions = computed(() =>
+  (trackSpine.value?.rows ?? [])
+    .filter((row) => row.kind === "acquisition_gap")
+    .map((row) => row.position),
+);
+
+const showSpineCherry = computed(() => gapPositions.value.length > 0);
+
+const allMissingGapsSelected = computed(
+  () => gapPositions.value.length > 0 && gapPositions.value.every((p) => spineGapSelected.value.has(p)),
+);
 
 const spineQueueCount = computed(() => trackSpine.value?.queueableGaps ?? 0);
 
@@ -536,14 +547,15 @@ const spineQueueSelectedCount = computed(() =>
 );
 
 const syncSpineGapSelection = (): void => {
-  const next = new Set(queueableGapPositions.value);
+  const queueable = new Set(queueableGapPositions.value);
+  const allGaps = new Set(gapPositions.value);
   const previous = spineGapSelected.value;
   if (previous.size === 0) {
-    spineGapSelected.value = next;
+    spineGapSelected.value = queueable;
     return;
   }
-  const kept = new Set([...previous].filter((position) => next.has(position)));
-  spineGapSelected.value = kept.size > 0 ? kept : next;
+  const kept = new Set([...previous].filter((position) => allGaps.has(position)));
+  spineGapSelected.value = kept.size > 0 ? kept : queueable;
 };
 
 const toggleSpineGap = (position: string): void => {
@@ -554,7 +566,7 @@ const toggleSpineGap = (position: string): void => {
 };
 
 const setAllSpineGaps = (checked: boolean): void => {
-  spineGapSelected.value = checked ? new Set(queueableGapPositions.value) : new Set();
+  spineGapSelected.value = checked ? new Set(gapPositions.value) : new Set();
 };
 
 const gapCount = computed(
@@ -588,6 +600,37 @@ const canHuntMissing = computed(
     !["search_queued", "searching", "queued", "downloading"].includes(status.value),
 );
 
+const gapRows = computed(
+  () => (trackSpine.value?.rows ?? []).filter((row): row is TrackAlignmentRow => row.kind === "acquisition_gap"),
+);
+
+const huntTrackRows = computed((): TrackAlignmentRow[] => {
+  const byPos = new Map(gapRows.value.map((row) => [row.position, row]));
+  return gapPositions.value.flatMap((position) => {
+    if (!spineGapSelected.value.has(position)) return [];
+    const row = byPos.get(position);
+    return row !== undefined ? [row] : [];
+  });
+});
+
+const spineHuntSelectedCount = computed(() =>
+  gapPositions.value.filter((position) => spineGapSelected.value.has(position)).length,
+);
+
+const canHuntSelectedTracks = computed(() => canHuntMissing.value && spineHuntSelectedCount.value > 0);
+
+const hadGapHunt = computed(() => detail.value?.latestSearch !== null && detail.value?.latestSearch !== undefined);
+
+const huntAlbumButtonLabel = computed(() =>
+  hadGapHunt.value ? "Hunt album again on Soulseek" : "Hunt album on Soulseek",
+);
+
+const huntTracksButtonLabel = computed(() => {
+  const n = huntTrackRows.value.length;
+  const tracks = n === 1 ? "track" : "tracks";
+  return hadGapHunt.value ? `Hunt ${n} ${tracks} again` : `Hunt ${n} ${tracks}`;
+});
+
 // Tracking alone does not hunt. This does both: keep the album in Incomplete tracklist, then run a fresh Soulseek
 // search for it. A downloaded release is only searchable this way (a typed/manual hunt), not via the batch hunt.
 const huntMissingTracks = (): Promise<void> =>
@@ -595,9 +638,25 @@ const huntMissingTracks = (): Promise<void> =>
     if (trackSpine.value?.canOptIn) await optInIncompleteAlbum(props.releaseId);
     const release = detail.value?.release;
     const query = release !== undefined ? `${release.artist} ${release.title}`.trim() : "";
-    const started = await startReleaseSearch(props.releaseId, query);
+    const started = await startReleaseSearch(props.releaseId, query, SEARCH_MODE.release);
     const skipped = started.skipped[0];
     if (skipped !== undefined) throw new Error(`Could not hunt just now: ${skipped.reason}.`);
+  });
+
+const huntSelectedGapTracks = (): Promise<void> =>
+  runAction(async () => {
+    if (trackSpine.value?.canOptIn) await optInIncompleteAlbum(props.releaseId);
+    const release = detail.value?.release;
+    if (release === undefined || huntTrackRows.value.length === 0) return;
+    await huntTracksSequential({
+      releaseId: props.releaseId,
+      artist: release.artist,
+      rows: huntTrackRows.value,
+      startSearch: startReleaseSearch,
+      fetchDetail: fetchReleaseDetail,
+    });
+    await loadDetail();
+    emit("changed");
   });
 
 const dismissMissingTracks = (): Promise<void> =>
@@ -610,7 +669,7 @@ const dismissMissingTracks = (): Promise<void> =>
 const queueSpineMissing = (): Promise<void> =>
   runAction(async () => {
     const positions = [...spineGapSelected.value];
-    await queueGapTracks(props.releaseId, positions);
+    await queueGapTracks(props.releaseId, { positions });
     await loadDetail();
     emit("changed");
   });
@@ -748,6 +807,90 @@ const queueSpineMissing = (): Promise<void> =>
         <p v-if="trackSpine.libraryIndexDrift" class="warning small spine-note" role="note">
           Some indexed files are not on disk. Run Tidy the library in Settings when you have edited folders by hand.
         </p>
+        <header
+          v-if="
+            spineHuntNote ||
+            trackSpine.belowFloorAny ||
+            trackSpine.canOptIn ||
+            trackSpine.canDismiss ||
+            spineQueueSelectedCount > 0 ||
+            canHuntMissing
+          "
+          class="spine-missing-actions"
+        >
+          <p v-if="showSpineCherry" class="muted small spine-note spine-missing-actions-note">
+            Tick the missing tracks you want. The source and quality in each row is what will download.
+          </p>
+          <p v-if="spineHuntNote" class="muted small spine-note spine-missing-actions-note">{{ spineHuntNote }}</p>
+          <p v-if="trackSpine.belowFloorAny" class="warning small spine-note spine-missing-actions-note">
+            The best available copy of at least one gap is below your quality floor. You can still queue it here or
+            compare sources.
+          </p>
+          <div
+            v-if="trackSpine.canOptIn || trackSpine.canDismiss || spineQueueSelectedCount > 0 || canHuntMissing"
+            class="actions spine-actions"
+          >
+            <button
+              v-if="gapPositions.length > 1"
+              type="button"
+              class="compact link"
+              @click="setAllSpineGaps(!allMissingGapsSelected)"
+            >
+              {{ allMissingGapsSelected ? "Clear selection" : "Select all missing" }}
+            </button>
+            <button
+              v-if="spineQueueSelectedCount > 0"
+              type="button"
+              class="primary compact"
+              :disabled="isBusy || !canPickTracks"
+              @click="queueSpineMissing"
+            >
+              <AppIcon name="download" />
+              Queue {{ spineQueueSelectedCount }} missing
+            </button>
+            <button
+              v-if="canHuntSelectedTracks"
+              type="button"
+              class="compact"
+              :disabled="isBusy"
+              title="Search Soulseek for each selected missing title (track mode). Results stack with album hunts."
+              @click="huntSelectedGapTracks"
+            >
+              <AppIcon name="search" />
+              {{ huntTracksButtonLabel }}
+            </button>
+            <button
+              v-if="canHuntMissing"
+              type="button"
+              class="compact"
+              :disabled="isBusy"
+              title="Search Soulseek for the whole release (folder mode)."
+              @click="huntMissingTracks"
+            >
+              <AppIcon name="search" />
+              {{ huntAlbumButtonLabel }}
+            </button>
+            <button
+              v-if="trackSpine.canOptIn"
+              type="button"
+              class="compact"
+              :disabled="isBusy"
+              title="Keep this album in Incomplete tracklist until the gaps are filled. This does not hunt or download anything."
+              @click="optInMissingTracks"
+            >
+              Add to Incomplete tracklist
+            </button>
+            <button
+              v-if="trackSpine.canDismiss"
+              type="button"
+              class="compact"
+              :disabled="isBusy"
+              @click="dismissMissingTracks"
+            >
+              Mark complete
+            </button>
+          </div>
+        </header>
         <div
           v-if="visibleSpineRows.length > 0"
           class="spine-columns-head small muted"
@@ -769,17 +912,13 @@ const queueSpineMissing = (): Promise<void> =>
           :class="{ 'spine-tracks--cherry': showSpineCherry }"
         >
           <li v-for="row in visibleSpineRows" :key="row.position" :class="`spine-${row.kind}`">
-            <label
-              v-if="showSpineCherry && row.kind === 'acquisition_gap' && row.sourceFileId !== null"
-              class="spine-cherry"
-            >
+            <label v-if="showSpineCherry && row.kind === 'acquisition_gap'" class="spine-cherry">
               <input
                 type="checkbox"
                 :checked="spineGapSelected.has(row.position)"
                 @change="toggleSpineGap(row.position)"
               />
             </label>
-            <span v-else-if="showSpineCherry" class="spine-cherry-empty" aria-hidden="true" />
             <span class="position muted">{{ row.position }}</span>
             <span class="title" :title="row.title">{{ row.title }}</span>
             <span class="spine-state small" :class="`kind-${row.kind}`">{{ spineKindLabel(row.kind) }}</span>
@@ -805,80 +944,6 @@ const queueSpineMissing = (): Promise<void> =>
             </span>
           </li>
         </ul>
-        <footer
-          v-if="
-            spineHuntNote ||
-            trackSpine.belowFloorAny ||
-            trackSpine.canOptIn ||
-            trackSpine.canDismiss ||
-            spineQueueSelectedCount > 0 ||
-            canHuntMissing
-          "
-          class="spine-footer"
-        >
-        <p v-if="showSpineCherry" class="muted small spine-note spine-footer-note">
-          Tick the missing tracks you want. The source and quality in each row is what will download.
-        </p>
-        <p v-if="spineHuntNote" class="muted small spine-note spine-footer-note">{{ spineHuntNote }}</p>
-        <p v-if="trackSpine.belowFloorAny" class="warning small spine-note spine-footer-note">
-          The best available copy of at least one gap is below your quality floor. You can still queue it here or compare sources.
-        </p>
-        <div
-          v-if="trackSpine.canOptIn || trackSpine.canDismiss || spineQueueSelectedCount > 0 || canHuntMissing"
-          class="actions spine-actions"
-        >
-          <button
-            v-if="queueableGapPositions.length > 1"
-            type="button"
-            class="compact link"
-            @click="setAllSpineGaps(spineQueueSelectedCount < queueableGapPositions.length)"
-          >
-            {{
-              spineQueueSelectedCount === queueableGapPositions.length ? "Clear selection" : "Select all missing"
-            }}
-          </button>
-          <button
-            v-if="spineQueueSelectedCount > 0"
-            type="button"
-            class="primary compact"
-            :disabled="isBusy || !canPickTracks"
-            @click="queueSpineMissing"
-          >
-            <AppIcon name="download" />
-            Queue {{ spineQueueSelectedCount }} missing
-          </button>
-          <button
-            v-if="canHuntMissing"
-            type="button"
-            class="compact"
-            :disabled="isBusy"
-            :title="spineQueueCount > 0 ? 'Run a fresh Soulseek search for this album' : 'Search Soulseek for the missing tracks'"
-            @click="huntMissingTracks"
-          >
-            <AppIcon name="search" />
-            {{ detail?.latestSearch ? "Hunt again" : "Hunt for missing tracks" }}
-          </button>
-          <button
-            v-if="trackSpine.canOptIn"
-            type="button"
-            class="compact"
-            :disabled="isBusy"
-            title="Keep this album in Incomplete tracklist until the gaps are filled. This does not hunt or download anything."
-            @click="optInMissingTracks"
-          >
-            Add to Incomplete tracklist
-          </button>
-          <button
-            v-if="trackSpine.canDismiss"
-            type="button"
-            class="compact"
-            :disabled="isBusy"
-            @click="dismissMissingTracks"
-          >
-            Mark complete
-          </button>
-        </div>
-        </footer>
       </section>
 
       <div class="panel-secondary">
@@ -1252,15 +1317,15 @@ const queueSpineMissing = (): Promise<void> =>
 .spine-columns-head .spine-tier {
   text-align: center;
 }
-.spine-footer {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 0.5px solid var(--hairline);
+.spine-missing-actions {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--hairline);
 }
-.spine-footer-note {
+.spine-missing-actions-note {
   margin: 0 0 8px;
 }
-.spine-footer-note:last-of-type {
+.spine-missing-actions-note:last-of-type {
   margin-bottom: 10px;
 }
 .spine-tracks {

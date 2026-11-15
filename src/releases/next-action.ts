@@ -230,11 +230,18 @@ export const computeNextAction = (input: NextActionInput): NextAction => {
 
   if (status === "downloaded") {
     if (hasIncompleteAlbum) {
+      const gapKnown = coveredTracks !== null && albumTracks !== null && coveredTracks < albumTracks;
+      const incompleteDetail = candidateNote
+        ?? (gapKnown
+          ? `${coveredTracks} of ${albumTracks} tracks`
+          : coveredTracks !== null
+            ? pluralOf(coveredTracks, "track")
+            : "");
       return {
-        kind: "compare",
-        headline: "Still missing tracks",
-        detail: candidateNote ?? "Part of the album is in your library; hunt or compare to fill the gaps.",
-        label: "Compare",
+        kind: "review",
+        headline: "Incomplete tracklist",
+        detail: incompleteDetail,
+        label: "View missing",
         tone: "warn",
       };
     }

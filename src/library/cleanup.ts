@@ -422,13 +422,13 @@ const keepScoreOf = (name: string): number => {
   return format * 2 + marked;
 };
 
-const isSameLengthLossless = (kept: string, candidate: string): boolean => {
+const isSameLengthLossless = (kept: string, candidate: string, readDuration = durationOf): boolean => {
   const keptFormat = extensionOfName(kept);
   const candidateFormat = extensionOfName(candidate);
   if (!LOSSLESS.has(keptFormat) || !LOSSLESS.has(candidateFormat)) return false;
-  const keptSeconds = durationOf(kept);
+  const keptSeconds = readDuration(kept);
   if (keptSeconds === null) return false;
-  const candidateSeconds = durationOf(candidate);
+  const candidateSeconds = readDuration(candidate);
   if (candidateSeconds === null) return false;
   const tolerance = keptFormat === candidateFormat ? SAME_LENGTH_SECONDS : SAME_LENGTH_CROSS_FORMAT_SECONDS;
   return Math.abs(keptSeconds - candidateSeconds) <= tolerance;
@@ -444,14 +444,14 @@ const trackPositionOf = (name: string): string | null => {
 // Same recording across a lossless/lossy boundary (FLAC beside M4A): durations agree, and — because a lossy
 // header is a weaker witness — the files also carry the same track number. Two different tracks that happen
 // to share a length and a position do not exist in one folder; one position holds one track.
-const isSameLengthPair = (leftPath: string, rightPath: string, leftName: string, rightName: string): boolean => {
-  if (isSameLengthLossless(leftPath, rightPath)) return true;
+const isSameLengthPair = (leftPath: string, rightPath: string, leftName: string, rightName: string, readDuration = durationOf): boolean => {
+  if (isSameLengthLossless(leftPath, rightPath, readDuration)) return true;
   const formats = [extensionOfName(leftPath), extensionOfName(rightPath)];
   const losslessCount = formats.filter((format) => LOSSLESS.has(format)).length;
   if (losslessCount !== 1) return false;
   if (trackPositionOf(leftName) === null || trackPositionOf(leftName) !== trackPositionOf(rightName)) return false;
-  const leftSeconds = durationOf(leftPath);
-  const rightSeconds = durationOf(rightPath);
+  const leftSeconds = readDuration(leftPath);
+  const rightSeconds = readDuration(rightPath);
   if (leftSeconds === null || rightSeconds === null) return false;
   return Math.abs(leftSeconds - rightSeconds) <= SAME_LENGTH_CROSS_FORMAT_SECONDS;
 };
@@ -481,14 +481,6 @@ export type Signals = {
   similarSize: boolean;
 };
 
-const signalsOf = (keptPath: string, candidatePath: string, keptName: string, candidateName: string): Signals => ({
-  copyMarker: COPY_MARKER.test(candidateName),
-  identicalBytes: looksIdentical(keptPath, candidatePath),
-  lossyOfLossless: isLossyOfLossless(keptName, candidateName),
-  sameLength: isSameLengthLossless(keptPath, candidatePath),
-  similarSize: isSameAudioRerip(keptPath, candidatePath),
-});
-
 // The verdict for one candidate, as the strongest signal that fired, or null when nothing did.
 //
 // Duration is authoritative when both files have one: two FLACs that read cleanly and disagree by more than the
@@ -500,19 +492,20 @@ const verdictFor = (
   candidatePath: string,
   keptName: string,
   candidateName: string,
+  readDuration = durationOf,
 ): CopyReason | null => {
-  const signals = signalsOf(keptPath, candidatePath, keptName, candidateName);
-  if (signals.copyMarker) return "copy-marker";
-  if (signals.identicalBytes) return "identical-bytes";
-  if (signals.lossyOfLossless) return "lossy-copy";
-  if (signals.sameLength) return "same-length";
+  // Preserve signal priority, but do not evaluate weaker signals after a verdict.
+  if (COPY_MARKER.test(candidateName)) return "copy-marker";
+  if (looksIdentical(keptPath, candidatePath)) return "identical-bytes";
+  if (isLossyOfLossless(keptName, candidateName)) return "lossy-copy";
+  if (isSameLengthLossless(keptPath, candidatePath, readDuration)) return "same-length";
 
   // Both lengths readable and different: this is not one track, so the size proxy is not consulted at all.
-  const keptSeconds = durationOf(keptPath);
-  const candidateSeconds = durationOf(candidatePath);
+  const keptSeconds = readDuration(keptPath);
+  const candidateSeconds = readDuration(candidatePath);
   if (keptSeconds !== null && candidateSeconds !== null) return null;
 
-  if (signals.similarSize) return "rerip";
+  if (isSameAudioRerip(keptPath, candidatePath)) return "rerip";
   return null;
 };
 
@@ -548,6 +541,13 @@ const copyGroupsOf = (  folder: string,
   names: readonly string[],
   artist: string,
 ): { kept: string; removed: string[]; why: CopyReason | undefined }[] => {
+  // Pairwise comparisons must not become pairwise network I/O. Cache failed reads too.
+  // This cache lives only for this folder's plan; apply still reads fresh evidence before deleting.
+  const durations = new Map<string, number | null>();
+  const readDuration = (path: string): number | null => {
+    if (!durations.has(path)) durations.set(path, durationOf(path));
+    return durations.get(path) ?? null;
+  };
   const byTrack = new Map<string, string[]>();
   for (const name of names) {
     const key = libraryStemOf(name, artist);
@@ -566,7 +566,7 @@ const copyGroupsOf = (  folder: string,
     if (kept === undefined) continue;
     const removed: { name: string; why: CopyReason }[] = [];
     for (const name of ordered.slice(1)) {
-      const verdict = verdictFor(join(folder, kept), join(folder, name), kept, name);
+      const verdict = verdictFor(join(folder, kept), join(folder, name), kept, name, readDuration);
       if (verdict !== null) removed.push({ name, why: verdict });
     }
     if (removed.length > 0) {
@@ -584,8 +584,9 @@ const copyGroupsOf = (  folder: string,
   // with two of its neighbours.
   const already = new Set(groups.flatMap((group) => [group.kept, ...group.removed]));
   const byLength = names
-    .map((name) => ({ name, path: join(folder, name), seconds: durationOf(join(folder, name)) }))
-    .filter((entry) => entry.seconds !== null && !already.has(entry.path))
+    .filter((name) => !already.has(join(folder, name)))
+    .map((name) => ({ name, path: join(folder, name), seconds: readDuration(join(folder, name)) }))
+    .filter((entry) => entry.seconds !== null)
     .sort((left, right) => left.name.length - right.name.length || left.name.localeCompare(right.name));
 
   for (const candidate of byLength) {
@@ -594,7 +595,7 @@ const copyGroupsOf = (  folder: string,
       (other) =>
         !already.has(other.path) &&
         other.path !== candidate.path &&
-        isSameLengthPair(candidate.path, other.path, candidate.name, other.name),
+        isSameLengthPair(candidate.path, other.path, candidate.name, other.name, readDuration),
     );
     if (match === undefined) continue;
     // FLAC survives over WAV/AIFF, and the unmarked over the marked: lower score is the copy worth keeping.
@@ -635,8 +636,8 @@ const copyGroupsOf = (  folder: string,
       if (other.name === candidate.name || paired.has(join(folder, other.name))) return false;
       if (!isCreditedVariant(candidate.key, other.key)) return false;
       // Same audio if both carry a length: a duration that disagrees is a different recording, whatever the name.
-      const left = durationOf(join(folder, candidate.name));
-      const right = durationOf(join(folder, other.name));
+      const left = readDuration(join(folder, candidate.name));
+      const right = readDuration(join(folder, other.name));
       if (left !== null && right !== null) return Math.abs(left - right) <= SAME_LENGTH_SECONDS;
       // No length on either (mp3/aiff): the name is all there is, so require the exact suffix relation and stop.
       return true;
@@ -651,7 +652,9 @@ const copyGroupsOf = (  folder: string,
   return groups;
 };
 
-const buildPlan = (db: DatabaseSync, libraryDir: string, folders: ReleaseFolder[], listRoot = true): Plan => {
+type CleanupProgress = (folder: string | null, index: number, total: number) => void;
+
+const buildPlan = (db: DatabaseSync, libraryDir: string, folders: ReleaseFolder[], listRoot = true, onProgress?: CleanupProgress): Plan => {
   const claimed = new Map(folders.map((folder) => [folder.libraryPath, folder.releaseId]));
   const plan: Plan = { merges: [], renames: [], collapses: [], untracked: [], dangling: [], unreadable: [], extraCopies: [] };
 
@@ -665,7 +668,8 @@ const buildPlan = (db: DatabaseSync, libraryDir: string, folders: ReleaseFolder[
     }
   };
 
-  for (const folder of folders) {
+  for (const [index, folder] of folders.entries()) {
+    onProgress?.(folder.libraryPath, index, folders.length);
     if (!existsSync(folder.libraryPath)) {
       plan.dangling.push({ releaseId: folder.releaseId, path: folder.libraryPath });
       continue;
@@ -807,11 +811,14 @@ export const cleanupLibrary = async (
     // Only look at these folders. Walking the whole library costs minutes on a network share; a run over a folder
     // the reader already picked should cost seconds. Left out, every release is visited as before.
     folders?: readonly string[];
+    // A null folder means planning has finished; file operations follow in apply mode.
+    onProgress?: CleanupProgress;
   } = {},
 ): Promise<CleanupReport> => {
   const only = options.folders === undefined ? null : new Set(options.folders);
   const folders = readReleaseFolders(db).filter((folder) => only === null || only.has(folder.libraryPath));
-  const plan = buildPlan(db, libraryDir, folders, only === null);
+  const plan = buildPlan(db, libraryDir, folders, only === null, options.onProgress);
+  options.onProgress?.(null, folders.length, folders.length);
   if (options.reasons !== undefined) {
     const allowed = new Set(options.reasons);
     plan.collapses = plan.collapses.filter((entry) => allowed.has(entry.why));
@@ -857,13 +864,13 @@ export const cleanupLibrary = async (
       // no byte check (the marker is the app's own record), and a lossy copy is decided by format; an unmarked one
       // still has to prove it is the same audio, because the folder may have changed since the plan was made.
       const decided = collapse.why === "copy-marker" || collapse.why === "lossy-copy";
-      const stillSame =
-        collapse.why === "rerip"
+      const stillSame = decided ||
+        (collapse.why === "rerip"
           ? isSameAudioRerip(collapse.kept, collapse.removed)
           : collapse.why === "same-length"
             ? isSameLengthPair(collapse.kept, collapse.removed, basename(collapse.kept), basename(collapse.removed))
-            : looksIdentical(collapse.kept, collapse.removed);
-      if (!decided && !stillSame) continue;
+            : looksIdentical(collapse.kept, collapse.removed));
+      if (!stillSame) continue;
       try {
         unlinkSync(collapse.removed);
       } catch (error) {

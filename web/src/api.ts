@@ -16,6 +16,7 @@ import type { AutoRetrySettings } from "../../src/settings/auto-retry-settings.t
 import type { DiskSpaceSettings } from "../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../src/downloads/disk-guard.ts";
 import type { AutoHuntSettings } from "../../src/settings/auto-hunt-settings.ts";
+import type { GapScoutSnapshot } from "../../src/gap-scout/snapshot.ts";
 import type { AutoHuntPhase } from "../../src/auto-hunt/orchestrator.ts";
 import type { PageSize } from "../../src/settings/page-size.ts";
 import type { QualityTier } from "../../src/search/audio.ts";
@@ -177,9 +178,13 @@ export type BatchFilter = {
 export const startBatchByFilter = (filter: BatchFilter): Promise<StartBatchResponse> =>
   postStart("/api/batches", { filter });
 
-// Searches one release with the terms the user typed.
-export const startReleaseSearch = (releaseId: number, query: string): Promise<StartBatchResponse> =>
-  postStart(`/api/releases/${releaseId}/search`, { query });
+// Searches one release with the terms the user typed. Track mode matches single files by name (per-track gap fill).
+export const startReleaseSearch = (
+  releaseId: number,
+  query: string,
+  mode?: SearchMode,
+): Promise<StartBatchResponse> =>
+  postStart(`/api/releases/${releaseId}/search`, mode === undefined ? { query } : { query, mode });
 
 // What Discogs thinks a typed query names. Read-only: nothing is added until the search runs.
 export const lookupDiscogs = (query: string): Promise<{ suggestions: DiscogsSuggestion[] }> =>
@@ -482,8 +487,17 @@ export const fetchTracklist = (releaseId: number): Promise<Resolution> =>
   postJson(`/api/releases/${releaseId}/tracklist`);
 
 // One track from each of several candidates, as the resolution modal's plan proposes.
-export const queueGapTracks = (releaseId: number, positions?: readonly string[]): Promise<QueueResponse> =>
-  postJson(`/api/releases/${releaseId}/queue-gap`, positions === undefined || positions.length === 0 ? {} : { positions });
+export const queueGapTracks = (
+  releaseId: number,
+  request?: { positions?: readonly string[]; picks?: readonly { position: string; fileId: number }[] },
+): Promise<QueueResponse> => {
+  if (request === undefined) return postJson(`/api/releases/${releaseId}/queue-gap`, {});
+  const body: { positions?: string[]; picks?: { position: string; fileId: number }[] } = {};
+  if (request.positions !== undefined && request.positions.length > 0) body.positions = [...request.positions];
+  if (request.picks !== undefined && request.picks.length > 0) body.picks = request.picks.map((pick) => ({ ...pick }));
+  if (Object.keys(body).length === 0) return postJson(`/api/releases/${releaseId}/queue-gap`, {});
+  return postJson(`/api/releases/${releaseId}/queue-gap`, body);
+};
 
 export const queueMix = (
   releaseId: number,
@@ -848,3 +862,14 @@ export const patchAutoHunt = (patch: {
   filter?: SelectionFilter;
   includeWantlist?: boolean;
 }): Promise<AutoHuntSnapshot> => patchJson("/api/auto-hunt", patch);
+
+export type { GapScoutSnapshot };
+
+export const fetchGapScout = (): Promise<GapScoutSnapshot> => getJson("/api/gap-scout");
+
+export const patchGapScout = (patch: {
+  scoutEnabled?: boolean;
+  autoQueueWhenReady?: boolean;
+  albumPass?: boolean;
+  trackPass?: boolean;
+}): Promise<GapScoutSnapshot> => patchJson("/api/gap-scout", patch);

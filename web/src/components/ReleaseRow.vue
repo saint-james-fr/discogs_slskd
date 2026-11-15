@@ -29,9 +29,8 @@ const props = defineProps<{
   bestCandidateAction?: boolean;
   downloadBusy?: boolean;
   compact?: boolean;
-  /** Replaces the row's own action (Incomplete tracklist offers "Add to Incomplete tracklist" on rows not on the list yet). */
-  overrideActionLabel?: string;
-  overrideActionDisabled?: boolean;
+  /** On the wantlist page every row is wanted; the marker only helps in the collection scope. */
+  showWantedMarker?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,7 +44,6 @@ const emit = defineEmits<{
   downloadBest: [];
   resolve: [];
   retry: [];
-  overrideAction: [];
 }>();
 
 const attrs = useAttrs();
@@ -299,7 +297,7 @@ const actionBlockReason = computed(() => actionEligibility.value?.reason ?? null
         <!-- Wanted, with the date Discogs recorded. Shown in both scopes: a record you own and still want is a
              normal thing to see, and hiding the marker there would make the two lists look unrelated. -->
         <span
-          v-if="item.wantlistAddedAt !== null"
+          v-if="showWantedMarker !== false && item.wantlistAddedAt !== null"
           class="rec-wanted"
           :title="`On your Discogs wantlist since ${item.wantlistAddedAt.slice(0, 10)}`"
         >
@@ -333,16 +331,7 @@ const actionBlockReason = computed(() => actionEligibility.value?.reason ?? null
 
       <span class="act">
         <button
-          v-if="overrideActionLabel"
-          type="button"
-          class="primary compact btn-text"
-          :disabled="overrideActionDisabled"
-          @click.prevent.stop="emit('overrideAction')"
-        >
-          {{ overrideActionLabel }}
-        </button>
-        <button
-          v-else-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded' || item.next.kind === 'review')"
+          v-if="showAction && (bestCandidateAction || removable || cancelable || selectable || item.status === 'not_searched' || item.status === 'failed' || item.status === 'no_good_match' || item.status === 'downloaded' || item.next.kind === 'review')"
           type="button"
           :class="actionButtonClass"
           :disabled="actionDisabled"

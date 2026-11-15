@@ -13,6 +13,9 @@ export type DiscogsConnection = {
   token: string;
 };
 
+// Soulseek and slskd rate-limit above this; the batch runner slot count is not user-tunable.
+export const SEARCH_CONCURRENCY = 2 as const;
+
 export type AppConfig = {
   host: string;
   port: number;
@@ -81,7 +84,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv): AppConfig => {
     // Relative to the data directory, so a packaged app never writes next to its bundle.
     dbPath: dbPath(),
     batchSize: readPositiveInt(env["BATCH_SIZE"], 25, "BATCH_SIZE"),
-    searchConcurrency: readPositiveInt(env["SEARCH_CONCURRENCY"], 2, "SEARCH_CONCURRENCY"),
+    searchConcurrency: SEARCH_CONCURRENCY,
     // Idle window sent to slskd, in ms (it ends a search after this long with no new responses). The app's
     // hard deadline for a search is twice this plus 10 s, to allow for the queue before the window starts.
     searchTimeoutMs: readPositiveInt(env["SEARCH_TIMEOUT_MS"], 15_000, "SEARCH_TIMEOUT_MS"),

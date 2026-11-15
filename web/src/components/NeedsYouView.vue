@@ -120,12 +120,10 @@ const { slice: visibleSlice, listStyle, rowStyle } = useVirtualWindowList(visibl
   itemHeight: listRowHeight,
 });
 
-/** Short albums listed beside the backlog: the row offers to add them instead of a plain gap view. */
-const needsAddToBacklog = (item: ReleaseListItem): boolean =>
-  props.lane === "incomplete_album" && item.incompleteBacklog === false;
-
-const rowClickOf = (item: ReleaseListItem): "review" | "resolve" =>
-  item.hasContestedCandidates && !item.allCandidatesBelowFloor ? "resolve" : laneConfig.value.rowClick;
+const rowClickOf = (item: ReleaseListItem): "review" | "resolve" => {
+  if (props.lane === "incomplete_album") return "review";
+  return item.hasContestedCandidates && !item.allCandidatesBelowFloor ? "resolve" : laneConfig.value.rowClick;
+};
 
 const addToIncompleteLane = async (releaseId: number): Promise<void> => {
   optInBusy.value = releaseId;
@@ -139,6 +137,15 @@ const addToIncompleteLane = async (releaseId: number): Promise<void> => {
   } finally {
     optInBusy.value = null;
   }
+};
+
+/** Opt-in shorts on first open so the track spine can queue gaps without a separate backlog step. */
+const openIncompleteAlbum = (item: ReleaseListItem): void => {
+  if (item.incompleteBacklog === false) {
+    void addToIncompleteLane(item.releaseId);
+    return;
+  }
+  emit("review", item.releaseId);
 };
 
 // Live events can ask for a reload while one is already running. Coalesce those into a single
@@ -474,15 +481,12 @@ const loadLibraryIncidentMessages = async (): Promise<void> => {
           :search-busy="busy"
           :compact="listCompact"
           :review-on-row-click="true"
-          :override-action-label="needsAddToBacklog(entry.data) ? 'Add to Incomplete tracklist' : undefined"
-          :override-action-disabled="needsAddToBacklog(entry.data) && optInBusy !== null"
           @review="
             rowClickOf(entry.data) === 'resolve'
               ? emit('resolve', entry.data.releaseId)
-              : emit('review', entry.data.releaseId)
+              : openIncompleteAlbum(entry.data)
           "
           @resolve="emit('resolve', entry.data.releaseId)"
-          @override-action="addToIncompleteLane(entry.data.releaseId)"
         />
       </ul>
       <div v-else-if="!loading" class="empty-state" role="status">

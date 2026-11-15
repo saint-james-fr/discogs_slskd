@@ -30,12 +30,33 @@ import { PAGE_SIZES, type PageSize } from "../../../src/settings/page-size.ts";
 import { MAX_FREE_DISK_GB, MIN_FREE_DISK_GB } from "../../../src/settings/disk-space-settings.ts";
 import type { DiskSpaceReport } from "../../../src/downloads/disk-guard.ts";
 import type { QualityTier } from "../../../src/search/audio.ts";
-import { fetchSettings, fetchDiskSpace, enrichFromDiscogs, saveSettings, syncFromDiscogs, uploadCollectionCsv, pickFolder, cleanupLibrary, fillMissingCovers, fetchCoverProgress, fillMissingTags, fetchTagProgress, type CoverProgress, type CoverSummary, type TagProgress, type TagSummary, type LibraryCleanupReport } from "../api.ts";
+import {
+  fetchGapScout,
+  fetchSettings,
+  fetchDiskSpace,
+  enrichFromDiscogs,
+  patchGapScout,
+  saveSettings,
+  syncFromDiscogs,
+  uploadCollectionCsv,
+  pickFolder,
+  cleanupLibrary,
+  fillMissingCovers,
+  fetchCoverProgress,
+  fillMissingTags,
+  fetchTagProgress,
+  type CoverProgress,
+  type CoverSummary,
+  type GapScoutSnapshot,
+  type TagProgress,
+  type TagSummary,
+  type LibraryCleanupReport,
+} from "../api.ts";
 import ConnectionsSetupSection from "./ConnectionsSetupSection.vue";
 import SoulseekEngineSection from "./SoulseekEngineSection.vue";
 import { errorMessageFor, formatBytes, tierLabelOf } from "../format.ts";
 import AppIcon from "./AppIcon.vue";
-import { pathOf } from "../route.ts";
+import { pathOf, pathOfHuntStage } from "../route.ts";
 import DangerZoneView from "./DangerZoneView.vue";
 import DiagnosticsView from "./DiagnosticsView.vue";
 import { useServerRestart } from "../composables/use-server-restart.ts";
@@ -70,6 +91,7 @@ const settingsSections = [
   { id: "connections", label: "Connections" },
   { id: "collection", label: "Discogs" },
   { id: "hunting", label: "Hunting rules" },
+  { id: "still-missing", label: "Still missing" },
   { id: "quality", label: "Quality" },
   { id: "transfers", label: "Transfers" },
   { id: "performance", label: "Performance" },
@@ -506,10 +528,42 @@ const onTierKey = (event: KeyboardEvent, index: number): void => {
   }
 };
 
+const gapScout = ref<GapScoutSnapshot | null>(null);
+const gapScoutError = ref<string | null>(null);
+const gapScoutSaving = ref(false);
+
+const loadGapScoutSettings = async (): Promise<void> => {
+  try {
+    gapScout.value = await fetchGapScout();
+    gapScoutError.value = null;
+  } catch (error) {
+    gapScoutError.value = errorMessageFor(error);
+  }
+};
+
+const saveGapScoutField = async (patch: {
+  scoutEnabled?: boolean;
+  autoQueueWhenReady?: boolean;
+  albumPass?: boolean;
+  trackPass?: boolean;
+}): Promise<void> => {
+  if (gapScoutSaving.value) return;
+  gapScoutSaving.value = true;
+  gapScoutError.value = null;
+  try {
+    gapScout.value = await patchGapScout(patch);
+  } catch (error) {
+    gapScoutError.value = errorMessageFor(error);
+    await loadGapScoutSettings();
+  } finally {
+    gapScoutSaving.value = false;
+  }
+};
+
 const load = async (): Promise<void> => {
   settingsHydrated.value = false;
   try {
-    applySettings(await fetchSettings());
+  await Promise.all([fetchSettings().then(applySettings), loadGapScoutSettings()]);
     loadError.value = null;
   } catch (error) {
     loadError.value = errorMessageFor(error);
@@ -891,6 +945,64 @@ onUnmounted(stopCoversPoll);
       <p class="when">{{ catalogHint }}</p>
       </section>
 
+      <section v-show="activeSection === 'still-missing'" class="settings-page">
+        <h2 id="settings-still-missing"><AppIcon name="list" /> Still missing</h2>
+        <p class="when">
+          For albums you saved with track gaps. This is separate from
+          <a :href="pathOfHuntStage('auto')" class="settings-inline-link">Hunt → Auto</a>.
+        </p>
+        <p v-if="gapScout?.pausedReason" class="notice" role="status">{{ gapScout.pausedReason }}</p>
+        <p v-if="gapScout !== null" class="muted">
+          {{ gapScout.backlog }} in the backlog
+          <span v-if="gapScout.fullyReadyCount > 0">· {{ gapScout.fullyReadyCount }} ready to queue</span>
+        </p>
+        <div v-if="gapScout !== null" class="block">
+          <label class="option">
+            <input
+              type="checkbox"
+              :checked="gapScout.scoutEnabled"
+              :disabled="gapScoutSaving"
+              @change="saveGapScoutField({ scoutEnabled: ($event.target as HTMLInputElement).checked })"
+            />
+            <span><strong>Gap scout</strong> — quietly hunts missing tracks when the search queue has room.</span>
+          </label>
+          <label class="option">
+            <input
+              type="checkbox"
+              :checked="gapScout.autoQueueWhenReady"
+              :disabled="gapScoutSaving"
+              @change="saveGapScoutField({ autoQueueWhenReady: ($event.target as HTMLInputElement).checked })"
+            />
+            <span>
+              <strong>Auto-queue when ready</strong> — after any hunt, queue all missing picks above your floor
+              (manual or scout).
+            </span>
+          </label>
+          <fieldset class="choices">
+            <legend>Scout passes</legend>
+            <label class="option">
+              <input
+                type="checkbox"
+                :checked="gapScout.albumPass"
+                :disabled="gapScoutSaving"
+                @change="saveGapScoutField({ albumPass: ($event.target as HTMLInputElement).checked })"
+              />
+              <span>Album search when nothing completed yet.</span>
+            </label>
+            <label class="option">
+              <input
+                type="checkbox"
+                :checked="gapScout.trackPass"
+                :disabled="gapScoutSaving"
+                @change="saveGapScoutField({ trackPass: ($event.target as HTMLInputElement).checked })"
+              />
+              <span>Per-track search for positions still missing on the network.</span>
+            </label>
+          </fieldset>
+        </div>
+        <p v-if="gapScoutError" class="error" role="alert">{{ gapScoutError }}</p>
+      </section>
+
       <section v-show="activeSection === 'quality'" class="settings-page">
       <h2 id="settings-quality"><AppIcon name="music" /> Quality</h2>
       <p class="when">
@@ -1028,8 +1140,8 @@ onUnmounted(stopCoversPoll);
       <section v-show="activeSection === 'performance'" class="settings-page">
       <h2 id="settings-performance"><AppIcon name="activity" /> Performance</h2>
       <p class="when">
-        How hard each hunt works. Search limits apply on the next search; batch size needs a restart. Parallel searches stay
-        at the fixed limit Soulseek tolerates.
+        How hard each hunt works. Search limits apply on the next search; batch size needs a restart. The app always runs two
+        parallel Soulseek searches so hunts stay reliable.
       </p>
       <div class="block">
         <label class="field">

@@ -18,7 +18,7 @@ import {
 import { loadRuntimeConfig, saveRuntimeSettings, seedRuntimeSettings } from "../src/settings/runtime-settings.ts";
 import { clearInitialSync, loadInitialSyncPending, markInitialSyncPending } from "../src/settings/startup-sync.ts";
 import { loadMatchSettings } from "../src/settings/match-settings.ts";
-import { writeSetting } from "../src/settings/store.ts";
+import { readSetting, writeSetting } from "../src/settings/store.ts";
 
 const BASE: AppConfig = {
   host: "127.0.0.1",
@@ -134,6 +134,13 @@ describe("runtime settings", () => {  let db: DatabaseSync;
   it("lets a stored value win over .env, so a stale .env cannot undo a change", () => {
     saveRuntimeSettings(db, { libraryDir: "/library-from-browser" });
     expect(loadRuntimeConfig(db, BASE).libraryDir).toBe("/library-from-browser");
+  });
+
+  it("ignores a stored search_concurrency row and always uses the fixed limit", () => {
+    writeSetting(db, "search_concurrency", "10");
+    seedRuntimeSettings(db, BASE);
+    expect(loadRuntimeConfig(db, BASE).searchConcurrency).toBe(2);
+    expect(readSetting(db, "search_concurrency")).toBeNull();
   });
 
   it("seeds from .env once and never overwrites what is stored", () => {
