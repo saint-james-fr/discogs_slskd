@@ -119,7 +119,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). |
 | `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. |
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
-| `transcode-check` | 20 | Delete | — | Replaced by the size-against-duration check (S2), which gets its own golden table in M3. |
+| `transcode-check` | 20 | Golden + Scenario | M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. |
 | `transfer-progress` | 21 | Golden | M3 | Speed, progress and stall detection. |
 | `transfer-settings` | 1 | Store | M3 | Transfer settings read fresh at use. |
 | `user-facing-failure` | 4 | Golden | M3 | Failure text shown to the user. |
@@ -224,6 +224,7 @@ per-item brainstorms.
 | P9 One duplicate gate before queueing and at filing | `duplicate_gate_on_retry`, P9 property | Scenario + Invariant | M3 | planned |
 | P10 Discogs data overwrites tags; `Artist - Album/Title.ext` naming | `filing_writes_tags_and_names` | Scenario + Golden | M3 | planned |
 | S2 Files too small for their duration are not filed; suspect sources hidden | `truncated_file_fails_over`, size table | Scenario + Golden | M2, M3 | planned |
+| 8.5 Optional ffmpeg transcode check on suspect files, used in ranking | `transcoded_candidate_ranks_lower`, verdict table | Scenario + Golden | M3 | planned |
 | S4b Peers that refuse non-sharers are remembered and ranked last | `refusal_from_sharers_only_peer` | Scenario | M3 | planned |
 | S6 Release timeline, compacted | `timeline_records_attempts`, `timeline_compaction` | Scenario + Vue | M5 | planned |
 | S7 Peer reputation shown as name color, used within a tier | `reputation_ranks_within_tier` | Golden + Vue | M3 | planned |
@@ -238,18 +239,18 @@ These Step 1 stories describe today's app and have no rebuild counterpart (named
 - **Onboarding, "Without the wizard: `.env` and Docker slskd."** Replaced by the external slskd mode (sidecar
   plus optional external instance, from the architecture decisions), configured in Settings.
 - **Search queue, "maintenance endpoint for manual recover."** Leases make it unnecessary.
-- **Candidate review, "transcode check."** Replaced by S2.
 - **Failover, "hedge."** Dropped.
 - **Incomplete albums, "gap scout, incomplete policy, dismiss and opt-in."** Replaced by P8's single policy.
 - **Live UI, "WebSocket with journal replay and resync."** Replaced by Tauri events, with a full refresh when
   the receiver lags.
 
-## For review
+## Reviewed deletions (2026-11-17)
 
-The deletions above in one list, so they can be confirmed or reversed in one pass: `disk-space-cache`,
-`electron-restart`, `folder-picker`, `gap-readiness`, `hedge-downloads`, `import`, `log-trim`, `maintenance`,
-`re-search-low-quality`, `recover-stuck-searches`, `redis-migration`, `server-log`, `tracklist-repair`,
-`transcode-check`, `web-pages-served`. Two of them close open points rather than follow decisions already made:
+The user confirmed these deletions: `disk-space-cache`, `electron-restart`, `folder-picker`, `gap-readiness`,
+`hedge-downloads`, `import`, `log-trim`, `maintenance`, `re-search-low-quality`, `recover-stuck-searches`,
+`redis-migration`, `server-log`, `tracklist-repair`, `web-pages-served`.
 
-- `re-search-low-quality`: S3 left open whether the daily re-search job goes. This table drops it.
-- `transcode-check`: the ffmpeg transcode verdict is replaced by the S2 size check, not kept alongside it.
+Two open points were settled in the same review:
+
+- The daily re-search of below-floor releases goes (closes the S3 open point).
+- The ffmpeg transcode check stays, alongside the S2 size check rather than replaced by it.
