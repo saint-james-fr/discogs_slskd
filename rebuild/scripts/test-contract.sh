@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The slskd contract suite against the pinned slskd in Docker, logged out (no Soulseek account): the same cases
-# the fast suite runs against FakeSlskd. Nightly and before a release, not in `just check`.
+# the fast suite runs against FakeSlskd. Nightly (.github/workflows/slskd-contract.yml) and in `just verify-release`,
+# not in `just check`.
 set -euo pipefail
 
 # One pin for the sidecar and the contract suite.

@@ -295,11 +295,13 @@ Decided when M2 started (2026-11-17):
   - Logged out, `POST /searches` answers 409 with "must be connected and logged in", yet keeps the search as
     `Completed, Errored`: the job deletes it. A reused id is a 500, so the job deletes its id before starting;
     ids are GUIDs built from job, attempt and rung (`SearchId::new`). Unknown ids are 404 with an empty body.
-  - slskd answers **429 to a search start that overlaps another**, at any pace one at a time. `HttpSlskd` sends
-    starts one at a time; a 429 (another client of an external slskd) retries in 5 s. Real contract cases take
-    turns (nextest group `real-slskd`).
-  - There is no CI host yet, so the nightly run is `just test-contract` by hand or in `verify-release` until one
-    exists.
+  - slskd answers **429 to a search start that overlaps another** (a one-slot semaphore around `POST /searches`
+    in `SearchesController`, no wait, not configurable). The POST returns once the search is under way, so two
+    searches still run at once (the search slot group); `HttpSlskd` makes only the starts take turns. A 429
+    (another client of an external slskd) retries in 5 s. Real contract cases take turns (nextest group
+    `real-slskd`).
+  - Nightly: `.github/workflows/slskd-contract.yml` runs `just test-contract` at 03:17 UTC once it is on the
+    default branch, and by hand (`workflow_dispatch`) before that.
 
 ### M2-U5. Search jobs and the engine gate
 
@@ -309,7 +311,8 @@ Decided when M2 started (2026-11-17):
   activity.
 - **Done when:** scenarios `hunt_finds_candidates_ranked_by_acquisition_rank`, `contradicted_sizes_are_hidden`,
   `remembered_query_comes_first`, `engine_down_jobs_wait`, `rate_limited_search_retries_later`,
-  `cancelling_a_queued_search`, `bulk_hunt_by_filter`, `search_states_in_the_queue` pass.
+  `cancelling_a_queued_search`, `bulk_hunt_by_filter`, `search_states_in_the_queue`, `two_searches_run_at_once`
+  pass.
 
 ### M2-U6. Engine modes and Soulseek onboarding
 

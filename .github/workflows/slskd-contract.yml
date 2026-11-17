@@ -1,0 +1,30 @@
+# The rebuild's slskd contract suite against the pinned slskd in Docker (rebuild/scripts/test-contract.sh).
+# GitHub runs schedules from the default branch only; run it by hand from another branch.
+name: slskd contract
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rebuild
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,just
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rebuild
+      - run: just test-contract

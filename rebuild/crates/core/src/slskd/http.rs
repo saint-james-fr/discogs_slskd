@@ -30,8 +30,9 @@ pub struct HttpSlskd {
     client: Client,
     base: Url,
     api_key: HeaderValue,
-    /// slskd answers 429 to a search start that arrives while it handles another (any pace is fine one at a
-    /// time), so this app sends them one at a time. Other clients of an external slskd can still cause a 429.
+    /// slskd guards `POST /searches` with a one-slot semaphore and answers 429 instead of waiting. The POST
+    /// returns once the search is under way, so searches still run side by side (the search slot group); only
+    /// the starts take turns here. Other clients of an external slskd can still cause a 429.
     starting: Mutex<()>,
 }
 
