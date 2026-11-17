@@ -11,6 +11,7 @@ publish = false
 domain = { path = "crates/domain" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
+proptest = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

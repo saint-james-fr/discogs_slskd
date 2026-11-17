@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2d1b356d4b795602458fe736af151d43b634f987e50e106aec8784b9418ae243 # shrinks to start = Release { id: ReleaseId(1), discogs: Some(DiscogsId(42)), artist: "Artist", title: "Album", scope: Collection, hunt: NotHunted, tracks: [Track { position: Position("P7"), title: "Track P7", duration: None, wanted: false, outcome: Filed { file: FileId(7) } }], transfers: [] }, inputs = [ReleaseSynced(SyncedRelease { discogs: DiscogsId(42), artist: "Artist", title: "Album", scope: Collection, tracks: [] })]
