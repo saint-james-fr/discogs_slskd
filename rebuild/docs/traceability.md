@@ -254,3 +254,18 @@ Two open points were settled in the same review:
 
 - The daily re-search of below-floor releases goes (closes the S3 open point).
 - The ffmpeg transcode check stays, alongside the S2 size check rather than replaced by it.
+
+## M0 review (2026-11-17)
+
+Every finding of the strict review of the M0 diff was fixed, except three that were deferred or kept on purpose:
+
+- **Deferred to M4 (S11).** `Claim::Idle.next_due` doesn't include the next opening of the schedule window,
+  because windows don't exist yet. A closed window is a config flag until then.
+- **Kept.** Job dedupe covers running jobs as well as queued ones, so a search that is running isn't queued a
+  second time. The cost is that a retry has to reuse the row it already has, which the queue does.
+- **Moved to M1.** The Discogs parser must turn index headings into no track and reject blank positions before
+  `decide`. The domain now rejects duplicate and blank positions (`Rejected::DuplicatePosition`,
+  `Rejected::BlankPosition`), so a parser that lets them through fails loudly instead of corrupting a release.
+
+The schema change rode along while 0001 can still change: track retry columns (`attempts`, `next_try_at`,
+`needs_you`) come back with M4's track searches, and release ids no longer get reused (`AUTOINCREMENT`).

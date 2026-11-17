@@ -31,6 +31,8 @@ Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
 - **No real I/O by default.** Real adapters are built only in `src-tauri`; tests and scratch use fakes.
 - **No wall-clock time and no sleeps** outside `core::clock` and the job runner (clippy enforces it).
 - **Tests arrange state through behavior** (`World`, builders), never with SQL, except store and legacy tests.
+  Those reach the store and queue through `dss_core::testing` and `domain`'s `ReleaseBuilder`, both behind a
+  `testing` feature that only dev-dependencies enable. Nothing else in `dss-core` is public for tests' sake.
 
 ## Where things go
 
