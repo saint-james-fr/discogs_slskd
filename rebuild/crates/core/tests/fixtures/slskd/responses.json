@@ -1,0 +1,32 @@
+[
+  {
+    "fileCount": 3,
+    "files": [
+      { "bitDepth": 16, "bitRate": null, "code": 1, "extension": "", "filename": "@@music\\Daft Punk\\Discovery (2001) [FLAC]\\01 - One More Time.flac", "isLocked": false, "length": 320, "sampleRate": 44100, "size": 38412233 },
+      { "bitDepth": 16, "bitRate": null, "code": 1, "extension": "", "filename": "@@music\\Daft Punk\\Discovery (2001) [FLAC]\\02 - Aerodynamic.flac", "isLocked": false, "length": 212, "sampleRate": 44100, "size": 24800112 },
+      { "bitDepth": null, "bitRate": null, "code": 1, "extension": "jpg", "filename": "@@music\\Daft Punk\\Discovery (2001) [FLAC]\\cover.jpg", "isLocked": false, "length": null, "sampleRate": null, "size": 182311 }
+    ],
+    "hasFreeUploadSlot": true,
+    "lockedFileCount": 1,
+    "lockedFiles": [
+      { "bitDepth": 16, "bitRate": null, "code": 1, "extension": "", "filename": "@@music\\Daft Punk\\Discovery (2001) [FLAC]\\03 - Digital Love.flac", "isLocked": true, "length": 301, "sampleRate": 44100, "size": 35100877 }
+    ],
+    "queueLength": 0,
+    "token": 1402558921,
+    "uploadSpeed": 2365440,
+    "username": "flac-keeper"
+  },
+  {
+    "fileCount": 1,
+    "files": [
+      { "bitDepth": null, "bitRate": 320, "code": 1, "extension": "mp3", "filename": "Music/Daft Punk - Discovery/01 One More Time.mp3", "isLocked": false, "isVariableBitRate": false, "length": 320, "sampleRate": 44100, "size": 12820480 }
+    ],
+    "hasFreeUploadSlot": false,
+    "lockedFileCount": 0,
+    "lockedFiles": [],
+    "queueLength": 14,
+    "token": 1402558922,
+    "uploadSpeed": 412000,
+    "username": "mp3 sharer"
+  }
+]

@@ -5,3 +5,8 @@ real-slskd = { max-threads = 1 }
 [[profile.default.overrides]]
 filter = "binary(engine_sidecar)"
 test-group = "real-slskd"
+
+# The real side of the slskd contract suite shares one slskd, which turns away search starts that overlap.
+[[profile.default.overrides]]
+filter = "binary(slskd_contract) & (test(/::real$/) | test(wrong_api_key))"
+test-group = "real-slskd"

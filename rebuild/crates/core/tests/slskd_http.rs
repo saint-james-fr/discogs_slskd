@@ -1,0 +1,351 @@
+//! `HttpSlskd` against a local server answering with recorded and built slskd payloads (see
+//! `fixtures/slskd/README.md`).
+#![cfg(test)]
+
+use std::net::TcpListener;
+use std::time::Duration;
+
+use domain::PeerName;
+use dss_core::jobs::JobId;
+use dss_core::slskd::{
+    HttpSlskd, SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey,
+    SlskdError,
+};
+use reqwest::Url;
+use wiremock::matchers::{body_json, header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const KEY: &str = "contract-key";
+
+fn fixture(name: &str) -> String {
+    let file = format!("{}/tests/fixtures/slskd/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{file}: {error}"))
+}
+
+fn json(status: u16, name: &str) -> ResponseTemplate {
+    ResponseTemplate::new(status).set_body_raw(fixture(name), "application/json; charset=utf-8")
+}
+
+fn slskd(server: &MockServer) -> HttpSlskd {
+    HttpSlskd::new(Url::parse(&server.uri()).unwrap(), &SlskdApiKey::new(KEY)).unwrap()
+}
+
+fn id() -> SearchId {
+    SearchId::new(JobId(7), 1, 0)
+}
+
+async fn answering(response: ResponseTemplate) -> (MockServer, HttpSlskd) {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(response)
+        .mount(&server)
+        .await;
+    let slskd = slskd(&server);
+    (server, slskd)
+}
+
+#[tokio::test]
+async fn server_state_is_read_with_the_api_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v0/server"))
+        .and(header("x-api-key", KEY))
+        .respond_with(json(200, "server_logged_out.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        slskd(&server).server().await.unwrap(),
+        ServerStatus {
+            connected: false,
+            logged_in: false,
+            state: "None".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_logged_in_server_says_so() {
+    let (_server, slskd) = answering(json(200, "server_logged_in.json")).await;
+    let status = slskd.server().await.unwrap();
+    assert!(status.connected && status.logged_in);
+    assert_eq!(status.state, "Connected, LoggedIn");
+}
+
+#[tokio::test]
+async fn a_search_starts_with_its_id_and_a_timeout_in_milliseconds() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/searches"))
+        .and(header("x-api-key", KEY))
+        .and(body_json(serde_json::json!({
+            "id": "00000001-0000-4000-8000-000000000007",
+            "searchText": "daft punk discovery",
+            "searchTimeout": 15_000,
+            "responseLimit": 100,
+            "fileLimit": 10_000,
+            "filterResponses": false
+        })))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let request = SearchRequest {
+        id: id(),
+        text: "daft punk discovery".into(),
+        idle_timeout: Duration::from_secs(15),
+        response_limit: 100,
+        file_limit: 10_000,
+    };
+
+    slskd(&server).start_search(&request).await.unwrap();
+}
+
+#[tokio::test]
+async fn search_progress_reads_state_and_counts() {
+    let cases = [
+        (
+            "search_in_progress.json",
+            SearchProgress {
+                complete: false,
+                state: "InProgress".into(),
+                responses: 2,
+                files: 4,
+            },
+        ),
+        (
+            "search_completed.json",
+            SearchProgress {
+                complete: true,
+                state: "Completed, TimedOut".into(),
+                responses: 2,
+                files: 4,
+            },
+        ),
+        (
+            "search_refused_logged_out.json",
+            SearchProgress {
+                complete: true,
+                state: "Completed, Errored".into(),
+                responses: 0,
+                files: 0,
+            },
+        ),
+    ];
+    for (name, expected) in cases {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v0/searches/{}", id())))
+            .respond_with(json(200, name))
+            .mount(&server)
+            .await;
+        assert_eq!(
+            slskd(&server).search(&id()).await.unwrap(),
+            expected,
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn responses_become_peer_answers_with_locked_files_marked() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v0/searches/{}/responses", id())))
+        .respond_with(json(200, "responses.json"))
+        .mount(&server)
+        .await;
+
+    let answers = slskd(&server).responses(&id()).await.unwrap();
+
+    assert_eq!(answers.len(), 2);
+    let flac = &answers[0];
+    assert_eq!(flac.peer, PeerName::from("flac-keeper"));
+    assert!(flac.free_slot);
+    assert_eq!((flac.upload_speed, flac.queue_length), (2_365_440, 0));
+    let locked: Vec<(&str, bool)> = flac
+        .files
+        .iter()
+        .map(|file| {
+            (
+                file.path.rsplit('\\').next().unwrap_or_default(),
+                file.locked,
+            )
+        })
+        .collect();
+    assert_eq!(
+        locked,
+        [
+            ("01 - One More Time.flac", false),
+            ("02 - Aerodynamic.flac", false),
+            ("cover.jpg", false),
+            ("03 - Digital Love.flac", true),
+        ]
+    );
+    assert_eq!(flac.files[0].extension, "");
+    assert_eq!(flac.files[0].bit_rate, None);
+    assert_eq!(flac.files[0].length_secs, Some(320));
+    let mp3 = &answers[1];
+    assert_eq!(mp3.peer, PeerName::from("mp3 sharer"));
+    assert_eq!(mp3.files[0].bit_rate, Some(320));
+    assert_eq!(mp3.queue_length, 14);
+}
+
+#[tokio::test]
+async fn a_peer_answer_it_cannot_read_is_skipped_and_nulls_read_as_defaults() {
+    let body = r#"[
+        { "files": [] },
+        { "username": "odd", "files": null, "lockedFiles": null, "hasFreeUploadSlot": null,
+          "queueLength": null, "uploadSpeed": null },
+        { "username": "kept", "files": [{ "filename": "a\\b.flac", "size": null, "extension": null,
+          "bitRate": null, "bitDepth": null, "sampleRate": null, "length": null }] }
+    ]"#;
+    let (_server, slskd) =
+        answering(ResponseTemplate::new(200).set_body_raw(body, "application/json")).await;
+
+    let answers = slskd.responses(&id()).await.unwrap();
+
+    let peers: Vec<&str> = answers
+        .iter()
+        .map(|answer| answer.peer.0.as_str())
+        .collect();
+    assert_eq!(peers, ["odd", "kept"]);
+    assert!(answers[0].files.is_empty());
+    assert_eq!(answers[1].files[0].size, 0);
+}
+
+#[tokio::test]
+async fn stop_and_delete_use_put_and_delete_on_the_search() {
+    let server = MockServer::start().await;
+    let search = format!("/api/v0/searches/{}", id());
+    Mock::given(method("PUT"))
+        .and(path(search.clone()))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(search))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let slskd = slskd(&server);
+
+    slskd.stop_search(&id()).await.unwrap();
+    slskd.delete_search(&id()).await.unwrap();
+}
+
+#[tokio::test]
+async fn statuses_map_to_errors_the_runner_can_act_on() {
+    let not_found = || SlskdError::NotFound(format!("search {}", id()));
+    let cases = [
+        (ResponseTemplate::new(401), SlskdError::Unauthorized),
+        (ResponseTemplate::new(404), not_found()),
+        (ResponseTemplate::new(429), SlskdError::RateLimited),
+        (
+            json(409, "start_search_logged_out_409.json"),
+            SlskdError::NotLoggedIn(
+                "The server connection must be connected and logged in to perform a search \
+                 (currently: Disconnected)"
+                    .into(),
+            ),
+        ),
+        (
+            json(400, "start_search_blank_400.json"),
+            SlskdError::Refused(
+                "The field SearchText can not be null, empty, or consist of only whitespace".into(),
+            ),
+        ),
+        (
+            ResponseTemplate::new(409),
+            SlskdError::Refused(format!("search {}: HTTP 409 Conflict", id())),
+        ),
+    ];
+    for (response, expected) in cases {
+        let (_server, slskd) = answering(response).await;
+        assert_eq!(slskd.search(&id()).await.unwrap_err(), expected);
+    }
+}
+
+#[tokio::test]
+async fn server_errors_are_unreachable_with_slskds_words_and_bad_bodies_malformed() {
+    let (_server, slskd) = answering(json(500, "start_search_reused_id_500.json")).await;
+    let error = slskd.search(&id()).await.unwrap_err();
+    assert!(
+        matches!(&error, SlskdError::Unreachable(text) if text.contains("saving the entity")),
+        "{error:?}"
+    );
+
+    let (_server, slskd) =
+        answering(ResponseTemplate::new(200).set_body_raw("<html>", "text/html")).await;
+    let error = slskd.server().await.unwrap_err();
+    assert!(matches!(error, SlskdError::Malformed(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_closed_port_is_unreachable() {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let base = Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+    let slskd = HttpSlskd::new(base, &SlskdApiKey::new(KEY)).unwrap();
+
+    let error = slskd.server().await.unwrap_err();
+    assert!(matches!(error, SlskdError::Unreachable(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_base_url_with_a_path_keeps_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/slskd/api/v0/server"))
+        .respond_with(json(200, "server_logged_in.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let base = Url::parse(&format!("{}/slskd/", server.uri())).unwrap();
+    let slskd = HttpSlskd::new(base, &SlskdApiKey::new(KEY)).unwrap();
+
+    slskd.server().await.unwrap();
+}
+
+#[tokio::test]
+async fn search_starts_go_out_one_at_a_time() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(150)))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let slskd = slskd(&server);
+    let first = SearchRequest {
+        id: SearchId::new(JobId(1), 1, 0),
+        text: "first".into(),
+        idle_timeout: Duration::from_secs(5),
+        response_limit: 100,
+        file_limit: 100,
+    };
+    let second = SearchRequest {
+        id: SearchId::new(JobId(2), 1, 0),
+        text: "second".into(),
+        ..first.clone()
+    };
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "measures wall time against the mock server's real delay"
+    )]
+    let started = std::time::Instant::now();
+    let (a, b) = tokio::join!(slskd.start_search(&first), slskd.start_search(&second));
+    a.unwrap();
+    b.unwrap();
+
+    assert!(
+        started.elapsed() >= Duration::from_millis(300),
+        "the two starts overlapped"
+    );
+}

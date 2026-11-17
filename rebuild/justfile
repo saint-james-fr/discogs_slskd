@@ -48,12 +48,16 @@ bench-list:
     cargo test -q -p dss-core --release --test library_list listing_stays_fast -- --nocapture
 
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check bench-claim bench-list
+verify-release: check bench-claim bench-list test-contract
     cargo deny check advisories
 
 # Download the pinned slskd for a target into dist/slskd-<target>/ (checksum-verified).
 fetch-slskd target="darwin-arm64":
     scripts/fetch-slskd.sh {{ target }}
+
+# The slskd contract suite: FakeSlskd's cases against the pinned slskd in Docker, logged out.
+test-contract:
+    scripts/test-contract.sh
 
 # The real slskd under the sidecar: start/stop 10x, dies with the app, crash restart, stale reap.
 test-engine: fetch-slskd

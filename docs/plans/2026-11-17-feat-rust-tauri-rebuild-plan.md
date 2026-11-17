@@ -288,6 +288,18 @@ Decided when M2 started (2026-11-17):
   `crates/core/tests/fixtures/slskd/`. `FakeSlskd` in testkit with scripted peers (shares, offline, slow to
   answer) and step-driven searches. `just test-contract` runs the adapter against slskd in Docker.
 - **Done when:** parser tests over the recordings, the fake-vs-recording shape tests, and the Docker suite pass.
+- **Done (2026-11-17).** `slskd_http` (wiremock over the recordings: parsing, request bodies, status mapping),
+  `slskd_contract` (each case runs against `FakeSlskd` in the fast suite and against real slskd in
+  `just test-contract`, 12/12 on `slskd/slskd:0.26.2`), and `FakeSlskd` in testkit. `verify-release` runs the
+  contract suite. Findings from probing slskd 0.26.2:
+  - Logged out, `POST /searches` answers 409 with "must be connected and logged in", yet keeps the search as
+    `Completed, Errored`: the job deletes it. A reused id is a 500, so the job deletes its id before starting;
+    ids are GUIDs built from job, attempt and rung (`SearchId::new`). Unknown ids are 404 with an empty body.
+  - slskd answers **429 to a search start that overlaps another**, at any pace one at a time. `HttpSlskd` sends
+    starts one at a time; a 429 (another client of an external slskd) retries in 5 s. Real contract cases take
+    turns (nextest group `real-slskd`).
+  - There is no CI host yet, so the nightly run is `just test-contract` by hand or in `verify-release` until one
+    exists.
 
 ### M2-U5. Search jobs and the engine gate
 

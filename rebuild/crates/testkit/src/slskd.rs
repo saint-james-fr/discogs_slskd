@@ -1,0 +1,396 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use domain::PeerName;
+use domain::search::{PeerAnswer, SharedFile, fold};
+use dss_core::slskd::{SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdError};
+
+/// slskd's words for a search it can't run, as recorded (`fixtures/slskd/`).
+const NOT_LOGGED_IN: &str = "The server connection must be connected and logged in to perform a search \
+     (currently: Disconnected)";
+const BLANK_QUERY: &str =
+    "The field SearchText can not be null, empty, or consist of only whitespace";
+const REUSED_ID: &str = "searches: HTTP 500 Internal Server Error: An error occurred while saving the entity \
+     changes. See the inner exception for details.";
+
+/// A peer on the Soulseek network: what it shares and how it serves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakePeer {
+    pub name: PeerName,
+    pub files: Vec<SharedFile>,
+    pub free_slot: bool,
+    pub upload_speed: u64,
+    pub queue_length: u32,
+    /// An offline peer answers no search.
+    pub online: bool,
+}
+
+impl FakePeer {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            files: Vec::new(),
+            free_slot: true,
+            upload_speed: 1_000_000,
+            queue_length: 0,
+            online: true,
+        }
+    }
+
+    /// One file under `path`, a FLAC of four minutes unless the extension says otherwise (`mp3` is 320 kbps).
+    #[must_use]
+    pub fn sharing(mut self, path: &str) -> Self {
+        let extension = path.rsplit('.').next().unwrap_or_default().to_lowercase();
+        let (bit_rate, bit_depth, sample_rate, size) = match extension.as_str() {
+            "mp3" => (Some(320), None, None, 9_600_000),
+            _ => (None, Some(16), Some(44_100), 28_000_000),
+        };
+        self.files.push(SharedFile {
+            path: path.to_owned(),
+            size,
+            extension: String::new(),
+            bit_rate,
+            bit_depth,
+            sample_rate,
+            length_secs: Some(240),
+            locked: false,
+        });
+        self
+    }
+
+    /// Every title as a file in `folder`, numbered, with `extension`.
+    #[must_use]
+    pub fn sharing_album(self, folder: &str, titles: &[&str], extension: &str) -> Self {
+        titles
+            .iter()
+            .enumerate()
+            .fold(self, |peer, (index, title)| {
+                peer.sharing(&format!("{folder}\\{:02} {title}.{extension}", index + 1))
+            })
+    }
+
+    #[must_use]
+    pub fn file(mut self, file: SharedFile) -> Self {
+        self.files.push(file);
+        self
+    }
+
+    #[must_use]
+    pub fn busy(mut self, queue_length: u32) -> Self {
+        self.free_slot = false;
+        self.queue_length = queue_length;
+        self
+    }
+
+    #[must_use]
+    pub fn speed(mut self, upload_speed: u64) -> Self {
+        self.upload_speed = upload_speed;
+        self
+    }
+
+    /// The files whose path holds every word of the query, as Soulseek matches.
+    fn answer(&self, words: &[String]) -> Option<PeerAnswer> {
+        let files: Vec<SharedFile> = self
+            .files
+            .iter()
+            .filter(|file| {
+                let path = fold(&file.path);
+                let path: Vec<&str> = path.split(' ').collect();
+                words.iter().all(|word| path.contains(&word.as_str()))
+            })
+            .cloned()
+            .collect();
+        (self.online && !files.is_empty()).then(|| PeerAnswer {
+            peer: self.name.clone(),
+            // slskd lists unlocked files before locked ones.
+            files: files
+                .iter()
+                .filter(|file| !file.locked)
+                .chain(files.iter().filter(|file| file.locked))
+                .cloned()
+                .collect(),
+            free_slot: self.free_slot,
+            upload_speed: self.upload_speed,
+            queue_length: self.queue_length,
+        })
+    }
+}
+
+/// slskd as a map of searches over scripted peers. A search finishes after `polls_to_finish` polls unless held,
+/// and has no responses before it finishes or is stopped, as slskd.
+#[derive(Debug)]
+pub struct FakeSlskd {
+    state: Mutex<FakeSlskdState>,
+}
+
+#[derive(Debug)]
+struct FakeSlskdState {
+    up: bool,
+    logged_in: bool,
+    peers: Vec<FakePeer>,
+    searches: HashMap<SearchId, FakeSearch>,
+    polls_to_finish: u32,
+    held: bool,
+    rate_limited_starts: u32,
+    failures: VecDeque<SlskdError>,
+    requests: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct FakeSearch {
+    text: String,
+    polls: u32,
+    response_limit: usize,
+    /// `None` while running.
+    ended: Option<&'static str>,
+    answers: Vec<PeerAnswer>,
+}
+
+impl Default for FakeSlskd {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(FakeSlskdState {
+                up: true,
+                logged_in: true,
+                peers: Vec::new(),
+                searches: HashMap::new(),
+                polls_to_finish: 1,
+                held: false,
+                rate_limited_starts: 0,
+                failures: VecDeque::new(),
+                requests: Vec::new(),
+            }),
+        }
+    }
+}
+
+impl FakeSlskd {
+    fn state(&self) -> MutexGuard<'_, FakeSlskdState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A peer joins (or replaces the peer of the same name).
+    pub fn add_peer(&self, peer: FakePeer) {
+        let mut state = self.state();
+        state.peers.retain(|known| known.name != peer.name);
+        state.peers.push(peer);
+    }
+
+    pub fn set_online(&self, peer: &str, online: bool) {
+        for known in self
+            .state()
+            .peers
+            .iter_mut()
+            .filter(|known| known.name.0 == peer)
+        {
+            known.online = online;
+        }
+    }
+
+    pub fn set_logged_in(&self, logged_in: bool) {
+        self.state().logged_in = logged_in;
+    }
+
+    /// Down: every request is unreachable, as when the process is gone.
+    pub fn set_up(&self, up: bool) {
+        self.state().up = up;
+    }
+
+    pub fn set_polls_to_finish(&self, polls: u32) {
+        self.state().polls_to_finish = polls.max(1);
+    }
+
+    /// Searches started from now on stay in progress until `release_searches`.
+    pub fn hold_searches(&self) {
+        self.state().held = true;
+    }
+
+    /// Running searches finish on their next poll, and later ones run normally.
+    pub fn release_searches(&self) {
+        self.state().held = false;
+    }
+
+    /// The next `count` search starts answer 429.
+    pub fn rate_limit_starts(&self, count: u32) {
+        self.state().rate_limited_starts = count;
+    }
+
+    /// The next request fails with `error`, whatever it is.
+    pub fn fail_next(&self, error: SlskdError) {
+        self.state().failures.push_back(error);
+    }
+
+    /// Every request so far: `"server"`, `"start daft punk"`, `"poll daft punk"`, `"stop …"`, `"responses …"`,
+    /// `"delete …"`, naming searches by their text.
+    pub fn requests(&self) -> Vec<String> {
+        self.state().requests.clone()
+    }
+
+    /// Texts of the searches slskd still holds, sorted: what a job left behind.
+    pub fn searches(&self) -> Vec<String> {
+        let mut texts: Vec<String> = self
+            .state()
+            .searches
+            .values()
+            .map(|search| search.text.clone())
+            .collect();
+        texts.sort();
+        texts
+    }
+
+    fn begin(&self, request: String) -> Result<MutexGuard<'_, FakeSlskdState>, SlskdError> {
+        let mut state = self.state();
+        state.requests.push(request);
+        if !state.up {
+            return Err(SlskdError::Unreachable("connection refused".into()));
+        }
+        if let Some(error) = state.failures.pop_front() {
+            return Err(error);
+        }
+        Ok(state)
+    }
+
+    fn named(&self, verb: &str, id: &SearchId) -> String {
+        let text = self
+            .state()
+            .searches
+            .get(id)
+            .map_or_else(|| id.to_string(), |search| search.text.clone());
+        format!("{verb} {text}")
+    }
+}
+
+impl FakeSlskdState {
+    fn search(&mut self, id: &SearchId) -> Result<&mut FakeSearch, SlskdError> {
+        self.searches
+            .get_mut(id)
+            .ok_or_else(|| SlskdError::NotFound(format!("search {id}")))
+    }
+
+    fn answers(&self, text: &str, limit: usize) -> Vec<PeerAnswer> {
+        let words: Vec<String> = fold(text).split(' ').map(str::to_owned).collect();
+        self.peers
+            .iter()
+            .filter_map(|peer| peer.answer(&words))
+            .take(limit)
+            .collect()
+    }
+}
+
+impl FakeSearch {
+    fn progress(&self) -> SearchProgress {
+        let files = self
+            .answers
+            .iter()
+            .map(|answer| answer.files.len())
+            .sum::<usize>();
+        let (responses, files) = if self.ended == Some("Completed, Errored") {
+            (0, 0)
+        } else {
+            (self.answers.len(), files)
+        };
+        SearchProgress {
+            complete: self.ended.is_some(),
+            state: self.ended.unwrap_or("InProgress").to_owned(),
+            responses: u32::try_from(responses).unwrap_or(u32::MAX),
+            files: u32::try_from(files).unwrap_or(u32::MAX),
+        }
+    }
+}
+
+impl Slskd for FakeSlskd {
+    async fn server(&self) -> Result<ServerStatus, SlskdError> {
+        let state = self.begin("server".to_owned())?;
+        Ok(if state.logged_in {
+            ServerStatus {
+                connected: true,
+                logged_in: true,
+                state: "Connected, LoggedIn".into(),
+            }
+        } else {
+            ServerStatus {
+                connected: false,
+                logged_in: false,
+                state: "None".into(),
+            }
+        })
+    }
+
+    async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {
+        let mut state = self.begin(format!("start {}", request.text))?;
+        if request.text.trim().is_empty() {
+            return Err(SlskdError::Refused(BLANK_QUERY.into()));
+        }
+        if state.searches.contains_key(&request.id) {
+            return Err(SlskdError::Unreachable(REUSED_ID.into()));
+        }
+        if state.rate_limited_starts > 0 {
+            state.rate_limited_starts -= 1;
+            return Err(SlskdError::RateLimited);
+        }
+        let limit = usize::try_from(request.response_limit).unwrap_or(usize::MAX);
+        let mut search = FakeSearch {
+            text: request.text.clone(),
+            polls: 0,
+            response_limit: limit,
+            ended: None,
+            answers: Vec::new(),
+        };
+        if !state.logged_in {
+            // slskd keeps the refused search, finished, until it is deleted.
+            search.ended = Some("Completed, Errored");
+            state.searches.insert(request.id.clone(), search);
+            return Err(SlskdError::NotLoggedIn(NOT_LOGGED_IN.into()));
+        }
+        search.answers = state.answers(&request.text, limit);
+        state.searches.insert(request.id.clone(), search);
+        Ok(())
+    }
+
+    async fn search(&self, id: &SearchId) -> Result<SearchProgress, SlskdError> {
+        let request = self.named("poll", id);
+        let mut state = self.begin(request)?;
+        let (held, polls_to_finish) = (state.held, state.polls_to_finish);
+        let search = state.search(id)?;
+        if search.ended.is_none() {
+            search.polls += 1;
+            if !held && search.polls >= polls_to_finish {
+                search.ended = Some("Completed, TimedOut");
+            }
+        }
+        Ok(search.progress())
+    }
+
+    async fn stop_search(&self, id: &SearchId) -> Result<(), SlskdError> {
+        let request = self.named("stop", id);
+        let mut state = self.begin(request)?;
+        let search = state.search(id)?;
+        search.ended.get_or_insert("Completed, Cancelled");
+        Ok(())
+    }
+
+    async fn responses(&self, id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
+        let request = self.named("responses", id);
+        let mut state = self.begin(request)?;
+        let search = state.search(id)?;
+        Ok(match search.ended {
+            None | Some("Completed, Errored") => Vec::new(),
+            Some(_) => search
+                .answers
+                .iter()
+                .take(search.response_limit)
+                .cloned()
+                .collect(),
+        })
+    }
+
+    async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {
+        let request = self.named("delete", id);
+        let mut state = self.begin(request)?;
+        state
+            .searches
+            .remove(id)
+            .map(drop)
+            .ok_or_else(|| SlskdError::NotFound(format!("search {id}")))
+    }
+}

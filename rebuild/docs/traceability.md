@@ -106,7 +106,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
 | `setup-status` | 2 | Golden | M2 | Engine status text. |
-| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. |
+| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses and the 15 s default idle window: the search job (M2-U5). Environment and wizard cases dropped: config is settings and keychain. Batch 404, transfer states and cancel: M3. |
 | `slskd-env` | 7 | Golden | M2 | Sidecar environment and refused folders. |
 | `slskd-host-data-dir` | 2 | Golden | M2 | Sidecar data directory per platform. |
 | `slskd-log` | 1 | Golden | M5 | slskd log excerpt in the diagnostics bundle. |
