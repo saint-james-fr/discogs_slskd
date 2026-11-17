@@ -37,7 +37,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
 | `batch-404-debounce` | 2 | Golden | M3 | **covered:** `lost_transfer_debounced`, `HttpSlskd::poll_transfer` debounced 404. |
 | `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; Vue "hunts every not-hunted release under the filters at once". |
-| `bulk-downloads` | 15 | Scenario | M3 | Download best for a selection. |
+| `bulk-downloads` | 15 | Scenario | M3 | **covered:** `full_album_filed`, download-best IPC. |
 | `clock-store` | 9 | Golden | M3 | Offline-peer skip clock that only counts while the app runs. |
 | `cover-art` | 11 | Golden + Scenario | M3 | Cover choice as a table; embedding at filing as a scenario. |
 | `credited-variant` | 7 | Golden | M3 | Duplicate gate cases (P9): credited variants and two encodings of one track. |
@@ -79,9 +79,9 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `manual-search-page` | 21 | Vue | M5 | Manual search page (P6). |
 | `manual-search` | 5 | Scenario | M5 | Manual search creating an "Other" release (P6). |
 | `migrations-runner` | 4 | Store | M0, M6 | Schema migrations: **covered** (`release_store.rs`, schema snapshot). The version-gated install ledger moves to the legacy import (M6). |
-| `mix-download` | 4 | Scenario | M3 | Tracks from several candidates into one release (per-track sources, P5). |
+| `mix-download` | 4 | Scenario | M3 | **covered:** `mix_from_two_candidates`. |
 | `mix-plan` | 6 | Golden | M3 | Mix planning cases. |
-| `monitor` | 13 | Vue | M3 | The monitor becomes the Hunt transfers page and the release timeline. |
+| `monitor` | 13 | Vue | M3 | **covered:** `TransfersPage`, release active transfers + move-on. |
 | `next-action` | 12 | Golden | M4 | Release state to next action and label. `Rollup::status` is the start. |
 | `normalize` | 5 | Golden | M2 | Name normalization for matching. **Covered:** `search_goldens::{discogs_suffix, normalize_for_matching}`, `search_props`. |
 | `packaged-data-dir` | 7 | Scenario | M6 | Data directory and health in the packaged smoke test. `.env` writing goes. |
@@ -114,7 +114,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `slskd-runtime` | 2 | Golden | M2 | Reading the Soulseek link state. **Covered:** `slskd_http::signing_in_is_read_from_the_link_flags`, `engine::state::tests::disconnecting_is_not_signing_in`. |
 | `statistics-accounting` | 4 | Store | M5 | Statistics counts agree with the rollup. |
 | `statistics` | 2 | Store | M5 | Statistics snapshot. |
-| `switch-candidate` | 21 | Scenario + Golden | M3 | Failover and offline peers as scenarios. File-name track keys are replaced by tracklist positions (P5); their cases become mapping data. |
+| `switch-candidate` | 21 | Scenario + Golden | M3 | **covered:** stall/offline/refusal scenarios; golden mapping data **deferred** (M3 review). |
 | `telemetry-store` | 8 | Store | M3 | Transfer observations. |
 | `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; row kinds **covered:** Vue "shows the catalog entry and the tracklist with each track's state". |
 | `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. **Covered:** `search_goldens::{library_stem_strips_every_position_notation, track_keys_are_unchanged_by_the_position_strip}`. |
@@ -125,7 +125,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `transfer-settings` | 1 | Store | M3 | Transfer settings read fresh at use. |
 | `user-facing-failure` | 4 | Golden | M3 | Failure text shown to the user. |
 | `views-and-settings` | 13 | Vue | M5 | Settings page and downloads filter. |
-| `volume-outage` | 10 | Scenario | M3 | Volume offline: nothing fails; heal on return. |
+| `volume-outage` | 10 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals`. |
 | `wantlist-isolation` | 7 | Scenario | M1 | The wantlist is a scope (P4). |
 | `wantlist-sync` | 15 | Scenario | M1, M4 | Wantlist sync (M1); wantlist in the auto scope (M4). |
 | `web-pages-served` | 1 | Delete | — | No HTTP server; Tauri serves the assets. The packaged smoke test (M6) opens the window. |
