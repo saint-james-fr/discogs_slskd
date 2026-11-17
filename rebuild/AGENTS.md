@@ -41,6 +41,8 @@ Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
 | A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
 | A new screen | `web/src/features/<name>/` |
 | A new setting | the typed `Settings` struct |
+| A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
+| A new enum column | a `text_column!` in `core::release::columns` + the matching `CHECK` list |
 
 ## Conventions
 

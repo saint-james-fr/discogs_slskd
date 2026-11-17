@@ -63,7 +63,7 @@ Same app, same job, same look and feel, with the Step 1 changes:
   - `rebuild/` has its own `Cargo.toml` workspace and `web/package.json`; nothing imports across the two apps.
   - At cut-over (M6), today's app moves out (`legacy/` or deleted) and `rebuild/` becomes the root.
 - **KTD2 — Workspace.** `crates/domain`, `crates/core`, `src-tauri`, `web/`, `crates/core/tests/support` (fakes and `World`). Workspace dependencies and lints in the root `Cargo.toml`.
-- **KTD3 — Store.** `rusqlite` (bundled SQLite with FTS5), WAL, one writer thread owning the write connection (runs `handle` and job claims, fed by a bounded channel), a small read pool through `spawn_blocking`. Newtypes and enums implement `ToSql`/`FromSql`; `CHECK` constraints mirror the enums. Migrations: a small versioned runner (numbered SQL files embedded with `include_str!`), no ORM.
+- **KTD3 — Store.** `rusqlite` (bundled SQLite with FTS5), WAL, one writer thread owning the write connection (runs `handle` and job claims, fed by a bounded channel), a small read pool through `spawn_blocking`. `core` maps rows to domain types in explicit per-column functions (the orphan rule rules out `ToSql`/`FromSql` on `domain` types); `CHECK` constraints mirror the enums. Migrations: a small versioned runner (numbered SQL files embedded with `include_str!`), no ORM.
 - **KTD4 — Jobs.** One `jobs` table and one claim query (architecture B5): origin priority, `serial_key`, `run_after`, leases, S11. A decision's jobs are enqueued in the same transaction as the state change. Runner wakes on `Notify` or the earliest `run_after`, never polls. Stepped runner in tests, Tokio-driven runner in the app.
 - **KTD4b — Lifecycle.** One `JoinSet` + root `CancellationToken`, ordered startup, graceful shutdown relying on leases, panics caught per job (architecture B13).
 - **KTD5 — IPC.** Tauri commands + `tauri-specta` bindings; one generated `Notice` enum; a single frontend `notice → query keys` module.
@@ -120,7 +120,7 @@ Later milestones get their own unit breakdown when they start, using what M0 tea
 
 ### U4. Store: schema, migrations, rollup
 
-- Migration runner and the first migration: `releases`, `tracks`, `sources`, `transfers`, `jobs`, `release_history`, `settings`, `peers`; FTS5 table with triggers.
+- Migration runner and the first migration: `releases`, `tracks`, `transfers`, `release_history`, `settings`; FTS5 table with triggers. `jobs` arrives as migration 2 in U5; `sources` and `peers` with the milestones that use them (M2, M3), so no table exists before the code that writes it.
 - `load_release` / `save_release` (one aggregate in, one out), rollup `GROUP BY` query + pure labeling function.
 - **Done when:** fresh-schema = migrations-applied test; save/load round-trips through a property test; rollup labels match the pure function on generated data.
 

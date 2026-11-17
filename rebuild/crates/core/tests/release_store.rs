@@ -1,0 +1,267 @@
+//! Store tests: the one place SQL is arranged and inspected directly.
+#![cfg(test)]
+
+use std::time::Duration;
+
+use domain::{
+    DiscogsId, FailureReason, FileId, HuntState, NeedsYou, PeerName, Position, Release,
+    ReleaseBuilder, ReleaseId, Rollup, Scope, Timestamp, Track, TrackOutcome, Transfer, TransferId,
+    TransferState,
+};
+use dss_core::release::{list_summaries, load_release, save_release};
+use dss_core::store::open_in_memory;
+use proptest::prelude::*;
+use rusqlite::Connection;
+
+fn text() -> impl Strategy<Value = String> {
+    "[a-zA-Z0-9éøß' \"-]{0,12}"
+}
+
+fn scope() -> impl Strategy<Value = Scope> {
+    prop_oneof![
+        Just(Scope::Collection),
+        Just(Scope::Wantlist),
+        Just(Scope::Other)
+    ]
+}
+
+fn timestamp() -> impl Strategy<Value = Timestamp> {
+    (0..2_000_000_000_000_i64).prop_map(Timestamp)
+}
+
+fn outcome() -> impl Strategy<Value = TrackOutcome> {
+    prop_oneof![
+        (
+            0..10_u32,
+            prop::option::of(timestamp()),
+            prop::option::of(prop_oneof![
+                Just(NeedsYou::OnlyBelowFloor),
+                Just(NeedsYou::NotFoundYet)
+            ]),
+        )
+            .prop_map(|(attempts, next_try_at, needs_you)| TrackOutcome::Missing {
+                attempts,
+                next_try_at,
+                needs_you,
+            }),
+        (1..1_000_i64).prop_map(|file| TrackOutcome::Filed { file: FileId(file) }),
+    ]
+}
+
+fn transfer_state() -> impl Strategy<Value = TransferState> {
+    prop_oneof![
+        Just(TransferState::Requested),
+        timestamp().prop_map(|since| TransferState::QueuedAtPeer { since }),
+        (0..u64::from(u32::MAX)).prop_map(|bytes| TransferState::InProgress { bytes }),
+        Just(TransferState::Completed),
+        prop_oneof![
+            Just(FailureReason::PeerOffline),
+            Just(FailureReason::PeerRefused),
+            Just(FailureReason::PeerRefusedNonSharer),
+            Just(FailureReason::QueueTimeout),
+            Just(FailureReason::Stalled),
+            Just(FailureReason::TransferLost),
+            Just(FailureReason::SizeCheckFailed),
+            Just(FailureReason::LibraryWrite),
+            Just(FailureReason::EngineUnreachable),
+        ]
+        .prop_map(TransferState::Failed),
+    ]
+}
+
+type TrackSeed = (
+    bool,
+    String,
+    Option<u32>,
+    bool,
+    TrackOutcome,
+    Vec<(String, TransferState)>,
+);
+
+fn track_seed() -> impl Strategy<Value = TrackSeed> {
+    (
+        any::<bool>(),
+        text(),
+        prop::option::of(0..3_600_000_u32),
+        any::<bool>(),
+        outcome(),
+        prop::collection::vec(("[a-c]{1,2}", transfer_state()), 0..3),
+    )
+}
+
+/// Any reachable release with the given id. Positions come from a small set so two releases share tracks,
+/// which is what exercises updates rather than insert-everything.
+fn release(id: i64) -> impl Strategy<Value = Release> {
+    (
+        prop::option::of(1..1_000_000_i64),
+        text(),
+        text(),
+        scope(),
+        prop::option::of(timestamp()),
+        prop::collection::vec(track_seed(), 6),
+    )
+        .prop_map(move |(discogs, artist, title, scope, hunting, seeds)| {
+            let mut tracks = Vec::new();
+            let mut transfers: Vec<Transfer> = Vec::new();
+            for (index, (present, title, duration, wanted, outcome, seeded)) in
+                seeds.into_iter().enumerate()
+            {
+                if !present {
+                    continue;
+                }
+                let position = Position(format!("P{index}"));
+                let filed = outcome.is_filed();
+                let mut active = false;
+                for (k, (peer, state)) in seeded.into_iter().enumerate() {
+                    let state = if state.is_active() && (filed || active) {
+                        TransferState::Completed
+                    } else {
+                        state
+                    };
+                    active |= state.is_active();
+                    transfers.push(Transfer {
+                        id: TransferId(format!("{id}-{index}-{k}")),
+                        track: position.clone(),
+                        peer: PeerName(peer),
+                        state,
+                    });
+                }
+                tracks.push(Track {
+                    position,
+                    title,
+                    duration: duration.map(|ms| Duration::from_millis(u64::from(ms))),
+                    wanted,
+                    outcome,
+                });
+            }
+            Release {
+                id: ReleaseId(id),
+                discogs: discogs.map(|n| DiscogsId(n * 100 + id)),
+                artist,
+                title,
+                scope,
+                hunt: hunting.map_or(HuntState::NotHunted, |since| HuntState::Hunting { since }),
+                tracks,
+                transfers,
+            }
+        })
+}
+
+fn save_new(conn: &mut Connection, release: &Release) {
+    let tx = conn.transaction().unwrap();
+    save_release(&tx, None, release).unwrap();
+    tx.commit().unwrap();
+}
+
+proptest! {
+    #[test]
+    fn saved_releases_load_back_identical(first in release(1), second in release(1)) {
+        prop_assert_eq!(first.check_invariants(), Ok(()));
+        let mut conn = open_in_memory().unwrap();
+
+        save_new(&mut conn, &first);
+        prop_assert_eq!(load_release(&conn, first.id).unwrap(), Some(first.clone()));
+
+        let tx = conn.transaction().unwrap();
+        save_release(&tx, Some(&first), &second).unwrap();
+        tx.commit().unwrap();
+        prop_assert_eq!(load_release(&conn, second.id).unwrap(), Some(second));
+    }
+
+    #[test]
+    fn rollup_query_agrees_with_rollup_of(releases in prop::collection::vec(any::<u8>(), 1..6)
+        .prop_flat_map(|seeds| (1..=i64::try_from(seeds.len()).unwrap()).map(release).collect::<Vec<_>>()))
+    {
+        let mut conn = open_in_memory().unwrap();
+        for release in &releases {
+            save_new(&mut conn, release);
+        }
+        let summaries = list_summaries(&conn).unwrap();
+        prop_assert_eq!(summaries.len(), releases.len());
+        for summary in summaries {
+            let release = releases.iter().find(|release| release.id == summary.id).unwrap();
+            prop_assert_eq!(summary.rollup, Rollup::of(release));
+        }
+    }
+}
+
+#[test]
+fn an_unchanged_save_writes_nothing_and_one_change_writes_one_row() {
+    let mut conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2", "A3"])
+        .transfer("t1", "A1", "alice", TransferState::Requested)
+        .build()
+        .unwrap();
+    save_new(&mut conn, &release);
+
+    let before = conn.total_changes();
+    save_release(&conn, Some(&release), &release).unwrap();
+    assert_eq!(conn.total_changes(), before);
+
+    let mut changed = release.clone();
+    changed.tracks[1].wanted = false;
+    save_release(&conn, Some(&release), &changed).unwrap();
+    assert_eq!(conn.total_changes(), before + 1);
+}
+
+#[test]
+fn unknown_release_loads_as_none() {
+    let conn = open_in_memory().unwrap();
+    assert_eq!(load_release(&conn, ReleaseId(404)).unwrap(), None);
+}
+
+#[test]
+fn search_index_follows_renames_and_ignores_accents() {
+    let mut conn = open_in_memory().unwrap();
+    let mut release = ReleaseBuilder::new(ReleaseId(1)).build().unwrap();
+    release.artist = "Björk".into();
+    release.title = "Homogenic".into();
+    save_new(&mut conn, &release);
+
+    let matches = |conn: &Connection, query: &str| -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM releases_fts WHERE releases_fts MATCH ?1",
+            [query],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(matches(&conn, "bjork"), 1);
+
+    let mut renamed = release.clone();
+    renamed.title = "Vespertine".into();
+    save_release(&conn, Some(&release), &renamed).unwrap();
+    assert_eq!(matches(&conn, "homogenic"), 0);
+    assert_eq!(matches(&conn, "vespertine"), 1);
+}
+
+#[test]
+fn the_schema_refuses_a_filed_track_without_a_file() {
+    let mut conn = open_in_memory().unwrap();
+    save_new(
+        &mut conn,
+        &ReleaseBuilder::new(ReleaseId(1)).build().unwrap(),
+    );
+    let result = conn.execute(
+        "INSERT INTO tracks (release_id, position, ordinal, title, wanted, outcome) VALUES (1, 'A1', 0, 't', 1, 'filed')",
+        [],
+    );
+    assert!(result.is_err());
+}
+
+#[test]
+fn the_schema_refuses_two_active_transfers_for_one_track() {
+    let mut conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1"])
+        .transfer("t1", "A1", "alice", TransferState::Requested)
+        .build()
+        .unwrap();
+    save_new(&mut conn, &release);
+    let result = conn.execute(
+        "INSERT INTO transfers (id, release_id, position, ordinal, peer, state) VALUES ('t2', 1, 'A1', 1, 'bob', 'requested')",
+        [],
+    );
+    assert!(result.is_err());
+}

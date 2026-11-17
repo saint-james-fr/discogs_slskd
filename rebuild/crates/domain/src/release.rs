@@ -121,6 +121,13 @@ impl TrackOutcome {
     pub fn is_filed(&self) -> bool {
         matches!(self, Self::Filed { .. })
     }
+
+    pub fn needs_you(&self) -> Option<NeedsYou> {
+        match self {
+            Self::Missing { needs_you, .. } => *needs_you,
+            Self::Filed { .. } => None,
+        }
+    }
 }
 
 impl Release {

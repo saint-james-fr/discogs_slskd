@@ -5,6 +5,7 @@ mod decide;
 mod decision;
 mod input;
 mod release;
+mod rollup;
 mod values;
 
 pub use builder::ReleaseBuilder;
@@ -15,4 +16,5 @@ pub use release::{
     FailureReason, HuntState, InvariantViolation, NeedsYou, Release, Scope, Track, TrackOutcome,
     Transfer, TransferState,
 };
+pub use rollup::{ReleaseStatus, Rollup};
 pub use values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};

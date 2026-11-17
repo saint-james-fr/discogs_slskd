@@ -11,7 +11,7 @@ data/
 !tests/fixtures/*.csv
 
 # Packaged app output.
-release/
+/release/
 
 # impeccable ephemeral output (see impeccable README)
 .impeccable/config.local.json
