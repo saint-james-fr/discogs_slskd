@@ -33,7 +33,7 @@ scratch:
     until curl -sf http://127.0.0.1:5273 >/dev/null; do sleep 0.2; done
     cargo run -p darksoulseek --features scratch
 
-# Regenerate the TypeScript IPC bindings from src-tauri/src/ipc.rs.
+# Regenerate the TypeScript IPC bindings from src-tauri/src/ipc/.
 bindings:
     cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 

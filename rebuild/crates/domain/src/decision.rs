@@ -33,6 +33,12 @@ pub enum JobPayload {
         release: ReleaseId,
         transfers: Vec<TransferId>,
     },
+    /// Lists the Discogs collection then the wantlist, newest additions first. Incremental stops at the first
+    /// page that changes nothing; full walks every page and fetches every known tracklist again. Enqueued by the
+    /// app (onboarding, launch, the user), never by `decide`.
+    DiscogsSync {
+        full: bool,
+    },
 }
 
 /// One line of the release timeline (S6).
@@ -89,11 +95,13 @@ impl Decision {
 }
 
 impl JobPayload {
-    pub fn release(&self) -> ReleaseId {
+    /// The release the job works for; `None` for app-wide jobs.
+    pub const fn release(&self) -> Option<ReleaseId> {
         match self {
             Self::FetchRelease { release, .. }
             | Self::ReleaseSearch { release }
-            | Self::CancelTransfers { release, .. } => *release,
+            | Self::CancelTransfers { release, .. } => Some(*release),
+            Self::DiscogsSync { .. } => None,
         }
     }
 }

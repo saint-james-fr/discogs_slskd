@@ -146,7 +146,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | planned |
 | 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token` | Scenario | M1 | **covered** |
 | 1.5 Preferences: quality floor, auto stages off by default | `onboarding_preferences_default_auto_off` | Vue | M1 | planned |
-| 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | planned |
+| 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | **covered** |
 | 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | planned |
 | 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M2 | planned |
 | 1.9 Secrets never reach the webview | `settings_view_has_no_secrets` | Scenario | M1 | **covered** |
@@ -155,10 +155,10 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 2.3 Menu: engine start/stop, quit, open folders | `menu_actions` | Vue | M5 | planned |
 | 2.4 ffmpeg is bundled; nothing to install | packaged smoke | Bench | M6 | planned |
 | 2.5 Unsigned macOS and Windows builds with data in the platform folder | packaged smoke on both targets | Bench | M6 | planned |
-| 3.1 Incremental sync and enrich at every launch, without blocking (P2) | `launch_sync_adds_only_new_releases` | Scenario | M1 | planned |
-| 3.2 A forced full sync finds old additions | `full_sync_walks_every_page` | Scenario | M1 | planned |
-| 3.3 Releases removed from Discogs are kept | `resync_never_deletes` | Scenario | M1 | planned |
-| 3.4 Wantlist synced in the same pass, shown as a scope (P4) | `wantlist_is_a_scope` | Scenario | M1 | planned |
+| 3.1 Incremental sync and enrich at every launch, without blocking (P2) | `launch_sync_adds_only_new_releases` | Scenario | M1 | **covered** |
+| 3.2 A forced full sync finds old additions and refreshes tracklists | `full_sync_walks_every_page`, `full_sync_refreshes_tracklists` | Scenario | M1 | **covered** |
+| 3.3 Releases removed from Discogs are kept | `resync_never_deletes` | Scenario | M1 | **covered** |
+| 3.4 Wantlist synced in the same pass, shown as a scope (P4) | `wantlist_is_a_scope` | Scenario | M1 | **covered** |
 | 3.5 Resync keeps what the user unticked and adds new tracks | `resyncing_keeps_what_the_user_unticked_and_adds_new_tracks` | Scenario | M0 | **covered** |
 | 4.1 Library list with facets and sort keys | `LibraryList` filters and sort | Vue + Store | M1 | planned (plain list covered) |
 | 4.2 URL is state; Back works | `library_url_round_trip` | Vue | M1 | planned |
@@ -205,7 +205,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 13.3 "Not the release you meant?" picks another Discogs release | `manual_search_repick` | Scenario | M5 | planned |
 | 13.4 Recent manual searches | `recent_manual_searches` | Vue | M5 | planned |
 | 14.1 Settings read fresh; secrets returned as booleans | `settings_apply_without_restart` | Scenario | M5 | planned |
-| 14.2 Discogs actions disabled when not configured | `discogs_actions_need_a_token` | Scenario | M1 | planned |
+| 14.2 Discogs actions disabled when not configured | `discogs_actions_need_a_token` | Scenario | M1 | **covered** |
 | 14.3 Library tools: find duplicates, retag and rename (P9, P10) | `retag_and_rename_library` | Scenario | M5 | planned |
 | 14.4 Connections: engine reachability, port, folder alignment | `ConnectionsPanel` | Vue | M5 | planned |
 | 14.5 Danger zone: clear searches, cancel transfers, stop automation | `danger_zone_actions` | Scenario | M5 | planned |

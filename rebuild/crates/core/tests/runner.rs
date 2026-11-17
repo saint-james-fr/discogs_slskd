@@ -163,7 +163,9 @@ impl JobExecutor for PanicsOnSearch {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match job.payload {
             JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
-            JobPayload::FetchRelease { .. } | JobPayload::CancelTransfers { .. } => Ok(()),
+            JobPayload::FetchRelease { .. }
+            | JobPayload::CancelTransfers { .. }
+            | JobPayload::DiscogsSync { .. } => Ok(()),
         }
     }
 }
@@ -193,7 +195,9 @@ impl JobExecutor for PanicsOnSearchReportsCancel {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match job.payload {
             JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
-            payload @ (JobPayload::FetchRelease { .. } | JobPayload::CancelTransfers { .. }) => {
+            payload @ (JobPayload::FetchRelease { .. }
+            | JobPayload::CancelTransfers { .. }
+            | JobPayload::DiscogsSync { .. }) => {
                 self.finished.send(payload).unwrap();
                 Ok(())
             }

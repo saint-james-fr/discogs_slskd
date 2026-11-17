@@ -44,6 +44,20 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             dedupe_key: None,
             max_attempts: 5,
         },
+        // Separate keys: a full sync asked for while an incremental one is queued must not be swallowed by it.
+        JobPayload::DiscogsSync { full } => JobMeta {
+            slot_group: DISCOGS,
+            serial_key: None,
+            dedupe_key: Some(
+                if *full {
+                    "discogs-sync:full"
+                } else {
+                    "discogs-sync:incremental"
+                }
+                .to_owned(),
+            ),
+            max_attempts: 5,
+        },
     }
 }
 
@@ -67,6 +81,7 @@ mod tests {
                 release: ReleaseId(1),
                 transfers: Vec::new(),
             },
+            JobPayload::DiscogsSync { full: true },
         ];
         for payload in &payloads {
             let group = meta(payload).slot_group;

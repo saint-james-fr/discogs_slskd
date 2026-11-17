@@ -54,6 +54,15 @@ impl App {
         listed: ListedRelease,
         origin: Origin,
     ) -> Result<ReleaseId, HandleError> {
+        Ok(self.list(listed, origin).await?.release)
+    }
+
+    /// `list_release`, also saying whether the listing changed anything (how a sync knows a page held news).
+    pub(crate) async fn list(
+        &self,
+        listed: ListedRelease,
+        origin: Origin,
+    ) -> Result<Committed, HandleError> {
         self.decide_and_write(origin, move |conn| {
             let before = match release_for_discogs(conn, &listed)? {
                 Some(id) => load_release(conn, id)?.ok_or(HandleError::UnknownRelease(id))?,
@@ -71,7 +80,7 @@ impl App {
         &self,
         origin: Origin,
         load: impl FnOnce(&Connection) -> Result<(Release, Input), HandleError> + Send + 'static,
-    ) -> Result<ReleaseId, HandleError> {
+    ) -> Result<Committed, HandleError> {
         let clock = Arc::clone(self.clock());
         let announcer = self.announcer();
         self.writer()
@@ -83,7 +92,7 @@ impl App {
                     write(conn, &before, &decision, origin, now)
                 })?;
                 announcer.committed(committed);
-                Ok(committed.release)
+                Ok(committed)
             })
             .await
             .map_err(StoreError::from)?

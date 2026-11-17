@@ -100,6 +100,8 @@ pub fn builder() -> Builder<Wry> {
             settings::get_settings,
             settings::save_folders,
             settings::connect_discogs,
+            settings::disconnect_discogs,
+            settings::sync_discogs,
             settings::save_preferences,
             settings::finish_onboarding,
         ])

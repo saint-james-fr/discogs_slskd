@@ -108,6 +108,22 @@ pub(super) async fn connect_discogs(
 
 #[tauri::command]
 #[specta::specta]
+pub(super) async fn disconnect_discogs(app: State<'_, App>) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.disconnect_discogs().await?))
+}
+
+/// Queues a Discogs sync; `full` also refetches every tracklist. Releases arrive as notices.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn sync_discogs(
+    app: State<'_, App>,
+    full: bool,
+) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.sync_discogs(full).await?))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(super) async fn save_preferences(
     app: State<'_, App>,
     preferences: PreferencesDto,

@@ -61,7 +61,7 @@ pub fn enqueue(
              RETURNING id",
             named_params! {
                 ":kind": kind,
-                ":release_id": payload.release().0,
+                ":release_id": payload.release().map(|release| release.0),
                 ":payload": encoded.to_string(),
                 ":origin": origin_to_sql(origin),
                 ":priority": priority(origin),

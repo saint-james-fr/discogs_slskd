@@ -5,14 +5,15 @@ mod store;
 
 use std::path::PathBuf;
 
-use domain::QualityTier;
+use domain::{JobPayload, QualityTier};
 
 pub(crate) use self::store::read_settings;
 use self::store::{
-    Change, discogs_change, folder_changes, onboarding_done_change, preference_changes,
+    Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
 };
 use crate::app::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken};
+use crate::jobs::Origin;
 use crate::secrets::{SecretError, SecretKey};
 use crate::store::StoreError;
 
@@ -127,8 +128,43 @@ impl App {
         let secret = token.to_owned();
         self.with_secrets(move |secrets| secrets.set(SecretKey::DiscogsToken, &secret))
             .await?;
-        self.write_settings(vec![discogs_change(&username)]).await?;
+        self.write_settings(vec![discogs_change(Some(&username))])
+            .await?;
         self.settings().await
+    }
+
+    /// Forgets the token and the account. Releases stay; Discogs jobs fail until Discogs is connected again.
+    pub async fn disconnect_discogs(&self) -> Result<SettingsView, SettingsError> {
+        self.with_secrets(|secrets| secrets.delete(SecretKey::DiscogsToken))
+            .await?;
+        self.write_settings(vec![discogs_change(None)]).await?;
+        self.settings().await
+    }
+
+    /// "Sync now". A full sync also refetches every tracklist.
+    pub async fn sync_discogs(&self, full: bool) -> Result<SettingsView, SettingsError> {
+        let view = self.settings().await?;
+        if !view.discogs_connected {
+            return Err(SettingsError::DiscogsMissing);
+        }
+        self.enqueue_with(Vec::new(), JobPayload::DiscogsSync { full }, Origin::User)
+            .await?;
+        Ok(view)
+    }
+
+    /// At every launch once onboarding is done: an incremental sync in the background, so new Discogs
+    /// additions show up without the user asking (3.1).
+    pub async fn on_launch(&self) -> Result<(), SettingsError> {
+        let view = self.settings().await?;
+        if view.settings.onboarding_done && view.discogs_connected {
+            self.enqueue_with(
+                Vec::new(),
+                JobPayload::DiscogsSync { full: false },
+                Origin::Background,
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     pub async fn save_preferences(
@@ -140,7 +176,7 @@ impl App {
         self.settings().await
     }
 
-    /// Ends onboarding once the folders and Discogs are set.
+    /// Ends onboarding once the folders and Discogs are set, and starts the first full sync (1.6).
     pub async fn finish_onboarding(&self) -> Result<SettingsView, SettingsError> {
         let view = self.settings().await?;
         if view.settings.folders.is_none() {
@@ -149,13 +185,36 @@ impl App {
         if !view.discogs_connected {
             return Err(SettingsError::DiscogsMissing);
         }
-        self.write_settings(vec![onboarding_done_change()]).await?;
+        self.enqueue_with(
+            vec![onboarding_done_change()],
+            JobPayload::DiscogsSync { full: true },
+            Origin::Background,
+        )
+        .await?;
         self.settings().await
     }
 
     async fn write_settings(&self, changes: Vec<Change>) -> Result<(), StoreError> {
         self.writer()
-            .call(move |conn| store::write(conn, &changes))
+            .call(move |conn| store::write(conn, &changes, None))
             .await?
+            .map(drop)
+    }
+
+    async fn enqueue_with(
+        &self,
+        changes: Vec<Change>,
+        job: JobPayload,
+        origin: Origin,
+    ) -> Result<(), StoreError> {
+        let follow_up: FollowUp = (job, origin, self.clock().now());
+        let enqueued = self
+            .writer()
+            .call(move |conn| store::write(conn, &changes, Some(&follow_up)))
+            .await??;
+        if enqueued {
+            self.announcer().enqueued();
+        }
+        Ok(())
     }
 }

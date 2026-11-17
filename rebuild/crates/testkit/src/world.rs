@@ -205,6 +205,13 @@ impl World {
             .record(self.clock.now(), "clock", format!("advanced {by:?}"));
     }
 
+    /// The app starting again: the launch sync is queued and the queue drains. Returns what ran.
+    pub fn launch(&mut self) -> Vec<JobPayload> {
+        self.runtime.block_on(self.app.on_launch()).expect("launch");
+        self.timeline.record(self.clock.now(), "app", "launched");
+        self.run_until_idle()
+    }
+
     pub fn settings(&self) -> SettingsView {
         self.runtime
             .block_on(self.app.settings())
@@ -336,6 +343,26 @@ impl User<'_> {
         self.world.settings_command("connect Discogs", async move {
             app.connect_discogs(&*discogs, &token).await
         })
+    }
+
+    pub fn disconnect_discogs(self) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world
+            .settings_command("disconnect Discogs", async move {
+                app.disconnect_discogs().await
+            })
+    }
+
+    /// "Sync now". Only queues the sync; `run_until_idle` runs it.
+    pub fn sync_discogs(self, full: bool) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        let label = if full {
+            "full Discogs sync"
+        } else {
+            "Discogs sync"
+        };
+        self.world
+            .settings_command(label, async move { app.sync_discogs(full).await })
     }
 
     pub fn save_folders(self, folders: Folders) -> Result<SettingsView, SettingsError> {

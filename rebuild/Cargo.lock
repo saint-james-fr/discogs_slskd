@@ -622,6 +622,7 @@ dependencies = [
  "dss-testkit",
  "keyring",
  "serde",
+ "serde_json",
  "specta",
  "specta-typescript",
  "tauri",

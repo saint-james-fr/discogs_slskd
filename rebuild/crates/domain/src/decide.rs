@@ -70,7 +70,11 @@ fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected>
 
     let mut next = release.clone();
     next.discogs = Some(listed.discogs);
-    next.catalog.clone_from(&listed.catalog);
+    // List pages and release pages describe the same release slightly differently (cover sizes, for one). Once
+    // fetched, the release page wins; a full sync refetches it, which is how Discogs edits arrive.
+    if !release.tracklist_fetched {
+        next.catalog.clone_from(&listed.catalog);
+    }
     next.scope = release.scope.merge(listed.scope);
     if next.scope == listed.scope && listed.added_at.is_some() {
         next.added_at = listed.added_at;
@@ -376,12 +380,41 @@ mod tests {
     }
 
     #[test]
-    fn listing_with_new_metadata_records_the_change() {
+    fn listing_before_the_fetch_takes_new_metadata() {
+        let first = decide(
+            &Release::empty(ReleaseId(1)),
+            list_input(Scope::Collection),
+            &NOW,
+        )
+        .unwrap();
+        let mut renamed = listed(Scope::Collection);
+        renamed.catalog = catalog("Album (Remastered)");
+        let d = decide(
+            &first.release,
+            Input::ReleaseListed(Box::new(renamed)),
+            &NOW,
+        )
+        .unwrap();
+        assert_eq!(d.release.catalog.title, "Album (Remastered)");
+        assert_eq!(d.history, [History::CatalogChanged]);
+    }
+
+    #[test]
+    fn listing_after_the_fetch_keeps_the_fetched_metadata() {
         let release = synced(&["A1"]);
         let mut renamed = listed(Scope::Collection);
         renamed.catalog = catalog("Album (Remastered)");
         let d = decide(&release, Input::ReleaseListed(Box::new(renamed)), &NOW).unwrap();
-        assert_eq!(d.release.catalog.title, "Album (Remastered)");
+        assert!(d.is_noop(&release));
+    }
+
+    #[test]
+    fn a_new_date_added_is_recorded() {
+        let release = synced(&["A1"]);
+        let mut readded = listed(Scope::Collection);
+        readded.added_at = Some(Timestamp(800));
+        let d = decide(&release, Input::ReleaseListed(Box::new(readded)), &NOW).unwrap();
+        assert_eq!(d.release.added_at, Some(Timestamp(800)));
         assert_eq!(d.history, [History::CatalogChanged]);
         assert!(d.jobs.is_empty());
     }

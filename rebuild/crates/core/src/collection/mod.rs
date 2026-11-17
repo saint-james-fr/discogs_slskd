@@ -3,6 +3,7 @@
 mod http;
 mod parse;
 mod payload;
+mod sync;
 
 use std::fmt;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use domain::{DiscogsId, FetchedRelease, ListedRelease};
 
 pub use self::http::HttpDiscogs;
+pub(crate) use self::sync::SyncRun;
 use crate::jobs::JobError;
 
 /// What the app reads from Discogs: `HttpDiscogs` in the app, `FakeDiscogs` in tests. The token

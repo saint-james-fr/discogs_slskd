@@ -162,7 +162,7 @@ fn input_strategy() -> impl Strategy<Value = Input> {
 
 /// What each job kind may ask for, given the state before and after. Exhaustive so a new job kind has to answer.
 fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), TestCaseError> {
-    prop_assert_eq!(job.release(), before.id);
+    prop_assert_eq!(job.release(), Some(before.id));
     match job {
         JobPayload::FetchRelease { discogs, .. } => {
             prop_assert!(!after.tracklist_fetched, "fetched a tracklist twice");
@@ -173,6 +173,9 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
                 after.wanted_missing().next().is_some(),
                 "searched with nothing missing"
             );
+        }
+        JobPayload::DiscogsSync { .. } => {
+            prop_assert!(false, "decide asked for a Discogs sync");
         }
         JobPayload::CancelTransfers { transfers, .. } => {
             for id in transfers {

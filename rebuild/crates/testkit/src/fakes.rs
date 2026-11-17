@@ -66,6 +66,11 @@ impl FakeDiscogs {
         state.insert_release(release);
     }
 
+    /// Changes what Discogs answers for the release (its page), without moving it in any list.
+    pub fn edit(&self, release: &DiscogsRelease) {
+        self.state().insert_release(release);
+    }
+
     /// Removes the release from both lists, as when the user deletes it on Discogs. It stays fetchable.
     pub fn remove(&self, discogs: DiscogsId) {
         let mut state = self.state();

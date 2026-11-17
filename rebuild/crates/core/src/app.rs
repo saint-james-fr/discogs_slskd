@@ -47,6 +47,11 @@ impl Announcer {
             self.wake_jobs.notify_one();
         }
     }
+
+    /// For jobs enqueued outside `handle` (syncs, refetches), once their transaction committed.
+    pub(crate) fn enqueued(&self) {
+        self.wake_jobs.notify_one();
+    }
 }
 
 impl App {

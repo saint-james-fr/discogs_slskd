@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use domain::QualityTier;
+use domain::{JobPayload, QualityTier, Timestamp};
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use super::{Folders, Preferences, Settings};
+use crate::jobs::{Origin, enqueue};
 use crate::store::{StoreError, text_column};
 
 const DOWNLOADS: &str = "folders.downloads";
@@ -64,7 +65,15 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
     })
 }
 
-pub(super) fn write(conn: &mut Connection, changes: &[Change]) -> Result<(), StoreError> {
+/// A job to enqueue with the settings change, in the same transaction.
+pub(super) type FollowUp = (JobPayload, Origin, Timestamp);
+
+/// Returns whether the follow-up was enqueued (it may already be queued).
+pub(super) fn write(
+    conn: &mut Connection,
+    changes: &[Change],
+    follow_up: Option<&FollowUp>,
+) -> Result<bool, StoreError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     for (key, value) in changes {
         match value {
@@ -76,8 +85,12 @@ pub(super) fn write(conn: &mut Connection, changes: &[Change]) -> Result<(), Sto
             None => tx.execute("DELETE FROM settings WHERE key = ?1", [key])?,
         };
     }
+    let enqueued = match follow_up {
+        Some((job, origin, now)) => enqueue(&tx, job, *origin, *now)?.is_some(),
+        None => false,
+    };
     tx.commit()?;
-    Ok(())
+    Ok(enqueued)
 }
 
 /// `save_folders` refuses a path that is not UTF-8 before it gets here.
@@ -90,8 +103,8 @@ pub(super) fn folder_changes(folders: &Folders) -> [Change; 3] {
     ]
 }
 
-pub(super) fn discogs_change(username: &str) -> Change {
-    (DISCOGS_USERNAME, Some(username.to_owned()))
+pub(super) fn discogs_change(username: Option<&str>) -> Change {
+    (DISCOGS_USERNAME, username.map(str::to_owned))
 }
 
 pub(super) fn onboarding_done_change() -> Change {

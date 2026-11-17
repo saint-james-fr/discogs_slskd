@@ -15,6 +15,9 @@ export const commands = {
 	/**  Creates the folders that don't exist yet, then stores them. */
 	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
 	connectDiscogs: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("connect_discogs", { token }, options),
+	disconnectDiscogs: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("disconnect_discogs", undefined, options),
+	/**  Queues a Discogs sync; `full` also refetches every tracklist. Releases arrive as notices. */
+	syncDiscogs: (full: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("sync_discogs", { full }, options),
 	savePreferences: (preferences: PreferencesDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_preferences", { preferences }, options),
 	finishOnboarding: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("finish_onboarding", undefined, options),
 };
@@ -118,6 +121,8 @@ export type MockCommandHandlers = {
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
     connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
+    disconnectDiscogs: () => SettingsDto | Promise<SettingsDto>,
+    syncDiscogs: (args: { full: boolean }) => SettingsDto | Promise<SettingsDto>,
     savePreferences: (args: { preferences: PreferencesDto }) => SettingsDto | Promise<SettingsDto>,
     finishOnboarding: () => SettingsDto | Promise<SettingsDto>,
 };
@@ -151,6 +156,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
             case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);
+            case "disconnect_discogs": return mockCommandHandler(mockHandlers.disconnectDiscogs, "disconnect_discogs", args);
+            case "sync_discogs": return mockCommandHandler(mockHandlers.syncDiscogs, "sync_discogs", args);
             case "save_preferences": return mockCommandHandler(mockHandlers.savePreferences, "save_preferences", args);
             case "finish_onboarding": return mockCommandHandler(mockHandlers.finishOnboarding, "finish_onboarding", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
