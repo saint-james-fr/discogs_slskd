@@ -29,6 +29,7 @@ anyhow = "1"
 domain.workspace = true
 dss-core.workspace = true
 dss-testkit = { workspace = true, optional = true }
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
 serde.workspace = true
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 specta-typescript = "0.0.15"

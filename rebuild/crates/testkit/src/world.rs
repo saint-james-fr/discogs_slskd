@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::fakes::{FakeDiscogs, Recorded, RecordedEngine};
+use crate::fakes::{FakeDiscogs, MemorySecrets, Recorded, RecordedEngine};
 use crate::fixtures::DiscogsRelease;
 use crate::timeline::Timeline;
 
@@ -52,7 +52,11 @@ impl World {
         let (writer, _thread) =
             Writer::spawn(open_in_memory().expect("in-memory store")).expect("writer thread");
         let clock = Arc::new(ManualClock::new(START));
-        let app = App::new(writer, Arc::clone(&clock) as Arc<dyn Clock>);
+        let app = App::new(
+            writer,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::new(MemorySecrets::with_discogs_token()),
+        );
         let discogs = Arc::new(FakeDiscogs::default());
         let (executor, ran) = Recorded::new(Executor::new(
             app.clone(),

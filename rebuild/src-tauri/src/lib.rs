@@ -1,6 +1,8 @@
 //! Composition root: the only place real adapters are built and long-lived tasks are started.
 
 pub mod ipc;
+#[cfg(not(feature = "scratch"))]
+mod keychain;
 #[cfg(feature = "scratch")]
 mod scratch;
 
@@ -9,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
 use dss_core::clock::SystemClock;
+use dss_core::secrets::SecretStore;
 use dss_core::store::{Readers, Writer, open};
 use dss_core::{App, Notice as CoreNotice};
 use tauri::async_runtime::JoinHandle;
@@ -62,7 +65,8 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
     info!(db = %db_path.display(), "opening store");
 
     let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
-    let app = App::new(writer, Arc::new(SystemClock)).with_readers(Readers::new(&db_path));
+    let app =
+        App::new(writer, Arc::new(SystemClock), secrets()).with_readers(Readers::new(&db_path));
     handle.manage(app.clone());
 
     let lifecycle = Lifecycle::default();
@@ -102,6 +106,17 @@ fn shut_down(handle: &AppHandle) {
     {
         warn!(%failure, "background tasks did not stop cleanly");
     }
+}
+
+/// Scratch never touches the user's keychain; its fake Discogs accepts the token it starts with.
+#[cfg(feature = "scratch")]
+fn secrets() -> Arc<dyn SecretStore> {
+    Arc::new(dss_testkit::MemorySecrets::with_discogs_token())
+}
+
+#[cfg(not(feature = "scratch"))]
+fn secrets() -> Arc<dyn SecretStore> {
+    Arc::new(keychain::Keychain)
 }
 
 #[cfg(feature = "scratch")]

@@ -6,6 +6,7 @@ pub mod collection;
 mod executor;
 pub mod jobs;
 pub mod release;
+pub mod secrets;
 pub mod store;
 #[cfg(feature = "testing")]
 pub mod testing;

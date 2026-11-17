@@ -5,8 +5,10 @@ use rusqlite::Connection;
 use tokio::sync::{Notify, broadcast};
 
 use crate::clock::Clock;
+use crate::collection::DiscogsToken;
 use crate::jobs::{JobExecutor, Runner, RunnerConfig};
 use crate::release::Committed;
+use crate::secrets::{SecretError, SecretKey, SecretStore};
 use crate::store::{Readers, StoreError, Writer};
 
 /// What the UI hears about. Sent after commit, so a listener never sees a change that rolls back.
@@ -24,6 +26,7 @@ pub struct App {
     writer: Writer,
     readers: Option<Arc<Readers>>,
     clock: Arc<dyn Clock>,
+    secrets: Arc<dyn SecretStore>,
     announcer: Announcer,
 }
 
@@ -49,11 +52,12 @@ impl Announcer {
 impl App {
     /// Reads go through the writer until `with_readers` is called (an in-memory database has no second
     /// connection to read from).
-    pub fn new(writer: Writer, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(writer: Writer, clock: Arc<dyn Clock>, secrets: Arc<dyn SecretStore>) -> Self {
         Self {
             writer,
             readers: None,
             clock,
+            secrets,
             announcer: Announcer {
                 notices: broadcast::Sender::new(NOTICE_BUFFER),
                 wake_jobs: Arc::new(Notify::new()),
@@ -81,6 +85,15 @@ impl App {
 
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
+    }
+
+    /// The Discogs token, read from the keychain now: a token changed in Settings applies to the next call.
+    pub async fn discogs_token(&self) -> Result<Option<DiscogsToken>, SecretError> {
+        let secrets = Arc::clone(&self.secrets);
+        let token = tokio::task::spawn_blocking(move || secrets.get(SecretKey::DiscogsToken))
+            .await
+            .map_err(|error| SecretError(error.to_string()))??;
+        Ok(token.map(DiscogsToken::new))
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Notice> {

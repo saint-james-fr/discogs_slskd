@@ -11,12 +11,16 @@ use dss_core::release::HandleError;
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::testing::{load_release, with_connection};
 use dss_core::{App, Notice};
-use dss_testkit::{DiscogsRelease, release};
+use dss_testkit::{DiscogsRelease, MemorySecrets, release};
 use tokio::sync::broadcast::Receiver;
 
 fn app() -> App {
     let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
-    App::new(writer, Arc::new(ManualClock::new(Timestamp(1_000_000))))
+    App::new(
+        writer,
+        Arc::new(ManualClock::new(Timestamp(1_000_000))),
+        Arc::new(MemorySecrets::default()),
+    )
 }
 
 fn fixture(positions: &[&str]) -> DiscogsRelease {

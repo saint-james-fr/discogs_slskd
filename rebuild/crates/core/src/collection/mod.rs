@@ -1,18 +1,74 @@
-//! The Discogs side of the app: the port to Discogs and the jobs that read it.
+//! The Discogs side of the app: the port to Discogs, its HTTP adapter, and the jobs that read it.
 
+mod http;
+mod parse;
+mod payload;
+
+use std::fmt;
 use std::time::Duration;
 
-use domain::{DiscogsId, FetchedRelease};
+use domain::{DiscogsId, FetchedRelease, ListedRelease};
 
+pub use self::http::HttpDiscogs;
 use crate::jobs::JobError;
 
-/// What the app reads from Discogs. The HTTP adapter is built in `src-tauri`; tests use `FakeDiscogs`.
+/// What the app reads from Discogs: `HttpDiscogs` in the app, `FakeDiscogs` in tests. The token
+/// comes with every call, read from the keychain at use time, so a reconnected account applies at once.
 pub trait Discogs: Send + Sync + 'static {
+    /// The account the token belongs to. How onboarding checks a token.
+    fn identity(
+        &self,
+        token: &DiscogsToken,
+    ) -> impl Future<Output = Result<String, DiscogsError>> + Send;
+
+    /// One page of a user's collection or wantlist, newest additions first.
+    fn page(
+        &self,
+        token: &DiscogsToken,
+        username: &str,
+        list: DiscogsList,
+        page: u32,
+    ) -> impl Future<Output = Result<Page, DiscogsError>> + Send;
+
     /// One release with its tracklist.
     fn release(
         &self,
+        token: &DiscogsToken,
         id: DiscogsId,
     ) -> impl Future<Output = Result<FetchedRelease, DiscogsError>> + Send;
+}
+
+/// A Discogs personal access token. Its `Debug` never shows the value.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DiscogsToken(String);
+
+impl DiscogsToken {
+    pub fn new(token: impl Into<String>) -> Self {
+        Self(token.into())
+    }
+
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for DiscogsToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DiscogsToken(…)")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DiscogsList {
+    Collection,
+    Wantlist,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub releases: Vec<ListedRelease>,
+    /// How many pages the list has; pages count from 1.
+    pub pages: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

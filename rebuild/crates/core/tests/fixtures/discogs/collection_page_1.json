@@ -1,0 +1,242 @@
+{
+ "pagination": {
+  "page": 1,
+  "pages": 2,
+  "per_page": 4,
+  "items": 6,
+  "urls": {
+   "next": "https://api.discogs.com/users/example/collection/folders/0/releases?page=2&per_page=4"
+  }
+ },
+ "releases": [
+  {
+   "id": 1873013,
+   "instance_id": 11,
+   "date_added": "2024-05-02T09:15:00-07:00",
+   "rating": 5,
+   "folder_id": 1,
+   "basic_information": {
+    "id": 1873013,
+    "master_id": 10362,
+    "master_url": "https://api.discogs.com/masters/10362",
+    "resource_url": "https://api.discogs.com/releases/1873013",
+    "thumb": "https://i.discogs.com/r9Anyhs7ZGkP94yyij_JBYE-fgH7Cl4j6fG-OP1QLdc/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTE4NzMw/MTMtMTY2NzIwODk0/MC01NTc3LmpwZWc.jpeg",
+    "cover_image": "https://i.discogs.com/9TFRqx1yW7EkC71l42QR2UEjnSWzcXT5TGDsfWxT4xE/rs:fit/g:sm/q:90/h:600/w:597/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTE4NzMw/MTMtMTY2NzIwODk0/MC01NTc3LmpwZWc.jpeg",
+    "title": "The Dark Side Of The Moon",
+    "year": 1973,
+    "formats": [
+     {
+      "name": "Vinyl",
+      "qty": "1",
+      "descriptions": [
+       "LP",
+       "Album",
+       "Stereo"
+      ],
+      "text": "Gatefold Sleeve, 1st Pressing"
+     }
+    ],
+    "labels": [
+     {
+      "name": "Harvest",
+      "catno": "SHVL 804",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": 2564,
+      "resource_url": "https://api.discogs.com/labels/2564"
+     },
+     {
+      "name": "Harvest",
+      "catno": "1E 064 o 05249",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": 2564,
+      "resource_url": "https://api.discogs.com/labels/2564"
+     }
+    ],
+    "artists": [
+     {
+      "name": "Pink Floyd",
+      "anv": "",
+      "join": "",
+      "role": "",
+      "tracks": "",
+      "id": 45467,
+      "resource_url": "https://api.discogs.com/artists/45467"
+     }
+    ],
+    "genres": [
+     "Rock"
+    ],
+    "styles": [
+     "Prog Rock",
+     "Psychedelic Rock"
+    ]
+   }
+  },
+  {
+   "id": 1135862,
+   "instance_id": 12,
+   "date_added": "2023-01-19T14:19:11-08:00",
+   "rating": 0,
+   "folder_id": 1,
+   "basic_information": {
+    "id": 1135862,
+    "master_id": 1127917,
+    "master_url": "https://api.discogs.com/masters/1127917",
+    "resource_url": "https://api.discogs.com/releases/1135862",
+    "thumb": "https://i.discogs.com/ns5du-YickVf1x9LaRodb3cHGLtiCMnOfmzfkLuuGx8/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTExMzU4/NjItMTE5NDk0Nzc1/NS5qcGVn.jpeg",
+    "cover_image": "https://i.discogs.com/v8NXKsU01k_3oCfTvTg7qTpeApk57sjLT0emf4Y-Myk/rs:fit/g:sm/q:90/h:457/w:455/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTExMzU4/NjItMTE5NDk0Nzc1/NS5qcGVn.jpeg",
+    "title": "Magical Eclipse",
+    "year": 2004,
+    "formats": [
+     {
+      "name": "CD",
+      "qty": "1",
+      "descriptions": [
+       "Reissue"
+      ]
+     }
+    ],
+    "labels": [
+     {
+      "name": "New World Music",
+      "catno": "NWCD 474",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": 13755,
+      "resource_url": "https://api.discogs.com/labels/13755"
+     }
+    ],
+    "artists": [
+     {
+      "name": "Pia (3)",
+      "anv": "",
+      "join": "",
+      "role": "",
+      "tracks": "",
+      "id": 634333,
+      "resource_url": "https://api.discogs.com/artists/634333"
+     }
+    ],
+    "genres": [
+     "Pop",
+     "Folk, World, & Country"
+    ],
+    "styles": [
+     "New Age",
+     "Religious",
+     "Ambient"
+    ]
+   }
+  },
+  {
+   "id": 744914,
+   "instance_id": 13,
+   "date_added": "2022-12-01T00:00:00+00:00",
+   "rating": 0,
+   "folder_id": 1,
+   "basic_information": {
+    "id": 744914,
+    "master_id": 0,
+    "master_url": null,
+    "resource_url": "https://api.discogs.com/releases/744914",
+    "thumb": "",
+    "cover_image": "",
+    "title": "Giving It Plenty",
+    "year": 1978,
+    "formats": [],
+    "labels": [
+     {
+      "name": "Pye",
+      "catno": "",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": null,
+      "resource_url": null
+     }
+    ],
+    "artists": [
+     {
+      "name": "Simon Bell",
+      "anv": "",
+      "join": "",
+      "role": "",
+      "tracks": "",
+      "id": null,
+      "resource_url": null
+     }
+    ],
+    "genres": [
+     "Pop"
+    ],
+    "styles": []
+   }
+  },
+  {
+   "id": 900001,
+   "instance_id": 14,
+   "date_added": "2022-11-30T10:00:00+01:00",
+   "rating": 0,
+   "folder_id": 1,
+   "basic_information": {
+    "id": 900001,
+    "master_id": 1127917,
+    "master_url": "https://api.discogs.com/masters/1127917",
+    "resource_url": "https://api.discogs.com/releases/1135862",
+    "thumb": "https://i.discogs.com/ns5du-YickVf1x9LaRodb3cHGLtiCMnOfmzfkLuuGx8/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTExMzU4/NjItMTE5NDk0Nzc1/NS5qcGVn.jpeg",
+    "cover_image": "https://i.discogs.com/v8NXKsU01k_3oCfTvTg7qTpeApk57sjLT0emf4Y-Myk/rs:fit/g:sm/q:90/h:457/w:455/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTExMzU4/NjItMTE5NDk0Nzc1/NS5qcGVn.jpeg",
+    "title": "Save Me",
+    "year": 2004,
+    "formats": [
+     {
+      "name": "CD",
+      "qty": "1",
+      "descriptions": [
+       "Reissue"
+      ]
+     }
+    ],
+    "labels": [
+     {
+      "name": "New World Music",
+      "catno": "NWCD 474",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": 13755,
+      "resource_url": "https://api.discogs.com/labels/13755"
+     }
+    ],
+    "artists": [
+     {
+      "name": "Domu",
+      "anv": "",
+      "join": "Feat.",
+      "role": "",
+      "tracks": "",
+      "id": 1,
+      "resource_url": ""
+     },
+     {
+      "name": "Face (4)",
+      "anv": "",
+      "join": "",
+      "role": "",
+      "tracks": "",
+      "id": 2,
+      "resource_url": ""
+     }
+    ],
+    "genres": [
+     "Pop",
+     "Folk, World, & Country"
+    ],
+    "styles": [
+     "New Age",
+     "Religious",
+     "Ambient"
+    ]
+   }
+  }
+ ]
+}

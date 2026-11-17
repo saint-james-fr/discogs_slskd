@@ -1,0 +1,70 @@
+{
+ "pagination": {
+  "page": 1,
+  "pages": 1,
+  "per_page": 100,
+  "items": 1,
+  "urls": {}
+ },
+ "wants": [
+  {
+   "id": 2911293,
+   "date_added": "2025-02-03T08:00:00-08:00",
+   "rating": 0,
+   "resource_url": "https://api.discogs.com/users/example/wants/2911293",
+   "notes": "",
+   "basic_information": {
+    "id": 2911293,
+    "master_id": 8883,
+    "master_url": "https://api.discogs.com/masters/8883",
+    "resource_url": "https://api.discogs.com/releases/2911293",
+    "thumb": "https://i.discogs.com/YUg3KtvrYJxfN6sI2FtFkxDcsNQeMhObLOEvNSCcqLs/rs:fit/g:sm/q:40/h:150/w:150/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI5MTEy/OTMtMTUxNjE0NDE1/NC01NDk5LmpwZWc.jpeg",
+    "cover_image": "https://i.discogs.com/Lk1N8yAArDekdQTyct_faU28OREDICyAauKyeC1sRHw/rs:fit/g:sm/q:90/h:600/w:571/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9SLTI5MTEy/OTMtMTUxNjE0NDE1/NC01NDk5LmpwZWc.jpeg",
+    "title": "Thriller",
+    "year": 1982,
+    "formats": [
+     {
+      "name": "Vinyl",
+      "qty": "1",
+      "descriptions": [
+       "LP",
+       "Album",
+       "Stereo"
+      ],
+      "text": "Pitman Pressing, Gatefold"
+     }
+    ],
+    "labels": [
+     {
+      "name": "Epic",
+      "catno": "QE 38112",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": 1005,
+      "resource_url": "https://api.discogs.com/labels/1005"
+     }
+    ],
+    "artists": [
+     {
+      "name": "Michael Jackson",
+      "anv": "",
+      "join": "",
+      "role": "",
+      "tracks": "",
+      "id": 15885,
+      "resource_url": "https://api.discogs.com/artists/15885"
+     }
+    ],
+    "genres": [
+     "Funk / Soul",
+     "Pop"
+    ],
+    "styles": [
+     "Contemporary R&B",
+     "Disco",
+     "Soul"
+    ]
+   }
+  }
+ ]
+}

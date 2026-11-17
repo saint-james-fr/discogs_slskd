@@ -20,6 +20,8 @@ allow = [
   "Zlib",
   "MPL-2.0",
   "CC0-1.0",
+  # The Mozilla root certificate bundle (webpki-root-certs, via reqwest's platform verifier).
+  "CDLA-Permissive-2.0",
   "BSL-1.0",
   "Unicode-3.0",
   "Unlicense",

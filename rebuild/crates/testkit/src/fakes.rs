@@ -1,37 +1,208 @@
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use domain::{DiscogsId, FetchedRelease, JobPayload};
+use domain::{DiscogsId, FetchedRelease, JobPayload, ListedRelease, Scope};
 use dss_core::EngineJobs;
-use dss_core::collection::{Discogs, DiscogsError};
+use dss_core::collection::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page};
 use dss_core::jobs::{ClaimedJob, JobError, JobExecutor};
+use dss_core::secrets::{SecretError, SecretKey, SecretStore};
 use tokio::sync::mpsc;
 
 use crate::fixtures::DiscogsRelease;
 
-/// Discogs as a map of releases. Tests add what Discogs would answer.
-#[derive(Debug, Default)]
+/// The token `FakeDiscogs` accepts unless told otherwise, and the account it belongs to.
+pub const DISCOGS_TOKEN: &str = "fake-discogs-token";
+pub const DISCOGS_USER: &str = "collector";
+
+/// Discogs as lists and a map of releases. Tests add what Discogs would answer, newest additions first, and read
+/// back which requests were made.
+#[derive(Debug)]
 pub struct FakeDiscogs {
-    releases: Mutex<HashMap<DiscogsId, FetchedRelease>>,
+    state: Mutex<FakeDiscogsState>,
+}
+
+#[derive(Debug)]
+struct FakeDiscogsState {
+    token: DiscogsToken,
+    page_size: usize,
+    collection: Vec<ListedRelease>,
+    wantlist: Vec<ListedRelease>,
+    releases: HashMap<DiscogsId, FetchedRelease>,
+    failures: VecDeque<DiscogsError>,
+    requests: Vec<String>,
+}
+
+impl Default for FakeDiscogs {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(FakeDiscogsState {
+                token: DiscogsToken::new(DISCOGS_TOKEN),
+                page_size: 100,
+                collection: Vec::new(),
+                wantlist: Vec::new(),
+                releases: HashMap::new(),
+                failures: VecDeque::new(),
+                requests: Vec::new(),
+            }),
+        }
+    }
 }
 
 impl FakeDiscogs {
+    fn state(&self) -> MutexGuard<'_, FakeDiscogsState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds the release to the top of the list its scope names (the newest addition), and makes it fetchable.
     pub fn add(&self, release: &DiscogsRelease) {
+        let mut state = self.state();
+        let list = match release.listed.scope {
+            Scope::Collection => &mut state.collection,
+            Scope::Wantlist => &mut state.wantlist,
+            Scope::Other => return state.insert_release(release),
+        };
+        list.retain(|listed| listed.discogs != release.listed.discogs);
+        list.insert(0, release.listed.clone());
+        state.insert_release(release);
+    }
+
+    /// Removes the release from both lists, as when the user deletes it on Discogs. It stays fetchable.
+    pub fn remove(&self, discogs: DiscogsId) {
+        let mut state = self.state();
+        state.collection.retain(|listed| listed.discogs != discogs);
+        state.wantlist.retain(|listed| listed.discogs != discogs);
+    }
+
+    pub fn set_page_size(&self, size: usize) {
+        self.state().page_size = size.max(1);
+    }
+
+    /// The next request fails with `error`, whatever it is.
+    pub fn fail_next(&self, error: DiscogsError) {
+        self.state().failures.push_back(error);
+    }
+
+    /// Every request so far, as `"identity"`, `"collection 2"`, `"wantlist 1"`, `"release 1001"`.
+    pub fn requests(&self) -> Vec<String> {
+        self.state().requests.clone()
+    }
+
+    /// Requests are recorded, then the token is checked, then queued failures apply.
+    fn begin(
+        &self,
+        token: &DiscogsToken,
+        request: String,
+    ) -> Result<MutexGuard<'_, FakeDiscogsState>, DiscogsError> {
+        let mut state = self.state();
+        state.requests.push(request);
+        if *token != state.token {
+            return Err(DiscogsError::Unauthorized);
+        }
+        if let Some(error) = state.failures.pop_front() {
+            return Err(error);
+        }
+        Ok(state)
+    }
+}
+
+impl FakeDiscogsState {
+    fn insert_release(&mut self, release: &DiscogsRelease) {
         self.releases
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
             .insert(release.fetched.discogs, release.fetched.clone());
     }
 }
 
 impl Discogs for FakeDiscogs {
-    async fn release(&self, id: DiscogsId) -> Result<FetchedRelease, DiscogsError> {
-        self.releases
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    async fn identity(&self, token: &DiscogsToken) -> Result<String, DiscogsError> {
+        drop(self.begin(token, "identity".to_owned())?);
+        Ok(DISCOGS_USER.to_owned())
+    }
+
+    async fn page(
+        &self,
+        token: &DiscogsToken,
+        username: &str,
+        list: DiscogsList,
+        page: u32,
+    ) -> Result<Page, DiscogsError> {
+        let name = match list {
+            DiscogsList::Collection => "collection",
+            DiscogsList::Wantlist => "wantlist",
+        };
+        let state = self.begin(token, format!("{name} {page}"))?;
+        if username != DISCOGS_USER {
+            return Err(DiscogsError::NotFound(format!("user {username}")));
+        }
+        let entries = match list {
+            DiscogsList::Collection => &state.collection,
+            DiscogsList::Wantlist => &state.wantlist,
+        };
+        let size = state.page_size;
+        let pages = u32::try_from(entries.len().div_ceil(size).max(1)).unwrap_or(u32::MAX);
+        let start = usize::try_from(page.saturating_sub(1))
+            .unwrap_or(usize::MAX)
+            .saturating_mul(size);
+        let releases = entries.iter().skip(start).take(size).cloned().collect();
+        Ok(Page { releases, pages })
+    }
+
+    async fn release(
+        &self,
+        token: &DiscogsToken,
+        id: DiscogsId,
+    ) -> Result<FetchedRelease, DiscogsError> {
+        let state = self.begin(token, format!("release {}", id.0))?;
+        state
+            .releases
             .get(&id)
             .cloned()
             .ok_or_else(|| DiscogsError::NotFound(format!("release {}", id.0)))
+    }
+}
+
+/// A keychain in memory.
+#[derive(Debug, Default)]
+pub struct MemorySecrets {
+    values: Mutex<HashMap<SecretKey, String>>,
+}
+
+impl MemorySecrets {
+    /// A keychain that already holds the token `FakeDiscogs` accepts.
+    pub fn with_discogs_token() -> Self {
+        let secrets = Self::default();
+        secrets
+            .values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(SecretKey::DiscogsToken, DISCOGS_TOKEN.to_owned());
+        secrets
+    }
+}
+
+impl SecretStore for MemorySecrets {
+    fn get(&self, key: SecretKey) -> Result<Option<String>, SecretError> {
+        Ok(self
+            .values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned())
+    }
+
+    fn set(&self, key: SecretKey, value: &str) -> Result<(), SecretError> {
+        self.values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, value.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, key: SecretKey) -> Result<(), SecretError> {
+        self.values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&key);
+        Ok(())
     }
 }
 

@@ -10,6 +10,8 @@ mod fixtures;
 mod timeline;
 mod world;
 
-pub use fakes::{FakeDiscogs, Recorded, RecordedEngine};
+pub use fakes::{
+    DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, MemorySecrets, Recorded, RecordedEngine,
+};
 pub use fixtures::{DiscogsRelease, release};
 pub use world::{User, World};

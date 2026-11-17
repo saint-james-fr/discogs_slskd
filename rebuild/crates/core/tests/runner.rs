@@ -11,6 +11,7 @@ use dss_core::clock::{Clock, ManualClock};
 use dss_core::jobs::{Claim, ClaimedJob, JobError, JobExecutor, Origin, RunnerConfig};
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::testing::{enqueue, save_release, with_connection};
+use dss_testkit::MemorySecrets;
 use tokio::sync::{Barrier, mpsc};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -24,7 +25,11 @@ fn app() -> (App, Arc<ManualClock>) {
     let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
     let clock = Arc::new(ManualClock::new(Timestamp(1_000_000)));
     (
-        App::new(writer, Arc::clone(&clock) as Arc<dyn Clock>),
+        App::new(
+            writer,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            Arc::new(MemorySecrets::default()),
+        ),
         clock,
     )
 }

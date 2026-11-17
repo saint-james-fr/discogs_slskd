@@ -4,7 +4,7 @@ use std::time::Duration;
 use domain::{Input, JobPayload};
 
 use crate::App;
-use crate::collection::Discogs;
+use crate::collection::{Discogs, DiscogsError, DiscogsToken};
 use crate::jobs::{ClaimedJob, JobError, JobExecutor};
 use crate::release::HandleError;
 
@@ -22,7 +22,7 @@ pub struct Executor<D, E> {
     engine: Arc<E>,
 }
 
-/// How long a job waits after the store failed under it.
+/// How long a job waits after the store or the keychain failed under it.
 const STORE_RETRY: Duration = Duration::from_secs(30);
 
 impl<D: Discogs, E: EngineJobs> Executor<D, E> {
@@ -35,11 +35,24 @@ impl<D: Discogs, E: EngineJobs> Executor<D, E> {
     }
 }
 
+impl<D: Discogs, E: EngineJobs> Executor<D, E> {
+    /// Without a token the job can't succeed until the user connects Discogs; the next sync lists the release
+    /// again, which queues a new fetch.
+    async fn discogs_token(&self) -> Result<DiscogsToken, JobError> {
+        match self.app.discogs_token().await {
+            Ok(Some(token)) => Ok(token),
+            Ok(None) => Err(JobError::permanent(DiscogsError::Unauthorized)),
+            Err(error) => Err(JobError::retry(STORE_RETRY, error)),
+        }
+    }
+}
+
 impl<D: Discogs, E: EngineJobs> JobExecutor for Executor<D, E> {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match &job.payload {
             JobPayload::FetchRelease { release, discogs } => {
-                let fetched = self.discogs.release(*discogs).await?;
+                let token = self.discogs_token().await?;
+                let fetched = self.discogs.release(&token, *discogs).await?;
                 self.app
                     .handle(
                         *release,

@@ -11,8 +11,12 @@ testing = ["domain/testing"]
 
 [dependencies]
 domain.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 rusqlite.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
 serde_json.workspace = true
+time = { version = "0.3", features = ["parsing"] }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -24,6 +28,7 @@ dss-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
 tempfile = "3"
+wiremock = "0.6"
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
