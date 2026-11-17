@@ -35,7 +35,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `auto-hunt-eligibility` | 4 | Golden | M4 | `AutoPlanner` scope eligibility. |
 | `auto-hunt` | 9 | Scenario | M4 | Per-stage automation (P11). |
 | `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
-| `batch-404-debounce` | 2 | Golden | M3 | Lost-transfer debounce in the transfer monitor. |
+| `batch-404-debounce` | 2 | Golden | M3 | **covered:** `lost_transfer_debounced`, `HttpSlskd::poll_transfer` debounced 404. |
 | `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; Vue "hunts every not-hunted release under the filters at once". |
 | `bulk-downloads` | 15 | Scenario | M3 | Download best for a selection. |
 | `clock-store` | 9 | Golden | M3 | Offline-peer skip clock that only counts while the app runs. |
@@ -50,7 +50,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `download-no-duplicates` | 5 | Invariant + Scenario | M3 | "The library never holds two files for one track" (P9), plus the repeated-download scenario that found the bug. |
 | `downloads` | 21 | Scenario | M3 | Queue from a candidate; second source for a finished release. |
 | `electron-restart` | 3 | Delete | — | Electron is gone; the Tauri lifecycle is the `JoinSet` + cancellation design (KTD4b). |
-| `enqueue-recovery` | 4 | Scenario | M3 | Crash between enqueue and slskd's answer: the lease runs the job again, idempotently. M0's lease test covers the queue half. |
+| `enqueue-recovery` | 4 | Scenario | M3 | **covered:** `request_transfer_job_is_idempotent_when_retried` (+ M0 lease on the queue half). |
 | `failed-pick-recovery` | 3 | Scenario | M3 | A failed source pick moves to the next source. |
 | `file-tags` | 5 | Golden | M3 | Tag mapping from the Discogs tracklist (P10). |
 | `folder-picker` | 2 | Delete | — | Native dialog through the Tauri plugin; the onboarding Vue test covers the wiring. |
@@ -62,7 +62,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `import` | 13 | Delete | — | CSV import is dropped (P1). |
 | `inbox-counts` | 4 | Store + Invariant | M4 | Needs you counts from SQL equal the counts from `Rollup::of`. |
 | `incomplete-album-lane` | 5 | Scenario | M4 | Partial album: tracks are hunted; Needs you only when stuck (P8). |
-| `library-and-transfer-state` | 7 | Golden | M3 | slskd state mapping, safe path segments, file names (P10). |
+| `library-and-transfer-state` | 7 | Golden | M3 | **partial:** slskd flag mapping in `map_slskd_transfer` tests; path segments and filing names **deferred** (M3-U2, `2026-11-17-m3-review.md`). |
 | `library-cleanup` | 32 | Scenario | M5 | Settings tools: find duplicates, retag and rename the library. |
 | `library-duplicate-copies` | 9 | Golden + Invariant | M3 | Filing never adds a second copy under another name (P9). |
 | `library-move-hint` | 2 | Golden | M3 | User-facing text when filing fails. |
@@ -106,7 +106,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
 | `setup-status` | 2 | Golden | M2 | Engine status text. **Covered:** `engine::state::tests` (ok, signing in, refused key, unreachable, refused folders). |
-| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses **covered:** `a_search_past_its_deadline_is_stopped_and_its_answers_kept`; the 15 s idle window is `SearchTuning::default`. Environment and wizard cases dropped: config is settings and keychain. Batch 404, transfer states and cancel: M3. |
+| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses **covered:** `a_search_past_its_deadline_is_stopped_and_its_answers_kept`; the 15 s idle window is `SearchTuning::default`. Environment and wizard cases dropped: config is settings and keychain. Transfer enqueue/poll **covered:** `enqueue_and_poll_a_download_batch`; cancel **deferred** (M3 review). |
 | `slskd-env` | 7 | Golden | M2 | Sidecar environment and refused folders. **Covered:** `engine::spec::tests`. An empty credential never reaches slskd: the plan stays `NotSetUp(Account)` (`the_bundled_slskd_waits_for_folders_and_an_account`). Electron flags and the parent environment are dropped (slskd is started by the app, not Electron). |
 | `slskd-host-data-dir` | 2 | Golden | M2 | Sidecar data directory per platform. **Covered:** `onboarding_soulseek_account` (slskd keeps its data in `<app data>/slskd`); the per-platform app data dir is Tauri's (`windows-portability`, M6). |
 | `slskd-log` | 1 | Golden | M5 | slskd log excerpt in the diagnostics bundle. |
@@ -121,7 +121,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
 | `transcode-check` | 20 | Golden + Scenario | M2, M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. Size check and its ranking **covered (M2):** `rank_goldens::{file_check, source_check, a_suspect_source_*}`; the ffmpeg verdict stays M3. |
 | `transfer-progress` | 21 | Golden | M3 | Speed, progress and stall detection. |
-| `transfer-monitor` | 3 | Unit + Core | M3 | **covered:** `transfer_monitor` test, `Slskd::poll_transfer`, 3s background poll (release refresh on `TransferObserved`). Deferred: batch HTTP snapshot, `Notice::TransferProgress`, 404 debounce (`batch-404-debounce`). |
+| `transfer-monitor` | 3 | Unit + Core | M3 | **covered:** `transfer_monitor` test, `Slskd::poll_transfer`, 3s background poll (release refresh on `TransferObserved`). **Deferred:** `Notice::TransferProgress` (ephemeral per-poll UI). |
 | `transfer-settings` | 1 | Store | M3 | Transfer settings read fresh at use. |
 | `user-facing-failure` | 4 | Golden | M3 | Failure text shown to the user. |
 | `views-and-settings` | 13 | Vue | M5 | Settings page and downloads filter. |
@@ -175,7 +175,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | **covered** (list + active transfer lines; in-progress bytes refresh via monitor → `ReleaseChanged`; ephemeral speed UI deferred) |
 | 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, Vue `queues download best from the release page` | Scenario + Vue | M3 | **covered:** download best + cherry-pick + release IPC; cancel/retry/switch planned |
 | 6.3 Move-on countdown from server deadlines | `countdown_from_deadline`, `counts down toward the server-stored move-on instant` | Scenario + Vue | M3 | **covered** |
-| 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | planned |
+| 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | **deferred:** M3-U2 library port (`2026-11-17-m3-review.md`). |
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
 | 6.6 Volume offline pauses filing and failover; heals on return | `volume_unmount_fails_nothing_then_heals` | Scenario | M3 | **covered** |
 | 7.1 Two auto stages plus a global switch (P11) | `auto_search_only`, `auto_transfer_only` | Scenario | M4 | planned |
@@ -188,9 +188,9 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click`, rollup after hunt | Invariant + Scenario | M2 | **covered** (M3 adds transfer jobs to the invariant match) |
 | 9.1 Offline peers skipped, clock counts only while running | `offline_peer_skipped_then_retried` | Scenario | M3 | **covered** |
 | 9.2 Queue limit and stall limit move to the next source per track | `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source` | Scenario + domain | M3 | **covered** (stall failover; queue limit planned) |
-| 9.3 A release fails only when no source remains for wanted tracks | `release_fails_only_without_sources` | Invariant | M3 | planned |
-| 9.4 Peers that burn their queue rank lower | reputation in ranking | Golden | M3 | planned |
-| 9.5 Lost transfers debounced over three polls | `lost_transfer_debounced` | Golden | M3 | planned |
+| 9.3 A release fails only when no source remains for wanted tracks | `release_fails_only_without_sources` | Invariant | M3 | **deferred:** explicit invariant test (`2026-11-17-m3-review.md`). |
+| 9.4 Peers that burn their queue rank lower | reputation in ranking | Golden | M3 | **deferred:** S7 reputation goldens (`2026-11-17-m3-review.md`). |
+| 9.5 Lost transfers debounced over three polls | `lost_transfer_debounced` | Golden | M3 | **covered** |
 | 10.1 Manual retry follows the automatic ladder | `manual_retry_ladder` | Scenario | M4 | planned |
 | 10.2 Automatic retry with growing backoff, for download errors only | `retry_backs_off_per_track` | Scenario | M4 | planned |
 | 10.3 Retrying failures shown with attempt and next try | `HandlingView` | Vue | M4 | planned |
@@ -214,7 +214,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 15.2 Statistics | `statistics_match_rollup` | Store + Vue | M5 | planned |
 | 15.3 Help page | `HelpPage` | Vue | M5 | planned |
 | 15.4 Doctor: integrity check and diagnostics bundle | `diagnostics_bundle_contents` | Scenario | M5 | planned |
-| 15.5 Low disk space blocks automation and transfers | `full_disk_holds_transfers` | Scenario | M3 | planned |
+| 15.5 Low disk space blocks automation and transfers | `full_disk_holds_transfers` | Scenario | M3 | **deferred:** disk-guard port (M3-U2, `2026-11-17-m3-review.md`). |
 | 16.1 Every committed change announces itself once, after commit | harness invariant in every `World` scenario | Scenario | M0 | **covered** |
 | 16.2 A missed notice refreshes everything | `a missed notice refreshes everything on screen, settings included` | Vue | M1 | **covered** |
 | 16.3 No polling for data the backend announces | ESLint `no-restricted-globals` on `setInterval` | Lint | M0 | **covered** |
@@ -222,13 +222,13 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | P5 A release with nothing wanted cannot be hunted | `a_release_with_nothing_wanted_cannot_be_hunted` | Scenario | M0 | **covered** |
 | P5 Release status is a rollup of its wanted tracks | rollup property (`Rollup::of` equals the SQL rollup) | Store | M0 | **covered** |
 | P7 ⌘K palette finds releases and tracks; hunt from a result | `palette_finds_tracks`, `Palette` | Store + Vue | M5 | planned |
-| P9 One duplicate gate before queueing and at filing | `duplicate_gate_on_retry`, P9 property | Scenario + Invariant | M3 | planned |
-| P10 Discogs data overwrites tags; `Artist - Album/Title.ext` naming | `filing_writes_tags_and_names` | Scenario + Golden | M3 | planned |
-| S2 Files too small for their duration are not filed; suspect sources hidden | `truncated_file_fails_over`, size table | Scenario + Golden | M2, M3 | planned |
-| 8.5 Optional ffmpeg transcode check on suspect files, used in ranking | `transcoded_candidate_ranks_lower`, verdict table | Scenario + Golden | M3 | planned |
+| P9 One duplicate gate before queueing and at filing | `duplicate_gate_on_retry`, P9 property | Scenario + Invariant | M3 | **deferred:** real filing (M3-U2, `2026-11-17-m3-review.md`). |
+| P10 Discogs data overwrites tags; `Artist - Album/Title.ext` naming | `filing_writes_tags_and_names` | Scenario + Golden | M3 | **deferred:** M3-U2 (`2026-11-17-m3-review.md`). |
+| S2 Files too small for their duration are not filed; suspect sources hidden | `truncated_file_fails_over`, size table | Scenario + Golden | M2, M3 | **deferred:** download-time enforcement with library (M3-U2). |
+| 8.5 Optional ffmpeg transcode check on suspect files, used in ranking | `transcoded_candidate_ranks_lower`, verdict table | Scenario + Golden | M3 | **deferred:** ffmpeg verdict pipeline (`2026-11-17-m3-review.md`). |
 | S4b Peers that refuse non-sharers are remembered and ranked last | `refusal_from_sharers_only_peer` | Scenario | M3 | **covered** |
 | S6 Release timeline, compacted | `timeline_records_attempts`, `timeline_compaction` | Scenario + Vue | M5 | planned |
-| S7 Peer reputation shown as name color, used within a tier | `reputation_ranks_within_tier` | Golden + Vue | M3 | planned |
+| S7 Peer reputation shown as name color, used within a tier | `reputation_ranks_within_tier` | Golden + Vue | M3 | **deferred:** S7 (`2026-11-17-m3-review.md`). |
 | S8 The query that worked is remembered and reused | `remembered_query_comes_first` | Scenario | M2 | **covered** |
 | S11 Schedules hold back automation; user clicks bypass them | `a_closed_schedule_window_holds_back_everything_but_user_work`, `schedule_window_respected` | Store + Scenario | M0, M4 | partly covered |
 

@@ -3,21 +3,26 @@
     reason = "peer answers are parsed one by one from untyped JSON, as the slskd adapter may"
 )]
 
+use std::collections::HashMap;
 use std::time::Duration;
 
-use domain::PeerName;
 use domain::search::PeerAnswer;
+use domain::{PeerName, Timestamp, TransferId, TransferState};
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use reqwest::{Client, Method, Response, StatusCode, Url};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tracing::warn;
 
-use super::payload::{self, SearchBody};
+use super::payload::{self, EnqueueBatchBody, EnqueueFile, EnqueueOptions, SearchBody};
+use super::transfer_state::map_slskd_transfer;
 use super::{
     SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey, SlskdError,
 };
+use crate::transfer::batch_404::{next_misses, should_fail_transfer};
+use domain::FailureReason;
 
 /// slskd is local and answers quickly; a slow answer means it's stuck.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -35,6 +40,14 @@ pub struct HttpSlskd {
     /// returns once the search is under way, so searches still run side by side (the search slot group); only
     /// the starts take turns here. Other clients of an external slskd can still cause a 429.
     starting: Mutex<()>,
+    downloads: Mutex<HashMap<TransferId, TrackedDownload>>,
+}
+
+#[derive(Debug, Clone)]
+struct TrackedDownload {
+    batch_id: String,
+    path: String,
+    misses_404: u8,
 }
 
 impl HttpSlskd {
@@ -59,7 +72,14 @@ impl HttpSlskd {
             base,
             api_key,
             starting: Mutex::new(()),
+            downloads: Mutex::default(),
         })
+    }
+
+    async fn poll_batch(&self, batch_id: &str) -> Result<payload::DownloadBatch, SlskdError> {
+        let what = format!("download batch {batch_id}");
+        self.get(&["transfers", "downloads", "batches", batch_id], &what)
+            .await
     }
 
     fn url(&self, segments: &[&str]) -> Result<Url, SlskdError> {
@@ -79,13 +99,42 @@ impl HttpSlskd {
         body: Option<&SearchBody<'_>>,
         what: &str,
     ) -> Result<Response, SlskdError> {
+        let bytes = body.map(|body| {
+            serde_json::to_vec(body)
+                .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))
+        });
+        let bytes = match bytes {
+            None => None,
+            Some(Ok(bytes)) => Some(bytes),
+            Some(Err(error)) => return Err(error),
+        };
+        self.send_bytes(method, segments, bytes, what).await
+    }
+
+    async fn send_json<T: Serialize + ?Sized>(
+        &self,
+        method: Method,
+        segments: &[&str],
+        body: &T,
+        what: &str,
+    ) -> Result<Response, SlskdError> {
+        let bytes = serde_json::to_vec(body)
+            .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))?;
+        self.send_bytes(method, segments, Some(bytes), what).await
+    }
+
+    async fn send_bytes(
+        &self,
+        method: Method,
+        segments: &[&str],
+        body: Option<Vec<u8>>,
+        what: &str,
+    ) -> Result<Response, SlskdError> {
         let mut request = self
             .client
             .request(method, self.url(segments)?)
             .header(API_KEY, self.api_key.clone());
-        if let Some(body) = body {
-            let json = serde_json::to_vec(body)
-                .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))?;
+        if let Some(json) = body {
             request = request.header(CONTENT_TYPE, "application/json").body(json);
         }
         let response = request
@@ -194,19 +243,95 @@ impl Slskd for HttpSlskd {
 
     async fn request_download(
         &self,
-        _transfer: &domain::TransferId,
-        _peer: &PeerName,
-        _remote_path: &str,
-    ) -> Result<domain::TransferState, SlskdError> {
-        Err(SlskdError::Refused(
-            "transfer enqueue is not wired on HttpSlskd yet".into(),
-        ))
+        transfer: &TransferId,
+        peer: &PeerName,
+        remote_path: &str,
+    ) -> Result<TransferState, SlskdError> {
+        let retry = {
+            let tracked = self.downloads.lock().await;
+            tracked.get(transfer).cloned()
+        };
+        if let Some(existing) = retry
+            && let Ok(batch) = self.poll_batch(&existing.batch_id).await
+            && let Some(row) = batch
+                .transfers
+                .iter()
+                .find(|row| row.filename == existing.path)
+        {
+            return Ok(map_slskd_transfer(&row.state, row.bytes_transferred));
+        }
+        let batch_id = transfer.0.clone();
+        let body = EnqueueBatchBody {
+            id: &batch_id,
+            username: &peer.0,
+            files: vec![EnqueueFile {
+                filename: remote_path,
+                size: 1,
+            }],
+            options: EnqueueOptions {
+                destination: &batch_id,
+                external_id: &batch_id,
+            },
+        };
+        let response = self
+            .send_json(
+                Method::POST,
+                &["transfers", "downloads", "batches"],
+                &body,
+                "enqueue download batch",
+            )
+            .await?;
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| SlskdError::Unreachable(error.to_string()))?;
+        let _parsed: payload::DownloadBatch = serde_json::from_slice(&body)
+            .map_err(|error| SlskdError::Malformed(format!("enqueue batch: {error}")))?;
+        self.downloads.lock().await.insert(
+            transfer.clone(),
+            TrackedDownload {
+                batch_id,
+                path: remote_path.to_owned(),
+                misses_404: 0,
+            },
+        );
+        Ok(TransferState::QueuedAtPeer {
+            since: Timestamp(0),
+        })
     }
 
     async fn poll_transfer(
         &self,
-        _transfer: &domain::TransferId,
-    ) -> Result<Option<domain::TransferState>, SlskdError> {
-        Ok(None)
+        transfer: &TransferId,
+    ) -> Result<Option<TransferState>, SlskdError> {
+        let mut tracked = self.downloads.lock().await;
+        let Some(row) = tracked.get_mut(transfer) else {
+            return Ok(None);
+        };
+        match self.poll_batch(&row.batch_id).await {
+            Ok(batch) => {
+                row.misses_404 = 0;
+                let Some(file) = batch
+                    .transfers
+                    .iter()
+                    .find(|file| file.filename == row.path)
+                else {
+                    return Ok(None);
+                };
+                Ok(Some(map_slskd_transfer(
+                    &file.state,
+                    file.bytes_transferred,
+                )))
+            }
+            Err(SlskdError::NotFound(_)) => {
+                row.misses_404 = next_misses(row.misses_404);
+                if should_fail_transfer(row.misses_404) {
+                    Ok(Some(TransferState::Failed(FailureReason::TransferLost)))
+                } else {
+                    Ok(None)
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
 }

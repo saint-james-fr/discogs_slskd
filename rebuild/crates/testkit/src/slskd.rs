@@ -561,6 +561,14 @@ impl Slskd for FakeSlskd {
             return Ok(TransferState::Failed(FailureReason::PeerRefusedNonSharer));
         }
         if state.deferred_transfers {
+            if let Some(download) = state.downloads.get_mut(transfer) {
+                if download.sent_terminal {
+                    return Ok(TransferState::Completed);
+                }
+                return Ok(TransferState::QueuedAtPeer {
+                    since: Timestamp(0),
+                });
+            }
             state
                 .downloads
                 .insert(transfer.clone(), FakeDownload::new());

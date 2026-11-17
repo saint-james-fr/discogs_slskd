@@ -176,6 +176,52 @@ impl From<Response> for PeerAnswer {
     }
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnqueueBatchBody<'a> {
+    pub id: &'a str,
+    pub username: &'a str,
+    pub files: Vec<EnqueueFile<'a>>,
+    pub options: EnqueueOptions<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnqueueFile<'a> {
+    pub filename: &'a str,
+    pub size: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnqueueOptions<'a> {
+    pub destination: &'a str,
+    pub external_id: &'a str,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DownloadBatch {
+    #[expect(
+        dead_code,
+        reason = "deserialized for forward-compatible batch payloads"
+    )]
+    pub id: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub transfers: Vec<DownloadTransfer>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DownloadTransfer {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub filename: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub state: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub bytes_transferred: u64,
+}
+
 /// slskd writes an error's reason as a JSON string; anything else is shown as sent, cut short.
 pub(super) fn reason(body: &str) -> String {
     let text = serde_json::from_str::<String>(body).unwrap_or_else(|_| body.trim().to_owned());

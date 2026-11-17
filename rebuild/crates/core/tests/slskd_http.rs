@@ -380,3 +380,44 @@ async fn search_starts_go_out_one_at_a_time() {
         "the two starts overlapped"
     );
 }
+
+#[tokio::test]
+async fn enqueue_and_poll_a_download_batch() {
+    let server = MockServer::start().await;
+    let remote_path = "Music\\peer\\Album\\01.flac";
+    let batch_id = "transfer-1";
+    let enqueue = serde_json::json!({
+        "id": batch_id,
+        "transfers": [{ "filename": remote_path, "state": "Queued", "bytesTransferred": 0 }]
+    });
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&enqueue))
+        .mount(&server)
+        .await;
+    let in_progress = serde_json::json!({
+        "id": batch_id,
+        "transfers": [{ "filename": remote_path, "state": "InProgress", "bytesTransferred": 1024 }]
+    });
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api/v0/transfers/downloads/batches/{batch_id}"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&in_progress))
+        .mount(&server)
+        .await;
+
+    let slskd = slskd(&server);
+    let transfer = domain::TransferId(batch_id.into());
+    let state = slskd
+        .request_download(&transfer, &PeerName("peer".into()), remote_path)
+        .await
+        .unwrap();
+    assert!(matches!(state, domain::TransferState::QueuedAtPeer { .. }));
+
+    let polled = slskd.poll_transfer(&transfer).await.unwrap().unwrap();
+    assert!(matches!(
+        polled,
+        domain::TransferState::InProgress { bytes: 1024 }
+    ));
+}

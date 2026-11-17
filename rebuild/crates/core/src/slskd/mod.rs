@@ -3,6 +3,7 @@
 
 mod http;
 mod payload;
+mod transfer_state;
 
 use std::fmt;
 use std::sync::Arc;
