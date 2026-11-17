@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { lastLibraryQuery } from "@/app/last-library-query";
@@ -36,6 +36,28 @@ const hunt = useMutation({
 });
 const huntError = computed(() => (hunt.error.value ? errorMessage(hunt.error.value) : undefined));
 
+/** Stays busy until the notice refetch shows the hunt actually started or stopped. */
+const huntAwaitingNotice = ref<boolean | null>(null);
+const huntBusy = computed(() => hunt.isPending.value || huntAwaitingNotice.value !== null);
+
+watch(
+  () => view.value?.release.hunting,
+  (hunting) => {
+    if (huntAwaitingNotice.value !== null && hunting === huntAwaitingNotice.value) {
+      huntAwaitingNotice.value = null;
+    }
+  },
+);
+
+const toggleHunt = (start: boolean) => {
+  huntAwaitingNotice.value = start;
+  hunt.mutate(start, {
+    onError: () => {
+      huntAwaitingNotice.value = null;
+    },
+  });
+};
+
 /** A hunt has something to look for only while a wanted track is missing from the library. */
 const huntable = computed(() => {
   const status = view.value?.release.status;
@@ -52,9 +74,13 @@ const searchLine = computed(() => {
     case "searching":
       return "Searching Soulseek…";
     case "queued":
-      return engine.data.value && !engine.data.value.ready
-        ? `Search waiting for Soulseek: ${engine.data.value.detail}`
-        : "Search queued; it starts when a search slot is free.";
+      if (engine.isPending.value || engine.isError.value) {
+        return "Search waiting for Soulseek.";
+      }
+      if (engine.data.value && !engine.data.value.ready) {
+        return `Search waiting for Soulseek: ${engine.data.value.detail}`;
+      }
+      return "Search queued; it starts when a search slot is free.";
     case "idle":
       if (current.lastSearch) {
         const { query, found } = current.lastSearch;
@@ -147,19 +173,12 @@ const duration = (track: TrackRow) => {
         </template>
         <template #actions>
           <UiButton
-            v-if="view.release.hunting"
-            icon="x-circle"
-            :busy="hunt.isPending.value"
-            @click="hunt.mutate(false)"
-            >Stop hunting</UiButton
-          >
-          <UiButton
-            v-else-if="huntable"
-            variant="primary"
-            icon="crosshair"
-            :busy="hunt.isPending.value"
-            @click="hunt.mutate(true)"
-            >Hunt</UiButton
+            v-if="view.release.hunting || huntable"
+            :variant="view.release.hunting ? 'default' : 'primary'"
+            :icon="view.release.hunting ? 'x-circle' : 'crosshair'"
+            :busy="huntBusy"
+            @click="toggleHunt(!view.release.hunting)"
+            >{{ view.release.hunting ? "Stop hunting" : "Hunt" }}</UiButton
           >
           <UiButton v-if="view.discogsUrl" icon="link" @click="openOnDiscogs(view.discogsUrl)"
             >Open on Discogs</UiButton
@@ -206,7 +225,7 @@ const duration = (track: TrackRow) => {
         </tbody>
       </table>
       <ComparisonView
-        v-if="view.contested"
+        v-if="view.contested && view.comparison.length > 1"
         :candidates="view.candidates"
         :columns="view.comparison"
         :tracks="view.tracks"

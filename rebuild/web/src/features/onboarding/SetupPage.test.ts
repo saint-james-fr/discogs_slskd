@@ -62,6 +62,15 @@ it("can't finish before the folders are saved and Discogs is connected", async (
   expect(finish.disabled).toBe(true);
 });
 
+it("can't finish before Soulseek is ready once folders and Discogs are done", async () => {
+  mockApp({ getSettings: () => beforeSoulseek });
+  await renderApp("/setup");
+
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Finish setup" })).disabled).toBe(
+    true,
+  );
+});
+
 it("fills a folder from the native dialog and saves all three", async () => {
   vi.mocked(pickFolder).mockResolvedValue("/Volumes/Music/library");
   const saved = vi.fn((args: { folders: SettingsDto["folders"] }) => ({
@@ -276,6 +285,15 @@ const beforeSoulseek: SettingsDto = {
   discogsUsername: "collector",
 };
 
+it("can't finish before Soulseek is ready once folders and Discogs are done", async () => {
+  mockApp({ getSettings: () => beforeSoulseek });
+  await renderApp("/setup");
+
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Finish setup" })).disabled).toBe(
+    true,
+  );
+});
+
 it("saves a Soulseek account for the app, keeping the password out of the page", async () => {
   const saved = vi.fn((args: { username: string; password: string; confirmSwap: boolean }) => ({
     ...beforeSoulseek,
@@ -366,11 +384,29 @@ it("explains port forwarding and checks the port from outside", async () => {
   });
   await renderApp("/setup");
 
-  expect(await screen.findByText(/send you search results on port 50300\./)).toBeTruthy();
+  expect(await screen.findByText(/send you search results on TCP port 50300\./)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Check the port" }));
 
-  const verdict = await screen.findByText("Port 50300 is closed from the internet at 203.0.113.7.");
-  expect(verdict.getAttribute("role")).toBe("status");
+  expect(await screen.findByText("Closed")).toBeTruthy();
+  expect(screen.getByText("Port 50300 is closed from the internet at 203.0.113.7.")).toBeTruthy();
+});
+
+it("shows why going back to the built-in slskd failed", async () => {
+  mockApp({
+    getSettings: () => ({
+      ...onboarded,
+      onboardingDone: false,
+      engine: { kind: "external", url: "http://nas:5030" },
+      externalKeySet: true,
+    }),
+    useBundledEngine: () => refuse("Another slskd is still running."),
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(screen.getByRole("radio", { name: "Built in" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Another slskd is still running.");
+  expect(screen.getByRole("radio", { name: "My own slskd" }).getAttribute("aria-checked")).toBe("true");
 });
 
 it("moves a format up the order candidates rank by", async () => {

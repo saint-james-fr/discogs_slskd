@@ -5,6 +5,7 @@ import { computed, ref, watch } from "vue";
 import { engineStatusQuery } from "@/app/queries";
 import { commands, errorMessage, type SettingsDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
@@ -29,7 +30,11 @@ const mode = computed({
   set: (value: Mode) => {
     shown.value = value;
     if (value === "bundled" && settings.engine.kind === "external") {
-      useBundled.mutate(undefined);
+      useBundled.mutate(undefined, {
+        onError: () => {
+          shown.value = "external";
+        },
+      });
     }
   },
 });
@@ -44,7 +49,9 @@ const saveAccount = useSettingsMutation((confirmSwap: boolean) =>
 );
 
 watch([username, password], () => {
-  saveAccount.reset();
+  if (!saveAccount.isPending.value) {
+    saveAccount.reset();
+  }
   swapping.value = undefined;
 });
 
@@ -80,7 +87,7 @@ const connectExternal = () => {
 };
 
 const engine = useQuery(engineStatusQuery);
-const port = computed(() => (engine.data.value ? String(engine.data.value.listenPort) : "the Soulseek port"));
+const port = computed(() => engine.data.value?.listenPort ?? 50300);
 
 const {
   mutate: checkPort,
@@ -94,6 +101,7 @@ const {
   <section class="section" aria-labelledby="soulseek-title">
     <h2 id="soulseek-title">Soulseek</h2>
     <UiSegmentedControl v-model="mode" label="Which slskd to use" :options="modes" />
+    <p v-if="useBundled.message()" role="alert">{{ useBundled.message() }}</p>
     <template v-if="mode === 'bundled'">
       <p>
         The app runs its own slskd. Give it a Soulseek account of its own: signing in with the same account
@@ -167,17 +175,21 @@ const {
           >
         </div>
       </form>
-      <p v-if="useBundled.message()" role="alert">{{ useBundled.message() }}</p>
     </template>
     <h3 id="port-title">Port forwarding</h3>
     <p>
-      Peers download from you and send you search results on port {{ port }}. Forward it to this computer on
-      your router, then check it from outside.
+      Peers download from you and send you search results on TCP port {{ port }}. Forward it to this computer
+      on your router, then check it from outside.
     </p>
     <div>
       <UiButton :busy="checkingPort" @click="checkPort()">Check the port</UiButton>
     </div>
-    <p v-if="portCheck" role="status">{{ portCheck.detail }}</p>
+    <p v-if="portCheck" class="port-result" role="status">
+      <UiPill :tone="portCheck.reachable ? 'ok' : 'bad'">{{
+        portCheck.reachable ? "Open" : "Closed"
+      }}</UiPill>
+      {{ portCheck.detail }}
+    </p>
     <p v-if="portCheckError" role="alert">{{ errorMessage(portCheckError) }}</p>
   </section>
 </template>
@@ -185,8 +197,14 @@ const {
 <style scoped>
 .section,
 .form,
-.confirm {
+.confirm,
+.port-result {
   display: grid;
   gap: var(--space-md);
+}
+
+.port-result {
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
 }
 </style>

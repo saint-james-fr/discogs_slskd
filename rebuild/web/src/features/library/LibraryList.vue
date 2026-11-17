@@ -238,9 +238,27 @@ const huntableCount = computed(() => {
 
 const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
 
+/** Same threshold as today's app: above this, the user confirms before a bulk hunt starts. */
+const BIG_HUNT = 50;
+const confirmBulkHunt = ref(false);
+
 watch(filters, () => {
   huntMatching.reset();
+  confirmBulkHunt.value = false;
 });
+
+const bulkHuntDisabled = computed(
+  () => huntableCount.value === 0 || releases.isPlaceholderData.value || huntMatching.isPending.value,
+);
+
+const startBulkHunt = () => {
+  if (huntableCount.value > BIG_HUNT && !confirmBulkHunt.value) {
+    confirmBulkHunt.value = true;
+    return;
+  }
+  confirmBulkHunt.value = false;
+  huntMatching.mutate();
+};
 
 const huntResult = computed(() => {
   const started = huntMatching.data.value;
@@ -263,11 +281,28 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
     <UiPageHeader title="Library" title-id="library-title">
       <template v-if="page && !libraryIsEmpty" #status>{{ page.total }} releases</template>
       <template v-if="page && !libraryIsEmpty" #actions>
+        <div v-if="confirmBulkHunt" class="bulk-confirm" role="alert">
+          <p>
+            Queue {{ huntableCount.toLocaleString() }} releases for search? They will be hunted two at a time,
+            which takes a while.
+          </p>
+          <div class="bulk-confirm-actions">
+            <UiButton
+              variant="primary"
+              icon="crosshair"
+              :busy="huntMatching.isPending.value"
+              @click="startBulkHunt"
+              >Queue {{ huntableCount.toLocaleString() }} hunts</UiButton
+            >
+            <UiButton @click="confirmBulkHunt = false">Back</UiButton>
+          </div>
+        </div>
         <UiButton
+          v-else
           icon="crosshair"
-          :disabled="huntableCount === 0"
+          :disabled="bulkHuntDisabled"
           :busy="huntMatching.isPending.value"
-          @click="huntMatching.mutate()"
+          @click="startBulkHunt()"
           >{{
             huntableCount === 0 ? "Nothing to hunt here" : `Hunt ${String(huntableCount)} not hunted`
           }}</UiButton
@@ -388,5 +423,16 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
   align-items: center;
   justify-content: center;
   gap: var(--space-md);
+}
+
+.bulk-confirm,
+.bulk-confirm-actions {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.bulk-confirm-actions {
+  grid-auto-flow: column;
+  justify-content: end;
 }
 </style>

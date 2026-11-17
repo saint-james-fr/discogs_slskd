@@ -2,7 +2,8 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { render } from "@testing-library/vue";
 import { createMemoryHistory, type RouterHistory } from "vue-router";
 
-import type { EngineStatusDto, LibraryPage, QualityTierDto, ReleaseRow, SettingsDto } from "@/shared/ipc";
+import type { EngineStatusDto, LibraryPage, ReleaseRow, SettingsDto } from "@/shared/ipc";
+import { TIERS } from "@/shared/quality-tier";
 
 import { mockCommands } from "@/shared/ipc/testing";
 
@@ -24,7 +25,7 @@ export const renderApp = async (path: string, history: RouterHistory = createMem
   return { router, queryClient };
 };
 
-export const TIER_ORDER: QualityTierDto[] = ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"];
+export const TIER_ORDER = [...TIERS];
 
 export const onboarded: SettingsDto = {
   folders: { downloads: "/music/downloads", incomplete: "/music/incomplete", library: "/music/library" },
@@ -67,15 +68,27 @@ export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
   ...overrides,
 });
 
+const facetCounts = (rows: ReleaseRow[], total: number) => {
+  const countBy = <T extends string>(value: (row: ReleaseRow) => T) => {
+    const counts = new Map<T, number>();
+    for (const row of rows) {
+      const key = value(row);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([value, count]) => ({ value, count }));
+  };
+  return {
+    scopes: countBy((row) => row.scope),
+    statuses: countBy((row) => row.status),
+    genres: [{ value: "Electronic", count: total }],
+    decades: [{ value: { kind: "of" as const, start: 2000 }, count: total }],
+  };
+};
+
 export const page = (rows: ReleaseRow[], total = rows.length): LibraryPage => ({
   rows,
   total,
-  facets: {
-    scopes: [{ value: "collection", count: total }],
-    statuses: [{ value: "not_hunted", count: total }],
-    genres: [{ value: "Electronic", count: total }],
-    decades: [{ value: { kind: "of", start: 2000 }, count: total }],
-  },
+  facets: facetCounts(rows, total),
 });
 
 export const engineReady: EngineStatusDto = {

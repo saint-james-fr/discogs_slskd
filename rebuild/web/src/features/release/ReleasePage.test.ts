@@ -182,9 +182,15 @@ it("hunts the release, then offers to stop the hunt once it is on", async () => 
   current = { ...view, release: { ...view.release, status: "hunting", hunting: true, search: "searching" } };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
-  expect((await screen.findByRole("status", { name: "" })).textContent).toBe("Searching Soulseek…");
+  expect(await screen.findByText("Searching Soulseek…")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Hunt" })).toBeNull();
+  await waitFor(() => {
+    expect(calls).toEqual(["hunt 7"]);
+  });
   await userEvent.click(screen.getByRole("button", { name: "Stop hunting" }));
-  expect(calls).toEqual(["hunt 7", "stop 7"]);
+  await waitFor(() => {
+    expect(calls).toEqual(["hunt 7", "stop 7"]);
+  });
 });
 
 it("offers no hunt when nothing wanted is missing", async () => {
@@ -250,7 +256,7 @@ it("lists candidates best first, with what each holds and why one ranks low", as
       "MP3 320",
       "3/3 tracks",
       "2 files look transcoded",
-      "Below your minimum quality",
+      "Below your lowest quality",
       "12 in queue · 200 kB/s",
     ],
   ]);

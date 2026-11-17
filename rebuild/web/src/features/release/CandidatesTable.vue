@@ -31,7 +31,7 @@ defineProps<{ candidates: readonly CandidateDto[]; trackCount: number }>();
           <UiPill :tone="sizeCheck(candidate).tone">{{ sizeCheck(candidate).label }}</UiPill>
         </td>
         <td class="notes">
-          <UiPill v-if="candidate.belowFloor" tone="warn">Below your minimum quality</UiPill>
+          <UiPill v-if="candidate.belowFloor" tone="warn">Below your lowest quality</UiPill>
           <UiPill v-if="candidate.partial">Partial copy</UiPill>
           <UiPill v-if="candidate.foundBy.kind === 'track_search'"
             >Found for track {{ candidate.foundBy.position }}</UiPill

@@ -24,7 +24,7 @@ const engine = useQuery(engineStatusQuery);
 
 const severity = {
   ok: { label: "Soulseek ready", tone: "ok" },
-  pending: { label: "Soulseek starting", tone: "info" },
+  pending: { label: "Soulseek connecting", tone: "info" },
   fail: { label: "Soulseek needs you", tone: "bad" },
 } as const satisfies Record<SeverityDto, { label: string; tone: PillTone }>;
 

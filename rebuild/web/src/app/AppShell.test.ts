@@ -32,7 +32,7 @@ it("shows the Soulseek status in the rail and follows its changes", async () => 
 
   const line = await screen.findByRole("status", { name: "Soulseek status" });
   await waitFor(() => {
-    expect(line.textContent).toBe("Soulseek startingStarting Soulseek…");
+    expect(line.textContent).toBe("Soulseek connectingStarting Soulseek…");
   });
 
   status = engineReady;

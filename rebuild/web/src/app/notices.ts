@@ -8,7 +8,7 @@ import { engineStatusQuery, releaseKeys } from "./queries";
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
     case "release_changed":
-      return [releaseKeys.lists(), releaseKeys.detail(notice.release)];
+      return [releaseKeys.detail(notice.release)];
     case "engine_changed":
       return [engineStatusQuery.queryKey];
     case "ranking_changed":
@@ -24,9 +24,26 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
 };
 
 /** Listens for notices for the app's lifetime. Returns the unlisten function. */
-export const bridgeNotices = (client: QueryClient) =>
-  events.notice.listen(({ payload }) => {
+export const bridgeNotices = (client: QueryClient) => {
+  let listScheduled = false;
+
+  const scheduleListInvalidation = () => {
+    if (listScheduled) {
+      return;
+    }
+    listScheduled = true;
+    setTimeout(() => {
+      listScheduled = false;
+      void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+    }, 0);
+  };
+
+  return events.notice.listen(({ payload }) => {
+    if (payload.kind === "release_changed") {
+      scheduleListInvalidation();
+    }
     for (const queryKey of invalidatedBy(payload)) {
       void client.invalidateQueries({ queryKey });
     }
   });
+};

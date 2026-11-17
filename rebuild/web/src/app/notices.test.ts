@@ -1,10 +1,30 @@
 import { screen, waitFor } from "@testing-library/vue";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { events, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
+import { releaseKeys } from "./queries";
 import { engineReady, freshInstall, mockApp, page, renderApp, row } from "./testing";
+
+const queryKeyOf = (options: unknown): unknown => {
+  if (typeof options !== "object" || options === null || !("queryKey" in options)) {
+    return undefined;
+  }
+  return Reflect.get(options, "queryKey");
+};
+
+const listInvalidateFilter = (options: unknown): boolean => {
+  const queryKey = queryKeyOf(options);
+  return (
+    Array.isArray(queryKey) && queryKey.length === 2 && queryKey[0] === "releases" && queryKey[1] === "list"
+  );
+};
+
+const releaseInvalidateFilter = (options: unknown): boolean => {
+  const queryKey = queryKeyOf(options);
+  return Array.isArray(queryKey) && queryKey[0] === "releases";
+};
 
 it("a missed notice refreshes everything on screen, settings included", async () => {
   let settings: SettingsDto = freshInstall;
@@ -39,23 +59,53 @@ it("an engine notice asks for the engine status again", async () => {
 });
 
 it("a ranking notice asks for the open release page again, not the list", async () => {
-  const asked: string[] = [];
+  let listReads = 0;
+  let releaseReads = 0;
   mockApp({
     listReleases: () => {
-      asked.push("list");
+      listReads += 1;
       return page([row({ id: 7 })]);
     },
     getRelease: () => {
-      asked.push("release");
+      releaseReads += 1;
       return null;
     },
   });
-  await renderApp("/release/7");
+  const { queryClient, router } = await renderApp("/library");
+  await screen.findByRole("link", { name: "Tender Buttons" });
+  expect(listReads).toBe(1);
+
+  await router.push("/release/7");
   await screen.findByRole("heading", { name: "This release is not in the library" });
+  const listKey = queryClient.getQueryCache().findAll({ queryKey: releaseKeys.lists() })[0]?.queryKey;
+  expect(listKey).toBeDefined();
+  if (!listKey) {
+    return;
+  }
 
   await events.notice.emit({ kind: "ranking_changed" });
 
   await waitFor(() => {
-    expect(asked).toEqual(["release", "release"]);
+    expect(releaseReads).toBeGreaterThanOrEqual(2);
   });
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).not.toBe(true);
+});
+
+it("release notices invalidate the library list once per tick, not once per release", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { queryClient } = await renderApp("/library");
+  await screen.findByText("Soulseek ready");
+
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  invalidate.mockClear();
+
+  await events.notice.emit({ kind: "release_changed", release: 1 });
+  await events.notice.emit({ kind: "release_changed", release: 2 });
+  await events.notice.emit({ kind: "release_changed", release: 3 });
+
+  await waitFor(() => {
+    const listInvalidations = invalidate.mock.calls.filter(([options]) => listInvalidateFilter(options));
+    expect(listInvalidations).toHaveLength(1);
+  });
+  expect(invalidate.mock.calls.filter(([options]) => releaseInvalidateFilter(options)).length).toBe(4);
 });

@@ -219,6 +219,27 @@ it("adds one history entry per search, not one per key", async () => {
   });
 });
 
+it("won't bulk hunt from stale facet counts while a new filter is loading", async () => {
+  const stale = {
+    ...page([row()], 6),
+    facets: {
+      ...page([row()], 6).facets,
+      statuses: [{ value: "not_hunted" as const, count: 99 }],
+    },
+  };
+  mockApp({
+    listReleases: ({ request }) => (request.genre ? new Promise<never>(() => undefined) : stale),
+  });
+  await renderApp("/library");
+
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (6)");
+
+  const hunt = await screen.findByRole<HTMLButtonElement>("button", { name: "Hunt 99 not hunted" });
+  await waitFor(() => {
+    expect(hunt.disabled).toBe(true);
+  });
+});
+
 it("reads as busy while a new filter loads over the previous rows", async () => {
   mockApp({
     getSettings: () => onboarded,
