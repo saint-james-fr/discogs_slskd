@@ -98,6 +98,11 @@ pub enum History {
     DownloadQueued {
         peer: crate::values::PeerName,
     },
+    FailedOver {
+        position: Position,
+        from: crate::values::PeerName,
+        to: crate::values::PeerName,
+    },
     TrackFiled {
         position: Position,
     },

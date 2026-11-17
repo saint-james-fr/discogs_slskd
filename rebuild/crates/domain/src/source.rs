@@ -17,6 +17,8 @@ pub struct Source {
     /// From `search::match_folder`, in thousandths.
     pub match_score: u16,
     pub found_by: FoundBy,
+    /// Once a transfer from this peer fails, the source is not used again for this release (failover).
+    pub rejected_at: Option<Timestamp>,
 }
 
 /// An audio file of a source, as slskd described it.

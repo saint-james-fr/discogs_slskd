@@ -297,6 +297,7 @@ pub(crate) mod tests {
             queue_length: 0,
             match_score: 1000,
             found_by: FoundBy::ReleaseSearch,
+            rejected_at: None,
         }
     }
 

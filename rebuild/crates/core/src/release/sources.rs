@@ -121,9 +121,9 @@ fn insert_source(
     let id: i64 = conn
         .prepare_cached(
             "INSERT INTO sources (release_id, ordinal, peer, directory, free_slot, upload_speed, queue_length,
-                 match_score, found_by, found_for)
+                 match_score, found_by, found_for, rejected_at)
              VALUES (:release_id, :ordinal, :peer, :directory, :free_slot, :upload_speed, :queue_length,
-                 :match_score, :found_by, :found_for)
+                 :match_score, :found_by, :found_for, :rejected_at)
              RETURNING id",
         )?
         .query_row(
@@ -138,6 +138,7 @@ fn insert_source(
                 ":match_score": source.match_score,
                 ":found_by": found_by,
                 ":found_for": found_for,
+                ":rejected_at": source.rejected_at.map(|at| at.0),
             },
             |row| row.get(0),
         )?;
@@ -168,7 +169,7 @@ pub(super) fn load_sources(
 ) -> Result<Vec<Source>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT s.id, s.peer, s.directory, s.free_slot, s.upload_speed, s.queue_length, s.match_score, s.found_by,
-             s.found_for, f.path, f.size, f.extension, f.bit_rate, f.bit_depth, f.sample_rate, f.length_secs
+             s.found_for, s.rejected_at, f.path, f.size, f.extension, f.bit_rate, f.bit_depth, f.sample_rate, f.length_secs
          FROM sources s LEFT JOIN source_files f ON f.source_id = s.id
          WHERE s.release_id = ?1 ORDER BY s.ordinal, f.ordinal",
     )?;
@@ -181,15 +182,16 @@ pub(super) fn load_sources(
             current = Some(id);
             sources.push(source_from_row(row)?);
         }
-        if let (Some(source), Some(path)) = (sources.last_mut(), row.get::<_, Option<String>>(9)?) {
+        if let (Some(source), Some(path)) = (sources.last_mut(), row.get::<_, Option<String>>(10)?)
+        {
             source.files.push(SourceFile {
                 path,
-                size: from_i64(row.get(10)?, "source_files.size")?,
-                extension: row.get(11)?,
-                bit_rate: row.get(12)?,
-                bit_depth: row.get(13)?,
-                sample_rate: row.get(14)?,
-                length_secs: row.get(15)?,
+                size: from_i64(row.get(11)?, "source_files.size")?,
+                extension: row.get(12)?,
+                bit_rate: row.get(13)?,
+                bit_depth: row.get(14)?,
+                sample_rate: row.get(15)?,
+                length_secs: row.get(16)?,
             });
         }
     }
@@ -217,5 +219,9 @@ fn source_from_row(row: &Row<'_>) -> Result<Source, StoreError> {
         queue_length: row.get(5)?,
         match_score: row.get(6)?,
         found_by,
+        rejected_at: match row.get::<_, Option<i64>>(9)? {
+            None => None,
+            Some(at) => Some(Timestamp(from_i64(at, "sources.rejected_at")?)),
+        },
     })
 }

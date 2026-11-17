@@ -241,6 +241,7 @@ fn source(seed: &Seed) -> Source {
         queue_length: seed.queue,
         match_score: seed.score,
         found_by: FoundBy::ReleaseSearch,
+        rejected_at: None,
     }
 }
 

@@ -6,6 +6,14 @@ use crate::release::{Release, TrackOutcome, Transfer, TransferState};
 use crate::search::rank_sources;
 use crate::values::{FileId, PeerName, Position, TransferId};
 
+fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
+    release
+        .tracks
+        .iter()
+        .position(|track| &track.position == position)
+        .ok_or_else(|| Rejected::UnknownTrack(position.clone()))
+}
+
 fn remote_path_for(
     release: &Release,
     ctx: &Context,
@@ -17,11 +25,7 @@ fn remote_path_for(
         .iter()
         .find(|ranked| &ranked.source.peer == peer)
         .ok_or(Rejected::NothingToDownload)?;
-    let track_index = release
-        .tracks
-        .iter()
-        .position(|track| &track.position == position)
-        .ok_or_else(|| Rejected::UnknownTrack(position.clone()))?;
+    let track_index = track_index(release, position)?;
     let file_index = source
         .tracks
         .get(track_index)
@@ -34,6 +38,36 @@ fn remote_path_for(
         .get(file_index)
         .map(|file| file.path.clone())
         .ok_or(Rejected::NothingToDownload)
+}
+
+fn reject_peer(release: &mut Release, peer: &PeerName, at: crate::values::Timestamp) {
+    for source in &mut release.sources {
+        if source.peer == *peer {
+            source.rejected_at = Some(at);
+        }
+    }
+}
+
+/// The next ranked source that holds `position` and is not below the floor.
+fn file_for_position(
+    release: &Release,
+    ctx: &Context,
+    position: &Position,
+) -> Result<(PeerName, String), Rejected> {
+    let track_index = track_index(release, position)?;
+    for ranked in rank_sources(release, ctx.ranking) {
+        if ranked.below_floor {
+            continue;
+        }
+        let Some(file_index) = ranked.tracks.get(track_index).copied().flatten() else {
+            continue;
+        };
+        let Some(file) = ranked.source.files.get(file_index) else {
+            continue;
+        };
+        return Ok((ranked.source.peer.clone(), file.path.clone()));
+    }
+    Err(Rejected::NothingToDownload)
 }
 
 /// The user asked for the best ranked source that covers every wanted, missing track.
@@ -144,12 +178,57 @@ pub(crate) fn transfer_observed(
         return Err(Rejected::UnknownTransfer(transfer_id.clone()));
     };
 
+    let position = release.transfers[index].track.clone();
+    let peer = release.transfers[index].peer.clone();
     let mut next = release.clone();
-    let position = next.transfers[index].track.clone();
-    let peer = next.transfers[index].peer.clone();
-    next.transfers[index].state = state.clone();
-
     let mut jobs = Vec::new();
+    let mut history = Vec::new();
+
+    if let TransferState::Failed(reason) = state
+        && reason.should_failover()
+    {
+        reject_peer(&mut next, &peer, ctx.now);
+        next.transfers.remove(index);
+        match file_for_position(&next, ctx, &position) {
+            Ok((to_peer, remote_path)) => {
+                let transfer_id = transfer_id.clone();
+                next.transfers.push(Transfer {
+                    id: transfer_id.clone(),
+                    track: position.clone(),
+                    peer: to_peer.clone(),
+                    state: TransferState::Requested,
+                });
+                jobs.push(JobPayload::RequestTransfers {
+                    release: release.id,
+                    transfer: transfer_id,
+                    peer: to_peer.clone(),
+                    remote_path,
+                });
+                history.push(History::FailedOver {
+                    position: position.clone(),
+                    from: peer.clone(),
+                    to: to_peer.clone(),
+                });
+                history.push(History::DownloadQueued { peer: to_peer });
+            }
+            Err(_) => {
+                next.transfers.push(Transfer {
+                    id: transfer_id.clone(),
+                    track: position,
+                    peer,
+                    state: state.clone(),
+                });
+            }
+        }
+        return Ok(Decision {
+            release: next,
+            jobs,
+            withdraw: Vec::new(),
+            history,
+        });
+    }
+
+    next.transfers[index].state = state.clone();
     if matches!(state, TransferState::Completed) {
         let remote_path = remote_path_for(release, ctx, &peer, &position)?;
         jobs.push(JobPayload::FileTrack {
@@ -164,7 +243,7 @@ pub(crate) fn transfer_observed(
         release: next,
         jobs,
         withdraw: Vec::new(),
-        history: Vec::new(),
+        history,
     })
 }
 
@@ -214,7 +293,7 @@ pub(crate) mod tests {
     use crate::decision::Context;
     use crate::input::Input;
     use crate::release::Release;
-    use crate::release::{HuntState, TransferState};
+    use crate::release::{FailureReason, HuntState, TransferState};
     use crate::search::RankRules;
     use crate::source::{FoundBy, Source, SourceFile};
     use crate::values::{PeerName, Position, ReleaseId, Timestamp, TransferId};
@@ -250,6 +329,7 @@ pub(crate) mod tests {
             queue_length: 0,
             match_score: 1000,
             found_by: FoundBy::ReleaseSearch,
+            rejected_at: None,
         });
         release
     }
@@ -283,6 +363,62 @@ pub(crate) mod tests {
         let decision = download_tracks(&release, &[Position("2".into())], &CTX).unwrap();
         assert_eq!(decision.jobs.len(), 1);
         assert_eq!(decision.release.transfers[0].track, Position("2".into()));
+    }
+
+    #[test]
+    pub(crate) fn stalled_track_fails_over_to_the_next_source() {
+        let mut release = release_with_source();
+        release.sources.push(Source {
+            peer: PeerName("backup".into()),
+            directory: "Music\\Artist\\Album Mp3".into(),
+            files: ["Track 1", "Track 2", "Track 3"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, title)| SourceFile {
+                    path: format!("Music\\Artist\\Album Mp3\\{index} {title}.mp3"),
+                    size: 9_600_000,
+                    extension: "mp3".into(),
+                    bit_rate: Some(320),
+                    bit_depth: None,
+                    sample_rate: None,
+                    length_secs: Some(200),
+                })
+                .collect(),
+            free_slot: true,
+            upload_speed: 1,
+            queue_length: 0,
+            match_score: 1000,
+            found_by: FoundBy::ReleaseSearch,
+            rejected_at: None,
+        });
+        release.transfers.push(Transfer {
+            id: TransferId("1:2".into()),
+            track: Position("2".into()),
+            peer: PeerName("keeper".into()),
+            state: TransferState::InProgress { bytes: 1 },
+        });
+        let decision = transfer_observed(
+            &release,
+            &TransferId("1:2".into()),
+            &TransferState::Failed(FailureReason::Stalled),
+            &CTX,
+        )
+        .unwrap();
+        assert_eq!(decision.release.transfers.len(), 1);
+        assert_eq!(
+            decision.release.transfers[0].peer,
+            PeerName("backup".into())
+        );
+        assert!(matches!(
+            decision.jobs[0],
+            JobPayload::RequestTransfers { .. }
+        ));
+        assert!(
+            decision
+                .history
+                .iter()
+                .any(|entry| matches!(entry, History::FailedOver { .. }))
+        );
     }
 
     #[test]

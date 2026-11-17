@@ -8,8 +8,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::PeerName;
 use domain::search::PeerAnswer;
+use domain::{PeerName, TransferState};
 
 pub use self::http::HttpSlskd;
 use crate::jobs::{JobError, JobId};
@@ -42,12 +42,12 @@ pub trait Slskd: Send + Sync + 'static {
 
     fn delete_search(&self, id: &SearchId) -> impl Future<Output = Result<(), SlskdError>> + Send;
 
-    /// Queues one remote file from `peer`. Tests fake an immediate completion; the monitor will poll in the app.
+    /// Queues one remote file from `peer`. Tests return the first observation; the monitor will poll in the app.
     fn request_download(
         &self,
         peer: &PeerName,
         remote_path: &str,
-    ) -> impl Future<Output = Result<(), SlskdError>> + Send;
+    ) -> impl Future<Output = Result<TransferState, SlskdError>> + Send;
 }
 
 impl<S: Slskd> Slskd for Arc<S> {
@@ -75,7 +75,11 @@ impl<S: Slskd> Slskd for Arc<S> {
         S::delete_search(self, id).await
     }
 
-    async fn request_download(&self, peer: &PeerName, remote_path: &str) -> Result<(), SlskdError> {
+    async fn request_download(
+        &self,
+        peer: &PeerName,
+        remote_path: &str,
+    ) -> Result<TransferState, SlskdError> {
         S::request_download(self, peer, remote_path).await
     }
 }

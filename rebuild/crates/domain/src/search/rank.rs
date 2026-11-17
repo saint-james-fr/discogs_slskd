@@ -133,6 +133,7 @@ pub fn rank_sources<'a>(release: &'a Release, rules: RankRules) -> Vec<RankedSou
     let mut assessed: Vec<RankedSource<'a>> = release
         .sources
         .iter()
+        .filter(|source| source.rejected_at.is_none())
         .map(|source| assess(release, source, rules))
         .collect();
 

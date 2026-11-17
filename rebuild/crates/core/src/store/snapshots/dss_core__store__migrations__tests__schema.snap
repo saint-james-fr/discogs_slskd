@@ -152,7 +152,7 @@ CREATE TABLE sources (
     match_score  INTEGER NOT NULL CHECK (match_score >= 0),
     found_by     TEXT NOT NULL CHECK (found_by IN ('release_search', 'track_search')),
     -- The track a track search looked for.
-    found_for    TEXT,
+    found_for    TEXT, rejected_at INTEGER,
     UNIQUE (release_id, ordinal),
     CHECK ((found_by = 'track_search') = (found_for IS NOT NULL))
 ) STRICT;

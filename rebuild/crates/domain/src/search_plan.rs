@@ -134,6 +134,7 @@ fn source_of(folder: Folder, match_score: u16, found_by: FoundBy) -> Source {
         queue_length: folder.queue_length,
         match_score,
         found_by,
+        rejected_at: None,
     }
 }
 

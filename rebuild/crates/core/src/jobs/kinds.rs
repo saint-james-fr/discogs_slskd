@@ -86,10 +86,10 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             dedupe_key: None,
             max_attempts: 5,
         },
-        JobPayload::RequestTransfers { transfer, .. } => JobMeta {
+        JobPayload::RequestTransfers { transfer, peer, .. } => JobMeta {
             slot_group: TRANSFER,
             serial_key: Some(format!("transfer:{}", transfer.0)),
-            dedupe_key: Some(format!("request-transfer:{}", transfer.0)),
+            dedupe_key: Some(format!("request-transfer:{}:{}", transfer.0, peer.0)),
             max_attempts: 5,
         },
         JobPayload::FileTrack { transfer, .. } => JobMeta {

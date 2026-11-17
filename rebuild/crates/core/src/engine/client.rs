@@ -89,7 +89,7 @@ impl<S: Slskd> Slskd for EngineSlskd<S> {
         &self,
         peer: &domain::PeerName,
         remote_path: &str,
-    ) -> Result<(), SlskdError> {
+    ) -> Result<domain::TransferState, SlskdError> {
         self.current()?.request_download(peer, remote_path).await
     }
 }

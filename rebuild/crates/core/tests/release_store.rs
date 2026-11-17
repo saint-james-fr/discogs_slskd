@@ -167,6 +167,7 @@ fn source() -> impl Strategy<Value = SourceSeed> {
                         queue_length,
                         match_score,
                         found_by: FoundBy::ReleaseSearch,
+                        rejected_at: None,
                     },
                     track,
                 )

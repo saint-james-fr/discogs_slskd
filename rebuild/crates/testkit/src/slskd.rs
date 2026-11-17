@@ -1,8 +1,8 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use domain::PeerName;
 use domain::search::{PeerAnswer, SharedFile, fold};
+use domain::{FailureReason, PeerName, TransferState};
 use dss_core::engine::{Connect, Url};
 use dss_core::slskd::{
     SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey, SlskdError,
@@ -172,6 +172,7 @@ struct FakeSlskdState {
     rate_limited_starts: u32,
     failures: VecDeque<SlskdError>,
     requests: Vec<String>,
+    stalled_peers: HashSet<PeerName>,
 }
 
 #[derive(Debug, Clone)]
@@ -197,6 +198,7 @@ impl Default for FakeSlskd {
                 rate_limited_starts: 0,
                 failures: VecDeque::new(),
                 requests: Vec::new(),
+                stalled_peers: HashSet::new(),
             }),
         }
     }
@@ -271,6 +273,11 @@ impl FakeSlskd {
     /// The next request fails with `error`, whatever it is.
     pub fn fail_next(&self, error: SlskdError) {
         self.state().failures.push_back(error);
+    }
+
+    /// Downloads from this peer report stalled on enqueue, as when a transfer never moves.
+    pub fn fail_downloads_from(&self, peer: &str) {
+        self.state().stalled_peers.insert(PeerName::from(peer));
     }
 
     /// Every request so far: `"server"`, `"start daft punk"`, `"poll daft punk"`, `"stop …"`, `"responses …"`,
@@ -462,8 +469,16 @@ impl Slskd for FakeSlskd {
             .ok_or_else(|| SlskdError::NotFound(format!("search {id}")))
     }
 
-    async fn request_download(&self, peer: &PeerName, remote_path: &str) -> Result<(), SlskdError> {
-        drop(self.begin(format!("download {} {}", peer.0, remote_path))?);
-        Ok(())
+    async fn request_download(
+        &self,
+        peer: &PeerName,
+        remote_path: &str,
+    ) -> Result<TransferState, SlskdError> {
+        let state = self.begin(format!("download {} {}", peer.0, remote_path))?;
+        if state.stalled_peers.contains(peer) {
+            return Ok(TransferState::Failed(FailureReason::Stalled));
+        }
+        drop(state);
+        Ok(TransferState::Completed)
     }
 }

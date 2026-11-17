@@ -130,6 +130,22 @@ impl TransferState {
     }
 }
 
+impl FailureReason {
+    /// Failures that should try the next ranked source for the track (story 9.2).
+    pub fn should_failover(self) -> bool {
+        match self {
+            Self::PeerOffline
+            | Self::PeerRefused
+            | Self::PeerRefusedNonSharer
+            | Self::QueueTimeout
+            | Self::Stalled
+            | Self::TransferLost
+            | Self::SizeCheckFailed => true,
+            Self::LibraryWrite | Self::EngineUnreachable => false,
+        }
+    }
+}
+
 impl TrackOutcome {
     pub fn is_filed(&self) -> bool {
         matches!(self, Self::Filed { .. })

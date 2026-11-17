@@ -196,7 +196,7 @@ impl Slskd for HttpSlskd {
         &self,
         _peer: &PeerName,
         _remote_path: &str,
-    ) -> Result<(), SlskdError> {
+    ) -> Result<domain::TransferState, SlskdError> {
         Err(SlskdError::Refused(
             "transfer enqueue is not wired on HttpSlskd yet".into(),
         ))

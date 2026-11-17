@@ -1,4 +1,4 @@
-use domain::{Input, JobPayload, TransferState};
+use domain::{Input, JobPayload};
 
 use crate::App;
 use crate::jobs::{ClaimedJob, JobError};
@@ -19,12 +19,12 @@ pub async fn run_request_transfer<S: Slskd>(
     else {
         return Err(JobError::permanent("wrong payload"));
     };
-    slskd.request_download(peer, remote_path).await?;
+    let state = slskd.request_download(peer, remote_path).await?;
     app.handle(
         *release,
         Input::TransferObserved {
             transfer: transfer.clone(),
-            state: TransferState::Completed,
+            state,
         },
         job.origin,
     )

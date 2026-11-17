@@ -1,6 +1,6 @@
 //! M3: hunt → download best → filed (story 6.2, traceability `full_album_filed`).
 
-use domain::{JobPayload, ReleaseStatus};
+use domain::{History, JobPayload, ReleaseStatus};
 use dss_testkit::{FakePeer, World, release};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
@@ -95,4 +95,33 @@ fn cherry_pick_skips_unselected_wanted_tracks() {
     let view = w.view(id);
     assert_eq!(view.summary.rollup.filed, 1);
     assert_eq!(view.summary.rollup.wanted_missing, 2);
+}
+
+#[test]
+fn stalled_track_moves_to_next_source() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
+    w.slskd().fail_downloads_from("flac-full");
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["2"]).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 1);
+    assert_eq!(view.candidates[0].peer.0, "mp3-full");
+    assert!(
+        w.history(id)
+            .iter()
+            .any(|entry| matches!(entry, History::FailedOver { .. }))
+    );
 }
