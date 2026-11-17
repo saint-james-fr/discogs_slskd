@@ -1,8 +1,15 @@
-use domain::{Catalog, DiscogsId, History, ReleaseId, Rollup, Scope, Timestamp, Track};
+use std::sync::LazyLock;
+
+use domain::search::{RankedSource, SourceCheck, is_contested, rank_sources};
+use domain::{
+    Catalog, DiscogsId, FoundBy, History, LastSearch, PeerName, QualityTier, ReleaseId, Rollup,
+    Scope, Timestamp, Track,
+};
 use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
 use super::store::load_release;
+use crate::settings::read_ranking;
 use crate::store::StoreError;
 
 /// One row of the library list: who, what, and the counts its status is derived from.
@@ -15,9 +22,25 @@ pub struct ReleaseSummary {
     pub thumb_url: Option<String>,
     pub scope: Scope,
     pub rollup: Rollup,
+    pub search: SearchActivity,
 }
 
-/// The release page: the list row, the whole catalog entry and the tracklist.
+/// Whether a release or track search for the release is waiting or running, read from the job queue: claims
+/// change it without touching the release, so it is never stored on the row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SearchActivity {
+    #[default]
+    Idle,
+    /// Waiting for a free search slot, the engine, or a retry.
+    Queued,
+    Searching,
+}
+
+/// 2 while one runs, 1 while one waits, NULL otherwise. Matches `jobs_searches_by_release`.
+const SEARCH_ACTIVITY: &str = "(SELECT max(j.state = 'running') + 1 FROM jobs j \
+     WHERE j.release_id = r.id AND j.slot_group = 'search' AND j.state IN ('queued', 'running'))";
+
+/// The release page: the list row, the whole catalog entry, the tracklist and what searches found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseDetail {
     pub summary: ReleaseSummary,
@@ -25,6 +48,30 @@ pub struct ReleaseDetail {
     pub discogs: Option<DiscogsId>,
     pub added_at: Option<Timestamp>,
     pub tracks: Vec<Track>,
+    /// In acquisition-rank order: the first is the one to take.
+    pub candidates: Vec<Candidate>,
+    /// The best candidate is incomplete and another tier holds nearly as much (8.3).
+    pub contested: bool,
+    pub last_search: Option<LastSearch>,
+}
+
+/// A source as the release page shows it, ranked under the current settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub peer: PeerName,
+    pub directory: String,
+    pub found_by: FoundBy,
+    pub tier: QualityTier,
+    pub check: SourceCheck,
+    pub flagged_files: u32,
+    pub files: u32,
+    /// For each track of the release, whether this source holds it.
+    pub covers: Vec<bool>,
+    pub below_floor: bool,
+    pub partial: bool,
+    pub free_slot: bool,
+    pub upload_speed: u64,
+    pub queue_length: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,16 +81,20 @@ pub struct HistoryEntry {
 }
 
 /// What `summary_from_row` reads, from `releases r`. The rollup is the stored one, written with every save.
-pub(super) const SUMMARY_COLUMNS: &str = "r.id, r.artist, r.title, r.scope, r.hunt = 'hunting', \
-     r.track_count, r.wanted_count, r.filed_count, r.wanted_missing_count, r.active_transfer_count, \
-     r.year, r.thumb_url";
+pub(super) static SUMMARY_COLUMNS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "r.id, r.artist, r.title, r.scope, r.hunt = 'hunting', r.track_count, r.wanted_count, r.filed_count, \
+         r.wanted_missing_count, r.active_transfer_count, r.year, r.thumb_url, r.source_count, {SEARCH_ACTIVITY}"
+    )
+});
 
 /// Every release, artist order. Tests only; the app pages through `list_releases`.
 #[cfg(feature = "testing")]
 pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreError> {
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {SUMMARY_COLUMNS} FROM releases r
-         ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id"
+        "SELECT {} FROM releases r
+         ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id",
+        *SUMMARY_COLUMNS
     ))?;
     let mut rows = statement.query([])?;
     let mut summaries = Vec::new();
@@ -55,10 +106,23 @@ pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreErr
 
 /// One release, from one consistent load: the rollup is computed from the same tracks it returns.
 pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDetail>, StoreError> {
-    Ok(load_release(conn, id)?.map(|release| ReleaseDetail {
+    let Some(release) = load_release(conn, id)? else {
+        return Ok(None);
+    };
+    let search = activity_from_sql(conn.query_row(
+        &format!("SELECT {SEARCH_ACTIVITY} FROM releases r WHERE r.id = ?1"),
+        [id.0],
+        |row| row.get(0),
+    )?)?;
+    let ranked = rank_sources(&release, read_ranking(conn)?);
+    let track_count = release.tracklist_fetched.then_some(release.tracks.len());
+    let contested = is_contested(&ranked, track_count);
+    let candidates = ranked.iter().map(candidate).collect();
+    Ok(Some(ReleaseDetail {
         summary: ReleaseSummary {
             id: release.id,
             rollup: Rollup::of(&release),
+            search,
             artist: release.catalog.artist.clone(),
             title: release.catalog.title.clone(),
             year: release.catalog.year,
@@ -69,7 +133,41 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         discogs: release.discogs,
         added_at: release.added_at,
         tracks: release.tracks,
+        candidates,
+        contested,
+        last_search: release.last_search,
     }))
+}
+
+fn candidate(ranked: &RankedSource<'_>) -> Candidate {
+    let source = ranked.source;
+    Candidate {
+        peer: source.peer.clone(),
+        directory: source.directory.clone(),
+        found_by: source.found_by.clone(),
+        tier: ranked.tier,
+        check: ranked.verdict.check,
+        flagged_files: ranked.verdict.flagged_files,
+        files: u32::try_from(source.files.len()).unwrap_or(u32::MAX),
+        covers: ranked.tracks.iter().map(Option::is_some).collect(),
+        below_floor: ranked.below_floor,
+        partial: ranked.partial,
+        free_slot: source.free_slot,
+        upload_speed: source.upload_speed,
+        queue_length: source.queue_length,
+    }
+}
+
+fn activity_from_sql(value: Option<i64>) -> Result<SearchActivity, StoreError> {
+    match value {
+        None => Ok(SearchActivity::Idle),
+        Some(1) => Ok(SearchActivity::Queued),
+        Some(2) => Ok(SearchActivity::Searching),
+        Some(other) => Err(StoreError::Corrupt {
+            column: "jobs.search_activity",
+            value: other.to_string(),
+        }),
+    }
 }
 
 /// The release timeline (S6), oldest first.
@@ -108,6 +206,8 @@ pub(super) fn summary_from_row(row: &Row<'_>) -> Result<ReleaseSummary, StoreErr
             filed: from_i64(row.get(7)?, "rollup.filed")?,
             wanted_missing: from_i64(row.get(8)?, "rollup.wanted_missing")?,
             active_transfers: from_i64(row.get(9)?, "rollup.active_transfers")?,
+            sources: from_i64(row.get(12)?, "rollup.sources")?,
         },
+        search: activity_from_sql(row.get(13)?)?,
     })
 }

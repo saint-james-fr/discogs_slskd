@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use domain::{ReleaseStatus, Scope};
+use domain::{ReleaseId, ReleaseStatus, Scope};
 use rusqlite::{Connection, ToSql};
 
 use super::columns::{from_i64, scope_from_sql, scope_to_sql, status_from_sql, status_to_sql};
@@ -90,11 +90,12 @@ enum Dimension {
 }
 
 const SCOPES: [Scope; 3] = [Scope::Collection, Scope::Wantlist, Scope::Other];
-const STATUSES: [ReleaseStatus; 6] = [
+const STATUSES: [ReleaseStatus; 7] = [
     ReleaseStatus::NoTracks,
     ReleaseStatus::NothingWanted,
     ReleaseStatus::Complete,
     ReleaseStatus::Transferring,
+    ReleaseStatus::CandidatesFound,
     ReleaseStatus::Hunting,
     ReleaseStatus::NotHunted,
 ];
@@ -141,7 +142,8 @@ fn page(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseSummary>, Sto
     params.push(&limit);
     params.push(&query.offset);
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {SUMMARY_COLUMNS} FROM releases r {} ORDER BY {order} LIMIT ? OFFSET ?",
+        "SELECT {} FROM releases r {} ORDER BY {order} LIMIT ? OFFSET ?",
+        *SUMMARY_COLUMNS,
         filter.where_clause()
     ))?;
     let mut rows = statement.query(params.as_slice())?;
@@ -150,6 +152,27 @@ fn page(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseSummary>, Sto
         summaries.push(summary_from_row(row)?);
     }
     Ok(summaries)
+}
+
+/// Every release under the filters (paging aside) whose wanted tracks are missing and nobody hunts: what "hunt
+/// these" applies to.
+pub(crate) fn huntable(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseId>, StoreError> {
+    let mut filter = Filter::of(query, &[]);
+    filter.add(
+        "r.status = ?",
+        [Param::Text(
+            status_to_sql(ReleaseStatus::NotHunted).to_owned(),
+        )],
+    );
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT r.id FROM releases r {} ORDER BY {}",
+        filter.where_clause(),
+        order_by(query.sort)
+    ))?;
+    let ids = statement
+        .query_map(filter.params().as_slice(), |row| row.get(0).map(ReleaseId))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
 }
 
 /// Releases counted per scope, status and decade, under the other filters.

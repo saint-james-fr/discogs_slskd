@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use domain::JobPayload;
 
-pub use queue::Claim;
+pub use queue::{Claim, Gates};
 pub(crate) use queue::{enqueue, withdraw};
 pub use runner::{JobExecutor, Runner, RunnerConfig};
 

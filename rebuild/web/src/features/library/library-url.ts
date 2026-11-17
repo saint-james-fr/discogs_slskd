@@ -21,6 +21,7 @@ export const SCOPES = ["collection", "wantlist", "other"] as const satisfies rea
 export const STATUSES = [
   "not_hunted",
   "hunting",
+  "candidates_found",
   "transferring",
   "complete",
   "nothing_wanted",

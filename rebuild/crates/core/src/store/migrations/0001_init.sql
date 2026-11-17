@@ -33,8 +33,10 @@ CREATE TABLE releases (
     filed_count           INTEGER NOT NULL CHECK (filed_count BETWEEN 0 AND track_count),
     wanted_missing_count  INTEGER NOT NULL CHECK (wanted_missing_count BETWEEN 0 AND wanted_count),
     active_transfer_count INTEGER NOT NULL CHECK (active_transfer_count >= 0),
+    source_count          INTEGER NOT NULL CHECK (source_count >= 0),
     status        TEXT NOT NULL CHECK (status IN
-        ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'hunting', 'not_hunted')),
+        ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'candidates_found', 'hunting',
+         'not_hunted')),
     CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL)),
     CHECK ((last_search_at IS NULL) = (last_search_query IS NULL)
        AND (last_search_at IS NULL) = (last_search_found IS NULL))

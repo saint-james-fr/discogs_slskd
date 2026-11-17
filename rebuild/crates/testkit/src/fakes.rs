@@ -2,7 +2,6 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use domain::{DiscogsId, FetchedRelease, JobPayload, ListedRelease, Scope, Timestamp};
-use dss_core::EngineJobs;
 use dss_core::collection::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page};
 use dss_core::jobs::{ClaimedJob, JobError, JobExecutor};
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
@@ -227,16 +226,6 @@ impl SecretStore for MemorySecrets {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&key);
-        Ok(())
-    }
-}
-
-/// slskd jobs succeed without doing anything until the slskd port and `FakeSlskd` arrive (M2).
-#[derive(Debug, Default)]
-pub struct RecordedEngine;
-
-impl EngineJobs for RecordedEngine {
-    async fn run(&self, _job: ClaimedJob) -> Result<(), JobError> {
         Ok(())
     }
 }

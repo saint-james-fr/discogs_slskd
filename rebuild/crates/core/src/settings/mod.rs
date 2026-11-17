@@ -7,10 +7,10 @@ use std::path::PathBuf;
 
 use domain::{JobPayload, QualityTier};
 
-pub(crate) use self::store::read_settings;
 use self::store::{
     Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
 };
+pub(crate) use self::store::{read_ranking, read_settings};
 use crate::app::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, Fetches};
 use crate::jobs::Origin;

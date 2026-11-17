@@ -13,7 +13,18 @@ fn hunting_a_release_runs_its_search_once() {
     assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::Hunting);
     assert_eq!(
         w.run_until_idle(),
-        [JobPayload::ReleaseSearch { release: id }]
+        [
+            JobPayload::ReleaseSearch { release: id },
+            JobPayload::TrackSearch {
+                release: id,
+                track: "1".into()
+            },
+            JobPayload::TrackSearch {
+                release: id,
+                track: "2".into()
+            },
+        ],
+        "nobody shares it, so each missing track gets its own search"
     );
     assert_eq!(w.run_until_idle(), []);
 }

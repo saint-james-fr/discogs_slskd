@@ -313,6 +313,27 @@ Decided when M2 started (2026-11-17):
   `remembered_query_comes_first`, `engine_down_jobs_wait`, `rate_limited_search_retries_later`,
   `cancelling_a_queued_search`, `bulk_hunt_by_filter`, `search_states_in_the_queue`, `two_searches_run_at_once`
   pass.
+- **Done (2026-11-17).** The eight scenarios plus `contradicted_sizes_are_hidden` and
+  `a_logged_out_slskd_leaves_no_search_behind`; `search_jobs` runs the app's concurrent runner for two searches
+  at once and the deadline; `search_plan` tests the domain step. Decisions taken here:
+  - `domain::plan_search` says which queries to try (none once the hunt stopped or the track is filed or
+    unwanted); `domain::sources_from` turns slskd's answers into sources, a track search judged against the artist
+    and the track title. The job moves to the next query **only when no peer answered at all**, as today.
+  - A search waits up to twice its idle window plus 10 s, then is stopped and given 5 s to settle; its answers
+    are kept. A search slskd ends in error retries in a minute. Every search is deleted from slskd afterwards,
+    refused ones included; ids come from job, attempt and rung, and a retry deletes its earlier attempts' ids.
+  - **Engine gate:** `App::set_engine_ready` feeds a `watch<bool>`; the claim query skips slot groups that need the
+    engine (search, transfer) while it is false, and the runner wakes when it changes. It starts false: U6's
+    supervisor sets it from the sidecar and the Soulseek login. Until then the app build's searches wait.
+  - **Search activity** (idle, queued, searching) is read from the job queue with every row
+    (`jobs_searches_by_release` index), never stored; the runner announces `Notice::JobsChanged` when a search
+    starts or ends. "Candidates found" is a stored status (`source_count` rollup column), since sources live on
+    the release.
+  - The release page read model carries the ranked candidates, `contested` and the last search.
+  - `handle` now announces every write: a decision that only appends history, withdraws or queues a job
+    committed silently before (the remembered-query scenario caught it).
+  - Match rules (strict or loose, catalog signal) and the search limits use today's defaults until the settings
+    screen offers them. `CancelTransfers` does nothing until transfers exist (M3).
 
 ### M2-U6. Engine modes and Soulseek onboarding
 

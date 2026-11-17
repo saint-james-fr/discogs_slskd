@@ -1,4 +1,4 @@
-use domain::JobPayload;
+use domain::{JobPayload, ReleaseId};
 
 /// Scheduling facts about a job, fixed at enqueue time and stored on its row so the claim query needs no
 /// Rust callbacks.
@@ -19,10 +19,46 @@ const DISCOGS: &str = "discogs";
 const SEARCH: &str = "search";
 const TRANSFER: &str = "transfer";
 
-/// Concurrent runs per slot group (slskd allows two searches at once; Discogs allows 60 requests a minute, which
-/// one run at a time with the client's pacing respects). Read by the claim query, so a change here applies to rows
-/// already queued.
-pub(super) const SLOT_GROUPS: [(&str, u32); 3] = [(DISCOGS, 1), (SEARCH, 2), (TRANSFER, 4)];
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SlotGroup {
+    pub(super) name: &'static str,
+    /// Concurrent runs.
+    pub(super) limit: u32,
+    /// Waits while the engine is not ready, rather than failing against a slskd that isn't there.
+    pub(super) needs_engine: bool,
+}
+
+/// Two searches run at once on slskd; Discogs allows 60 requests a minute, which one run at a time with the
+/// client's pacing respects. Read by the claim query, so a change here applies to rows already queued.
+pub(super) const SLOT_GROUPS: [SlotGroup; 3] = [
+    SlotGroup {
+        name: DISCOGS,
+        limit: 1,
+        needs_engine: false,
+    },
+    SlotGroup {
+        name: SEARCH,
+        limit: 2,
+        needs_engine: true,
+    },
+    SlotGroup {
+        name: TRANSFER,
+        limit: 4,
+        needs_engine: true,
+    },
+];
+
+/// The release whose search activity reads differently while this job waits or runs.
+pub(super) fn shown_on(payload: &JobPayload) -> Option<ReleaseId> {
+    match payload {
+        JobPayload::ReleaseSearch { release } | JobPayload::TrackSearch { release, .. } => {
+            Some(*release)
+        }
+        JobPayload::FetchRelease { .. }
+        | JobPayload::CancelTransfers { .. }
+        | JobPayload::DiscogsSync { .. } => None,
+    }
+}
 
 pub(super) fn meta(payload: &JobPayload) -> JobMeta {
     match payload {
@@ -69,7 +105,7 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
 
 #[cfg(test)]
 mod tests {
-    use domain::{DiscogsId, ReleaseId};
+    use domain::DiscogsId;
 
     use super::*;
 
@@ -96,7 +132,7 @@ mod tests {
         for payload in &payloads {
             let group = meta(payload).slot_group;
             assert!(
-                SLOT_GROUPS.iter().any(|(name, _)| *name == group),
+                SLOT_GROUPS.iter().any(|slot| slot.name == group),
                 "{payload:?} uses unknown slot group {group}"
             );
         }

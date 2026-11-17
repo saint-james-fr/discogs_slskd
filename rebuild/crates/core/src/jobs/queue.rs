@@ -106,20 +106,44 @@ pub fn requeue_expired(conn: &Connection, now: Timestamp) -> Result<usize, Store
     Ok(changed)
 }
 
+/// What may start now besides each job's own rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gates {
+    /// Non-user work may start (S11 schedules replace this flag in M4).
+    pub window_open: bool,
+    /// slskd answers and is logged in to Soulseek: search and transfer jobs may start.
+    pub engine_ready: bool,
+}
+
+impl Gates {
+    pub const OPEN: Self = Self {
+        window_open: true,
+        engine_ready: true,
+    };
+}
+
 static CLAIM: LazyLock<String> = LazyLock::new(|| {
     let slots = SLOT_GROUPS
         .iter()
-        .map(|(group, limit)| format!("('{group}', {limit})"))
+        .map(|slot| {
+            format!(
+                "('{}', {}, {})",
+                slot.name,
+                slot.limit,
+                i32::from(slot.needs_engine)
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "WITH slots (slot_group, slot_limit) AS (VALUES {slots})
+        "WITH slots (slot_group, slot_limit, needs_engine) AS (VALUES {slots})
          UPDATE jobs SET state = 'running', lease_until = :lease_until, attempts = attempts + 1
          WHERE id = (
              SELECT j.id FROM jobs j JOIN slots s ON s.slot_group = j.slot_group
              WHERE j.state = 'queued'
                AND j.run_after <= :now
                AND (j.origin = 'user' OR :window_open)
+               AND (s.needs_engine = 0 OR :engine_ready)
                AND (j.serial_key IS NULL OR NOT EXISTS (
                    SELECT 1 FROM jobs r WHERE r.state = 'running' AND r.serial_key = j.serial_key))
                AND (SELECT count(*) FROM jobs r WHERE r.state = 'running' AND r.slot_group = j.slot_group)
@@ -131,13 +155,13 @@ static CLAIM: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// Claims the next job that may run now. Every scheduling rule is a clause here: due, not blocked by a
-/// running job with the same serial key, a free slot in its group, the schedule window for non-user work,
-/// then user before auto before background, oldest first.
+/// running job with the same serial key, a free slot in its group, the schedule window for non-user work, a
+/// ready engine for slskd work, then user before auto before background, oldest first.
 pub fn claim(
     conn: &Connection,
     now: Timestamp,
     lease: Duration,
-    window_open: bool,
+    gates: Gates,
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
     let mut statement = conn.prepare_cached(&CLAIM)?;
@@ -147,7 +171,8 @@ pub fn claim(
                 named_params! {
                     ":now": now.0,
                     ":lease_until": now.plus(lease).0,
-                    ":window_open": window_open,
+                    ":window_open": gates.window_open,
+                    ":engine_ready": gates.engine_ready,
                 },
                 |row| {
                     Ok((

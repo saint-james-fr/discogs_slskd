@@ -36,7 +36,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `auto-hunt` | 9 | Scenario | M4 | Per-stage automation (P11). |
 | `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
 | `batch-404-debounce` | 2 | Golden | M3 | Lost-transfer debounce in the transfer monitor. |
-| `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. |
+| `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; the bulk hunt button comes with the screens (M2-U7). |
 | `bulk-downloads` | 15 | Scenario | M3 | Download best for a selection. |
 | `clock-store` | 9 | Golden | M3 | Offline-peer skip clock that only counts while the app runs. |
 | `cover-art` | 11 | Golden + Scenario | M3 | Cover choice as a table; embedding at filing as a scenario. |
@@ -67,8 +67,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `library-duplicate-copies` | 9 | Golden + Invariant | M3 | Filing never adds a second copy under another name (P9). |
 | `library-move-hint` | 2 | Golden | M3 | User-facing text when filing fails. |
 | `library-root-repair` | 12 | Scenario | M5 | Repointing the library root stays as a settings action. Re-indexing missing files was a repair and goes. |
-| `link-check` | 5 | Scenario | M2 | Engine unreachable: jobs wait; offline skips. |
-| `link-down-batch` | 3 | Scenario | M2 | A dead engine never fails a search. |
+| `link-check` | 5 | Scenario | M2 | Engine unreachable: jobs wait; offline skips. Waiting **covered:** `engine_down_jobs_wait`, `slskd_work_waits_for_the_engine_even_when_the_user_asked`, `a_search_waiting_for_the_engine_starts_when_it_is_ready`. Offline-peer skips go with peers (M3). |
+| `link-down-batch` | 3 | Scenario | M2 | A dead engine never fails a search. **Covered:** `engine_down_jobs_wait`, `a_logged_out_slskd_leaves_no_search_behind` (the search retries; nothing is marked failed). |
 | `list-sort` | 2 | Vue | M1 | Library sort defaults. |
 | `listen-port-probe` | 2 | Golden | M2 | Onboarding port check. |
 | `live-events` | 10 | Scenario | M0 | Replaced by the harness invariant: exactly one `ReleaseChanged` per committed change. **Covered** by every `World` scenario. |
@@ -101,12 +101,12 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `retry-escalation-pipeline` | 6 | Scenario | M4 | Exhausted retries re-search (P8). |
 | `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. |
 | `search-mode` | 3 | Vue | M5 | Release or track mode in manual search. |
-| `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer is the `remembered_query_comes_first` scenario (M2-U5). |
+| `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer **covered:** `remembered_query_comes_first`. |
 | `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. Classification, folders, matching and queries **covered:** `search_goldens`; ranking **covered:** `rank_goldens` (tier order, floor, tie-breaks, partial copies) and `hunting.rs` (one folder per peer, the cap). |
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
 | `setup-status` | 2 | Golden | M2 | Engine status text. |
-| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses and the 15 s default idle window: the search job (M2-U5). Environment and wizard cases dropped: config is settings and keychain. Batch 404, transfer states and cancel: M3. |
+| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses **covered:** `a_search_past_its_deadline_is_stopped_and_its_answers_kept`; the 15 s idle window is `SearchTuning::default`. Environment and wizard cases dropped: config is settings and keychain. Batch 404, transfer states and cancel: M3. |
 | `slskd-env` | 7 | Golden | M2 | Sidecar environment and refused folders. |
 | `slskd-host-data-dir` | 2 | Golden | M2 | Sidecar data directory per platform. |
 | `slskd-log` | 1 | Golden | M5 | slskd log excerpt in the diagnostics bundle. |
@@ -167,10 +167,10 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 4.5 Density toggle | `density_toggle` | Vue | D | planned |
 | 4.6 The library updates when a release changes, without reload | `refreshes when the backend announces a change` | Vue | M0 | **covered** |
 | 5.1 Hunt one release, a selection or a filter | `hunting_a_release_runs_its_search_once`, `bulk_hunt_by_filter` | Scenario | M0, M2 | partly covered |
-| 5.2 Search states visible: queued, searching, results | `search_states_in_the_queue` | Scenario + Vue | M2 | planned |
-| 5.3 Remove a release from the search queue | `cancelling_a_queued_search` | Scenario | M2 | planned |
+| 5.2 Search states visible: queued, searching, results | `search_states_in_the_queue`, `two_searches_run_at_once` | Scenario + Vue | M2 | scenario **covered**; Vue with the screens (M2-U7) |
+| 5.3 Remove a release from the search queue | `cancelling_a_queued_search` | Scenario | M2 | **covered** |
 | 5.4 Interrupted work resumes after a crash or restart | `an_expired_lease_runs_the_job_again_until_attempts_run_out`, `restart_mid_hunt_resumes` | Store + Scenario | M0, M4 | partly covered |
-| 5.5 slskd rate limits back off | `rate_limited_search_retries_later` | Scenario | M2 | planned |
+| 5.5 slskd rate limits back off | `rate_limited_search_retries_later` | Scenario | M2 | **covered** |
 | 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | planned |
 | 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted` | Scenario | M3 | planned |
 | 6.3 Move-on countdown from server deadlines | `countdown_from_deadline` | Scenario + Vue | M3 | planned |
@@ -181,7 +181,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 7.2 Auto scope uses the library filter vocabulary | `auto_scope_filter` | Scenario | M4 | planned |
 | 7.3 Auto pauses on full disk, offline volume, or only human picks left | `auto_pauses_when_blocked` | Scenario | M4 | planned |
 | 7.4 Counts and phase per stage without internal timers | `AutoPage` | Vue | M4 | planned |
-| 8.1 Candidates ranked by acquisition rank | `candidates_ranked_by_acquisition_rank` | Scenario + Golden | M2 | planned |
+| 8.1 Candidates ranked by acquisition rank | `hunt_finds_candidates_ranked_by_acquisition_rank`, `rank_goldens` | Scenario + Golden | M2 | **covered** |
 | 8.2 Below-floor candidates flagged; bulk refuses them by default | `below_floor_flagged_and_refused` | Scenario | M2 | planned |
 | 8.3 Contested releases compare up to three columns | `ResolutionView` | Vue + Golden | M2 | planned |
 | 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click` | Invariant | M2 | planned |
@@ -228,7 +228,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | S4b Peers that refuse non-sharers are remembered and ranked last | `refusal_from_sharers_only_peer` | Scenario | M3 | planned |
 | S6 Release timeline, compacted | `timeline_records_attempts`, `timeline_compaction` | Scenario + Vue | M5 | planned |
 | S7 Peer reputation shown as name color, used within a tier | `reputation_ranks_within_tier` | Golden + Vue | M3 | planned |
-| S8 The query that worked is remembered and reused | `remembered_query_reused` | Scenario | M2 | planned |
+| S8 The query that worked is remembered and reused | `remembered_query_comes_first` | Scenario | M2 | **covered** |
 | S11 Schedules hold back automation; user clicks bypass them | `a_closed_schedule_window_holds_back_everything_but_user_work`, `schedule_window_respected` | Store + Scenario | M0, M4 | partly covered |
 
 ## Dropped stories

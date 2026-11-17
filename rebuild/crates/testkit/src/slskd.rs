@@ -226,6 +226,19 @@ impl FakeSlskd {
         self.state().requests.clone()
     }
 
+    /// Texts of the searches still in progress, sorted.
+    pub fn running(&self) -> Vec<String> {
+        let mut texts: Vec<String> = self
+            .state()
+            .searches
+            .values()
+            .filter(|search| search.ended.is_none())
+            .map(|search| search.text.clone())
+            .collect();
+        texts.sort();
+        texts
+    }
+
     /// Texts of the searches slskd still holds, sorted: what a job left behind.
     pub fn searches(&self) -> Vec<String> {
         let mut texts: Vec<String> = self

@@ -5,4 +5,5 @@
 mod collection;
 mod hunt;
 mod onboarding;
+mod search;
 mod sync;

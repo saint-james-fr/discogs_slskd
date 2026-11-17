@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use domain::ReleaseId;
 use rusqlite::Connection;
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, watch};
 
 use crate::clock::Clock;
 use crate::collection::DiscogsToken;
@@ -15,6 +15,9 @@ use crate::store::{Readers, StoreError, Writer};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
     ReleaseChanged(ReleaseId),
+    /// A search for the release started or ended: its search activity reads differently. The release itself
+    /// did not change.
+    JobsChanged(ReleaseId),
 }
 
 /// Slow listeners lag and resync (`RecvError::Lagged` → invalidate everything) rather than stall writers.
@@ -28,6 +31,8 @@ pub struct App {
     clock: Arc<dyn Clock>,
     secrets: Arc<dyn SecretStore>,
     announcer: Announcer,
+    /// slskd answers and is logged in. Search and transfer jobs wait while it is false.
+    engine_ready: watch::Sender<bool>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -52,6 +57,15 @@ impl Announcer {
     pub(crate) fn enqueued(&self) {
         self.wake_jobs.notify_one();
     }
+
+    /// After a claim or a finish committed.
+    pub(crate) fn jobs_changed(&self, release: ReleaseId) {
+        drop(self.notices.send(Notice::JobsChanged(release)));
+    }
+
+    pub(crate) async fn job_enqueued(&self) {
+        self.wake_jobs.notified().await;
+    }
 }
 
 impl App {
@@ -67,6 +81,7 @@ impl App {
                 notices: broadcast::Sender::new(NOTICE_BUFFER),
                 wake_jobs: Arc::new(Notify::new()),
             },
+            engine_ready: watch::Sender::new(false),
         }
     }
 
@@ -119,10 +134,21 @@ impl App {
         Runner::new(
             self.writer.clone(),
             Arc::clone(&self.clock),
-            Arc::clone(&self.announcer.wake_jobs),
+            self.announcer.clone(),
             executor,
             config,
+            self.engine_ready.subscribe(),
         )
+    }
+
+    /// Whoever watches slskd says whether it can take searches and transfers now. Waiting jobs start when it
+    /// can; a job already running against a slskd that went away fails and retries.
+    pub fn set_engine_ready(&self, ready: bool) {
+        self.engine_ready.send_replace(ready);
+    }
+
+    pub fn engine_ready(&self) -> bool {
+        *self.engine_ready.borrow()
     }
 
     pub(crate) fn writer(&self) -> &Writer {

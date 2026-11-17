@@ -30,5 +30,9 @@ CREATE INDEX jobs_running_by_serial_key ON jobs (serial_key) WHERE state = 'runn
 
 CREATE INDEX jobs_running_by_lease ON jobs (lease_until) WHERE state = 'running';
 
+-- A release's search activity, read with every list row.
+CREATE INDEX jobs_searches_by_release ON jobs (release_id, state)
+    WHERE slot_group = 'search' AND state IN ('queued', 'running');
+
 -- Work already queued or running is not queued twice (see JobMeta.dedupe_key for why running counts).
 CREATE UNIQUE INDEX jobs_dedupe ON jobs (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed';

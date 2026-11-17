@@ -10,6 +10,8 @@ pub struct Rollup {
     pub wanted_missing: u32,
     pub active_transfers: u32,
     pub hunting: bool,
+    /// Sources kept from searches, whether or not the hunt goes on.
+    pub sources: u32,
 }
 
 /// What a release needs next, most urgent first.
@@ -23,7 +25,9 @@ pub enum ReleaseStatus {
     Complete,
     /// At least one wanted track is downloading or queued at a peer.
     Transferring,
-    /// Hunting, nothing transferring yet.
+    /// Hunting, and searches found sources to pick from.
+    CandidatesFound,
+    /// Hunting, nothing found or transferring yet.
     Hunting,
     /// Wanted tracks are missing and nobody asked to hunt them.
     NotHunted,
@@ -54,6 +58,7 @@ impl Rollup {
                     .count(),
             ),
             hunting: release.is_hunting(),
+            sources: count(release.sources.len()),
         }
     }
 
@@ -66,6 +71,8 @@ impl Rollup {
             ReleaseStatus::Complete
         } else if self.active_transfers > 0 {
             ReleaseStatus::Transferring
+        } else if self.hunting && self.sources > 0 {
+            ReleaseStatus::CandidatesFound
         } else if self.hunting {
             ReleaseStatus::Hunting
         } else {
@@ -107,8 +114,16 @@ mod tests {
                 ReleaseStatus::Transferring,
             ),
             (
+                two_tracks().hunting(Timestamp(0)).source("peer", &["A2"]),
+                ReleaseStatus::CandidatesFound,
+            ),
+            (
                 two_tracks().hunting(Timestamp(0)).filed("A1", FileId(1)),
                 ReleaseStatus::Hunting,
+            ),
+            (
+                two_tracks().source("peer", &["A2"]),
+                ReleaseStatus::NotHunted,
             ),
             (two_tracks(), ReleaseStatus::NotHunted),
         ];

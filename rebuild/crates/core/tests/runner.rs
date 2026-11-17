@@ -21,17 +21,17 @@ const GUARD: Duration = Duration::from_secs(10);
 
 const LEASE: Duration = Duration::from_mins(1);
 
+/// With slskd ready, so search and transfer jobs may start.
 fn app() -> (App, Arc<ManualClock>) {
     let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
     let clock = Arc::new(ManualClock::new(Timestamp(1_000_000)));
-    (
-        App::new(
-            writer,
-            Arc::clone(&clock) as Arc<dyn Clock>,
-            Arc::new(MemorySecrets::default()),
-        ),
-        clock,
-    )
+    let app = App::new(
+        writer,
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        Arc::new(MemorySecrets::default()),
+    );
+    app.set_engine_ready(true);
+    (app, clock)
 }
 
 fn config() -> RunnerConfig {
@@ -118,6 +118,45 @@ async fn a_releases_search_runs_while_its_transfer_job_runs() {
             .await
             .expect("both jobs must run at once to pass the barrier");
     }
+    cancel_token.cancel();
+    timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
+}
+
+/// Reports each job it runs.
+#[derive(Debug)]
+struct Reports {
+    ran: mpsc::UnboundedSender<JobPayload>,
+}
+
+impl JobExecutor for Reports {
+    async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
+        self.ran.send(job.payload).unwrap();
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_search_waiting_for_the_engine_starts_when_it_is_ready() {
+    let (app, _clock) = app();
+    app.set_engine_ready(false);
+    add(&app, search(1)).await;
+    let (ran, mut reports) = mpsc::unbounded_channel();
+    let runner = app.runner(Arc::new(Reports { ran }), config());
+    let cancel_token = CancellationToken::new();
+    let loop_task = {
+        let cancel_token = cancel_token.clone();
+        tokio::spawn(async move { runner.run(cancel_token).await })
+    };
+
+    tokio::task::yield_now().await;
+    assert!(reports.try_recv().is_err(), "slskd isn't ready");
+    app.set_engine_ready(true);
+
+    assert_eq!(
+        timeout(GUARD, reports.recv()).await.unwrap(),
+        Some(search(1)),
+        "the runner wakes on the engine, without polling"
+    );
     cancel_token.cancel();
     timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
 }

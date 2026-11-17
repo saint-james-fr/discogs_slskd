@@ -1,43 +1,42 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{Input, JobPayload};
+use domain::{Input, JobPayload, SearchTarget};
 
 use crate::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, SyncRun};
 use crate::jobs::{ClaimedJob, JobError, JobExecutor};
 use crate::release::HandleError;
+use crate::search::{SearchTuning, run_search};
 use crate::settings::read_settings;
+use crate::slskd::Slskd;
 use crate::store::StoreError;
-
-/// The slskd jobs (`ReleaseSearch`, `CancelTransfers`) until the slskd port replaces this in M2.
-pub trait EngineJobs: Send + Sync + 'static {
-    fn run(&self, job: ClaimedJob) -> impl Future<Output = Result<(), JobError>> + Send;
-}
 
 /// Runs every job kind against the ports: the one place a payload meets I/O. A job's result goes back
 /// through `handle`, which decides against the state at that time.
 #[derive(Debug)]
-pub struct Executor<D, E> {
+pub struct Executor<D, S> {
     app: App,
     discogs: Arc<D>,
-    engine: Arc<E>,
+    slskd: Arc<S>,
+    tuning: SearchTuning,
 }
 
 /// How long a job waits after the store or the keychain failed under it.
 const STORE_RETRY: Duration = Duration::from_secs(30);
 
-impl<D: Discogs, E: EngineJobs> Executor<D, E> {
-    pub fn new(app: App, discogs: Arc<D>, engine: Arc<E>) -> Self {
+impl<D: Discogs, S: Slskd> Executor<D, S> {
+    pub fn new(app: App, discogs: Arc<D>, slskd: Arc<S>) -> Self {
         Self {
             app,
             discogs,
-            engine,
+            slskd,
+            tuning: SearchTuning::default(),
         }
     }
 }
 
-impl<D: Discogs, E: EngineJobs> Executor<D, E> {
+impl<D: Discogs, S: Slskd> Executor<D, S> {
     /// Without a token the job can't succeed until the user connects Discogs; the next sync lists the release
     /// again, which queues a new fetch.
     async fn discogs_token(&self) -> Result<DiscogsToken, JobError> {
@@ -66,7 +65,7 @@ impl<D: Discogs, E: EngineJobs> Executor<D, E> {
     }
 }
 
-impl<D: Discogs, E: EngineJobs> JobExecutor for Executor<D, E> {
+impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match &job.payload {
             JobPayload::FetchRelease { release, discogs } => {
@@ -82,9 +81,30 @@ impl<D: Discogs, E: EngineJobs> JobExecutor for Executor<D, E> {
                 Ok(())
             }
             JobPayload::DiscogsSync { full } => self.sync(*full, &job).await,
-            JobPayload::ReleaseSearch { .. }
-            | JobPayload::TrackSearch { .. }
-            | JobPayload::CancelTransfers { .. } => self.engine.run(job).await,
+            JobPayload::ReleaseSearch { release } => {
+                run_search(
+                    &self.app,
+                    &*self.slskd,
+                    self.tuning,
+                    &job,
+                    *release,
+                    SearchTarget::Release,
+                )
+                .await
+            }
+            JobPayload::TrackSearch { release, track } => {
+                run_search(
+                    &self.app,
+                    &*self.slskd,
+                    self.tuning,
+                    &job,
+                    *release,
+                    SearchTarget::Track(track.clone()),
+                )
+                .await
+            }
+            // Only `decide` queues it, for a transfer it is giving up on, and nothing transfers before M3.
+            JobPayload::CancelTransfers { .. } => Ok(()),
         }
     }
 }

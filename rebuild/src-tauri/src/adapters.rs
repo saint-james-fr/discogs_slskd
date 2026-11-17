@@ -4,26 +4,48 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use domain::search::PeerAnswer;
+use dss_core::App;
 use dss_core::clock::Clock;
 use dss_core::collection::HttpDiscogs;
-use dss_core::jobs::{ClaimedJob, JobError};
 use dss_core::secrets::SecretStore;
-use dss_core::{App, EngineJobs};
+use dss_core::slskd::{SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdError};
 use tauri::{AppHandle, Manager};
 
 use crate::keychain::Keychain;
 
 pub(crate) type AppDiscogs = HttpDiscogs;
 
-/// slskd jobs until the slskd port arrives (M2): they fail, so nothing pretends to hunt.
+/// slskd until the engine modes arrive (M2-U6). The engine is never ready, so search jobs wait in the queue
+/// and nothing calls this.
 #[derive(Debug, Default)]
 pub(crate) struct EngineUnavailable;
 
-impl EngineJobs for EngineUnavailable {
-    async fn run(&self, _job: ClaimedJob) -> Result<(), JobError> {
-        Err(JobError::permanent(
-            "Soulseek is not wired into this build yet",
-        ))
+const UNAVAILABLE: &str = "Soulseek is not set up in this build yet";
+
+impl Slskd for EngineUnavailable {
+    async fn server(&self) -> Result<ServerStatus, SlskdError> {
+        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
+    }
+
+    async fn start_search(&self, _request: &SearchRequest) -> Result<(), SlskdError> {
+        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
+    }
+
+    async fn search(&self, _id: &SearchId) -> Result<SearchProgress, SlskdError> {
+        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
+    }
+
+    async fn stop_search(&self, _id: &SearchId) -> Result<(), SlskdError> {
+        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
+    }
+
+    async fn responses(&self, _id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
+        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
+    }
+
+    async fn delete_search(&self, _id: &SearchId) -> Result<(), SlskdError> {
+        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
     }
 }
 

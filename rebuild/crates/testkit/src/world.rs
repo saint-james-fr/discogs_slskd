@@ -7,7 +7,7 @@ use domain::{History, Input, JobPayload, Position, ReleaseId, Timestamp};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
-    HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
+    HandleError, ListQuery, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
 };
 use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
@@ -16,11 +16,12 @@ use rusqlite::Connection;
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::fakes::{DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded, RecordedEngine};
+use crate::fakes::{DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded};
 use crate::fixtures::DiscogsRelease;
+use crate::slskd::FakeSlskd;
 use crate::timeline::Timeline;
 
-type WorldExecutor = Recorded<Executor<FakeDiscogs, RecordedEngine>>;
+type WorldExecutor = Recorded<Executor<FakeDiscogs, FakeSlskd>>;
 
 /// 2026-01-01T00:00:00Z: scenarios start at a fixed instant so timelines are reproducible.
 const START: Timestamp = Timestamp(1_767_225_600_000);
@@ -33,6 +34,7 @@ pub struct World {
     app: App,
     clock: Arc<ManualClock>,
     discogs: Arc<FakeDiscogs>,
+    slskd: Arc<FakeSlskd>,
     runner: Runner<WorldExecutor>,
     ran: mpsc::UnboundedReceiver<JobPayload>,
     notices: broadcast::Receiver<Notice>,
@@ -72,7 +74,7 @@ impl World {
         }
     }
 
-    /// First launch: nothing set, nothing in the keychain.
+    /// First launch: nothing set, nothing in the keychain. slskd is up and logged in, with nobody sharing.
     pub fn fresh_install() -> Self {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
@@ -85,11 +87,13 @@ impl World {
             Arc::clone(&clock) as Arc<dyn Clock>,
             Arc::new(MemorySecrets::default()),
         );
+        app.set_engine_ready(true);
         let discogs = Arc::new(FakeDiscogs::default());
+        let slskd = Arc::new(FakeSlskd::default());
         let (executor, ran) = Recorded::new(Executor::new(
             app.clone(),
             Arc::clone(&discogs),
-            Arc::new(RecordedEngine),
+            Arc::clone(&slskd),
         ));
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
@@ -98,6 +102,7 @@ impl World {
             app,
             clock,
             discogs,
+            slskd,
             runner,
             ran,
             notices,
@@ -112,6 +117,22 @@ impl World {
 
     pub fn discogs(&self) -> &FakeDiscogs {
         &self.discogs
+    }
+
+    pub fn slskd(&self) -> &FakeSlskd {
+        &self.slskd
+    }
+
+    /// Whoever watches slskd says it can't take searches (down, or logged out of Soulseek).
+    pub fn engine_down(&mut self) {
+        self.app.set_engine_ready(false);
+        self.timeline
+            .record(self.clock.now(), "engine", "not ready");
+    }
+
+    pub fn engine_up(&mut self) {
+        self.app.set_engine_ready(true);
+        self.timeline.record(self.clock.now(), "engine", "ready");
     }
 
     /// What a Discogs sync does for one release: Discogs knows it, a page lists it, and the queue drains (which
@@ -182,7 +203,10 @@ impl World {
         let announced: BTreeSet<ReleaseId> = self
             .drain_notices()
             .into_iter()
-            .map(|Notice::ReleaseChanged(release)| release)
+            .filter_map(|notice| match notice {
+                Notice::ReleaseChanged(release) => Some(release),
+                Notice::JobsChanged(_) => None,
+            })
             .collect();
         assert_eq!(
             announced,
@@ -390,6 +414,41 @@ impl User<'_> {
 
     pub fn hunt(self, release: ReleaseId) -> Result<(), HandleError> {
         self.world.handle(release, Input::HuntRelease, Origin::User)
+    }
+
+    /// "Hunt these" over the library filter. Returns how many hunts started; each announces its release.
+    pub fn hunt_matching(self, query: ListQuery) -> Result<u32, HandleError> {
+        let world = self.world;
+        let before = world.history_by_release();
+        let label = format!("hunt matching {query:?}");
+        let result = world.runtime.block_on(world.app.hunt_matching(query));
+        let outcome = match &result {
+            Ok(started) => format!("started {started}"),
+            Err(error) => format!("refused: {error}"),
+        };
+        world
+            .timeline
+            .record(world.clock.now(), "user", format!("{label} → {outcome}"));
+        let after = world.history_by_release();
+        let committed: BTreeSet<ReleaseId> = after
+            .iter()
+            .filter(|(release, rows)| before.get(*release) != Some(*rows))
+            .map(|(release, _)| *release)
+            .collect();
+        let announced: BTreeSet<ReleaseId> = world
+            .drain_notices()
+            .into_iter()
+            .map(|notice| match notice {
+                Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => release,
+            })
+            .collect();
+        assert_eq!(
+            announced,
+            committed,
+            "each started hunt announces its release\n{}",
+            world.timeline.render()
+        );
+        result
     }
 
     pub fn stop_hunt(self, release: ReleaseId) -> Result<(), HandleError> {

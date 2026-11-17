@@ -3,7 +3,8 @@
 use domain::{ReleaseId, ReleaseStatus, Scope, Track};
 use dss_core::App;
 use dss_core::release::{
-    self, AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, ReleaseSummary, SortKey,
+    self, AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, ReleaseSummary, SearchActivity,
+    SortKey,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -21,6 +22,7 @@ pub(super) struct ReleaseRow {
     pub thumb_url: Option<String>,
     pub scope: ScopeDto,
     pub status: StatusDto,
+    pub search: SearchActivityDto,
     pub wanted: u32,
     pub filed: u32,
 }
@@ -64,8 +66,17 @@ pub(super) enum StatusDto {
     Complete,
     NothingWanted,
     Transferring,
+    CandidatesFound,
     Hunting,
     NotHunted,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SearchActivityDto {
+    Idle,
+    Queued,
+    Searching,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -256,6 +267,7 @@ fn release_row(summary: &ReleaseSummary) -> Result<ReleaseRow, CommandError> {
         thumb_url: summary.thumb_url.clone(),
         scope: scope_dto(summary.scope),
         status: status_dto(summary.rollup.status()),
+        search: search_dto(summary.search),
         wanted: summary.rollup.wanted,
         filed: summary.rollup.filed,
     })
@@ -283,6 +295,7 @@ const fn status_dto(status: ReleaseStatus) -> StatusDto {
         ReleaseStatus::Complete => StatusDto::Complete,
         ReleaseStatus::NothingWanted => StatusDto::NothingWanted,
         ReleaseStatus::Transferring => StatusDto::Transferring,
+        ReleaseStatus::CandidatesFound => StatusDto::CandidatesFound,
         ReleaseStatus::Hunting => StatusDto::Hunting,
         ReleaseStatus::NotHunted => StatusDto::NotHunted,
     }
@@ -294,8 +307,17 @@ const fn status_from_dto(status: StatusDto) -> ReleaseStatus {
         StatusDto::Complete => ReleaseStatus::Complete,
         StatusDto::NothingWanted => ReleaseStatus::NothingWanted,
         StatusDto::Transferring => ReleaseStatus::Transferring,
+        StatusDto::CandidatesFound => ReleaseStatus::CandidatesFound,
         StatusDto::Hunting => ReleaseStatus::Hunting,
         StatusDto::NotHunted => ReleaseStatus::NotHunted,
+    }
+}
+
+const fn search_dto(search: SearchActivity) -> SearchActivityDto {
+    match search {
+        SearchActivity::Idle => SearchActivityDto::Idle,
+        SearchActivity::Queued => SearchActivityDto::Queued,
+        SearchActivity::Searching => SearchActivityDto::Searching,
     }
 }
 

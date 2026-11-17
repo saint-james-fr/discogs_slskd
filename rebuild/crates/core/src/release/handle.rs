@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use domain::search::{RankRules, TierOrder};
 use domain::{
     Context, Decision, History, Input, ListedRelease, Rejected, Release, ReleaseId, Timestamp,
     decide,
@@ -10,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use super::store::{insert_empty_release, load_release, save_release};
 use crate::app::App;
 use crate::jobs::{Origin, enqueue, withdraw};
-use crate::settings::read_settings;
+use crate::settings::read_ranking;
 use crate::store::StoreError;
 
 #[derive(Debug, thiserror::Error)]
@@ -91,10 +90,7 @@ impl App {
                 let committed = in_transaction(conn, |conn| {
                     let now = clock.now();
                     let (before, input) = load(conn)?;
-                    let ranking = RankRules {
-                        tier_order: TierOrder::DEFAULT,
-                        floor: read_settings(conn)?.preferences.quality_floor,
-                    };
+                    let ranking = read_ranking(conn)?;
                     let decision = decide(&before, input, &Context { now, ranking })?;
                     write(conn, &before, &decision, origin, now)
                 })?;
@@ -133,21 +129,23 @@ fn write(
             enqueued: false,
         });
     }
-    let changed = decision.release != *before;
-    if changed {
+    let saved = decision.release != *before;
+    if saved {
         save_release(conn, Some(before), &decision.release)?;
     }
-    let mut enqueued = false;
+    let mut withdrawn = false;
     for job in &decision.withdraw {
-        withdraw(conn, job)?;
+        withdrawn |= withdraw(conn, job)?;
     }
+    let mut enqueued = false;
     for job in &decision.jobs {
         enqueued |= enqueue(conn, job, origin, now)?.is_some();
     }
     append_history(conn, release, now, &decision.history)?;
     Ok(Committed {
         release,
-        changed,
+        // History and the release's queued searches show on its page even when the aggregate is the same.
+        changed: saved || withdrawn || enqueued || !decision.history.is_empty(),
         enqueued,
     })
 }

@@ -3,14 +3,16 @@ use std::future::{Future, pending};
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::Timestamp;
-use tokio::sync::Notify;
+use domain::{ReleaseId, Timestamp};
+use tokio::sync::watch;
 use tokio::task::{self, JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
 
-use super::queue::{self, Claim};
+use super::kinds::shown_on;
+use super::queue::{self, Claim, Gates};
 use super::{ClaimedJob, JobError, JobId};
+use crate::app::Announcer;
 use crate::clock::Clock;
 use crate::store::{StoreError, Writer, WriterError};
 
@@ -49,12 +51,23 @@ type Outcome = Result<(), JobError>;
 #[derive(Default)]
 struct Runs {
     tasks: JoinSet<Outcome>,
-    jobs: HashMap<task::Id, (JobId, u32)>,
+    jobs: HashMap<task::Id, Run>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Run {
+    id: JobId,
+    attempt: u32,
+    /// Announced when the run starts and ends.
+    shown_on: Option<ReleaseId>,
 }
 
 impl Runs {
     fn keys(&self) -> Vec<(JobId, u32)> {
-        self.jobs.values().copied().collect()
+        self.jobs
+            .values()
+            .map(|run| (run.id, run.attempt))
+            .collect()
     }
 }
 
@@ -62,34 +75,41 @@ impl Runs {
 pub struct Runner<E> {
     writer: Writer,
     clock: Arc<dyn Clock>,
-    wake: Arc<Notify>,
+    announcer: Announcer,
     executor: Arc<E>,
     config: RunnerConfig,
+    /// Whether slskd is ready; a change wakes the runner.
+    engine_ready: watch::Receiver<bool>,
 }
 
 impl<E: JobExecutor> Runner<E> {
-    pub fn new(
+    pub(crate) fn new(
         writer: Writer,
         clock: Arc<dyn Clock>,
-        wake: Arc<Notify>,
+        announcer: Announcer,
         executor: Arc<E>,
         config: RunnerConfig,
+        engine_ready: watch::Receiver<bool>,
     ) -> Self {
         Self {
             writer,
             clock,
-            wake,
+            announcer,
             executor,
             config,
+            engine_ready,
         }
     }
 
     pub async fn claim(&self) -> Result<Claim, StoreError> {
         let now = self.clock.now();
         let lease = self.config.lease;
-        let window_open = self.config.window_open;
+        let gates = Gates {
+            window_open: self.config.window_open,
+            engine_ready: *self.engine_ready.borrow(),
+        };
         self.writer
-            .call(move |conn| queue::claim(conn, now, lease, window_open))
+            .call(move |conn| queue::claim(conn, now, lease, gates))
             .await?
     }
 
@@ -117,10 +137,11 @@ impl<E: JobExecutor> Runner<E> {
     }
 
     /// The app's runner: runs every job that may run, concurrently, and sleeps until a job is enqueued or
-    /// finishes, the next one falls due, its runs' leases need renewing, or `cancel` fires. Never polls. A
-    /// store error backs off and tries again; only a stopped writer ends it.
+    /// finishes, the next one falls due, its runs' leases need renewing, the engine comes or goes, or `cancel`
+    /// fires. Never polls. A store error backs off and tries again; only a stopped writer ends it.
     pub async fn run(&self, cancel: CancellationToken) -> Result<(), StoreError> {
         let mut runs = Runs::default();
+        let mut engine = self.engine_ready.clone();
         let mut renew_at: Option<Timestamp> = None;
         loop {
             let next_due = match self.start_due(&mut runs).await {
@@ -145,7 +166,8 @@ impl<E: JobExecutor> Runner<E> {
             };
             tokio::select! {
                 () = cancel.cancelled() => break,
-                () = self.wake.notified() => {}
+                () = self.announcer.job_enqueued() => {}
+                Ok(()) = engine.changed() => {}
                 () = sleep => {
                     let now = self.clock.now();
                     if renew_at.is_some_and(|at| at <= now) {
@@ -177,10 +199,17 @@ impl<E: JobExecutor> Runner<E> {
     }
 
     fn spawn(&self, runs: &mut Runs, job: ClaimedJob) {
-        let key = (job.id, job.attempt);
+        let run = Run {
+            id: job.id,
+            attempt: job.attempt,
+            shown_on: shown_on(&job.payload),
+        };
+        if let Some(release) = run.shown_on {
+            self.announcer.jobs_changed(release);
+        }
         let executor = Arc::clone(&self.executor);
         let task = runs.tasks.spawn(async move { executor.execute(job).await });
-        runs.jobs.insert(task.id(), key);
+        runs.jobs.insert(task.id(), run);
     }
 
     /// Records a run that ended. A panic fails only its job; a task stopped at shutdown records nothing.
@@ -200,7 +229,12 @@ impl<E: JobExecutor> Runner<E> {
                 return Ok(());
             }
         };
-        let Some((id, attempt)) = runs.jobs.remove(&task) else {
+        let Some(Run {
+            id,
+            attempt,
+            shown_on,
+        }) = runs.jobs.remove(&task)
+        else {
             return Ok(());
         };
         match &outcome {
@@ -211,7 +245,11 @@ impl<E: JobExecutor> Runner<E> {
         let now = self.clock.now();
         self.writer
             .call(move |conn| queue::finish(conn, id, attempt, outcome, now))
-            .await?
+            .await??;
+        if let Some(release) = shown_on {
+            self.announcer.jobs_changed(release);
+        }
+        Ok(())
     }
 
     async fn renew(&self, runs: &Runs, now: Timestamp) -> Result<(), StoreError> {

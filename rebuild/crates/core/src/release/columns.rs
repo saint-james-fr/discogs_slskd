@@ -15,6 +15,7 @@ text_column!(status_to_sql, status_from_sql, "releases.status", ReleaseStatus {
     NothingWanted => "nothing_wanted",
     Complete => "complete",
     Transferring => "transferring",
+    CandidatesFound => "candidates_found",
     Hunting => "hunting",
     NotHunted => "not_hunted",
 });

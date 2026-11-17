@@ -46,6 +46,7 @@ export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
   thumbUrl: null,
   scope: "collection",
   status: "not_hunted",
+  search: "idle",
   wanted: 3,
   filed: 0,
   ...overrides,

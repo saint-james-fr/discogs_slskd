@@ -12,6 +12,9 @@ CREATE INDEX jobs_running_by_lease ON jobs (lease_until) WHERE state = 'running'
 
 CREATE INDEX jobs_running_by_serial_key ON jobs (serial_key) WHERE state = 'running' AND serial_key IS NOT NULL;
 
+CREATE INDEX jobs_searches_by_release ON jobs (release_id, state)
+    WHERE slot_group = 'search' AND state IN ('queued', 'running');
+
 CREATE INDEX release_genres_by_release ON release_genres (release_id);
 
 CREATE INDEX release_history_by_release ON release_history (release_id, at);
@@ -96,8 +99,10 @@ CREATE TABLE releases (
     filed_count           INTEGER NOT NULL CHECK (filed_count BETWEEN 0 AND track_count),
     wanted_missing_count  INTEGER NOT NULL CHECK (wanted_missing_count BETWEEN 0 AND wanted_count),
     active_transfer_count INTEGER NOT NULL CHECK (active_transfer_count >= 0),
+    source_count          INTEGER NOT NULL CHECK (source_count >= 0),
     status        TEXT NOT NULL CHECK (status IN
-        ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'hunting', 'not_hunted')),
+        ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'candidates_found', 'hunting',
+         'not_hunted')),
     CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL)),
     CHECK ((last_search_at IS NULL) = (last_search_query IS NULL)
        AND (last_search_at IS NULL) = (last_search_found IS NULL))

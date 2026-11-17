@@ -8,6 +8,7 @@ pub mod engine;
 mod executor;
 pub mod jobs;
 pub mod release;
+pub mod search;
 pub mod secrets;
 pub mod settings;
 pub mod slskd;
@@ -16,4 +17,4 @@ pub mod store;
 pub mod testing;
 
 pub use app::{App, Notice};
-pub use executor::{EngineJobs, Executor};
+pub use executor::Executor;

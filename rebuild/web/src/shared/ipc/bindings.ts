@@ -96,6 +96,7 @@ export type ReleaseRow = {
 	thumbUrl: string | null,
 	scope: ScopeDto,
 	status: StatusDto,
+	search: SearchActivityDto,
 	wanted: number,
 	filed: number,
 };
@@ -114,6 +115,8 @@ export type ReleaseView = {
 
 export type ScopeDto = "collection" | "wantlist" | "other";
 
+export type SearchActivityDto = "idle" | "queued" | "searching";
+
 export type SettingsDto = {
 	folders: FoldersDto | null,
 	discogsUsername: string | null,
@@ -124,7 +127,7 @@ export type SettingsDto = {
 
 export type SortDto = "artist" | "title" | "year" | "added";
 
-export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "hunting" | "not_hunted";
+export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "candidates_found" | "hunting" | "not_hunted";
 
 export type TrackRow = {
 	position: string,

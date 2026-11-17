@@ -3,7 +3,7 @@
 
 mod columns;
 mod handle;
-mod list;
+pub(crate) mod list;
 mod sources;
 pub(crate) mod store;
 mod summary;
@@ -13,4 +13,6 @@ pub use handle::HandleError;
 pub use list::{AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, SortKey, list_releases};
 #[cfg(feature = "testing")]
 pub use summary::list_summaries;
-pub use summary::{HistoryEntry, ReleaseDetail, ReleaseSummary, get_release, history};
+pub use summary::{
+    Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary, SearchActivity, get_release, history,
+};

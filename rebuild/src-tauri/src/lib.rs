@@ -161,7 +161,8 @@ async fn bridge_notices(handle: AppHandle, app: App, cancel: CancellationToken) 
         let notice = tokio::select! {
             () = cancel.cancelled() => return,
             received = notices.recv() => match received {
-                Ok(CoreNotice::ReleaseChanged(id)) => match ipc::ipc_id(id) {
+                // The webview refetches the release either way; its search activity is part of the row.
+                Ok(CoreNotice::ReleaseChanged(id) | CoreNotice::JobsChanged(id)) => match ipc::ipc_id(id) {
                     Ok(release) => ipc::Notice::ReleaseChanged { release },
                     Err(failure) => {
                         error!(?failure, "a release id does not fit the IPC id; refreshing everything");

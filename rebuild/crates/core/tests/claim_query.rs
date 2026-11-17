@@ -5,13 +5,17 @@
 use std::time::Duration;
 
 use domain::{JobPayload, ReleaseId, Timestamp, TransferId};
-use dss_core::jobs::{Claim, JobError, JobId, Origin};
+use dss_core::jobs::{Claim, Gates, JobError, JobId, Origin};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{claim, enqueue, finish, release, renew};
 use rusqlite::Connection;
 
 const T0: Timestamp = Timestamp(1_000_000);
 const LEASE: Duration = Duration::from_mins(1);
+const WINDOW_CLOSED: Gates = Gates {
+    window_open: false,
+    engine_ready: true,
+};
 
 fn search(release: i64) -> JobPayload {
     JobPayload::ReleaseSearch {
@@ -31,7 +35,7 @@ fn add(conn: &Connection, payload: &JobPayload, origin: Origin, run_after: Times
 }
 
 fn claimed(conn: &Connection, now: Timestamp) -> Option<JobId> {
-    match claim(conn, now, LEASE, true).unwrap() {
+    match claim(conn, now, LEASE, Gates::OPEN).unwrap() {
         Claim::Job(job) => Some(job.id),
         Claim::Idle { .. } => None,
     }
@@ -81,7 +85,7 @@ fn future_jobs_wait_and_report_when_they_fall_due() {
     );
 
     assert_eq!(
-        claim(&conn, T0, LEASE, true).unwrap(),
+        claim(&conn, T0, LEASE, Gates::OPEN).unwrap(),
         Claim::Idle {
             next_due: Some(T0.plus(Duration::from_secs(30)))
         }
@@ -134,14 +138,44 @@ fn a_closed_schedule_window_holds_back_everything_but_user_work() {
     add(&conn, &search(2), Origin::Background, T0);
     let user = add(&conn, &search(3), Origin::User, T0);
 
-    let Claim::Job(job) = claim(&conn, T0, LEASE, false).unwrap() else {
+    let Claim::Job(job) = claim(&conn, T0, LEASE, WINDOW_CLOSED).unwrap() else {
         panic!("user work should run outside the window");
     };
     assert_eq!(job.id, user);
     assert!(matches!(
-        claim(&conn, T0, LEASE, false).unwrap(),
+        claim(&conn, T0, LEASE, WINDOW_CLOSED).unwrap(),
         Claim::Idle { .. }
     ));
+}
+
+#[test]
+fn slskd_work_waits_for_the_engine_even_when_the_user_asked() {
+    let conn = open_in_memory().unwrap();
+    add(&conn, &search(1), Origin::User, T0);
+    add(&conn, &cancel(2), Origin::User, T0);
+    let sync = add(
+        &conn,
+        &JobPayload::DiscogsSync { full: false },
+        Origin::Background,
+        T0,
+    );
+    let engine_down = Gates {
+        engine_ready: false,
+        ..Gates::OPEN
+    };
+
+    let Claim::Job(job) = claim(&conn, T0, LEASE, engine_down).unwrap() else {
+        panic!("Discogs work doesn't need the engine");
+    };
+    assert_eq!(job.id, sync);
+    assert_eq!(
+        claim(&conn, T0, LEASE, engine_down).unwrap(),
+        Claim::Idle {
+            next_due: Some(T0.plus(LEASE))
+        },
+        "only the running sync's lease can change anything"
+    );
+    assert!(claimed(&conn, T0).is_some(), "the engine is back");
 }
 
 #[test]
@@ -151,7 +185,7 @@ fn an_expired_lease_runs_the_job_again_until_attempts_run_out() {
 
     let mut now = T0;
     for attempt in 1..=5 {
-        let Claim::Job(job) = claim(&conn, now, LEASE, true).unwrap() else {
+        let Claim::Job(job) = claim(&conn, now, LEASE, Gates::OPEN).unwrap() else {
             panic!("attempt {attempt} should be claimable");
         };
         assert_eq!((job.id, job.attempt), (id, attempt));
@@ -269,7 +303,7 @@ fn a_released_run_is_queued_again_without_spending_an_attempt() {
     release(&conn, &[(id, 1)]).unwrap();
 
     assert_eq!(state(&conn, id), Some(("queued".into(), 0, None)));
-    let Claim::Job(job) = claim(&conn, T0, LEASE, true).unwrap() else {
+    let Claim::Job(job) = claim(&conn, T0, LEASE, Gates::OPEN).unwrap() else {
         panic!("a released job is claimable at once");
     };
     assert_eq!(job.attempt, 1);
@@ -298,7 +332,7 @@ fn claiming_stays_fast_with_fifty_thousand_jobs() {
     // Two searches fill the group, so every later claim walks past thousands of blocked due jobs.
     let started = std::time::Instant::now();
     for _ in 0..20 {
-        claim(&conn, T0, LEASE, true).unwrap();
+        claim(&conn, T0, LEASE, Gates::OPEN).unwrap();
     }
     let per_claim = started.elapsed() / 20;
     // The 5 ms budget is for release builds (`just bench-claim`); debug builds only catch a lost index.

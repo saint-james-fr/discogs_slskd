@@ -153,7 +153,8 @@ fn save_header(
                      hunting_since = :hunting_since, track_count = :track_count,
                      wanted_count = :wanted_count, filed_count = :filed_count,
                      wanted_missing_count = :wanted_missing_count,
-                     active_transfer_count = :active_transfer_count, status = :status
+                     active_transfer_count = :active_transfer_count, source_count = :source_count,
+                     status = :status
                  WHERE id = :id",
                 header.params(Some(&after.id.0), &rollup).as_slice(),
             )?;
@@ -194,9 +195,10 @@ const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, l
 const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
      :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since";
 /// Written with the header, never read back by `load_release` (which derives the rollup from the tracks).
-const ROLLUP_COLUMNS: &str =
-    "track_count, wanted_count, filed_count, wanted_missing_count, active_transfer_count, status";
-const ROLLUP_VALUES: &str = ":track_count, :wanted_count, :filed_count, :wanted_missing_count, :active_transfer_count, :status";
+const ROLLUP_COLUMNS: &str = "track_count, wanted_count, filed_count, wanted_missing_count, \
+     active_transfer_count, source_count, status";
+const ROLLUP_VALUES: &str = ":track_count, :wanted_count, :filed_count, :wanted_missing_count, \
+     :active_transfer_count, :source_count, :status";
 
 /// One `releases` row as SQL values.
 struct Header {
@@ -226,13 +228,14 @@ impl RollupRow {
         }
     }
 
-    fn params(&self) -> [(&'static str, &dyn ToSql); 6] {
+    fn params(&self) -> [(&'static str, &dyn ToSql); 7] {
         [
             (":track_count", &self.rollup.tracks),
             (":wanted_count", &self.rollup.wanted),
             (":filed_count", &self.rollup.filed),
             (":wanted_missing_count", &self.rollup.wanted_missing),
             (":active_transfer_count", &self.rollup.active_transfers),
+            (":source_count", &self.rollup.sources),
             (":status", &self.status),
         ]
     }

@@ -10,12 +10,12 @@ use dss_core::App;
 use dss_core::clock::Clock;
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
 use dss_core::settings::Folders;
-use dss_testkit::{DISCOGS_TOKEN, DiscogsRelease, FakeDiscogs, RecordedEngine, release};
+use dss_testkit::{DISCOGS_TOKEN, DiscogsRelease, FakeDiscogs, FakePeer, FakeSlskd, release};
 use tauri::AppHandle;
 use tracing::info;
 
 pub(crate) type AppDiscogs = FakeDiscogs;
-pub(crate) type AppEngine = RecordedEngine;
+pub(crate) type AppEngine = FakeSlskd;
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -41,8 +41,31 @@ pub(crate) fn discogs(_clock: Arc<dyn Clock>) -> anyhow::Result<AppDiscogs> {
     Ok(FakeDiscogs::default())
 }
 
-pub(crate) const fn engine() -> AppEngine {
-    RecordedEngine
+/// Two peers share part of the scratch library: one in FLAC with a free slot, one in MP3 behind a queue. Peer
+/// control in the UI comes with the search screens.
+pub(crate) fn engine() -> AppEngine {
+    let slskd = FakeSlskd::default();
+    let mut flac = FakePeer::new("vinyl-keeper");
+    let mut mp3 = FakePeer::new("mp3-sharer").busy(12).speed(200_000);
+    for (index, fixture) in library().iter().enumerate() {
+        let catalog = &fixture.fetched.catalog;
+        let folder = format!("Music\\{}\\{}", catalog.artist, catalog.title);
+        let titles: Vec<&str> = fixture
+            .fetched
+            .tracks
+            .iter()
+            .map(|track| track.title.as_str())
+            .collect();
+        if index % 3 == 0 {
+            flac = flac.sharing_album(&folder, &titles, "flac");
+        }
+        if index % 4 == 0 {
+            mp3 = mp3.sharing_album(&folder, &titles, "mp3");
+        }
+    }
+    slskd.add_peer(flac);
+    slskd.add_peer(mp3);
+    slskd
 }
 
 /// Fills `FakeDiscogs`, then onboards once: the folders under the scratch dir, the fake token, a full sync.
@@ -57,6 +80,7 @@ pub(crate) async fn prepare(
     for fixture in library() {
         discogs.add(&fixture);
     }
+    app.set_engine_ready(true);
     #[expect(
         clippy::disallowed_methods,
         reason = "scratch's own switch, set by `just scratch`"

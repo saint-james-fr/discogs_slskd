@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use domain::search::{RankRules, TierOrder};
 use domain::{JobPayload, QualityTier, Timestamp};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
@@ -31,6 +32,14 @@ text_column!(tier_to_sql, tier_from_sql, "settings.preferences.quality_floor", Q
 
 /// A key and its new value; `None` removes the row, which reads back as the default.
 pub(crate) type Change = (&'static str, Option<String>);
+
+/// How sources rank, from settings. The tier order is the default until the settings screen offers it.
+pub(crate) fn read_ranking(conn: &Connection) -> Result<RankRules, StoreError> {
+    Ok(RankRules {
+        tier_order: TierOrder::DEFAULT,
+        floor: read_settings(conn)?.preferences.quality_floor,
+    })
+}
 
 pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
     let mut statement = conn.prepare_cached("SELECT key, value FROM settings")?;
