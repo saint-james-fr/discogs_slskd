@@ -173,7 +173,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 5.5 slskd rate limits back off | `rate_limited_search_retries_later` | Scenario | M2 | **covered** |
 | 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | planned |
 | 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks` | Scenario | M3 | **covered:** download best + cherry-pick; cancel/retry/switch planned |
-| 6.3 Move-on countdown from server deadlines | `countdown_from_deadline` | Scenario + Vue | M3 | planned |
+| 6.3 Move-on countdown from server deadlines | `countdown_from_deadline` | Scenario + Vue | M3 | scenario **covered** (Vue planned) |
 | 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | planned |
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
 | 6.6 Volume offline pauses filing and failover; heals on return | `volume_unmount_fails_nothing_then_heals` | Scenario | M3 | **covered** |
