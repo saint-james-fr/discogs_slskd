@@ -50,11 +50,12 @@ a {
 /* Data tables and term lists read left to right with the list's cell padding; features add layout only. */
 table {
   border-collapse: collapse;
-  text-align: start;
 }
 
+/* Headers too: the browser centers `th`, which a table's text-align doesn't reach. */
 th,
 td {
+  text-align: start;
   padding-block: var(--space-sm);
   padding-inline: var(--space-md);
 }
