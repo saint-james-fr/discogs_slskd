@@ -399,6 +399,104 @@ Decided when M2 started (2026-11-17):
     seen.
   - **Match settings move to the M5 settings page**; setup keeps the stages, the floor and the tier order.
 
+**Milestone M2 closed (2026-11-17).** `just check` and `just verify-release` green; traceability rows for M2 are
+**covered** except deferred items in `rebuild/docs/2026-11-17-m2-review.md`. Story **8.4** is locked by
+`nothing_downloads_without_a_click` until M3 extends `JobPayload`.
+
+---
+
+## Implementation Units — M3 (Acquire and file)
+
+Decided when M3 started (2026-11-17). Authority: milestone table (above), architecture brainstorm B2/B5/B13,
+testing brainstorm Part C, `rebuild/docs/traceability.md`. **No unit starts without its scenario or golden
+names on the traceability row; scenarios are written before the code that makes them pass** (Sequencing and
+Gates).
+
+Inherited from M2:
+
+- **Transfers are already in the schema** (`0001_init.sql`); M3 fills `decide`, jobs and the monitor. No
+  download job exists yet; the M2 property gate lists only search-shaped payloads.
+- **Ranking on read** stays: reputation (S7) and sharer refusal (S4b) update peer rows and the rank tie-break
+  slot M2 reserved; sources on the aggregate are not re-ranked at write time except where the traceability table
+  says otherwise (`keep_best` caps).
+- **P11 "search → transfer" automation** is M4 (`AutoPlanner`). In M3, transfers start only from explicit user
+  commands (and story 8.4 stays true: extend `assert_no_download_jobs` when `JobPayload` grows).
+- **Hedging is dropped** (architecture decision 2026-11-17); failover is the next source per track, not a
+  second concurrent transfer.
+
+### M3-U1. Domain: queue, observe, fail over
+
+- `Input`: user download intents (`DownloadBest`, per-track picks from ranked sources — exact shape matches today's
+  resolution actions), and `TransferObserved { … }` with `TransferState` / `FailureReason` enums (mapped once in
+  the slskd adapter, not in `decide`). `PeerSignal` for offline skip and refusal memory (S7, S4b).
+- `JobPayload`: `RequestTransfers`, `FileTrack`; extend `CancelTransfers` to run against slskd in M3. Table tests
+  for every new input; extend the property suite (one active transfer per track, P5 queue skip, P9 at queue time).
+- Goldens ported: `failure-reason` → boundary mapping, `transfer-progress` / stall rules, `mix-plan`, `library-and-
+  transfer-state` (slskd state names only in the adapter), `user-facing-failure` text via `insta` where the
+  brainstorm shows snapshots.
+- **Done when:** domain table and property tests pass; enumeration tests cover new `Input`/`JobPayload` variants;
+  `assert_no_download_jobs` is updated to allow only the acquire payloads M3 actually queues from `decide`.
+
+### M3-U2. Library port, naming and tags (P9, P10)
+
+- `core::library`: filesystem port (reachable roots, free space, atomic writes), `Artist - Album/Title.ext`
+  naming, clash suffix, duplicate gate before queue and at filing (`credited-variant`, `library-duplicate-copies`,
+  `reconcile-completed`). `FakeLibraryFs` and `FakeTagger` in testkit (brainstorm: fakes only at boundaries).
+- Goldens: `file-tags`, `release-folder`, `disk-guard` thresholds; `disk-guard-downloads` and `filing_names_and_
+  clashes` scenarios wait on U4/U5 for end-to-end paths.
+- **Done when:** goldens pass; a property test asserts the library never holds two files for one track (P9).
+
+### M3-U3. slskd transfers and `TransferMonitor`
+
+- Extend `core::slskd`: queue/cancel transfers, one batch poll for all active transfers (architecture:
+  `TransferMonitor` diffs snapshots, **never writes SQL**). Observations go to `handle`; progress is
+  `Notice::TransferProgress` per poll, not one notice per row.
+- `FakeSlskd`: scripted transfer lifecycle (queued, in progress, completed, stalled, refused, offline, truncated
+  file). Recorded payloads + contract cases for transfer states and 404 debounce (`batch-404-debounce` golden).
+- **Done when:** `slskd_http` / contract tests cover transfer endpoints; a unit test shows the monitor emits one
+  observation per meaningful state change and does not touch the store.
+
+### M3-U4. Transfer jobs and peer memory
+
+- Migration `0004_peers.sql` (peer skips, refusal/reputation fields — only columns the traceability row needs).
+  Read fresh at rank time.
+- `RequestTransfers` job: idempotent enqueue to slskd; `serial_key` `transfer:<position>` so cancel and re-request
+  don't race (architecture K1). `FileTrack` after completion observation. Executor slot group for transfers.
+- **Done when:** `enqueue-recovery` scenario passes; `queue-skip-filed-tracks` invariant in properties; job
+  enumeration tests cover new payloads.
+
+### M3-U5. Core scenarios (milestone exit journeys)
+
+Write these **first**, in this order, then implement U1–U4 until green:
+
+1. `full_album_filed` (6.2) — hunt → download best → all wanted tracks filed.
+2. `cherry_pick_queues_only_wanted` (6.2, P5).
+3. `stalled_track_moves_to_next_source` (9.2) — domain scenario from testing brainstorm.
+4. `offline_peer_skipped_then_retried` (9.1) + `refusal_from_sharers_only_peer` (S4b).
+5. `volume_unmount_fails_nothing_then_heals` (6.6).
+6. `mix_from_two_candidates` (6.5).
+7. `countdown_from_deadline` (6.3) — server deadlines, no client timers in UI logic.
+
+- **Done when:** the milestone exit list in the table above is covered (`partial + failover` folds into 3–4;
+  truncated file + reputation into 3–4; `duplicate gate on retry` into P9 tests in U2).
+
+### M3-U6. Observation benchmark (stop condition)
+
+- `just bench-transfers` (new): simulate 200 concurrent transfers, 3 s poll, observations through `handle`; fail
+  if the writer thread can't keep up (plan stop condition).
+- **Done when:** benchmark passes on a release build within the budget documented in the recipe.
+
+### M3-U7. Hunt transfers UI
+
+- Vue: transfers page / monitor (traceability `TransfersPage`, story 6.1), download actions on the release page
+  wired to new IPC commands, move-on countdown from server-stored deadlines (6.3).
+- **Done when:** Vue tests named in traceability for M3 pass; `just scratch` can queue a download and show
+  progress without polling release list data the socket already pushes.
+
+**M3 exit (unchanged):** `just check` green; every M3 row in `rebuild/docs/traceability.md` **covered** or
+deferred with reason; strict review on the milestone diff; user demo in `just scratch` (hunt → download → filed
+track visible on the release page).
+
 ---
 
 ## Risks
