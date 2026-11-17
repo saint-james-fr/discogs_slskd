@@ -48,8 +48,12 @@ bench-claim:
 bench-list:
     cargo test -q -p dss-core --release --test library_list listing_stays_fast -- --nocapture
 
+# One poll wave (200 transfers) through `handle` must finish within the 3 s poll budget on release builds.
+bench-transfers:
+    cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling -- --nocapture
+
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check bench-claim bench-list test-contract release-symbols
+verify-release: check bench-claim bench-list bench-transfers test-contract release-symbols
 
 # Scratch-only surfaces must not appear in the default-feature release binary.
 release-symbols:
