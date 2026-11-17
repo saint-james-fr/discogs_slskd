@@ -3,6 +3,7 @@ use std::future::{Future, pending};
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::Timestamp;
 use tokio::sync::Notify;
 use tokio::task::{self, JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -21,10 +22,12 @@ pub trait JobExecutor: Send + Sync + 'static {
 
 #[derive(Debug, Clone)]
 pub struct RunnerConfig {
-    /// How long a claimed job is considered alive before it is run again.
+    /// How long a claimed run is considered alive without renewal. The runner renews its runs at half this.
     pub lease: Duration,
-    /// On shutdown, how long running jobs may finish before they are abandoned to their leases.
+    /// On shutdown, how long running jobs may finish before they are stopped and handed back to the queue.
     pub shutdown_grace: Duration,
+    /// Whether non-user work may start. S11 schedules replace this flag in M4.
+    pub window_open: bool,
 }
 
 impl Default for RunnerConfig {
@@ -32,16 +35,27 @@ impl Default for RunnerConfig {
         Self {
             lease: Duration::from_mins(5),
             shutdown_grace: Duration::from_secs(5),
+            window_open: true,
         }
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum RunnerError {
-    #[error(transparent)]
-    Writer(#[from] WriterError),
-    #[error(transparent)]
-    Store(#[from] StoreError),
+/// After a store error that isn't fatal, wait this long before claiming again.
+const STORE_BACKOFF: Duration = Duration::from_secs(1);
+
+type Outcome = Result<(), JobError>;
+
+/// Runs in flight: the tasks, and which job run each one is.
+#[derive(Default)]
+struct Runs {
+    tasks: JoinSet<Outcome>,
+    jobs: HashMap<task::Id, (JobId, u32)>,
+}
+
+impl Runs {
+    fn keys(&self) -> Vec<(JobId, u32)> {
+        self.jobs.values().copied().collect()
+    }
 }
 
 #[derive(Debug)]
@@ -70,42 +84,31 @@ impl<E: JobExecutor> Runner<E> {
         }
     }
 
-    pub async fn claim(&self) -> Result<Claim, RunnerError> {
+    pub async fn claim(&self) -> Result<Claim, StoreError> {
         let now = self.clock.now();
         let lease = self.config.lease;
-        Ok(self
-            .writer
-            .call(move |conn| queue::claim(conn, now, lease, true))
-            .await??)
-    }
-
-    pub async fn finish(
-        &self,
-        id: JobId,
-        outcome: Result<(), JobError>,
-    ) -> Result<(), RunnerError> {
-        let now = self.clock.now();
+        let window_open = self.config.window_open;
         self.writer
-            .call(move |conn| queue::finish(conn, id, outcome, now))
-            .await??;
-        Ok(())
+            .call(move |conn| queue::claim(conn, now, lease, window_open))
+            .await?
     }
 
     /// Claims one due job and runs it to completion. `None` when nothing may run now.
-    pub async fn run_one(&self) -> Result<Option<JobId>, RunnerError> {
+    pub async fn run_one(&self) -> Result<Option<JobId>, StoreError> {
         let Claim::Job(job) = self.claim().await? else {
             return Ok(None);
         };
         let id = job.id;
-        let executor = Arc::clone(&self.executor);
-        let outcome = tokio::spawn(async move { executor.execute(job).await }).await;
-        self.finish(id, outcome.unwrap_or_else(|error| Err(panicked(&error))))
-            .await?;
+        let mut runs = Runs::default();
+        self.spawn(&mut runs, job);
+        if let Some(done) = runs.tasks.join_next_with_id().await {
+            self.settle(&mut runs, done).await?;
+        }
         Ok(Some(id))
     }
 
     /// Runs due jobs one at a time until none may run. Time does not move; tests advance the clock.
-    pub async fn run_until_idle(&self) -> Result<Vec<JobId>, RunnerError> {
+    pub async fn run_until_idle(&self) -> Result<Vec<JobId>, StoreError> {
         let mut ran = Vec::new();
         while let Some(id) = self.run_one().await? {
             ran.push(id);
@@ -114,24 +117,28 @@ impl<E: JobExecutor> Runner<E> {
     }
 
     /// The app's runner: runs every job that may run, concurrently, and sleeps until a job is enqueued or
-    /// finishes, the next one falls due, or `cancel` fires. Never polls.
-    pub async fn run(&self, cancel: CancellationToken) -> Result<(), RunnerError> {
-        let mut running = JoinSet::new();
-        let mut jobs: HashMap<task::Id, JobId> = HashMap::new();
+    /// finishes, the next one falls due, its runs' leases need renewing, or `cancel` fires. Never polls. A
+    /// store error backs off and tries again; only a stopped writer ends it.
+    pub async fn run(&self, cancel: CancellationToken) -> Result<(), StoreError> {
+        let mut runs = Runs::default();
+        let mut renew_at: Option<Timestamp> = None;
         loop {
-            let next_due = loop {
-                match self.claim().await? {
-                    Claim::Job(job) => {
-                        let id = job.id;
-                        let executor = Arc::clone(&self.executor);
-                        let task = running.spawn(async move { executor.execute(job).await });
-                        jobs.insert(task.id(), id);
-                    }
-                    Claim::Idle { next_due } => break next_due,
+            let next_due = match self.start_due(&mut runs).await {
+                Ok(next_due) => next_due,
+                Err(error) if is_fatal(&error) => return Err(error),
+                Err(error) => {
+                    error!(%error, "claiming jobs failed; trying again shortly");
+                    Some(self.clock.now().plus(STORE_BACKOFF))
                 }
             };
-            let due = async {
-                match next_due {
+            renew_at = match (runs.jobs.is_empty(), renew_at) {
+                (true, _) => None,
+                (false, None) => Some(self.clock.now().plus(self.config.lease / 2)),
+                (false, at @ Some(_)) => at,
+            };
+            let wake_at = [next_due, renew_at].into_iter().flatten().min();
+            let sleep = async {
+                match wake_at {
                     Some(at) => self.clock.sleep_until(at).await,
                     None => pending().await,
                 }
@@ -139,52 +146,61 @@ impl<E: JobExecutor> Runner<E> {
             tokio::select! {
                 () = cancel.cancelled() => break,
                 () = self.wake.notified() => {}
-                () = due => {}
-                Some(done) = running.join_next_with_id() => self.settle(done, &mut jobs).await?,
+                () = sleep => {
+                    let now = self.clock.now();
+                    if renew_at.is_some_and(|at| at <= now) {
+                        self.renew(&runs, now).await?;
+                        renew_at = Some(now.plus(self.config.lease / 2));
+                    }
+                }
+                Some(done) = runs.tasks.join_next_with_id() => {
+                    if let Err(error) = self.settle(&mut runs, done).await {
+                        if is_fatal(&error) {
+                            return Err(error);
+                        }
+                        error!(%error, "recording a finished job failed; its lease will run it again");
+                    }
+                }
             }
         }
-        self.shut_down(running, jobs).await
+        self.shut_down(runs).await
     }
 
-    async fn shut_down(
-        &self,
-        mut running: JoinSet<Result<(), JobError>>,
-        mut jobs: HashMap<task::Id, JobId>,
-    ) -> Result<(), RunnerError> {
-        while let Some(done) = running.try_join_next_with_id() {
-            self.settle(done, &mut jobs).await?;
-        }
-        let deadline = self.clock.now().plus(self.config.shutdown_grace);
-        let drain = async {
-            while let Some(done) = running.join_next_with_id().await {
-                self.settle(done, &mut jobs).await?;
-            }
-            Ok::<_, RunnerError>(())
-        };
-        tokio::select! {
-            result = drain => result?,
-            () = self.clock.sleep_until(deadline) => {
-                warn!(abandoned = jobs.len(), "shutdown grace over; leases will re-run the rest");
+    /// Starts every job that may run now. Returns when the next one falls due.
+    async fn start_due(&self, runs: &mut Runs) -> Result<Option<Timestamp>, StoreError> {
+        loop {
+            match self.claim().await? {
+                Claim::Job(job) => self.spawn(runs, job),
+                Claim::Idle { next_due } => return Ok(next_due),
             }
         }
-        running.abort_all();
-        Ok(())
     }
 
+    fn spawn(&self, runs: &mut Runs, job: ClaimedJob) {
+        let key = (job.id, job.attempt);
+        let executor = Arc::clone(&self.executor);
+        let task = runs.tasks.spawn(async move { executor.execute(job).await });
+        runs.jobs.insert(task.id(), key);
+    }
+
+    /// Records a run that ended. A panic fails only its job; a task stopped at shutdown records nothing.
     async fn settle(
         &self,
-        done: Result<(task::Id, Result<(), JobError>), JoinError>,
-        jobs: &mut HashMap<task::Id, JobId>,
-    ) -> Result<(), RunnerError> {
+        runs: &mut Runs,
+        done: Result<(task::Id, Outcome), JoinError>,
+    ) -> Result<(), StoreError> {
         let (task, outcome) = match done {
             Ok((task, outcome)) => (task, outcome),
-            Err(error) if error.is_panic() => (error.id(), Err(panicked(&error))),
+            Err(error) if error.is_panic() => (
+                error.id(),
+                Err(JobError::permanent(format!("panicked: {error}"))),
+            ),
             Err(error) => {
-                jobs.remove(&error.id());
+                runs.jobs.remove(&error.id());
                 return Ok(());
             }
         };
-        let Some(id) = jobs.remove(&task) else {
+        let Some((id, attempt)) = runs.jobs.remove(&task) else {
             return Ok(());
         };
         match &outcome {
@@ -192,10 +208,58 @@ impl<E: JobExecutor> Runner<E> {
             Err(failure @ JobError::Retry { .. }) => warn!(job = id.0, %failure, "job will retry"),
             Err(failure @ JobError::Permanent(_)) => error!(job = id.0, %failure, "job failed"),
         }
-        self.finish(id, outcome).await
+        let now = self.clock.now();
+        self.writer
+            .call(move |conn| queue::finish(conn, id, attempt, outcome, now))
+            .await?
+    }
+
+    async fn renew(&self, runs: &Runs, now: Timestamp) -> Result<(), StoreError> {
+        let keys = runs.keys();
+        let lease_until = now.plus(self.config.lease);
+        let renewed = self
+            .writer
+            .call(move |conn| queue::renew(conn, &keys, lease_until))
+            .await
+            .map_err(StoreError::from)
+            .and_then(|result| result);
+        match renewed {
+            Err(error) if is_fatal(&error) => Err(error),
+            Err(error) => {
+                error!(%error, "renewing job leases failed; trying again at the next renewal");
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
+    }
+
+    async fn shut_down(&self, mut runs: Runs) -> Result<(), StoreError> {
+        while let Some(done) = runs.tasks.try_join_next_with_id() {
+            self.settle(&mut runs, done).await?;
+        }
+        let deadline = self.clock.now().plus(self.config.shutdown_grace);
+        let drain = async {
+            while let Some(done) = runs.tasks.join_next_with_id().await {
+                self.settle(&mut runs, done).await?;
+            }
+            Ok::<_, StoreError>(())
+        };
+        tokio::select! {
+            result = drain => return result,
+            () = self.clock.sleep_until(deadline) => {}
+        }
+        runs.tasks.abort_all();
+        let abandoned = runs.keys();
+        warn!(
+            abandoned = abandoned.len(),
+            "shutdown grace over; stopped jobs go back to the queue"
+        );
+        self.writer
+            .call(move |conn| queue::release(conn, &abandoned))
+            .await?
     }
 }
 
-fn panicked(error: &JoinError) -> JobError {
-    JobError::Permanent(format!("panicked: {error}"))
+fn is_fatal(error: &StoreError) -> bool {
+    matches!(error, StoreError::Writer(WriterError::Stopped))
 }

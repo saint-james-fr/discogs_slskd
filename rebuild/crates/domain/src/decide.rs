@@ -1,45 +1,25 @@
+use std::collections::HashSet;
+
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::input::{Input, SyncedRelease};
 use crate::release::{HuntState, Release, Scope, Track, TrackOutcome};
-use crate::values::{Position, ReleaseId};
+use crate::values::Position;
 
 /// All acquisition rules. Pure: the same release, input and context always give the same decision.
 pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision, Rejected> {
-    match input {
+    let decision = match input {
         Input::ReleaseSynced(synced) => sync(release, &synced),
         Input::SetTrackWanted { position, wanted } => set_track_wanted(release, &position, wanted),
         Input::HuntRelease => hunt(release, ctx),
-    }
-}
-
-impl Release {
-    /// A release seen for the first time: every track wanted (P5), nothing hunted yet.
-    pub fn from_sync(id: ReleaseId, synced: &SyncedRelease) -> Self {
-        Self {
-            id,
-            discogs: Some(synced.discogs),
-            artist: synced.artist.clone(),
-            title: synced.title.clone(),
-            scope: synced.scope,
-            hunt: HuntState::NotHunted,
-            tracks: synced
-                .tracks
-                .iter()
-                .map(|track| Track {
-                    position: track.position.clone(),
-                    title: track.title.clone(),
-                    duration: track.duration,
-                    wanted: true,
-                    outcome: TrackOutcome::missing(),
-                })
-                .collect(),
-            transfers: Vec::new(),
-        }
-    }
+    }?;
+    let decision = end_hunt_when_nothing_is_missing(decision);
+    debug_assert_eq!(decision.release.check_invariants(), Ok(()));
+    Ok(decision)
 }
 
 impl Scope {
-    /// Owning a release outranks wanting it; any Discogs scope replaces a manual "Other".
+    /// Owning a release outranks wanting it; any Discogs scope replaces a manual "Other". A release never
+    /// leaves the collection through sync: removals from Discogs are not tracked (S10 was dropped).
     fn merge(self, incoming: Self) -> Self {
         match (self, incoming) {
             (Self::Collection, _) | (_, Self::Collection) => Self::Collection,
@@ -49,18 +29,42 @@ impl Scope {
     }
 }
 
+/// Hunting is only meaningful while a wanted track is missing; filing or unticking the last one ends it, so a
+/// later re-tick or resync can start a new hunt.
+fn end_hunt_when_nothing_is_missing(mut decision: Decision) -> Decision {
+    if decision.release.is_hunting() && decision.release.wanted_missing().next().is_none() {
+        decision.release.hunt = HuntState::NotHunted;
+        decision.history.push(History::HuntEnded);
+    }
+    decision
+}
+
+fn check_tracklist(synced: &SyncedRelease) -> Result<(), Rejected> {
+    let mut seen = HashSet::new();
+    for track in &synced.tracks {
+        if track.position.0.trim().is_empty() {
+            return Err(Rejected::BlankPosition);
+        }
+        if !seen.insert(&track.position) {
+            return Err(Rejected::DuplicatePosition(track.position.clone()));
+        }
+    }
+    Ok(())
+}
+
 /// Discogs is the source of truth for metadata and the tracklist. Intent and outcome of known tracks are kept;
-/// a track Discogs dropped is removed unless it is filed or still transferring.
+/// a track Discogs dropped is removed unless it is filed or still transferring. On a first sync (from
+/// `Release::empty`) every track is new, so every track is wanted (P5).
 fn sync(release: &Release, synced: &SyncedRelease) -> Result<Decision, Rejected> {
-    if release
-        .discogs
-        .is_some_and(|linked| linked != synced.discogs)
+    if let Some(linked) = release.discogs
+        && linked != synced.discogs
     {
         return Err(Rejected::DiscogsMismatch {
-            expected: release.discogs,
+            expected: linked,
             got: synced.discogs,
         });
     }
+    check_tracklist(synced)?;
 
     let mut next = release.clone();
     next.discogs = Some(synced.discogs);
@@ -84,7 +88,7 @@ fn sync(release: &Release, synced: &SyncedRelease) -> Result<Decision, Rejected>
                 title: incoming.title.clone(),
                 duration: incoming.duration,
                 wanted: true,
-                outcome: TrackOutcome::missing(),
+                outcome: TrackOutcome::Missing,
             });
         }
     }
@@ -166,9 +170,8 @@ fn set_track_wanted(
 }
 
 fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    match release.hunt {
-        HuntState::Hunting { .. } => return Ok(Decision::unchanged(release)),
-        HuntState::NotHunted => {}
+    if release.is_hunting() {
+        return Ok(Decision::unchanged(release));
     }
     if release.wanted_missing().next().is_none() {
         return Err(Rejected::NothingToHunt);
@@ -193,7 +196,7 @@ mod tests {
     use crate::builder::ReleaseBuilder;
     use crate::input::SyncedTrack;
     use crate::release::TransferState;
-    use crate::values::{DiscogsId, FileId, Timestamp, TransferId};
+    use crate::values::{DiscogsId, FileId, ReleaseId, Timestamp, TransferId};
 
     const NOW: Context = Context {
         now: Timestamp(1_000),
@@ -214,6 +217,16 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    fn first_sync(positions: &[&str]) -> Release {
+        decide(
+            &Release::empty(ReleaseId(1)),
+            Input::ReleaseSynced(Box::new(synced(positions))),
+            &NOW,
+        )
+        .unwrap()
+        .release
     }
 
     /// Every `Input` variant points at the table test that covers it; a new variant doesn't compile until it does.
@@ -244,10 +257,23 @@ mod tests {
 
     #[test]
     fn first_sync_wants_every_track() {
-        let release = Release::from_sync(ReleaseId(1), &synced(&["A1", "A2", "B1"]));
-        assert!(release.tracks.iter().all(|track| track.wanted));
-        assert_eq!(release.wanted_missing().count(), 3);
-        assert_eq!(release.hunt, HuntState::NotHunted);
+        let d = decide(
+            &Release::empty(ReleaseId(1)),
+            Input::ReleaseSynced(Box::new(synced(&["A1", "A2", "B1"]))),
+            &NOW,
+        )
+        .unwrap();
+        assert!(d.release.tracks.iter().all(|track| track.wanted));
+        assert_eq!(d.release.wanted_missing().count(), 3);
+        assert_eq!(d.release.hunt, HuntState::NotHunted);
+        assert_eq!(d.release.scope, Scope::Collection);
+        assert_eq!(
+            d.history,
+            [History::Synced {
+                added: vec!["A1".into(), "A2".into(), "B1".into()],
+                removed: Vec::new(),
+            }]
+        );
     }
 
     #[test]
@@ -288,7 +314,7 @@ mod tests {
 
     #[test]
     fn identical_sync_is_a_noop() {
-        let release = Release::from_sync(ReleaseId(1), &synced(&["A1", "A2"]));
+        let release = first_sync(&["A1", "A2"]);
         let d = decide(
             &release,
             Input::ReleaseSynced(Box::new(synced(&["A1", "A2"]))),
@@ -300,18 +326,41 @@ mod tests {
 
     #[test]
     fn sync_from_another_discogs_release_is_rejected() {
-        let release = Release::from_sync(ReleaseId(1), &synced(&["A1"]));
+        let release = first_sync(&["A1"]);
         let mut other = synced(&["A1"]);
         other.discogs = DiscogsId(99);
-        assert!(matches!(
+        assert_eq!(
             decide(&release, Input::ReleaseSynced(Box::new(other)), &NOW),
-            Err(Rejected::DiscogsMismatch { .. })
-        ));
+            Err(Rejected::DiscogsMismatch {
+                expected: DiscogsId(42),
+                got: DiscogsId(99),
+            })
+        );
+    }
+
+    #[test]
+    fn tracklists_with_duplicate_or_blank_positions_are_rejected() {
+        let empty = Release::empty(ReleaseId(1));
+        let cases = [
+            (&["A1", "A1"][..], Rejected::DuplicatePosition("A1".into())),
+            (&["A1", ""][..], Rejected::BlankPosition),
+            (&["A1", "  "][..], Rejected::BlankPosition),
+        ];
+        for (positions, expected) in cases {
+            assert_eq!(
+                decide(
+                    &empty,
+                    Input::ReleaseSynced(Box::new(synced(positions))),
+                    &NOW
+                ),
+                Err(expected)
+            );
+        }
     }
 
     #[test]
     fn wantlist_sync_never_downgrades_a_collection_release() {
-        let release = Release::from_sync(ReleaseId(1), &synced(&["A1"]));
+        let release = first_sync(&["A1"]);
         let mut wanted = synced(&["A1"]);
         wanted.scope = Scope::Wantlist;
         let d = decide(&release, Input::ReleaseSynced(Box::new(wanted)), &NOW).unwrap();
@@ -423,6 +472,33 @@ mod tests {
         assert_eq!(
             decide(&release, Input::HuntRelease, &NOW),
             Err(Rejected::NothingToHunt)
+        );
+    }
+
+    #[test]
+    fn unticking_the_last_missing_track_ends_the_hunt_and_a_retick_can_hunt_again() {
+        let release = ReleaseBuilder::new(ReleaseId(3))
+            .tracks(&["A1", "A2"])
+            .filed("A1", FileId(1))
+            .hunting(Timestamp(5))
+            .build()
+            .unwrap();
+        let untick = |wanted| Input::SetTrackWanted {
+            position: "A2".into(),
+            wanted,
+        };
+
+        let ended = decide(&release, untick(false), &NOW).unwrap();
+        assert_eq!(ended.release.hunt, HuntState::NotHunted);
+        assert_eq!(ended.history.last(), Some(&History::HuntEnded));
+
+        let reticked = decide(&ended.release, untick(true), &NOW).unwrap();
+        let hunted = decide(&reticked.release, Input::HuntRelease, &NOW).unwrap();
+        assert_eq!(
+            hunted.jobs,
+            [JobPayload::ReleaseSearch {
+                release: ReleaseId(3)
+            }]
         );
     }
 }

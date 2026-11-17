@@ -2,15 +2,17 @@
 //! capability that owns them; this module only schedules.
 
 mod kinds;
-mod queue;
+pub(crate) mod queue;
 mod runner;
 
+use std::error::Error;
 use std::time::Duration;
 
 use domain::JobPayload;
 
-pub use queue::{Claim, claim, enqueue, finish, requeue_expired};
-pub use runner::{JobExecutor, Runner, RunnerConfig, RunnerError};
+pub use queue::Claim;
+pub(crate) use queue::enqueue;
+pub use runner::{JobExecutor, Runner, RunnerConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct JobId(pub i64);
@@ -28,14 +30,44 @@ pub struct ClaimedJob {
     pub id: JobId,
     pub payload: JobPayload,
     pub origin: Origin,
-    /// 1 on the first run.
+    /// 1 on the first run. Also the claim token: finishing a run that is no longer current is ignored.
     pub attempt: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+type Cause = Box<dyn Error + Send + Sync>;
+
+#[derive(Debug, thiserror::Error)]
 pub enum JobError {
-    #[error("retry in {after:?}: {reason}")]
-    Retry { after: Duration, reason: String },
-    #[error("{0}")]
-    Permanent(String),
+    #[error("retry in {after:?}: {source}")]
+    Retry { after: Duration, source: Cause },
+    #[error(transparent)]
+    Permanent(Cause),
+}
+
+impl JobError {
+    pub fn retry(after: Duration, cause: impl Into<Cause>) -> Self {
+        Self::Retry {
+            after,
+            source: cause.into(),
+        }
+    }
+
+    pub fn permanent(cause: impl Into<Cause>) -> Self {
+        Self::Permanent(cause.into())
+    }
+
+    /// The message and every cause below it, for `jobs.last_error`.
+    pub(crate) fn describe(&self) -> String {
+        let mut text = self.to_string();
+        let mut cause = match self {
+            Self::Retry { source, .. } => source.source(),
+            Self::Permanent(cause) => cause.source(),
+        };
+        while let Some(inner) = cause {
+            text.push_str(": ");
+            text.push_str(&inner.to_string());
+            cause = inner.source();
+        }
+        text
+    }
 }

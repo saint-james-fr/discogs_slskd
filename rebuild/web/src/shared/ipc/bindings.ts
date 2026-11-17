@@ -30,7 +30,6 @@ export type ReleaseRow = {
 	title: string,
 	scope: ScopeDto,
 	status: StatusDto,
-	tracks: number,
 	wanted: number,
 	filed: number,
 };
@@ -42,7 +41,7 @@ export type ReleaseView = {
 
 export type ScopeDto = "collection" | "wantlist" | "other";
 
-export type StatusDto = "complete" | "nothing_wanted" | "transferring" | "needs_you" | "hunting" | "not_hunted";
+export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "hunting" | "not_hunted";
 
 export type TrackRow = {
 	position: string,

@@ -1,0 +1,22 @@
+//! Doors into the store for tests only (`testing` feature). Production code changes state through
+//! `App::handle` alone; these let tests set up and inspect rows directly.
+
+use rusqlite::Connection;
+
+use crate::App;
+
+pub use crate::jobs::queue::{claim, enqueue, finish, release, renew, requeue_expired};
+pub use crate::release::store::{load_release, save_release};
+
+/// Runs `f` on the app's write connection.
+pub async fn with_connection<T, F>(app: &App, f: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Connection) -> T + Send + 'static,
+{
+    #[expect(
+        clippy::expect_used,
+        reason = "test helper: a stopped writer fails the test"
+    )]
+    app.writer().call(f).await.expect("store writer stopped")
+}

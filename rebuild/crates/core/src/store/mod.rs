@@ -2,14 +2,17 @@
 
 mod migrations;
 mod readers;
+mod text_column;
 mod writer;
 
+use std::any::Any;
 use std::path::Path;
 
 use rusqlite::Connection;
 
 pub use migrations::{LATEST_VERSION, migrate};
 pub use readers::Readers;
+pub(crate) use text_column::text_column;
 pub use writer::{Writer, WriterError};
 
 #[derive(Debug, thiserror::Error)]
@@ -30,6 +33,8 @@ pub enum StoreError {
     Writer(#[from] WriterError),
     #[error("a read task stopped before answering")]
     ReaderLost,
+    #[error("a query panicked: {0}")]
+    ReadPanicked(String),
 }
 
 /// Opens (or creates) the app database at `path` and brings its schema up to date.
@@ -60,4 +65,12 @@ fn configure(conn: &mut Connection) -> Result<(), StoreError> {
     conn.pragma_update(None, "foreign_keys", true)?;
     conn.pragma_update(None, "busy_timeout", 5_000)?;
     migrate(conn)
+}
+
+fn panic_message(panic: &(dyn Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-string panic".to_owned())
 }

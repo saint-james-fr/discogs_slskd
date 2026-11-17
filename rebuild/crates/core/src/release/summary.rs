@@ -1,7 +1,7 @@
 use domain::{History, ReleaseId, Rollup, Scope, Timestamp, Track};
-use rusqlite::{Connection, OptionalExtension, Row};
+use rusqlite::{Connection, Row};
 
-use super::columns::scope_from_sql;
+use super::columns::{ACTIVE_TRANSFER_STATES, from_i64, scope_from_sql};
 use super::store::load_release;
 use crate::store::StoreError;
 
@@ -28,20 +28,18 @@ pub struct HistoryEntry {
     pub entry: History,
 }
 
-/// Rollup per release in one `GROUP BY` over indexed track rows. Must agree with `Rollup::of`.
-const SUMMARY: &str = "SELECT r.id, r.artist, r.title, r.scope, r.hunt = 'hunting',
-         count(t.position),
-         coalesce(sum(t.wanted), 0),
-         coalesce(sum(t.outcome = 'filed'), 0),
-         coalesce(sum(t.wanted AND t.outcome = 'missing'), 0),
-         coalesce(sum(t.wanted AND t.needs_you IS NOT NULL), 0),
-         (SELECT count(*) FROM transfers x
-             WHERE x.release_id = r.id AND x.state IN ('requested', 'queued_at_peer', 'in_progress'))
-     FROM releases r LEFT JOIN tracks t ON t.release_id = r.id";
-
+/// Every release with its rollup, in one `GROUP BY` over indexed track rows. Must agree with `Rollup::of`.
 pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreError> {
     let mut statement = conn.prepare_cached(&format!(
-        "{SUMMARY} GROUP BY r.id ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id"
+        "SELECT r.id, r.artist, r.title, r.scope, r.hunt = 'hunting',
+             count(t.position),
+             coalesce(sum(t.wanted), 0),
+             coalesce(sum(t.outcome = 'filed'), 0),
+             coalesce(sum(t.wanted AND t.outcome = 'missing'), 0),
+             (SELECT count(*) FROM transfers x
+                 WHERE x.release_id = r.id AND x.state IN {ACTIVE_TRANSFER_STATES})
+         FROM releases r LEFT JOIN tracks t ON t.release_id = r.id
+         GROUP BY r.id ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id"
     ))?;
     let mut rows = statement.query([])?;
     let mut summaries = Vec::new();
@@ -51,20 +49,17 @@ pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreErr
     Ok(summaries)
 }
 
+/// One release, from one consistent load: the rollup is computed from the same tracks it returns.
 pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDetail>, StoreError> {
-    let mut statement = conn.prepare_cached(&format!("{SUMMARY} WHERE r.id = ?1 GROUP BY r.id"))?;
-    let Some(summary) = statement
-        .query_row([id.0], |row| Ok(summary_from_row(row)))
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    let tracks = load_release(conn, id)?
-        .map(|release| release.tracks)
-        .unwrap_or_default();
-    Ok(Some(ReleaseDetail {
-        summary: summary?,
-        tracks,
+    Ok(load_release(conn, id)?.map(|release| ReleaseDetail {
+        summary: ReleaseSummary {
+            id: release.id,
+            rollup: Rollup::of(&release),
+            artist: release.artist,
+            title: release.title,
+            scope: release.scope,
+        },
+        tracks: release.tracks,
     }))
 }
 
@@ -77,22 +72,19 @@ pub fn history(conn: &Connection, id: ReleaseId) -> Result<Vec<HistoryEntry>, St
     let mut entries = Vec::new();
     while let Some(row) = rows.next()? {
         let entry: String = row.get(1)?;
+        let decoded = serde_json::from_str(&entry).map_err(|error| StoreError::Corrupt {
+            column: "release_history.entry",
+            value: format!("{entry} ({error})"),
+        })?;
         entries.push(HistoryEntry {
             at: Timestamp(row.get(0)?),
-            entry: serde_json::from_str(&entry).map_err(|_| StoreError::Corrupt {
-                column: "release_history.entry",
-                value: entry,
-            })?,
+            entry: decoded,
         });
     }
     Ok(entries)
 }
 
 fn summary_from_row(row: &Row<'_>) -> Result<ReleaseSummary, StoreError> {
-    let count = |index: usize| -> Result<u32, StoreError> {
-        let n: i64 = row.get(index)?;
-        Ok(u32::try_from(n).unwrap_or(u32::MAX))
-    };
     Ok(ReleaseSummary {
         id: ReleaseId(row.get(0)?),
         artist: row.get(1)?,
@@ -100,12 +92,11 @@ fn summary_from_row(row: &Row<'_>) -> Result<ReleaseSummary, StoreError> {
         scope: scope_from_sql(&row.get::<_, String>(3)?)?,
         rollup: Rollup {
             hunting: row.get(4)?,
-            tracks: count(5)?,
-            wanted: count(6)?,
-            filed: count(7)?,
-            wanted_missing: count(8)?,
-            needs_you: count(9)?,
-            active_transfers: count(10)?,
+            tracks: from_i64(row.get(5)?, "rollup.tracks")?,
+            wanted: from_i64(row.get(6)?, "rollup.wanted")?,
+            filed: from_i64(row.get(7)?, "rollup.filed")?,
+            wanted_missing: from_i64(row.get(8)?, "rollup.wanted_missing")?,
+            active_transfers: from_i64(row.get(9)?, "rollup.active_transfers")?,
         },
     })
 }

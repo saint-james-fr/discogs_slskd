@@ -105,6 +105,10 @@ fn shut_down(handle: &AppHandle) {
 }
 
 #[cfg(feature = "scratch")]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same signature as the app's data_dir"
+)]
 fn data_dir(_handle: &AppHandle) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/scratch"))
 }
@@ -126,7 +130,10 @@ async fn bridge_notices(handle: AppHandle, app: App, cancel: CancellationToken) 
             received = notices.recv() => match received {
                 Ok(CoreNotice::ReleaseChanged(id)) => match ipc::ipc_id(id) {
                     Ok(release) => ipc::Notice::ReleaseChanged { release },
-                    Err(_) => ipc::Notice::InvalidateAll,
+                    Err(failure) => {
+                        error!(?failure, "a release id does not fit the IPC id; refreshing everything");
+                        ipc::Notice::InvalidateAll
+                    }
                 },
                 Err(RecvError::Lagged(missed)) => {
                     warn!(missed, "notice bridge lagged");

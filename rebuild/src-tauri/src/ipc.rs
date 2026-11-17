@@ -1,7 +1,7 @@
 //! The webview's contract: commands, their DTOs and the notice event. `just bindings` turns this module into
 //! `web/src/shared/ipc/bindings.ts`; `just check` fails when the two differ.
 
-use domain::{ReleaseId, ReleaseStatus, Scope, Track, TrackOutcome};
+use domain::{ReleaseId, ReleaseStatus, Scope, Track};
 use dss_core::App;
 use dss_core::release::{self, ReleaseSummary, list_summaries};
 use dss_core::store::StoreError;
@@ -18,7 +18,6 @@ pub struct ReleaseRow {
     pub title: String,
     pub scope: ScopeDto,
     pub status: StatusDto,
-    pub tracks: u32,
     pub wanted: u32,
     pub filed: u32,
 }
@@ -51,10 +50,10 @@ pub enum ScopeDto {
 #[derive(Debug, Clone, Copy, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum StatusDto {
+    NoTracks,
     Complete,
     NothingWanted,
     Transferring,
-    NeedsYou,
     Hunting,
     NotHunted,
 }
@@ -129,14 +128,13 @@ fn release_row(summary: &ReleaseSummary) -> Result<ReleaseRow, CommandError> {
             Scope::Other => ScopeDto::Other,
         },
         status: match summary.rollup.status() {
+            ReleaseStatus::NoTracks => StatusDto::NoTracks,
             ReleaseStatus::Complete => StatusDto::Complete,
             ReleaseStatus::NothingWanted => StatusDto::NothingWanted,
             ReleaseStatus::Transferring => StatusDto::Transferring,
-            ReleaseStatus::NeedsYou => StatusDto::NeedsYou,
             ReleaseStatus::Hunting => StatusDto::Hunting,
             ReleaseStatus::NotHunted => StatusDto::NotHunted,
         },
-        tracks: summary.rollup.tracks,
         wanted: summary.rollup.wanted,
         filed: summary.rollup.filed,
     })
@@ -150,9 +148,6 @@ fn track_row(track: &Track) -> TrackRow {
             .duration
             .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
         wanted: track.wanted,
-        filed: match track.outcome {
-            TrackOutcome::Filed { .. } => true,
-            TrackOutcome::Missing { .. } => false,
-        },
+        filed: track.outcome.is_filed(),
     }
 }

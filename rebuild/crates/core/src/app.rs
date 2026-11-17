@@ -6,6 +6,7 @@ use tokio::sync::{Notify, broadcast};
 
 use crate::clock::Clock;
 use crate::jobs::{JobExecutor, Runner, RunnerConfig};
+use crate::release::Committed;
 use crate::store::{Readers, StoreError, Writer};
 
 /// What the UI hears about. Sent after commit, so a listener never sees a change that rolls back.
@@ -23,8 +24,26 @@ pub struct App {
     writer: Writer,
     readers: Option<Arc<Readers>>,
     clock: Arc<dyn Clock>,
+    announcer: Announcer,
+}
+
+/// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
+#[derive(Debug, Clone)]
+pub(crate) struct Announcer {
     notices: broadcast::Sender<Notice>,
     wake_jobs: Arc<Notify>,
+}
+
+impl Announcer {
+    pub(crate) fn committed(&self, committed: Committed) {
+        if committed.changed {
+            // No subscriber is fine: nobody is looking.
+            drop(self.notices.send(Notice::ReleaseChanged(committed.release)));
+        }
+        if committed.enqueued {
+            self.wake_jobs.notify_one();
+        }
+    }
 }
 
 impl App {
@@ -35,8 +54,10 @@ impl App {
             writer,
             readers: None,
             clock,
-            notices: broadcast::Sender::new(NOTICE_BUFFER),
-            wake_jobs: Arc::new(Notify::new()),
+            announcer: Announcer {
+                notices: broadcast::Sender::new(NOTICE_BUFFER),
+                wake_jobs: Arc::new(Notify::new()),
+            },
         }
     }
 
@@ -58,34 +79,29 @@ impl App {
         }
     }
 
-    pub fn writer(&self) -> &Writer {
-        &self.writer
-    }
-
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Notice> {
-        self.notices.subscribe()
+        self.announcer.notices.subscribe()
     }
 
     pub fn runner<E: JobExecutor>(&self, executor: Arc<E>, config: RunnerConfig) -> Runner<E> {
         Runner::new(
             self.writer.clone(),
             Arc::clone(&self.clock),
-            Arc::clone(&self.wake_jobs),
+            Arc::clone(&self.announcer.wake_jobs),
             executor,
             config,
         )
     }
 
-    pub(crate) fn announce(&self, notice: Notice) {
-        // No subscriber is fine: nobody is looking.
-        drop(self.notices.send(notice));
+    pub(crate) fn writer(&self) -> &Writer {
+        &self.writer
     }
 
-    pub(crate) fn wake_jobs(&self) {
-        self.wake_jobs.notify_one();
+    pub(crate) fn announcer(&self) -> Announcer {
+        self.announcer.clone()
     }
 }

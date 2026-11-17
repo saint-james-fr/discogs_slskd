@@ -1,4 +1,5 @@
--- Durable work queue. A finished job is deleted; a failed one stays for diagnostics.
+-- Durable work queue. A finished job is deleted; a failed one stays for diagnostics. Slot limits per group
+-- live in code (jobs/kinds.rs) and are joined in by the claim query.
 
 CREATE TABLE jobs (
     id           INTEGER PRIMARY KEY,
@@ -8,7 +9,6 @@ CREATE TABLE jobs (
     origin       TEXT NOT NULL CHECK (origin IN ('user', 'auto', 'background')),
     priority     INTEGER NOT NULL CHECK (priority BETWEEN 0 AND 2),
     slot_group   TEXT NOT NULL,
-    slot_limit   INTEGER NOT NULL CHECK (slot_limit >= 1),
     serial_key   TEXT,
     dedupe_key   TEXT,
     state        TEXT NOT NULL CHECK (state IN ('queued', 'running', 'failed')),
@@ -30,4 +30,5 @@ CREATE INDEX jobs_running_by_serial_key ON jobs (serial_key) WHERE state = 'runn
 
 CREATE INDEX jobs_running_by_lease ON jobs (lease_until) WHERE state = 'running';
 
+-- Work already queued or running is not queued twice (see JobMeta.dedupe_key for why running counts).
 CREATE UNIQUE INDEX jobs_dedupe ON jobs (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed';

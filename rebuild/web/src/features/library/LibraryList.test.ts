@@ -15,7 +15,6 @@ const row = (overrides: Partial<ReleaseRow>): ReleaseRow => ({
   title: "Tender Buttons",
   scope: "collection",
   status: "not_hunted",
-  tracks: 3,
   wanted: 3,
   filed: 0,
   ...overrides,

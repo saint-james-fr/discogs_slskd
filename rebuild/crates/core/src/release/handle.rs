@@ -1,13 +1,15 @@
+use std::sync::Arc;
+
 use domain::{
     Context, Decision, History, Input, Rejected, Release, ReleaseId, SyncedRelease, Timestamp,
     decide,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
-use super::store::{load_release, save_release};
-use crate::app::{App, Notice};
+use super::store::{insert_empty_release, load_release, save_release};
+use crate::app::App;
 use crate::jobs::{Origin, enqueue};
-use crate::store::{StoreError, WriterError};
+use crate::store::StoreError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HandleError {
@@ -17,16 +19,14 @@ pub enum HandleError {
     UnknownRelease(ReleaseId),
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error(transparent)]
-    Writer(#[from] WriterError),
 }
 
 /// What a committed `handle` changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Committed {
-    release: ReleaseId,
-    changed: bool,
-    enqueued: bool,
+pub(crate) struct Committed {
+    pub(crate) release: ReleaseId,
+    pub(crate) changed: bool,
+    pub(crate) enqueued: bool,
 }
 
 impl App {
@@ -38,72 +38,54 @@ impl App {
         input: Input,
         origin: Origin,
     ) -> Result<(), HandleError> {
-        let now = self.clock().now();
-        let committed = self
-            .writer()
-            .call(move |conn| {
-                in_transaction(conn, |conn| {
-                    let before =
-                        load_release(conn, release)?.ok_or(HandleError::UnknownRelease(release))?;
-                    let decision = decide(&before, input, &Context { now })?;
-                    write(conn, Some(&before), &decision, origin, now)
-                })
-            })
-            .await??;
-        self.after_commit(committed);
-        Ok(())
+        self.decide_and_write(origin, move |conn| {
+            load_release(conn, release)?
+                .map(|before| (before, input))
+                .ok_or(HandleError::UnknownRelease(release))
+        })
+        .await
+        .map(drop)
     }
 
-    /// A release from Discogs: created on first sight (every track wanted), otherwise merged through `decide`.
+    /// A release from Discogs: merged through `decide`, starting from `Release::empty` the first time.
     pub async fn sync_release(
         &self,
         synced: SyncedRelease,
         origin: Origin,
     ) -> Result<ReleaseId, HandleError> {
-        let now = self.clock().now();
-        let committed = self
-            .writer()
-            .call(move |conn| {
-                in_transaction(conn, |conn| {
-                    if let Some(id) = release_for_discogs(conn, &synced)? {
-                        let before =
-                            load_release(conn, id)?.ok_or(HandleError::UnknownRelease(id))?;
-                        let decision = decide(
-                            &before,
-                            Input::ReleaseSynced(Box::new(synced)),
-                            &Context { now },
-                        )?;
-                        return write(conn, Some(&before), &decision, origin, now);
-                    }
-                    let release = Release::from_sync(next_release_id(conn)?, &synced);
-                    let added = release
-                        .tracks
-                        .iter()
-                        .map(|track| track.position.clone())
-                        .collect();
-                    let decision = Decision {
-                        release,
-                        jobs: Vec::new(),
-                        history: vec![History::Synced {
-                            added,
-                            removed: Vec::new(),
-                        }],
-                    };
-                    write(conn, None, &decision, origin, now)
-                })
-            })
-            .await??;
-        self.after_commit(committed);
-        Ok(committed.release)
+        self.decide_and_write(origin, move |conn| {
+            let before = match release_for_discogs(conn, &synced)? {
+                Some(id) => load_release(conn, id)?.ok_or(HandleError::UnknownRelease(id))?,
+                None => insert_empty_release(conn)?,
+            };
+            Ok((before, Input::ReleaseSynced(Box::new(synced))))
+        })
+        .await
     }
 
-    fn after_commit(&self, committed: Committed) {
-        if committed.changed {
-            self.announce(Notice::ReleaseChanged(committed.release));
-        }
-        if committed.enqueued {
-            self.wake_jobs();
-        }
+    /// Runs on the writer thread, inside one IMMEDIATE transaction. The clock is read there too, so history
+    /// timestamps follow commit order. The notice and the job wake-up are sent right after commit, on that
+    /// thread: a caller that stops waiting can't lose them.
+    async fn decide_and_write(
+        &self,
+        origin: Origin,
+        load: impl FnOnce(&Connection) -> Result<(Release, Input), HandleError> + Send + 'static,
+    ) -> Result<ReleaseId, HandleError> {
+        let clock = Arc::clone(self.clock());
+        let announcer = self.announcer();
+        self.writer()
+            .call(move |conn| {
+                let committed = in_transaction(conn, |conn| {
+                    let now = clock.now();
+                    let (before, input) = load(conn)?;
+                    let decision = decide(&before, input, &Context { now })?;
+                    write(conn, &before, &decision, origin, now)
+                })?;
+                announcer.committed(committed);
+                Ok(committed.release)
+            })
+            .await
+            .map_err(StoreError::from)?
     }
 }
 
@@ -121,20 +103,20 @@ fn in_transaction(
 
 fn write(
     conn: &Connection,
-    before: Option<&Release>,
+    before: &Release,
     decision: &Decision,
     origin: Origin,
     now: Timestamp,
 ) -> Result<Committed, HandleError> {
     let release = decision.release.id;
-    if before.is_some_and(|before| decision.is_noop(before)) {
+    if decision.is_noop(before) {
         return Ok(Committed {
             release,
             changed: false,
             enqueued: false,
         });
     }
-    save_release(conn, before, &decision.release)?;
+    save_release(conn, Some(before), &decision.release)?;
     for job in &decision.jobs {
         enqueue(conn, job, origin, now)?;
     }
@@ -173,11 +155,4 @@ fn release_for_discogs(
         )
         .optional()?;
     Ok(id.map(ReleaseId))
-}
-
-fn next_release_id(conn: &Connection) -> Result<ReleaseId, StoreError> {
-    let id = conn.query_row("SELECT coalesce(max(id), 0) + 1 FROM releases", [], |row| {
-        row.get(0)
-    })?;
-    Ok(ReleaseId(id))
 }

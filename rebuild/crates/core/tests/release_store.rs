@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use domain::{
-    DiscogsId, FailureReason, FileId, HuntState, NeedsYou, PeerName, Position, Release,
-    ReleaseBuilder, ReleaseId, Rollup, Scope, Timestamp, Track, TrackOutcome, Transfer, TransferId,
-    TransferState,
+    DiscogsId, FailureReason, FileId, HuntState, PeerName, Position, Release, ReleaseBuilder,
+    ReleaseId, Rollup, Scope, Timestamp, Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
-use dss_core::release::{list_summaries, load_release, save_release};
+use dss_core::release::list_summaries;
 use dss_core::store::open_in_memory;
+use dss_core::testing::{load_release, save_release};
 use proptest::prelude::*;
 use rusqlite::Connection;
 
@@ -31,19 +31,7 @@ fn timestamp() -> impl Strategy<Value = Timestamp> {
 
 fn outcome() -> impl Strategy<Value = TrackOutcome> {
     prop_oneof![
-        (
-            0..10_u32,
-            prop::option::of(timestamp()),
-            prop::option::of(prop_oneof![
-                Just(NeedsYou::OnlyBelowFloor),
-                Just(NeedsYou::NotFoundYet)
-            ]),
-        )
-            .prop_map(|(attempts, next_try_at, needs_you)| TrackOutcome::Missing {
-                attempts,
-                next_try_at,
-                needs_you,
-            }),
+        Just(TrackOutcome::Missing),
         (1..1_000_i64).prop_map(|file| TrackOutcome::Filed { file: FileId(file) }),
     ]
 }
@@ -134,13 +122,20 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                     outcome,
                 });
             }
+            let something_missing = tracks
+                .iter()
+                .any(|track| track.wanted && !track.outcome.is_filed());
+            let hunt = match hunting {
+                Some(since) if something_missing => HuntState::Hunting { since },
+                _ => HuntState::NotHunted,
+            };
             Release {
                 id: ReleaseId(id),
                 discogs: discogs.map(|n| DiscogsId(n * 100 + id)),
                 artist,
                 title,
                 scope,
-                hunt: hunting.map_or(HuntState::NotHunted, |since| HuntState::Hunting { since }),
+                hunt,
                 tracks,
                 transfers,
             }

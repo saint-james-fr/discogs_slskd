@@ -1,3 +1,11 @@
+#![cfg_attr(
+    not(feature = "testing"),
+    expect(
+        unreachable_pub,
+        reason = "pub so `dss_core::testing` can re-export it"
+    )
+)]
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -8,10 +16,30 @@ use domain::{
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
 
 use super::columns::{
-    failure_from_sql, failure_to_sql, from_i64, needs_you_from_sql, needs_you_to_sql,
-    scope_from_sql, scope_to_sql, to_i64,
+    failure_from_sql, failure_to_sql, from_i64, scope_from_sql, scope_to_sql, to_i64,
+    transfer_state_name,
 };
 use crate::store::StoreError;
+
+/// Reserves a new release id and stores `Release::empty` under it. Call inside the transaction that saves the
+/// first decision, so a rejected sync leaves nothing behind.
+pub(super) fn insert_empty_release(conn: &Connection) -> Result<Release, StoreError> {
+    let empty = Release::empty(ReleaseId(0));
+    let (hunt, hunting_since) = hunt_to_sql(empty.hunt);
+    let id = conn.query_row(
+        "INSERT INTO releases (artist, title, scope, hunt, hunting_since)
+         VALUES (:artist, :title, :scope, :hunt, :hunting_since) RETURNING id",
+        named_params! {
+            ":artist": empty.artist,
+            ":title": empty.title,
+            ":scope": scope_to_sql(empty.scope),
+            ":hunt": hunt,
+            ":hunting_since": hunting_since,
+        },
+        |row| row.get(0),
+    )?;
+    Ok(Release::empty(ReleaseId(id)))
+}
 
 pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>, StoreError> {
     let header = conn
@@ -169,9 +197,9 @@ fn hunt_from_sql(hunt: &str, since: Option<i64>) -> Result<HuntState, StoreError
         ("hunting", Some(since)) => Ok(HuntState::Hunting {
             since: Timestamp(since),
         }),
-        (other, _) => Err(StoreError::Corrupt {
-            column: "releases.hunt",
-            value: other.to_owned(),
+        (other, since) => Err(StoreError::Corrupt {
+            column: "releases.hunt, releases.hunting_since",
+            value: format!("{other}, {since:?}"),
         }),
     }
 }
@@ -186,28 +214,15 @@ fn upsert_track(
         .duration
         .map(|duration| to_i64(duration.as_millis(), "tracks.duration_ms"))
         .transpose()?;
-    let (outcome, attempts, next_try_at, needs_you, file) = match &track.outcome {
-        TrackOutcome::Missing {
-            attempts,
-            next_try_at,
-            needs_you,
-        } => (
-            "missing",
-            i64::from(*attempts),
-            next_try_at.map(|at| at.0),
-            needs_you.map(needs_you_to_sql),
-            None,
-        ),
-        TrackOutcome::Filed { file } => ("filed", 0, None, None, Some(file.0)),
+    let (outcome, file) = match &track.outcome {
+        TrackOutcome::Missing => ("missing", None),
+        TrackOutcome::Filed { file } => ("filed", Some(file.0)),
     };
     conn.execute(
-        "INSERT INTO tracks (release_id, position, ordinal, title, duration_ms, wanted, outcome, attempts,
-             next_try_at, needs_you, filed_file_id)
-         VALUES (:release_id, :position, :ordinal, :title, :duration_ms, :wanted, :outcome, :attempts,
-             :next_try_at, :needs_you, :filed_file_id)
+        "INSERT INTO tracks (release_id, position, ordinal, title, duration_ms, wanted, outcome, filed_file_id)
+         VALUES (:release_id, :position, :ordinal, :title, :duration_ms, :wanted, :outcome, :filed_file_id)
          ON CONFLICT (release_id, position) DO UPDATE SET ordinal = excluded.ordinal, title = excluded.title,
              duration_ms = excluded.duration_ms, wanted = excluded.wanted, outcome = excluded.outcome,
-             attempts = excluded.attempts, next_try_at = excluded.next_try_at, needs_you = excluded.needs_you,
              filed_file_id = excluded.filed_file_id",
         named_params! {
             ":release_id": release.0,
@@ -217,9 +232,6 @@ fn upsert_track(
             ":duration_ms": duration_ms,
             ":wanted": track.wanted,
             ":outcome": outcome,
-            ":attempts": attempts,
-            ":next_try_at": next_try_at,
-            ":needs_you": needs_you,
             ":filed_file_id": file,
         },
     )?;
@@ -232,17 +244,14 @@ fn upsert_transfer(
     ordinal: usize,
     transfer: &Transfer,
 ) -> Result<(), StoreError> {
-    let (state, queued_since, bytes, failure) = match &transfer.state {
-        TransferState::Requested => ("requested", None, None, None),
-        TransferState::QueuedAtPeer { since } => ("queued_at_peer", Some(since.0), None, None),
-        TransferState::InProgress { bytes } => (
-            "in_progress",
-            None,
-            Some(to_i64(*bytes, "transfers.bytes")?),
-            None,
-        ),
-        TransferState::Completed => ("completed", None, None, None),
-        TransferState::Failed(reason) => ("failed", None, None, Some(failure_to_sql(*reason))),
+    let state = transfer_state_name(&transfer.state);
+    let (queued_since, bytes, failure) = match &transfer.state {
+        TransferState::Requested | TransferState::Completed => (None, None, None),
+        TransferState::QueuedAtPeer { since } => (Some(since.0), None, None),
+        TransferState::InProgress { bytes } => {
+            (None, Some(to_i64(*bytes, "transfers.bytes")?), None)
+        }
+        TransferState::Failed(reason) => (None, None, Some(failure_to_sql(*reason))),
     };
     conn.execute(
         "INSERT INTO transfers (id, release_id, position, ordinal, peer, state, queued_since, bytes, failure)
@@ -267,7 +276,7 @@ fn upsert_transfer(
 
 fn load_tracks(conn: &Connection, release: ReleaseId) -> Result<Vec<Track>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT position, title, duration_ms, wanted, outcome, attempts, next_try_at, needs_you, filed_file_id
+        "SELECT position, title, duration_ms, wanted, outcome, filed_file_id
          FROM tracks WHERE release_id = ?1 ORDER BY ordinal",
     )?;
     let mut rows = statement.query([release.0])?;
@@ -281,17 +290,9 @@ fn load_tracks(conn: &Connection, release: ReleaseId) -> Result<Vec<Track>, Stor
 fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
     let outcome: String = row.get(4)?;
     let outcome = match outcome.as_str() {
-        "missing" => TrackOutcome::Missing {
-            attempts: from_i64(row.get(5)?, "tracks.attempts")?,
-            next_try_at: row.get::<_, Option<i64>>(6)?.map(Timestamp),
-            needs_you: row
-                .get::<_, Option<String>>(7)?
-                .as_deref()
-                .map(needs_you_from_sql)
-                .transpose()?,
-        },
+        "missing" => TrackOutcome::Missing,
         "filed" => TrackOutcome::Filed {
-            file: FileId(row.get(8)?),
+            file: FileId(row.get(5)?),
         },
         other => {
             return Err(StoreError::Corrupt {

@@ -1,5 +1,6 @@
 //! Release aggregate and the pure `decide` function. No I/O, no async, no clock.
 
+#[cfg(any(test, feature = "testing"))]
 mod builder;
 mod decide;
 mod decision;
@@ -8,13 +9,14 @@ mod release;
 mod rollup;
 mod values;
 
-pub use builder::ReleaseBuilder;
+#[cfg(any(test, feature = "testing"))]
+pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{Context, Decision, History, JobPayload, Rejected};
 pub use input::{Input, SyncedRelease, SyncedTrack};
 pub use release::{
-    FailureReason, HuntState, InvariantViolation, NeedsYou, Release, Scope, Track, TrackOutcome,
-    Transfer, TransferState,
+    FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome, Transfer,
+    TransferState,
 };
 pub use rollup::{ReleaseStatus, Rollup};
 pub use values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};

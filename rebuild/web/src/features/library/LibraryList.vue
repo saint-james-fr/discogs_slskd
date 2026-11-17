@@ -5,10 +5,10 @@ import { releaseKeys } from "@/app/queries";
 import { commands, type StatusDto } from "@/shared/ipc";
 
 const statusLabel = {
+  no_tracks: "No tracklist",
   complete: "In library",
   nothing_wanted: "Nothing wanted",
   transferring: "Downloading",
-  needs_you: "Needs you",
   hunting: "Hunting",
   not_hunted: "Not hunted",
 } as const satisfies Record<StatusDto, string>;

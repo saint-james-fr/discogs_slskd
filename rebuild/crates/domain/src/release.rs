@@ -42,20 +42,8 @@ pub struct Track {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrackOutcome {
-    Missing {
-        attempts: u32,
-        next_try_at: Option<Timestamp>,
-        needs_you: Option<NeedsYou>,
-    },
-    Filed {
-        file: FileId,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum NeedsYou {
-    OnlyBelowFloor,
-    NotFoundYet,
+    Missing,
+    Filed { file: FileId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +86,8 @@ pub enum InvariantViolation {
     SeveralActiveTransfers(Position),
     #[error("track {0:?} is filed but still has an active transfer")]
     FiledTrackStillTransferring(Position),
+    #[error("release is hunting but no wanted track is missing")]
+    HuntingWithNothingMissing,
 }
 
 impl TransferState {
@@ -110,27 +100,33 @@ impl TransferState {
 }
 
 impl TrackOutcome {
-    pub const fn missing() -> Self {
-        Self::Missing {
-            attempts: 0,
-            next_try_at: None,
-            needs_you: None,
-        }
-    }
-
     pub fn is_filed(&self) -> bool {
         matches!(self, Self::Filed { .. })
-    }
-
-    pub fn needs_you(&self) -> Option<NeedsYou> {
-        match self {
-            Self::Missing { needs_you, .. } => *needs_you,
-            Self::Filed { .. } => None,
-        }
     }
 }
 
 impl Release {
+    /// A release before its first sync. Creating a release is `decide` on this with `Input::ReleaseSynced`.
+    pub fn empty(id: ReleaseId) -> Self {
+        Self {
+            id,
+            discogs: None,
+            artist: String::new(),
+            title: String::new(),
+            scope: Scope::Other,
+            hunt: HuntState::NotHunted,
+            tracks: Vec::new(),
+            transfers: Vec::new(),
+        }
+    }
+
+    pub fn is_hunting(&self) -> bool {
+        match self.hunt {
+            HuntState::Hunting { .. } => true,
+            HuntState::NotHunted => false,
+        }
+    }
+
     pub fn track(&self, position: &Position) -> Option<&Track> {
         self.tracks.iter().find(|track| &track.position == position)
     }
@@ -180,6 +176,9 @@ impl Release {
                     track.position.clone(),
                 ));
             }
+        }
+        if self.is_hunting() && self.wanted_missing().next().is_none() {
+            return Err(InvariantViolation::HuntingWithNothingMissing);
         }
         Ok(())
     }

@@ -1,4 +1,4 @@
-use crate::release::{HuntState, Release};
+use crate::release::Release;
 
 /// Per-release counts the list and the release page are labeled from. The store computes the same numbers
 /// with one `GROUP BY`; `Rollup::of` is the reference it is tested against.
@@ -8,7 +8,6 @@ pub struct Rollup {
     pub wanted: u32,
     pub filed: u32,
     pub wanted_missing: u32,
-    pub needs_you: u32,
     pub active_transfers: u32,
     pub hunting: bool,
 }
@@ -16,14 +15,14 @@ pub struct Rollup {
 /// What a release needs next, most urgent first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReleaseStatus {
-    /// Every wanted track is filed.
-    Complete,
+    /// No tracklist yet, or Discogs lists no tracks.
+    NoTracks,
     /// The user unticked every track.
     NothingWanted,
+    /// Every wanted track is filed.
+    Complete,
     /// At least one wanted track is downloading or queued at a peer.
     Transferring,
-    /// Hunting can't progress on some wanted track without the user.
-    NeedsYou,
     /// Hunting, nothing transferring yet.
     Hunting,
     /// Wanted tracks are missing and nobody asked to hunt them.
@@ -36,7 +35,6 @@ fn count(n: usize) -> u32 {
 
 impl Rollup {
     pub fn of(release: &Release) -> Self {
-        let wanted_missing: Vec<_> = release.wanted_missing().collect();
         Self {
             tracks: count(release.tracks.len()),
             wanted: count(release.tracks.iter().filter(|track| track.wanted).count()),
@@ -47,13 +45,7 @@ impl Rollup {
                     .filter(|track| track.outcome.is_filed())
                     .count(),
             ),
-            wanted_missing: count(wanted_missing.len()),
-            needs_you: count(
-                wanted_missing
-                    .iter()
-                    .filter(|track| track.outcome.needs_you().is_some())
-                    .count(),
-            ),
+            wanted_missing: count(release.wanted_missing().count()),
             active_transfers: count(
                 release
                     .transfers
@@ -61,22 +53,19 @@ impl Rollup {
                     .filter(|transfer| transfer.state.is_active())
                     .count(),
             ),
-            hunting: match release.hunt {
-                HuntState::Hunting { .. } => true,
-                HuntState::NotHunted => false,
-            },
+            hunting: release.is_hunting(),
         }
     }
 
     pub fn status(&self) -> ReleaseStatus {
-        if self.wanted == 0 {
+        if self.tracks == 0 {
+            ReleaseStatus::NoTracks
+        } else if self.wanted == 0 {
             ReleaseStatus::NothingWanted
         } else if self.wanted_missing == 0 {
             ReleaseStatus::Complete
         } else if self.active_transfers > 0 {
             ReleaseStatus::Transferring
-        } else if self.needs_you > 0 {
-            ReleaseStatus::NeedsYou
         } else if self.hunting {
             ReleaseStatus::Hunting
         } else {
@@ -89,12 +78,8 @@ impl Rollup {
 mod tests {
     use super::*;
     use crate::builder::ReleaseBuilder;
-    use crate::release::{NeedsYou, TrackOutcome, TransferState};
+    use crate::release::TransferState;
     use crate::values::{FileId, ReleaseId, Timestamp};
-
-    fn status(builder: ReleaseBuilder) -> ReleaseStatus {
-        Rollup::of(&builder.build().unwrap()).status()
-    }
 
     fn two_tracks() -> ReleaseBuilder {
         ReleaseBuilder::new(ReleaseId(1)).tracks(&["A1", "A2"])
@@ -102,12 +87,8 @@ mod tests {
 
     #[test]
     fn statuses_in_order_of_urgency() {
-        let below_floor = TrackOutcome::Missing {
-            attempts: 3,
-            next_try_at: None,
-            needs_you: Some(NeedsYou::OnlyBelowFloor),
-        };
         let cases = [
+            (ReleaseBuilder::new(ReleaseId(1)), ReleaseStatus::NoTracks),
             (
                 two_tracks().unwanted("A1").unwanted("A2"),
                 ReleaseStatus::NothingWanted,
@@ -117,17 +98,13 @@ mod tests {
                 ReleaseStatus::Complete,
             ),
             (
-                two_tracks()
-                    .hunting(Timestamp(0))
-                    .outcome("A1", below_floor.clone())
-                    .transfer("t", "A2", "bob", TransferState::Requested),
+                two_tracks().hunting(Timestamp(0)).transfer(
+                    "t",
+                    "A2",
+                    "bob",
+                    TransferState::Requested,
+                ),
                 ReleaseStatus::Transferring,
-            ),
-            (
-                two_tracks()
-                    .hunting(Timestamp(0))
-                    .outcome("A1", below_floor.clone()),
-                ReleaseStatus::NeedsYou,
             ),
             (
                 two_tracks().hunting(Timestamp(0)).filed("A1", FileId(1)),
@@ -136,26 +113,7 @@ mod tests {
             (two_tracks(), ReleaseStatus::NotHunted),
         ];
         for (builder, expected) in cases {
-            assert_eq!(status(builder), expected);
+            assert_eq!(Rollup::of(&builder.build().unwrap()).status(), expected);
         }
-    }
-
-    #[test]
-    fn needs_you_on_an_unticked_track_does_not_count() {
-        let rollup = Rollup::of(
-            &two_tracks()
-                .outcome(
-                    "A1",
-                    TrackOutcome::Missing {
-                        attempts: 1,
-                        next_try_at: None,
-                        needs_you: Some(NeedsYou::NotFoundYet),
-                    },
-                )
-                .unwanted("A1")
-                .build()
-                .unwrap(),
-        );
-        assert_eq!(rollup.needs_you, 0);
     }
 }

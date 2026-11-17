@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use domain::{JobPayload, ReleaseId, Timestamp, TransferId};
-use dss_core::jobs::{Claim, JobError, JobId, Origin, claim, enqueue, finish};
+use dss_core::jobs::{Claim, JobError, JobId, Origin};
 use dss_core::store::open_in_memory;
+use dss_core::testing::{claim, enqueue, finish, release, renew};
 use rusqlite::Connection;
 
 const T0: Timestamp = Timestamp(1_000_000);
@@ -36,6 +37,12 @@ fn claimed(conn: &Connection, now: Timestamp) -> Option<JobId> {
     }
 }
 
+/// Finishes the job's current run.
+fn done(conn: &Connection, id: JobId, outcome: Result<(), JobError>, now: Timestamp) {
+    let attempt = state(conn, id).unwrap().1;
+    finish(conn, id, u32::try_from(attempt).unwrap(), outcome, now).unwrap();
+}
+
 fn state(conn: &Connection, id: JobId) -> Option<(String, i64, Option<String>)> {
     conn.query_row(
         "SELECT state, attempts, last_error FROM jobs WHERE id = ?1",
@@ -56,7 +63,7 @@ fn user_work_comes_before_auto_before_background_then_oldest_first() {
     let order: Vec<_> = (0..4)
         .map(|_| {
             let id = claimed(&conn, T0).unwrap();
-            finish(&conn, id, Ok(()), T0).unwrap();
+            done(&conn, id, Ok(()), T0);
             id
         })
         .collect();
@@ -95,7 +102,7 @@ fn a_serial_key_blocks_until_the_running_job_finishes() {
     assert_eq!(claimed(&conn, T0), Some(first));
     assert_eq!(claimed(&conn, T0), Some(other_release));
     assert_eq!(claimed(&conn, T0), None);
-    finish(&conn, first, Ok(()), T0).unwrap();
+    done(&conn, first, Ok(()), T0);
     assert_eq!(claimed(&conn, T0), Some(second));
 }
 
@@ -116,7 +123,7 @@ fn a_slot_group_runs_at_most_its_limit() {
     );
     assert_eq!(claimed(&conn, T0), None);
 
-    finish(&conn, first, Ok(()), T0).unwrap();
+    done(&conn, first, Ok(()), T0);
     assert!(claimed(&conn, T0).is_some());
 }
 
@@ -171,7 +178,7 @@ fn the_same_work_is_enqueued_once() {
 
     let running = claimed(&conn, T0).unwrap();
     assert_eq!(enqueue(&conn, &search(1), Origin::User, T0).unwrap(), None);
-    finish(&conn, running, Ok(()), T0).unwrap();
+    done(&conn, running, Ok(()), T0);
     assert!(
         enqueue(&conn, &search(1), Origin::User, T0)
             .unwrap()
@@ -200,20 +207,17 @@ fn an_unreadable_payload_fails_that_job_and_the_claim_moves_on() {
 fn retries_back_off_then_fail_at_max_attempts() {
     let conn = open_in_memory().unwrap();
     let id = add(&conn, &search(1), Origin::User, T0);
-    let retry = || JobError::Retry {
-        after: Duration::from_secs(10),
-        reason: "slskd busy".into(),
-    };
+    let retry = || JobError::retry(Duration::from_secs(10), "slskd busy");
 
     let mut now = T0;
     for _ in 0..4 {
         assert_eq!(claimed(&conn, now), Some(id));
-        finish(&conn, id, Err(retry()), now).unwrap();
+        done(&conn, id, Err(retry()), now);
         assert_eq!(claimed(&conn, now), None, "backing off");
         now = now.plus(Duration::from_secs(10));
     }
     assert_eq!(claimed(&conn, now), Some(id));
-    finish(&conn, id, Err(retry()), now).unwrap();
+    done(&conn, id, Err(retry()), now);
     assert_eq!(state(&conn, id).unwrap().0, "failed");
 }
 
@@ -222,8 +226,53 @@ fn a_finished_job_is_gone() {
     let conn = open_in_memory().unwrap();
     let id = add(&conn, &search(1), Origin::User, T0);
     claimed(&conn, T0).unwrap();
-    finish(&conn, id, Ok(()), T0).unwrap();
+    done(&conn, id, Ok(()), T0);
     assert_eq!(state(&conn, id), None);
+}
+
+#[test]
+fn a_run_whose_lease_expired_cannot_finish_the_next_run() {
+    let conn = open_in_memory().unwrap();
+    let id = add(&conn, &search(1), Origin::User, T0);
+    claimed(&conn, T0).unwrap();
+    let later = T0.plus(LEASE);
+    assert_eq!(
+        claimed(&conn, later),
+        Some(id),
+        "claimed again as attempt 2"
+    );
+
+    finish(&conn, id, 1, Ok(()), later).unwrap();
+    finish(&conn, id, 1, Err(JobError::permanent("late")), later).unwrap();
+
+    assert_eq!(state(&conn, id), Some(("running".into(), 2, None)));
+}
+
+#[test]
+fn a_renewed_lease_keeps_a_long_run_claimed() {
+    let conn = open_in_memory().unwrap();
+    let id = add(&conn, &search(1), Origin::User, T0);
+    claimed(&conn, T0).unwrap();
+
+    renew(&conn, &[(id, 1)], T0.plus(LEASE * 2)).unwrap();
+
+    assert_eq!(claimed(&conn, T0.plus(LEASE)), None);
+    assert_eq!(state(&conn, id).unwrap().0, "running");
+}
+
+#[test]
+fn a_released_run_is_queued_again_without_spending_an_attempt() {
+    let conn = open_in_memory().unwrap();
+    let id = add(&conn, &search(1), Origin::User, T0);
+    claimed(&conn, T0).unwrap();
+
+    release(&conn, &[(id, 1)]).unwrap();
+
+    assert_eq!(state(&conn, id), Some(("queued".into(), 0, None)));
+    let Claim::Job(job) = claim(&conn, T0, LEASE, true).unwrap() else {
+        panic!("a released job is claimable at once");
+    };
+    assert_eq!(job.attempt, 1);
 }
 
 #[test]
@@ -252,8 +301,7 @@ fn claiming_stays_fast_with_fifty_thousand_jobs() {
         claim(&conn, T0, LEASE, true).unwrap();
     }
     let per_claim = started.elapsed() / 20;
-    assert!(
-        per_claim < Duration::from_millis(50),
-        "claim took {per_claim:?}"
-    );
+    // The 5 ms budget is for release builds (`just bench-claim`); debug builds only catch a lost index.
+    let budget = Duration::from_millis(if cfg!(debug_assertions) { 50 } else { 5 });
+    assert!(per_claim < budget, "claim took {per_claim:?}");
 }

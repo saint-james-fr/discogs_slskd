@@ -80,8 +80,44 @@ fn release_strategy() -> impl Strategy<Value = Release> {
         })
 }
 
+fn synced(positions: impl IntoIterator<Item = String>, wantlist: bool) -> Input {
+    Input::ReleaseSynced(Box::new(SyncedRelease {
+        discogs: DiscogsId(42),
+        artist: "Artist".into(),
+        title: "Album".into(),
+        scope: if wantlist {
+            Scope::Wantlist
+        } else {
+            Scope::Collection
+        },
+        tracks: positions
+            .into_iter()
+            .map(|position| SyncedTrack {
+                title: format!("Track {position}"),
+                position: Position(position),
+                duration: Some(Duration::from_mins(3)),
+            })
+            .collect(),
+    }))
+}
+
+/// Discogs tracklists with headings or index tracks: repeated or blank positions.
+fn malformed_sync_strategy() -> impl Strategy<Value = Input> {
+    (
+        0..POSITIONS,
+        prop_oneof![Just(String::new()), Just(" ".to_owned())],
+    )
+        .prop_flat_map(|(index, blank)| {
+            prop_oneof![
+                Just(synced([position(index), position(index)], false)),
+                Just(synced([position(index), blank], false)),
+            ]
+        })
+}
+
 fn input_strategy() -> impl Strategy<Value = Input> {
     prop_oneof![
+        malformed_sync_strategy(),
         (0..POSITIONS + 2, any::<bool>()).prop_map(|(index, wanted)| Input::SetTrackWanted {
             position: Position(position(index)),
             wanted,
@@ -92,35 +128,42 @@ fn input_strategy() -> impl Strategy<Value = Input> {
             prop::bool::weighted(0.1)
         )
             .prop_map(|(keep, wantlist)| {
-                Input::ReleaseSynced(Box::new(SyncedRelease {
-                    discogs: DiscogsId(42),
-                    artist: "Artist".into(),
-                    title: "Album".into(),
-                    scope: if wantlist {
-                        Scope::Wantlist
-                    } else {
-                        Scope::Collection
-                    },
-                    tracks: keep
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, kept)| **kept)
-                        .map(|(index, _)| SyncedTrack {
-                            position: Position(position(index)),
-                            title: format!("Track {index}"),
-                            duration: Some(Duration::from_mins(3)),
-                        })
-                        .collect(),
-                }))
+                let kept = keep
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, kept)| **kept)
+                    .map(|(index, _)| position(index));
+                synced(kept, wantlist)
             }),
     ]
 }
 
-/// Tracks a job asks slskd to download. Exhaustive so a new job kind has to answer.
-fn requested_tracks(job: &JobPayload) -> Vec<Position> {
+/// What each job kind may ask for, given the state before and after. Exhaustive so a new job kind has to answer.
+fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), TestCaseError> {
+    prop_assert_eq!(job.release(), before.id);
     match job {
-        JobPayload::ReleaseSearch { .. } | JobPayload::CancelTransfers { .. } => Vec::new(),
+        JobPayload::ReleaseSearch { .. } => {
+            prop_assert!(
+                after.wanted_missing().next().is_some(),
+                "searched with nothing missing"
+            );
+        }
+        JobPayload::CancelTransfers { transfers, .. } => {
+            for id in transfers {
+                let transfer = before.transfers.iter().find(|t| &t.id == id);
+                prop_assert!(
+                    transfer.is_some_and(|t| t.state.is_active()),
+                    "cancelled transfer {:?} that wasn't active",
+                    id
+                );
+                let unwanted = transfer
+                    .and_then(|t| after.track(&t.track))
+                    .is_some_and(|track| !track.wanted);
+                prop_assert!(unwanted, "cancelled transfer {:?} of a wanted track", id);
+            }
+        }
     }
+    Ok(())
 }
 
 fn filed_positions(release: &Release) -> Vec<(Position, TrackOutcome)> {
@@ -151,11 +194,7 @@ proptest! {
             }
 
             for job in &decision.jobs {
-                prop_assert_eq!(job.release(), release.id);
-                for track in requested_tracks(job) {
-                    let wanted = decision.release.track(&track).is_some_and(|t| t.wanted);
-                    prop_assert!(wanted, "requested a transfer for unwanted track {:?}", track);
-                }
+                check_job(job, &release, &decision.release)?;
             }
 
             for (pos, outcome) in filed_positions(&release) {

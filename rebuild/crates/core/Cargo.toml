@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Direct store and queue access (`dss_core::testing`) and `ReleaseBuilder`, for tests only.
+testing = ["domain/testing"]
+
 [dependencies]
 domain.workspace = true
 rusqlite.workspace = true
@@ -15,6 +19,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+dss-core = { path = ".", features = ["testing"] }
 dss-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true

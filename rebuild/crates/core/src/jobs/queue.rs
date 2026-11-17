@@ -1,39 +1,43 @@
+#![cfg_attr(
+    not(feature = "testing"),
+    expect(
+        unreachable_pub,
+        reason = "pub so `dss_core::testing` can re-export it"
+    )
+)]
+
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use domain::{JobPayload, Timestamp};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
-use super::kinds::meta;
+use super::kinds::{SLOT_GROUPS, meta};
 use super::{ClaimedJob, JobError, JobId, Origin};
-use crate::store::StoreError;
+use crate::store::{StoreError, text_column};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Claim {
     Job(ClaimedJob),
     /// Nothing may run now. `next_due` is when that can change without anyone enqueuing or finishing a job:
-    /// the next `run_after` in the future, or the next lease to expire.
+    /// the next `run_after` in the future, or the next lease to expire. The schedule window's next opening
+    /// is not included yet (S11 lands in M4).
     Idle {
         next_due: Option<Timestamp>,
     },
 }
 
-const fn origin_to_sql(origin: Origin) -> (&'static str, i64) {
-    match origin {
-        Origin::User => ("user", 0),
-        Origin::Auto => ("auto", 1),
-        Origin::Background => ("background", 2),
-    }
-}
+text_column!(origin_to_sql, origin_from_sql, "jobs.origin", Origin {
+    User => "user",
+    Auto => "auto",
+    Background => "background",
+});
 
-fn origin_from_sql(text: &str) -> Result<Origin, StoreError> {
-    match text {
-        "user" => Ok(Origin::User),
-        "auto" => Ok(Origin::Auto),
-        "background" => Ok(Origin::Background),
-        other => Err(StoreError::Corrupt {
-            column: "jobs.origin",
-            value: other.to_owned(),
-        }),
+const fn priority(origin: Origin) -> i64 {
+    match origin {
+        Origin::User => 0,
+        Origin::Auto => 1,
+        Origin::Background => 2,
     }
 }
 
@@ -45,23 +49,23 @@ pub fn enqueue(
     run_after: Timestamp,
 ) -> Result<Option<JobId>, StoreError> {
     let meta = meta(payload);
-    let (origin, priority) = origin_to_sql(origin);
+    let encoded = serde_json::to_value(payload)?;
+    let kind = encoded["kind"].as_str().unwrap_or_default().to_owned();
     let id = conn
         .query_row(
-            "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, slot_limit, serial_key,
-                 dedupe_key, state, run_after, max_attempts)
-             VALUES (:kind, :release_id, :payload, :origin, :priority, :slot_group, :slot_limit, :serial_key,
-                 :dedupe_key, 'queued', :run_after, :max_attempts)
+            "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
+                 state, run_after, max_attempts)
+             VALUES (:kind, :release_id, :payload, :origin, :priority, :slot_group, :serial_key, :dedupe_key,
+                 'queued', :run_after, :max_attempts)
              ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING
              RETURNING id",
             named_params! {
-                ":kind": meta.kind,
+                ":kind": kind,
                 ":release_id": payload.release().0,
-                ":payload": serde_json::to_string(payload)?,
-                ":origin": origin,
-                ":priority": priority,
+                ":payload": encoded.to_string(),
+                ":origin": origin_to_sql(origin),
+                ":priority": priority(origin),
                 ":slot_group": meta.slot_group,
-                ":slot_limit": meta.slot_limit,
                 ":serial_key": meta.serial_key,
                 ":dedupe_key": meta.dedupe_key,
                 ":run_after": run_after.0,
@@ -73,8 +77,8 @@ pub fn enqueue(
     Ok(id.map(JobId))
 }
 
-/// Running jobs whose lease ran out (the app crashed or quit mid-job) go back to the queue, or fail once
-/// they have used every attempt. This is all of crash recovery.
+/// Running jobs whose lease ran out (the app crashed, or a runner stopped renewing) go back to the queue,
+/// or fail once they have used every attempt. This is all of crash recovery.
 pub fn requeue_expired(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
     let changed = conn.execute(
         "UPDATE jobs
@@ -88,6 +92,30 @@ pub fn requeue_expired(conn: &Connection, now: Timestamp) -> Result<usize, Store
     Ok(changed)
 }
 
+static CLAIM: LazyLock<String> = LazyLock::new(|| {
+    let slots = SLOT_GROUPS
+        .iter()
+        .map(|(group, limit)| format!("('{group}', {limit})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "WITH slots (slot_group, slot_limit) AS (VALUES {slots})
+         UPDATE jobs SET state = 'running', lease_until = :lease_until, attempts = attempts + 1
+         WHERE id = (
+             SELECT j.id FROM jobs j JOIN slots s ON s.slot_group = j.slot_group
+             WHERE j.state = 'queued'
+               AND j.run_after <= :now
+               AND (j.origin = 'user' OR :window_open)
+               AND (j.serial_key IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM jobs r WHERE r.state = 'running' AND r.serial_key = j.serial_key))
+               AND (SELECT count(*) FROM jobs r WHERE r.state = 'running' AND r.slot_group = j.slot_group)
+                   < s.slot_limit
+             ORDER BY j.priority, j.run_after, j.id
+             LIMIT 1)
+         RETURNING id, payload, origin, attempts"
+    )
+});
+
 /// Claims the next job that may run now. Every scheduling rule is a clause here: due, not blocked by a
 /// running job with the same serial key, a free slot in its group, the schedule window for non-user work,
 /// then user before auto before background, oldest first.
@@ -98,21 +126,7 @@ pub fn claim(
     window_open: bool,
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
-    let mut statement = conn.prepare_cached(
-        "UPDATE jobs SET state = 'running', lease_until = :lease_until, attempts = attempts + 1
-         WHERE id = (
-             SELECT j.id FROM jobs j
-             WHERE j.state = 'queued'
-               AND j.run_after <= :now
-               AND (j.origin = 'user' OR :window_open)
-               AND (j.serial_key IS NULL OR NOT EXISTS (
-                   SELECT 1 FROM jobs r WHERE r.state = 'running' AND r.serial_key = j.serial_key))
-               AND (SELECT count(*) FROM jobs r WHERE r.state = 'running' AND r.slot_group = j.slot_group)
-                   < j.slot_limit
-             ORDER BY j.priority, j.run_after, j.id
-             LIMIT 1)
-         RETURNING id, payload, origin, attempts",
-    )?;
+    let mut statement = conn.prepare_cached(&CLAIM)?;
     loop {
         let claimed = statement
             .query_row(
@@ -136,52 +150,92 @@ pub fn claim(
                 next_due: next_due(conn, now)?,
             });
         };
+        let attempt = u32::try_from(attempts).map_err(|_| StoreError::Corrupt {
+            column: "jobs.attempts",
+            value: attempts.to_string(),
+        })?;
         match serde_json::from_str::<JobPayload>(&payload) {
             Ok(payload) => {
                 return Ok(Claim::Job(ClaimedJob {
                     id,
                     payload,
                     origin: origin_from_sql(&origin)?,
-                    attempt: u32::try_from(attempts).unwrap_or(u32::MAX),
+                    attempt,
                 }));
             }
-            Err(error) => fail(conn, id, &format!("unreadable payload: {error}"))?,
+            Err(error) => fail(conn, id, attempt, &format!("unreadable payload: {error}"))?,
         }
     }
 }
 
-/// Records how a claimed job ended: done jobs are deleted, retries are rescheduled until `max_attempts`.
+/// Records how a claimed run ended: done jobs are deleted, retries are rescheduled until `max_attempts`.
+/// Ignored when `attempt` is no longer the job's current run (its lease expired and it was claimed again).
 pub fn finish(
     conn: &Connection,
     id: JobId,
+    attempt: u32,
     outcome: Result<(), JobError>,
     now: Timestamp,
 ) -> Result<(), StoreError> {
     match outcome {
         Ok(()) => {
             conn.execute(
-                "DELETE FROM jobs WHERE id = ?1 AND state = 'running'",
-                [id.0],
+                "DELETE FROM jobs WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
+                (id.0, attempt),
             )?;
         }
-        Err(JobError::Retry { after, reason }) => {
+        Err(error @ JobError::Retry { after, .. }) => {
             conn.execute(
                 "UPDATE jobs
                  SET state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
                      run_after = :run_after, lease_until = NULL, last_error = :reason
-                 WHERE id = :id AND state = 'running'",
-                named_params! { ":id": id.0, ":run_after": now.plus(after).0, ":reason": reason },
+                 WHERE id = :id AND attempts = :attempt AND state = 'running'",
+                named_params! {
+                    ":id": id.0,
+                    ":attempt": attempt,
+                    ":run_after": now.plus(after).0,
+                    ":reason": error.describe(),
+                },
             )?;
         }
-        Err(JobError::Permanent(reason)) => fail(conn, id, &reason)?,
+        Err(error @ JobError::Permanent(_)) => fail(conn, id, attempt, &error.describe())?,
     }
     Ok(())
 }
 
-fn fail(conn: &Connection, id: JobId, reason: &str) -> Result<(), StoreError> {
+/// Pushes the leases of runs still in progress forward, so a long job is never claimed a second time.
+pub fn renew(
+    conn: &Connection,
+    runs: &[(JobId, u32)],
+    lease_until: Timestamp,
+) -> Result<(), StoreError> {
+    let mut statement = conn.prepare_cached(
+        "UPDATE jobs SET lease_until = ?3 WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
+    )?;
+    for (id, attempt) in runs {
+        statement.execute((id.0, attempt, lease_until.0))?;
+    }
+    Ok(())
+}
+
+/// Hands runs abandoned at shutdown back to the queue now instead of when their leases expire. The attempt
+/// they used is given back: they were stopped, they didn't fail.
+pub fn release(conn: &Connection, runs: &[(JobId, u32)]) -> Result<(), StoreError> {
+    let mut statement = conn.prepare_cached(
+        "UPDATE jobs SET state = 'queued', lease_until = NULL, attempts = attempts - 1
+         WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
+    )?;
+    for (id, attempt) in runs {
+        statement.execute((id.0, attempt))?;
+    }
+    Ok(())
+}
+
+fn fail(conn: &Connection, id: JobId, attempt: u32, reason: &str) -> Result<(), StoreError> {
     conn.execute(
-        "UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?2 WHERE id = ?1",
-        (id.0, reason),
+        "UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?3
+         WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
+        (id.0, attempt, reason),
     )?;
     Ok(())
 }

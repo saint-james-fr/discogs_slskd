@@ -5,14 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use domain::{
-    DiscogsId, Input, JobPayload, ReleaseId, Scope, SyncedRelease, SyncedTrack, Timestamp,
-    TransferId,
-};
+use domain::{Input, JobPayload, ReleaseId, Timestamp, TransferId};
 use dss_core::App;
 use dss_core::clock::{Clock, ManualClock};
-use dss_core::jobs::{Claim, ClaimedJob, JobError, JobExecutor, Origin, RunnerConfig, enqueue};
+use dss_core::jobs::{Claim, ClaimedJob, JobError, JobExecutor, Origin, RunnerConfig};
 use dss_core::store::{Writer, open_in_memory};
+use dss_core::testing::{enqueue, with_connection};
+use dss_testkit::release;
 use tokio::sync::{Barrier, mpsc};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -35,6 +34,7 @@ fn config() -> RunnerConfig {
     RunnerConfig {
         lease: LEASE,
         shutdown_grace: Duration::ZERO,
+        ..RunnerConfig::default()
     }
 }
 
@@ -56,24 +56,23 @@ async fn add(app: &App, payload: JobPayload) {
 }
 
 async fn add_at(app: &App, payload: JobPayload, run_after: Timestamp) {
-    app.writer()
-        .call(move |conn| enqueue(conn, &payload, Origin::User, run_after))
-        .await
-        .unwrap()
-        .unwrap();
+    with_connection(app, move |conn| {
+        enqueue(conn, &payload, Origin::User, run_after)
+    })
+    .await
+    .unwrap();
 }
 
-async fn job_states(app: &App) -> Vec<(String, Option<String>)> {
-    app.writer()
-        .call(|conn| {
-            let mut statement = conn.prepare("SELECT state, last_error FROM jobs ORDER BY id")?;
-            statement
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .await
-        .unwrap()
-        .unwrap()
+async fn job_states(app: &App) -> Vec<(String, i64, Option<String>)> {
+    with_connection(app, |conn| {
+        let mut statement =
+            conn.prepare("SELECT state, attempts, last_error FROM jobs ORDER BY id")?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .unwrap()
 }
 
 /// Each job waits at the barrier, so none finishes unless all of them run at the same time.
@@ -178,7 +177,85 @@ async fn a_panicking_job_fails_alone() {
     let states = job_states(&app).await;
     assert_eq!(states.len(), 1);
     assert_eq!(states[0].0, "failed");
-    assert!(states[0].1.as_deref().unwrap().contains("panicked"));
+    assert!(states[0].2.as_deref().unwrap().contains("panicked"));
+}
+
+#[derive(Debug)]
+struct PanicsOnSearchReportsCancel {
+    finished: mpsc::UnboundedSender<JobPayload>,
+}
+
+impl JobExecutor for PanicsOnSearchReportsCancel {
+    async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
+        match job.payload {
+            JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
+            payload @ JobPayload::CancelTransfers { .. } => {
+                self.finished.send(payload).unwrap();
+                Ok(())
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_running_loop_survives_a_panicking_job() {
+    let (app, _clock) = app();
+    add(&app, search(1)).await;
+    add(&app, cancel(2)).await;
+    let (finished, mut done) = mpsc::unbounded_channel();
+    let drain_on_shutdown = RunnerConfig {
+        shutdown_grace: Duration::from_secs(5),
+        ..config()
+    };
+    let runner = app.runner(
+        Arc::new(PanicsOnSearchReportsCancel { finished }),
+        drain_on_shutdown,
+    );
+    let cancel_token = CancellationToken::new();
+    let loop_task = {
+        let cancel_token = cancel_token.clone();
+        tokio::spawn(async move { runner.run(cancel_token).await })
+    };
+
+    assert_eq!(timeout(GUARD, done.recv()).await.unwrap(), Some(cancel(2)));
+    cancel_token.cancel();
+    timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
+
+    let states = job_states(&app).await;
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0].0, "failed");
+}
+
+/// Reports that it started, then never finishes.
+#[derive(Debug)]
+struct Hangs {
+    started: mpsc::UnboundedSender<JobPayload>,
+}
+
+impl JobExecutor for Hangs {
+    async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
+        self.started.send(job.payload).unwrap();
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_job_stopped_at_shutdown_goes_back_to_the_queue_with_its_attempt() {
+    let (app, _clock) = app();
+    add(&app, search(1)).await;
+    let (started, mut runs) = mpsc::unbounded_channel();
+    let runner = app.runner(Arc::new(Hangs { started }), config());
+    let cancel_token = CancellationToken::new();
+    let loop_task = {
+        let cancel_token = cancel_token.clone();
+        tokio::spawn(async move { runner.run(cancel_token).await })
+    };
+
+    assert_eq!(timeout(GUARD, runs.recv()).await.unwrap(), Some(search(1)));
+    cancel_token.cancel();
+    timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
+
+    assert_eq!(job_states(&app).await, [("queued".into(), 0, None)]);
 }
 
 #[derive(Debug)]
@@ -211,20 +288,7 @@ async fn the_running_loop_wakes_on_new_work_and_on_due_time() {
     };
 
     let id = app
-        .sync_release(
-            SyncedRelease {
-                discogs: DiscogsId(42),
-                artist: "Artist".into(),
-                title: "Album".into(),
-                scope: Scope::Collection,
-                tracks: vec![SyncedTrack {
-                    position: "A1".into(),
-                    title: "Track".into(),
-                    duration: None,
-                }],
-            },
-            Origin::Auto,
-        )
+        .sync_release(release(42, "Artist - Album", &["A1"]), Origin::Auto)
         .await
         .unwrap();
     app.handle(id, Input::HuntRelease, Origin::User)

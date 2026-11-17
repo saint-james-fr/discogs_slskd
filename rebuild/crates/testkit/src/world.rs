@@ -92,6 +92,7 @@ impl World {
     /// What a Discogs collection sync does for one release.
     pub fn sync(&mut self, synced: SyncedRelease) -> ReleaseId {
         let name = format!("{} - {}", synced.artist, synced.title);
+        let before = self.history_rows();
         let id = self
             .runtime
             .block_on(self.app.sync_release(synced, Origin::Auto))
@@ -101,7 +102,8 @@ impl World {
             "discogs",
             format!("synced {name:?} as release {}", id.0),
         );
-        self.check_notices(id, true);
+        let committed = self.history_rows() > before;
+        self.check_notices(id, committed);
         id
     }
 
@@ -117,7 +119,7 @@ impl World {
         origin: Origin,
     ) -> Result<(), HandleError> {
         let label = format!("{input:?} on release {}", release.0);
-        let before = self.history_len(release);
+        let before = self.history_rows();
         let result = self
             .runtime
             .block_on(self.app.handle(release, input, origin));
@@ -130,7 +132,7 @@ impl World {
             actor(origin),
             format!("{label} → {outcome}"),
         );
-        let committed = self.history_len(release) > before;
+        let committed = self.history_rows() > before;
         self.check_notices(release, committed);
         result
     }
@@ -185,8 +187,11 @@ impl World {
             .expect("store query")
     }
 
-    fn history_len(&self, release: ReleaseId) -> usize {
-        self.read(move |conn| history(conn, release)).len()
+    /// Every committed change appends history, so a growing count is how the harness knows one happened.
+    fn history_rows(&self) -> i64 {
+        self.read(|conn| {
+            Ok(conn.query_row("SELECT count(*) FROM release_history", [], |row| row.get(0))?)
+        })
     }
 
     fn check_notices(&mut self, release: ReleaseId, committed: bool) {

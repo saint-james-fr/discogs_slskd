@@ -1,7 +1,7 @@
 -- Enum columns mirror the domain enums; the CHECKs refuse combinations the Rust types can't express.
 
 CREATE TABLE releases (
-    id            INTEGER PRIMARY KEY,
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
     discogs_id    INTEGER UNIQUE,
     artist        TEXT NOT NULL,
     title         TEXT NOT NULL,
@@ -19,16 +19,10 @@ CREATE TABLE tracks (
     duration_ms   INTEGER CHECK (duration_ms >= 0),
     wanted        INTEGER NOT NULL CHECK (wanted IN (0, 1)),
     outcome       TEXT NOT NULL CHECK (outcome IN ('missing', 'filed')),
-    attempts      INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-    next_try_at   INTEGER,
-    needs_you     TEXT CHECK (needs_you IN ('only_below_floor', 'not_found_yet')),
     filed_file_id INTEGER,
     PRIMARY KEY (release_id, position),
-    CHECK ((outcome = 'filed') = (filed_file_id IS NOT NULL)),
-    CHECK (outcome = 'missing' OR (attempts = 0 AND next_try_at IS NULL AND needs_you IS NULL))
+    CHECK ((outcome = 'filed') = (filed_file_id IS NOT NULL))
 ) STRICT;
-
-CREATE INDEX tracks_needing_retry ON tracks (next_try_at) WHERE next_try_at IS NOT NULL;
 
 CREATE TABLE transfers (
     id           TEXT PRIMARY KEY,

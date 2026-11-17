@@ -2,15 +2,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Connection, OpenFlags};
+use tokio::sync::Semaphore;
 
-use super::StoreError;
+use super::{StoreError, panic_message};
+
+/// At most this many queries run at once; more wait for a connection instead of opening one each.
+const MAX_READERS: usize = 4;
 
 /// Read-only connections for queries, so UI reads never queue behind writes (WAL lets them run side by side).
-/// Connections are opened on demand and kept for reuse.
+/// Connections are opened on demand, kept for reuse, and capped at `MAX_READERS`.
 #[derive(Debug)]
 pub struct Readers {
     path: PathBuf,
     idle: Mutex<Vec<Connection>>,
+    permits: Arc<Semaphore>,
 }
 
 impl Readers {
@@ -18,6 +23,7 @@ impl Readers {
         Arc::new(Self {
             path: path.to_owned(),
             idle: Mutex::new(Vec::new()),
+            permits: Arc::new(Semaphore::new(MAX_READERS)),
         })
     }
 
@@ -27,8 +33,13 @@ impl Readers {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
     {
+        let permit = Arc::clone(&self.permits)
+            .acquire_owned()
+            .await
+            .map_err(|_| StoreError::ReaderLost)?;
         let readers = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let conn = match readers.take() {
                 Some(conn) => conn,
                 None => readers.open()?,
@@ -38,7 +49,13 @@ impl Readers {
             result
         })
         .await
-        .map_err(|_| StoreError::ReaderLost)?
+        .map_err(|error| {
+            if error.is_panic() {
+                StoreError::ReadPanicked(panic_message(&*error.into_panic()))
+            } else {
+                StoreError::ReaderLost
+            }
+        })?
     }
 
     fn take(&self) -> Option<Connection> {

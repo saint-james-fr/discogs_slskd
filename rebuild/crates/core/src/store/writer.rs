@@ -4,6 +4,8 @@ use std::thread::{self, JoinHandle};
 use rusqlite::Connection;
 use tokio::sync::{mpsc, oneshot};
 
+use super::panic_message;
+
 type Request = Box<dyn FnOnce(&mut Connection) + Send>;
 
 /// Requests waiting for the writer beyond this make callers wait instead of growing memory.
@@ -32,13 +34,14 @@ impl Writer {
             .spawn(move || {
                 while let Some(request) = queue.blocking_recv() {
                     request(&mut conn);
+                    end_open_transaction(&conn);
                 }
             })?;
         Ok((Self { requests }, thread))
     }
 
-    /// Runs `write` on the writer thread. A panic inside it is caught and returned; a transaction it had open
-    /// rolls back as it unwinds, and the writer keeps serving.
+    /// Runs `write` on the writer thread. A panic inside it is caught and returned, any transaction it left
+    /// open is rolled back, and the writer keeps serving.
     pub async fn call<T, F>(&self, write: F) -> Result<T, WriterError>
     where
         T: Send + 'static,
@@ -62,12 +65,16 @@ impl Writer {
     }
 }
 
-fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
-    panic
-        .downcast_ref::<&str>()
-        .map(|message| (*message).to_owned())
-        .or_else(|| panic.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "non-string panic".to_owned())
+/// A request that opened a transaction without `rusqlite::Transaction` (or panicked mid-way) must not leave
+/// the next request running inside it.
+fn end_open_transaction(conn: &Connection) {
+    if conn.is_autocommit() {
+        return;
+    }
+    tracing::error!("a store write left a transaction open; rolling it back");
+    if let Err(error) = conn.execute_batch("ROLLBACK") {
+        tracing::error!(%error, "rolling back the leftover transaction failed");
+    }
 }
 
 #[cfg(test)]
@@ -95,5 +102,26 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(rows, 0);
+    }
+
+    #[tokio::test]
+    async fn a_transaction_left_open_does_not_swallow_the_next_write() {
+        let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
+
+        writer
+            .call(|conn| {
+                conn.execute_batch(
+                    "BEGIN; INSERT INTO settings (key, value) VALUES ('left', 'open');",
+                )
+                .unwrap();
+            })
+            .await
+            .unwrap();
+        let autocommit = writer.call(|conn| conn.is_autocommit()).await.unwrap();
+
+        assert!(
+            autocommit,
+            "the next request ran inside the leftover transaction"
+        );
     }
 }

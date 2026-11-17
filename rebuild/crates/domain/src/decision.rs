@@ -43,6 +43,8 @@ pub enum History {
         wanted: bool,
     },
     HuntStarted,
+    /// No wanted track is missing any more, whether filed or unticked.
+    HuntEnded,
 }
 
 /// A command that doesn't apply to this release. Nothing is written.
@@ -50,13 +52,14 @@ pub enum History {
 pub enum Rejected {
     #[error("release has no track at position {0:?}")]
     UnknownTrack(Position),
-    #[error("every wanted track is already in the library")]
+    #[error("no wanted track is missing from the library")]
     NothingToHunt,
     #[error("sync for Discogs release {got:?} sent to release linked to {expected:?}")]
-    DiscogsMismatch {
-        expected: Option<DiscogsId>,
-        got: DiscogsId,
-    },
+    DiscogsMismatch { expected: DiscogsId, got: DiscogsId },
+    #[error("tracklist has position {0:?} twice")]
+    DuplicatePosition(Position),
+    #[error("tracklist has a track without a position")]
+    BlankPosition,
 }
 
 impl Decision {
