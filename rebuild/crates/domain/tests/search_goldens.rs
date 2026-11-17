@@ -432,6 +432,10 @@ fn track_keys_are_unchanged_by_the_position_strip() {
 #[test]
 fn coverage_counts_tracks_with_a_file() {
     assert_eq!(
+        cover_tracklist(&["Ba Ba"], &["01 Aba Ba Ba.flac"]),
+        [Some(0)]
+    );
+    assert_eq!(
         cover_tracklist(&["One", "Two"], &["/lib/01 One.flac"]),
         [Some(0), None]
     );

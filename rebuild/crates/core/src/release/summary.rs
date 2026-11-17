@@ -117,8 +117,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         |row| row.get(0),
     )?)?;
     let ranked = rank_sources(&release, read_ranking(conn)?);
-    let track_count = release.tracklist_fetched.then_some(release.tracks.len());
-    let contested = is_contested(&ranked, track_count);
+    let contested = is_contested(&ranked, &release.tracks);
     let comparison = if contested {
         comparison_columns(&ranked)
             .iter()

@@ -39,7 +39,12 @@ type Cause = Box<dyn Error + Send + Sync>;
 #[derive(Debug, thiserror::Error)]
 pub enum JobError {
     #[error("retry in {after:?}: {source}")]
-    Retry { after: Duration, source: Cause },
+    Retry {
+        after: Duration,
+        source: Cause,
+        /// The run didn't reach Soulseek: give its attempt back so transient outages don't exhaust `max_attempts`.
+        refund_attempt: bool,
+    },
     #[error(transparent)]
     Permanent(Cause),
 }
@@ -49,6 +54,15 @@ impl JobError {
         Self::Retry {
             after,
             source: cause.into(),
+            refund_attempt: false,
+        }
+    }
+
+    pub fn retry_refunding(after: Duration, cause: impl Into<Cause>) -> Self {
+        Self::Retry {
+            after,
+            source: cause.into(),
+            refund_attempt: true,
         }
     }
 

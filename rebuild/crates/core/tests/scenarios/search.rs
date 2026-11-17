@@ -126,32 +126,31 @@ fn below_floor_candidates_are_flagged_and_ranked_last() {
 #[test]
 fn a_contested_release_compares_distinct_sources() {
     let mut w = World::new();
-    let titles = ["Track 1", "Track 2", "Track 3"];
     w.slskd().add_peer(
         FakePeer::new("flac-a")
-            .sharing_album(TENDER_BUTTONS, &titles, "flac")
+            .sharing_album(TENDER_BUTTONS, &["Track 1"], "flac")
             .speed(2_000_000),
     );
     w.slskd()
-        .add_peer(FakePeer::new("flac-b").sharing_album(TENDER_BUTTONS, &titles, "flac"));
+        .add_peer(FakePeer::new("flac-b").sharing_album(TENDER_BUTTONS, &TRACKS[..2], "flac"));
     w.slskd().add_peer(FakePeer::new("mp3-extra").sharing_album(
         TENDER_BUTTONS,
-        &["Track 1", "Track 2", "Track 3", "Interview"],
+        &[TRACKS[0], TRACKS[1], "Bonus Mix"],
         "mp3",
     ));
     let id = w.sync(&release(
         1001,
         "Broadcast - Tender Buttons",
-        &["1", "2", "3", "4", "5"],
+        &["1", "2", "3"],
     ));
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
 
     let view = w.view(id);
-    assert_eq!(peers(&w, id), ["flac-a", "flac-b", "mp3-extra"]);
+    assert_eq!(peers(&w, id), ["flac-b", "mp3-extra", "flac-a"]);
     assert!(view.contested);
-    assert_eq!(view.comparison, [0, 2]);
+    assert_eq!(view.comparison, [0, 1, 2]);
 }
 
 /// The tier order is a setting; changing it reorders sources already found, without searching again.

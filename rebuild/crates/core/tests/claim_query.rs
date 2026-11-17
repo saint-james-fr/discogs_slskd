@@ -238,6 +238,24 @@ fn an_unreadable_payload_fails_that_job_and_the_claim_moves_on() {
 }
 
 #[test]
+fn refunded_retries_do_not_consume_attempts() {
+    let conn = open_in_memory().unwrap();
+    let id = add(&conn, &search(1), Origin::User, T0);
+    let refund = || JobError::retry_refunding(Duration::from_secs(10), "soulseek down");
+
+    let mut now = T0;
+    for _ in 0..10 {
+        assert_eq!(claimed(&conn, now), Some(id));
+        done(&conn, id, Err(refund()), now);
+        assert_eq!(state(&conn, id).unwrap().0, "queued");
+        now = now.plus(Duration::from_secs(10));
+    }
+    assert_eq!(claimed(&conn, now), Some(id));
+    done(&conn, id, Err(refund()), now);
+    assert_eq!(state(&conn, id).unwrap().0, "queued");
+}
+
+#[test]
 fn retries_back_off_then_fail_at_max_attempts() {
     let conn = open_in_memory().unwrap();
     let id = add(&conn, &search(1), Origin::User, T0);

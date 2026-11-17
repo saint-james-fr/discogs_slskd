@@ -90,9 +90,13 @@ pub(crate) fn search_finished(
                 .retain(|source| source.found_by != FoundBy::ReleaseSearch);
         }
         FoundBy::TrackSearch(_) => {
-            let known: HashSet<(PeerName, Vec<String>)> =
-                next.sources.iter().map(identity).collect();
-            found.retain(|source| !known.contains(&identity(source)));
+            let known = held_paths(&next);
+            found.retain(|source| {
+                source
+                    .files
+                    .iter()
+                    .all(|file| !known.contains(&(source.peer.clone(), file.path.clone())))
+            });
         }
     }
     let found_count = u32::try_from(found.len()).unwrap_or(u32::MAX);
@@ -158,21 +162,32 @@ fn fits_track(release: &Release, source: &Source) -> bool {
         .track(position)
         .and_then(|track| track.duration)
         .and_then(|duration| u32::try_from(duration.as_secs()).ok())
+        .filter(|duration| *duration > 0)
     else {
         return true;
     };
-    let tolerance = LENGTH_TOLERANCE_SECS.max(expected * LENGTH_TOLERANCE_PERCENT / 100);
+    let tolerance = LENGTH_TOLERANCE_SECS.max(
+        expected
+            .saturating_mul(LENGTH_TOLERANCE_PERCENT)
+            .saturating_div(100),
+    );
     source.files.iter().all(|file| {
         file.length_secs
             .is_none_or(|length| length.abs_diff(expected) <= tolerance)
     })
 }
 
-fn identity(source: &Source) -> (PeerName, Vec<String>) {
-    (
-        source.peer.clone(),
-        source.files.iter().map(|file| file.path.clone()).collect(),
-    )
+fn held_paths(release: &Release) -> HashSet<(PeerName, String)> {
+    release
+        .sources
+        .iter()
+        .flat_map(|source| {
+            source
+                .files
+                .iter()
+                .map(|file| (source.peer.clone(), file.path.clone()))
+        })
+        .collect()
 }
 
 /// In acquisition-rank order: the best release-search folder of each peer, at most `MAX_SOURCES` of them, and

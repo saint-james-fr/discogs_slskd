@@ -219,7 +219,11 @@ fn words_after(key: &str, wanted: &str) -> Option<usize> {
             let words = key[end..].split_whitespace().count();
             best = Some(best.map_or(words, |best| best.min(words)));
         }
-        from = end;
+        from = at
+            + key
+                .get(at..)
+                .and_then(|rest| rest.chars().next())
+                .map_or(1, char::len_utf8);
     }
     best
 }

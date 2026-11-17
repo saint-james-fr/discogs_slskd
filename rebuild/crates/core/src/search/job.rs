@@ -118,7 +118,7 @@ async fn search_once(
     };
     let answers = match slskd.start_search(&request).await {
         Ok(()) => wait_for_answers(app, slskd, tuning, id).await,
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error.into_search_job_error()),
     };
     match slskd.delete_search(id).await {
         Ok(()) | Err(SlskdError::NotFound(_)) => {}
@@ -137,10 +137,13 @@ async fn wait_for_answers(
     let clock = app.clock();
     let deadline = clock.now().plus(tuning.deadline());
     loop {
-        let progress = slskd.search(id).await?;
+        let progress = slskd
+            .search(id)
+            .await
+            .map_err(SlskdError::into_search_job_error)?;
         if progress.complete {
             if progress.state.contains("Errored") {
-                return Err(JobError::retry(
+                return Err(JobError::retry_refunding(
                     ERRORED_RETRY,
                     SearchErrored(progress.state),
                 ));
@@ -148,22 +151,34 @@ async fn wait_for_answers(
             break;
         }
         if clock.now() >= deadline {
-            slskd.stop_search(id).await?;
+            slskd
+                .stop_search(id)
+                .await
+                .map_err(SlskdError::into_search_job_error)?;
             let settled_by = clock.now().plus(STOP_SETTLE);
-            while clock.now() < settled_by && !slskd.search(id).await?.complete {
+            while clock.now() < settled_by
+                && !slskd
+                    .search(id)
+                    .await
+                    .map_err(SlskdError::into_search_job_error)?
+                    .complete
+            {
                 clock.sleep_until(clock.now().plus(tuning.poll)).await;
             }
             break;
         }
         clock.sleep_until(clock.now().plus(tuning.poll)).await;
     }
-    Ok(slskd.responses(id).await?)
+    slskd
+        .responses(id)
+        .await
+        .map_err(SlskdError::into_search_job_error)
 }
 
 /// A run that ended without cleaning up (a crash, an expired lease) left its searches in slskd under the ids of
 /// its attempt. Best effort: nothing depends on them being gone.
 async fn clean_up_earlier_attempts(slskd: &impl Slskd, job: &ClaimedJob, rungs: usize) {
-    for attempt in 1..job.attempt {
+    for attempt in 1..=job.attempt {
         for rung in 0..rungs {
             let id = SearchId::new(job.id, attempt, rung_number(rung));
             match slskd.delete_search(&id).await {

@@ -530,8 +530,7 @@ fn expected_file_count_and_incomplete() {
 
 fn contested(tracks: usize, seeds: &[Seed]) -> bool {
     let r = release(tracks, seeds);
-    let track_count = (tracks > 0).then_some(tracks);
-    is_contested(&rank_sources(&r, RankRules::DEFAULT), track_count)
+    is_contested(&rank_sources(&r, RankRules::DEFAULT), &r.tracks)
 }
 
 #[test]
@@ -608,13 +607,13 @@ fn with_the_tracklist_a_full_lower_tier_leads_and_nothing_is_contested() {
         ranked[0].source.peer.0, "b",
         "coverage first: the full album leads"
     );
-    assert!(!is_contested(&ranked, Some(8)));
+    assert!(!is_contested(&ranked, &r.tracks));
 }
 
 #[test]
-fn a_short_top_against_a_fuller_lower_tier_is_contested_on_coverage() {
+fn a_short_top_against_a_peer_that_covers_more_wanted_tracks_is_contested() {
     // New Order, "Fine Time": the FLAC holds A, an untagged pair holds the B side, and a 320 folder of four
-    // unrelated files covers nothing.
+    // unrelated files covers nothing — so it is not contested on coverage.
     let titled = |peer, tier, files, titles: &[&'static str]| Seed {
         titles: Some(titles.to_vec()),
         ..seed(peer, tier, files)
@@ -647,7 +646,7 @@ fn a_short_top_against_a_fuller_lower_tier_is_contested_on_coverage() {
     let ranked = rank_sources(&r, RankRules::DEFAULT);
     let peers: Vec<&str> = ranked.iter().map(|s| s.source.peer.0.as_str()).collect();
     assert_eq!(peers, ["early", "happily", "sekhu"]);
-    assert!(is_contested(&ranked, Some(3)));
+    assert!(!is_contested(&ranked, &r.tracks));
 }
 
 #[test]

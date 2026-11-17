@@ -166,17 +166,23 @@ const RATE_LIMIT_RETRY: Duration = Duration::from_secs(5);
 const NOT_LOGGED_IN_RETRY: Duration = Duration::from_mins(1);
 const UNREACHABLE_RETRY: Duration = Duration::from_secs(30);
 
+impl SlskdError {
+    /// How a search job should treat a slskd error. Lost searches and dropped links are retried without spending an
+    /// attempt; configuration and auth failures are not.
+    pub(crate) fn into_search_job_error(self) -> JobError {
+        match self {
+            Self::RateLimited => JobError::retry(RATE_LIMIT_RETRY, self),
+            Self::NotLoggedIn(_) => JobError::retry_refunding(NOT_LOGGED_IN_RETRY, self),
+            Self::Unreachable(_) => JobError::retry_refunding(UNREACHABLE_RETRY, self),
+            Self::NotFound(_) => JobError::retry(Duration::from_secs(1), self),
+            Self::Unauthorized | Self::Refused(_) | Self::Malformed(_) => JobError::permanent(self),
+        }
+    }
+}
+
 impl From<SlskdError> for JobError {
     fn from(error: SlskdError) -> Self {
-        match error {
-            SlskdError::RateLimited => Self::retry(RATE_LIMIT_RETRY, error),
-            SlskdError::NotLoggedIn(_) => Self::retry(NOT_LOGGED_IN_RETRY, error),
-            SlskdError::Unreachable(_) => Self::retry(UNREACHABLE_RETRY, error),
-            SlskdError::Unauthorized
-            | SlskdError::NotFound(_)
-            | SlskdError::Refused(_)
-            | SlskdError::Malformed(_) => Self::permanent(error),
-        }
+        error.into_search_job_error()
     }
 }
 

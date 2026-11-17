@@ -223,15 +223,24 @@ pub fn finish(
                 (id.0, attempt),
             )?;
         }
-        Err(error @ JobError::Retry { after, .. }) => {
+        Err(
+            error @ JobError::Retry {
+                after,
+                refund_attempt,
+                ..
+            },
+        ) => {
+            let refund = i64::from(refund_attempt);
             conn.execute(
                 "UPDATE jobs
-                 SET state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+                 SET attempts = attempts - :refund,
+                     state = CASE WHEN (attempts - :refund) >= max_attempts THEN 'failed' ELSE 'queued' END,
                      run_after = :run_after, lease_until = NULL, last_error = :reason
                  WHERE id = :id AND attempts = :attempt AND state = 'running'",
                 named_params! {
                     ":id": id.0,
                     ":attempt": attempt,
+                    ":refund": refund,
                     ":run_after": now.plus(after).0,
                     ":reason": error.describe(),
                 },

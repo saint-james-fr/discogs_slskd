@@ -110,6 +110,19 @@ impl RankedSource<'_> {
     pub fn covered(&self) -> Option<usize> {
         (!self.tracks.is_empty()).then(|| self.tracks.iter().flatten().count())
     }
+
+    /// Wanted tracks still missing from the library that this source holds.
+    pub fn covers_wanted(&self, tracks: &[Track]) -> usize {
+        if self.tracks.is_empty() {
+            return 0;
+        }
+        tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| track.wanted && !track.outcome.is_filed())
+            .filter(|(index, _)| self.tracks.get(*index).is_some_and(Option::is_some))
+            .count()
+    }
 }
 
 /// Every source of the release, best first. Order: below the floor last, then suspect sources (none are kept
@@ -137,7 +150,7 @@ pub fn rank_sources<'a>(release: &'a Release, rules: RankRules) -> Vec<RankedSou
         (
             ranked.below_floor,
             ranked.verdict.check == SourceCheck::Suspect,
-            Reverse(ranked.covered()),
+            Reverse(ranked.covers_wanted(&release.tracks)),
             rules.tier_order.rank(ranked.tier),
             ranked.verdict.check,
             ranked.partial,
@@ -179,10 +192,11 @@ pub fn is_incomplete(file_count: usize, expected: Option<usize>) -> bool {
 /// The top source is missing tracks a complete copy holds, and a source in another tier holds clearly more:
 /// better quality against more tracks is the user's trade-off. Both halves are needed: more versions on another
 /// edition is not a missing track, and a full-looking folder can still lack the B side.
-pub fn is_contested(ranked: &[RankedSource<'_>], track_count: Option<usize>) -> bool {
+pub fn is_contested(ranked: &[RankedSource<'_>], tracks: &[Track]) -> bool {
     let Some(top) = ranked.first() else {
         return false;
     };
+    let track_count = (!tracks.is_empty()).then_some(tracks.len());
     let counts: Vec<usize> = ranked
         .iter()
         .map(|source| source.source.files.len())
@@ -192,8 +206,20 @@ pub fn is_contested(ranked: &[RankedSource<'_>], track_count: Option<usize>) -> 
         return false;
     }
     ranked.iter().skip(1).any(|other| {
-        other.tier != top.tier
-            && other.source.files.len() * 100 >= top_files * CONTESTED_MARGIN_PERCENT
+        if other.tier == top.tier {
+            return false;
+        }
+        if track_count.is_some() {
+            let top_covers = top.covers_wanted(tracks);
+            let other_covers = other.covers_wanted(tracks);
+            if other_covers > top_covers {
+                return true;
+            }
+            other_covers == top_covers
+                && other.source.files.len() * 100 >= top_files * CONTESTED_MARGIN_PERCENT
+        } else {
+            other.source.files.len() * 100 >= top_files * CONTESTED_MARGIN_PERCENT
+        }
     })
 }
 
@@ -236,10 +262,24 @@ fn assess<'a>(release: &Release, source: &'a Source, rules: RankRules) -> Ranked
         .map(|(file, track)| {
             let discogs_length = track
                 .and_then(|track| release.tracks[track].duration)
-                .and_then(|duration| u32::try_from(duration.as_secs()).ok());
+                .and_then(|duration| u32::try_from(duration.as_secs()).ok())
+                .filter(|length| *length > 0);
+            let peer_length = file.length_secs.filter(|length| *length > 0);
+            let check = match (peer_length, discogs_length) {
+                (Some(length), _) => check_file(file, Some(length)),
+                (None, Some(length)) => {
+                    let verdict = check_file(file, Some(length));
+                    if verdict == FileCheck::Contradicted {
+                        FileCheck::Inferred
+                    } else {
+                        verdict
+                    }
+                }
+                (None, None) => check_file(file, None),
+            };
             AssessedFile {
                 tier: classify(&file.path, &file.extension, file.bit_rate),
-                check: check_file(file, file.length_secs.or(discogs_length)),
+                check,
                 track: *track,
             }
         })
