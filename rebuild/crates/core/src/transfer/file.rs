@@ -9,13 +9,9 @@ use crate::library::{LibraryFs, TagWriter, VolumeSpace, file_into_library_for_tr
 use crate::release::store::{load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
-use crate::volumes::Volumes;
+use crate::volumes::{VolumeOffline, Volumes, folders_listable};
 
 const VOLUME_RETRY: Duration = Duration::from_secs(30);
-
-#[derive(Debug, thiserror::Error)]
-#[error("library folders are unreadable")]
-struct VolumeOffline;
 
 #[derive(Debug, thiserror::Error)]
 #[error("release {0:?} not found")]
@@ -34,9 +30,6 @@ pub async fn run_file_track(
     job: &ClaimedJob,
     payload: &JobPayload,
 ) -> Result<(), JobError> {
-    if !volumes.readable() {
-        return Err(JobError::retry(VOLUME_RETRY, VolumeOffline));
-    }
     let JobPayload::FileTrack {
         release,
         transfer,
@@ -61,10 +54,14 @@ pub async fn run_file_track(
         .await
         .map_err(store_to_job)?;
 
-    guard_disk(disk_space, folders.as_ref(), volume_space)?;
-
     let release_row = release_row.ok_or_else(|| JobError::permanent(UnknownRelease(release_id)))?;
     let folders = folders.ok_or_else(|| JobError::permanent(NoFolders))?;
+
+    if !volumes.readable() || !folders_listable(&folders) {
+        return Err(JobError::retry(VOLUME_RETRY, VolumeOffline));
+    }
+
+    guard_disk(disk_space, Some(&folders), volume_space)?;
 
     file_into_library_for_transfer(
         library,

@@ -85,7 +85,7 @@ fn folders_must_be_full_paths() {
     let mut w = World::fresh_install();
     let folders = Folders {
         incomplete: PathBuf::from("incomplete"),
-        ..World::folders()
+        ..w.folders()
     };
 
     let refused = w.user().save_folders(folders);
@@ -110,7 +110,8 @@ fn onboarding_finishes_only_with_folders_discogs_and_soulseek() {
         "{early:?}"
     );
 
-    w.user().save_folders(World::folders()).unwrap();
+    let folders = w.folders();
+    w.user().save_folders(folders).unwrap();
     let no_discogs = w.user().finish_onboarding();
     assert!(
         matches!(no_discogs, Err(SettingsError::DiscogsMissing)),
@@ -130,7 +131,7 @@ fn onboarding_finishes_only_with_folders_discogs_and_soulseek() {
     let done = w.user().finish_onboarding().unwrap();
 
     assert!(done.settings.onboarding_done);
-    assert_eq!(done.settings.folders, Some(World::folders()));
+    assert_eq!(done.settings.folders, Some(w.folders()));
 }
 
 #[test]

@@ -59,8 +59,8 @@ fn onboarding_soulseek_account() {
     );
     assert_eq!(spec.api_key, key);
     assert_eq!(spec.ports, BUNDLED_PORTS);
-    assert_eq!(spec.downloads, World::folders().downloads);
-    assert_eq!(spec.incomplete, World::folders().incomplete);
+    assert_eq!(spec.downloads, w.folders().downloads);
+    assert_eq!(spec.incomplete, w.folders().incomplete);
     assert_eq!(spec.app_dir, World::host().app_dir);
     assert_eq!(spec.binary, World::host().binary);
     assert_eq!(spec.parent, World::host().parent);
@@ -78,7 +78,8 @@ fn the_bundled_slskd_waits_for_folders_and_an_account() {
     let mut w = World::fresh_install();
     assert_eq!(w.engine_plan(), EnginePlan::NotSetUp(Missing::Folders));
 
-    w.user().save_folders(World::folders()).unwrap();
+    let folders = w.folders();
+    w.user().save_folders(folders).unwrap();
     assert_eq!(w.engine_plan(), EnginePlan::NotSetUp(Missing::Account));
 
     let blank = w.user().save_soulseek_account("  ", PASSWORD, false);

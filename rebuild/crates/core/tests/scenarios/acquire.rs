@@ -51,7 +51,7 @@ fn full_album_filed() {
     assert_eq!(view.summary.rollup.wanted_missing, 0);
     assert!(view.tracks.iter().all(|track| track.outcome.is_filed()));
 
-    let album = World::folders().library.join("Broadcast - Tender Buttons");
+    let album = w.library_root().join("Broadcast - Tender Buttons");
     let files = w.library_files();
     assert_eq!(files.len(), 3, "one library file per track: {files:?}");
     assert!(files.iter().all(|path| path.starts_with(&album)));

@@ -59,7 +59,9 @@ impl LibraryFs for StdLibraryFs {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, data)
+        let partial = partial_path(path);
+        std::fs::write(&partial, data)?;
+        std::fs::rename(&partial, path)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), io::Error> {
@@ -88,6 +90,14 @@ pub fn base_name(remote_path: &str) -> &str {
         .rsplit(['\\', '/'])
         .next()
         .unwrap_or(remote_path)
+}
+
+fn partial_path(dest: &Path) -> PathBuf {
+    let file_name = dest
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("partial");
+    dest.with_file_name(format!(".{file_name}.part"))
 }
 
 pub fn staging_path(

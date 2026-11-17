@@ -19,7 +19,8 @@ pub use path::{
     unique_file_name,
 };
 pub use space::{
-    GB_BYTES, SharedVolumeSpace, UnknownVolumeSpace, VolumeBytes, VolumeSpace, default_volume_space,
+    GB_BYTES, SharedVolumeSpace, StdVolumeSpace, UnknownVolumeSpace, VolumeBytes, VolumeSpace,
+    default_volume_space,
 };
 pub use tags::{
     NoopTagWriter, SharedTagWriter, TagPatch, TagWriter, genre_label, is_tag_empty, patch_for_track,

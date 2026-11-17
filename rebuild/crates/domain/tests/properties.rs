@@ -266,7 +266,31 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
             );
         }
         JobPayload::DiscogsSync { .. } => unreachable!("caught by assert_no_download_jobs"),
-        JobPayload::RequestTransfers { .. } | JobPayload::FileTrack { .. } => {}
+        JobPayload::RequestTransfers { transfer, .. } => {
+            let Some(active) = before.transfers.iter().find(|row| &row.id == transfer) else {
+                prop_assert!(false, "queued transfer {transfer:?} missing from release");
+                return Ok(());
+            };
+            let Some(track) = before.track(&active.track) else {
+                prop_assert!(false, "transfer references a track");
+                return Ok(());
+            };
+            prop_assert!(
+                !track.outcome.is_filed(),
+                "P9: queued download for filed track {:?}",
+                active.track
+            );
+        }
+        JobPayload::FileTrack { position, .. } => {
+            let Some(track) = before.track(position) else {
+                prop_assert!(false, "file job track");
+                return Ok(());
+            };
+            prop_assert!(
+                !track.outcome.is_filed(),
+                "P9: file job for filed track {position:?}"
+            );
+        }
         JobPayload::CancelTransfers { transfers, .. } => {
             for id in transfers {
                 let transfer = before.transfers.iter().find(|t| &t.id == id);

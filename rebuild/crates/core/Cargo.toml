@@ -11,6 +11,7 @@ testing = ["domain/testing"]
 
 [dependencies]
 domain.workspace = true
+fs2 = "0.4"
 getrandom = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 rusqlite.workspace = true

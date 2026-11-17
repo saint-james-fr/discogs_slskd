@@ -28,6 +28,7 @@ use crate::library::{FakeLibraryFs, shared_library_fs};
 use crate::slskd::{FakeConnect, FakeSlskd};
 use crate::tagger::{FakeTagger, shared_tagger};
 use crate::timeline::Timeline;
+use tempfile::TempDir;
 
 type WorldExecutor = Recorded<Executor<FakeDiscogs, FakeSlskd>>;
 
@@ -51,6 +52,7 @@ pub struct World {
     notices: broadcast::Receiver<Notice>,
     seen: Vec<Notice>,
     timeline: Timeline,
+    folder_roots: TempDir,
 }
 
 impl Default for World {
@@ -80,19 +82,31 @@ impl World {
             .user()
             .connect_discogs(DISCOGS_TOKEN)
             .expect("connect Discogs");
-        world
-            .user()
-            .save_folders(World::folders())
-            .expect("save folders");
+        let folders = world.listable_folders();
+        world.user().save_folders(folders).expect("save folders");
         world
     }
 
-    /// The folders `World::new` saves.
-    pub fn folders() -> Folders {
+    pub fn library_root(&self) -> PathBuf {
+        self.folder_roots.path().join("library")
+    }
+
+    /// Real directories on disk so volume reachability and transfer jobs match production.
+    pub fn folders(&self) -> Folders {
+        self.listable_folders()
+    }
+
+    fn listable_folders(&self) -> Folders {
+        let downloads = self.folder_roots.path().join("downloads");
+        let incomplete = self.folder_roots.path().join("incomplete");
+        let library = self.folder_roots.path().join("library");
+        std::fs::create_dir_all(&downloads).expect("downloads folder");
+        std::fs::create_dir_all(&incomplete).expect("incomplete folder");
+        std::fs::create_dir_all(&library).expect("library folder");
         Folders {
-            downloads: PathBuf::from("/music/downloads"),
-            incomplete: PathBuf::from("/music/incomplete"),
-            library: PathBuf::from("/music/library"),
+            downloads,
+            incomplete,
+            library,
         }
     }
 
@@ -129,6 +143,7 @@ impl World {
         ));
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
+        let folder_roots = TempDir::new().expect("scenario folder roots");
         Self {
             runtime,
             app,
@@ -143,6 +158,7 @@ impl World {
             notices,
             seen: Vec::new(),
             timeline: Timeline::new(START),
+            folder_roots,
         }
     }
 
@@ -165,11 +181,11 @@ impl World {
 
     /// Paths written under the configured library root (on-disk filing in scenarios).
     pub fn library_files(&self) -> Vec<PathBuf> {
-        self.library.paths_under(Self::folders().library.as_path())
+        self.library.paths_under(self.folders().library.as_path())
     }
 
     pub fn set_disk_free_bytes(&self, free_bytes: u64) {
-        let folders = Self::folders();
+        let folders = self.folders();
         self.library
             .set_volume_space(folders.downloads.as_path(), free_bytes);
         self.library

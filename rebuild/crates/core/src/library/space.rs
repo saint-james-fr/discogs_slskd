@@ -29,6 +29,19 @@ impl VolumeSpace for UnknownVolumeSpace {
 
 pub type SharedVolumeSpace = Arc<dyn VolumeSpace>;
 
+/// Production probe: `statfs` on the volume holding each path.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StdVolumeSpace;
+
+impl VolumeSpace for StdVolumeSpace {
+    fn space_at(&self, path: &Path) -> Option<VolumeBytes> {
+        fs2::statvfs(path).ok().map(|stat| VolumeBytes {
+            free: stat.available_space(),
+            total: stat.total_space(),
+        })
+    }
+}
+
 pub fn default_volume_space() -> SharedVolumeSpace {
-    Arc::new(UnknownVolumeSpace)
+    Arc::new(StdVolumeSpace)
 }

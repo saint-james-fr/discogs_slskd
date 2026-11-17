@@ -1,7 +1,11 @@
 //! Whether configured folder roots are reachable (NAS unmount, VPN drop).
 
+mod reachable;
+
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, PoisonError};
+
+pub use reachable::folders_listable;
 
 /// Can the app read downloads, incomplete and library roots?
 pub trait Volumes: Send + Sync + Debug {
@@ -43,3 +47,7 @@ impl Volumes for FakeVolumes {
 }
 
 pub type SharedVolumes = Arc<dyn Volumes>;
+
+#[derive(Debug, thiserror::Error)]
+#[error("library folders are unreadable")]
+pub struct VolumeOffline;

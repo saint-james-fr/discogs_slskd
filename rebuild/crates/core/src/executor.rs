@@ -155,6 +155,7 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 run_request_transfer(
                     &self.app,
                     &*self.slskd,
+                    self.volumes.as_ref(),
                     self.volume_space.as_ref(),
                     &job,
                     &job.payload,

@@ -2,6 +2,7 @@
 //! the release, and which tracks its files are.
 
 mod check;
+mod credited;
 mod folders;
 mod matching;
 mod query;
@@ -10,6 +11,7 @@ mod text;
 mod tracks;
 
 pub use check::{FileCheck, SourceCheck, SourceVerdict, check_file, check_source};
+pub use credited::is_credited_variant;
 pub use folders::{
     Folder, FolderFile, MP3_GOOD_KBPS, PeerAnswer, SharedFile, base_name, classify, directory_of,
     extension_of, folders_of, track_folders_of,

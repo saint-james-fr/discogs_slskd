@@ -64,6 +64,8 @@ pub fn cleaned_remote_base(remote_path: &str) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use domain::search::library_stem;
+
     use super::*;
 
     #[test]
@@ -80,6 +82,19 @@ mod tests {
             exists,
         );
         assert_eq!(target, folder.join("01 Free Will.flac"));
+    }
+
+    #[test]
+    fn copy_marker_before_alt_take_still_pairs() {
+        let gil = Some("Gil Scott-Heron");
+        let plain = library_stem("13 - Free Will (Alt Take 1).flac", gil);
+        let copy = library_stem("13 - Free Will (Alt Take 1) (2).flac", gil);
+        assert_eq!(copy, plain);
+        assert_ne!(
+            plain,
+            library_stem("13 - Free Will.flac", gil),
+            "named take is not the base track"
+        );
     }
 
     #[test]

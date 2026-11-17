@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId};
-use dss_core::library::{NoopTagWriter, file_into_library_for_transfer};
+use dss_core::library::{
+    LibraryFs, NoopTagWriter, file_into_library_for_transfer, patch_for_track,
+};
 use dss_core::settings::Folders;
-use dss_testkit::FakeLibraryFs;
+use dss_testkit::{FakeLibraryFs, FakeTagger};
 
 fn folders() -> Folders {
     Folders {
@@ -100,4 +102,90 @@ fn p10_uses_discogs_title_not_remote_basename() {
         target,
         PathBuf::from("/music/library/Broadcast - Tender Buttons/Paper Girl.flac")
     );
+}
+
+#[test]
+fn filing_writes_tags_and_clash_suffix_on_disk() {
+    use std::collections::HashSet;
+
+    use domain::ReleaseId;
+    use dss_core::library::{pick_album_folder, unique_file_name};
+
+    let library = Arc::new(FakeLibraryFs::new());
+    let tagger = Arc::new(FakeTagger::new());
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Broadcast".into(),
+            title: "Tender Buttons".into(),
+            genres: vec!["Electronic".into()],
+            year: Some(2005),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Paper Girl")
+        .build()
+        .unwrap();
+
+    file_into_library_for_transfer(
+        library.as_ref(),
+        tagger.as_ref(),
+        &folders(),
+        &release,
+        ReleaseId(1),
+        &TransferId("1:1".into()),
+        &Position("1".into()),
+        "01 Paper Girl.flac",
+        false,
+    )
+    .unwrap();
+    let expected_patch = patch_for_track(
+        "Broadcast",
+        "Tender Buttons",
+        &["Electronic".into()],
+        Some(2005),
+        "Paper Girl",
+    );
+    assert!(
+        tagger
+            .applied()
+            .iter()
+            .any(|(_, patch)| patch == &expected_patch)
+    );
+
+    let album_dir = PathBuf::from("/music/library/Broadcast - Tender Buttons");
+    let names: Vec<_> = library
+        .paths_under(album_dir.as_path())
+        .into_iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["Paper Girl.flac".to_owned()]);
+
+    let library_root = PathBuf::from("/music/library");
+    let first_album = pick_album_folder(
+        library_root.as_path(),
+        "Broadcast",
+        "Tender Buttons",
+        ReleaseId(1),
+        None,
+        &HashSet::new(),
+    );
+    let second_release = pick_album_folder(
+        library_root.as_path(),
+        "Broadcast",
+        "Tender Buttons",
+        ReleaseId(2),
+        None,
+        &HashSet::from([first_album.clone()]),
+    );
+    assert_eq!(first_album, library_root.join("Broadcast - Tender Buttons"));
+    assert_eq!(
+        second_release,
+        library_root.join("Broadcast - Tender Buttons [2]")
+    );
+    let taken = first_album.join("01 Track.flac");
+    let clash = unique_file_name(&first_album, "01 Track.flac", |path| {
+        library.exists(path) || path == taken.as_path()
+    });
+    library.write_bytes(&taken, b"x").unwrap();
+    assert_eq!(clash, first_album.join("01 Track (2).flac"));
 }

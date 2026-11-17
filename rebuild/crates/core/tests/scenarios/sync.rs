@@ -41,7 +41,8 @@ fn onboarding_then_first_full_sync() {
         .add(&release(2001, "Pram - Helium", &["1", "2", "3"]).wanted());
 
     w.user().connect_discogs(DISCOGS_TOKEN).unwrap();
-    w.user().save_folders(World::folders()).unwrap();
+    let folders = w.folders();
+    w.user().save_folders(folders).unwrap();
     w.user()
         .save_soulseek_account(SOULSEEK_USER, SOULSEEK_PASSWORD, false)
         .unwrap();

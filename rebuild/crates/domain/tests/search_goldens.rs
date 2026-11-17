@@ -375,6 +375,40 @@ fn typed_words_rescue_a_misnamed_release_and_never_lower_a_good_match() {
 // --- track-key ---
 
 #[test]
+fn credited_variant_pairs_vinyl_credit_with_plain_digital() {
+    use domain::search::is_credited_variant;
+
+    let artist = Some("Sean P.");
+    let with_credit = library_stem("03 - king david - trinidad rock.mp3", artist);
+    let plain = library_stem("1-03 Trinidad Rock.flac", artist);
+    assert_eq!(with_credit, "king david trinidad rock");
+    assert_eq!(plain, "trinidad rock");
+    assert!(is_credited_variant(&with_credit, &plain));
+
+    assert!(is_credited_variant(
+        "jimmy spencer summertime",
+        "summertime"
+    ));
+    assert!(!is_credited_variant("artist intro", "intro"));
+    assert!(!is_credited_variant(
+        "a b c d e trinidad rock",
+        "trinidad rock"
+    ));
+    assert!(is_credited_variant(
+        "a b c d trinidad rock",
+        "trinidad rock"
+    ));
+    assert!(!is_credited_variant(
+        "artist trinidad rocksteady",
+        "trinidad rock"
+    ));
+    assert!(!is_credited_variant(
+        "trinidad rock part two",
+        "trinidad rock"
+    ));
+}
+
+#[test]
 fn library_stem_strips_every_position_notation() {
     let spence = Some("Sonya Spence");
     let sean = Some("Sean P.");
