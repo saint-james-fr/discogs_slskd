@@ -85,7 +85,7 @@ Same app, same job, same look and feel, with the Step 1 changes:
 
 ### Sequencing and Gates
 
-- Each milestone ends with: `just check` green, its scenarios green, a strict review (thermo-nuclear rubric) on the milestone diff with findings fixed or recorded, and a short user demo in `just scratch`.
+- Each milestone ends with: `just check` green, every row assigned to it in `rebuild/docs/traceability.md` covered, a strict review (thermo-nuclear rubric) on the milestone diff with findings fixed or recorded, and a short user demo in `just scratch`.
 - New scenarios are written **before** the code that makes them pass, from the triage table (M0-U8) and the Step 1 stories.
 - No milestone adds a repair or startup-fix module. If a state needs repairing, the fix is in `decide` or the job queue, plus an invariant in the property suite.
 
@@ -144,8 +144,8 @@ Later milestones get their own unit breakdown when they start, using what M0 tea
 
 - `src-tauri`: app state built from production deps (the only place real adapters are constructed), two commands (`list_releases`, `get_release`), `Notice` emitted to the webview, `tauri-specta` bindings generated into `web/src/shared/ipc`.
 - `web/`: `shared/ipc` wrapper, Vue Query setup, `notice → query keys` module typed exhaustively, an empty app shell.
-- `just scratch`: launches the app with the `--scratch` profile (fakes from the support crate, `data/scratch/`), plus the debug-only HTTP bridge (`debug-bridge` feature) and peer control.
-- **Done when:** the scratch app opens, lists seeded releases, and updates when a release changes; the release build has no bridge (checked by a test on the feature set).
+- `just scratch`: launches the app with the `scratch` feature (fakes from `crates/testkit`, seeded store in `data/scratch/`). The debug-only HTTP bridge and peer control move to M2, where there are peers to control; the "release build has no bridge" check moves with them.
+- **Done when:** the scratch app opens and lists seeded releases; a Vue test shows the list refreshing on a `ReleaseChanged` notice.
 
 ### U8. Test triage and story traceability
 
