@@ -1,0 +1,43 @@
+[package]
+name = "darksoulseek"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "darksoulseek"
+
+[lib]
+name = "darksoulseek_lib"
+
+[[bin]]
+name = "darksoulseek"
+path = "src/main.rs"
+
+[[bin]]
+name = "export-bindings"
+path = "src/bin/export_bindings.rs"
+
+[features]
+# Isolated instance: its own data dir under rebuild/data/scratch, seeded releases, no real ports.
+scratch = ["dep:dss-testkit"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+domain.workspace = true
+dss-core.workspace = true
+dss-testkit = { workspace = true, optional = true }
+serde.workspace = true
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "0.0.15"
+tauri = { version = "2.12", features = [] }
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[lints]
+workspace = true

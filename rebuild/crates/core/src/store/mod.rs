@@ -1,6 +1,7 @@
 //! Opening the database. The only module that creates connections; everything else receives one.
 
 mod migrations;
+mod readers;
 mod writer;
 
 use std::path::Path;
@@ -8,6 +9,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 pub use migrations::{LATEST_VERSION, migrate};
+pub use readers::Readers;
 pub use writer::{Writer, WriterError};
 
 #[derive(Debug, thiserror::Error)]
@@ -24,6 +26,10 @@ pub enum StoreError {
     OutOfRange { column: &'static str },
     #[error("could not encode a stored value: {0}")]
     Encode(#[from] serde_json::Error),
+    #[error(transparent)]
+    Writer(#[from] WriterError),
+    #[error("a read task stopped before answering")]
+    ReaderLost,
 }
 
 /// Opens (or creates) the app database at `path` and brings its schema up to date.

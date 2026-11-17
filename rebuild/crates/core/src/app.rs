@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use domain::ReleaseId;
+use rusqlite::Connection;
 use tokio::sync::{Notify, broadcast};
 
 use crate::clock::Clock;
 use crate::jobs::{JobExecutor, Runner, RunnerConfig};
-use crate::store::Writer;
+use crate::store::{Readers, StoreError, Writer};
 
 /// What the UI hears about. Sent after commit, so a listener never sees a change that rolls back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,18 +21,40 @@ const NOTICE_BUFFER: usize = 1_024;
 #[derive(Debug, Clone)]
 pub struct App {
     writer: Writer,
+    readers: Option<Arc<Readers>>,
     clock: Arc<dyn Clock>,
     notices: broadcast::Sender<Notice>,
     wake_jobs: Arc<Notify>,
 }
 
 impl App {
+    /// Reads go through the writer until `with_readers` is called (an in-memory database has no second
+    /// connection to read from).
     pub fn new(writer: Writer, clock: Arc<dyn Clock>) -> Self {
         Self {
             writer,
+            readers: None,
             clock,
             notices: broadcast::Sender::new(NOTICE_BUFFER),
             wake_jobs: Arc::new(Notify::new()),
+        }
+    }
+
+    #[must_use]
+    pub fn with_readers(mut self, readers: Arc<Readers>) -> Self {
+        self.readers = Some(readers);
+        self
+    }
+
+    /// Runs a query. Queries see only committed state.
+    pub async fn read<T, F>(&self, query: F) -> Result<T, StoreError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
+    {
+        match &self.readers {
+            Some(readers) => readers.read(query).await,
+            None => self.writer.call(move |conn| query(conn)).await?,
         }
     }
 

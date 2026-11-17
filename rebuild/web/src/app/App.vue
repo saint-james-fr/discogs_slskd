@@ -1,7 +1,11 @@
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import LibraryList from "@/features/library/LibraryList.vue";
+</script>
 
 <template>
-  <main class="shell">darksoulseek</main>
+  <main class="shell">
+    <LibraryList />
+  </main>
 </template>
 
 <style scoped>

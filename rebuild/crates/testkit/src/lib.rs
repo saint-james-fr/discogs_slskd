@@ -10,4 +10,4 @@ mod timeline;
 mod world;
 
 pub use fixtures::release;
-pub use world::{User, World};
+pub use world::{PendingPorts, User, World};

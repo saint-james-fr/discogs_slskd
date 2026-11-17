@@ -21,8 +21,16 @@ const START: Timestamp = Timestamp(1_767_225_600_000);
 /// Stands in for the slskd, Discogs and filesystem ports until they exist (M1–M3): jobs that would use them
 /// are recorded and succeed.
 #[derive(Debug)]
-struct PendingPorts {
+pub struct PendingPorts {
     ran: mpsc::UnboundedSender<JobPayload>,
+}
+
+impl PendingPorts {
+    /// The executor, and the payloads of the jobs it ran.
+    pub fn new() -> (Self, mpsc::UnboundedReceiver<JobPayload>) {
+        let (ran, payloads) = mpsc::unbounded_channel();
+        (Self { ran }, payloads)
+    }
 }
 
 impl JobExecutor for PendingPorts {
@@ -62,11 +70,8 @@ impl World {
             Writer::spawn(open_in_memory().expect("in-memory store")).expect("writer thread");
         let clock = Arc::new(ManualClock::new(START));
         let app = App::new(writer, Arc::clone(&clock) as Arc<dyn Clock>);
-        let (sender, ran) = mpsc::unbounded_channel();
-        let runner = app.runner(
-            Arc::new(PendingPorts { ran: sender }),
-            RunnerConfig::default(),
-        );
+        let (executor, ran) = PendingPorts::new();
+        let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
         Self {
             runtime,
@@ -176,8 +181,7 @@ impl World {
         query: impl FnOnce(&Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> T {
         self.runtime
-            .block_on(self.app.writer().call(move |conn| query(conn)))
-            .expect("store writer")
+            .block_on(self.app.read(query))
             .expect("store query")
     }
 

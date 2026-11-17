@@ -1,0 +1,51 @@
+import { VueQueryPlugin } from "@tanstack/vue-query";
+import { render, screen } from "@testing-library/vue";
+import { expect, it } from "vitest";
+
+import { bridgeNotices } from "@/app/notices";
+import { createQueryClient } from "@/app/queries";
+import { events, type ReleaseRow } from "@/shared/ipc";
+import { mockCommands } from "@/shared/ipc/testing";
+
+import LibraryList from "./LibraryList.vue";
+
+const row = (overrides: Partial<ReleaseRow>): ReleaseRow => ({
+  id: 1,
+  artist: "Broadcast",
+  title: "Tender Buttons",
+  scope: "collection",
+  status: "not_hunted",
+  tracks: 3,
+  wanted: 3,
+  filed: 0,
+  ...overrides,
+});
+
+const renderLibrary = async () => {
+  const queryClient = createQueryClient();
+  const unlisten = await bridgeNotices(queryClient);
+  render(LibraryList, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+  return unlisten;
+};
+
+it("lists releases with their status", async () => {
+  mockCommands({ listReleases: () => [row({})] });
+  const unlisten = await renderLibrary();
+
+  expect(await screen.findByRole("cell", { name: "Tender Buttons" })).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "Not hunted" })).toBeTruthy();
+  unlisten();
+});
+
+it("refreshes when the backend announces a change", async () => {
+  let releases = [row({})];
+  mockCommands({ listReleases: () => releases });
+  const unlisten = await renderLibrary();
+  await screen.findByRole("cell", { name: "Not hunted" });
+
+  releases = [row({ status: "hunting" })];
+  await events.notice.emit({ kind: "release_changed", release: 1 });
+
+  expect(await screen.findByRole("cell", { name: "Hunting" })).toBeTruthy();
+  unlisten();
+});

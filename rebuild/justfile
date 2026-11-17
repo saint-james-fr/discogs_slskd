@@ -23,13 +23,19 @@ test filter="":
 scenario name:
     cargo nextest run -p dss-core --no-tests=fail --success-output immediate {{ name }}
 
-# Isolated app instance with fakes (arrives in M0-U7).
+# Isolated app instance: fakes, seeded store in data/scratch, never the live app's data.
 scratch:
-    @echo "just scratch arrives in M0-U7" && exit 1
+    #!/usr/bin/env bash
+    set -euo pipefail
+    (cd web && pnpm -s dev) &
+    vite=$!
+    trap 'kill $vite 2>/dev/null' EXIT
+    until curl -sf http://127.0.0.1:5273 >/dev/null; do sleep 0.2; done
+    cargo run -p darksoulseek --features scratch
 
-# Regenerate the TypeScript IPC bindings (arrives in M0-U7).
+# Regenerate the TypeScript IPC bindings from src-tauri/src/ipc.rs.
 bindings:
-    @echo "just bindings arrives in M0-U7" && exit 1
+    cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
 verify-release: check

@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 status=0
 while IFS= read -r file; do
+  [[ -f "$file" ]] || continue
   lines="$(wc -l <"$file" | tr -d ' ')"
   if ((lines > 1000)); then
     echo "over 1000 lines ($lines): $file"
