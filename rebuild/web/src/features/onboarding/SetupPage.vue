@@ -32,7 +32,7 @@ const done = () => {
 </script>
 
 <template>
-  <main class="setup" aria-labelledby="setup-title" :aria-busy="settings.isPending.value">
+  <main class="setup" tabindex="-1" aria-labelledby="setup-title" :aria-busy="settings.isPending.value">
     <UiPageHeader title="Set up darksoulseek" title-id="setup-title" />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
     <UiEmptyState
@@ -67,6 +67,7 @@ const done = () => {
 <style scoped>
 .setup {
   display: grid;
+  outline: none;
   gap: var(--space-2xl);
   max-width: 640px;
   margin-inline: auto;

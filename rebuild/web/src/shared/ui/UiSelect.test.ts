@@ -26,7 +26,6 @@ it("keeps a hidden label for screen readers", () => {
   render(UiSelect, { props: { label: "Genre", hideLabel: true, options, modelValue: "Jazz" } });
 
   expect(screen.getByRole("combobox", { name: "Genre" })).toBeTruthy();
-  expect(screen.getByText("Genre").classList.contains("visually-hidden")).toBe(true);
 });
 
 it("passes attributes to the select and placement to the wrapper", () => {

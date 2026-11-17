@@ -1,8 +1,9 @@
-import { screen } from "@testing-library/vue";
+import { screen, waitFor } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { createWebHashHistory } from "vue-router";
 
-import { onboarded, page, renderApp, row } from "@/app/render-app";
+import { onboarded, page, renderApp, row } from "@/app/testing";
 import { openInBrowser, type ReleaseView } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
@@ -55,7 +56,7 @@ it("says so when the release is gone", async () => {
   expect(await screen.findByRole("heading", { name: "This release is not in the library" })).toBeTruthy();
 });
 
-it("opens from the list and goes back to it as it was", async () => {
+it("leads back to the list as it was when there is no history to go back through", async () => {
   mockCommands({
     getSettings: () => onboarded,
     listReleases: () => page([row({ id: 7 })]),
@@ -71,4 +72,62 @@ it("opens from the list and goes back to it as it was", async () => {
 
   expect(await screen.findByRole("region", { name: "Library" })).toBeTruthy();
   expect(router.currentRoute.value.fullPath).toBe("/library?genre=Electronic");
+});
+
+it("goes back through history when it was opened from the list", async () => {
+  mockCommands({
+    getSettings: () => onboarded,
+    listReleases: () => page([row({ id: 7 })]),
+    getRelease: () => view,
+  });
+  const { router } = await renderApp("/library?genre=Electronic", createWebHashHistory());
+  const back = vi.spyOn(router, "back");
+
+  await userEvent.click(await screen.findByRole("link", { name: "Tender Buttons" }));
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  await userEvent.click(screen.getByRole("button", { name: "Library" }));
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.fullPath).toBe("/library?genre=Electronic");
+  });
+  expect(back).toHaveBeenCalledOnce();
+});
+
+it("says why the browser did not open", async () => {
+  vi.mocked(openInBrowser).mockRejectedValue(new Error("no default browser"));
+  mockCommands({ getSettings: () => onboarded, getRelease: () => view });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("no default browser");
+});
+
+it("is named while it loads, keeps Library marked in the rail, and moves focus with each page", async () => {
+  let resolve: (value: ReleaseView) => void = () => undefined;
+  mockCommands({
+    getSettings: () => onboarded,
+    listReleases: () => page([row({ id: 7 })]),
+    getRelease: () =>
+      new Promise<ReleaseView>((done) => {
+        resolve = done;
+      }),
+  });
+  await renderApp("/library");
+
+  await userEvent.click(await screen.findByRole("link", { name: "Tender Buttons" }));
+
+  expect(await screen.findByRole("region", { name: "Release" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  resolve(view);
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  await userEvent.click(screen.getByRole("button", { name: "Library" }));
+
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Library" }));
+  });
 });

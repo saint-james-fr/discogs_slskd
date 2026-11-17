@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
-import { computed, watchEffect } from "vue";
+import { computed, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
+import { lastLibraryQuery } from "@/app/last-library-query";
 import { releaseKeys } from "@/app/queries";
 import { commands, type DecadeDto, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -14,6 +15,7 @@ import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 import UiToolbar from "@/shared/ui/UiToolbar.vue";
+import { releaseStatus } from "@/shared/release-status";
 
 import {
   DEFAULT_FILTERS,
@@ -28,8 +30,6 @@ import {
   SORTS,
   STATUSES,
 } from "./library-url";
-import { lastLibraryQuery } from "./last-location";
-import { releaseStatus } from "./status";
 
 const route = useRoute();
 const router = useRouter();
@@ -50,7 +50,16 @@ const releases = useQuery({
 
 const page = computed(() => releases.data.value);
 
-/** Filters push a history entry so Back undoes them; typing replaces it so Back doesn't replay each key. */
+// A page past the end (releases removed, or an old link) moves to the last page that has rows.
+watch(page, (current) => {
+  if (current && !releases.isPlaceholderData.value && current.rows.length === 0 && filters.value.page > 1) {
+    const last = Math.max(1, Math.ceil(current.total / PAGE_SIZE));
+    void router.replace({ query: libraryQuery({ ...filters.value, page: last }) });
+  }
+});
+
+/** Filters push a history entry so Back undoes them. Typing pushes one entry when a search starts and replaces it
+ * after, so Back returns to the list before the search rather than replaying each key. */
 const update = (change: Partial<LibraryFilters>, history: "push" | "replace" = "push") => {
   const query = libraryQuery({ ...filters.value, page: 1, ...change });
   void (history === "push" ? router.push({ query }) : router.replace({ query }));
@@ -59,7 +68,7 @@ const update = (change: Partial<LibraryFilters>, history: "push" | "replace" = "
 const text = computed({
   get: () => filters.value.text,
   set: (value: string) => {
-    update({ text: value }, "replace");
+    update({ text: value }, filters.value.text === "" ? "push" : "replace");
   },
 });
 
@@ -103,9 +112,19 @@ const status = computed({
   },
 });
 
+/** Facets only list values with releases; the chosen value stays listed (at 0) so the select can show it. */
+const withCurrent = <T,>(
+  facets: readonly { value: T; count: number }[],
+  current: T | null,
+  same: (a: T, b: T) => boolean,
+) =>
+  current === null || facets.some((facet) => same(facet.value, current))
+    ? facets
+    : [...facets, { value: current, count: 0 }];
+
 const genreOptions = computed((): SelectOption<string>[] => [
   { value: "", label: "Any genre" },
-  ...(page.value?.facets.genres ?? []).map((facet) => ({
+  ...withCurrent(page.value?.facets.genres ?? [], filters.value.genre, (a, b) => a === b).map((facet) => ({
     value: facet.value,
     label: `${facet.value} (${String(facet.count)})`,
   })),
@@ -123,7 +142,11 @@ const decadeLabel = (decade: DecadeDto) =>
 
 const decadeOptions = computed((): SelectOption<string>[] => [
   { value: "", label: "Any decade" },
-  ...(page.value?.facets.decades ?? []).map((facet) => ({
+  ...withCurrent(
+    page.value?.facets.decades ?? [],
+    filters.value.decade,
+    (a, b) => decadeParam(a) === decadeParam(b),
+  ).map((facet) => ({
     value: decadeParam(facet.value),
     label: `${decadeLabel(facet.value)} (${String(facet.count)})`,
   })),
@@ -182,7 +205,11 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
 </script>
 
 <template>
-  <section class="library" aria-labelledby="library-title" :aria-busy="releases.isPending.value">
+  <section
+    class="library"
+    aria-labelledby="library-title"
+    :aria-busy="releases.isPending.value || releases.isPlaceholderData.value"
+  >
     <UiPageHeader title="Library" title-id="library-title">
       <template v-if="page && !libraryIsEmpty" #status>{{ page.total }} releases</template>
     </UiPageHeader>
@@ -229,7 +256,7 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
         <UiButton @click="clearFilters">Clear filters</UiButton>
       </UiEmptyState>
       <template v-else>
-        <table class="table">
+        <table aria-labelledby="library-title">
           <thead>
             <tr>
               <th scope="col">Artist</th>
@@ -257,7 +284,7 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
             </tr>
           </tbody>
         </table>
-        <nav v-if="range.total > PAGE_SIZE" class="pager" aria-label="Pages">
+        <nav v-if="filters.page > 1 || range.total > PAGE_SIZE" class="pager" aria-label="Pages">
           <UiButton size="sm" :disabled="filters.page <= 1" @click="goToPage(filters.page - 1)"
             >Previous</UiButton
           >
@@ -279,17 +306,6 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
 
 .search {
   width: 220px;
-}
-
-.table {
-  border-collapse: collapse;
-  text-align: left;
-}
-
-.table th,
-.table td {
-  padding-block: var(--space-sm);
-  padding-inline: var(--space-md);
 }
 
 .pager {

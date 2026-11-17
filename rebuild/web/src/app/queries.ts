@@ -3,7 +3,6 @@ import { QueryClient, queryOptions } from "@tanstack/vue-query";
 import { commands, type ListRequest } from "@/shared/ipc";
 
 export const releaseKeys = {
-  all: ["releases"] as const,
   lists: () => ["releases", "list"] as const,
   list: (request: ListRequest) => ["releases", "list", request] as const,
   detail: (id: number) => ["releases", "detail", id] as const,

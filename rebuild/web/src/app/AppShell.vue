@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
-import { RouterLink, RouterView, useRouter } from "vue-router";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 
+const route = useRoute();
 const router = useRouter();
 
-const destinations = [{ name: "library", label: "Library", icon: "library", shortcut: "Meta+1" }] as const;
+/** `routes`: every page that belongs to the destination, so the rail stays marked on its detail pages. */
+const destinations = [
+  { name: "library", label: "Library", icon: "library", shortcut: "Meta+1", routes: ["library", "release"] },
+] as const;
+
+const isCurrent = (destination: (typeof destinations)[number]) =>
+  destination.routes.some((name) => name === route.name);
 
 const onKeydown = (event: KeyboardEvent) => {
-  if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) {
+  if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.repeat) {
     return;
   }
-  const destination = destinations[Number(event.key) - 1];
+  // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&".
+  const destination = destinations[Number(event.code.replace("Digit", "")) - 1];
   if (destination) {
     event.preventDefault();
     void router.push({ name: destination.name });
@@ -33,7 +41,7 @@ onBeforeUnmount(() => {
       <RouterLink
         v-for="destination in destinations"
         :key="destination.name"
-        v-slot="{ href, navigate, isActive }"
+        v-slot="{ href, navigate }"
         :to="{ name: destination.name }"
         custom
       >
@@ -41,13 +49,13 @@ onBeforeUnmount(() => {
           :label="destination.label"
           :icon="destination.icon"
           :href="href"
-          :current="isActive"
+          :current="isCurrent(destination)"
           :shortcut="destination.shortcut"
           @click="navigate"
         />
       </RouterLink>
     </nav>
-    <main class="content">
+    <main class="content" tabindex="-1">
       <RouterView />
     </main>
   </div>
@@ -71,6 +79,7 @@ onBeforeUnmount(() => {
 
 .content {
   min-width: 0;
+  outline: none;
   padding: 0 var(--space-2xl) var(--space-2xl);
 }
 </style>

@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
-import { onboarded, page, renderApp, row } from "@/app/render-app";
+import { onboarded, page, renderApp, row } from "@/app/testing";
 import { events, type ListRequest } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
@@ -149,4 +149,68 @@ it("offers to clear filters that match nothing", async () => {
     expect(router.currentRoute.value.query).toEqual({});
   });
   expect(await screen.findByRole("link", { name: "Tender Buttons" })).toBeTruthy();
+});
+
+it("moves a page past the end to the last page with releases", async () => {
+  mockCommands({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => (request.offset >= 200 ? page([], 150) : page([row()], 150)),
+  });
+  const { router } = await renderApp("/library?page=5");
+
+  expect(await screen.findByText("101–150 of 150")).toBeTruthy();
+  expect(router.currentRoute.value.query).toEqual({ page: "2" });
+});
+
+it("goes back to the first page when a filter changes", async () => {
+  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()], 250) });
+  const { router } = await renderApp("/library?page=2");
+
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (250)");
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.query).toEqual({ genre: "Electronic" });
+  });
+});
+
+it("keeps a chosen genre or decade selectable when nothing matches it any more", async () => {
+  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  await renderApp("/library?genre=Jazz&decade=1960");
+
+  const genre = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Genre" });
+  expect(genre.value).toBe("Jazz");
+  expect(screen.getByRole("option", { name: "Jazz (0)" })).toBeTruthy();
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Decade" }).value).toBe("1960");
+  expect(screen.getByRole("option", { name: "1960s (0)" })).toBeTruthy();
+});
+
+it("adds one history entry per search, not one per key", async () => {
+  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  const { router } = await renderApp("/library?status=hunting");
+
+  await userEvent.type(await screen.findByRole("searchbox", { name: "Search artists and titles" }), "tender");
+  await waitFor(() => {
+    expect(router.currentRoute.value.query).toEqual({ status: "hunting", q: "tender" });
+  });
+
+  router.back();
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.query).toEqual({ status: "hunting" });
+  });
+});
+
+it("reads as busy while a new filter loads over the previous rows", async () => {
+  mockCommands({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => (request.genre ? new Promise<never>(() => undefined) : page([row()])),
+  });
+  await renderApp("/library");
+
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (1)");
+
+  await waitFor(() => {
+    expect(screen.getByRole("region", { name: "Library" }).getAttribute("aria-busy")).toBe("true");
+  });
+  expect(screen.getByRole("link", { name: "Tender Buttons" })).toBeTruthy();
 });

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { events, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
-import { freshInstall, renderApp } from "./render-app";
+import { freshInstall, renderApp } from "./testing";
 
 it("a missed notice refreshes everything on screen, settings included", async () => {
   let settings: SettingsDto = freshInstall;

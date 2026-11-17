@@ -47,9 +47,32 @@ a {
   color: var(--color-link);
 }
 
+/* Data tables and term lists read left to right with the list's cell padding; features add layout only. */
+table {
+  border-collapse: collapse;
+  text-align: start;
+}
+
+th,
+td {
+  padding-block: var(--space-sm);
+  padding-inline: var(--space-md);
+}
+
+dl,
+dd {
+  margin: 0;
+}
+
+/* The page title takes focus on navigation; it isn't a control, so no ring. */
+h1:focus {
+  outline: none;
+}
+
 /* Controls take the page's type; macOS controls show the arrow, not a hand. */
 button,
-input {
+input,
+select {
   color: inherit;
   font: inherit;
   cursor: default;

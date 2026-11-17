@@ -20,10 +20,14 @@ const tiers = [
 
 const floorOptions: SelectOption<string>[] = [{ value: "", label: "No minimum" }, ...tiers];
 
-const save = useSettingsMutation((input: PreferencesDto) => commands.savePreferences(input));
+const save = useSettingsMutation(
+  (patch: Partial<PreferencesDto>, cached) =>
+    commands.savePreferences({ ...(cached?.preferences ?? preferences), ...patch }),
+  (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+);
 
 const change = (patch: Partial<PreferencesDto>) => {
-  save.mutate({ ...preferences, ...patch });
+  save.mutate(patch);
 };
 
 const floor = computed({

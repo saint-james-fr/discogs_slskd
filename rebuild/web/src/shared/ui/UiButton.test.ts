@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { defineComponent, h } from "vue";
 
 import UiButton from "./UiButton.vue";
 
@@ -58,4 +59,23 @@ it("is disabled natively", async () => {
 
   expect(onClick).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Hunt" }).hasAttribute("disabled")).toBe(true);
+});
+
+it("submits its form when it is the submit button, but not while busy", async () => {
+  const onSubmit = vi.fn((event: Event) => {
+    event.preventDefault();
+  });
+  const form = defineComponent({
+    props: { busy: Boolean },
+    setup: (props) => () =>
+      h("form", { onSubmit }, [h(UiButton, { type: "submit", busy: props.busy }, () => "Connect")]),
+  });
+  const view = render(form, { props: { busy: false } });
+
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+
+  await view.rerender({ busy: true });
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(onSubmit).toHaveBeenCalledTimes(1);
 });

@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/vue-query";
+import { nextTick } from "vue";
 import { createRouter, type RouterHistory } from "vue-router";
 
 import LibraryList from "@/features/library/LibraryList.vue";
@@ -12,6 +13,10 @@ import { settingsQuery } from "./queries";
 export const createAppRouter = (client: QueryClient, history: RouterHistory) => {
   const router = createRouter({
     history,
+    // Back and forward return where the user was; a new page or list page starts at the top.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the replacement is still in vue-router/experimental
+    scrollBehavior: (to, from, saved) =>
+      saved ?? (to.path !== from.path || to.query.page !== from.query.page ? { top: 0 } : false),
     routes: [
       { path: "/setup", name: "setup", component: SetupPage },
       {
@@ -35,8 +40,8 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
   router.beforeEach(async (to) => {
     const settings = await client.query(settingsQuery).catch(() => undefined);
     if (settings === undefined) {
-      // The store didn't answer; the page shows its own error rather than a blank window.
-      return true;
+      // The store didn't answer. Setup says so; inside the shell the window would be a list of failures.
+      return to.name === "setup" ? true : { name: "setup" };
     }
     if (!settings.onboardingDone && to.name !== "setup") {
       return { name: "setup" };
@@ -45,6 +50,16 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
       return { name: "library" };
     }
     return true;
+  });
+
+  // A new page moves focus to its title (or the content while it loads), so screen readers announce it.
+  router.afterEach(async (to, from, failure) => {
+    if (failure || from.matched.length === 0 || to.path === from.path) {
+      return;
+    }
+    await nextTick();
+    const target = document.querySelector<HTMLElement>("h1[tabindex]") ?? document.querySelector("main");
+    target?.focus({ preventScroll: true });
   });
 
   return router;

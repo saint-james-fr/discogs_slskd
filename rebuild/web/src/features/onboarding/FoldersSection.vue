@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
-import { commands, type FoldersDto, pickFolder } from "@/shared/ipc";
+import { commands, errorMessage, type FoldersDto, pickFolder } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
+import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
 import { useSettingsMutation } from "./settings-mutation";
 
@@ -29,41 +30,60 @@ watch(
 
 const save = useSettingsMutation((input: FoldersDto) => commands.saveFolders(input));
 
+const pickError = ref<string>();
+
 const choose = async (key: keyof FoldersDto, label: string) => {
-  const picked = await pickFolder(`Choose the ${label.toLowerCase()} folder`);
-  if (picked !== undefined) {
-    folders.value[key] = picked;
+  pickError.value = undefined;
+  try {
+    const picked = await pickFolder(`Choose the ${label.toLowerCase()} folder`);
+    if (picked !== undefined) {
+      folders.value[key] = picked;
+    }
+  } catch (error) {
+    pickError.value = `The folder picker did not open: ${errorMessage(error)}`;
   }
 };
 
 const complete = () => fields.every((field) => folders.value[field.key].trim() !== "");
+
+const submit = () => {
+  if (complete()) {
+    save.mutate({ ...folders.value });
+  }
+};
+
+const unchanged = computed(
+  () => saved !== null && fields.every((field) => folders.value[field.key] === saved[field.key]),
+);
 </script>
 
 <template>
   <section class="section" aria-labelledby="folders-title">
     <h2 id="folders-title">Folders</h2>
     <p>Missing folders are created when you save.</p>
-    <div v-for="field in fields" :key="field.key" class="folder">
-      <UiTextField v-model="folders[field.key]" class="path" :label="field.label" :placeholder="field.hint" />
-      <UiButton
-        :aria-label="`Choose the ${field.label.toLowerCase()} folder`"
-        @click="choose(field.key, field.label)"
-      >
-        Choose…
-      </UiButton>
-    </div>
-    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
-    <div>
-      <UiButton
-        variant="primary"
-        :busy="save.isPending.value"
-        :disabled="!complete()"
-        @click="save.mutate({ ...folders })"
-      >
-        Save folders
-      </UiButton>
-      <span v-if="saved && !save.isPending.value" class="done">Saved</span>
-    </div>
+    <form class="section" @submit.prevent="submit">
+      <div v-for="field in fields" :key="field.key" class="folder">
+        <UiTextField
+          v-model="folders[field.key]"
+          class="path"
+          :label="field.label"
+          :placeholder="field.hint"
+        />
+        <UiButton @click="choose(field.key, field.label)">
+          Choose… <UiVisuallyHidden>the {{ field.label.toLowerCase() }} folder</UiVisuallyHidden>
+        </UiButton>
+      </div>
+      <p v-if="pickError" role="alert">{{ pickError }}</p>
+      <p v-if="save.message()" role="alert">{{ save.message() }}</p>
+      <div>
+        <UiButton type="submit" variant="primary" :busy="save.isPending.value" :disabled="!complete()">
+          Save folders
+        </UiButton>
+        <span role="status" class="done">{{
+          unchanged && !save.isPending.value && !save.message() ? "Saved" : ""
+        }}</span>
+      </div>
+    </form>
   </section>
 </template>
 

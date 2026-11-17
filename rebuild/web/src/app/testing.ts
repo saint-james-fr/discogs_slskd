@@ -1,21 +1,22 @@
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { render } from "@testing-library/vue";
-import { createMemoryHistory } from "vue-router";
+import { createMemoryHistory, type RouterHistory } from "vue-router";
 
-import type { ReleasePage, ReleaseRow, SettingsDto } from "@/shared/ipc";
+import type { LibraryPage, ReleaseRow, SettingsDto } from "@/shared/ipc";
 
 import App from "./App.vue";
-import { trackNoticeBridge } from "./notice-bridges";
+import { trackNoticeBridge } from "./testing-bridges";
 import { bridgeNotices } from "./notices";
 import { createQueryClient } from "./queries";
 import { createAppRouter } from "./router";
 
-/** The whole app at `path`, as `main.ts` builds it but on an in-memory history. Install command mocks first. */
-export const renderApp = async (path: string) => {
+/** The whole app at `path`, as `main.ts` builds it but on an in-memory history unless given another. Install
+ * command mocks first. */
+export const renderApp = async (path: string, history: RouterHistory = createMemoryHistory()) => {
   const queryClient = createQueryClient();
   const unlisten = await bridgeNotices(queryClient);
   trackNoticeBridge(unlisten);
-  const router = createAppRouter(queryClient, createMemoryHistory());
+  const router = createAppRouter(queryClient, history);
   await router.push(path);
   render(App, { global: { plugins: [[VueQueryPlugin, { queryClient }], router] } });
   return { router, queryClient };
@@ -50,7 +51,7 @@ export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
   ...overrides,
 });
 
-export const page = (rows: ReleaseRow[], total = rows.length): ReleasePage => ({
+export const page = (rows: ReleaseRow[], total = rows.length): LibraryPage => ({
   rows,
   total,
   facets: {

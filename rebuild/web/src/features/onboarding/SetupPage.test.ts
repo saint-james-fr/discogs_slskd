@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { freshInstall, onboarded, page, renderApp } from "@/app/render-app";
+import { freshInstall, onboarded, page, renderApp } from "@/app/testing";
 import { type CommandError, pickFolder, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
@@ -71,7 +71,7 @@ it("fills a folder from the native dialog and saves all three", async () => {
 
   await userEvent.type(await screen.findByLabelText("Downloads"), "/music/downloads");
   await userEvent.type(screen.getByLabelText("Incomplete downloads"), "/music/incomplete");
-  await userEvent.click(screen.getByRole("button", { name: "Choose the library folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Choose… the library folder" }));
   expect(screen.getByLabelText<HTMLInputElement>("Library").value).toBe("/Volumes/Music/library");
 
   await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
@@ -162,4 +162,102 @@ it("an onboarded install skips setup", async () => {
   const { router } = await renderApp("/setup");
 
   expect(router.currentRoute.value.name).toBe("library");
+});
+
+it("opens setup and says so when the settings can't be read", async () => {
+  mockCommands({
+    getSettings: () => {
+      throw new Error("store closed");
+    },
+  });
+  const { router } = await renderApp("/library");
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not read the settings");
+  expect(router.currentRoute.value.name).toBe("setup");
+});
+
+it("keeps two quick preference changes, each saved on top of the one before", async () => {
+  const sent: SettingsDto["preferences"][] = [];
+  const replies: (() => void)[] = [];
+  mockCommands({
+    getSettings: () => freshInstall,
+    savePreferences: ({ preferences }) => {
+      sent.push(preferences);
+      return new Promise<SettingsDto>((resolve) => {
+        replies.push(() => {
+          resolve({ ...freshInstall, preferences });
+        });
+      });
+    },
+  });
+  await renderApp("/setup");
+
+  const search = await screen.findByRole<HTMLInputElement>("switch", {
+    name: "Search for wanted releases automatically",
+  });
+  const transfer = screen.getByRole<HTMLInputElement>("switch", {
+    name: "Download the best match automatically",
+  });
+  await userEvent.click(search);
+  await userEvent.click(transfer);
+  expect(search.checked).toBe(true);
+  expect(transfer.checked).toBe(true);
+
+  replies[0]?.();
+  await waitFor(() => {
+    expect(sent).toHaveLength(2);
+  });
+  expect(transfer.checked).toBe(true);
+  replies[1]?.();
+
+  expect(sent[1]).toEqual({ qualityFloor: null, autoSearch: true, autoTransfer: true });
+  await waitFor(() => {
+    expect(search.checked && transfer.checked).toBe(true);
+  });
+});
+
+it("connects with Enter and clears a refusal once the token is edited", async () => {
+  let attempts = 0;
+  mockCommands({
+    getSettings: () => freshInstall,
+    connectDiscogs: () => {
+      attempts += 1;
+      return attempts === 1
+        ? refuse("Discogs refused that token.")
+        : { ...freshInstall, discogsConnected: true, discogsUsername: "collector" };
+    },
+  });
+  await renderApp("/setup");
+
+  const field = await screen.findByLabelText("Personal access token");
+  await userEvent.type(field, "wrong{Enter}");
+  expect(await screen.findByText("Discogs refused that token.")).toBeTruthy();
+  await userEvent.type(field, "2");
+  expect(screen.queryByText("Discogs refused that token.")).toBeNull();
+
+  await userEvent.type(field, "{Enter}");
+
+  expect(await screen.findByText(/Connected as collector/)).toBeTruthy();
+});
+
+it("says why Discogs could not be disconnected", async () => {
+  mockCommands({
+    getSettings: () => ({ ...freshInstall, discogsConnected: true, discogsUsername: "collector" }),
+    disconnectDiscogs: () => refuse("The keychain is locked."),
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("The keychain is locked.");
+});
+
+it("says why the folder picker did not open", async () => {
+  vi.mocked(pickFolder).mockRejectedValue(new Error("dialog unavailable"));
+  mockCommands({ getSettings: () => freshInstall });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Choose… the library folder" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("dialog unavailable");
 });

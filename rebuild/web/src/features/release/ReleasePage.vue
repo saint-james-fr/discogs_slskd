@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
+import { lastLibraryQuery } from "@/app/last-library-query";
 import { releaseKeys } from "@/app/queries";
-import { lastLibraryQuery } from "@/features/library/last-location";
-import { releaseStatus } from "@/features/library/status";
-import { commands, openInBrowser, type TrackRow } from "@/shared/ipc";
+import { commands, errorMessage, openInBrowser, type TrackRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import { releaseStatus } from "@/shared/release-status";
 
 const { releaseId } = defineProps<{ releaseId: number }>();
 
@@ -30,6 +30,17 @@ const backToLibrary = () => {
     router.back();
   } else {
     void router.push({ name: "library", query: lastLibraryQuery.value });
+  }
+};
+
+const openError = ref<string>();
+
+const openOnDiscogs = async (url: string) => {
+  openError.value = undefined;
+  try {
+    await openInBrowser(url);
+  } catch (error) {
+    openError.value = `The browser did not open: ${errorMessage(error)}`;
   }
 };
 
@@ -69,7 +80,12 @@ const trackState = (track: TrackRow) => {
 </script>
 
 <template>
-  <section class="release" aria-labelledby="release-title" :aria-busy="release.isPending.value">
+  <section
+    class="release"
+    :aria-labelledby="view ? 'release-title' : undefined"
+    :aria-label="view ? undefined : 'Release'"
+    :aria-busy="release.isPending.value"
+  >
     <div class="back">
       <UiButton variant="plain" size="sm" icon="chevron-left" @click="backToLibrary">Library</UiButton>
     </div>
@@ -95,16 +111,17 @@ const trackState = (track: TrackRow) => {
           </UiPill>
         </template>
         <template v-if="view.discogsUrl" #actions>
-          <UiButton icon="link" @click="openInBrowser(view.discogsUrl)">Open on Discogs</UiButton>
+          <UiButton icon="link" @click="openOnDiscogs(view.discogsUrl)">Open on Discogs</UiButton>
         </template>
       </UiPageHeader>
+      <p v-if="openError" role="alert">{{ openError }}</p>
       <dl class="details">
         <template v-for="detail in details" :key="detail.term">
           <dt>{{ detail.term }}</dt>
           <dd>{{ detail.value }}</dd>
         </template>
       </dl>
-      <h2>Tracklist</h2>
+      <h2 id="tracklist-title">Tracklist</h2>
       <p v-if="view.tracks.length === 0">
         {{
           view.release.status === "no_tracks"
@@ -112,7 +129,7 @@ const trackState = (track: TrackRow) => {
             : "No tracks."
         }}
       </p>
-      <table v-else class="tracks">
+      <table v-else aria-labelledby="tracklist-title">
         <thead>
           <tr>
             <th scope="col">Position</th>
@@ -151,21 +168,5 @@ const trackState = (track: TrackRow) => {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: var(--space-xs) var(--space-xl);
-  margin: 0;
-}
-
-.details dd {
-  margin: 0;
-}
-
-.tracks {
-  border-collapse: collapse;
-  text-align: left;
-}
-
-.tracks th,
-.tracks td {
-  padding-block: var(--space-sm);
-  padding-inline: var(--space-md);
 }
 </style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 defineProps<{
   title: string;
-  /** Lets the page name its region after the title (`aria-labelledby`). */
+  /** Lets the page name its region after the title (`aria-labelledby`). The title takes focus (not Tab) when a
+   * route opens the page, so screen readers announce where they are. */
   titleId?: string;
 }>();
 
@@ -14,7 +15,7 @@ defineSlots<{
 
 <template>
   <header class="page-header" data-tauri-drag-region>
-    <h1 :id="titleId" data-tauri-drag-region>{{ title }}</h1>
+    <h1 :id="titleId" tabindex="-1" data-tauri-drag-region>{{ title }}</h1>
     <div v-if="$slots.status" class="status" data-tauri-drag-region><slot name="status" /></div>
     <div v-if="$slots.actions" class="actions"><slot name="actions" /></div>
   </header>

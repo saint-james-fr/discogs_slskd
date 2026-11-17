@@ -9,7 +9,7 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 
 /** Commands */
 export const commands = {
-	listReleases: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePage>("list_releases", { request }, options),
+	listReleases: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<LibraryPage>("list_releases", { request }, options),
 	getRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseView | null>("get_release", { releaseId }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
@@ -59,6 +59,12 @@ export type FoldersDto = {
 /**  First character of the artist: one letter A–Z, or anything else. */
 export type LetterDto = { kind: "alpha"; letter: string } | { kind: "other" };
 
+export type LibraryPage = {
+	rows: ReleaseRow[],
+	total: number,
+	facets: FacetsDto,
+};
+
 export type ListRequest = {
 	scope: ScopeDto | null,
 	status: StatusDto | null,
@@ -81,12 +87,6 @@ export type PreferencesDto = {
 };
 
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
-
-export type ReleasePage = {
-	rows: ReleaseRow[],
-	total: number,
-	facets: FacetsDto,
-};
 
 export type ReleaseRow = {
 	id: number,
@@ -164,7 +164,7 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
-    listReleases: (args: { request: ListRequest }) => ReleasePage | Promise<ReleasePage>,
+    listReleases: (args: { request: ListRequest }) => LibraryPage | Promise<LibraryPage>,
     getRelease: (args: { releaseId: number }) => ReleaseView | null | Promise<ReleaseView | null>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,

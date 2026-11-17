@@ -109,7 +109,7 @@ pub(super) struct ListRequest {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReleasePage {
+pub(super) struct LibraryPage {
     pub rows: Vec<ReleaseRow>,
     pub total: u32,
     pub facets: FacetsDto,
@@ -137,12 +137,12 @@ pub(super) struct Count<T> {
 pub(super) async fn list_releases(
     app: State<'_, App>,
     request: ListRequest,
-) -> Result<ReleasePage, CommandError> {
+) -> Result<LibraryPage, CommandError> {
     let query = list_query(request)?;
     let page = app
         .read(move |conn| release::list_releases(conn, &query))
         .await?;
-    release_page(page)
+    library_page(page)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -211,14 +211,14 @@ fn list_query(request: ListRequest) -> Result<ListQuery, CommandError> {
     })
 }
 
-fn release_page(page: ListPage) -> Result<ReleasePage, CommandError> {
+fn library_page(page: ListPage) -> Result<LibraryPage, CommandError> {
     let Facets {
         scopes,
         statuses,
         genres,
         decades,
     } = page.facets;
-    Ok(ReleasePage {
+    Ok(LibraryPage {
         rows: page
             .rows
             .iter()

@@ -71,6 +71,31 @@ export default defineConfig(
     rules: { "no-restricted-imports": "off" },
   },
   {
+    // Repeats the Tauri rules above: a later block replaces the rule's options rather than adding to them.
+    files: ["src/features/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@tauri-apps/api", "@tauri-apps/api/*", "@tauri-apps/plugin-*"],
+              message: "Only src/shared/ipc talks to Tauri.",
+            },
+            {
+              group: ["**/shared/ipc/bindings", "**/shared/ipc/bindings.ts"],
+              message: "Use the src/shared/ipc wrapper, not the generated bindings.",
+            },
+            {
+              group: ["@/features/**", "../*"],
+              message: "A feature never imports another feature: move what they share to shared/ or app/.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["src/**/*.test.ts"],
     rules: {
       "no-restricted-globals": [

@@ -5,6 +5,7 @@ import UiIcon from "./UiIcon.vue";
 const {
   variant = "default",
   size = "md",
+  type = "button",
   busy,
 } = defineProps<{
   variant?: "default" | "primary" | "danger" | "plain";
@@ -13,20 +14,25 @@ const {
   busy?: boolean;
   disabled?: boolean;
   icon?: IconName;
+  /** `submit` for a form's main action, so Enter in any of its fields sends it. */
+  type?: "button" | "submit";
 }>();
 
 const emit = defineEmits<{ click: [event: MouseEvent] }>();
 
 const onClick = (event: MouseEvent) => {
-  if (!busy) {
-    emit("click", event);
+  if (busy) {
+    // A busy submit button must not send its form a second time.
+    event.preventDefault();
+    return;
   }
+  emit("click", event);
 };
 </script>
 
 <template>
   <button
-    type="button"
+    :type="type"
     class="button"
     :data-variant="variant"
     :data-size="size"
