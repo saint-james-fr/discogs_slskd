@@ -162,7 +162,9 @@ struct PanicsOnSearch;
 impl JobExecutor for PanicsOnSearch {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match job.payload {
-            JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
+            JobPayload::ReleaseSearch { .. } | JobPayload::TrackSearch { .. } => {
+                panic!("parser bug")
+            }
             JobPayload::FetchRelease { .. }
             | JobPayload::CancelTransfers { .. }
             | JobPayload::DiscogsSync { .. } => Ok(()),
@@ -194,7 +196,9 @@ struct PanicsOnSearchReportsCancel {
 impl JobExecutor for PanicsOnSearchReportsCancel {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match job.payload {
-            JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
+            JobPayload::ReleaseSearch { .. } | JobPayload::TrackSearch { .. } => {
+                panic!("parser bug")
+            }
             payload @ (JobPayload::FetchRelease { .. }
             | JobPayload::CancelTransfers { .. }
             | JobPayload::DiscogsSync { .. }) => {

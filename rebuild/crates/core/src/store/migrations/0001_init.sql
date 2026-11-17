@@ -20,6 +20,12 @@ CREATE TABLE releases (
     tracklist_fetched INTEGER NOT NULL CHECK (tracklist_fetched IN (0, 1)),
     hunt          TEXT NOT NULL CHECK (hunt IN ('not_hunted', 'hunting')),
     hunting_since INTEGER,
+    -- `QueryMemory` as JSON, NULL until a search finds something (S8).
+    query_memory  TEXT CHECK (json_valid(query_memory)),
+    -- The last release search: all three NULL until one finishes.
+    last_search_at    INTEGER,
+    last_search_query TEXT,
+    last_search_found INTEGER CHECK (last_search_found >= 0),
     -- The rollup (`Rollup::of`) and the status it labels, written with every save so the library can filter,
     -- count and page 50k releases without aggregating their tracks.
     track_count           INTEGER NOT NULL CHECK (track_count >= 0),
@@ -29,7 +35,9 @@ CREATE TABLE releases (
     active_transfer_count INTEGER NOT NULL CHECK (active_transfer_count >= 0),
     status        TEXT NOT NULL CHECK (status IN
         ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'hunting', 'not_hunted')),
-    CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL))
+    CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL)),
+    CHECK ((last_search_at IS NULL) = (last_search_query IS NULL)
+       AND (last_search_at IS NULL) = (last_search_found IS NULL))
 ) STRICT;
 
 -- One per sort key, each ending in id so paging is stable.
@@ -58,6 +66,7 @@ CREATE TABLE tracks (
     wanted        INTEGER NOT NULL CHECK (wanted IN (0, 1)),
     outcome       TEXT NOT NULL CHECK (outcome IN ('missing', 'filed')),
     filed_file_id INTEGER,
+    query_memory  TEXT CHECK (json_valid(query_memory)),
     PRIMARY KEY (release_id, position),
     CHECK ((outcome = 'filed') = (filed_file_id IS NOT NULL))
 ) STRICT;

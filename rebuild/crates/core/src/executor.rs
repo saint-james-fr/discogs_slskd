@@ -82,9 +82,9 @@ impl<D: Discogs, E: EngineJobs> JobExecutor for Executor<D, E> {
                 Ok(())
             }
             JobPayload::DiscogsSync { full } => self.sync(*full, &job).await,
-            JobPayload::ReleaseSearch { .. } | JobPayload::CancelTransfers { .. } => {
-                self.engine.run(job).await
-            }
+            JobPayload::ReleaseSearch { .. }
+            | JobPayload::TrackSearch { .. }
+            | JobPayload::CancelTransfers { .. } => self.engine.run(job).await,
         }
     }
 }

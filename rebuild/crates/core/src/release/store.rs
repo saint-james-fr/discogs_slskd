@@ -19,6 +19,9 @@ use super::columns::{
     failure_from_sql, failure_to_sql, from_i64, scope_from_sql, scope_to_sql, status_to_sql,
     to_i64, transfer_state_name,
 };
+use super::sources::{
+    load_search_state, load_sources, memory_from_sql, memory_to_sql, save_search_state,
+};
 use crate::store::StoreError;
 
 /// Reserves a new release id and stores `Release::empty` under it. Call inside the transaction that saves the
@@ -49,9 +52,12 @@ pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>,
     let Some(header) = header else {
         return Ok(None);
     };
-    header
-        .into_release(id, load_tracks(conn, id)?, load_transfers(conn, id)?)
-        .map(Some)
+    let mut release = header.into_release(id, load_tracks(conn, id)?, load_transfers(conn, id)?)?;
+    let search = load_search_state(conn, id)?;
+    release.last_search = search.last_search;
+    release.query_memory = search.query_memory;
+    release.sources = load_sources(conn, id)?;
+    Ok(Some(release))
 }
 
 /// Writes only the rows that differ between `before` (what was loaded, `None` for a new release) and
@@ -117,6 +123,7 @@ pub fn save_release(
     for (ordinal, transfer) in changed {
         upsert_transfer(conn, after.id, ordinal, transfer)?;
     }
+    save_search_state(conn, before, after)?;
     Ok(())
 }
 
@@ -323,6 +330,9 @@ impl Header {
             hunt: hunt_from_sql(&self.hunt, self.hunting_since)?,
             tracks,
             transfers,
+            sources: Vec::new(),
+            last_search: None,
+            query_memory: None,
         })
     }
 }
@@ -369,11 +379,13 @@ fn upsert_track(
         TrackOutcome::Filed { file } => ("filed", Some(file.0)),
     };
     conn.execute(
-        "INSERT INTO tracks (release_id, position, ordinal, title, duration_ms, wanted, outcome, filed_file_id)
-         VALUES (:release_id, :position, :ordinal, :title, :duration_ms, :wanted, :outcome, :filed_file_id)
+        "INSERT INTO tracks (release_id, position, ordinal, title, duration_ms, wanted, outcome, filed_file_id,
+             query_memory)
+         VALUES (:release_id, :position, :ordinal, :title, :duration_ms, :wanted, :outcome, :filed_file_id,
+             :query_memory)
          ON CONFLICT (release_id, position) DO UPDATE SET ordinal = excluded.ordinal, title = excluded.title,
              duration_ms = excluded.duration_ms, wanted = excluded.wanted, outcome = excluded.outcome,
-             filed_file_id = excluded.filed_file_id",
+             filed_file_id = excluded.filed_file_id, query_memory = excluded.query_memory",
         named_params! {
             ":release_id": release.0,
             ":position": track.position.0,
@@ -383,6 +395,7 @@ fn upsert_track(
             ":wanted": track.wanted,
             ":outcome": outcome,
             ":filed_file_id": file,
+            ":query_memory": memory_to_sql(track.query_memory.as_ref())?,
         },
     )?;
     Ok(())
@@ -426,7 +439,7 @@ fn upsert_transfer(
 
 fn load_tracks(conn: &Connection, release: ReleaseId) -> Result<Vec<Track>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT position, title, duration_ms, wanted, outcome, filed_file_id
+        "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory
          FROM tracks WHERE release_id = ?1 ORDER BY ordinal",
     )?;
     let mut rows = statement.query([release.0])?;
@@ -460,6 +473,7 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
             .transpose()?,
         wanted: row.get(3)?,
         outcome,
+        query_memory: memory_from_sql(row.get(6)?, "tracks.query_memory")?,
     })
 }
 

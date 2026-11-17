@@ -4,6 +4,7 @@
 mod columns;
 mod handle;
 mod list;
+mod sources;
 pub(crate) mod store;
 mod summary;
 

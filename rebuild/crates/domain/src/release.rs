@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::source::{FoundBy, LastSearch, QueryMemory, Source};
 use crate::values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};
 
 /// The aggregate: the only owner of acquisition state for one release.
@@ -19,6 +20,11 @@ pub struct Release {
     pub hunt: HuntState,
     pub tracks: Vec<Track>,
     pub transfers: Vec<Transfer>,
+    /// What searches found, kept until the next release search replaces them.
+    pub sources: Vec<Source>,
+    pub last_search: Option<LastSearch>,
+    /// The query release searches start with (S8).
+    pub query_memory: Option<QueryMemory>,
 }
 
 /// What Discogs says about a release besides its tracks. Discogs is the source of truth: every listing or
@@ -57,6 +63,8 @@ pub struct Track {
     pub duration: Option<Duration>,
     pub wanted: bool,
     pub outcome: TrackOutcome,
+    /// The query this track's searches start with (S8).
+    pub query_memory: Option<QueryMemory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +117,8 @@ pub enum InvariantViolation {
     HuntingWithNothingMissing,
     #[error("release has tracks but its tracklist was never fetched")]
     TracksWithoutTracklist,
+    #[error("source {0:?} was found by a search for unknown track {1:?}")]
+    SourceForUnknownTrack(String, Position),
 }
 
 impl TransferState {
@@ -139,6 +149,9 @@ impl Release {
             hunt: HuntState::NotHunted,
             tracks: Vec::new(),
             transfers: Vec::new(),
+            sources: Vec::new(),
+            last_search: None,
+            query_memory: None,
         }
     }
 
@@ -201,6 +214,16 @@ impl Release {
         }
         if !self.tracklist_fetched && !self.tracks.is_empty() {
             return Err(InvariantViolation::TracksWithoutTracklist);
+        }
+        for source in &self.sources {
+            if let FoundBy::TrackSearch(position) = &source.found_by
+                && self.track(position).is_none()
+            {
+                return Err(InvariantViolation::SourceForUnknownTrack(
+                    source.directory.clone(),
+                    position.clone(),
+                ));
+            }
         }
         if self.is_hunting() && self.wanted_missing().next().is_none() {
             return Err(InvariantViolation::HuntingWithNothingMissing);

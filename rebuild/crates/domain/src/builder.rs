@@ -2,6 +2,7 @@ use crate::release::{
     Catalog, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome, Transfer,
     TransferState,
 };
+use crate::source::{FoundBy, QueryMemory, Source, SourceFile};
 use crate::values::{DiscogsId, FileId, Position, ReleaseId, Timestamp};
 
 /// Builds release states for tests. `build` checks the invariants, so tests can't start from a state the app
@@ -68,6 +69,7 @@ impl ReleaseBuilder {
                 duration: None,
                 wanted: true,
                 outcome: TrackOutcome::Missing,
+                query_memory: None,
             }));
         self
     }
@@ -95,6 +97,49 @@ impl ReleaseBuilder {
             track: position.into(),
             peer: peer.into(),
             state,
+        });
+        self
+    }
+
+    /// A source as a release search finds it: one FLAC file per position named, under `peer`.
+    pub fn source(mut self, peer: &str, positions: &[&str]) -> Self {
+        let titles: Vec<String> = positions
+            .iter()
+            .map(|position| {
+                self.release
+                    .track(&Position::from(*position))
+                    .map_or_else(|| format!("Track {position}"), |track| track.title.clone())
+            })
+            .collect();
+        self.release.sources.push(Source {
+            peer: peer.into(),
+            directory: format!("Music\\{peer}\\Album"),
+            files: titles
+                .iter()
+                .enumerate()
+                .map(|(index, title)| SourceFile {
+                    path: format!("Music\\{peer}\\Album\\{:02} {title}.flac", index + 1),
+                    size: 30_000_000,
+                    extension: "flac".into(),
+                    bit_rate: None,
+                    bit_depth: Some(16),
+                    sample_rate: Some(44_100),
+                    length_secs: None,
+                })
+                .collect(),
+            free_slot: true,
+            upload_speed: 1_000_000,
+            queue_length: 0,
+            match_score: 1000,
+            found_by: FoundBy::ReleaseSearch,
+        });
+        self
+    }
+
+    pub fn query_memory(mut self, query: &str, typed: bool) -> Self {
+        self.release.query_memory = Some(QueryMemory {
+            query: query.into(),
+            typed,
         });
         self
     }

@@ -83,6 +83,12 @@ CREATE TABLE releases (
     tracklist_fetched INTEGER NOT NULL CHECK (tracklist_fetched IN (0, 1)),
     hunt          TEXT NOT NULL CHECK (hunt IN ('not_hunted', 'hunting')),
     hunting_since INTEGER,
+    -- `QueryMemory` as JSON, NULL until a search finds something (S8).
+    query_memory  TEXT CHECK (json_valid(query_memory)),
+    -- The last release search: all three NULL until one finishes.
+    last_search_at    INTEGER,
+    last_search_query TEXT,
+    last_search_found INTEGER CHECK (last_search_found >= 0),
     -- The rollup (`Rollup::of`) and the status it labels, written with every save so the library can filter,
     -- count and page 50k releases without aggregating their tracks.
     track_count           INTEGER NOT NULL CHECK (track_count >= 0),
@@ -92,7 +98,9 @@ CREATE TABLE releases (
     active_transfer_count INTEGER NOT NULL CHECK (active_transfer_count >= 0),
     status        TEXT NOT NULL CHECK (status IN
         ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'hunting', 'not_hunted')),
-    CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL))
+    CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL)),
+    CHECK ((last_search_at IS NULL) = (last_search_query IS NULL)
+       AND (last_search_at IS NULL) = (last_search_found IS NULL))
 ) STRICT;
 
 CREATE VIRTUAL TABLE releases_fts USING fts5 (
@@ -114,6 +122,36 @@ CREATE TABLE settings (
     value TEXT NOT NULL
 ) STRICT;
 
+CREATE TABLE source_files (
+    source_id   INTEGER NOT NULL REFERENCES sources (id) ON DELETE CASCADE,
+    ordinal     INTEGER NOT NULL,
+    path        TEXT NOT NULL,
+    size        INTEGER NOT NULL CHECK (size >= 0),
+    extension   TEXT NOT NULL,
+    bit_rate    INTEGER CHECK (bit_rate >= 0),
+    bit_depth   INTEGER CHECK (bit_depth >= 0),
+    sample_rate INTEGER CHECK (sample_rate >= 0),
+    length_secs INTEGER CHECK (length_secs >= 0),
+    PRIMARY KEY (source_id, ordinal)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE sources (
+    id           INTEGER PRIMARY KEY,
+    release_id   INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+    ordinal      INTEGER NOT NULL,
+    peer         TEXT NOT NULL,
+    directory    TEXT NOT NULL,
+    free_slot    INTEGER NOT NULL CHECK (free_slot IN (0, 1)),
+    upload_speed INTEGER NOT NULL CHECK (upload_speed >= 0),
+    queue_length INTEGER NOT NULL CHECK (queue_length >= 0),
+    match_score  INTEGER NOT NULL CHECK (match_score >= 0),
+    found_by     TEXT NOT NULL CHECK (found_by IN ('release_search', 'track_search')),
+    -- The track a track search looked for.
+    found_for    TEXT,
+    UNIQUE (release_id, ordinal),
+    CHECK ((found_by = 'track_search') = (found_for IS NOT NULL))
+) STRICT;
+
 CREATE TABLE tracks (
     release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
     position      TEXT NOT NULL,
@@ -123,6 +161,7 @@ CREATE TABLE tracks (
     wanted        INTEGER NOT NULL CHECK (wanted IN (0, 1)),
     outcome       TEXT NOT NULL CHECK (outcome IN ('missing', 'filed')),
     filed_file_id INTEGER,
+    query_memory  TEXT CHECK (json_valid(query_memory)),
     PRIMARY KEY (release_id, position),
     CHECK ((outcome = 'filed') = (filed_file_id IS NOT NULL))
 ) STRICT;

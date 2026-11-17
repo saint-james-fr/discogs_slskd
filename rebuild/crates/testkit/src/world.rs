@@ -392,6 +392,10 @@ impl User<'_> {
         self.world.handle(release, Input::HuntRelease, Origin::User)
     }
 
+    pub fn stop_hunt(self, release: ReleaseId) -> Result<(), HandleError> {
+        self.world.handle(release, Input::StopHunt, Origin::User)
+    }
+
     pub fn untick(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
         self.set_wanted(release, position, false)
     }

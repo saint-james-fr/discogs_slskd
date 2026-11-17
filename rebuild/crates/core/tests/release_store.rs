@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use domain::{
-    Catalog, DiscogsId, FailureReason, FileId, HuntState, PeerName, Position, Release,
-    ReleaseBuilder, ReleaseId, Rollup, Scope, Timestamp, Track, TrackOutcome, Transfer, TransferId,
-    TransferState,
+    Catalog, DiscogsId, FailureReason, FileId, FoundBy, HuntState, LastSearch, PeerName, Position,
+    QueryMemory, Release, ReleaseBuilder, ReleaseId, Rollup, Scope, Source, SourceFile, Timestamp,
+    Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
 use dss_core::release::list_summaries;
 use dss_core::store::open_in_memory;
@@ -97,7 +97,12 @@ type TrackSeed = (
     bool,
     TrackOutcome,
     Vec<(String, TransferState)>,
+    Option<QueryMemory>,
 );
+
+fn query_memory() -> impl Strategy<Value = QueryMemory> {
+    (text(), any::<bool>()).prop_map(|(query, typed)| QueryMemory { query, typed })
+}
 
 fn track_seed() -> impl Strategy<Value = TrackSeed> {
     (
@@ -107,7 +112,74 @@ fn track_seed() -> impl Strategy<Value = TrackSeed> {
         any::<bool>(),
         outcome(),
         prop::collection::vec(("[a-c]{1,2}", transfer_state()), 0..3),
+        prop::option::of(query_memory()),
     )
+}
+
+fn source_file() -> impl Strategy<Value = SourceFile> {
+    let optional = || prop::option::of(any::<u32>());
+    (
+        text(),
+        0..u64::from(u32::MAX),
+        "[a-z0-9]{0,4}",
+        (optional(), optional(), optional(), optional()),
+    )
+        .prop_map(
+            |(path, size, extension, (bit_rate, bit_depth, sample_rate, length_secs))| SourceFile {
+                path,
+                size,
+                extension,
+                bit_rate,
+                bit_depth,
+                sample_rate,
+                length_secs,
+            },
+        )
+}
+
+/// A source; `track` picks the position of a track search, which `release` maps onto a track it holds.
+type SourceSeed = (Source, Option<usize>);
+
+fn source() -> impl Strategy<Value = SourceSeed> {
+    (
+        (text(), text(), prop::collection::vec(source_file(), 0..3)),
+        (
+            any::<bool>(),
+            0..u64::from(u32::MAX),
+            any::<u32>(),
+            any::<u16>(),
+        ),
+        prop::option::of(0..6_usize),
+    )
+        .prop_map(
+            |(
+                (peer, directory, files),
+                (free_slot, upload_speed, queue_length, match_score),
+                track,
+            )| {
+                (
+                    Source {
+                        peer: PeerName(peer),
+                        directory,
+                        files,
+                        free_slot,
+                        upload_speed,
+                        queue_length,
+                        match_score,
+                        found_by: FoundBy::ReleaseSearch,
+                    },
+                    track,
+                )
+            },
+        )
+}
+
+fn last_search() -> impl Strategy<Value = LastSearch> {
+    (timestamp(), text(), any::<u32>()).prop_map(|(at, query, found)| LastSearch {
+        at,
+        query,
+        found,
+    })
 }
 
 /// Any reachable release with the given id. Positions come from a small set so two releases share tracks,
@@ -121,12 +193,26 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
         any::<bool>(),
         prop::option::of(timestamp()),
         prop::collection::vec(track_seed(), 6),
+        prop::collection::vec(source(), 0..4),
+        prop::option::of(last_search()),
+        prop::option::of(query_memory()),
     )
         .prop_map(
-            move |(discogs, catalog, scope, added_at, fetched, hunting, seeds)| {
+            move |(
+                discogs,
+                catalog,
+                scope,
+                added_at,
+                fetched,
+                hunting,
+                seeds,
+                sources,
+                last_search,
+                query_memory,
+            )| {
                 let mut tracks = Vec::new();
                 let mut transfers: Vec<Transfer> = Vec::new();
-                for (index, (present, title, duration, wanted, outcome, seeded)) in
+                for (index, (present, title, duration, wanted, outcome, seeded, memory)) in
                     seeds.into_iter().enumerate()
                 {
                     if !present {
@@ -155,6 +241,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                         duration: duration.map(|ms| Duration::from_millis(u64::from(ms))),
                         wanted,
                         outcome,
+                        query_memory: memory,
                     });
                 }
                 let something_missing = tracks
@@ -172,8 +259,21 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                     scope,
                     added_at,
                     hunt,
+                    sources: sources
+                        .into_iter()
+                        .map(|(source, track)| Source {
+                            found_by: track
+                                .and_then(|index| tracks.get(index))
+                                .map_or(FoundBy::ReleaseSearch, |track| {
+                                    FoundBy::TrackSearch(track.position.clone())
+                                }),
+                            ..source
+                        })
+                        .collect(),
                     tracks,
                     transfers,
+                    last_search,
+                    query_memory,
                 }
             },
         )

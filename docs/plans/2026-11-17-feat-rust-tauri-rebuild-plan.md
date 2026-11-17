@@ -262,6 +262,24 @@ Decided when M2 started (2026-11-17):
 - **Done when:** golden tables (`acquire-rank`, `resolution`, `transcode-check`, the ranking part of
   `search-scoring`) and table tests per input pass; the property suite covers "stopped hunts get no sources" and
   "`SearchFinished` never queues a transfer".
+- **Done (2026-11-17).** `rank_goldens` (size check, acquisition rank, floor, expected count, contested, columns),
+  table tests in `hunting.rs`, the property suite (late results change nothing, a search only queues track
+  searches, one folder per peer, at most 20), and the store round trip with sources. Decisions taken here:
+  - Tier, coverage, size check and rank are **computed on read** (`rank_sources`); only what the peer said is
+    stored, so a rule change applies to sources already found.
+  - Acquisition rank is a **sort key**, not a comparator (Rust's sort may panic on an inconsistent one): below
+    floor, suspect, tracks covered, tier in the user's order, size check, partial copy, match score, speed, free
+    slot, queue. "Partial copy" is now fixed per source: under 80 % of the fullest folder of its tier. Today's
+    pairwise rule compared two folders at a time, which is not transitive.
+  - Contested uses the **acquisition-rank top** (the invariant in `AGENTS.md`): with a tracklist, a full lower
+    tier leads and nothing is contested; today's list query took the tier-first top when no files were stored.
+  - A track search's file from another release counts when its length is within **max(5 s, 3 %)** of the Discogs
+    duration; a file or track without a length is let through.
+  - A release search replaces the release-search sources and keeps track-search ones; a track search adds files
+    not already held, at most 20 per track. Stopping or ending a hunt withdraws its queued searches
+    (`Decision.withdraw`); a running one finishes and its result is ignored.
+  - The tier order setting is not stored yet: `Context.ranking` reads the floor from settings and uses the default
+    order until the settings screen offers it (M2-U7).
 
 ### M2-U4. slskd port, HTTP adapter and contract suite
 

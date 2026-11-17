@@ -1,12 +1,15 @@
 use serde::{Deserialize, Serialize};
 
 use crate::release::{Release, Scope};
+use crate::search::RankRules;
 use crate::values::{DiscogsId, Position, ReleaseId, Timestamp, TransferId};
 
 /// What `decide` needs besides the release. No clock call happens inside the domain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
     pub now: Timestamp,
+    /// The user's tier order and floor, read from settings for each input.
+    pub ranking: RankRules,
 }
 
 /// The outcome of one input: the new state plus everything to persist with it, in one transaction.
@@ -14,6 +17,9 @@ pub struct Context {
 pub struct Decision {
     pub release: Release,
     pub jobs: Vec<JobPayload>,
+    /// Queued jobs that no longer apply, removed in the same transaction. A job already running finishes, and
+    /// `decide` ignores what it reports.
+    pub withdraw: Vec<JobPayload>,
     pub history: Vec<History>,
 }
 
@@ -28,6 +34,11 @@ pub enum JobPayload {
     },
     ReleaseSearch {
         release: ReleaseId,
+    },
+    /// One wanted track no release-search source holds (P8). Other releases' files count when the duration fits.
+    TrackSearch {
+        release: ReleaseId,
+        track: Position,
     },
     CancelTransfers {
         release: ReleaseId,
@@ -62,6 +73,14 @@ pub enum History {
     HuntStarted,
     /// No wanted track is missing any more, whether filed or unticked.
     HuntEnded,
+    HuntStopped,
+    /// `hidden` sources held a file whose size contradicts its claimed quality (S2).
+    Searched {
+        track: Option<Position>,
+        query: String,
+        found: u32,
+        hidden: u32,
+    },
 }
 
 /// A command that doesn't apply to this release. Nothing is written.
@@ -84,13 +103,17 @@ impl Decision {
         Self {
             release: release.clone(),
             jobs: Vec::new(),
+            withdraw: Vec::new(),
             history: Vec::new(),
         }
     }
 
     /// True when nothing needs to be written or announced.
     pub fn is_noop(&self, before: &Release) -> bool {
-        self.jobs.is_empty() && self.history.is_empty() && &self.release == before
+        self.jobs.is_empty()
+            && self.withdraw.is_empty()
+            && self.history.is_empty()
+            && &self.release == before
     }
 }
 
@@ -100,6 +123,7 @@ impl JobPayload {
         match self {
             Self::FetchRelease { release, .. }
             | Self::ReleaseSearch { release }
+            | Self::TrackSearch { release, .. }
             | Self::CancelTransfers { release, .. } => Some(*release),
             Self::DiscogsSync { .. } => None,
         }

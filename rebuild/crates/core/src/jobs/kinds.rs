@@ -38,6 +38,12 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             dedupe_key: Some(format!("release-search:{}", release.0)),
             max_attempts: 5,
         },
+        JobPayload::TrackSearch { release, track } => JobMeta {
+            slot_group: SEARCH,
+            serial_key: None,
+            dedupe_key: Some(format!("track-search:{}:{}", release.0, track.0)),
+            max_attempts: 5,
+        },
         JobPayload::CancelTransfers { release, .. } => JobMeta {
             slot_group: TRANSFER,
             serial_key: Some(format!("transfers:{}", release.0)),
@@ -76,6 +82,10 @@ mod tests {
             },
             JobPayload::ReleaseSearch {
                 release: ReleaseId(1),
+            },
+            JobPayload::TrackSearch {
+                release: ReleaseId(1),
+                track: "A1".into(),
             },
             JobPayload::CancelTransfers {
                 release: ReleaseId(1),

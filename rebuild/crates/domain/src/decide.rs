@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
+use crate::hunting::{search_finished, search_jobs, stop_hunt};
 use crate::input::{FetchedRelease, Input, ListedRelease};
 use crate::release::{HuntState, Release, Scope, Track, TrackOutcome};
+use crate::source::FoundBy;
 use crate::values::{DiscogsId, Position};
 
 /// All acquisition rules. Pure: the same release, input and context always give the same decision.
@@ -12,6 +14,8 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::ReleaseFetched(fetched) => fetch(release, &fetched),
         Input::SetTrackWanted { position, wanted } => set_track_wanted(release, &position, wanted),
         Input::HuntRelease => hunt(release, ctx),
+        Input::StopHunt => Ok(stop_hunt(release)),
+        Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));
@@ -35,6 +39,7 @@ impl Scope {
 fn end_hunt_when_nothing_is_missing(mut decision: Decision) -> Decision {
     if decision.release.is_hunting() && decision.release.wanted_missing().next().is_none() {
         decision.release.hunt = HuntState::NotHunted;
+        decision.withdraw.extend(search_jobs(&decision.release));
         decision.history.push(History::HuntEnded);
     }
     decision
@@ -104,6 +109,7 @@ fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected>
     Ok(Decision {
         release: next,
         jobs,
+        withdraw: Vec::new(),
         history,
     })
 }
@@ -137,6 +143,7 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
                 duration: incoming.duration,
                 wanted: true,
                 outcome: TrackOutcome::Missing,
+                query_memory: None,
             });
         }
     }
@@ -163,6 +170,10 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
     next.tracks = tracks;
     next.transfers
         .retain(|transfer| !removed.contains(&transfer.track));
+    next.sources.retain(|source| match &source.found_by {
+        FoundBy::TrackSearch(position) => !removed.contains(position),
+        FoundBy::ReleaseSearch => true,
+    });
 
     let mut history = Vec::new();
     if !release.tracklist_fetched || next.tracks != release.tracks {
@@ -174,6 +185,7 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
+        withdraw: Vec::new(),
         history,
     })
 }
@@ -214,6 +226,7 @@ fn set_track_wanted(
     Ok(Decision {
         release: next,
         jobs,
+        withdraw: Vec::new(),
         history: vec![History::TrackWantedChanged {
             position: position.clone(),
             wanted,
@@ -236,6 +249,7 @@ fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
         jobs: vec![JobPayload::ReleaseSearch {
             release: release.id,
         }],
+        withdraw: Vec::new(),
         history: vec![History::HuntStarted],
     })
 }
@@ -252,6 +266,7 @@ mod tests {
 
     const NOW: Context = Context {
         now: Timestamp(1_000),
+        ranking: crate::search::RankRules::DEFAULT,
     };
 
     fn catalog(title: &str) -> Catalog {
@@ -318,6 +333,10 @@ mod tests {
             }
             Input::SetTrackWanted { .. } => untick_cancels_the_tracks_active_transfer,
             Input::HuntRelease => hunt_starts_a_release_search,
+            Input::StopHunt => crate::hunting::tests::stop_hunt_withdraws_queued_searches_and_keeps_sources,
+            Input::SearchFinished(_) => {
+                crate::hunting::tests::release_search_keeps_clean_sources_and_searches_uncovered_tracks
+            }
         }
     }
 
@@ -331,6 +350,13 @@ mod tests {
                 wanted: false,
             },
             Input::HuntRelease,
+            Input::StopHunt,
+            Input::SearchFinished(Box::new(crate::input::FinishedSearch {
+                target: crate::input::SearchTarget::Release,
+                query: String::new(),
+                typed: false,
+                sources: Vec::new(),
+            })),
         ];
         for input in &inputs {
             table_test_for(input)();

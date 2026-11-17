@@ -11,7 +11,7 @@ use std::time::Duration;
 use domain::JobPayload;
 
 pub use queue::Claim;
-pub(crate) use queue::enqueue;
+pub(crate) use queue::{enqueue, withdraw};
 pub use runner::{JobExecutor, Runner, RunnerConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

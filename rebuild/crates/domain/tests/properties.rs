@@ -2,10 +2,13 @@
 
 use std::time::Duration;
 
+use std::collections::HashSet;
+
+use domain::search::RankRules;
 use domain::{
-    Catalog, Context, DiscogsId, FetchedRelease, FetchedTrack, FileId, Input, JobPayload,
-    ListedRelease, Position, Release, ReleaseBuilder, ReleaseId, Scope, Timestamp, TrackOutcome,
-    TransferState, decide,
+    Catalog, Context, DiscogsId, FetchedRelease, FetchedTrack, FileId, FinishedSearch, FoundBy,
+    Input, JobPayload, ListedRelease, MAX_SOURCES, Position, Release, ReleaseBuilder, ReleaseId,
+    Scope, SearchTarget, Source, SourceFile, Timestamp, TrackOutcome, TransferState, decide,
 };
 use proptest::prelude::*;
 
@@ -132,8 +135,69 @@ fn malformed_sync_strategy() -> impl Strategy<Value = Input> {
         })
 }
 
+/// A file named after a track (or not), honest about its size or claiming a bitrate it doesn't have.
+fn file_strategy() -> impl Strategy<Value = SourceFile> {
+    (0..POSITIONS + 2, any::<bool>(), any::<bool>(), 100..400_u32).prop_map(
+        |(index, lossless, honest, length)| {
+            let (extension, bit_rate, size) = if lossless {
+                ("flac", None, 25_000_000)
+            } else {
+                ("mp3", Some(320), if honest { 8_000_000 } else { 600_000 })
+            };
+            SourceFile {
+                path: format!("Music\\Album\\Track {}.{extension}", position(index)),
+                size,
+                extension: extension.into(),
+                bit_rate,
+                bit_depth: lossless.then_some(16),
+                sample_rate: lossless.then_some(44_100),
+                length_secs: Some(length),
+            }
+        },
+    )
+}
+
+fn search_strategy() -> impl Strategy<Value = Input> {
+    (
+        prop::option::of(0..POSITIONS + 2),
+        any::<bool>(),
+        prop::collection::vec(
+            (
+                0..4_u8,
+                prop::collection::vec(file_strategy(), 1..4),
+                any::<u16>(),
+            ),
+            0..6,
+        ),
+    )
+        .prop_map(|(track, typed, found)| {
+            Input::SearchFinished(Box::new(FinishedSearch {
+                target: track.map_or(SearchTarget::Release, |index| {
+                    SearchTarget::Track(Position(position(index)))
+                }),
+                query: "Artist Album".into(),
+                typed,
+                sources: found
+                    .into_iter()
+                    .map(|(peer, files, speed)| Source {
+                        peer: format!("peer{peer}").as_str().into(),
+                        directory: "Music\\Album".into(),
+                        files,
+                        free_slot: speed % 2 == 0,
+                        upload_speed: u64::from(speed),
+                        queue_length: 0,
+                        match_score: 1000,
+                        found_by: FoundBy::ReleaseSearch,
+                    })
+                    .collect(),
+            }))
+        })
+}
+
 fn input_strategy() -> impl Strategy<Value = Input> {
     prop_oneof![
+        search_strategy(),
+        Just(Input::StopHunt),
         malformed_sync_strategy(),
         (0..POSITIONS + 2, any::<bool>()).prop_map(|(index, wanted)| Input::SetTrackWanted {
             position: Position(position(index)),
@@ -174,6 +238,16 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
                 "searched with nothing missing"
             );
         }
+        JobPayload::TrackSearch { track, .. } => {
+            prop_assert!(after.is_hunting(), "searched a track outside a hunt");
+            prop_assert!(
+                after
+                    .wanted_missing()
+                    .any(|wanted| &wanted.position == track),
+                "searched track {:?} that isn't wanted and missing",
+                track
+            );
+        }
         JobPayload::DiscogsSync { .. } => {
             prop_assert!(false, "decide asked for a Discogs sync");
         }
@@ -212,8 +286,31 @@ proptest! {
     ) {
         let mut release = start;
         for (step, input) in inputs.into_iter().enumerate() {
-            let ctx = Context { now: Timestamp(i64::try_from(step).unwrap_or_default()) };
+            let ctx = Context {
+                now: Timestamp(i64::try_from(step).unwrap_or_default()),
+                ranking: RankRules::DEFAULT,
+            };
+            let search = matches!(input, Input::SearchFinished(_));
             let Ok(decision) = decide(&release, input, &ctx) else { continue };
+
+            if search && !release.is_hunting() {
+                prop_assert!(decision.is_noop(&release), "a search changed a release nobody is hunting");
+            }
+            if search {
+                prop_assert!(
+                    decision.jobs.iter().all(|job| matches!(job, JobPayload::TrackSearch { .. })),
+                    "a search asked for something other than more searching"
+                );
+            }
+            let release_sources: Vec<_> = decision
+                .release
+                .sources
+                .iter()
+                .filter(|source| source.found_by == FoundBy::ReleaseSearch)
+                .collect();
+            prop_assert!(release_sources.len() <= MAX_SOURCES);
+            let peers: HashSet<_> = release_sources.iter().map(|source| &source.peer).collect();
+            prop_assert_eq!(peers.len(), release_sources.len(), "two folders from one peer");
 
             prop_assert_eq!(decision.release.check_invariants(), Ok(()));
             prop_assert_eq!(decision.release.id, release.id);

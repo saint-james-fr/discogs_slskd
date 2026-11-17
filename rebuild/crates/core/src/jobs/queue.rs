@@ -77,6 +77,20 @@ pub fn enqueue(
     Ok(id.map(JobId))
 }
 
+/// Removes a queued copy of the job. A running copy finishes; `decide` ignores a result nobody waits for any more.
+/// Returns whether a job was removed.
+pub(crate) fn withdraw(conn: &Connection, payload: &JobPayload) -> Result<bool, StoreError> {
+    let removed = match meta(payload).dedupe_key {
+        Some(key) => conn
+            .prepare_cached("DELETE FROM jobs WHERE dedupe_key = ?1 AND state = 'queued'")?
+            .execute([key])?,
+        None => conn
+            .prepare_cached("DELETE FROM jobs WHERE payload = ?1 AND state = 'queued'")?
+            .execute([serde_json::to_value(payload)?.to_string()])?,
+    };
+    Ok(removed > 0)
+}
+
 /// Running jobs whose lease ran out (the app crashed, or a runner stopped renewing) go back to the queue,
 /// or fail once they have used every attempt. This is all of crash recovery.
 pub fn requeue_expired(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {

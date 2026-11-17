@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use domain::search::{RankRules, TierOrder};
 use domain::{
     Context, Decision, History, Input, ListedRelease, Rejected, Release, ReleaseId, Timestamp,
     decide,
@@ -8,7 +9,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use super::store::{insert_empty_release, load_release, save_release};
 use crate::app::App;
-use crate::jobs::{Origin, enqueue};
+use crate::jobs::{Origin, enqueue, withdraw};
+use crate::settings::read_settings;
 use crate::store::StoreError;
 
 #[derive(Debug, thiserror::Error)]
@@ -89,7 +91,11 @@ impl App {
                 let committed = in_transaction(conn, |conn| {
                     let now = clock.now();
                     let (before, input) = load(conn)?;
-                    let decision = decide(&before, input, &Context { now })?;
+                    let ranking = RankRules {
+                        tier_order: TierOrder::DEFAULT,
+                        floor: read_settings(conn)?.preferences.quality_floor,
+                    };
+                    let decision = decide(&before, input, &Context { now, ranking })?;
                     write(conn, &before, &decision, origin, now)
                 })?;
                 announcer.committed(committed);
@@ -132,6 +138,9 @@ fn write(
         save_release(conn, Some(before), &decision.release)?;
     }
     let mut enqueued = false;
+    for job in &decision.withdraw {
+        withdraw(conn, job)?;
+    }
     for job in &decision.jobs {
         enqueued |= enqueue(conn, job, origin, now)?.is_some();
     }

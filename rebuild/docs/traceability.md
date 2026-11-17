@@ -28,7 +28,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 
 | File | Tests | Fate | Milestone | Notes |
 |------|------:|------|-----------|-------|
-| `acquire-rank` | 2 | Golden | M2 | Acquisition rank ordering: coverage, then tier. |
+| `acquire-rank` | 2 | Golden | M2 | Acquisition rank ordering: coverage, then tier. **Covered:** `rank_goldens::coverage_outranks_tier_when_the_tracklist_is_known`; the seeded-store case is the store round trip plus ranking on read. |
 | `action-eligibility` | 6 | Invariant | M4 | Becomes "an action offered in the UI is one `decide` accepts", derived from the aggregate instead of pending sets. |
 | `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
 | `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). **Covered:** `search_goldens::coverage_counts_tracks_with_a_file`. |
@@ -96,13 +96,13 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `releases-api` | 48 | Vue + Scenario | M1, M3 | List, filters, genres and sort as Vue tests (M1); move-on countdowns from server deadlines as scenarios (M3). Superseded files go with hedging. |
 | `releases-list` | 5 | Store | M1 | Paged list query with filters. |
 | `repoint-library-root` | 2 | Scenario | M5 | Repoint the library root from Settings. |
-| `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. |
+| `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. **Covered:** `rank_goldens::{expected_file_count_and_incomplete, contested_*, the_release_track_count_*, comparison_columns_*}`. Mix plans and recommendations go with the comparison screen (M2-U7); `tracklistOf`/`readStoredTracklist` are the Discogs adapter's (M1). |
 | `retry-escalation-api` | 6 | Scenario | M4 | Retry and escalation from the UI. |
 | `retry-escalation-pipeline` | 6 | Scenario | M4 | Exhausted retries re-search (P8). |
 | `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. |
 | `search-mode` | 3 | Vue | M5 | Release or track mode in manual search. |
 | `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer is the `remembered_query_comes_first` scenario (M2-U5). |
-| `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. Classification, folders, matching and queries **covered:** `search_goldens`; ranking cases go with acquisition rank (M2-U3). |
+| `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. Classification, folders, matching and queries **covered:** `search_goldens`; ranking **covered:** `rank_goldens` (tier order, floor, tie-breaks, partial copies) and `hunting.rs` (one folder per peer, the cap). |
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
 | `setup-status` | 2 | Golden | M2 | Engine status text. |
@@ -119,7 +119,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; the row kinds come with the release page (M2-U7). |
 | `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. **Covered:** `search_goldens::{library_stem_strips_every_position_notation, track_keys_are_unchanged_by_the_position_strip}`. |
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
-| `transcode-check` | 20 | Golden + Scenario | M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. |
+| `transcode-check` | 20 | Golden + Scenario | M2, M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. Size check and its ranking **covered (M2):** `rank_goldens::{file_check, source_check, a_suspect_source_*}`; the ffmpeg verdict stays M3. |
 | `transfer-progress` | 21 | Golden | M3 | Speed, progress and stall detection. |
 | `transfer-settings` | 1 | Store | M3 | Transfer settings read fresh at use. |
 | `user-facing-failure` | 4 | Golden | M3 | Failure text shown to the user. |

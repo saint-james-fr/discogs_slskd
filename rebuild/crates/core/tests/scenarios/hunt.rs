@@ -1,4 +1,4 @@
-use domain::{JobPayload, Rejected, ReleaseStatus};
+use domain::{History, JobPayload, Rejected, ReleaseStatus};
 use dss_core::release::HandleError;
 use dss_testkit::{World, release};
 
@@ -16,6 +16,19 @@ fn hunting_a_release_runs_its_search_once() {
         [JobPayload::ReleaseSearch { release: id }]
     );
     assert_eq!(w.run_until_idle(), []);
+}
+
+#[test]
+fn stopping_a_hunt_withdraws_its_queued_search() {
+    let mut w = World::new();
+    let id = w.sync(&release(1002, "Broadcast - Haha Sound", &["1", "2"]));
+    w.user().hunt(id).unwrap();
+
+    w.user().stop_hunt(id).unwrap();
+
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::NotHunted);
+    assert_eq!(w.run_until_idle(), []);
+    assert_eq!(w.history(id).last(), Some(&History::HuntStopped));
 }
 
 #[test]
