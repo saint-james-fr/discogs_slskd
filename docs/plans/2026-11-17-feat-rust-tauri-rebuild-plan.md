@@ -200,6 +200,94 @@ Decided when M1 started (2026-11-17):
 
 ---
 
+## Implementation Units — M2 (Search)
+
+Decided when M2 started (2026-11-17):
+
+- **Sources belong to the aggregate.** A search's results become the release's sources (peer, folder, files mapped
+  onto tracks, tier, size verdict, peer stats) through `Input::SearchFinished`. A release search replaces the
+  sources from the previous one; a track search adds to them. Ranking is a pure function in `domain` that the
+  release page calls at read time, so a ranking change never needs a data migration.
+- **Search states are derived, not stored.** "Queued" and "searching" come from the release's search job row
+  (queued or running); "candidates found" from its sources. The store's rollup joins them; `Rollup` gains a
+  search activity field and `ReleaseStatus` the matching variants.
+- **Stopping a hunt withdraws queued work.** `Decision` gains `withdraw: Vec<JobPayload>`: queued copies (matched
+  by dedupe key) are deleted in the same transaction. A running search finishes, and `decide` ignores its
+  results on a release that is no longer hunting.
+- **Peers (S7 reputation, S4b) wait for M3.** M2 ranks without reputation; the tie-break slot is there.
+- **Nothing downloads in M2** (8.4 holds by construction: there is no transfer payload yet). The invariant test
+  is written now so M3 and M4 inherit it.
+- **The Docker contract suite runs logged out.** Soulseek needs real accounts to return results, so the Docker
+  suite checks what slskd answers on its own (search lifecycle, states, 404s, error wording). Response bodies
+  with files come from recorded payloads.
+
+### M2-U1. Engine spike: slskd as a sidecar on macOS
+
+- `just fetch-slskd` downloads the pinned slskd (0.26.2, same archives and SHA-256 as today's
+  `scripts/fetch-slskd.ts`) into `dist/slskd-<target>/`. A `core::engine` sidecar starts it with an environment
+  config on non-default ports in a temporary data dir, waits for `GET /api/v0/server`, and stops it (asked, then
+  killed after a timeout). A crash restarts it with backoff.
+- **Done when:** an ignored-by-default test (`just test-engine`) starts and stops the real binary ten times with no
+  orphan process, and kills the app mid-run to show the sidecar dies with it. If that fails, stop and re-plan.
+
+### M2-U2. Domain: queries and track matching
+
+- `domain::search`: name normalization, query variants and the ladder (S8's remembered query first), file
+  classification into tiers, mapping files onto tracklist positions (coverage), with today's tables ported as
+  golden data (`normalize`, `track-key`, `track-alignment`, `search-retry-shorter-query`, the classification and
+  query parts of `search-scoring`).
+- **Done when:** the golden tables pass and every legacy case is either kept or dropped with a reason.
+
+### M2-U3. Domain: sources, ranking and `SearchFinished`
+
+- `Source` on the aggregate; S2 size check (contradicted sources hidden, weaker hints ranked lower); acquisition
+  rank (coverage, then tier, then completeness, match score, peer stats); quality floor flag (8.2); contested
+  releases and up to three comparison columns (8.3). `Input::SearchFinished` (sources, the query used, S8
+  memory), `Input::StopHunt`, `JobPayload::TrackSearch` for wanted tracks no source covers (P8's immediate
+  search). Migration `0003_sources.sql`.
+- **Done when:** golden tables (`acquire-rank`, `resolution`, `transcode-check`, the ranking part of
+  `search-scoring`) and table tests per input pass; the property suite covers "stopped hunts get no sources" and
+  "`SearchFinished` never queues a transfer".
+
+### M2-U4. slskd port, HTTP adapter and contract suite
+
+- `core::slskd`: the `Slskd` port (start, state, responses, stop, delete, server state), the `reqwest` adapter
+  (API key header, timeouts, 429 backoff), parsing at the boundary. Recorded payloads in
+  `crates/core/tests/fixtures/slskd/`. `FakeSlskd` in testkit with scripted peers (shares, offline, slow to
+  answer) and step-driven searches. `just test-contract` runs the adapter against slskd in Docker.
+- **Done when:** parser tests over the recordings, the fake-vs-recording shape tests, and the Docker suite pass.
+
+### M2-U5. Search jobs and the engine gate
+
+- `ReleaseSearch` and `TrackSearch` jobs: walk the query ladder, poll to completion, stop and settle, read
+  responses, delete the search, `handle(SearchFinished)`. Engine status on a `watch`; the claim query skips the
+  search and transfer groups while the engine is down. Bulk hunt over a library filter. The rollup's search
+  activity.
+- **Done when:** scenarios `hunt_finds_candidates_ranked_by_acquisition_rank`, `contradicted_sizes_are_hidden`,
+  `remembered_query_comes_first`, `engine_down_jobs_wait`, `rate_limited_search_retries_later`,
+  `cancelling_a_queued_search`, `bulk_hunt_by_filter`, `search_states_in_the_queue` pass.
+
+### M2-U6. Engine modes and Soulseek onboarding
+
+- `Engine::Sidecar` (from U1, config from settings and keychain, restart on change) and `Engine::External` (URL and
+  API key, health only). Onboarding's Soulseek step: dedicated account (password in the keychain), generated API
+  key kept across re-runs, warning before swapping accounts, listen-port check (1.3, 1.7, 1.8). Nothing binds
+  beyond 127.0.0.1 (2.1); the sidecar starts and stops with the app (2.2).
+- **Done when:** scenarios `onboarding_soulseek_account`, `rerunning_onboarding_keeps_the_key`,
+  `port_check_reports_reachability` and the engine golden tables (`slskd-env`, `slskd-host-data-dir`,
+  `setup-status`, `slskd-runtime`) pass.
+
+### M2-U7. Screens and scratch
+
+- Release page: hunt and stop, search state, candidates in acquisition-rank order with tier, coverage, size
+  verdict and floor flag, contested comparison in up to three columns. Library: search states, hunt everything
+  matching the filter. Setup: the Soulseek step; engine status in the shell. Scratch serves `FakeSlskd` with peer
+  control from the debug-only HTTP bridge.
+- **Done when:** the Vue tests named in the traceability table pass and a hunt shows ranked candidates in
+  `just scratch`.
+
+---
+
 ## Risks
 
 - **Scope creep from parity.** Today's app has many small behaviors. Mitigation: the traceability table is the scope; anything not in it is a conscious addition or a conscious drop.
