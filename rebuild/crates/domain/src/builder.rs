@@ -47,6 +47,16 @@ impl ReleaseBuilder {
         self
     }
 
+    pub fn catalog(mut self, catalog: Catalog) -> Self {
+        self.release.catalog = catalog;
+        self
+    }
+
+    pub fn added_at(mut self, at: Timestamp) -> Self {
+        self.release.added_at = Some(at);
+        self
+    }
+
     /// Marks the tracklist fetched, even with no positions: a release Discogs lists no tracks for.
     pub fn tracks(mut self, positions: &[&str]) -> Self {
         self.release.tracklist_fetched = true;

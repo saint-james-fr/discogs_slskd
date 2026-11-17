@@ -1,6 +1,6 @@
 //! Text columns for the domain enums. The strings match the `CHECK` lists in `0001_init.sql`.
 
-use domain::{FailureReason, Scope, TransferState};
+use domain::{FailureReason, ReleaseStatus, Scope, TransferState};
 
 use crate::store::{StoreError, text_column};
 
@@ -8,6 +8,15 @@ text_column!(scope_to_sql, scope_from_sql, "releases.scope", Scope {
     Collection => "collection",
     Wantlist => "wantlist",
     Other => "other",
+});
+
+text_column!(status_to_sql, status_from_sql, "releases.status", ReleaseStatus {
+    NoTracks => "no_tracks",
+    NothingWanted => "nothing_wanted",
+    Complete => "complete",
+    Transferring => "transferring",
+    Hunting => "hunting",
+    NotHunted => "not_hunted",
 });
 
 text_column!(failure_to_sql, failure_from_sql, "transfers.failure", FailureReason {
@@ -32,10 +41,6 @@ pub(super) const fn transfer_state_name(state: &TransferState) -> &'static str {
     }
 }
 
-/// The `state` values `TransferState::is_active` is true for, as an SQL list. The partial index in
-/// `0001_init.sql` spells the same list; the schema snapshot pins it.
-pub(super) const ACTIVE_TRANSFER_STATES: &str = "('requested', 'queued_at_peer', 'in_progress')";
-
 pub(super) fn to_i64<T: TryInto<i64>>(value: T, column: &'static str) -> Result<i64, StoreError> {
     value
         .try_into()
@@ -54,6 +59,16 @@ mod tests {
     use domain::Timestamp;
 
     use super::*;
+
+    /// The `state` values `TransferState::is_active` is true for, as the partial index in `0001_init.sql`
+    /// spells them.
+    const ACTIVE_TRANSFER_STATES: &str = "('requested', 'queued_at_peer', 'in_progress')";
+
+    #[test]
+    fn the_schema_spells_the_active_states() {
+        let schema = include_str!("../store/migrations/0001_init.sql");
+        assert!(schema.contains(&format!("state IN {ACTIVE_TRANSFER_STATES}")));
+    }
 
     #[test]
     fn the_active_state_list_matches_is_active() {

@@ -1,0 +1,400 @@
+//! The library list query: each filter, each sort key, paging and facets, on a small hand-made library.
+#![cfg(test)]
+
+use domain::{
+    Catalog, FileId, Release, ReleaseBuilder, ReleaseId, ReleaseStatus, Scope, Timestamp,
+    TransferState,
+};
+use dss_core::release::{AsciiUpper, Decade, Letter, ListQuery, SortKey, list_releases};
+use dss_core::store::open_in_memory;
+use dss_core::testing::save_release;
+use rusqlite::Connection;
+
+fn catalog(artist: &str, title: &str, year: Option<u16>, genres: &[&str]) -> Catalog {
+    Catalog {
+        artist: artist.into(),
+        title: title.into(),
+        year,
+        genres: genres.iter().map(|genre| (*genre).to_owned()).collect(),
+        ..Catalog::default()
+    }
+}
+
+fn library() -> Connection {
+    let releases: Vec<Release> = vec![
+        ReleaseBuilder::new(ReleaseId(1))
+            .catalog(catalog(
+                "Broadcast",
+                "Tender Buttons",
+                Some(2005),
+                &["Electronic"],
+            ))
+            .added_at(Timestamp(3))
+            .tracks(&["1", "2"])
+            .build(),
+        ReleaseBuilder::new(ReleaseId(2))
+            .catalog(catalog(
+                "Stereolab",
+                "Dots and Loops",
+                Some(1997),
+                &["Electronic", "Rock"],
+            ))
+            .added_at(Timestamp(1))
+            .tracks(&["A1"])
+            .filed("A1", FileId(1))
+            .build(),
+        ReleaseBuilder::new(ReleaseId(3))
+            .catalog(catalog("Pram", "Helium", Some(1995), &["Rock"]))
+            .scope(Scope::Wantlist)
+            .added_at(Timestamp(2))
+            .tracks(&["1"])
+            .hunting(Timestamp(5))
+            .build(),
+        ReleaseBuilder::new(ReleaseId(4))
+            .catalog(catalog("!!!", "Myth Takes", Some(2007), &["Electronic"]))
+            .tracks(&["1"])
+            .unwanted("1")
+            .build(),
+        ReleaseBuilder::new(ReleaseId(5))
+            .catalog(catalog("Björk", "Homogenic", None, &[]))
+            .build(),
+        ReleaseBuilder::new(ReleaseId(6))
+            .catalog(catalog(
+                "Boards of Canada",
+                "Geogaddi",
+                Some(2002),
+                &["Electronic"],
+            ))
+            .tracks(&["1"])
+            .transfer("t1", "1", "alice", TransferState::Requested)
+            .build(),
+    ]
+    .into_iter()
+    .collect::<Result<_, _>>()
+    .unwrap();
+    let conn = open_in_memory().unwrap();
+    for release in &releases {
+        save_release(&conn, None, release).unwrap();
+    }
+    conn
+}
+
+fn query() -> ListQuery {
+    ListQuery {
+        limit: 100,
+        ..ListQuery::default()
+    }
+}
+
+fn titles(conn: &Connection, query: &ListQuery) -> Vec<String> {
+    list_releases(conn, query)
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|row| row.title)
+        .collect()
+}
+
+#[test]
+fn every_sort_key_orders_as_documented() {
+    let conn = library();
+    let sorted = |sort| titles(&conn, &ListQuery { sort, ..query() });
+
+    assert_eq!(
+        sorted(SortKey::Artist),
+        [
+            "Myth Takes",
+            "Homogenic",
+            "Geogaddi",
+            "Tender Buttons",
+            "Helium",
+            "Dots and Loops"
+        ]
+    );
+    assert_eq!(
+        sorted(SortKey::Title),
+        [
+            "Dots and Loops",
+            "Geogaddi",
+            "Helium",
+            "Homogenic",
+            "Myth Takes",
+            "Tender Buttons"
+        ]
+    );
+    assert_eq!(
+        sorted(SortKey::Year),
+        [
+            "Myth Takes",
+            "Tender Buttons",
+            "Geogaddi",
+            "Dots and Loops",
+            "Helium",
+            "Homogenic"
+        ],
+        "newest first, unknown last"
+    );
+    assert_eq!(
+        sorted(SortKey::Added),
+        [
+            "Tender Buttons",
+            "Helium",
+            "Dots and Loops",
+            "Myth Takes",
+            "Homogenic",
+            "Geogaddi"
+        ],
+        "most recent first, then the undated by artist"
+    );
+}
+
+#[test]
+fn each_filter_narrows_the_list() {
+    let conn = library();
+    let filtered = |query: ListQuery| titles(&conn, &query);
+
+    assert_eq!(
+        filtered(ListQuery {
+            scope: Some(Scope::Wantlist),
+            ..query()
+        }),
+        ["Helium"]
+    );
+    let by_status = [
+        (ReleaseStatus::NotHunted, "Tender Buttons"),
+        (ReleaseStatus::Complete, "Dots and Loops"),
+        (ReleaseStatus::Hunting, "Helium"),
+        (ReleaseStatus::NothingWanted, "Myth Takes"),
+        (ReleaseStatus::NoTracks, "Homogenic"),
+        (ReleaseStatus::Transferring, "Geogaddi"),
+    ];
+    for (status, title) in by_status {
+        assert_eq!(
+            filtered(ListQuery {
+                status: Some(status),
+                ..query()
+            }),
+            [title],
+            "{status:?}"
+        );
+    }
+    assert_eq!(
+        filtered(ListQuery {
+            genre: Some("Rock".into()),
+            ..query()
+        }),
+        ["Helium", "Dots and Loops"]
+    );
+    assert_eq!(
+        filtered(ListQuery {
+            decade: Some(Decade::Of(1990)),
+            ..query()
+        }),
+        ["Helium", "Dots and Loops"]
+    );
+    assert_eq!(
+        filtered(ListQuery {
+            decade: Some(Decade::Unknown),
+            ..query()
+        }),
+        ["Homogenic"]
+    );
+    assert_eq!(
+        filtered(ListQuery {
+            letter: Some(Letter::Alpha(AsciiUpper::new('b').unwrap())),
+            ..query()
+        }),
+        ["Homogenic", "Geogaddi", "Tender Buttons"]
+    );
+    assert_eq!(
+        filtered(ListQuery {
+            letter: Some(Letter::Other),
+            ..query()
+        }),
+        ["Myth Takes"]
+    );
+}
+
+#[test]
+fn text_matches_word_prefixes_without_accents_or_syntax() {
+    let conn = library();
+    let searched = |text: &str| {
+        titles(
+            &conn,
+            &ListQuery {
+                text: Some(text.into()),
+                ..query()
+            },
+        )
+    };
+
+    assert_eq!(searched("bjork"), ["Homogenic"]);
+    assert_eq!(searched("tender bu"), ["Tender Buttons"]);
+    assert_eq!(searched("BOARDS"), ["Geogaddi"]);
+    assert_eq!(searched("\"helium OR"), Vec::<String>::new());
+    assert_eq!(searched("   ").len(), 6, "blank text filters nothing");
+}
+
+#[test]
+fn filters_combine() {
+    let conn = library();
+    let both = ListQuery {
+        genre: Some("Electronic".into()),
+        decade: Some(Decade::Of(2000)),
+        ..query()
+    };
+    assert_eq!(
+        titles(&conn, &both),
+        ["Myth Takes", "Geogaddi", "Tender Buttons"]
+    );
+}
+
+#[test]
+fn pages_carry_the_total() {
+    let conn = library();
+    let page = list_releases(
+        &conn,
+        &ListQuery {
+            offset: 2,
+            limit: 2,
+            ..query()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(page.total, 6);
+    let titles: Vec<_> = page.rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles, ["Geogaddi", "Tender Buttons"]);
+}
+
+#[test]
+fn facets_count_under_every_filter_but_their_own() {
+    let conn = library();
+    let page = list_releases(
+        &conn,
+        &ListQuery {
+            genre: Some("Rock".into()),
+            ..query()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(page.total, 2);
+    assert_eq!(
+        page.facets.genres,
+        [("Electronic".to_owned(), 4), ("Rock".to_owned(), 2)],
+        "the genre facet ignores the genre filter"
+    );
+    assert_eq!(
+        page.facets.scopes,
+        [(Scope::Collection, 1), (Scope::Wantlist, 1)]
+    );
+    assert_eq!(page.facets.decades, [(Decade::Of(1990), 2)]);
+    assert_eq!(
+        page.facets.statuses,
+        [(ReleaseStatus::Complete, 1), (ReleaseStatus::Hunting, 1)]
+    );
+}
+
+#[test]
+fn decades_run_oldest_first_with_unknown_last() {
+    let conn = library();
+    let decades = list_releases(&conn, &query()).unwrap().facets.decades;
+    assert_eq!(
+        decades,
+        [
+            (Decade::Of(1990), 2),
+            (Decade::Of(2000), 3),
+            (Decade::Unknown, 1)
+        ]
+    );
+}
+
+const GENRES: [&str; 6] = [
+    "Electronic",
+    "Rock",
+    "Jazz",
+    "Hip Hop",
+    "Funk / Soul",
+    "Classical",
+];
+
+/// Releases of ten tracks, every status represented, through `save_release` like the app.
+fn big_library(size: i64) -> Connection {
+    let mut conn = open_in_memory().unwrap();
+    let tx = conn.transaction().unwrap();
+    let positions: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
+    let positions: Vec<&str> = positions.iter().map(String::as_str).collect();
+    for n in 1..=size {
+        let genres = [
+            GENRES[usize::try_from(n % 6).unwrap()],
+            GENRES[usize::try_from(n % 4).unwrap()],
+        ];
+        let mut builder = ReleaseBuilder::new(ReleaseId(n))
+            .catalog(catalog(
+                &format!("Artist {}", n % 7_919),
+                &format!("Album {n}"),
+                (n % 11 != 0).then(|| 1950 + u16::try_from(n % 70).unwrap()),
+                &genres,
+            ))
+            .added_at(Timestamp(n))
+            .tracks(&positions);
+        if n % 5 == 0 {
+            builder = builder.hunting(Timestamp(n));
+        }
+        if n % 7 == 0 {
+            builder = builder.filed("1", FileId(n));
+        }
+        save_release(&tx, None, &builder.build().unwrap()).unwrap();
+    }
+    tx.commit().unwrap();
+    conn
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "measures wall time on purpose")]
+fn listing_stays_fast_with_fifty_thousand_releases() {
+    // Debug builds seed a tenth and check the queries run; `just bench-list` holds 50k to the budget.
+    let size = if cfg!(debug_assertions) {
+        5_000
+    } else {
+        50_000
+    };
+    let conn = big_library(size);
+    let queries = [
+        ("first page", query()),
+        (
+            "text",
+            ListQuery {
+                text: Some("artist 42".into()),
+                ..query()
+            },
+        ),
+        (
+            "status by year",
+            ListQuery {
+                status: Some(ReleaseStatus::Hunting),
+                sort: SortKey::Year,
+                ..query()
+            },
+        ),
+        (
+            "deep genre page",
+            ListQuery {
+                genre: Some("Jazz".into()),
+                sort: SortKey::Added,
+                offset: u32::try_from(size / 5).unwrap(),
+                ..query()
+            },
+        ),
+    ];
+    let budget = std::time::Duration::from_millis(if cfg!(debug_assertions) { 1_000 } else { 50 });
+    for (name, query) in queries {
+        let started = std::time::Instant::now();
+        let page = list_releases(&conn, &query).unwrap();
+        let took = started.elapsed();
+        eprintln!("{name}: {took:?} for {size} releases");
+        assert!(!page.rows.is_empty(), "{name} found nothing");
+        assert!(took < budget, "{name} took {took:?}");
+    }
+}

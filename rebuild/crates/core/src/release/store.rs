@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use domain::{
-    Catalog, DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Timestamp,
-    Track, TrackOutcome, Transfer, TransferId, TransferState,
+    Catalog, DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Rollup,
+    Timestamp, Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 
 use super::columns::{
-    failure_from_sql, failure_to_sql, from_i64, scope_from_sql, scope_to_sql, to_i64,
-    transfer_state_name,
+    failure_from_sql, failure_to_sql, from_i64, scope_from_sql, scope_to_sql, status_to_sql,
+    to_i64, transfer_state_name,
 };
 use crate::store::StoreError;
 
@@ -26,9 +26,13 @@ use crate::store::StoreError;
 pub(super) fn insert_empty_release(conn: &Connection) -> Result<Release, StoreError> {
     let empty = Release::empty(ReleaseId(0));
     let header = Header::of(&empty)?;
+    let rollup = RollupRow::of(&empty);
     let id = conn.query_row(
-        &format!("INSERT INTO releases ({HEADER_COLUMNS}) VALUES ({HEADER_VALUES}) RETURNING id"),
-        header.params(None).as_slice(),
+        &format!(
+            "INSERT INTO releases ({HEADER_COLUMNS}, {ROLLUP_COLUMNS})
+             VALUES ({HEADER_VALUES}, {ROLLUP_VALUES}) RETURNING id"
+        ),
+        header.params(None, &rollup).as_slice(),
         |row| row.get(0),
     )?;
     Ok(Release::empty(ReleaseId(id)))
@@ -122,13 +126,15 @@ fn save_header(
     after: &Release,
 ) -> Result<(), StoreError> {
     let header = Header::of(after)?;
+    let rollup = RollupRow::of(after);
     match before {
         None => {
             conn.execute(
                 &format!(
-                    "INSERT INTO releases (id, {HEADER_COLUMNS}) VALUES (:id, {HEADER_VALUES})"
+                    "INSERT INTO releases (id, {HEADER_COLUMNS}, {ROLLUP_COLUMNS})
+                     VALUES (:id, {HEADER_VALUES}, {ROLLUP_VALUES})"
                 ),
-                header.params(Some(&after.id.0)).as_slice(),
+                header.params(Some(&after.id.0), &rollup).as_slice(),
             )?;
         }
         Some(old) if header_differs(old, after) => {
@@ -137,12 +143,30 @@ fn save_header(
                      genres = :genres, styles = :styles, label = :label, catalog_number = :catalog_number,
                      format = :format, cover_url = :cover_url, thumb_url = :thumb_url, scope = :scope,
                      added_at = :added_at, tracklist_fetched = :tracklist_fetched, hunt = :hunt,
-                     hunting_since = :hunting_since
+                     hunting_since = :hunting_since, track_count = :track_count,
+                     wanted_count = :wanted_count, filed_count = :filed_count,
+                     wanted_missing_count = :wanted_missing_count,
+                     active_transfer_count = :active_transfer_count, status = :status
                  WHERE id = :id",
-                header.params(Some(&after.id.0)).as_slice(),
+                header.params(Some(&after.id.0), &rollup).as_slice(),
             )?;
         }
         Some(_) => {}
+    }
+    if before.is_none_or(|old| old.catalog.genres != after.catalog.genres) {
+        write_genres(conn, after)?;
+    }
+    Ok(())
+}
+
+fn write_genres(conn: &Connection, release: &Release) -> Result<(), StoreError> {
+    conn.prepare_cached("DELETE FROM release_genres WHERE release_id = ?1")?
+        .execute([release.id.0])?;
+    let mut insert = conn.prepare_cached(
+        "INSERT OR IGNORE INTO release_genres (genre, release_id) VALUES (?1, ?2)",
+    )?;
+    for genre in &release.catalog.genres {
+        insert.execute((genre, release.id.0))?;
     }
     Ok(())
 }
@@ -154,6 +178,7 @@ fn header_differs(a: &Release, b: &Release) -> bool {
         || a.added_at != b.added_at
         || a.tracklist_fetched != b.tracklist_fetched
         || a.hunt != b.hunt
+        || Rollup::of(a) != Rollup::of(b)
 }
 
 /// The `releases` columns besides `id`, in the order `Header::from_row` reads them.
@@ -161,6 +186,10 @@ const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, l
      cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since";
 const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
      :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since";
+/// Written with the header, never read back by `load_release` (which derives the rollup from the tracks).
+const ROLLUP_COLUMNS: &str =
+    "track_count, wanted_count, filed_count, wanted_missing_count, active_transfer_count, status";
+const ROLLUP_VALUES: &str = ":track_count, :wanted_count, :filed_count, :wanted_missing_count, :active_transfer_count, :status";
 
 /// One `releases` row as SQL values.
 struct Header {
@@ -173,6 +202,33 @@ struct Header {
     tracklist_fetched: bool,
     hunt: String,
     hunting_since: Option<i64>,
+}
+
+/// The stored rollup of a release, as SQL values.
+struct RollupRow {
+    rollup: Rollup,
+    status: &'static str,
+}
+
+impl RollupRow {
+    fn of(release: &Release) -> Self {
+        let rollup = Rollup::of(release);
+        Self {
+            rollup,
+            status: status_to_sql(rollup.status()),
+        }
+    }
+
+    fn params(&self) -> [(&'static str, &dyn ToSql); 6] {
+        [
+            (":track_count", &self.rollup.tracks),
+            (":wanted_count", &self.rollup.wanted),
+            (":filed_count", &self.rollup.filed),
+            (":wanted_missing_count", &self.rollup.wanted_missing),
+            (":active_transfer_count", &self.rollup.active_transfers),
+            (":status", &self.status),
+        ]
+    }
 }
 
 impl Header {
@@ -192,7 +248,11 @@ impl Header {
     }
 
     /// Without an id, the database picks one.
-    fn params<'a>(&'a self, id: Option<&'a i64>) -> Vec<(&'static str, &'a dyn ToSql)> {
+    fn params<'a>(
+        &'a self,
+        id: Option<&'a i64>,
+        rollup: &'a RollupRow,
+    ) -> Vec<(&'static str, &'a dyn ToSql)> {
         let mut params: Vec<(&'static str, &'a dyn ToSql)> = vec![
             (":discogs_id", &self.discogs),
             (":artist", &self.catalog.artist),
@@ -211,6 +271,7 @@ impl Header {
             (":hunt", &self.hunt),
             (":hunting_since", &self.hunting_since),
         ];
+        params.extend(rollup.params());
         if let Some(id) = id {
             params.push((":id", id));
         }

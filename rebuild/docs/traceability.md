@@ -160,7 +160,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 3.3 Releases removed from Discogs are kept | `resync_never_deletes` | Scenario | M1 | **covered** |
 | 3.4 Wantlist synced in the same pass, shown as a scope (P4) | `wantlist_is_a_scope` | Scenario | M1 | **covered** |
 | 3.5 Resync keeps what the user unticked and adds new tracks | `resyncing_keeps_what_the_user_unticked_and_adds_new_tracks` | Scenario | M0 | **covered** |
-| 4.1 Library list with facets and sort keys | `LibraryList` filters and sort | Vue + Store | M1 | planned (plain list covered) |
+| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`; `LibraryList` filters | Vue + Store | M1 | partly covered (store queries; UI in U6) |
 | 4.2 URL is state; Back works | `library_url_round_trip` | Vue | M1 | planned |
 | 4.3 Release page with tracklist and Discogs link (P3) | `ReleasePage` | Vue | M1 | planned |
 | 4.4 Bulk actions on a filter or a selection, offered only when valid | `bulk_hunt_by_filter`, eligibility invariant | Scenario + Invariant | M2, M4 | planned |

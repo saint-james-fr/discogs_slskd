@@ -9,7 +9,7 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 
 /** Commands */
 export const commands = {
-	listReleases: (options?: InvokeOptions) => __TAURI_INVOKE<ReleaseRow[]>("list_releases", undefined, options),
+	listReleases: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<ReleasePage>("list_releases", { request }, options),
 	getRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseView | null>("get_release", { releaseId }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
@@ -34,10 +34,41 @@ export type CommandError =
 /**  Something outside the app (Discogs) didn't answer; trying again later may work. */
 { code: "unavailable"; message: string } | { code: "internal"; message: string };
 
+export type Count<T> = {
+	value: T,
+	count: number,
+};
+
+/**  `start` names the decade by its first year: 1990 is 1990–1999. */
+export type DecadeDto = { kind: "of"; start: number } | { kind: "unknown" };
+
+/**  Counts per value, each under every filter but its own. */
+export type FacetsDto = {
+	scopes: Count<ScopeDto>[],
+	statuses: Count<StatusDto>[],
+	genres: Count<string>[],
+	decades: Count<DecadeDto>[],
+};
+
 export type FoldersDto = {
 	downloads: string,
 	incomplete: string,
 	library: string,
+};
+
+/**  First character of the artist: one letter A–Z, or anything else. */
+export type LetterDto = { kind: "alpha"; letter: string } | { kind: "other" };
+
+export type ListRequest = {
+	scope: ScopeDto | null,
+	status: StatusDto | null,
+	genre: string | null,
+	decade: DecadeDto | null,
+	letter: LetterDto | null,
+	text: string | null,
+	sort: SortDto,
+	offset: number,
+	limit: number,
 };
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
@@ -51,10 +82,18 @@ export type PreferencesDto = {
 
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
 
+export type ReleasePage = {
+	rows: ReleaseRow[],
+	total: number,
+	facets: FacetsDto,
+};
+
 export type ReleaseRow = {
 	id: number,
 	artist: string,
 	title: string,
+	year: number | null,
+	thumbUrl: string | null,
 	scope: ScopeDto,
 	status: StatusDto,
 	wanted: number,
@@ -63,6 +102,13 @@ export type ReleaseRow = {
 
 export type ReleaseView = {
 	release: ReleaseRow,
+	genres: string[],
+	styles: string[],
+	label: string | null,
+	catalogNumber: string | null,
+	format: string | null,
+	coverUrl: string | null,
+	discogsUrl: string | null,
 	tracks: TrackRow[],
 };
 
@@ -75,6 +121,8 @@ export type SettingsDto = {
 	onboardingDone: boolean,
 	preferences: PreferencesDto,
 };
+
+export type SortDto = "artist" | "title" | "year" | "added";
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "hunting" | "not_hunted";
 
@@ -116,7 +164,7 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 
 /** A handler for each generated command, keyed by its `commands` accessor. */
 export type MockCommandHandlers = {
-    listReleases: () => ReleaseRow[] | Promise<ReleaseRow[]>,
+    listReleases: (args: { request: ListRequest }) => ReleasePage | Promise<ReleasePage>,
     getRelease: (args: { releaseId: number }) => ReleaseView | null | Promise<ReleaseView | null>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,

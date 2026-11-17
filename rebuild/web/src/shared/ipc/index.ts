@@ -1,2 +1,2 @@
 export { commands, events } from "./bindings";
-export type { Notice, ReleaseRow, StatusDto } from "./bindings";
+export type { ListRequest, Notice, ReleasePage, ReleaseRow, StatusDto } from "./bindings";

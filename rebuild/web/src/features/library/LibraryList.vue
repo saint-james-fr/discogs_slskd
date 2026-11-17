@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/vue-query";
 
 import { releaseKeys } from "@/app/queries";
-import { commands, type StatusDto } from "@/shared/ipc";
+import { commands, type ListRequest, type StatusDto } from "@/shared/ipc";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
@@ -17,7 +17,19 @@ const status = {
   not_hunted: { label: "Not hunted", tone: "neutral" },
 } as const satisfies Record<StatusDto, { label: string; tone: PillTone }>;
 
-const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => commands.listReleases() });
+const firstPage: ListRequest = {
+  scope: null,
+  status: null,
+  genre: null,
+  decade: null,
+  letter: null,
+  text: null,
+  sort: "artist",
+  offset: 0,
+  limit: 200,
+};
+
+const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => commands.listReleases(firstPage) });
 </script>
 
 <template>
@@ -32,7 +44,7 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
       body="The app's store did not answer. Restart the app; if it happens again, the log says why."
     />
     <UiEmptyState
-      v-else-if="releases.data.value?.length === 0"
+      v-else-if="releases.data.value?.total === 0"
       icon="album"
       title="No releases yet"
       body="Releases from your Discogs collection and wantlist appear here."
@@ -47,7 +59,7 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
         </tr>
       </thead>
       <tbody>
-        <tr v-for="release in releases.data.value" :key="release.id">
+        <tr v-for="release in releases.data.value?.rows" :key="release.id">
           <td>{{ release.artist }}</td>
           <td>{{ release.title }}</td>
           <td>{{ release.filed }}/{{ release.wanted }}</td>

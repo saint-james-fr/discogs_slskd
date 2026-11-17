@@ -41,6 +41,10 @@ bindings:
 bench-claim:
     cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
 
+# The library list over 50k releases against its release-build budget (50 ms per query with facets).
+bench-list:
+    cargo test -q -p dss-core --release --test library_list listing_stays_fast -- --nocapture
+
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check bench-claim
+verify-release: check bench-claim bench-list
     cargo deny check advisories

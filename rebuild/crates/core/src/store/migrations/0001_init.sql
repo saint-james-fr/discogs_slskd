@@ -6,7 +6,7 @@ CREATE TABLE releases (
     artist        TEXT NOT NULL,
     title         TEXT NOT NULL,
     year          INTEGER CHECK (year BETWEEN 1 AND 9999),
-    -- JSON arrays of strings, so json_each can filter and count them.
+    -- JSON arrays of strings; `release_genres` holds the genres as rows for filtering.
     genres        TEXT NOT NULL CHECK (json_type(genres) = 'array'),
     styles        TEXT NOT NULL CHECK (json_type(styles) = 'array'),
     label         TEXT,
@@ -19,8 +19,34 @@ CREATE TABLE releases (
     tracklist_fetched INTEGER NOT NULL CHECK (tracklist_fetched IN (0, 1)),
     hunt          TEXT NOT NULL CHECK (hunt IN ('not_hunted', 'hunting')),
     hunting_since INTEGER,
+    -- The rollup (`Rollup::of`) and the status it labels, written with every save so the library can filter,
+    -- count and page 50k releases without aggregating their tracks.
+    track_count           INTEGER NOT NULL CHECK (track_count >= 0),
+    wanted_count          INTEGER NOT NULL CHECK (wanted_count BETWEEN 0 AND track_count),
+    filed_count           INTEGER NOT NULL CHECK (filed_count BETWEEN 0 AND track_count),
+    wanted_missing_count  INTEGER NOT NULL CHECK (wanted_missing_count BETWEEN 0 AND wanted_count),
+    active_transfer_count INTEGER NOT NULL CHECK (active_transfer_count >= 0),
+    status        TEXT NOT NULL CHECK (status IN
+        ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'hunting', 'not_hunted')),
     CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL))
 ) STRICT;
+
+-- One per sort key, each ending in id so paging is stable.
+CREATE INDEX releases_by_artist ON releases (artist COLLATE NOCASE, title COLLATE NOCASE, id);
+CREATE INDEX releases_by_title ON releases (title COLLATE NOCASE, artist COLLATE NOCASE, id);
+CREATE INDEX releases_by_year ON releases (year IS NULL, year DESC, artist COLLATE NOCASE, id);
+CREATE INDEX releases_by_added ON releases (added_at IS NULL, added_at DESC, artist COLLATE NOCASE, id);
+CREATE INDEX releases_by_status ON releases (status);
+
+-- `releases.genres` as rows, written with every save that changes them: the genre filter and facet read this
+-- instead of parsing JSON on every release.
+CREATE TABLE release_genres (
+    genre      TEXT NOT NULL,
+    release_id INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+    PRIMARY KEY (genre, release_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX release_genres_by_release ON release_genres (release_id);
 
 CREATE TABLE tracks (
     release_id    INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
@@ -88,7 +114,9 @@ CREATE TRIGGER releases_fts_delete AFTER DELETE ON releases BEGIN
     INSERT INTO releases_fts (releases_fts, rowid, artist, title) VALUES ('delete', old.id, old.artist, old.title);
 END;
 
-CREATE TRIGGER releases_fts_update AFTER UPDATE OF artist, title ON releases BEGIN
+-- Saves rewrite the whole header, so the trigger checks the values actually changed.
+CREATE TRIGGER releases_fts_update AFTER UPDATE OF artist, title ON releases
+WHEN old.artist IS NOT new.artist OR old.title IS NOT new.title BEGIN
     INSERT INTO releases_fts (releases_fts, rowid, artist, title) VALUES ('delete', old.id, old.artist, old.title);
     INSERT INTO releases_fts (rowid, artist, title) VALUES (new.id, new.artist, new.title);
 END;

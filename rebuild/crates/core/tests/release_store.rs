@@ -201,13 +201,25 @@ proptest! {
     }
 
     #[test]
-    fn rollup_query_agrees_with_rollup_of(releases in prop::collection::vec(any::<u8>(), 1..6)
+    fn stored_rollup_agrees_with_rollup_of(releases in prop::collection::vec(any::<u8>(), 1..6)
         .prop_flat_map(|seeds| (1..=i64::try_from(seeds.len()).unwrap()).map(release).collect::<Vec<_>>()))
     {
         let mut conn = open_in_memory().unwrap();
         for release in &releases {
             save_new(&mut conn, release);
         }
+        // Then every release changes once, so the rollup is checked after updates too.
+        let releases: Vec<Release> = releases
+            .into_iter()
+            .map(|before| {
+                let mut after = before.clone();
+                if let Some(track) = after.tracks.first_mut() {
+                    track.wanted = !track.wanted;
+                }
+                save_release(&conn, Some(&before), &after).unwrap();
+                after
+            })
+            .collect();
         let summaries = list_summaries(&conn).unwrap();
         prop_assert_eq!(summaries.len(), releases.len());
         for summary in summaries {
@@ -218,7 +230,7 @@ proptest! {
 }
 
 #[test]
-fn an_unchanged_save_writes_nothing_and_one_change_writes_one_row() {
+fn an_unchanged_save_writes_nothing_and_a_track_change_writes_the_track_and_the_rollup() {
     let mut conn = open_in_memory().unwrap();
     let release = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["A1", "A2", "A3"])
@@ -234,7 +246,16 @@ fn an_unchanged_save_writes_nothing_and_one_change_writes_one_row() {
     let mut changed = release.clone();
     changed.tracks[1].wanted = false;
     save_release(&conn, Some(&release), &changed).unwrap();
-    assert_eq!(conn.total_changes(), before + 1);
+    assert_eq!(conn.total_changes(), before + 2);
+
+    let mut renamed = changed.clone();
+    renamed.catalog.label = Some("Warp".into());
+    save_release(&conn, Some(&changed), &renamed).unwrap();
+    assert_eq!(
+        conn.total_changes(),
+        before + 3,
+        "the search index is left alone"
+    );
 }
 
 #[test]
