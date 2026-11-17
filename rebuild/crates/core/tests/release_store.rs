@@ -4,8 +4,9 @@
 use std::time::Duration;
 
 use domain::{
-    DiscogsId, FailureReason, FileId, HuntState, PeerName, Position, Release, ReleaseBuilder,
-    ReleaseId, Rollup, Scope, Timestamp, Track, TrackOutcome, Transfer, TransferId, TransferState,
+    Catalog, DiscogsId, FailureReason, FileId, HuntState, PeerName, Position, Release,
+    ReleaseBuilder, ReleaseId, Rollup, Scope, Timestamp, Track, TrackOutcome, Transfer, TransferId,
+    TransferState,
 };
 use dss_core::release::list_summaries;
 use dss_core::store::open_in_memory;
@@ -23,6 +24,38 @@ fn scope() -> impl Strategy<Value = Scope> {
         Just(Scope::Wantlist),
         Just(Scope::Other)
     ]
+}
+
+fn catalog() -> impl Strategy<Value = Catalog> {
+    let optional = || prop::option::of(text());
+    (
+        (text(), text(), prop::option::of(1..=9999_u16)),
+        (
+            prop::collection::vec(text(), 0..3),
+            prop::collection::vec(text(), 0..3),
+        ),
+        (optional(), optional(), optional(), optional(), optional()),
+    )
+        .prop_map(
+            |(
+                (artist, title, year),
+                (genres, styles),
+                (label, catalog_number, format, cover_url, thumb_url),
+            )| {
+                Catalog {
+                    artist,
+                    title,
+                    year,
+                    genres,
+                    styles,
+                    label,
+                    catalog_number,
+                    format,
+                    cover_url,
+                    thumb_url,
+                }
+            },
+        )
 }
 
 fn timestamp() -> impl Strategy<Value = Timestamp> {
@@ -82,64 +115,68 @@ fn track_seed() -> impl Strategy<Value = TrackSeed> {
 fn release(id: i64) -> impl Strategy<Value = Release> {
     (
         prop::option::of(1..1_000_000_i64),
-        text(),
-        text(),
+        catalog(),
         scope(),
+        prop::option::of(timestamp()),
+        any::<bool>(),
         prop::option::of(timestamp()),
         prop::collection::vec(track_seed(), 6),
     )
-        .prop_map(move |(discogs, artist, title, scope, hunting, seeds)| {
-            let mut tracks = Vec::new();
-            let mut transfers: Vec<Transfer> = Vec::new();
-            for (index, (present, title, duration, wanted, outcome, seeded)) in
-                seeds.into_iter().enumerate()
-            {
-                if !present {
-                    continue;
-                }
-                let position = Position(format!("P{index}"));
-                let filed = outcome.is_filed();
-                let mut active = false;
-                for (k, (peer, state)) in seeded.into_iter().enumerate() {
-                    let state = if state.is_active() && (filed || active) {
-                        TransferState::Completed
-                    } else {
-                        state
-                    };
-                    active |= state.is_active();
-                    transfers.push(Transfer {
-                        id: TransferId(format!("{id}-{index}-{k}")),
-                        track: position.clone(),
-                        peer: PeerName(peer),
-                        state,
+        .prop_map(
+            move |(discogs, catalog, scope, added_at, fetched, hunting, seeds)| {
+                let mut tracks = Vec::new();
+                let mut transfers: Vec<Transfer> = Vec::new();
+                for (index, (present, title, duration, wanted, outcome, seeded)) in
+                    seeds.into_iter().enumerate()
+                {
+                    if !present {
+                        continue;
+                    }
+                    let position = Position(format!("P{index}"));
+                    let filed = outcome.is_filed();
+                    let mut active = false;
+                    for (k, (peer, state)) in seeded.into_iter().enumerate() {
+                        let state = if state.is_active() && (filed || active) {
+                            TransferState::Completed
+                        } else {
+                            state
+                        };
+                        active |= state.is_active();
+                        transfers.push(Transfer {
+                            id: TransferId(format!("{id}-{index}-{k}")),
+                            track: position.clone(),
+                            peer: PeerName(peer),
+                            state,
+                        });
+                    }
+                    tracks.push(Track {
+                        position,
+                        title,
+                        duration: duration.map(|ms| Duration::from_millis(u64::from(ms))),
+                        wanted,
+                        outcome,
                     });
                 }
-                tracks.push(Track {
-                    position,
-                    title,
-                    duration: duration.map(|ms| Duration::from_millis(u64::from(ms))),
-                    wanted,
-                    outcome,
-                });
-            }
-            let something_missing = tracks
-                .iter()
-                .any(|track| track.wanted && !track.outcome.is_filed());
-            let hunt = match hunting {
-                Some(since) if something_missing => HuntState::Hunting { since },
-                _ => HuntState::NotHunted,
-            };
-            Release {
-                id: ReleaseId(id),
-                discogs: discogs.map(|n| DiscogsId(n * 100 + id)),
-                artist,
-                title,
-                scope,
-                hunt,
-                tracks,
-                transfers,
-            }
-        })
+                let something_missing = tracks
+                    .iter()
+                    .any(|track| track.wanted && !track.outcome.is_filed());
+                let hunt = match hunting {
+                    Some(since) if something_missing => HuntState::Hunting { since },
+                    _ => HuntState::NotHunted,
+                };
+                Release {
+                    id: ReleaseId(id),
+                    discogs: discogs.map(|n| DiscogsId(n * 100 + id)),
+                    tracklist_fetched: fetched || !tracks.is_empty(),
+                    catalog,
+                    scope,
+                    added_at,
+                    hunt,
+                    tracks,
+                    transfers,
+                }
+            },
+        )
 }
 
 fn save_new(conn: &mut Connection, release: &Release) {
@@ -210,8 +247,8 @@ fn unknown_release_loads_as_none() {
 fn search_index_follows_renames_and_ignores_accents() {
     let mut conn = open_in_memory().unwrap();
     let mut release = ReleaseBuilder::new(ReleaseId(1)).build().unwrap();
-    release.artist = "Björk".into();
-    release.title = "Homogenic".into();
+    release.catalog.artist = "Björk".into();
+    release.catalog.title = "Homogenic".into();
     save_new(&mut conn, &release);
 
     let matches = |conn: &Connection, query: &str| -> i64 {
@@ -225,7 +262,7 @@ fn search_index_follows_renames_and_ignores_accents() {
     assert_eq!(matches(&conn, "bjork"), 1);
 
     let mut renamed = release.clone();
-    renamed.title = "Vespertine".into();
+    renamed.catalog.title = "Vespertine".into();
     save_release(&conn, Some(&release), &renamed).unwrap();
     assert_eq!(matches(&conn, "homogenic"), 0);
     assert_eq!(matches(&conn, "vespertine"), 1);

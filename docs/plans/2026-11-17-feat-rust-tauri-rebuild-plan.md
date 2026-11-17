@@ -184,7 +184,7 @@ Decided when M1 started (2026-11-17):
 
 ### M1-U4. Sync jobs
 
-- `DiscogsSync { full }`: collection pages newest first, stopping at the first page with nothing new unless `full`, then the wantlist the same way; each item goes through `App::list_release`. `FetchRelease` runs through `handle` with `ReleaseFetched`. Discogs jobs share one slot group of 1.
+- `DiscogsSync { full }`: collection pages newest first, stopping at the first page with nothing new unless `full`, then the wantlist the same way; each item goes through `App::list_release`. A full sync also fetches every known release's tracklist again, which is how a tracklist Discogs changed reaches the app (scenario `full_sync_refreshes_tracklists`). `FetchRelease` runs through `handle` with `ReleaseFetched`. Discogs jobs share one slot group of 1.
 - The executor dispatches every payload; slskd and filesystem payloads stay recorded until M2–M3. Launch enqueues an incremental sync when onboarding is done (3.1).
 - **Done when:** scenarios `onboarding_then_first_full_sync`, `launch_sync_adds_only_new_releases`, `full_sync_walks_every_page`, `resync_never_deletes`, `wantlist_is_a_scope`, `discogs_actions_need_a_token` pass.
 

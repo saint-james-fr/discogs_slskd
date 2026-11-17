@@ -1,35 +1,27 @@
-//! `just scratch`: seeded releases and the job runner with recorded ports, in `rebuild/data/scratch`.
+//! `just scratch`: seeded releases and the job runner against `FakeDiscogs`, in `rebuild/data/scratch`.
 
 use std::sync::Arc;
 
-use dss_core::App;
 use dss_core::jobs::{Origin, RunnerConfig};
 use dss_core::release::list_summaries;
-use dss_testkit::{PendingPorts, release};
+use dss_core::{App, Executor};
+use dss_testkit::{FakeDiscogs, RecordedEngine, release};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 pub(crate) async fn run(app: App, cancel: CancellationToken) {
-    if let Err(failure) = seed(&app).await {
+    let discogs = Arc::new(FakeDiscogs::default());
+    if let Err(failure) = seed(&app, &discogs).await {
         error!(%failure, "seeding scratch releases failed");
     }
-    let (executor, mut ran) = PendingPorts::new();
+    let executor = Executor::new(app.clone(), discogs, Arc::new(RecordedEngine));
     let runner = app.runner(Arc::new(executor), RunnerConfig::default());
-    let log = tokio::spawn(async move {
-        while let Some(payload) = ran.recv().await {
-            info!(?payload, "scratch job recorded");
-        }
-    });
     if let Err(failure) = runner.run(cancel).await {
         error!(%failure, "scratch job runner stopped");
     }
-    log.abort();
 }
 
-async fn seed(app: &App) -> anyhow::Result<()> {
-    if !app.read(list_summaries).await?.is_empty() {
-        return Ok(());
-    }
+async fn seed(app: &App, discogs: &FakeDiscogs) -> anyhow::Result<()> {
     let fixtures = [
         release(
             1001,
@@ -43,8 +35,14 @@ async fn seed(app: &App) -> anyhow::Result<()> {
         ),
         release(1003, "Boards of Canada - Geogaddi", &["1", "2", "3"]),
     ];
+    for fixture in &fixtures {
+        discogs.add(fixture);
+    }
+    if !app.read(list_summaries).await?.is_empty() {
+        return Ok(());
+    }
     for fixture in fixtures {
-        app.sync_release(fixture, Origin::Auto).await?;
+        app.list_release(fixture.listed, Origin::Background).await?;
     }
     info!("seeded scratch releases");
     Ok(())

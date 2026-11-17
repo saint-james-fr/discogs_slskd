@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::release::Release;
+use crate::release::{Release, Scope};
 use crate::values::{DiscogsId, Position, ReleaseId, Timestamp, TransferId};
 
 /// What `decide` needs besides the release. No clock call happens inside the domain.
@@ -21,6 +21,11 @@ pub struct Decision {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum JobPayload {
+    /// The tracklist, which collection and wantlist pages don't carry.
+    FetchRelease {
+        release: ReleaseId,
+        discogs: DiscogsId,
+    },
     ReleaseSearch {
         release: ReleaseId,
     },
@@ -34,10 +39,16 @@ pub enum JobPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum History {
-    Synced {
+    /// First seen on a Discogs list, or moved to another scope.
+    Listed {
+        scope: Scope,
+    },
+    TracklistFetched {
         added: Vec<Position>,
         removed: Vec<Position>,
     },
+    /// Discogs changed the artist, title, other metadata or the date added.
+    CatalogChanged,
     TrackWantedChanged {
         position: Position,
         wanted: bool,
@@ -80,7 +91,9 @@ impl Decision {
 impl JobPayload {
     pub fn release(&self) -> ReleaseId {
         match self {
-            Self::ReleaseSearch { release } | Self::CancelTransfers { release, .. } => *release,
+            Self::FetchRelease { release, .. }
+            | Self::ReleaseSearch { release }
+            | Self::CancelTransfers { release, .. } => *release,
         }
     }
 }

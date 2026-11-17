@@ -5,7 +5,7 @@ use dss_testkit::{World, release};
 #[test]
 fn synced_release_is_listed_with_every_track_wanted_then_unticking_shows_at_once() {
     let mut w = World::new();
-    let id = w.sync(release(
+    let id = w.sync(&release(
         1001,
         "Broadcast - Tender Buttons",
         &["1", "2", "3"],
@@ -24,7 +24,12 @@ fn synced_release_is_listed_with_every_track_wanted_then_unticking_shows_at_once
     assert!(!view.tracks[1].wanted);
     assert_eq!(
         w.notices(),
-        [Notice::ReleaseChanged(id), Notice::ReleaseChanged(id)]
+        [
+            Notice::ReleaseChanged(id),
+            Notice::ReleaseChanged(id),
+            Notice::ReleaseChanged(id)
+        ],
+        "listed, tracklist fetched, unticked"
     );
     assert_eq!(
         w.history(id).last(),
@@ -36,26 +41,23 @@ fn synced_release_is_listed_with_every_track_wanted_then_unticking_shows_at_once
 }
 
 #[test]
-fn resyncing_keeps_what_the_user_unticked_and_adds_new_tracks() {
+fn listing_again_keeps_what_the_user_unticked_and_fetches_nothing() {
     let mut w = World::new();
-    let id = w.sync(release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
+    let id = w.sync(&release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
     w.user().untick(id, "1").unwrap();
 
-    let again = w.sync(release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let again = w.sync(&release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
 
     assert_eq!(again, id);
     let wanted: Vec<_> = w.view(id).tracks.iter().map(|track| track.wanted).collect();
-    assert_eq!(wanted, [false, true, true]);
+    assert_eq!(wanted, [false, true]);
+    assert_eq!(w.run_until_idle(), []);
 }
 
 #[test]
 fn unticking_every_track_leaves_nothing_wanted() {
     let mut w = World::new();
-    let id = w.sync(release(7, "Stereolab - Dots and Loops", &["A1", "A2"]));
+    let id = w.sync(&release(7, "Stereolab - Dots and Loops", &["A1", "A2"]));
 
     w.user().untick(id, "A1").unwrap();
     w.user().untick(id, "A2").unwrap();

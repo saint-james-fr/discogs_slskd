@@ -5,7 +5,7 @@ use dss_testkit::{World, release};
 #[test]
 fn hunting_a_release_runs_its_search_once() {
     let mut w = World::new();
-    let id = w.sync(release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
+    let id = w.sync(&release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
 
     w.user().hunt(id).unwrap();
     w.user().hunt(id).unwrap();
@@ -21,7 +21,7 @@ fn hunting_a_release_runs_its_search_once() {
 #[test]
 fn a_release_with_nothing_wanted_cannot_be_hunted() {
     let mut w = World::new();
-    let id = w.sync(release(7, "Stereolab - Dots and Loops", &["A1"]));
+    let id = w.sync(&release(7, "Stereolab - Dots and Loops", &["A1"]));
     w.user().untick(id, "A1").unwrap();
 
     let result = w.user().hunt(id);

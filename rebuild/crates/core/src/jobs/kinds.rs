@@ -15,15 +15,23 @@ pub(super) struct JobMeta {
     pub(super) max_attempts: u32,
 }
 
+const DISCOGS: &str = "discogs";
 const SEARCH: &str = "search";
 const TRANSFER: &str = "transfer";
 
-/// Concurrent runs per slot group (slskd allows two searches at once). Read by the claim query, so a change
-/// here applies to rows already queued.
-pub(super) const SLOT_GROUPS: [(&str, u32); 2] = [(SEARCH, 2), (TRANSFER, 4)];
+/// Concurrent runs per slot group (slskd allows two searches at once; Discogs allows 60 requests a minute, which
+/// one run at a time with the client's pacing respects). Read by the claim query, so a change here applies to rows
+/// already queued.
+pub(super) const SLOT_GROUPS: [(&str, u32); 3] = [(DISCOGS, 1), (SEARCH, 2), (TRANSFER, 4)];
 
 pub(super) fn meta(payload: &JobPayload) -> JobMeta {
     match payload {
+        JobPayload::FetchRelease { release, .. } => JobMeta {
+            slot_group: DISCOGS,
+            serial_key: None,
+            dedupe_key: Some(format!("fetch-release:{}", release.0)),
+            max_attempts: 5,
+        },
         JobPayload::ReleaseSearch { release } => JobMeta {
             slot_group: SEARCH,
             serial_key: None,
@@ -41,13 +49,17 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
 
 #[cfg(test)]
 mod tests {
-    use domain::ReleaseId;
+    use domain::{DiscogsId, ReleaseId};
 
     use super::*;
 
     #[test]
     fn every_job_kind_belongs_to_a_slot_group() {
         let payloads = [
+            JobPayload::FetchRelease {
+                release: ReleaseId(1),
+                discogs: DiscogsId(1),
+            },
             JobPayload::ReleaseSearch {
                 release: ReleaseId(1),
             },

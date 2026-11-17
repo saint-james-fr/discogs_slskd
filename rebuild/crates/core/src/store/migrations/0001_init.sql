@@ -5,7 +5,18 @@ CREATE TABLE releases (
     discogs_id    INTEGER UNIQUE,
     artist        TEXT NOT NULL,
     title         TEXT NOT NULL,
+    year          INTEGER CHECK (year BETWEEN 1 AND 9999),
+    -- JSON arrays of strings, so json_each can filter and count them.
+    genres        TEXT NOT NULL CHECK (json_type(genres) = 'array'),
+    styles        TEXT NOT NULL CHECK (json_type(styles) = 'array'),
+    label         TEXT,
+    catalog_number TEXT,
+    format        TEXT,
+    cover_url     TEXT,
+    thumb_url     TEXT,
     scope         TEXT NOT NULL CHECK (scope IN ('collection', 'wantlist', 'other')),
+    added_at      INTEGER,
+    tracklist_fetched INTEGER NOT NULL CHECK (tracklist_fetched IN (0, 1)),
     hunt          TEXT NOT NULL CHECK (hunt IN ('not_hunted', 'hunting')),
     hunting_since INTEGER,
     CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL))

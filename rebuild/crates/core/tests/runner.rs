@@ -5,13 +5,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use domain::{Input, JobPayload, ReleaseId, Timestamp, TransferId};
+use domain::{Input, JobPayload, ReleaseBuilder, ReleaseId, Timestamp, TransferId};
 use dss_core::App;
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::jobs::{Claim, ClaimedJob, JobError, JobExecutor, Origin, RunnerConfig};
 use dss_core::store::{Writer, open_in_memory};
-use dss_core::testing::{enqueue, with_connection};
-use dss_testkit::release;
+use dss_core::testing::{enqueue, save_release, with_connection};
 use tokio::sync::{Barrier, mpsc};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -159,7 +158,7 @@ impl JobExecutor for PanicsOnSearch {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match job.payload {
             JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
-            JobPayload::CancelTransfers { .. } => Ok(()),
+            JobPayload::FetchRelease { .. } | JobPayload::CancelTransfers { .. } => Ok(()),
         }
     }
 }
@@ -189,7 +188,7 @@ impl JobExecutor for PanicsOnSearchReportsCancel {
     async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
         match job.payload {
             JobPayload::ReleaseSearch { .. } => panic!("parser bug"),
-            payload @ JobPayload::CancelTransfers { .. } => {
+            payload @ (JobPayload::FetchRelease { .. } | JobPayload::CancelTransfers { .. }) => {
                 self.finished.send(payload).unwrap();
                 Ok(())
             }
@@ -287,8 +286,9 @@ async fn the_running_loop_wakes_on_new_work_and_on_due_time() {
         tokio::spawn(async move { runner.run(cancel_token).await })
     };
 
-    let id = app
-        .sync_release(release(42, "Artist - Album", &["A1"]), Origin::Auto)
+    let id = ReleaseId(1);
+    let release = ReleaseBuilder::new(id).tracks(&["A1"]).build().unwrap();
+    with_connection(&app, move |conn| save_release(conn, None, &release))
         .await
         .unwrap();
     app.handle(id, Input::HuntRelease, Origin::User)

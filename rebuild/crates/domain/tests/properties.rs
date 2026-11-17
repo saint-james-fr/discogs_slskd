@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use domain::{
-    Context, DiscogsId, FileId, Input, JobPayload, Position, Release, ReleaseBuilder, ReleaseId,
-    Scope, SyncedRelease, SyncedTrack, Timestamp, TrackOutcome, TransferState, decide,
+    Catalog, Context, DiscogsId, FetchedRelease, FetchedTrack, FileId, Input, JobPayload,
+    ListedRelease, Position, Release, ReleaseBuilder, ReleaseId, Scope, Timestamp, TrackOutcome,
+    TransferState, decide,
 };
 use proptest::prelude::*;
 
@@ -80,19 +81,35 @@ fn release_strategy() -> impl Strategy<Value = Release> {
         })
 }
 
-fn synced(positions: impl IntoIterator<Item = String>, wantlist: bool) -> Input {
-    Input::ReleaseSynced(Box::new(SyncedRelease {
-        discogs: DiscogsId(42),
+fn catalog(renamed: bool) -> Catalog {
+    Catalog {
         artist: "Artist".into(),
-        title: "Album".into(),
-        scope: if wantlist {
-            Scope::Wantlist
+        title: if renamed {
+            "Album (Remastered)"
         } else {
-            Scope::Collection
-        },
+            "Album"
+        }
+        .into(),
+        ..Catalog::default()
+    }
+}
+
+fn listed(scope: Scope, renamed: bool) -> Input {
+    Input::ReleaseListed(Box::new(ListedRelease {
+        discogs: DiscogsId(42),
+        scope,
+        catalog: catalog(renamed),
+        added_at: Some(Timestamp(7)),
+    }))
+}
+
+fn fetched(positions: impl IntoIterator<Item = String>) -> Input {
+    Input::ReleaseFetched(Box::new(FetchedRelease {
+        discogs: DiscogsId(42),
+        catalog: catalog(false),
         tracks: positions
             .into_iter()
-            .map(|position| SyncedTrack {
+            .map(|position| FetchedTrack {
                 title: format!("Track {position}"),
                 position: Position(position),
                 duration: Some(Duration::from_mins(3)),
@@ -109,8 +126,8 @@ fn malformed_sync_strategy() -> impl Strategy<Value = Input> {
     )
         .prop_flat_map(|(index, blank)| {
             prop_oneof![
-                Just(synced([position(index), position(index)], false)),
-                Just(synced([position(index), blank], false)),
+                Just(fetched([position(index), position(index)])),
+                Just(fetched([position(index), blank])),
             ]
         })
 }
@@ -124,17 +141,22 @@ fn input_strategy() -> impl Strategy<Value = Input> {
         }),
         Just(Input::HuntRelease),
         (
-            prop::collection::vec(any::<bool>(), POSITIONS),
-            prop::bool::weighted(0.1)
+            prop_oneof![
+                Just(Scope::Collection),
+                Just(Scope::Wantlist),
+                Just(Scope::Other)
+            ],
+            any::<bool>()
         )
-            .prop_map(|(keep, wantlist)| {
-                let kept = keep
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, kept)| **kept)
-                    .map(|(index, _)| position(index));
-                synced(kept, wantlist)
-            }),
+            .prop_map(|(scope, renamed)| listed(scope, renamed)),
+        prop::collection::vec(any::<bool>(), POSITIONS).prop_map(|keep| {
+            let kept = keep
+                .iter()
+                .enumerate()
+                .filter(|(_, kept)| **kept)
+                .map(|(index, _)| position(index));
+            fetched(kept)
+        }),
     ]
 }
 
@@ -142,6 +164,10 @@ fn input_strategy() -> impl Strategy<Value = Input> {
 fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), TestCaseError> {
     prop_assert_eq!(job.release(), before.id);
     match job {
+        JobPayload::FetchRelease { discogs, .. } => {
+            prop_assert!(!after.tracklist_fetched, "fetched a tracklist twice");
+            prop_assert_eq!(Some(*discogs), after.discogs);
+        }
         JobPayload::ReleaseSearch { .. } => {
             prop_assert!(
                 after.wanted_missing().next().is_some(),
@@ -189,7 +215,7 @@ proptest! {
             prop_assert_eq!(decision.release.check_invariants(), Ok(()));
             prop_assert_eq!(decision.release.id, release.id);
 
-            if !decision.is_noop(&release) {
+            if decision.release != release {
                 prop_assert!(!decision.history.is_empty(), "a state change without history");
             }
 

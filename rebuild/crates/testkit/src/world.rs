@@ -1,45 +1,27 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{History, Input, JobPayload, Position, ReleaseId, SyncedRelease, Timestamp};
+use domain::{History, Input, JobPayload, Position, ReleaseId, Timestamp};
 use dss_core::clock::{Clock, ManualClock};
-use dss_core::jobs::{ClaimedJob, JobError, JobExecutor, Origin, Runner, RunnerConfig};
+use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
     HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
 };
 use dss_core::store::{StoreError, Writer, open_in_memory};
-use dss_core::{App, Notice};
+use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::fakes::{FakeDiscogs, Recorded, RecordedEngine};
+use crate::fixtures::DiscogsRelease;
 use crate::timeline::Timeline;
+
+type WorldExecutor = Recorded<Executor<FakeDiscogs, RecordedEngine>>;
 
 /// 2026-01-01T00:00:00Z: scenarios start at a fixed instant so timelines are reproducible.
 const START: Timestamp = Timestamp(1_767_225_600_000);
-
-/// Stands in for the slskd, Discogs and filesystem ports until they exist (M1–M3): jobs that would use them
-/// are recorded and succeed.
-#[derive(Debug)]
-pub struct PendingPorts {
-    ran: mpsc::UnboundedSender<JobPayload>,
-}
-
-impl PendingPorts {
-    /// The executor, and the payloads of the jobs it ran.
-    pub fn new() -> (Self, mpsc::UnboundedReceiver<JobPayload>) {
-        let (ran, payloads) = mpsc::unbounded_channel();
-        (Self { ran }, payloads)
-    }
-}
-
-impl JobExecutor for PendingPorts {
-    async fn execute(&self, job: ClaimedJob) -> Result<(), JobError> {
-        // The receiver lives in the World that owns this executor.
-        drop(self.ran.send(job.payload));
-        Ok(())
-    }
-}
 
 /// One app instance with fakes, driven step by step. Assert on what the user sees: `view`, `list`,
 /// `notices`, `history`.
@@ -48,7 +30,8 @@ pub struct World {
     runtime: Runtime,
     app: App,
     clock: Arc<ManualClock>,
-    runner: Runner<PendingPorts>,
+    discogs: Arc<FakeDiscogs>,
+    runner: Runner<WorldExecutor>,
     ran: mpsc::UnboundedReceiver<JobPayload>,
     notices: broadcast::Receiver<Notice>,
     seen: Vec<Notice>,
@@ -70,13 +53,19 @@ impl World {
             Writer::spawn(open_in_memory().expect("in-memory store")).expect("writer thread");
         let clock = Arc::new(ManualClock::new(START));
         let app = App::new(writer, Arc::clone(&clock) as Arc<dyn Clock>);
-        let (executor, ran) = PendingPorts::new();
+        let discogs = Arc::new(FakeDiscogs::default());
+        let (executor, ran) = Recorded::new(Executor::new(
+            app.clone(),
+            Arc::clone(&discogs),
+            Arc::new(RecordedEngine),
+        ));
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
         Self {
             runtime,
             app,
             clock,
+            discogs,
             runner,
             ran,
             notices,
@@ -89,21 +78,29 @@ impl World {
         &self.app
     }
 
-    /// What a Discogs collection sync does for one release.
-    pub fn sync(&mut self, synced: SyncedRelease) -> ReleaseId {
-        let name = format!("{} - {}", synced.artist, synced.title);
+    pub fn discogs(&self) -> &FakeDiscogs {
+        &self.discogs
+    }
+
+    /// What a Discogs sync does for one release: Discogs knows it, a page lists it, and the queue drains (which
+    /// fetches its tracklist the first time).
+    pub fn sync(&mut self, release: &DiscogsRelease) -> ReleaseId {
+        self.discogs.add(release);
+        let listed = &release.listed;
+        let name = format!("{} - {}", listed.catalog.artist, listed.catalog.title);
         let before = self.history_rows();
         let id = self
             .runtime
-            .block_on(self.app.sync_release(synced, Origin::Auto))
-            .expect("sync_release");
+            .block_on(self.app.list_release(listed.clone(), Origin::Background))
+            .expect("list_release");
         self.timeline.record(
             self.clock.now(),
             "discogs",
-            format!("synced {name:?} as release {}", id.0),
+            format!("listed {name:?} as release {}", id.0),
         );
         let committed = self.history_rows() > before;
         self.check_notices(id, committed);
+        self.run_until_idle();
         id
     }
 
@@ -137,11 +134,30 @@ impl World {
         result
     }
 
-    /// Runs due jobs one at a time until none may run. Returns what ran.
+    /// Runs due jobs one at a time until none may run. Returns what ran. Jobs report through `handle`, so every
+    /// release whose history grew must have been announced, and no other.
     pub fn run_until_idle(&mut self) -> Vec<JobPayload> {
+        let before = self.history_by_release();
         self.runtime
             .block_on(self.runner.run_until_idle())
             .expect("job runner");
+        let after = self.history_by_release();
+        let committed: BTreeSet<ReleaseId> = after
+            .iter()
+            .filter(|(release, rows)| before.get(*release) != Some(*rows))
+            .map(|(release, _)| *release)
+            .collect();
+        let announced: BTreeSet<ReleaseId> = self
+            .drain_notices()
+            .into_iter()
+            .map(|Notice::ReleaseChanged(release)| release)
+            .collect();
+        assert_eq!(
+            announced,
+            committed,
+            "jobs announce the releases they changed, and only those\n{}",
+            self.timeline.render()
+        );
         let mut ran = Vec::new();
         while let Ok(payload) = self.ran.try_recv() {
             self.timeline
@@ -194,13 +210,31 @@ impl World {
         })
     }
 
-    fn check_notices(&mut self, release: ReleaseId, committed: bool) {
+    fn history_by_release(&self) -> BTreeMap<ReleaseId, i64> {
+        self.read(|conn| {
+            let mut statement = conn
+                .prepare("SELECT release_id, count(*) FROM release_history GROUP BY release_id")?;
+            let rows = statement
+                .query_map([], |row| Ok((ReleaseId(row.get(0)?), row.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Takes every notice sent since the last check and records it, in order.
+    fn drain_notices(&mut self) -> Vec<Notice> {
         let mut sent = Vec::new();
         while let Ok(notice) = self.notices.try_recv() {
             self.timeline
                 .record(self.clock.now(), "notice", format!("{notice:?}"));
             sent.push(notice);
         }
+        self.seen.extend(sent.iter().cloned());
+        sent
+    }
+
+    fn check_notices(&mut self, release: ReleaseId, committed: bool) {
+        let sent = self.drain_notices();
         let expected = if committed {
             vec![Notice::ReleaseChanged(release)]
         } else {
@@ -212,7 +246,6 @@ impl World {
             "every committed change announces itself exactly once, and nothing else does\n{}",
             self.timeline.render()
         );
-        self.seen.extend(sent);
     }
 }
 

@@ -1,14 +1,15 @@
 use std::collections::HashSet;
 
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
-use crate::input::{Input, SyncedRelease};
+use crate::input::{FetchedRelease, Input, ListedRelease};
 use crate::release::{HuntState, Release, Scope, Track, TrackOutcome};
-use crate::values::Position;
+use crate::values::{DiscogsId, Position};
 
 /// All acquisition rules. Pure: the same release, input and context always give the same decision.
 pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision, Rejected> {
     let decision = match input {
-        Input::ReleaseSynced(synced) => sync(release, &synced),
+        Input::ReleaseListed(listed) => list(release, &listed),
+        Input::ReleaseFetched(fetched) => fetch(release, &fetched),
         Input::SetTrackWanted { position, wanted } => set_track_wanted(release, &position, wanted),
         Input::HuntRelease => hunt(release, ctx),
     }?;
@@ -39,9 +40,19 @@ fn end_hunt_when_nothing_is_missing(mut decision: Decision) -> Decision {
     decision
 }
 
-fn check_tracklist(synced: &SyncedRelease) -> Result<(), Rejected> {
+fn check_discogs(release: &Release, incoming: DiscogsId) -> Result<(), Rejected> {
+    match release.discogs {
+        Some(linked) if linked != incoming => Err(Rejected::DiscogsMismatch {
+            expected: linked,
+            got: incoming,
+        }),
+        Some(_) | None => Ok(()),
+    }
+}
+
+fn check_tracklist(fetched: &FetchedRelease) -> Result<(), Rejected> {
     let mut seen = HashSet::new();
-    for track in &synced.tracks {
+    for track in &fetched.tracks {
         if track.position.0.trim().is_empty() {
             return Err(Rejected::BlankPosition);
         }
@@ -52,29 +63,55 @@ fn check_tracklist(synced: &SyncedRelease) -> Result<(), Rejected> {
     Ok(())
 }
 
-/// Discogs is the source of truth for metadata and the tracklist. Intent and outcome of known tracks are kept;
-/// a track Discogs dropped is removed unless it is filed or still transferring. On a first sync (from
-/// `Release::empty`) every track is new, so every track is wanted (P5).
-fn sync(release: &Release, synced: &SyncedRelease) -> Result<Decision, Rejected> {
-    if let Some(linked) = release.discogs
-        && linked != synced.discogs
-    {
-        return Err(Rejected::DiscogsMismatch {
-            expected: linked,
-            got: synced.discogs,
-        });
-    }
-    check_tracklist(synced)?;
+/// A collection or wantlist page names the release. Until its tracklist arrives, every listing asks for it again:
+/// the queue keeps one copy, and a fetch that failed for good gets another chance at the next sync.
+fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected> {
+    check_discogs(release, listed.discogs)?;
 
     let mut next = release.clone();
-    next.discogs = Some(synced.discogs);
-    next.artist.clone_from(&synced.artist);
-    next.title.clone_from(&synced.title);
-    next.scope = release.scope.merge(synced.scope);
+    next.discogs = Some(listed.discogs);
+    next.catalog.clone_from(&listed.catalog);
+    next.scope = release.scope.merge(listed.scope);
+    if next.scope == listed.scope && listed.added_at.is_some() {
+        next.added_at = listed.added_at;
+    }
+
+    let mut history = Vec::new();
+    if release.discogs.is_none() || next.scope != release.scope {
+        history.push(History::Listed { scope: next.scope });
+    } else if next.catalog != release.catalog || next.added_at != release.added_at {
+        history.push(History::CatalogChanged);
+    }
+    let jobs = if next.tracklist_fetched {
+        Vec::new()
+    } else {
+        vec![JobPayload::FetchRelease {
+            release: release.id,
+            discogs: listed.discogs,
+        }]
+    };
+    Ok(Decision {
+        release: next,
+        jobs,
+        history,
+    })
+}
+
+/// Discogs is the source of truth for metadata and the tracklist. Intent and outcome of known tracks are kept;
+/// a track Discogs dropped is removed unless it is filed or still transferring. On the first fetch every track is
+/// new, so every track is wanted (P5).
+fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Rejected> {
+    check_discogs(release, fetched.discogs)?;
+    check_tracklist(fetched)?;
+
+    let mut next = release.clone();
+    next.discogs = Some(fetched.discogs);
+    next.catalog.clone_from(&fetched.catalog);
+    next.tracklist_fetched = true;
 
     let mut added = Vec::new();
-    let mut tracks = Vec::with_capacity(synced.tracks.len());
-    for incoming in &synced.tracks {
+    let mut tracks = Vec::with_capacity(fetched.tracks.len());
+    for incoming in &fetched.tracks {
         if let Some(existing) = release.track(&incoming.position) {
             tracks.push(Track {
                 title: incoming.title.clone(),
@@ -95,7 +132,7 @@ fn sync(release: &Release, synced: &SyncedRelease) -> Result<Decision, Rejected>
 
     let mut removed = Vec::new();
     for track in &release.tracks {
-        if synced
+        if fetched
             .tracks
             .iter()
             .any(|incoming| incoming.position == track.position)
@@ -116,13 +153,17 @@ fn sync(release: &Release, synced: &SyncedRelease) -> Result<Decision, Rejected>
     next.transfers
         .retain(|transfer| !removed.contains(&transfer.track));
 
-    if next == *release {
-        return Ok(Decision::unchanged(release));
+    let mut history = Vec::new();
+    if !release.tracklist_fetched || next.tracks != release.tracks {
+        history.push(History::TracklistFetched { added, removed });
+    }
+    if next.catalog != release.catalog {
+        history.push(History::CatalogChanged);
     }
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
-        history: vec![History::Synced { added, removed }],
+        history,
     })
 }
 
@@ -194,23 +235,40 @@ mod tests {
 
     use super::*;
     use crate::builder::ReleaseBuilder;
-    use crate::input::SyncedTrack;
-    use crate::release::TransferState;
-    use crate::values::{DiscogsId, FileId, ReleaseId, Timestamp, TransferId};
+    use crate::input::FetchedTrack;
+    use crate::release::{Catalog, TransferState};
+    use crate::values::{FileId, ReleaseId, Timestamp, TransferId};
 
     const NOW: Context = Context {
         now: Timestamp(1_000),
     };
 
-    fn synced(positions: &[&str]) -> SyncedRelease {
-        SyncedRelease {
-            discogs: DiscogsId(42),
+    fn catalog(title: &str) -> Catalog {
+        Catalog {
             artist: "Artist".into(),
-            title: "Album".into(),
-            scope: Scope::Collection,
+            title: title.into(),
+            year: Some(1999),
+            genres: vec!["Electronic".into()],
+            ..Catalog::default()
+        }
+    }
+
+    fn listed(scope: Scope) -> ListedRelease {
+        ListedRelease {
+            discogs: DiscogsId(42),
+            scope,
+            catalog: catalog("Album"),
+            added_at: Some(Timestamp(500)),
+        }
+    }
+
+    fn fetched(positions: &[&str]) -> FetchedRelease {
+        FetchedRelease {
+            discogs: DiscogsId(42),
+            catalog: catalog("Album"),
             tracks: positions
                 .iter()
-                .map(|position| SyncedTrack {
+                .map(|position| FetchedTrack {
                     position: (*position).into(),
                     title: format!("Track {position}"),
                     duration: Some(Duration::from_secs(200)),
@@ -219,21 +277,33 @@ mod tests {
         }
     }
 
-    fn first_sync(positions: &[&str]) -> Release {
-        decide(
+    fn list_input(scope: Scope) -> Input {
+        Input::ReleaseListed(Box::new(listed(scope)))
+    }
+
+    fn fetch_input(positions: &[&str]) -> Input {
+        Input::ReleaseFetched(Box::new(fetched(positions)))
+    }
+
+    /// A release as the first listing and fetch leave it.
+    fn synced(positions: &[&str]) -> Release {
+        let listed = decide(
             &Release::empty(ReleaseId(1)),
-            Input::ReleaseSynced(Box::new(synced(positions))),
+            list_input(Scope::Collection),
             &NOW,
         )
-        .unwrap()
-        .release
+        .unwrap();
+        decide(&listed.release, fetch_input(positions), &NOW)
+            .unwrap()
+            .release
     }
 
     /// Every `Input` variant points at the table test that covers it; a new variant doesn't compile until it does.
     fn table_test_for(input: &Input) -> fn() {
         match input {
-            Input::ReleaseSynced(_) => {
-                sync_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones
+            Input::ReleaseListed(_) => first_listing_creates_the_release_and_asks_for_its_tracklist,
+            Input::ReleaseFetched(_) => {
+                fetch_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones
             }
             Input::SetTrackWanted { .. } => untick_cancels_the_tracks_active_transfer,
             Input::HuntRelease => hunt_starts_a_release_search,
@@ -243,7 +313,8 @@ mod tests {
     #[test]
     fn every_input_variant_has_a_table_test() {
         let inputs = [
-            Input::ReleaseSynced(Box::new(synced(&["A1"]))),
+            list_input(Scope::Collection),
+            fetch_input(&["A1"]),
             Input::SetTrackWanted {
                 position: "A1".into(),
                 wanted: false,
@@ -256,28 +327,146 @@ mod tests {
     }
 
     #[test]
-    fn first_sync_wants_every_track() {
+    fn first_listing_creates_the_release_and_asks_for_its_tracklist() {
         let d = decide(
             &Release::empty(ReleaseId(1)),
-            Input::ReleaseSynced(Box::new(synced(&["A1", "A2", "B1"]))),
+            list_input(Scope::Wantlist),
             &NOW,
         )
         .unwrap();
-        assert!(d.release.tracks.iter().all(|track| track.wanted));
-        assert_eq!(d.release.wanted_missing().count(), 3);
-        assert_eq!(d.release.hunt, HuntState::NotHunted);
-        assert_eq!(d.release.scope, Scope::Collection);
+        assert_eq!(d.release.discogs, Some(DiscogsId(42)));
+        assert_eq!(d.release.catalog, catalog("Album"));
+        assert_eq!(d.release.scope, Scope::Wantlist);
+        assert_eq!(d.release.added_at, Some(Timestamp(500)));
+        assert!(!d.release.tracklist_fetched);
         assert_eq!(
             d.history,
-            [History::Synced {
-                added: vec!["A1".into(), "A2".into(), "B1".into()],
-                removed: Vec::new(),
+            [History::Listed {
+                scope: Scope::Wantlist
+            }]
+        );
+        assert_eq!(
+            d.jobs,
+            [JobPayload::FetchRelease {
+                release: ReleaseId(1),
+                discogs: DiscogsId(42),
             }]
         );
     }
 
     #[test]
-    fn sync_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones() {
+    fn listing_again_before_the_fetch_asks_again_without_a_change() {
+        let first = decide(
+            &Release::empty(ReleaseId(1)),
+            list_input(Scope::Collection),
+            &NOW,
+        )
+        .unwrap();
+        let again = decide(&first.release, list_input(Scope::Collection), &NOW).unwrap();
+        assert_eq!(again.release, first.release);
+        assert!(again.history.is_empty());
+        assert_eq!(again.jobs, first.jobs);
+    }
+
+    #[test]
+    fn listing_a_fetched_release_with_nothing_new_is_a_noop() {
+        let release = synced(&["A1"]);
+        let d = decide(&release, list_input(Scope::Collection), &NOW).unwrap();
+        assert!(d.is_noop(&release));
+    }
+
+    #[test]
+    fn listing_with_new_metadata_records_the_change() {
+        let release = synced(&["A1"]);
+        let mut renamed = listed(Scope::Collection);
+        renamed.catalog = catalog("Album (Remastered)");
+        let d = decide(&release, Input::ReleaseListed(Box::new(renamed)), &NOW).unwrap();
+        assert_eq!(d.release.catalog.title, "Album (Remastered)");
+        assert_eq!(d.history, [History::CatalogChanged]);
+        assert!(d.jobs.is_empty());
+    }
+
+    #[test]
+    fn the_wantlist_never_downgrades_a_collection_release_or_its_date() {
+        let release = synced(&["A1"]);
+        let mut wanted = listed(Scope::Wantlist);
+        wanted.added_at = Some(Timestamp(900));
+        let d = decide(&release, Input::ReleaseListed(Box::new(wanted)), &NOW).unwrap();
+        assert_eq!(d.release.scope, Scope::Collection);
+        assert_eq!(d.release.added_at, Some(Timestamp(500)));
+        assert!(d.is_noop(&release));
+    }
+
+    #[test]
+    fn buying_a_wanted_release_moves_it_to_the_collection() {
+        let wanted = decide(
+            &Release::empty(ReleaseId(1)),
+            list_input(Scope::Wantlist),
+            &NOW,
+        )
+        .unwrap()
+        .release;
+        let mut bought = listed(Scope::Collection);
+        bought.added_at = Some(Timestamp(800));
+        let d = decide(&wanted, Input::ReleaseListed(Box::new(bought)), &NOW).unwrap();
+        assert_eq!(d.release.scope, Scope::Collection);
+        assert_eq!(d.release.added_at, Some(Timestamp(800)));
+        assert_eq!(
+            d.history,
+            [History::Listed {
+                scope: Scope::Collection
+            }]
+        );
+    }
+
+    #[test]
+    fn first_fetch_wants_every_track() {
+        let listed = decide(
+            &Release::empty(ReleaseId(1)),
+            list_input(Scope::Collection),
+            &NOW,
+        )
+        .unwrap()
+        .release;
+        let d = decide(&listed, fetch_input(&["A1", "A2", "B1"]), &NOW).unwrap();
+        assert!(d.release.tracklist_fetched);
+        assert!(d.release.tracks.iter().all(|track| track.wanted));
+        assert_eq!(d.release.wanted_missing().count(), 3);
+        assert_eq!(d.release.hunt, HuntState::NotHunted);
+        assert_eq!(
+            d.history,
+            [History::TracklistFetched {
+                added: vec!["A1".into(), "A2".into(), "B1".into()],
+                removed: Vec::new(),
+            }]
+        );
+        assert!(d.jobs.is_empty());
+    }
+
+    #[test]
+    fn a_release_discogs_lists_no_tracks_for_is_still_fetched() {
+        let listed = decide(
+            &Release::empty(ReleaseId(1)),
+            list_input(Scope::Collection),
+            &NOW,
+        )
+        .unwrap()
+        .release;
+        let d = decide(&listed, fetch_input(&[]), &NOW).unwrap();
+        assert!(d.release.tracklist_fetched);
+        assert_eq!(
+            d.history,
+            [History::TracklistFetched {
+                added: Vec::new(),
+                removed: Vec::new(),
+            }]
+        );
+        let relisted = decide(&d.release, list_input(Scope::Collection), &NOW).unwrap();
+        assert!(relisted.is_noop(&d.release));
+    }
+
+    #[test]
+    fn fetch_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones() {
         let release = ReleaseBuilder::new(ReleaseId(1))
             .discogs(DiscogsId(42))
             .tracks(&["A1", "A2", "A3", "A4"])
@@ -286,12 +475,7 @@ mod tests {
             .build()
             .unwrap();
 
-        let d = decide(
-            &release,
-            Input::ReleaseSynced(Box::new(synced(&["A1", "A2", "B1"]))),
-            &NOW,
-        )
-        .unwrap();
+        let d = decide(&release, fetch_input(&["A1", "A2", "B1"]), &NOW).unwrap();
 
         let positions: Vec<_> = d
             .release
@@ -304,43 +488,52 @@ mod tests {
         assert!(d.release.track(&"B1".into()).unwrap().wanted);
         assert_eq!(
             d.history,
-            [History::Synced {
-                added: vec!["B1".into()],
-                removed: vec!["A4".into()],
-            }]
+            [
+                History::TracklistFetched {
+                    added: vec!["B1".into()],
+                    removed: vec!["A4".into()],
+                },
+                History::CatalogChanged,
+            ]
         );
         assert!(d.jobs.is_empty());
     }
 
     #[test]
-    fn identical_sync_is_a_noop() {
-        let release = first_sync(&["A1", "A2"]);
-        let d = decide(
-            &release,
-            Input::ReleaseSynced(Box::new(synced(&["A1", "A2"]))),
-            &NOW,
-        )
-        .unwrap();
+    fn identical_fetch_is_a_noop() {
+        let release = synced(&["A1", "A2"]);
+        let d = decide(&release, fetch_input(&["A1", "A2"]), &NOW).unwrap();
         assert!(d.is_noop(&release));
     }
 
     #[test]
-    fn sync_from_another_discogs_release_is_rejected() {
-        let release = first_sync(&["A1"]);
-        let mut other = synced(&["A1"]);
-        other.discogs = DiscogsId(99);
+    fn input_from_another_discogs_release_is_rejected() {
+        let release = synced(&["A1"]);
+        let mismatch = Err(Rejected::DiscogsMismatch {
+            expected: DiscogsId(42),
+            got: DiscogsId(99),
+        });
+        let mut other_listing = listed(Scope::Collection);
+        other_listing.discogs = DiscogsId(99);
         assert_eq!(
-            decide(&release, Input::ReleaseSynced(Box::new(other)), &NOW),
-            Err(Rejected::DiscogsMismatch {
-                expected: DiscogsId(42),
-                got: DiscogsId(99),
-            })
+            decide(
+                &release,
+                Input::ReleaseListed(Box::new(other_listing)),
+                &NOW
+            ),
+            mismatch
+        );
+        let mut other_fetch = fetched(&["A1"]);
+        other_fetch.discogs = DiscogsId(99);
+        assert_eq!(
+            decide(&release, Input::ReleaseFetched(Box::new(other_fetch)), &NOW),
+            mismatch
         );
     }
 
     #[test]
     fn tracklists_with_duplicate_or_blank_positions_are_rejected() {
-        let empty = Release::empty(ReleaseId(1));
+        let release = synced(&[]);
         let cases = [
             (&["A1", "A1"][..], Rejected::DuplicatePosition("A1".into())),
             (&["A1", ""][..], Rejected::BlankPosition),
@@ -348,23 +541,10 @@ mod tests {
         ];
         for (positions, expected) in cases {
             assert_eq!(
-                decide(
-                    &empty,
-                    Input::ReleaseSynced(Box::new(synced(positions))),
-                    &NOW
-                ),
+                decide(&release, fetch_input(positions), &NOW),
                 Err(expected)
             );
         }
-    }
-
-    #[test]
-    fn wantlist_sync_never_downgrades_a_collection_release() {
-        let release = first_sync(&["A1"]);
-        let mut wanted = synced(&["A1"]);
-        wanted.scope = Scope::Wantlist;
-        let d = decide(&release, Input::ReleaseSynced(Box::new(wanted)), &NOW).unwrap();
-        assert_eq!(d.release.scope, Scope::Collection);
     }
 
     #[test]

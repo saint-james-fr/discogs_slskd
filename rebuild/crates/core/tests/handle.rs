@@ -1,17 +1,17 @@
-//! `handle` and `sync_release`: one transaction per input, one notice per committed change.
+//! `handle` and `list_release`: one transaction per input, one notice per committed change.
 #![cfg(test)]
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{HuntState, Input, Position, Rejected, Release, ReleaseId, SyncedRelease, Timestamp};
+use domain::{HuntState, Input, Position, Rejected, Release, ReleaseId, Timestamp};
 use dss_core::clock::ManualClock;
 use dss_core::jobs::Origin;
 use dss_core::release::HandleError;
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::testing::{load_release, with_connection};
 use dss_core::{App, Notice};
-use dss_testkit::release;
+use dss_testkit::{DiscogsRelease, release};
 use tokio::sync::broadcast::Receiver;
 
 fn app() -> App {
@@ -19,8 +19,36 @@ fn app() -> App {
     App::new(writer, Arc::new(ManualClock::new(Timestamp(1_000_000))))
 }
 
-fn synced(positions: &[&str]) -> SyncedRelease {
+fn fixture(positions: &[&str]) -> DiscogsRelease {
     release(42, "Artist - Album", positions)
+}
+
+/// Listed, then fetched, as the sync and its fetch job do. The finished fetch job stays queued: these tests run
+/// no runner.
+async fn synced(app: &App, positions: &[&str]) -> ReleaseId {
+    let release = fixture(positions);
+    let id = app
+        .list_release(release.listed, Origin::Background)
+        .await
+        .unwrap();
+    app.handle(
+        id,
+        Input::ReleaseFetched(Box::new(release.fetched)),
+        Origin::Background,
+    )
+    .await
+    .unwrap();
+    id
+}
+
+async fn refuse_jobs(app: &App) {
+    with_connection(app, |conn| {
+        conn.execute_batch(
+            "CREATE TRIGGER jobs_refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+    })
+    .await
+    .unwrap();
 }
 
 fn drain(notices: &mut Receiver<Notice>) -> Vec<Notice> {
@@ -41,61 +69,113 @@ async fn load(app: &App, id: ReleaseId) -> Release {
 }
 
 #[tokio::test]
-async fn first_sync_creates_the_release_and_announces_it_once() {
+async fn first_listing_creates_the_release_with_its_fetch_job_and_announces_it_once() {
     let app = app();
     let mut notices = app.subscribe();
 
     let id = app
-        .sync_release(synced(&["A1", "A2"]), Origin::Auto)
+        .list_release(fixture(&["A1"]).listed, Origin::Background)
         .await
         .unwrap();
 
-    assert!(load(&app, id).await.tracks.iter().all(|track| track.wanted));
+    assert!(!load(&app, id).await.tracklist_fetched);
     assert_eq!(drain(&mut notices), [Notice::ReleaseChanged(id)]);
     assert_eq!(count(&app, "SELECT count(*) FROM release_history").await, 1);
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM jobs WHERE kind = 'fetch_release'"
+        )
+        .await,
+        1
+    );
 }
 
 #[tokio::test]
-async fn a_rejected_first_sync_leaves_no_release_behind() {
-    let app = app();
-    let mut notices = app.subscribe();
-
-    let result = app.sync_release(synced(&["A1", "A1"]), Origin::Auto).await;
-
-    assert!(matches!(
-        result,
-        Err(HandleError::Rejected(Rejected::DuplicatePosition(_)))
-    ));
-    assert_eq!(count(&app, "SELECT count(*) FROM releases").await, 0);
-    assert_eq!(drain(&mut notices), []);
-}
-
-#[tokio::test]
-async fn an_identical_resync_writes_and_announces_nothing() {
+async fn listing_again_before_the_fetch_queues_nothing_more_and_announces_nothing() {
     let app = app();
     let id = app
-        .sync_release(synced(&["A1"]), Origin::Auto)
+        .list_release(fixture(&["A1"]).listed, Origin::Background)
         .await
         .unwrap();
     let mut notices = app.subscribe();
 
     let again = app
-        .sync_release(synced(&["A1"]), Origin::Auto)
+        .list_release(fixture(&["A1"]).listed, Origin::Background)
         .await
         .unwrap();
 
     assert_eq!(again, id);
     assert_eq!(drain(&mut notices), []);
-    assert_eq!(count(&app, "SELECT count(*) FROM release_history").await, 1);
+    assert_eq!(count(&app, "SELECT count(*) FROM jobs").await, 1);
+}
+
+#[tokio::test]
+async fn a_new_release_whose_fetch_cannot_be_queued_leaves_nothing_behind() {
+    let app = app();
+    refuse_jobs(&app).await;
+    let mut notices = app.subscribe();
+
+    let result = app
+        .list_release(fixture(&["A1"]).listed, Origin::Background)
+        .await;
+
+    assert!(matches!(result, Err(HandleError::Store(_))));
+    assert_eq!(count(&app, "SELECT count(*) FROM releases").await, 0);
+    assert_eq!(drain(&mut notices), []);
+}
+
+#[tokio::test]
+async fn a_rejected_tracklist_writes_and_announces_nothing() {
+    let app = app();
+    let id = app
+        .list_release(fixture(&[]).listed, Origin::Background)
+        .await
+        .unwrap();
+    let mut notices = app.subscribe();
+
+    let result = app
+        .handle(
+            id,
+            Input::ReleaseFetched(Box::new(fixture(&["A1", "A1"]).fetched)),
+            Origin::Background,
+        )
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(HandleError::Rejected(Rejected::DuplicatePosition(_)))
+    ));
+    assert!(!load(&app, id).await.tracklist_fetched);
+    assert_eq!(drain(&mut notices), []);
+}
+
+#[tokio::test]
+async fn an_identical_fetch_writes_and_announces_nothing() {
+    let app = app();
+    let id = synced(&app, &["A1"]).await;
+    let mut notices = app.subscribe();
+    let history = count(&app, "SELECT count(*) FROM release_history").await;
+
+    app.handle(
+        id,
+        Input::ReleaseFetched(Box::new(fixture(&["A1"]).fetched)),
+        Origin::Background,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(drain(&mut notices), []);
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM release_history").await,
+        history
+    );
 }
 
 #[tokio::test]
 async fn a_rejected_input_writes_and_announces_nothing() {
     let app = app();
-    let id = app
-        .sync_release(synced(&["A1"]), Origin::Auto)
-        .await
-        .unwrap();
+    let id = synced(&app, &["A1"]).await;
     let mut notices = app.subscribe();
 
     let result = app
@@ -131,10 +211,7 @@ async fn an_unknown_release_is_an_error() {
 #[tokio::test]
 async fn hunting_enqueues_the_search_with_the_state_change() {
     let app = app();
-    let id = app
-        .sync_release(synced(&["A1"]), Origin::Auto)
-        .await
-        .unwrap();
+    let id = synced(&app, &["A1"]).await;
     let mut notices = app.subscribe();
 
     app.handle(id, Input::HuntRelease, Origin::User)
@@ -155,10 +232,7 @@ async fn hunting_enqueues_the_search_with_the_state_change() {
 #[tokio::test]
 async fn a_caller_that_stops_waiting_still_gets_the_commit_announced() {
     let app = app();
-    let id = app
-        .sync_release(synced(&["A1"]), Origin::Auto)
-        .await
-        .unwrap();
+    let id = synced(&app, &["A1"]).await;
     let mut notices = app.subscribe();
 
     let pending = app.handle(id, Input::HuntRelease, Origin::User);
@@ -172,23 +246,18 @@ async fn a_caller_that_stops_waiting_still_gets_the_commit_announced() {
 #[tokio::test]
 async fn a_failure_while_enqueuing_leaves_neither_state_nor_job_nor_notice() {
     let app = app();
-    let id = app
-        .sync_release(synced(&["A1"]), Origin::Auto)
-        .await
-        .unwrap();
-    with_connection(&app, |conn| {
-        conn.execute_batch(
-            "CREATE TRIGGER jobs_refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-        )
-    })
-    .await
-    .unwrap();
+    let id = synced(&app, &["A1"]).await;
+    refuse_jobs(&app).await;
+    let history = count(&app, "SELECT count(*) FROM release_history").await;
     let mut notices = app.subscribe();
 
     let result = app.handle(id, Input::HuntRelease, Origin::User).await;
 
     assert!(matches!(result, Err(HandleError::Store(_))));
     assert_eq!(load(&app, id).await.hunt, HuntState::NotHunted);
-    assert_eq!(count(&app, "SELECT count(*) FROM release_history").await, 1);
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM release_history").await,
+        history
+    );
     assert_eq!(drain(&mut notices), []);
 }

@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use domain::{
-    DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Timestamp, Track,
-    TrackOutcome, Transfer, TransferId, TransferState,
+    Catalog, DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Timestamp,
+    Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
-use rusqlite::{Connection, OptionalExtension, Row, named_params};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 
 use super::columns::{
     failure_from_sql, failure_to_sql, from_i64, scope_from_sql, scope_to_sql, to_i64,
@@ -22,20 +22,13 @@ use super::columns::{
 use crate::store::StoreError;
 
 /// Reserves a new release id and stores `Release::empty` under it. Call inside the transaction that saves the
-/// first decision, so a rejected sync leaves nothing behind.
+/// first decision, so a rejected listing leaves nothing behind.
 pub(super) fn insert_empty_release(conn: &Connection) -> Result<Release, StoreError> {
     let empty = Release::empty(ReleaseId(0));
-    let (hunt, hunting_since) = hunt_to_sql(empty.hunt);
+    let header = Header::of(&empty)?;
     let id = conn.query_row(
-        "INSERT INTO releases (artist, title, scope, hunt, hunting_since)
-         VALUES (:artist, :title, :scope, :hunt, :hunting_since) RETURNING id",
-        named_params! {
-            ":artist": empty.artist,
-            ":title": empty.title,
-            ":scope": scope_to_sql(empty.scope),
-            ":hunt": hunt,
-            ":hunting_since": hunting_since,
-        },
+        &format!("INSERT INTO releases ({HEADER_COLUMNS}) VALUES ({HEADER_VALUES}) RETURNING id"),
+        header.params(None).as_slice(),
         |row| row.get(0),
     )?;
     Ok(Release::empty(ReleaseId(id)))
@@ -44,34 +37,17 @@ pub(super) fn insert_empty_release(conn: &Connection) -> Result<Release, StoreEr
 pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>, StoreError> {
     let header = conn
         .query_row(
-            "SELECT discogs_id, artist, title, scope, hunt, hunting_since FROM releases WHERE id = ?1",
+            &format!("SELECT {HEADER_COLUMNS} FROM releases WHERE id = ?1"),
             [id.0],
-            |row| {
-                Ok((
-                    row.get::<_, Option<i64>>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, Option<i64>>(5)?,
-                ))
-            },
+            Header::from_row,
         )
         .optional()?;
-    let Some((discogs, artist, title, scope, hunt, hunting_since)) = header else {
+    let Some(header) = header else {
         return Ok(None);
     };
-
-    Ok(Some(Release {
-        id,
-        discogs: discogs.map(DiscogsId),
-        artist,
-        title,
-        scope: scope_from_sql(&scope)?,
-        hunt: hunt_from_sql(&hunt, hunting_since)?,
-        tracks: load_tracks(conn, id)?,
-        transfers: load_transfers(conn, id)?,
-    }))
+    header
+        .into_release(id, load_tracks(conn, id)?, load_transfers(conn, id)?)
+        .map(Some)
 }
 
 /// Writes only the rows that differ between `before` (what was loaded, `None` for a new release) and
@@ -145,30 +121,25 @@ fn save_header(
     before: Option<&Release>,
     after: &Release,
 ) -> Result<(), StoreError> {
-    let (hunt, hunting_since) = hunt_to_sql(after.hunt);
-    let params = named_params! {
-        ":id": after.id.0,
-        ":discogs_id": after.discogs.map(|id| id.0),
-        ":artist": after.artist,
-        ":title": after.title,
-        ":scope": scope_to_sql(after.scope),
-        ":hunt": hunt,
-        ":hunting_since": hunting_since,
-    };
+    let header = Header::of(after)?;
     match before {
         None => {
             conn.execute(
-                "INSERT INTO releases (id, discogs_id, artist, title, scope, hunt, hunting_since)
-                 VALUES (:id, :discogs_id, :artist, :title, :scope, :hunt, :hunting_since)",
-                params,
+                &format!(
+                    "INSERT INTO releases (id, {HEADER_COLUMNS}) VALUES (:id, {HEADER_VALUES})"
+                ),
+                header.params(Some(&after.id.0)).as_slice(),
             )?;
         }
         Some(old) if header_differs(old, after) => {
             conn.execute(
-                "UPDATE releases SET discogs_id = :discogs_id, artist = :artist, title = :title, scope = :scope,
-                     hunt = :hunt, hunting_since = :hunting_since
+                "UPDATE releases SET discogs_id = :discogs_id, artist = :artist, title = :title, year = :year,
+                     genres = :genres, styles = :styles, label = :label, catalog_number = :catalog_number,
+                     format = :format, cover_url = :cover_url, thumb_url = :thumb_url, scope = :scope,
+                     added_at = :added_at, tracklist_fetched = :tracklist_fetched, hunt = :hunt,
+                     hunting_since = :hunting_since
                  WHERE id = :id",
-                params,
+                header.params(Some(&after.id.0)).as_slice(),
             )?;
         }
         Some(_) => {}
@@ -178,10 +149,128 @@ fn save_header(
 
 fn header_differs(a: &Release, b: &Release) -> bool {
     a.discogs != b.discogs
-        || a.artist != b.artist
-        || a.title != b.title
+        || a.catalog != b.catalog
         || a.scope != b.scope
+        || a.added_at != b.added_at
+        || a.tracklist_fetched != b.tracklist_fetched
         || a.hunt != b.hunt
+}
+
+/// The `releases` columns besides `id`, in the order `Header::from_row` reads them.
+const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, label, catalog_number, format, \
+     cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since";
+const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
+     :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since";
+
+/// One `releases` row as SQL values.
+struct Header {
+    discogs: Option<i64>,
+    catalog: Catalog,
+    genres: String,
+    styles: String,
+    scope: String,
+    added_at: Option<i64>,
+    tracklist_fetched: bool,
+    hunt: String,
+    hunting_since: Option<i64>,
+}
+
+impl Header {
+    fn of(release: &Release) -> Result<Self, StoreError> {
+        let (hunt, hunting_since) = hunt_to_sql(release.hunt);
+        Ok(Self {
+            discogs: release.discogs.map(|id| id.0),
+            catalog: release.catalog.clone(),
+            genres: serde_json::to_string(&release.catalog.genres)?,
+            styles: serde_json::to_string(&release.catalog.styles)?,
+            scope: scope_to_sql(release.scope).to_owned(),
+            added_at: release.added_at.map(|at| at.0),
+            tracklist_fetched: release.tracklist_fetched,
+            hunt: hunt.to_owned(),
+            hunting_since,
+        })
+    }
+
+    /// Without an id, the database picks one.
+    fn params<'a>(&'a self, id: Option<&'a i64>) -> Vec<(&'static str, &'a dyn ToSql)> {
+        let mut params: Vec<(&'static str, &'a dyn ToSql)> = vec![
+            (":discogs_id", &self.discogs),
+            (":artist", &self.catalog.artist),
+            (":title", &self.catalog.title),
+            (":year", &self.catalog.year),
+            (":genres", &self.genres),
+            (":styles", &self.styles),
+            (":label", &self.catalog.label),
+            (":catalog_number", &self.catalog.catalog_number),
+            (":format", &self.catalog.format),
+            (":cover_url", &self.catalog.cover_url),
+            (":thumb_url", &self.catalog.thumb_url),
+            (":scope", &self.scope),
+            (":added_at", &self.added_at),
+            (":tracklist_fetched", &self.tracklist_fetched),
+            (":hunt", &self.hunt),
+            (":hunting_since", &self.hunting_since),
+        ];
+        if let Some(id) = id {
+            params.push((":id", id));
+        }
+        params
+    }
+
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            discogs: row.get(0)?,
+            catalog: Catalog {
+                artist: row.get(1)?,
+                title: row.get(2)?,
+                year: row.get(3)?,
+                genres: Vec::new(),
+                styles: Vec::new(),
+                label: row.get(6)?,
+                catalog_number: row.get(7)?,
+                format: row.get(8)?,
+                cover_url: row.get(9)?,
+                thumb_url: row.get(10)?,
+            },
+            genres: row.get(4)?,
+            styles: row.get(5)?,
+            scope: row.get(11)?,
+            added_at: row.get(12)?,
+            tracklist_fetched: row.get(13)?,
+            hunt: row.get(14)?,
+            hunting_since: row.get(15)?,
+        })
+    }
+
+    fn into_release(
+        self,
+        id: ReleaseId,
+        tracks: Vec<Track>,
+        transfers: Vec<Transfer>,
+    ) -> Result<Release, StoreError> {
+        Ok(Release {
+            id,
+            discogs: self.discogs.map(DiscogsId),
+            catalog: Catalog {
+                genres: string_list(&self.genres, "releases.genres")?,
+                styles: string_list(&self.styles, "releases.styles")?,
+                ..self.catalog
+            },
+            scope: scope_from_sql(&self.scope)?,
+            added_at: self.added_at.map(Timestamp),
+            tracklist_fetched: self.tracklist_fetched,
+            hunt: hunt_from_sql(&self.hunt, self.hunting_since)?,
+            tracks,
+            transfers,
+        })
+    }
+}
+
+fn string_list(json: &str, column: &'static str) -> Result<Vec<String>, StoreError> {
+    serde_json::from_str(json).map_err(|error| StoreError::Corrupt {
+        column,
+        value: format!("{json} ({error})"),
+    })
 }
 
 const fn hunt_to_sql(hunt: HuntState) -> (&'static str, Option<i64>) {

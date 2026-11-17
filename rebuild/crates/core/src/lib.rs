@@ -2,6 +2,8 @@
 
 mod app;
 pub mod clock;
+pub mod collection;
+mod executor;
 pub mod jobs;
 pub mod release;
 pub mod store;
@@ -9,3 +11,4 @@ pub mod store;
 pub mod testing;
 
 pub use app::{App, Notice};
+pub use executor::{EngineJobs, Executor};

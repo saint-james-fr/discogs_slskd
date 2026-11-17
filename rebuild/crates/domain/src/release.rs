@@ -10,12 +10,31 @@ use crate::values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp,
 pub struct Release {
     pub id: ReleaseId,
     pub discogs: Option<DiscogsId>,
-    pub artist: String,
-    pub title: String,
+    pub catalog: Catalog,
     pub scope: Scope,
+    /// When the release was added to the list its scope names.
+    pub added_at: Option<Timestamp>,
+    /// False until Discogs sent the tracklist; an empty `tracks` after that means Discogs lists none.
+    pub tracklist_fetched: bool,
     pub hunt: HuntState,
     pub tracks: Vec<Track>,
     pub transfers: Vec<Transfer>,
+}
+
+/// What Discogs says about a release besides its tracks. Discogs is the source of truth: every listing or
+/// fetch replaces it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Catalog {
+    pub artist: String,
+    pub title: String,
+    pub year: Option<u16>,
+    pub genres: Vec<String>,
+    pub styles: Vec<String>,
+    pub label: Option<String>,
+    pub catalog_number: Option<String>,
+    pub format: Option<String>,
+    pub cover_url: Option<String>,
+    pub thumb_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -88,6 +107,8 @@ pub enum InvariantViolation {
     FiledTrackStillTransferring(Position),
     #[error("release is hunting but no wanted track is missing")]
     HuntingWithNothingMissing,
+    #[error("release has tracks but its tracklist was never fetched")]
+    TracksWithoutTracklist,
 }
 
 impl TransferState {
@@ -106,14 +127,15 @@ impl TrackOutcome {
 }
 
 impl Release {
-    /// A release before its first sync. Creating a release is `decide` on this with `Input::ReleaseSynced`.
+    /// A release before its first listing. Creating a release is `decide` on this with `Input::ReleaseListed`.
     pub fn empty(id: ReleaseId) -> Self {
         Self {
             id,
             discogs: None,
-            artist: String::new(),
-            title: String::new(),
+            catalog: Catalog::default(),
             scope: Scope::Other,
+            added_at: None,
+            tracklist_fetched: false,
             hunt: HuntState::NotHunted,
             tracks: Vec::new(),
             transfers: Vec::new(),
@@ -176,6 +198,9 @@ impl Release {
                     track.position.clone(),
                 ));
             }
+        }
+        if !self.tracklist_fetched && !self.tracks.is_empty() {
+            return Err(InvariantViolation::TracksWithoutTracklist);
         }
         if self.is_hunting() && self.wanted_missing().next().is_none() {
             return Err(InvariantViolation::HuntingWithNothingMissing);

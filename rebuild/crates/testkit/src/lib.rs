@@ -5,9 +5,11 @@
     reason = "a harness step that can't run fails the scenario"
 )]
 
+mod fakes;
 mod fixtures;
 mod timeline;
 mod world;
 
-pub use fixtures::release;
-pub use world::{PendingPorts, User, World};
+pub use fakes::{FakeDiscogs, Recorded, RecordedEngine};
+pub use fixtures::{DiscogsRelease, release};
+pub use world::{User, World};

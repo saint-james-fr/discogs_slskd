@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use domain::{
-    Context, Decision, History, Input, Rejected, Release, ReleaseId, SyncedRelease, Timestamp,
+    Context, Decision, History, Input, ListedRelease, Rejected, Release, ReleaseId, Timestamp,
     decide,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
@@ -47,18 +47,19 @@ impl App {
         .map(drop)
     }
 
-    /// A release from Discogs: merged through `decide`, starting from `Release::empty` the first time.
-    pub async fn sync_release(
+    /// A release on a Discogs collection or wantlist page: merged through `decide`, starting from
+    /// `Release::empty` the first time.
+    pub async fn list_release(
         &self,
-        synced: SyncedRelease,
+        listed: ListedRelease,
         origin: Origin,
     ) -> Result<ReleaseId, HandleError> {
         self.decide_and_write(origin, move |conn| {
-            let before = match release_for_discogs(conn, &synced)? {
+            let before = match release_for_discogs(conn, &listed)? {
                 Some(id) => load_release(conn, id)?.ok_or(HandleError::UnknownRelease(id))?,
                 None => insert_empty_release(conn)?,
             };
-            Ok((before, Input::ReleaseSynced(Box::new(synced))))
+            Ok((before, Input::ReleaseListed(Box::new(listed))))
         })
         .await
     }
@@ -116,14 +117,17 @@ fn write(
             enqueued: false,
         });
     }
-    save_release(conn, Some(before), &decision.release)?;
+    let changed = decision.release != *before;
+    if changed {
+        save_release(conn, Some(before), &decision.release)?;
+    }
     for job in &decision.jobs {
         enqueue(conn, job, origin, now)?;
     }
     append_history(conn, release, now, &decision.history)?;
     Ok(Committed {
         release,
-        changed: true,
+        changed,
         enqueued: !decision.jobs.is_empty(),
     })
 }
@@ -145,12 +149,12 @@ fn append_history(
 
 fn release_for_discogs(
     conn: &Connection,
-    synced: &SyncedRelease,
+    listed: &ListedRelease,
 ) -> Result<Option<ReleaseId>, StoreError> {
     let id = conn
         .query_row(
             "SELECT id FROM releases WHERE discogs_id = ?1",
-            [synced.discogs.0],
+            [listed.discogs.0],
             |row| row.get(0),
         )
         .optional()?;

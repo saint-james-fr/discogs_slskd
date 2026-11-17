@@ -13,10 +13,10 @@ mod values;
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{Context, Decision, History, JobPayload, Rejected};
-pub use input::{Input, SyncedRelease, SyncedTrack};
+pub use input::{FetchedRelease, FetchedTrack, Input, ListedRelease};
 pub use release::{
-    FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome, Transfer,
-    TransferState,
+    Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome,
+    Transfer, TransferState,
 };
 pub use rollup::{ReleaseStatus, Rollup};
 pub use values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};

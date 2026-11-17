@@ -1,5 +1,6 @@
 use crate::release::{
-    HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome, Transfer, TransferState,
+    Catalog, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome, Transfer,
+    TransferState,
 };
 use crate::values::{DiscogsId, FileId, Position, ReleaseId, Timestamp};
 
@@ -24,8 +25,11 @@ impl ReleaseBuilder {
     pub fn new(id: ReleaseId) -> Self {
         Self {
             release: Release {
-                artist: "Artist".into(),
-                title: "Album".into(),
+                catalog: Catalog {
+                    artist: "Artist".into(),
+                    title: "Album".into(),
+                    ..Catalog::default()
+                },
                 scope: Scope::Collection,
                 ..Release::empty(id)
             },
@@ -43,7 +47,9 @@ impl ReleaseBuilder {
         self
     }
 
+    /// Marks the tracklist fetched, even with no positions: a release Discogs lists no tracks for.
     pub fn tracks(mut self, positions: &[&str]) -> Self {
+        self.release.tracklist_fetched = true;
         self.release
             .tracks
             .extend(positions.iter().map(|position| Track {

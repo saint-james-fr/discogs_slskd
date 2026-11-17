@@ -55,8 +55,8 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         summary: ReleaseSummary {
             id: release.id,
             rollup: Rollup::of(&release),
-            artist: release.artist,
-            title: release.title,
+            artist: release.catalog.artist,
+            title: release.catalog.title,
             scope: release.scope,
         },
         tracks: release.tracks,
