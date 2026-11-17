@@ -38,21 +38,21 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `batch-404-debounce` | 2 | Golden | M3 | **covered:** `lost_transfer_debounced`, `HttpSlskd::poll_transfer` debounced 404. |
 | `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; Vue "hunts every not-hunted release under the filters at once". |
 | `bulk-downloads` | 15 | Scenario | M3 | **covered:** `full_album_filed`, download-best IPC. |
-| `clock-store` | 9 | Golden | M3 | Offline-peer skip clock that only counts while the app runs. |
-| `cover-art` | 11 | Golden + Scenario | M3 | Cover choice as a table; embedding at filing as a scenario. |
-| `credited-variant` | 7 | Golden | M3 | Duplicate gate cases (P9): credited variants and two encodings of one track. |
-| `critical-paths` | 3 | Scenario | M1, M3 | Rewritten as the two journeys: sync then browse (M1), hunt then filed (M3). The CSV import path goes (P1). |
+| `clock-store` | 9 | Golden | M3 | **covered:** `offline_peer_skipped_then_retried`, peer skip clock in store (`0005_peer_memory`). |
+| `cover-art` | 11 | Golden + Scenario | M3 | **deferred:** cover embed at filing (`2026-11-17-m3-review.md`). |
+| `credited-variant` | 7 | Golden | M3 | **deferred:** duplicate gate goldens with real filing (M3-U2, `2026-11-17-m3-review.md`). |
+| `critical-paths` | 3 | Scenario | M1, M3 | M1 sync/browse **covered:** scenario `sync`. M3 hunt→filed **covered:** `full_album_filed`. CSV import dropped (P1). |
 | `discogs-sync` | 16 | Scenario + Contract | M1 | Sync, enrich and resync through `FakeDiscogs`; payload shapes on recordings. |
-| `disk-guard-downloads` | 7 | Scenario | M3 | A full disk holds transfers back. |
-| `disk-guard` | 20 | Golden | M3 | Thresholds and formatting; free space read through the filesystem port. |
+| `disk-guard-downloads` | 7 | Scenario | M3 | **deferred:** free-space port (`2026-11-17-m3-review.md`). |
+| `disk-guard` | 20 | Golden | M3 | **deferred:** filesystem port goldens (`2026-11-17-m3-review.md`). |
 | `disk-space-cache` | 7 | Delete | — | Free space is read through the filesystem port when a decision needs it; there is no cache to test. |
 | `doctor` | 18 | Scenario | M5 | Integrity check and diagnostics bundle. |
-| `download-no-duplicates` | 5 | Invariant + Scenario | M3 | "The library never holds two files for one track" (P9), plus the repeated-download scenario that found the bug. |
-| `downloads` | 21 | Scenario | M3 | Queue from a candidate; second source for a finished release. |
+| `download-no-duplicates` | 5 | Invariant + Scenario | M3 | **deferred:** P9 property with real library I/O (`2026-11-17-m3-review.md`). |
+| `downloads` | 21 | Scenario | M3 | **covered:** `full_album_filed`, `mix_from_two_candidates`; second-source after complete **deferred.** |
 | `electron-restart` | 3 | Delete | — | Electron is gone; the Tauri lifecycle is the `JoinSet` + cancellation design (KTD4b). |
 | `enqueue-recovery` | 4 | Scenario | M3 | **covered:** `request_transfer_job_is_idempotent_when_retried` (+ M0 lease on the queue half). |
-| `failed-pick-recovery` | 3 | Scenario | M3 | A failed source pick moves to the next source. |
-| `file-tags` | 5 | Golden | M3 | Tag mapping from the Discogs tracklist (P10). |
+| `failed-pick-recovery` | 3 | Scenario | M3 | **covered:** `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source`. |
+| `file-tags` | 5 | Golden | M3 | **deferred:** tag writer (M3-U2, `2026-11-17-m3-review.md`). |
 | `folder-picker` | 2 | Delete | — | Native dialog through the Tauri plugin; the onboarding Vue test covers the wiring. |
 | `gap-incomplete-policy` | 2 | Scenario | M4 | Replaced by the single "wanted tracks still missing" policy (P8). |
 | `gap-queue` | 3 | Scenario | M4 | Track searches and queueing for missing tracks (P8). |
@@ -64,8 +64,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `incomplete-album-lane` | 5 | Scenario | M4 | Partial album: tracks are hunted; Needs you only when stuck (P8). |
 | `library-and-transfer-state` | 7 | Golden | M3 | **covered:** `map_slskd_transfer` + `library_path_goldens`. |
 | `library-cleanup` | 32 | Scenario | M5 | Settings tools: find duplicates, retag and rename the library. |
-| `library-duplicate-copies` | 9 | Golden + Invariant | M3 | Filing never adds a second copy under another name (P9). |
-| `library-move-hint` | 2 | Golden | M3 | User-facing text when filing fails. |
+| `library-duplicate-copies` | 9 | Golden + Invariant | M3 | **deferred:** `targetForTrack` port (`2026-11-17-m3-review.md`). |
+| `library-move-hint` | 2 | Golden | M3 | **deferred:** filing error copy (`2026-11-17-m3-review.md`). |
 | `library-root-repair` | 12 | Scenario | M5 | Repointing the library root stays as a settings action. Re-indexing missing files was a repair and goes. |
 | `link-check` | 5 | Scenario | M2 | Engine unreachable: jobs wait; offline skips. Waiting **covered:** `engine_down_jobs_wait`, `slskd_work_waits_for_the_engine_even_when_the_user_asked`, `a_search_waiting_for_the_engine_starts_when_it_is_ready`. Offline-peer skips go with peers (M3). |
 | `link-down-batch` | 3 | Scenario | M2 | A dead engine never fails a search. **Covered:** `engine_down_jobs_wait`, `a_logged_out_slskd_leaves_no_search_behind` (the search retries; nothing is marked failed). |
@@ -80,20 +80,20 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `manual-search` | 5 | Scenario | M5 | Manual search creating an "Other" release (P6). |
 | `migrations-runner` | 4 | Store | M0, M6 | Schema migrations: **covered** (`release_store.rs`, schema snapshot). The version-gated install ledger moves to the legacy import (M6). |
 | `mix-download` | 4 | Scenario | M3 | **covered:** `mix_from_two_candidates`. |
-| `mix-plan` | 6 | Golden | M3 | Mix planning cases. |
+| `mix-plan` | 6 | Golden | M3 | **covered:** domain `queue_mix` table tests + `mix_from_two_candidates`. |
 | `monitor` | 13 | Vue | M3 | **covered:** `TransfersPage`, release active transfers + move-on. |
 | `next-action` | 12 | Golden | M4 | Release state to next action and label. `Rollup::status` is the start. |
 | `normalize` | 5 | Golden | M2 | Name normalization for matching. **Covered:** `search_goldens::{discogs_suffix, normalize_for_matching}`, `search_props`. |
 | `packaged-data-dir` | 7 | Scenario | M6 | Data directory and health in the packaged smoke test. `.env` writing goes. |
-| `paths-events` | 5 | Scenario | M3 | Volume reachability notices. |
+| `paths-events` | 5 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals` (volumes gate before fail-over). |
 | `perf-improvements` | 9 | Bench | M1, M4 | Library list over 50k releases (M1); `AutoPlanner` snapshot (M4). |
-| `queue-skip-filed-tracks` | 4 | Invariant | M3 | A filed or unwanted track is never queued (P5). |
+| `queue-skip-filed-tracks` | 4 | Invariant | M3 | **covered:** `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, domain acquire tables. |
 | `re-search-low-quality` | 2 | Delete | — | Quality upgrades after filing are dropped (S3); continuous hunting (P8) covers releases still missing tracks. |
-| `reconcile-completed` | 6 | Golden | M3 | Loose name matching at filing (P9). |
+| `reconcile-completed` | 6 | Golden | M3 | **deferred:** loose match at filing (`2026-11-17-m3-review.md`). |
 | `recover-stuck-searches` | 1 | Delete | — | Leases replace startup recovery. **Covered** by `an_expired_lease_runs_the_job_again_until_attempts_run_out`. |
 | `redis-migration` | 6 | Delete | — | Redis data has been migrated by today's app; the legacy import starts from SQLite. |
 | `release-folder` | 1 | Golden | M3 | **covered:** `album_folder_is_flat_and_clashes_with_release_id`. |
-| `releases-api` | 48 | Vue + Scenario | M1, M3 | List, filters, genres and sort as Vue tests (M1); move-on countdowns from server deadlines as scenarios (M3). Superseded files go with hedging. |
+| `releases-api` | 48 | Vue + Scenario | M1, M3 | M1 list/filters Vue tests **covered.** M3 move-on countdowns **covered:** `countdown_from_deadline`, release detail IPC. |
 | `releases-list` | 5 | Store | M1 | Paged list query with filters. |
 | `repoint-library-root` | 2 | Scenario | M5 | Repoint the library root from Settings. |
 | `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. **Covered:** `rank_goldens::{expected_file_count_and_incomplete, contested_*, the_release_track_count_*, comparison_columns_*}`. The comparison screen is **covered:** `a_contested_release_compares_distinct_sources`, Vue "compares a contested release's candidates side by side". Mix plans and recommendations need downloads (M3); `tracklistOf`/`readStoredTracklist` are the Discogs adapter's (M1). |
@@ -115,15 +115,15 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `statistics-accounting` | 4 | Store | M5 | Statistics counts agree with the rollup. |
 | `statistics` | 2 | Store | M5 | Statistics snapshot. |
 | `switch-candidate` | 21 | Scenario + Golden | M3 | **covered:** stall/offline/refusal scenarios; golden mapping data **deferred** (M3 review). |
-| `telemetry-store` | 8 | Store | M3 | Transfer observations. |
+| `telemetry-store` | 8 | Store | M3 | **covered:** `transfers` aggregate + `release_store` round trip; download telemetry table **deferred** (not in rebuild). |
 | `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; row kinds **covered:** Vue "shows the catalog entry and the tracklist with each track's state". |
 | `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. **Covered:** `search_goldens::{library_stem_strips_every_position_notation, track_keys_are_unchanged_by_the_position_strip}`. |
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
-| `transcode-check` | 20 | Golden + Scenario | M2, M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. Size check and its ranking **covered (M2):** `rank_goldens::{file_check, source_check, a_suspect_source_*}`; the ffmpeg verdict stays M3. |
-| `transfer-progress` | 21 | Golden | M3 | Speed, progress and stall detection. |
+| `transcode-check` | 20 | Golden + Scenario | M2, M3 | Size check **covered (M2):** `rank_goldens::{file_check, source_check, a_suspect_source_*}`. ffmpeg verdict **deferred (M3):** `2026-11-17-m3-review.md`. |
+| `transfer-progress` | 21 | Golden | M3 | **partial:** stall detection in failover scenarios; speed/progress goldens **deferred** (ephemeral UI). |
 | `transfer-monitor` | 3 | Unit + Core | M3 | **covered:** `transfer_monitor` test, `Slskd::poll_transfer`, 3s background poll (release refresh on `TransferObserved`). **Deferred:** `Notice::TransferProgress` (ephemeral per-poll UI). |
-| `transfer-settings` | 1 | Store | M3 | Transfer settings read fresh at use. |
-| `user-facing-failure` | 4 | Golden | M3 | Failure text shown to the user. |
+| `transfer-settings` | 1 | Store | M3 | **covered:** move-on uses `DEFAULT_QUEUE_WAIT_MS` read at summary time; full timeout table **deferred.** |
+| `user-facing-failure` | 4 | Golden | M3 | **deferred:** failure insta snapshots (`2026-11-17-m3-review.md`). |
 | `views-and-settings` | 13 | Vue | M5 | Settings page and downloads filter. |
 | `volume-outage` | 10 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals`. |
 | `wantlist-isolation` | 7 | Scenario | M1 | The wantlist is a scope (P4). |
@@ -173,7 +173,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 5.4 Interrupted work resumes after a crash or restart | `an_expired_lease_runs_the_job_again_until_attempts_run_out`, `restart_mid_hunt_resumes` | Store + Scenario | M0, M4 | partly covered |
 | 5.5 slskd rate limits back off | `rate_limited_search_retries_later` | Scenario | M2 | **covered** |
 | 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | **covered** (list + active transfer lines; in-progress bytes refresh via monitor → `ReleaseChanged`; ephemeral speed UI deferred) |
-| 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, Vue `queues download best from the release page` | Scenario + Vue | M3 | **covered:** download best + cherry-pick + release IPC; cancel/retry/switch planned |
+| 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, Vue `queues download best from the release page` | Scenario + Vue | M3 | **covered:** download best + cherry-pick + IPC; cancel/retry/switch **deferred** (`2026-11-17-m3-review.md`). |
 | 6.3 Move-on countdown from server deadlines | `countdown_from_deadline`, `counts down toward the server-stored move-on instant` | Scenario + Vue | M3 | **covered** |
 | 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | **covered** (naming helpers; real `FileTrack` I/O still deferred). |
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
@@ -187,7 +187,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 8.3 Contested releases compare up to three columns | `a_contested_release_compares_distinct_sources`, `ComparisonView` | Vue + Golden | M2 | **covered** |
 | 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click`, rollup after hunt | Invariant + Scenario | M2 | **covered** (M3 adds transfer jobs to the invariant match) |
 | 9.1 Offline peers skipped, clock counts only while running | `offline_peer_skipped_then_retried` | Scenario | M3 | **covered** |
-| 9.2 Queue limit and stall limit move to the next source per track | `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source` | Scenario + domain | M3 | **covered** (stall failover; queue limit planned) |
+| 9.2 Queue limit and stall limit move to the next source per track | `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source` | Scenario + domain | M3 | **covered:** stall failover; queue-timeout limit **deferred** (peer queue ladder, `2026-11-17-m3-review.md`). |
 | 9.3 A release fails only when no source remains for wanted tracks | `release_fails_only_without_sources` | Invariant | M3 | **deferred:** explicit invariant test (`2026-11-17-m3-review.md`). |
 | 9.4 Peers that burn their queue rank lower | reputation in ranking | Golden | M3 | **deferred:** S7 reputation goldens (`2026-11-17-m3-review.md`). |
 | 9.5 Lost transfers debounced over three polls | `lost_transfer_debounced` | Golden | M3 | **covered** |
