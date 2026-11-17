@@ -6,10 +6,13 @@ use domain::{JobPayload, ReleaseBuilder, ReleaseId, Timestamp, TransferId, Trans
 use dss_core::App;
 use dss_core::clock::ManualClock;
 use dss_core::jobs::{ClaimedJob, Origin};
+use dss_core::library::default_volume_space;
+use dss_core::settings::Folders;
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::testing::{load_release, save_release, with_connection};
 use dss_core::transfer::run_request_transfer;
 use dss_testkit::{FakeSlskd, MemorySecrets};
+use std::path::PathBuf;
 
 #[tokio::test]
 async fn request_transfer_job_is_idempotent_when_retried() {
@@ -29,6 +32,14 @@ async fn request_transfer_job_is_idempotent_when_retried() {
         save_release(conn, None, &release).unwrap();
     })
     .await;
+    app.save_folders(Folders {
+        downloads: PathBuf::from("/music/downloads"),
+        incomplete: PathBuf::from("/music/incomplete"),
+        library: PathBuf::from("/music/library"),
+    })
+    .await
+    .unwrap();
+    let space = default_volume_space();
 
     let payload = JobPayload::RequestTransfers {
         release: ReleaseId(1),
@@ -43,10 +54,10 @@ async fn request_transfer_job_is_idempotent_when_retried() {
         origin: Origin::User,
     };
 
-    run_request_transfer(&app, slskd.as_ref(), &job(1), &payload)
+    run_request_transfer(&app, slskd.as_ref(), space.as_ref(), &job(1), &payload)
         .await
         .unwrap();
-    run_request_transfer(&app, slskd.as_ref(), &job(2), &payload)
+    run_request_transfer(&app, slskd.as_ref(), space.as_ref(), &job(2), &payload)
         .await
         .unwrap();
 

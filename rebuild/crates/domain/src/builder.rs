@@ -79,6 +79,12 @@ impl ReleaseBuilder {
         self
     }
 
+    /// Discogs title for a position already added with [`tracks`](Self::tracks).
+    pub fn track_title(mut self, position: &str, title: &str) -> Self {
+        self.with_track(position, |track| title.clone_into(&mut track.title));
+        self
+    }
+
     pub fn filed(mut self, position: &str, file: FileId) -> Self {
         self.with_track(position, |track| {
             track.outcome = TrackOutcome::Filed { file }

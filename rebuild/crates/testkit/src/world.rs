@@ -24,7 +24,9 @@ use crate::fakes::{
     DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded, SOULSEEK_PASSWORD, SOULSEEK_USER,
 };
 use crate::fixtures::DiscogsRelease;
+use crate::library::{FakeLibraryFs, shared_library_fs};
 use crate::slskd::{FakeConnect, FakeSlskd};
+use crate::tagger::{FakeTagger, shared_tagger};
 use crate::timeline::Timeline;
 
 type WorldExecutor = Recorded<Executor<FakeDiscogs, FakeSlskd>>;
@@ -42,6 +44,7 @@ pub struct World {
     discogs: Arc<FakeDiscogs>,
     slskd: Arc<FakeSlskd>,
     volumes: Arc<FakeVolumes>,
+    library: Arc<FakeLibraryFs>,
     secrets: Arc<MemorySecrets>,
     runner: Runner<WorldExecutor>,
     ran: mpsc::UnboundedReceiver<JobPayload>,
@@ -111,12 +114,18 @@ impl World {
         let discogs = Arc::new(FakeDiscogs::default());
         let slskd = Arc::new(FakeSlskd::default());
         let volumes = Arc::new(FakeVolumes::new());
+        let library = Arc::new(FakeLibraryFs::new());
+        let tagger = Arc::new(FakeTagger::new());
         let executor_volumes: SharedVolumes = Arc::clone(&volumes) as SharedVolumes;
-        let (executor, ran) = Recorded::new(Executor::with_volumes(
+        let (executor_library, executor_space) = shared_library_fs(Arc::clone(&library));
+        let (executor, ran) = Recorded::new(Executor::with_jobs_ports(
             app.clone(),
             Arc::clone(&discogs),
             Arc::clone(&slskd),
             executor_volumes,
+            executor_library,
+            executor_space,
+            shared_tagger(tagger),
         ));
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
@@ -127,6 +136,7 @@ impl World {
             discogs,
             slskd,
             volumes,
+            library,
             secrets,
             runner,
             ran,
@@ -151,6 +161,19 @@ impl World {
 
     pub fn slskd(&self) -> &FakeSlskd {
         &self.slskd
+    }
+
+    /// Paths written under the configured library root (on-disk filing in scenarios).
+    pub fn library_files(&self) -> Vec<PathBuf> {
+        self.library.paths_under(Self::folders().library.as_path())
+    }
+
+    pub fn set_disk_free_bytes(&self, free_bytes: u64) {
+        let folders = Self::folders();
+        self.library
+            .set_volume_space(folders.downloads.as_path(), free_bytes);
+        self.library
+            .set_volume_space(folders.library.as_path(), free_bytes);
     }
 
     pub fn set_volumes_readable(&self, readable: bool) {

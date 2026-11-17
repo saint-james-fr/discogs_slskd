@@ -1,5 +1,27 @@
 //! Library filesystem layout and safe names (P10). Filing jobs use these pure helpers; I/O lives behind fakes in tests.
 
+mod disk_guard;
+mod filing;
+mod fs;
+pub(crate) mod guard;
 mod path;
+mod space;
+mod tags;
+mod target;
 
-pub use path::{clean_file_name, pick_album_folder, safe_path_segment, unique_file_name};
+pub use disk_guard::{
+    DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,
+};
+pub use filing::file_into_library_for_transfer;
+pub use fs::{LibraryError, LibraryFs, SharedLibraryFs, StdLibraryFs, base_name, staging_path};
+pub use path::{
+    clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
+    unique_file_name,
+};
+pub use space::{
+    GB_BYTES, SharedVolumeSpace, UnknownVolumeSpace, VolumeBytes, VolumeSpace, default_volume_space,
+};
+pub use tags::{
+    NoopTagWriter, SharedTagWriter, TagPatch, TagWriter, genre_label, is_tag_empty, patch_for_track,
+};
+pub use target::{cleaned_remote_base, target_for_track};

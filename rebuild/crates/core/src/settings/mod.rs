@@ -20,10 +20,26 @@ use crate::secrets::{SecretError, SecretKey};
 use crate::slskd::SlskdError;
 use crate::store::StoreError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskSpace {
+    pub enabled: bool,
+    pub min_free_gb: u32,
+}
+
+impl Default for DiskSpace {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_free_gb: 50,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Saved together, so either all three are known or none is.
     pub folders: Option<Folders>,
+    pub disk_space: DiskSpace,
     pub discogs_username: Option<String>,
     /// The account the bundled slskd signs in with; its password is in the keychain.
     pub soulseek_username: Option<String>,

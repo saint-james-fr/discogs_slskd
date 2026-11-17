@@ -139,6 +139,21 @@ fn strip_copy_suffix(text: &str) -> String {
     trimmed.to_owned()
 }
 
+/// P10: `Title.ext` from the Discogs track title, extension from the remote file.
+pub fn library_track_file_name(track_title: &str, remote_path: &str) -> String {
+    let base = remote_path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(remote_path);
+    let extension = Path::new(base)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| format!(".{ext}"))
+        .unwrap_or_default();
+    format!("{}{extension}", safe_path_segment(track_title))
+}
+
 /// Adds ` (2)`, ` (3)`, … before the extension when `exists` says the name is taken.
 pub fn unique_file_name(folder: &Path, file_name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
     let (stem, extension) = file_stem_and_extension(file_name);

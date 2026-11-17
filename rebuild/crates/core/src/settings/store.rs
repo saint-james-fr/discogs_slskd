@@ -5,7 +5,7 @@ use domain::search::{RankRules, TierOrder};
 use domain::{JobPayload, QualityTier, Timestamp};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use super::{EngineMode, Folders, Preferences, Settings};
+use super::{DiskSpace, EngineMode, Folders, Preferences, Settings};
 use crate::collection::DiscogsList;
 use crate::jobs::{Origin, enqueue};
 use crate::store::{StoreError, text_column};
@@ -19,6 +19,8 @@ const QUALITY_FLOOR: &str = "preferences.quality_floor";
 const TIER_ORDER: &str = "preferences.tier_order";
 const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
+const DISK_GUARD_ENABLED: &str = "disk_guard.enabled";
+const MIN_FREE_GB: &str = "disk_guard.min_free_gb";
 const SOULSEEK_USERNAME: &str = "soulseek.username";
 const ENGINE_MODE: &str = "engine.mode";
 const EXTERNAL_URL: &str = "engine.external_url";
@@ -105,8 +107,31 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
             });
         }
     };
+    let disk_guard_enabled = match rows.get(DISK_GUARD_ENABLED).map(String::as_str) {
+        None | Some("1") => true,
+        Some("0") => false,
+        Some(other) => {
+            return Err(StoreError::Corrupt {
+                column: DISK_GUARD_ENABLED,
+                value: other.to_owned(),
+            });
+        }
+    };
+    let min_free_gb = text(MIN_FREE_GB)
+        .map(|value| {
+            value.parse::<u32>().map_err(|_| StoreError::Corrupt {
+                column: MIN_FREE_GB,
+                value,
+            })
+        })
+        .transpose()?
+        .unwrap_or(50);
     Ok(Settings {
         folders,
+        disk_space: DiskSpace {
+            enabled: disk_guard_enabled,
+            min_free_gb,
+        },
         discogs_username: text(DISCOGS_USERNAME),
         soulseek_username: text(SOULSEEK_USERNAME),
         engine,

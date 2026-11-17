@@ -6,6 +6,10 @@ use domain::{Input, JobPayload, SearchTarget};
 use crate::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, SyncRun};
 use crate::jobs::{ClaimedJob, JobError, JobExecutor};
+use crate::library::{
+    NoopTagWriter, SharedLibraryFs, SharedTagWriter, SharedVolumeSpace, StdLibraryFs,
+    default_volume_space,
+};
 use crate::release::HandleError;
 use crate::search::{SearchTuning, run_search};
 use crate::settings::read_settings;
@@ -22,6 +26,9 @@ pub struct Executor<D, S> {
     discogs: Arc<D>,
     slskd: Arc<S>,
     volumes: SharedVolumes,
+    library: SharedLibraryFs,
+    volume_space: SharedVolumeSpace,
+    tagger: SharedTagWriter,
     tuning: SearchTuning,
 }
 
@@ -34,11 +41,44 @@ impl<D: Discogs, S: Slskd> Executor<D, S> {
     }
 
     pub fn with_volumes(app: App, discogs: Arc<D>, slskd: Arc<S>, volumes: SharedVolumes) -> Self {
+        Self::with_ports(app, discogs, slskd, volumes, Arc::new(StdLibraryFs))
+    }
+
+    pub fn with_ports(
+        app: App,
+        discogs: Arc<D>,
+        slskd: Arc<S>,
+        volumes: SharedVolumes,
+        library: SharedLibraryFs,
+    ) -> Self {
+        Self::with_jobs_ports(
+            app,
+            discogs,
+            slskd,
+            volumes,
+            library,
+            default_volume_space(),
+            Arc::new(NoopTagWriter),
+        )
+    }
+
+    pub fn with_jobs_ports(
+        app: App,
+        discogs: Arc<D>,
+        slskd: Arc<S>,
+        volumes: SharedVolumes,
+        library: SharedLibraryFs,
+        volume_space: SharedVolumeSpace,
+        tagger: SharedTagWriter,
+    ) -> Self {
         Self {
             app,
             discogs,
             slskd,
             volumes,
+            library,
+            volume_space,
+            tagger,
             tuning: SearchTuning::default(),
         }
     }
@@ -112,10 +152,26 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 .await
             }
             JobPayload::RequestTransfers { .. } => {
-                run_request_transfer(&self.app, &*self.slskd, &job, &job.payload).await
+                run_request_transfer(
+                    &self.app,
+                    &*self.slskd,
+                    self.volume_space.as_ref(),
+                    &job,
+                    &job.payload,
+                )
+                .await
             }
             JobPayload::FileTrack { .. } => {
-                run_file_track(&self.app, self.volumes.as_ref(), &job, &job.payload).await
+                run_file_track(
+                    &self.app,
+                    self.volumes.as_ref(),
+                    self.volume_space.as_ref(),
+                    self.library.as_ref(),
+                    self.tagger.as_ref(),
+                    &job,
+                    &job.payload,
+                )
+                .await
             }
             JobPayload::CancelTransfers { .. } => Ok(()),
         }

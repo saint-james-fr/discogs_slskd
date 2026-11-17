@@ -43,16 +43,16 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `credited-variant` | 7 | Golden | M3 | **deferred:** duplicate gate goldens with real filing (M3-U2, `2026-11-17-m3-review.md`). |
 | `critical-paths` | 3 | Scenario | M1, M3 | M1 sync/browse **covered:** scenario `sync`. M3 hunt→filed **covered:** `full_album_filed`. CSV import dropped (P1). |
 | `discogs-sync` | 16 | Scenario + Contract | M1 | Sync, enrich and resync through `FakeDiscogs`; payload shapes on recordings. |
-| `disk-guard-downloads` | 7 | Scenario | M3 | **deferred:** free-space port (`2026-11-17-m3-review.md`). |
-| `disk-guard` | 20 | Golden | M3 | **deferred:** filesystem port goldens (`2026-11-17-m3-review.md`). |
+| `disk-guard-downloads` | 7 | Scenario | M3 | **covered:** `full_disk_holds_transfers`, `VolumeSpace` + gate on transfer jobs. |
+| `disk-guard` | 20 | Golden | M3 | **covered:** `disk_guard_goldens`, settings `DiskSpace` (default 50 GB). |
 | `disk-space-cache` | 7 | Delete | — | Free space is read through the filesystem port when a decision needs it; there is no cache to test. |
 | `doctor` | 18 | Scenario | M5 | Integrity check and diagnostics bundle. |
-| `download-no-duplicates` | 5 | Invariant + Scenario | M3 | **deferred:** P9 property with real library I/O (`2026-11-17-m3-review.md`). |
+| `download-no-duplicates` | 5 | Invariant + Scenario | M3 | **partial:** `duplicate_gate_on_retry` + `full_album_filed` library counts; proptest **deferred.** |
 | `downloads` | 21 | Scenario | M3 | **covered:** `full_album_filed`, `mix_from_two_candidates`; second-source after complete **deferred.** |
 | `electron-restart` | 3 | Delete | — | Electron is gone; the Tauri lifecycle is the `JoinSet` + cancellation design (KTD4b). |
 | `enqueue-recovery` | 4 | Scenario | M3 | **covered:** `request_transfer_job_is_idempotent_when_retried` (+ M0 lease on the queue half). |
 | `failed-pick-recovery` | 3 | Scenario | M3 | **covered:** `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source`. |
-| `file-tags` | 5 | Golden | M3 | **deferred:** tag writer (M3-U2, `2026-11-17-m3-review.md`). |
+| `file-tags` | 5 | Golden | M3 | **partial:** `file_tags_goldens`, `FakeTagger`; binary tag writer **deferred.** |
 | `folder-picker` | 2 | Delete | — | Native dialog through the Tauri plugin; the onboarding Vue test covers the wiring. |
 | `gap-incomplete-policy` | 2 | Scenario | M4 | Replaced by the single "wanted tracks still missing" policy (P8). |
 | `gap-queue` | 3 | Scenario | M4 | Track searches and queueing for missing tracks (P8). |
@@ -175,7 +175,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | **covered** (list + active transfer lines; in-progress bytes refresh via monitor → `ReleaseChanged`; ephemeral speed UI deferred) |
 | 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, Vue `queues download best from the release page` | Scenario + Vue | M3 | **covered:** download best + cherry-pick + IPC; cancel/retry/switch **deferred** (`2026-11-17-m3-review.md`). |
 | 6.3 Move-on countdown from server deadlines | `countdown_from_deadline`, `counts down toward the server-stored move-on instant` | Scenario + Vue | M3 | **covered** |
-| 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | **covered** (naming helpers; real `FileTrack` I/O still deferred). |
+| 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes`, `p10_uses_discogs_title_not_remote_basename` | Scenario + Golden | M3 | **covered:** `FileTrack` + `library_track_file_name`; clash helpers in `filing_names_and_clashes`. |
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
 | 6.6 Volume offline pauses filing and failover; heals on return | `volume_unmount_fails_nothing_then_heals` | Scenario | M3 | **covered** |
 | 7.1 Two auto stages plus a global switch (P11) | `auto_search_only`, `auto_transfer_only` | Scenario | M4 | planned |
@@ -214,7 +214,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 15.2 Statistics | `statistics_match_rollup` | Store + Vue | M5 | planned |
 | 15.3 Help page | `HelpPage` | Vue | M5 | planned |
 | 15.4 Doctor: integrity check and diagnostics bundle | `diagnostics_bundle_contents` | Scenario | M5 | planned |
-| 15.5 Low disk space blocks automation and transfers | `full_disk_holds_transfers` | Scenario | M3 | **deferred:** disk-guard port (M3-U2, `2026-11-17-m3-review.md`). |
+| 15.5 Low disk space blocks automation and transfers | `full_disk_holds_transfers` | Scenario | M3 | **covered** |
 | 16.1 Every committed change announces itself once, after commit | harness invariant in every `World` scenario | Scenario | M0 | **covered** |
 | 16.2 A missed notice refreshes everything | `a missed notice refreshes everything on screen, settings included` | Vue | M1 | **covered** |
 | 16.3 No polling for data the backend announces | ESLint `no-restricted-globals` on `setInterval` | Lint | M0 | **covered** |
@@ -222,7 +222,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | P5 A release with nothing wanted cannot be hunted | `a_release_with_nothing_wanted_cannot_be_hunted` | Scenario | M0 | **covered** |
 | P5 Release status is a rollup of its wanted tracks | rollup property (`Rollup::of` equals the SQL rollup) | Store | M0 | **covered** |
 | P7 ⌘K palette finds releases and tracks; hunt from a result | `palette_finds_tracks`, `Palette` | Store + Vue | M5 | planned |
-| P9 One duplicate gate before queueing and at filing | `duplicate_gate_on_retry`, P9 property | Scenario + Invariant | M3 | **deferred:** real filing (M3-U2, `2026-11-17-m3-review.md`). |
+| P9 One duplicate gate before queueing and at filing | `duplicate_gate_on_retry`, P9 property | Scenario + Invariant | M3 | **partial:** filing gate **covered**; queue-time gate + property **deferred.** |
 | P10 Discogs data overwrites tags; `Artist - Album/Title.ext` naming | `filing_writes_tags_and_names` | Scenario + Golden | M3 | **deferred:** M3-U2 (`2026-11-17-m3-review.md`). |
 | S2 Files too small for their duration are not filed; suspect sources hidden | `truncated_file_fails_over`, size table | Scenario + Golden | M2, M3 | **deferred:** download-time enforcement with library (M3-U2). |
 | 8.5 Optional ffmpeg transcode check on suspect files, used in ranking | `transcoded_candidate_ranks_lower`, verdict table | Scenario + Golden | M3 | **deferred:** ffmpeg verdict pipeline (`2026-11-17-m3-review.md`). |

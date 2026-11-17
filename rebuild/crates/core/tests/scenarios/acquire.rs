@@ -1,21 +1,26 @@
 //! M3: hunt → download best → filed (story 6.2, traceability `full_album_filed`).
 
 use domain::{History, JobPayload, ReleaseStatus};
-use dss_testkit::{FakePeer, World, release};
+use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
-const TRACKS: [&str; 3] = ["Track 1", "Track 2", "Track 3"];
+// Distinct titles so `library_stem` does not treat every file as the same track ("Track 1" → "track").
+const TRACKS: [&str; 3] = ["Paper Girl", "Microscopic", "Arc Of A Journey"];
+
+fn tender_buttons() -> DiscogsRelease {
+    release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[("1", TRACKS[0]), ("2", TRACKS[1]), ("3", TRACKS[2])],
+    )
+}
 
 #[test]
 fn full_album_filed() {
     let mut w = World::new();
     w.slskd()
         .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -45,6 +50,11 @@ fn full_album_filed() {
     assert_eq!(view.summary.rollup.filed, 3);
     assert_eq!(view.summary.rollup.wanted_missing, 0);
     assert!(view.tracks.iter().all(|track| track.outcome.is_filed()));
+
+    let album = World::folders().library.join("Broadcast - Tender Buttons");
+    let files = w.library_files();
+    assert_eq!(files.len(), 3, "one library file per track: {files:?}");
+    assert!(files.iter().all(|path| path.starts_with(&album)));
 }
 
 #[test]
@@ -52,11 +62,7 @@ fn cherry_pick_queues_only_wanted() {
     let mut w = World::new();
     w.slskd()
         .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -81,11 +87,7 @@ fn cherry_pick_skips_unselected_wanted_tracks() {
     let mut w = World::new();
     w.slskd()
         .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -105,11 +107,7 @@ fn stalled_track_moves_to_next_source() {
     w.slskd()
         .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
     w.slskd().fail_downloads_from("flac-full");
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -138,11 +136,7 @@ fn offline_peer_skipped_then_retried() {
     w.slskd()
         .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
     w.slskd().offline_downloads_from("flac-full");
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -167,7 +161,8 @@ fn offline_peer_skipped_then_retried() {
 
 fn sharing_path(folder: &str, position: &str, ext: &str) -> String {
     let number: u32 = position.parse().expect("position");
-    format!("{folder}\\{number:02} Track {number}.{ext}")
+    let title = TRACKS[usize::try_from(number).expect("position") - 1];
+    format!("{folder}\\{number:02} {title}.{ext}")
 }
 
 #[test]
@@ -177,11 +172,7 @@ fn mix_from_two_candidates() {
         .add_peer(FakePeer::new("flac-a").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
     w.slskd()
         .add_peer(FakePeer::new("mp3-b").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -214,17 +205,32 @@ fn mix_from_two_candidates() {
 }
 
 #[test]
+fn full_disk_holds_transfers() {
+    use dss_core::library::GB_BYTES;
+
+    let mut w = World::new();
+    w.set_disk_free_bytes(GB_BYTES);
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&tender_buttons());
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_best(id).unwrap();
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 0);
+    assert!(w.library_files().is_empty());
+}
+
+#[test]
 fn volume_unmount_fails_nothing_then_heals() {
     use std::time::Duration;
 
     let mut w = World::new();
     w.slskd()
         .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -263,11 +269,7 @@ fn refusal_from_sharers_only_peer() {
             .sharing_album(TENDER_BUTTONS, &TRACKS, "flac")
             .speed(5_000_000),
     );
-    let id = w.sync(&release(
-        1001,
-        "Broadcast - Tender Buttons",
-        &["1", "2", "3"],
-    ));
+    let id = w.sync(&tender_buttons());
 
     w.user().hunt(id).unwrap();
     w.run_until_idle();

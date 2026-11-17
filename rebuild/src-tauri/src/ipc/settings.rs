@@ -258,6 +258,7 @@ mod tests {
         let view = SettingsView {
             settings: Settings {
                 folders: None,
+                disk_space: dss_core::settings::DiskSpace::default(),
                 discogs_username: Some("collector".into()),
                 soulseek_username: Some("digger".into()),
                 engine: EngineMode::External {

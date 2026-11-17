@@ -18,7 +18,7 @@ impl DiscogsRelease {
 }
 
 /// A collection release as Discogs would send it. `name` is `"Artist - Title"`.
-pub fn release(discogs: i64, name: &str, positions: &[&str]) -> DiscogsRelease {
+pub fn release_tracks(discogs: i64, name: &str, tracks: &[(&str, &str)]) -> DiscogsRelease {
     let (artist, title) = name.split_once(" - ").unwrap_or((name, name));
     let catalog = Catalog {
         artist: artist.to_owned(),
@@ -36,14 +36,27 @@ pub fn release(discogs: i64, name: &str, positions: &[&str]) -> DiscogsRelease {
         fetched: FetchedRelease {
             discogs: DiscogsId(discogs),
             catalog,
-            tracks: positions
+            tracks: tracks
                 .iter()
-                .map(|position| FetchedTrack {
+                .map(|(position, track_title)| FetchedTrack {
                     position: (*position).into(),
-                    title: format!("Track {position}"),
+                    title: (*track_title).to_owned(),
                     duration: Some(Duration::from_secs(210)),
                 })
                 .collect(),
         },
     }
+}
+
+pub fn release(discogs: i64, name: &str, positions: &[&str]) -> DiscogsRelease {
+    let titles: Vec<String> = positions
+        .iter()
+        .map(|position| format!("Track {position}"))
+        .collect();
+    let tracks: Vec<(&str, &str)> = positions
+        .iter()
+        .zip(titles.iter())
+        .map(|(position, title)| (*position, title.as_str()))
+        .collect();
+    release_tracks(discogs, name, &tracks)
 }
