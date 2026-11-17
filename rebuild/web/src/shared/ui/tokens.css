@@ -120,6 +120,7 @@
   --shadow-lg:
     0 0 0 0.5px var(--color-hairline-strong), 0 8px 30px light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%));
   --shadow-inset: inset 0 0.5px 1px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 20%));
+  --shadow-focus: 0 0 0 3px var(--color-focus-halo);
   --blur-vibrancy: saturate(180%) blur(20px);
 
   --layer-raised: 1;
@@ -134,6 +135,7 @@
   --duration-press: 100ms;
   --duration-fast: 150ms;
   --duration-normal: 220ms;
+  --duration-pulse: 1400ms;
 }
 
 /* No attribute follows the system. Settings (M5) sets it to force one appearance. */

@@ -62,6 +62,8 @@ export default defineConfig(
       "vue/no-unused-refs": "error",
       "vue/require-explicit-emits": "error",
       "vue/no-mutating-props": "error",
+      // Typed optional props mean "absent"; a default would only restate `undefined`.
+      "vue/require-default-prop": "off",
     },
   },
   {

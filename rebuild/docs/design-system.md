@@ -173,6 +173,7 @@ coarse-pointer overrides (32/36px controls on touch screens) are dropped: the re
 | `--shadow-md` | ring + 4px/16px | Popovers, menus | `--shadow-md`, `--shadow-popover` |
 | `--shadow-lg` | ring + 8px/30px | Sheets, toasts | `--shadow-lg` |
 | `--shadow-inset` | inset 0.5px | Recessed fields, segment track | literal |
+| `--shadow-focus` | 3px `--color-focus-halo` | Text field focus halo | literal |
 | `--blur-vibrancy` | `saturate(180%) blur(20px)` | Rail, floating bars, sheets, toasts | literal (16–24px) |
 | `--layer-raised` | 1 | Sticky headers inside a list | literal |
 | `--layer-popover` | 50 | Popovers and menus | literal |
@@ -193,6 +194,7 @@ in both modes.
 | `--duration-press` | 100ms | Press feedback (`scale(0.97)`) |
 | `--duration-fast` | 150ms | Hover, color changes |
 | `--duration-normal` | 220ms | Appearing, expanding, sliding |
+| `--duration-pulse` | 1400ms | One skeleton pulse |
 
 `prefers-reduced-motion` collapses every transition and animation to an instant (`base.css`), so primitives don't
 each handle it.
@@ -200,12 +202,16 @@ each handle it.
 ## Primitives
 
 Each primitive is a component in `web/src/shared/ui/` that owns its CSS and has a component test for its
-props, states and roles. Variants are props, never classes a caller adds. Primitives use native elements
-(`<button>`, `<input>`, `<dialog>`) so keyboard and screen-reader behavior comes for free.
+props, states and roles. Variants are props, never classes a caller adds; the component exposes them as
+`data-*` attributes (`data-variant`, `data-size`, `data-tone`), which its CSS and its tests both use.
+Primitives use native elements (`<button>`, `<input>`, `<dialog>`) so keyboard and screen-reader behavior comes
+for free. Component names take the `Ui` prefix (`UiButton.vue`), as Vue's style guide asks of base components;
+the tables use the short names.
 
 ### First set (milestone D)
 
-What the M1 screens (app shell, library list, release page, onboarding) need first.
+What the M1 screens (app shell, library list, release page, onboarding) need first. The rows from `ListRow` on
+were moved up from the later list when the doc was approved.
 
 | Primitive | Purpose | Props | States and roles | Replaces today |
 |---|---|---|---|---|
@@ -218,17 +224,18 @@ What the M1 screens (app shell, library list, release page, onboarding) need fir
 | `TextField` | Single-line text input with label | `modelValue`, `label`, `placeholder`, `type` (`text`·`search`·`password`), `size`, `error` | Native `<input>` with `<label>`; `error` sets `aria-invalid` and `aria-describedby`; focus halo | `input`, `.search-field`, `.field` |
 | `EmptyState` | What goes here and how to start | `title`, `body`, optional `icon`, default slot for one action | Centered; the page hides filters and toolbars while it shows | `.empty-state*`, `.empty` |
 | `Skeleton` | Placeholder while the first fetch is pending | `lines`, `shape` (`text`·`row`) | `aria-hidden`; the region it fills sets `aria-busy` | `.page-skeleton`, `.skel-*` |
+| `ListRow` | A selectable row: leading slot, title and subtitle, trailing slot, optional details | `title`, `subtitle`, `selected`, `expandable`, `expanded`, `compact`; emits `select`, `toggle` | The title is a button with `aria-current` when selected; the disclosure has `aria-expanded` and `aria-controls` | `.release-grid`, `.release` |
+| `PageHeader` | Page title, live status, trailing actions | `title`; slots `status`, `actions` | `h1`; the header is the window's drag zone (`data-tauri-drag-region`) | `.page-header`, `.page-title` |
+| `Toolbar` | A row of controls above a list | `label`; slots default and `end` | `role="group"` named by `label` | `.library-toolbar`, `.filter-toolbar`, `.list-head` |
+| `NavItem` | Rail destination with icon, label, count, shortcut | `label`, `icon`, `href`, `current`, `count`, `countTone`, `shortcut`, `shortcutLabel` | A link with `aria-current="page"` and `aria-keyshortcuts`; the visible shortcut is hidden from screen readers | `.rail-dest`, `.menu-subnav a` |
+| `Kbd` | Keyboard shortcut hint | `keys` | `<kbd>` | `.kbd`, `.rail-kbd` |
+| `Checkbox` | Boolean choice, like ticking a track | `modelValue`, `label`, `hideLabel`, `disabled` | Native checkbox wrapped in its label | native checkbox + `accent-color` |
+| `Switch` | A setting that applies at once | `modelValue`, `label`, `disabled` | Native checkbox with `role="switch"` | settings checkboxes |
 
 ### Later, with the milestone that first needs them
 
 | Primitive | Purpose | Milestone | Replaces today |
 |---|---|---|---|
-| `ListRow` | A selectable, optionally expandable row: leading slot, title and subtitle, trailing slot | M1 (library list) | `.release-grid`, `.release` |
-| `PageHeader` | Page title, live status, trailing actions | M1 | `.page-header`, `.page-title` |
-| `Toolbar` | A row of controls above a list | M1 | `.library-toolbar`, `.filter-toolbar`, `.list-head` |
-| `NavItem` | Rail destination with icon, label, count, shortcut | M1 (app shell) | `.rail-dest`, `.menu-subnav a` |
-| `Kbd` | Keyboard shortcut hint | M1 | `.kbd`, `.rail-kbd` |
-| `Checkbox`, `Switch` | Boolean inputs | M1 (onboarding, track ticks) | native checkbox + `accent-color` |
 | `Select` | Choose one from many | M2 (sort) | `select`, `SortSelect` |
 | `Sheet` | Modal dialog on a scrim (`<dialog>`) | M2 (resolution) | `.modal-backdrop`, `.modal-sheet`, `.confirm-sheet` |
 | `Popover`, `Menu` | Anchored floating panel and action menu | M2 (search editor) | `.search-editor-popover`, `.command-list` |

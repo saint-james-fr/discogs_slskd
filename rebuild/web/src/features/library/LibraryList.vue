@@ -3,25 +3,39 @@ import { useQuery } from "@tanstack/vue-query";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, type StatusDto } from "@/shared/ipc";
+import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
+import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
-const statusLabel = {
-  no_tracks: "No tracklist",
-  complete: "In library",
-  nothing_wanted: "Nothing wanted",
-  transferring: "Downloading",
-  hunting: "Hunting",
-  not_hunted: "Not hunted",
-} as const satisfies Record<StatusDto, string>;
+const status = {
+  no_tracks: { label: "No tracklist", tone: "neutral" },
+  complete: { label: "In library", tone: "ok" },
+  nothing_wanted: { label: "Nothing wanted", tone: "neutral" },
+  transferring: { label: "Downloading", tone: "accent" },
+  hunting: { label: "Hunting", tone: "info" },
+  not_hunted: { label: "Not hunted", tone: "neutral" },
+} as const satisfies Record<StatusDto, { label: string; tone: "neutral" | "accent" | "ok" | "info" }>;
 
 const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => commands.listReleases() });
 </script>
 
 <template>
-  <section aria-labelledby="library-title" class="library">
-    <h1 id="library-title" class="title">Library</h1>
-    <p v-if="releases.isPending.value">Loading…</p>
-    <p v-else-if="releases.isError.value" role="alert">Could not load the library.</p>
-    <p v-else-if="releases.data.value?.length === 0">No releases yet.</p>
+  <section class="library">
+    <UiPageHeader title="Library" />
+    <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
+    <UiEmptyState
+      v-else-if="releases.isError.value"
+      icon="alert"
+      title="Could not load the library"
+      body="The app's store did not answer. Restart the app; if it happens again, the log says why."
+    />
+    <UiEmptyState
+      v-else-if="releases.data.value?.length === 0"
+      icon="album"
+      title="No releases yet"
+      body="Releases from your Discogs collection and wantlist appear here."
+    />
     <table v-else class="table">
       <thead>
         <tr>
@@ -36,7 +50,9 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
           <td>{{ release.artist }}</td>
           <td>{{ release.title }}</td>
           <td>{{ release.filed }}/{{ release.wanted }}</td>
-          <td>{{ statusLabel[release.status] }}</td>
+          <td>
+            <UiPill :tone="status[release.status].tone">{{ status[release.status].label }}</UiPill>
+          </td>
         </tr>
       </tbody>
     </table>
@@ -49,12 +65,14 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
   gap: var(--space-lg);
 }
 
-.title {
-  margin: 0;
-}
-
 .table {
   border-collapse: collapse;
   text-align: left;
+}
+
+.table th,
+.table td {
+  padding-block: var(--space-sm);
+  padding-inline: var(--space-md);
 }
 </style>

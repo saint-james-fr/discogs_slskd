@@ -36,6 +36,14 @@ it("lists releases with their status", async () => {
   unlisten();
 });
 
+it("says so when there are no releases yet", async () => {
+  mockCommands({ listReleases: () => [] });
+  const unlisten = await renderLibrary();
+
+  expect(await screen.findByRole("heading", { name: "No releases yet" })).toBeTruthy();
+  unlisten();
+});
+
 it("refreshes when the backend announces a change", async () => {
   let releases = [row({})];
   mockCommands({ listReleases: () => releases });
