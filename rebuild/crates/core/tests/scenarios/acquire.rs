@@ -46,3 +46,53 @@ fn full_album_filed() {
     assert_eq!(view.summary.rollup.wanted_missing, 0);
     assert!(view.tracks.iter().all(|track| track.outcome.is_filed()));
 }
+
+#[test]
+fn cherry_pick_queues_only_wanted() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().untick(id, "3").unwrap();
+
+    w.user().download_tracks(id, &["1", "2"]).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 2);
+    assert_eq!(view.summary.rollup.wanted_missing, 0);
+    assert!(
+        view.tracks
+            .iter()
+            .find(|track| track.position.0 == "3")
+            .is_some_and(|track| !track.outcome.is_filed())
+    );
+}
+
+#[test]
+fn cherry_pick_skips_unselected_wanted_tracks() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 1);
+    assert_eq!(view.summary.rollup.wanted_missing, 2);
+}

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::acquire::{download_best, track_filed, transfer_observed};
+use crate::acquire::{download_best, download_tracks, track_filed, transfer_observed};
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{search_finished, search_jobs, stop_hunt};
 use crate::input::{FetchedRelease, Input, ListedRelease};
@@ -18,6 +18,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::StopHunt => Ok(stop_hunt(release)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::DownloadBest => download_best(release, ctx),
+        Input::DownloadTracks { positions } => download_tracks(release, &positions, ctx),
         Input::TransferObserved { transfer, state } => {
             transfer_observed(release, &transfer, &state, ctx)
         }
@@ -348,6 +349,9 @@ mod tests {
                 crate::hunting::tests::release_search_keeps_clean_sources_and_searches_uncovered_tracks
             }
             Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
+            Input::DownloadTracks { .. } => {
+                crate::acquire::tests::cherry_pick_queues_only_the_positions_asked
+            }
             Input::TransferObserved { .. } => {
                 crate::acquire::tests::a_completed_transfer_queues_filing
             }
@@ -373,6 +377,9 @@ mod tests {
                 sources: Vec::new(),
             })),
             Input::DownloadBest,
+            Input::DownloadTracks {
+                positions: vec!["1".into()],
+            },
             Input::TransferObserved {
                 transfer: "1:1".into(),
                 state: TransferState::Completed,

@@ -38,6 +38,23 @@ fn remote_path_for(
 
 /// The user asked for the best ranked source that covers every wanted, missing track.
 pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
+    queue_from_best(release, ctx, None)
+}
+
+/// Queue downloads for a subset of positions from rank 1.
+pub(crate) fn download_tracks(
+    release: &Release,
+    positions: &[Position],
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    queue_from_best(release, ctx, Some(positions))
+}
+
+fn queue_from_best(
+    release: &Release,
+    ctx: &Context,
+    only: Option<&[Position]>,
+) -> Result<Decision, Rejected> {
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload);
     }
@@ -49,19 +66,34 @@ pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision
         return Err(Rejected::BelowQualityFloor);
     }
 
+    let pick = |position: &Position| -> Result<bool, Rejected> {
+        let Some(track) = release.track(position) else {
+            return Err(Rejected::UnknownTrack(position.clone()));
+        };
+        if !track.wanted {
+            if only.is_some_and(|positions| positions.contains(position)) {
+                return Err(Rejected::TrackNotWanted(position.clone()));
+            }
+            return Ok(false);
+        }
+        if track.outcome.is_filed() {
+            return Ok(false);
+        }
+        if release.active_transfers_for(position).next().is_some() {
+            return Ok(false);
+        }
+        match only {
+            None => Ok(true),
+            Some(positions) => Ok(positions.contains(position)),
+        }
+    };
+
     let mut next = release.clone();
     let mut jobs = Vec::new();
     let peer = best.source.peer.clone();
 
     for (index, track) in release.tracks.iter().enumerate() {
-        if !track.wanted || track.outcome.is_filed() {
-            continue;
-        }
-        if release
-            .active_transfers_for(&track.position)
-            .next()
-            .is_some()
-        {
+        if !pick(&track.position)? {
             continue;
         }
         let Some(file_index) = best.tracks.get(index).copied().flatten() else {
@@ -193,11 +225,7 @@ pub(crate) mod tests {
         ranking: RankRules::DEFAULT,
     };
 
-    fn release_with_source() -> Release {
-        let mut release = ReleaseBuilder::new(ReleaseId(1))
-            .tracks(&["1", "2", "3"])
-            .build()
-            .unwrap();
+    fn release_with_source_on(mut release: Release) -> Release {
         release.hunt = HuntState::Hunting {
             since: Timestamp(0),
         };
@@ -226,6 +254,15 @@ pub(crate) mod tests {
         release
     }
 
+    fn release_with_source() -> Release {
+        release_with_source_on(
+            ReleaseBuilder::new(ReleaseId(1))
+                .tracks(&["1", "2", "3"])
+                .build()
+                .unwrap(),
+        )
+    }
+
     #[test]
     pub(crate) fn download_best_queues_a_transfer_per_track() {
         let release = release_with_source();
@@ -238,6 +275,28 @@ pub(crate) mod tests {
                 .all(|job| matches!(job, JobPayload::RequestTransfers { .. }))
         );
         assert_eq!(decision.release.transfers.len(), 3);
+    }
+
+    #[test]
+    pub(crate) fn cherry_pick_queues_only_the_positions_asked() {
+        let release = release_with_source();
+        let decision = download_tracks(&release, &[Position("2".into())], &CTX).unwrap();
+        assert_eq!(decision.jobs.len(), 1);
+        assert_eq!(decision.release.transfers[0].track, Position("2".into()));
+    }
+
+    #[test]
+    pub(crate) fn cherry_pick_refuses_an_unwanted_track() {
+        let release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1", "2", "3"])
+            .unwanted("2")
+            .build()
+            .unwrap();
+        let release = release_with_source_on(release);
+        assert!(matches!(
+            download_tracks(&release, &[Position("2".into())], &CTX),
+            Err(Rejected::TrackNotWanted(_))
+        ));
     }
 
     #[test]

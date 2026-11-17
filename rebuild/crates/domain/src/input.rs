@@ -19,6 +19,10 @@ pub enum Input {
     SearchFinished(Box<FinishedSearch>),
     /// Queue every wanted, missing track from the best ranked source (story 6.2).
     DownloadBest,
+    /// Queue only these positions from the best source; each must be wanted and missing (cherry-pick).
+    DownloadTracks {
+        positions: Vec<Position>,
+    },
     /// A transfer monitor observation or a job reporting slskd state.
     TransferObserved {
         transfer: TransferId,

@@ -110,6 +110,8 @@ pub enum Rejected {
     UnknownTrack(Position),
     #[error("no wanted track is missing from the library")]
     NothingToHunt,
+    #[error("track {0:?} is not wanted")]
+    TrackNotWanted(Position),
     #[error("sync for Discogs release {got:?} sent to release linked to {expected:?}")]
     DiscogsMismatch { expected: DiscogsId, got: DiscogsId },
     #[error("tracklist has position {0:?} twice")]

@@ -589,6 +589,23 @@ impl User<'_> {
             .handle(release, Input::DownloadBest, Origin::User)
     }
 
+    pub fn download_tracks(
+        self,
+        release: ReleaseId,
+        positions: &[&str],
+    ) -> Result<(), HandleError> {
+        self.world.handle(
+            release,
+            Input::DownloadTracks {
+                positions: positions
+                    .iter()
+                    .map(|position| Position::from(*position))
+                    .collect(),
+            },
+            Origin::User,
+        )
+    }
+
     pub fn untick(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
         self.set_wanted(release, position, false)
     }
