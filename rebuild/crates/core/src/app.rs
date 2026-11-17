@@ -6,6 +6,7 @@ use tokio::sync::{Notify, broadcast, watch};
 
 use crate::clock::Clock;
 use crate::collection::DiscogsToken;
+use crate::engine::EngineState;
 use crate::jobs::{JobExecutor, Runner, RunnerConfig};
 use crate::release::Committed;
 use crate::secrets::{SecretError, SecretKey, SecretStore};
@@ -18,6 +19,8 @@ pub enum Notice {
     /// A search for the release started or ended: its search activity reads differently. The release itself
     /// did not change.
     JobsChanged(ReleaseId),
+    /// The engine's state changed (`App::engine_state`).
+    EngineChanged,
 }
 
 /// Slow listeners lag and resync (`RecvError::Lagged` → invalidate everything) rather than stall writers.
@@ -31,8 +34,10 @@ pub struct App {
     clock: Arc<dyn Clock>,
     secrets: Arc<dyn SecretStore>,
     announcer: Announcer,
-    /// slskd answers and is logged in. Search and transfer jobs wait while it is false.
-    engine_ready: watch::Sender<bool>,
+    /// Search and transfer jobs wait until it is `Ready`.
+    engine: watch::Sender<EngineState>,
+    /// Bumped when a setting the engine reads changes, so the supervisor restarts with it.
+    engine_settings: watch::Sender<u64>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -81,7 +86,8 @@ impl App {
                 notices: broadcast::Sender::new(NOTICE_BUFFER),
                 wake_jobs: Arc::new(Notify::new()),
             },
-            engine_ready: watch::Sender::new(false),
+            engine: watch::Sender::new(EngineState::Starting),
+            engine_settings: watch::Sender::new(0),
         }
     }
 
@@ -137,18 +143,41 @@ impl App {
             self.announcer.clone(),
             executor,
             config,
-            self.engine_ready.subscribe(),
+            self.engine.subscribe(),
         )
     }
 
-    /// Whoever watches slskd says whether it can take searches and transfers now. Waiting jobs start when it
-    /// can; a job already running against a slskd that went away fails and retries.
-    pub fn set_engine_ready(&self, ready: bool) {
-        self.engine_ready.send_replace(ready);
+    /// The engine supervisor says what slskd is doing. Waiting jobs start once it is ready; a job already
+    /// running against a slskd that went away fails and retries.
+    pub fn set_engine_state(&self, state: EngineState) {
+        let changed = self.engine.send_if_modified(|current| {
+            if *current == state {
+                false
+            } else {
+                *current = state;
+                true
+            }
+        });
+        if changed {
+            drop(self.announcer.notices.send(Notice::EngineChanged));
+        }
     }
 
-    pub fn engine_ready(&self) -> bool {
-        *self.engine_ready.borrow()
+    pub fn engine_state(&self) -> EngineState {
+        self.engine.borrow().clone()
+    }
+
+    pub fn watch_engine(&self) -> watch::Receiver<EngineState> {
+        self.engine.subscribe()
+    }
+
+    pub fn engine_settings(&self) -> watch::Receiver<u64> {
+        self.engine_settings.subscribe()
+    }
+
+    pub(crate) fn engine_settings_changed(&self) {
+        self.engine_settings
+            .send_modify(|generation| *generation += 1);
     }
 
     pub(crate) fn writer(&self) -> &Writer {

@@ -8,6 +8,7 @@ use specta::Type;
 use tauri::Wry;
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+mod engine;
 mod library;
 mod settings;
 
@@ -15,7 +16,11 @@ mod settings;
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Notice {
-    ReleaseChanged { release: u32 },
+    ReleaseChanged {
+        release: u32,
+    },
+    /// Ask `get_engine_status` again.
+    EngineChanged,
     InvalidateAll,
 }
 
@@ -55,6 +60,11 @@ pub fn builder() -> Builder<Wry> {
             settings::sync_discogs,
             settings::save_preferences,
             settings::finish_onboarding,
+            engine::get_engine_status,
+            engine::save_soulseek_account,
+            engine::use_external_engine,
+            engine::use_bundled_engine,
+            engine::check_listen_port,
         ])
         .events(collect_events![Notice])
         .disable_serde_phases()

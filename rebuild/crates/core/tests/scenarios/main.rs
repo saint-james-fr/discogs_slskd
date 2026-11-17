@@ -6,4 +6,5 @@ mod collection;
 mod hunt;
 mod onboarding;
 mod search;
+mod soulseek;
 mod sync;

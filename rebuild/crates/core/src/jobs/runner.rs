@@ -14,6 +14,7 @@ use super::queue::{self, Claim, Gates};
 use super::{ClaimedJob, JobError, JobId};
 use crate::app::Announcer;
 use crate::clock::Clock;
+use crate::engine::EngineState;
 use crate::store::{StoreError, Writer, WriterError};
 
 /// Runs one claimed job: the I/O, then the resulting observation back through `handle`. Must be idempotent,
@@ -79,7 +80,7 @@ pub struct Runner<E> {
     executor: Arc<E>,
     config: RunnerConfig,
     /// Whether slskd is ready; a change wakes the runner.
-    engine_ready: watch::Receiver<bool>,
+    engine: watch::Receiver<EngineState>,
 }
 
 impl<E: JobExecutor> Runner<E> {
@@ -89,7 +90,7 @@ impl<E: JobExecutor> Runner<E> {
         announcer: Announcer,
         executor: Arc<E>,
         config: RunnerConfig,
-        engine_ready: watch::Receiver<bool>,
+        engine: watch::Receiver<EngineState>,
     ) -> Self {
         Self {
             writer,
@@ -97,7 +98,7 @@ impl<E: JobExecutor> Runner<E> {
             announcer,
             executor,
             config,
-            engine_ready,
+            engine,
         }
     }
 
@@ -106,7 +107,7 @@ impl<E: JobExecutor> Runner<E> {
         let lease = self.config.lease;
         let gates = Gates {
             window_open: self.config.window_open,
-            engine_ready: *self.engine_ready.borrow(),
+            engine_ready: self.engine.borrow().is_ready(),
         };
         self.writer
             .call(move |conn| queue::claim(conn, now, lease, gates))
@@ -141,7 +142,7 @@ impl<E: JobExecutor> Runner<E> {
     /// fires. Never polls. A store error backs off and tries again; only a stopped writer ends it.
     pub async fn run(&self, cancel: CancellationToken) -> Result<(), StoreError> {
         let mut runs = Runs::default();
-        let mut engine = self.engine_ready.clone();
+        let mut engine = self.engine.clone();
         let mut renew_at: Option<Timestamp> = None;
         loop {
             let next_due = match self.start_due(&mut runs).await {

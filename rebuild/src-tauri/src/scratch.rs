@@ -8,14 +8,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anyhow::Context as _;
 use dss_core::App;
 use dss_core::clock::Clock;
+use dss_core::engine::{EngineState, PortCheck};
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
 use dss_core::settings::Folders;
-use dss_testkit::{DISCOGS_TOKEN, DiscogsRelease, FakeDiscogs, FakePeer, FakeSlskd, release};
+use dss_testkit::{
+    DISCOGS_TOKEN, DiscogsRelease, FakeConnect, FakeDiscogs, FakePeer, FakeSlskd, release,
+};
 use tauri::AppHandle;
+use tokio_util::sync::CancellationToken;
 use tracing::info;
 
 pub(crate) type AppDiscogs = FakeDiscogs;
 pub(crate) type AppEngine = FakeSlskd;
+/// "Use my own slskd" reaches the same fake at any address.
+pub(crate) type AppConnect = FakeConnect;
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -68,6 +74,44 @@ pub(crate) fn engine() -> AppEngine {
     slskd
 }
 
+pub(crate) fn connect(engine: &Arc<AppEngine>) -> AppConnect {
+    FakeConnect::new(Arc::clone(engine))
+}
+
+/// No slskd to supervise: the fake is ready while the app runs.
+pub(crate) async fn run(
+    app: App,
+    _handle: AppHandle,
+    _engine: Arc<AppEngine>,
+    _data_dir: PathBuf,
+    cancel: CancellationToken,
+) {
+    app.set_engine_state(EngineState::Ready);
+    cancel.cancelled().await;
+    app.set_engine_state(EngineState::Stopped);
+}
+
+/// Scratch never leaves the machine: the port reads as forwarded.
+#[derive(Debug)]
+pub(crate) struct PortChecker;
+
+impl PortChecker {
+    pub(crate) const fn new() -> Self {
+        Self
+    }
+
+    #[expect(
+        clippy::unused_async,
+        reason = "same signature as the app's port check"
+    )]
+    pub(crate) async fn check(&self, port: u16) -> PortCheck {
+        PortCheck {
+            reachable: true,
+            detail: format!("Scratch: port {port} reads as reachable without asking the internet."),
+        }
+    }
+}
+
 /// Fills `FakeDiscogs`, then onboards once: the folders under the scratch dir, the fake token, a full sync.
 /// Returns whether it onboarded just now.
 /// `DSS_SCRATCH_ONBOARDING=manual` (`just scratch manual`) leaves onboarding to the user; the token is
@@ -80,7 +124,6 @@ pub(crate) async fn prepare(
     for fixture in library() {
         discogs.add(&fixture);
     }
-    app.set_engine_ready(true);
     #[expect(
         clippy::disallowed_methods,
         reason = "scratch's own switch, set by `just scratch`"
@@ -99,6 +142,8 @@ pub(crate) async fn prepare(
     }
     app.save_folders(folders).await?;
     app.connect_discogs(discogs, DISCOGS_TOKEN).await?;
+    app.save_soulseek_account("scratch-digger", "scratch-password", false)
+        .await?;
     app.finish_onboarding().await?;
     info!("scratch onboarded; the first sync is queued");
     Ok(true)

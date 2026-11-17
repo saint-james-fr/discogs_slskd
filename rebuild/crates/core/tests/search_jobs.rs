@@ -7,10 +7,11 @@ use std::time::Duration;
 
 use domain::{Catalog, JobPayload, Release, ReleaseBuilder, ReleaseId, Timestamp};
 use dss_core::clock::{Clock, ManualClock, SystemClock};
+use dss_core::engine::EngineState;
 use dss_core::jobs::{Origin, RunnerConfig};
 use dss_core::release::{SearchActivity, get_release, list_summaries};
 use dss_core::store::{Writer, open_in_memory};
-use dss_core::testing::{enqueue, save_release, with_connection};
+use dss_core::testing::{enqueue, save_release, wake_runner, with_connection};
 use dss_core::{App, Executor};
 use dss_testkit::{FakeDiscogs, FakePeer, FakeSlskd, MemorySecrets};
 use tokio::task::JoinHandle;
@@ -36,7 +37,7 @@ fn start(slskd: FakeSlskd) -> Running {
         Arc::clone(&clock) as Arc<dyn Clock>,
         Arc::new(MemorySecrets::default()),
     );
-    app.set_engine_ready(true);
+    app.set_engine_state(EngineState::Ready);
     let slskd = Arc::new(slskd);
     let executor = Executor::new(
         app.clone(),
@@ -91,7 +92,7 @@ impl Running {
         })
         .await
         .unwrap();
-        self.app.set_engine_ready(true);
+        wake_runner(&self.app);
         id
     }
 

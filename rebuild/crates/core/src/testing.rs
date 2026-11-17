@@ -20,3 +20,8 @@ where
     )]
     app.writer().call(f).await.expect("store writer stopped")
 }
+
+/// What a commit that enqueued does: wakes a runner waiting for work. For jobs `enqueue`d by hand.
+pub fn wake_runner(app: &App) {
+    app.announcer().enqueued();
+}

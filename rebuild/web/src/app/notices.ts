@@ -2,13 +2,15 @@ import type { QueryClient, QueryKey } from "@tanstack/vue-query";
 
 import { events, type Notice } from "@/shared/ipc";
 
-import { releaseKeys } from "./queries";
+import { engineStatusQuery, releaseKeys } from "./queries";
 
 /** The one place a backend notice becomes stale queries. A new notice kind doesn't compile until handled. */
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
     case "release_changed":
       return [releaseKeys.lists(), releaseKeys.detail(notice.release)];
+    case "engine_changed":
+      return [engineStatusQuery.queryKey];
     case "invalidate_all":
       // Notices were lost, so anything may have changed: the empty key matches every query.
       return [[]];

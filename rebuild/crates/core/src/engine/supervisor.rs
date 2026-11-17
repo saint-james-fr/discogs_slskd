@@ -1,0 +1,183 @@
+//! Runs what the settings ask for and keeps `App`'s engine state current. A settings change stops the current
+//! plan (the sidecar gets its graceful stop) and starts the new one.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(unix)]
+use reqwest::Url;
+#[cfg(unix)]
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+
+use super::client::{Connect, EngineSlskd};
+use super::plan::{EnginePlan, Host};
+use super::state::EngineState;
+#[cfg(unix)]
+use super::{SidecarSpec, SidecarStatus, supervise};
+use crate::app::App;
+use crate::slskd::Slskd;
+#[cfg(unix)]
+use crate::slskd::SlskdApiKey;
+
+/// How often a running slskd is asked whether it is still logged in.
+const LINK_POLL: Duration = Duration::from_secs(5);
+
+/// Until `cancel`: reads the plan, runs it, and starts over when an engine setting changes.
+pub async fn run_engine<C: Connect>(
+    app: App,
+    host: Host,
+    connect: C,
+    client: &EngineSlskd<C::Client>,
+    cancel: CancellationToken,
+) {
+    loop {
+        let mut settings = app.engine_settings();
+        settings.mark_unchanged();
+        let stop = cancel.child_token();
+        let run = async {
+            match app.engine_plan(&host).await {
+                Ok(plan) => run_plan(&app, plan, &connect, client, stop.clone()).await,
+                Err(error) => {
+                    app.set_engine_state(EngineState::Unreachable {
+                        reason: error.to_string(),
+                    });
+                    stop.cancelled().await;
+                }
+            }
+        };
+        tokio::pin!(run);
+        tokio::select! {
+            () = &mut run => {}
+            changed = settings.changed() => {
+                stop.cancel();
+                run.await;
+                if changed.is_err() {
+                    break;
+                }
+            }
+        }
+        if cancel.is_cancelled() {
+            break;
+        }
+    }
+    client.clear();
+    app.set_engine_state(EngineState::Stopped);
+}
+
+/// Runs one plan until `stop`, then leaves the client pointing nowhere.
+pub async fn run_plan<C: Connect>(
+    app: &App,
+    plan: EnginePlan,
+    connect: &C,
+    client: &EngineSlskd<C::Client>,
+    stop: CancellationToken,
+) {
+    match plan {
+        EnginePlan::NotSetUp(missing) => {
+            client.clear();
+            app.set_engine_state(EngineState::NotSetUp(missing));
+            stop.cancelled().await;
+        }
+        EnginePlan::External { url, api_key } => match connect.connect(&url, &api_key) {
+            Ok(slskd) => {
+                client.set(slskd);
+                watch_link(app, client, &stop).await;
+            }
+            Err(error) => {
+                app.set_engine_state(EngineState::of_error(&error));
+                stop.cancelled().await;
+            }
+        },
+        EnginePlan::Bundled(spec) => run_bundled(app, spec, connect, client, &stop).await,
+    }
+    client.clear();
+}
+
+/// Asks slskd for its link every `LINK_POLL` until `stop`.
+async fn watch_link<S: Slskd>(app: &App, client: &EngineSlskd<S>, stop: &CancellationToken) {
+    let clock = Arc::clone(app.clock());
+    loop {
+        let state = match client.server().await {
+            Ok(status) => EngineState::of_link(&status),
+            Err(error) => EngineState::of_error(&error),
+        };
+        app.set_engine_state(state);
+        tokio::select! {
+            () = stop.cancelled() => return,
+            () = clock.sleep_until(clock.now().plus(LINK_POLL)) => {}
+        }
+    }
+}
+
+/// The sidecar under `supervise`; its API is watched like an external slskd while it is up.
+#[cfg(unix)]
+async fn run_bundled<C: Connect>(
+    app: &App,
+    spec: SidecarSpec,
+    connect: &C,
+    client: &EngineSlskd<C::Client>,
+    stop: &CancellationToken,
+) {
+    let api_key = SlskdApiKey::new(spec.api_key.clone());
+    let url = match Url::parse(&format!("http://127.0.0.1:{}", spec.ports.http)) {
+        Ok(url) => url,
+        Err(error) => {
+            app.set_engine_state(EngineState::Unreachable {
+                reason: error.to_string(),
+            });
+            stop.cancelled().await;
+            return;
+        }
+    };
+    let (sender, mut status) = watch::channel(SidecarStatus::Stopped);
+    let clock = Arc::clone(app.clock());
+    let follow = async {
+        loop {
+            let current = status.borrow_and_update().clone();
+            if current == SidecarStatus::Up {
+                match connect.connect(&url, &api_key) {
+                    Ok(slskd) => {
+                        client.set(slskd);
+                        tokio::select! {
+                            () = watch_link(app, client, stop) => {}
+                            _ = status.changed() => {}
+                        }
+                        client.clear();
+                        if stop.is_cancelled() {
+                            // `supervise` is stopping slskd and ends the select below.
+                            std::future::pending::<()>().await;
+                        }
+                        continue;
+                    }
+                    Err(error) => app.set_engine_state(EngineState::of_error(&error)),
+                }
+            } else {
+                client.clear();
+                app.set_engine_state(EngineState::from(&current));
+            }
+            if status.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        () = supervise(spec, clock.as_ref(), sender, stop.clone()) => {}
+        () = follow => {}
+    }
+    app.set_engine_state(EngineState::Stopped);
+}
+
+#[cfg(not(unix))]
+async fn run_bundled<C: Connect>(
+    app: &App,
+    _spec: super::SidecarSpec,
+    _connect: &C,
+    _client: &EngineSlskd<C::Client>,
+    stop: &CancellationToken,
+) {
+    app.set_engine_state(EngineState::Unreachable {
+        reason: "the bundled slskd does not run on this platform yet".to_owned(),
+    });
+    stop.cancelled().await;
+}

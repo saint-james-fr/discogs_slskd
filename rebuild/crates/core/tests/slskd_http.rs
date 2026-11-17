@@ -60,6 +60,7 @@ async fn server_state_is_read_with_the_api_key() {
         ServerStatus {
             connected: false,
             logged_in: false,
+            signing_in: false,
             state: "None".into()
         }
     );
@@ -69,8 +70,38 @@ async fn server_state_is_read_with_the_api_key() {
 async fn a_logged_in_server_says_so() {
     let (_server, slskd) = answering(json(200, "server_logged_in.json")).await;
     let status = slskd.server().await.unwrap();
-    assert!(status.connected && status.logged_in);
+    assert!(status.connected && status.logged_in && !status.signing_in);
     assert_eq!(status.state, "Connected, LoggedIn");
+}
+
+/// The `slskd-runtime` golden: a link on its way up is signing in, one being torn down is not.
+#[tokio::test]
+async fn signing_in_is_read_from_the_link_flags() {
+    let cases = [
+        (
+            r#"{"state":"Connecting","isConnecting":true,"isTransitioning":true}"#,
+            true,
+        ),
+        (
+            r#"{"state":"Connected, LoggingIn","isConnected":true,"isLoggingIn":true}"#,
+            true,
+        ),
+        (r#"{"state":"Disconnecting","isTransitioning":true}"#, false),
+        (r#"{"state":"Disconnected","isTransitioning":false}"#, false),
+        (
+            r#"{"state":"Connected, LoggedIn","isConnected":true,"isLoggedIn":true,"isTransitioning":true}"#,
+            false,
+        ),
+    ];
+    for (body, signing_in) in cases {
+        let (_server, slskd) =
+            answering(ResponseTemplate::new(200).set_body_raw(body, "application/json")).await;
+        assert_eq!(
+            slskd.server().await.unwrap().signing_in,
+            signing_in,
+            "{body}"
+        );
+    }
 }
 
 #[tokio::test]

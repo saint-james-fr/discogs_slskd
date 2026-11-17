@@ -11,10 +11,14 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dss_core::App;
 use dss_core::clock::{Clock, SystemClock};
 use dss_core::engine::{
-    EngineStatus, Ports, STOP_GRACE, Sidecar, SidecarError, SidecarSpec, supervise,
+    EnginePlan, EngineSlskd, EngineState, HttpConnect, Ports, STOP_GRACE, Sidecar, SidecarError,
+    SidecarProblem, SidecarSpec, SidecarStatus, run_plan, supervise,
 };
+use dss_core::store::{Writer, open_in_memory};
+use dss_testkit::MemorySecrets;
 use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::time::timeout;
@@ -192,7 +196,7 @@ async fn crashed_slskd_is_restarted() {
     let dir = TempDir::new().unwrap();
     let spec = spec(dir.path(), std::process::id());
     let pid_file = spec.pid_file();
-    let (status_tx, mut status) = watch::channel(EngineStatus::Stopped);
+    let (status_tx, mut status) = watch::channel(SidecarStatus::Stopped);
     let stop = CancellationToken::new();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let supervisor = tokio::spawn({
@@ -200,7 +204,7 @@ async fn crashed_slskd_is_restarted() {
         async move { supervise(spec, clock.as_ref(), status_tx, stop).await }
     });
 
-    timeout(GUARD, status.wait_for(|s| *s == EngineStatus::Up))
+    timeout(GUARD, status.wait_for(|s| *s == SidecarStatus::Up))
         .await
         .unwrap()
         .unwrap();
@@ -222,12 +226,12 @@ async fn crashed_slskd_is_restarted() {
 
     timeout(
         GUARD,
-        status.wait_for(|s| matches!(s, EngineStatus::Down { .. })),
+        status.wait_for(|s| matches!(s, SidecarStatus::Down { .. })),
     )
     .await
     .unwrap()
     .unwrap();
-    timeout(GUARD, status.wait_for(|s| *s == EngineStatus::Up))
+    timeout(GUARD, status.wait_for(|s| *s == SidecarStatus::Up))
         .await
         .unwrap()
         .unwrap();
@@ -241,8 +245,85 @@ async fn crashed_slskd_is_restarted() {
 
     stop.cancel();
     timeout(GUARD, supervisor).await.unwrap().unwrap();
-    assert_eq!(*status.borrow(), EngineStatus::Stopped);
+    assert_eq!(*status.borrow(), SidecarStatus::Stopped);
     assert!(!group_alive(second));
+}
+
+/// Every TCP address the process group listens on, as lsof names them: `127.0.0.1:5230`, `*:50300`.
+fn listening(group: u32) -> Vec<String> {
+    let output = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-iTCP",
+            "-sTCP:LISTEN",
+            "-g",
+            &group.to_string(),
+            "-Fn",
+        ])
+        .output()
+        .map(|output| output.stdout)
+        .unwrap_or_default();
+    String::from_utf8_lossy(&output)
+        .lines()
+        .filter_map(|line| line.strip_prefix('n'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// 2.2 and 2.1: the bundled plan starts slskd with the app and stops it with the app; while it runs, the API
+/// listens on loopback only and nothing but the Soulseek port is open beyond it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts the real slskd: just test-engine"]
+async fn sidecar_starts_and_stops_with_the_app() {
+    let dir = TempDir::new().unwrap();
+    let spec = spec(dir.path(), std::process::id());
+    let (pid_file, ports) = (spec.pid_file(), spec.ports);
+    let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
+    let app = App::new(
+        writer,
+        Arc::new(SystemClock),
+        Arc::new(MemorySecrets::default()),
+    );
+    let client = Arc::new(EngineSlskd::default());
+    let stop = CancellationToken::new();
+    let run = tokio::spawn({
+        let (app, client, stop) = (app.clone(), Arc::clone(&client), stop.clone());
+        async move { run_plan(&app, EnginePlan::Bundled(spec), &HttpConnect, &client, stop).await }
+    });
+
+    // No account: slskd answers but never signs in.
+    let mut engine = app.watch_engine();
+    timeout(
+        GUARD,
+        engine.wait_for(|state| matches!(state, EngineState::NotSignedIn { .. })),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let group: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(group_alive(group));
+
+    let addresses = listening(group);
+    let api = format!("127.0.0.1:{}", ports.http);
+    assert!(addresses.contains(&api), "{addresses:?}");
+    let soulseek = format!(":{}", ports.listen);
+    for address in &addresses {
+        assert!(
+            *address == api || address.ends_with(&soulseek),
+            "{address} listens beyond loopback: {addresses:?}"
+        );
+    }
+
+    stop.cancel();
+    timeout(GUARD, run).await.unwrap().unwrap();
+    assert!(!group_alive(group), "slskd outlived the app's stop");
+    assert!(port_free(ports.http));
+    assert_eq!(app.engine_state(), EngineState::Stopped);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -280,6 +361,12 @@ async fn a_refused_configuration_is_explained() {
     assert!(
         error.to_string().contains("non-existent directory"),
         "unexplained: {error}"
+    );
+    let problem = SidecarProblem::from(error);
+    assert!(
+        matches!(&problem, SidecarProblem::FoldersRefused(lines)
+            if lines.len() == 1 && lines[0].starts_with("The Downloads field") && lines[0].contains("missing")),
+        "{problem:?}"
     );
 }
 

@@ -1,9 +1,12 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use domain::PeerName;
 use domain::search::{PeerAnswer, SharedFile, fold};
-use dss_core::slskd::{SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdError};
+use dss_core::engine::{Connect, Url};
+use dss_core::slskd::{
+    SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey, SlskdError,
+};
 
 /// slskd's words for a search it can't run, as recorded (`fixtures/slskd/`).
 const NOT_LOGGED_IN: &str = "The server connection must be connected and logged in to perform a search \
@@ -113,6 +116,41 @@ impl FakePeer {
             upload_speed: self.upload_speed,
             queue_length: self.queue_length,
         })
+    }
+}
+
+/// Reaches the one `FakeSlskd` at whatever address it is given, and remembers the addresses.
+#[derive(Debug, Clone)]
+pub struct FakeConnect {
+    slskd: Arc<FakeSlskd>,
+    addresses: Arc<Mutex<Vec<String>>>,
+}
+
+impl FakeConnect {
+    pub fn new(slskd: Arc<FakeSlskd>) -> Self {
+        Self {
+            slskd,
+            addresses: Arc::default(),
+        }
+    }
+
+    pub fn addresses(&self) -> Vec<String> {
+        self.addresses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Connect for FakeConnect {
+    type Client = Arc<FakeSlskd>;
+
+    fn connect(&self, base: &Url, _api_key: &SlskdApiKey) -> Result<Arc<FakeSlskd>, SlskdError> {
+        self.addresses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(base.to_string());
+        Ok(Arc::clone(&self.slskd))
     }
 }
 
@@ -318,12 +356,14 @@ impl Slskd for FakeSlskd {
             ServerStatus {
                 connected: true,
                 logged_in: true,
+                signing_in: false,
                 state: "Connected, LoggedIn".into(),
             }
         } else {
             ServerStatus {
                 connected: false,
                 logged_in: false,
+                signing_in: false,
                 state: "None".into(),
             }
         })

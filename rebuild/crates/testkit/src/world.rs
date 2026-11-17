@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use domain::{History, Input, JobPayload, Position, ReleaseId, Timestamp};
 use dss_core::clock::{Clock, ManualClock};
+use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
     HandleError, ListQuery, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
 };
+use dss_core::secrets::{SecretKey, SecretStore};
 use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::{App, Executor, Notice};
@@ -18,7 +20,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::fakes::{DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded};
 use crate::fixtures::DiscogsRelease;
-use crate::slskd::FakeSlskd;
+use crate::slskd::{FakeConnect, FakeSlskd};
 use crate::timeline::Timeline;
 
 type WorldExecutor = Recorded<Executor<FakeDiscogs, FakeSlskd>>;
@@ -35,6 +37,7 @@ pub struct World {
     clock: Arc<ManualClock>,
     discogs: Arc<FakeDiscogs>,
     slskd: Arc<FakeSlskd>,
+    secrets: Arc<MemorySecrets>,
     runner: Runner<WorldExecutor>,
     ran: mpsc::UnboundedReceiver<JobPayload>,
     notices: broadcast::Receiver<Notice>,
@@ -82,12 +85,13 @@ impl World {
         let (writer, _thread) =
             Writer::spawn(open_in_memory().expect("in-memory store")).expect("writer thread");
         let clock = Arc::new(ManualClock::new(START));
+        let secrets = Arc::new(MemorySecrets::default());
         let app = App::new(
             writer,
             Arc::clone(&clock) as Arc<dyn Clock>,
-            Arc::new(MemorySecrets::default()),
+            Arc::clone(&secrets) as Arc<dyn SecretStore>,
         );
-        app.set_engine_ready(true);
+        app.set_engine_state(EngineState::Ready);
         let discogs = Arc::new(FakeDiscogs::default());
         let slskd = Arc::new(FakeSlskd::default());
         let (executor, ran) = Recorded::new(Executor::new(
@@ -103,6 +107,7 @@ impl World {
             clock,
             discogs,
             slskd,
+            secrets,
             runner,
             ran,
             notices,
@@ -125,14 +130,60 @@ impl World {
 
     /// Whoever watches slskd says it can't take searches (down, or logged out of Soulseek).
     pub fn engine_down(&mut self) {
-        self.app.set_engine_ready(false);
+        self.app.set_engine_state(EngineState::NotSignedIn {
+            state: "Disconnected".to_owned(),
+        });
         self.timeline
             .record(self.clock.now(), "engine", "not ready");
+        self.expect_engine_notice();
     }
 
     pub fn engine_up(&mut self) {
-        self.app.set_engine_ready(true);
+        self.app.set_engine_state(EngineState::Ready);
         self.timeline.record(self.clock.now(), "engine", "ready");
+        self.expect_engine_notice();
+    }
+
+    fn expect_engine_notice(&mut self) {
+        let sent = self.drain_notices();
+        assert_eq!(
+            sent,
+            [Notice::EngineChanged],
+            "an engine change announces itself once\n{}",
+            self.timeline.render()
+        );
+    }
+
+    /// Where `engine_plan` puts the bundled slskd.
+    pub fn host() -> Host {
+        Host {
+            binary: PathBuf::from("/app/slskd/slskd"),
+            app_dir: PathBuf::from("/data/slskd"),
+            parent: 4242,
+        }
+    }
+
+    /// What the engine supervisor would run now.
+    pub fn engine_plan(&self) -> EnginePlan {
+        self.runtime
+            .block_on(self.app.engine_plan(&World::host()))
+            .expect("engine plan")
+    }
+
+    /// The fake keychain's entry.
+    pub fn secret(&self, key: SecretKey) -> Option<String> {
+        self.secrets.get(key).expect("memory keychain")
+    }
+
+    /// Every value in the settings table, to check what never lands there.
+    pub fn stored_settings(&self) -> Vec<String> {
+        self.read(|conn| {
+            let mut statement = conn.prepare("SELECT value FROM settings")?;
+            let values = statement
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(values)
+        })
     }
 
     /// What a Discogs sync does for one release: Discogs knows it, a page lists it, and the queue drains (which
@@ -205,7 +256,7 @@ impl World {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) => None,
+                Notice::JobsChanged(_) | Notice::EngineChanged => None,
             })
             .collect();
         assert_eq!(
@@ -404,6 +455,44 @@ impl User<'_> {
         })
     }
 
+    pub fn save_soulseek_account(
+        self,
+        username: &str,
+        password: &str,
+        confirm_swap: bool,
+    ) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        let (username, password) = (username.to_owned(), password.to_owned());
+        let label = format!("save Soulseek account {username:?}");
+        self.world.settings_command(&label, async move {
+            app.save_soulseek_account(&username, &password, confirm_swap)
+                .await
+        })
+    }
+
+    /// Any address reaches the World's `FakeSlskd`.
+    pub fn use_external_engine(
+        self,
+        url: &str,
+        api_key: &str,
+    ) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        let connect = FakeConnect::new(Arc::clone(&self.world.slskd));
+        let (url, api_key) = (url.to_owned(), api_key.to_owned());
+        let label = format!("use external slskd {url:?}");
+        self.world.settings_command(&label, async move {
+            app.use_external_engine(&connect, &url, &api_key).await
+        })
+    }
+
+    pub fn use_bundled_engine(self) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world
+            .settings_command("use bundled slskd", async move {
+                app.use_bundled_engine().await
+            })
+    }
+
     pub fn finish_onboarding(self) -> Result<SettingsView, SettingsError> {
         let app = self.world.app.clone();
         self.world.settings_command(
@@ -438,8 +527,9 @@ impl User<'_> {
         let announced: BTreeSet<ReleaseId> = world
             .drain_notices()
             .into_iter()
-            .map(|notice| match notice {
-                Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => release,
+            .filter_map(|notice| match notice {
+                Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => Some(release),
+                Notice::EngineChanged => None,
             })
             .collect();
         assert_eq!(

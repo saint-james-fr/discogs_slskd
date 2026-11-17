@@ -8,6 +8,7 @@ use std::time::Duration;
 use domain::{Input, JobPayload, ReleaseBuilder, ReleaseId, Timestamp, TransferId};
 use dss_core::App;
 use dss_core::clock::{Clock, ManualClock};
+use dss_core::engine::EngineState;
 use dss_core::jobs::{Claim, ClaimedJob, JobError, JobExecutor, Origin, RunnerConfig};
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::testing::{enqueue, save_release, with_connection};
@@ -30,7 +31,7 @@ fn app() -> (App, Arc<ManualClock>) {
         Arc::clone(&clock) as Arc<dyn Clock>,
         Arc::new(MemorySecrets::default()),
     );
-    app.set_engine_ready(true);
+    app.set_engine_state(EngineState::Ready);
     (app, clock)
 }
 
@@ -138,7 +139,9 @@ impl JobExecutor for Reports {
 #[tokio::test]
 async fn a_search_waiting_for_the_engine_starts_when_it_is_ready() {
     let (app, _clock) = app();
-    app.set_engine_ready(false);
+    app.set_engine_state(EngineState::NotSignedIn {
+        state: "Disconnected".to_owned(),
+    });
     add(&app, search(1)).await;
     let (ran, mut reports) = mpsc::unbounded_channel();
     let runner = app.runner(Arc::new(Reports { ran }), config());
@@ -150,7 +153,7 @@ async fn a_search_waiting_for_the_engine_starts_when_it_is_ready() {
 
     tokio::task::yield_now().await;
     assert!(reports.try_recv().is_err(), "slskd isn't ready");
-    app.set_engine_ready(true);
+    app.set_engine_state(EngineState::Ready);
 
     assert_eq!(
         timeout(GUARD, reports.recv()).await.unwrap(),

@@ -26,6 +26,10 @@ export const onboarded: SettingsDto = {
   folders: { downloads: "/music/downloads", incomplete: "/music/incomplete", library: "/music/library" },
   discogsUsername: "collector",
   discogsConnected: true,
+  soulseekUsername: "digger",
+  soulseekPasswordSet: true,
+  engine: { kind: "bundled" },
+  externalKeySet: false,
   onboardingDone: true,
   preferences: { qualityFloor: null, autoSearch: false, autoTransfer: false },
 };
@@ -34,6 +38,10 @@ export const freshInstall: SettingsDto = {
   folders: null,
   discogsUsername: null,
   discogsConnected: false,
+  soulseekUsername: null,
+  soulseekPasswordSet: false,
+  engine: { kind: "bundled" },
+  externalKeySet: false,
   onboardingDone: false,
   preferences: { qualityFloor: null, autoSearch: false, autoTransfer: false },
 };

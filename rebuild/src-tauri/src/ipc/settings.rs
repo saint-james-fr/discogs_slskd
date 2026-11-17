@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::QualityTier;
 use dss_core::App;
-use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
+use dss_core::settings::{EngineMode, Folders, Preferences, SettingsError, SettingsView};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
@@ -16,12 +16,27 @@ use crate::AppDiscogs;
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag says whether one secret or link is set, in place of the secret"
+)]
 pub(super) struct SettingsDto {
     pub folders: Option<FoldersDto>,
     pub discogs_username: Option<String>,
     pub discogs_connected: bool,
+    pub soulseek_username: Option<String>,
+    pub soulseek_password_set: bool,
+    pub engine: EngineModeDto,
+    pub external_key_set: bool,
     pub onboarding_done: bool,
     pub preferences: PreferencesDto,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum EngineModeDto {
+    Bundled,
+    External { url: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -60,8 +75,16 @@ impl From<SettingsError> for CommandError {
             | SettingsError::TokenRequired
             | SettingsError::TokenRejected
             | SettingsError::FoldersMissing
-            | SettingsError::DiscogsMissing => Self::Invalid { message },
-            SettingsError::DiscogsUnavailable(_) => Self::Unavailable { message },
+            | SettingsError::DiscogsMissing
+            | SettingsError::UsernameRequired
+            | SettingsError::PasswordRequired
+            | SettingsError::AccountSwapNeedsConfirm { .. }
+            | SettingsError::EngineUrlInvalid
+            | SettingsError::EngineKeyRequired
+            | SettingsError::EngineKeyRejected => Self::Invalid { message },
+            SettingsError::DiscogsUnavailable(_) | SettingsError::EngineUnavailable(_) => {
+                Self::Unavailable { message }
+            }
             SettingsError::Secret(_) | SettingsError::Store(_) => Self::Internal { message },
         }
     }
@@ -142,10 +165,12 @@ pub(super) async fn finish_onboarding(app: State<'_, App>) -> Result<SettingsDto
     Ok(settings_dto(app.finish_onboarding().await?))
 }
 
-fn settings_dto(view: SettingsView) -> SettingsDto {
+pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
     let SettingsView {
         settings,
         discogs_connected,
+        soulseek_password_set,
+        external_key_set,
     } = view;
     SettingsDto {
         folders: settings.folders.map(|folders| FoldersDto {
@@ -155,6 +180,13 @@ fn settings_dto(view: SettingsView) -> SettingsDto {
         }),
         discogs_username: settings.discogs_username,
         discogs_connected,
+        soulseek_username: settings.soulseek_username,
+        soulseek_password_set,
+        engine: match settings.engine {
+            EngineMode::Bundled => EngineModeDto::Bundled,
+            EngineMode::External { url } => EngineModeDto::External { url },
+        },
+        external_key_set,
         onboarding_done: settings.onboarding_done,
         preferences: PreferencesDto {
             quality_floor: settings.preferences.quality_floor.map(quality_tier_dto),
@@ -192,17 +224,23 @@ mod tests {
 
     use super::*;
 
-    /// 1.9 at the boundary: what the webview receives names whether Discogs is connected, never the token.
+    /// 1.9 at the boundary: what the webview receives says whether each secret is set, never its value.
     #[test]
     fn the_settings_the_webview_gets_have_no_secret_fields() {
         let view = SettingsView {
             settings: Settings {
                 folders: None,
                 discogs_username: Some("collector".into()),
+                soulseek_username: Some("digger".into()),
+                engine: EngineMode::External {
+                    url: "http://nas:5030/".into(),
+                },
                 onboarding_done: true,
                 preferences: Preferences::default(),
             },
             discogs_connected: true,
+            soulseek_password_set: true,
+            external_key_set: true,
         };
 
         let json = serde_json::to_value(settings_dto(view)).unwrap();
@@ -214,10 +252,18 @@ mod tests {
             [
                 "discogsConnected",
                 "discogsUsername",
+                "engine",
+                "externalKeySet",
                 "folders",
                 "onboardingDone",
-                "preferences"
+                "preferences",
+                "soulseekPasswordSet",
+                "soulseekUsername",
             ]
+        );
+        assert_eq!(
+            json["engine"],
+            serde_json::json!({ "kind": "external", "url": "http://nas:5030/" })
         );
     }
 }

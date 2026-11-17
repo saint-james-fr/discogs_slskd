@@ -43,6 +43,10 @@ impl<'a> SearchBody<'a> {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "slskd's link flags as it sends them; ServerStatus folds them"
+)]
 pub(super) struct Server {
     #[serde(default, deserialize_with = "null_as_default")]
     state: String,
@@ -50,13 +54,27 @@ pub(super) struct Server {
     is_connected: bool,
     #[serde(default, deserialize_with = "null_as_default")]
     is_logged_in: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    is_logging_in: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    is_connecting: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    is_transitioning: bool,
 }
+
+/// slskd's own word for a link being torn down; it says "transitioning" then too.
+const DISCONNECTING: &str = "Disconnecting";
 
 impl From<Server> for ServerStatus {
     fn from(server: Server) -> Self {
+        let signing_in = !server.is_logged_in
+            && (server.is_logging_in
+                || server.is_connecting
+                || (server.is_transitioning && server.state != DISCONNECTING));
         Self {
             connected: server.is_connected,
             logged_in: server.is_logged_in,
+            signing_in,
             state: server.state,
         }
     }

@@ -5,7 +5,7 @@ use domain::search::{RankRules, TierOrder};
 use domain::{JobPayload, QualityTier, Timestamp};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use super::{Folders, Preferences, Settings};
+use super::{EngineMode, Folders, Preferences, Settings};
 use crate::collection::DiscogsList;
 use crate::jobs::{Origin, enqueue};
 use crate::store::{StoreError, text_column};
@@ -18,6 +18,10 @@ const ONBOARDING_DONE: &str = "onboarding.done";
 const QUALITY_FLOOR: &str = "preferences.quality_floor";
 const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
+const SOULSEEK_USERNAME: &str = "soulseek.username";
+const ENGINE_MODE: &str = "engine.mode";
+const EXTERNAL_URL: &str = "engine.external_url";
+const EXTERNAL: &str = "external";
 const SYNCED_COLLECTION: &str = "discogs.synced_until.collection";
 const SYNCED_WANTLIST: &str = "discogs.synced_until.wantlist";
 
@@ -63,9 +67,26 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
         }),
         _ => None,
     };
+    let engine = match rows.get(ENGINE_MODE).map(String::as_str) {
+        None => EngineMode::Bundled,
+        Some(EXTERNAL) => EngineMode::External {
+            url: text(EXTERNAL_URL).ok_or_else(|| StoreError::Corrupt {
+                column: EXTERNAL_URL,
+                value: String::new(),
+            })?,
+        },
+        Some(other) => {
+            return Err(StoreError::Corrupt {
+                column: ENGINE_MODE,
+                value: other.to_owned(),
+            });
+        }
+    };
     Ok(Settings {
         folders,
         discogs_username: text(DISCOGS_USERNAME),
+        soulseek_username: text(SOULSEEK_USERNAME),
+        engine,
         onboarding_done: flag(ONBOARDING_DONE)?,
         preferences: Preferences {
             quality_floor: text(QUALITY_FLOOR)
@@ -153,6 +174,21 @@ pub(super) fn discogs_change(username: Option<&str>) -> [Change; 3] {
         synced_until_change(DiscogsList::Collection, None),
         synced_until_change(DiscogsList::Wantlist, None),
     ]
+}
+
+pub(super) fn soulseek_username_change(username: &str) -> Change {
+    (SOULSEEK_USERNAME, Some(username.to_owned()))
+}
+
+/// Bundled mode keeps the external address, so switching back offers it again.
+pub(super) fn engine_changes(mode: &EngineMode) -> Vec<Change> {
+    match mode {
+        EngineMode::Bundled => vec![(ENGINE_MODE, None)],
+        EngineMode::External { url } => vec![
+            (ENGINE_MODE, Some(EXTERNAL.to_owned())),
+            (EXTERNAL_URL, Some(url.clone())),
+        ],
+    }
 }
 
 pub(super) fn onboarding_done_change() -> Change {

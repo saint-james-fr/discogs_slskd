@@ -1,6 +1,7 @@
 //! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets in
 //! the keychain. The onboarding commands live here.
 
+mod soulseek;
 pub(crate) mod store;
 
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use crate::app::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, Fetches};
 use crate::jobs::Origin;
 use crate::secrets::{SecretError, SecretKey};
+use crate::slskd::SlskdError;
 use crate::store::StoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,8 +24,21 @@ pub struct Settings {
     /// Saved together, so either all three are known or none is.
     pub folders: Option<Folders>,
     pub discogs_username: Option<String>,
+    /// The account the bundled slskd signs in with; its password is in the keychain.
+    pub soulseek_username: Option<String>,
+    pub engine: EngineMode,
     pub onboarding_done: bool,
     pub preferences: Preferences,
+}
+
+/// Which slskd the app uses: the one it bundles and runs, or the user's own (URL and API key, health only).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum EngineMode {
+    #[default]
+    Bundled,
+    External {
+        url: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +77,8 @@ pub struct Preferences {
 pub struct SettingsView {
     pub settings: Settings,
     pub discogs_connected: bool,
+    pub soulseek_password_set: bool,
+    pub external_key_set: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +102,24 @@ pub enum SettingsError {
     FoldersMissing,
     #[error("onboarding needs Discogs connected first")]
     DiscogsMissing,
+    #[error("a Soulseek username is required")]
+    UsernameRequired,
+    #[error("a Soulseek password is required")]
+    PasswordRequired,
+    /// Saving another account signs the running one out; the user confirms first.
+    #[error(
+        "this install signs in to Soulseek as {current}. Saving another account signs that one out; confirm to \
+         replace it"
+    )]
+    AccountSwapNeedsConfirm { current: String },
+    #[error("the slskd address must be a full http:// or https:// URL")]
+    EngineUrlInvalid,
+    #[error("an slskd API key is required")]
+    EngineKeyRequired,
+    #[error("slskd refused this API key")]
+    EngineKeyRejected,
+    #[error("slskd could not be reached: {0}")]
+    EngineUnavailable(SlskdError),
     #[error(transparent)]
     Secret(#[from] SecretError),
     #[error(transparent)]
@@ -96,17 +131,28 @@ impl App {
         let settings = self.read(read_settings).await?;
         let discogs_connected =
             settings.discogs_username.is_some() && self.discogs_token().await?.is_some();
+        let (soulseek_password_set, external_key_set) = self
+            .with_secrets(|secrets| {
+                Ok((
+                    secrets.get(SecretKey::SoulseekPassword)?.is_some(),
+                    secrets.get(SecretKey::ExternalSlskdKey)?.is_some(),
+                ))
+            })
+            .await?;
         Ok(SettingsView {
             settings,
             discogs_connected,
+            soulseek_password_set,
+            external_key_set,
         })
     }
 
     /// Stores the folders. Creating missing ones is the caller's job (after `Folders::check`): core does no
-    /// filesystem I/O.
+    /// filesystem I/O. The bundled slskd restarts with them.
     pub async fn save_folders(&self, folders: Folders) -> Result<SettingsView, SettingsError> {
         folders.check()?;
         self.write_settings(folder_changes(&folders).into()).await?;
+        self.engine_settings_changed();
         self.settings().await
     }
 

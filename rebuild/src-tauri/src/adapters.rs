@@ -4,52 +4,22 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use domain::search::PeerAnswer;
 use dss_core::App;
 use dss_core::clock::Clock;
 use dss_core::collection::HttpDiscogs;
+use dss_core::engine::{EngineSlskd, Host, HttpConnect, PortCheck, PortProbe, run_engine};
 use dss_core::secrets::SecretStore;
-use dss_core::slskd::{SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdError};
+use dss_core::slskd::HttpSlskd;
 use tauri::{AppHandle, Manager};
+use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
 use crate::keychain::Keychain;
 
 pub(crate) type AppDiscogs = HttpDiscogs;
-
-/// slskd until the engine modes arrive (M2-U6). The engine is never ready, so search jobs wait in the queue
-/// and nothing calls this.
-#[derive(Debug, Default)]
-pub(crate) struct EngineUnavailable;
-
-const UNAVAILABLE: &str = "Soulseek is not set up in this build yet";
-
-impl Slskd for EngineUnavailable {
-    async fn server(&self) -> Result<ServerStatus, SlskdError> {
-        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
-    }
-
-    async fn start_search(&self, _request: &SearchRequest) -> Result<(), SlskdError> {
-        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
-    }
-
-    async fn search(&self, _id: &SearchId) -> Result<SearchProgress, SlskdError> {
-        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
-    }
-
-    async fn stop_search(&self, _id: &SearchId) -> Result<(), SlskdError> {
-        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
-    }
-
-    async fn responses(&self, _id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
-        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
-    }
-
-    async fn delete_search(&self, _id: &SearchId) -> Result<(), SlskdError> {
-        Err(SlskdError::Unreachable(UNAVAILABLE.to_owned()))
-    }
-}
-
-pub(crate) type AppEngine = EngineUnavailable;
+/// The slskd jobs use; the engine supervisor points it at the bundled slskd or the user's own.
+pub(crate) type AppEngine = EngineSlskd<HttpSlskd>;
+pub(crate) type AppConnect = HttpConnect;
 
 pub(crate) fn data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
     handle
@@ -66,8 +36,73 @@ pub(crate) fn discogs(clock: Arc<dyn Clock>) -> anyhow::Result<AppDiscogs> {
     HttpDiscogs::production(clock).context("building the Discogs client")
 }
 
-pub(crate) const fn engine() -> AppEngine {
-    EngineUnavailable
+pub(crate) fn engine() -> AppEngine {
+    EngineSlskd::default()
+}
+
+pub(crate) const fn connect(_engine: &Arc<AppEngine>) -> AppConnect {
+    HttpConnect
+}
+
+/// Keeps the engine running as the settings say until the app exits: the bundled slskd under a watchdog, or the
+/// user's own, watched.
+pub(crate) async fn run(
+    app: App,
+    handle: AppHandle,
+    engine: Arc<AppEngine>,
+    data_dir: PathBuf,
+    cancel: CancellationToken,
+) {
+    let host = Host {
+        binary: slskd_binary(&handle),
+        app_dir: data_dir.join("slskd"),
+        parent: std::process::id(),
+    };
+    run_engine(app, host, HttpConnect, &engine, cancel).await;
+}
+
+/// A dev build runs the slskd `just fetch-slskd` put in `rebuild/dist/`; a packaged one carries its own (M6).
+fn slskd_binary(handle: &AppHandle) -> PathBuf {
+    if cfg!(debug_assertions) {
+        let target = if cfg!(target_arch = "aarch64") {
+            "darwin-arm64"
+        } else {
+            "darwin-x64"
+        };
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../dist")
+            .join(format!("slskd-{target}/slskd"))
+    } else {
+        handle
+            .path()
+            .resource_dir()
+            .unwrap_or_default()
+            .join("slskd/slskd")
+    }
+}
+
+/// Asks ifconfig.co whether the listen port is reachable from the internet.
+#[derive(Debug)]
+pub(crate) struct PortChecker(Option<PortProbe>);
+
+impl PortChecker {
+    pub(crate) fn new() -> Self {
+        Self(
+            PortProbe::production()
+                .inspect_err(|failure| warn!(%failure, "the port check is unavailable"))
+                .ok(),
+        )
+    }
+
+    pub(crate) async fn check(&self, port: u16) -> PortCheck {
+        match &self.0 {
+            Some(probe) => probe.check(port).await,
+            None => PortCheck {
+                reachable: false,
+                detail: "The port check could not be set up in this build.".to_owned(),
+            },
+        }
+    }
 }
 
 /// Nothing to prepare: the user onboards through the UI. Returns whether it onboarded (never, here).

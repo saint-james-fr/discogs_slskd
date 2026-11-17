@@ -344,6 +344,33 @@ Decided when M2 started (2026-11-17):
 - **Done when:** scenarios `onboarding_soulseek_account`, `rerunning_onboarding_keeps_the_key`,
   `port_check_reports_reachability` and the engine golden tables (`slskd-env`, `slskd-host-data-dir`,
   `setup-status`, `slskd-runtime`) pass.
+- **Done (2026-11-17).** Scenarios `onboarding_soulseek_account`, `rerunning_onboarding_keeps_the_key`,
+  `the_bundled_slskd_waits_for_folders_and_an_account`, `an_external_slskd_is_checked_before_it_is_kept`;
+  `engine_supervisor` (External mode against `FakeSlskd`); `port_check` (`port_check_reports_reachability` and
+  the failure texts); the engine goldens in `engine::{spec, state}` and `slskd_http`; and, in `just test-engine`,
+  `sidecar_starts_and_stops_with_the_app`, which also checks with `lsof` that only the API on 127.0.0.1 and the
+  Soulseek port listen (2.1). Decisions taken here:
+  - **One supervisor, one swappable client.** `engine::run_engine` reads `EnginePlan` (from settings and the
+    keychain), runs it, and starts over when an engine setting changes (`App::engine_settings`, bumped by the
+    Soulseek, engine-mode and folder commands); the sidecar gets its graceful stop first. Jobs hold one
+    `EngineSlskd` that the supervisor points at the sidecar, the user's slskd, or nothing.
+  - **`EngineState` replaces the ready flag.** The runner's gate opens only on `Ready`; every change sends
+    `Notice::EngineChanged`, and the status line (severity and words, from today's `setup-status`) is
+    `EngineState::line`. A running slskd is asked for its link every 5 s. "Signing in" is today's rule:
+    logging in, connecting, or transitioning but not disconnecting.
+  - **Bundled ports are 5230/5231**, not today's 5030, so the two apps never answer for each other; the Soulseek
+    listen port stays 50300, which users already forward.
+  - **The account:** username in settings, password and the generated API key (64 hex characters, generated once)
+    in the keychain. The same account with a blank password keeps the stored password; another account needs
+    `confirm_swap`. Only the username counts as a swap; a new password for the same account doesn't.
+  - **External mode** keeps an address and a key only after slskd answered with them (`use_external_engine`);
+    going back to bundled keeps the address.
+  - **Another slskd running** (`AnotherSlskdRunning`): the app doesn't stop a process it didn't start. The status
+    line says to quit it or connect to it in External mode, and the supervisor retries with backoff, so quitting
+    it is enough. **Refused folders** become `FoldersRefused` with slskd's own lines.
+  - **Not yet required to finish onboarding:** `finish_onboarding` asks for the Soulseek step once the setup
+    screen has it (M2-U7), so the app build stays usable between units. Scratch saves a fake account and is
+    always ready.
 
 ### M2-U7. Screens and scratch
 

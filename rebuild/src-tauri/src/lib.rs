@@ -32,6 +32,8 @@ use tracing_subscriber::EnvFilter;
 
 /// The Discogs adapter commands and jobs share. Scratch never reaches the real Discogs.
 pub(crate) use mode::AppDiscogs;
+/// How "use my own slskd" reaches an address, and the listen-port check. Scratch fakes both.
+pub(crate) use mode::{AppConnect, PortChecker};
 
 /// Root of every long-lived task; cancelled when the app exits.
 #[derive(Debug, Default)]
@@ -68,7 +70,8 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Startup order: data dir → migrations → writer → reads → background tasks (runner, notices).
+/// Startup order: data dir → migrations → writer → reads → background tasks (notices, engine, runner). On exit
+/// every task is cancelled and awaited, so the bundled slskd gets its graceful stop.
 fn start(handle: &AppHandle) -> anyhow::Result<()> {
     let data_dir = mode::data_dir(handle)?;
     std::fs::create_dir_all(&data_dir)
@@ -86,18 +89,32 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
     handle.manage(app.clone());
     let discogs = Arc::new(mode::discogs(clock)?);
     handle.manage(Arc::clone(&discogs));
+    let engine = Arc::new(mode::engine());
+    handle.manage(mode::connect(&engine));
+    handle.manage(PortChecker::new());
     let executor = Arc::new(Executor::new(
         app.clone(),
         Arc::clone(&discogs),
-        Arc::new(mode::engine()),
+        Arc::clone(&engine),
     ));
 
     let lifecycle = Lifecycle::default();
     let cancel = lifecycle.cancel.clone();
-    let notices_handle = handle.clone();
+    let task_handle = handle.clone();
     let supervisor = tauri::async_runtime::spawn(async move {
         let mut tasks = JoinSet::new();
-        tasks.spawn(bridge_notices(notices_handle, app.clone(), cancel.clone()));
+        tasks.spawn(bridge_notices(
+            task_handle.clone(),
+            app.clone(),
+            cancel.clone(),
+        ));
+        tasks.spawn(mode::run(
+            app.clone(),
+            task_handle,
+            engine,
+            data_dir.clone(),
+            cancel.clone(),
+        ));
         tasks.spawn(run_jobs(app, discogs, executor, data_dir, cancel));
         while let Some(done) = tasks.join_next().await {
             if let Err(failure) = done {
@@ -169,6 +186,7 @@ async fn bridge_notices(handle: AppHandle, app: App, cancel: CancellationToken) 
                         ipc::Notice::InvalidateAll
                     }
                 },
+                Ok(CoreNotice::EngineChanged) => ipc::Notice::EngineChanged,
                 Err(RecvError::Lagged(missed)) => {
                     warn!(missed, "notice bridge lagged");
                     ipc::Notice::InvalidateAll

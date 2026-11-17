@@ -3,7 +3,6 @@
 mod app;
 pub mod clock;
 pub mod collection;
-#[cfg(unix)]
 pub mod engine;
 mod executor;
 pub mod jobs;

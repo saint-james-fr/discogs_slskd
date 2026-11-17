@@ -20,6 +20,17 @@ export const commands = {
 	syncDiscogs: (full: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("sync_discogs", { full }, options),
 	savePreferences: (preferences: PreferencesDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_preferences", { preferences }, options),
 	finishOnboarding: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("finish_onboarding", undefined, options),
+	/**  The line the shell shows for Soulseek; `engine_changed` notices say when to ask again. */
+	getEngineStatus: (options?: InvokeOptions) => __TAURI_INVOKE<EngineStatusDto>("get_engine_status", undefined, options),
+	/**
+	 *  `confirmSwap` after the user agreed to sign the current account out; a blank password keeps the stored one
+	 *  for the same account.
+	 */
+	saveSoulseekAccount: (username: string, password: string, confirmSwap: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_soulseek_account", { username, password, confirmSwap }, options),
+	useExternalEngine: (url: string, apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("use_external_engine", { url, apiKey }, options),
+	useBundledEngine: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("use_bundled_engine", undefined, options),
+	/**  Asks from outside whether peers can reach the Soulseek port (1.7). */
+	checkListenPort: (options?: InvokeOptions) => __TAURI_INVOKE<PortCheckDto>("check_listen_port", undefined, options),
 };
 
 /** Events */
@@ -41,6 +52,15 @@ export type Count<T> = {
 
 /**  `start` names the decade by its first year: 1990 is 1990–1999. */
 export type DecadeDto = { kind: "of"; start: number } | { kind: "unknown" };
+
+export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
+
+export type EngineStatusDto = {
+	/**  Searches and transfers run only while this is true. */
+	ready: boolean,
+	severity: SeverityDto,
+	detail: string,
+};
 
 /**  Counts per value, each under every filter but its own. */
 export type FacetsDto = {
@@ -78,7 +98,15 @@ export type ListRequest = {
 };
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
-export type Notice = { kind: "release_changed"; release: number } | { kind: "invalidate_all" };
+export type Notice = { kind: "release_changed"; release: number } | 
+/**  Ask `get_engine_status` again. */
+{ kind: "engine_changed" } | { kind: "invalidate_all" };
+
+export type PortCheckDto = {
+	port: number,
+	reachable: boolean,
+	detail: string,
+};
 
 export type PreferencesDto = {
 	qualityFloor: QualityTierDto | null,
@@ -121,9 +149,15 @@ export type SettingsDto = {
 	folders: FoldersDto | null,
 	discogsUsername: string | null,
 	discogsConnected: boolean,
+	soulseekUsername: string | null,
+	soulseekPasswordSet: boolean,
+	engine: EngineModeDto,
+	externalKeySet: boolean,
 	onboardingDone: boolean,
 	preferences: PreferencesDto,
 };
+
+export type SeverityDto = "ok" | "pending" | "fail";
 
 export type SortDto = "artist" | "title" | "year" | "added";
 
@@ -176,6 +210,11 @@ export type MockCommandHandlers = {
     syncDiscogs: (args: { full: boolean }) => SettingsDto | Promise<SettingsDto>,
     savePreferences: (args: { preferences: PreferencesDto }) => SettingsDto | Promise<SettingsDto>,
     finishOnboarding: () => SettingsDto | Promise<SettingsDto>,
+    getEngineStatus: () => EngineStatusDto | Promise<EngineStatusDto>,
+    saveSoulseekAccount: (args: { username: string; password: string; confirmSwap: boolean }) => SettingsDto | Promise<SettingsDto>,
+    useExternalEngine: (args: { url: string; apiKey: string }) => SettingsDto | Promise<SettingsDto>,
+    useBundledEngine: () => SettingsDto | Promise<SettingsDto>,
+    checkListenPort: () => PortCheckDto | Promise<PortCheckDto>,
 };
 
 /**
@@ -211,6 +250,11 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "sync_discogs": return mockCommandHandler(mockHandlers.syncDiscogs, "sync_discogs", args);
             case "save_preferences": return mockCommandHandler(mockHandlers.savePreferences, "save_preferences", args);
             case "finish_onboarding": return mockCommandHandler(mockHandlers.finishOnboarding, "finish_onboarding", args);
+            case "get_engine_status": return mockCommandHandler(mockHandlers.getEngineStatus, "get_engine_status", args);
+            case "save_soulseek_account": return mockCommandHandler(mockHandlers.saveSoulseekAccount, "save_soulseek_account", args);
+            case "use_external_engine": return mockCommandHandler(mockHandlers.useExternalEngine, "use_external_engine", args);
+            case "use_bundled_engine": return mockCommandHandler(mockHandlers.useBundledEngine, "use_bundled_engine", args);
+            case "check_listen_port": return mockCommandHandler(mockHandlers.checkListenPort, "check_listen_port", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

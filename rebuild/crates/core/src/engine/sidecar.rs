@@ -13,6 +13,7 @@ use std::time::Duration;
 use tokio::process::{Child, Command};
 
 use super::probe::Probe;
+use super::spec::{SidecarSpec, path_text};
 use crate::clock::Clock;
 
 /// How long slskd gets to flush its database after SIGTERM before it is killed.
@@ -22,7 +23,6 @@ const REAP_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_EVERY: Duration = Duration::from_millis(250);
 const ANOTHER_INSTANCE: &str = "An instance of slskd is already running";
 const OUTPUT_TAIL_LINES: usize = 8;
-const PID_FILE: &str = "sidecar.pid";
 const LOG_FILE: &str = "sidecar.log";
 
 /// `$1` is the pid to watch, `$2` the grace in seconds, the rest is the slskd command line.
@@ -51,62 +51,6 @@ while kill -0 "$parent" 2>/dev/null; do
 done
 stop
 "#;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ports {
-    pub http: u16,
-    pub https: u16,
-    pub listen: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SoulseekAccount {
-    pub username: String,
-    pub password: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SidecarSpec {
-    pub binary: PathBuf,
-    /// slskd's own data: its database, logs and share cache. Also holds the pid and output files.
-    pub app_dir: PathBuf,
-    pub downloads: PathBuf,
-    pub incomplete: PathBuf,
-    pub ports: Ports,
-    pub api_key: String,
-    /// Without one slskd still serves its API; it just never logs in to Soulseek.
-    pub account: Option<SoulseekAccount>,
-    /// The process whose death stops slskd. The app passes its own pid.
-    pub parent: u32,
-}
-
-impl SidecarSpec {
-    /// The environment slskd is configured with. Its API answers on loopback only; the Soulseek listen port
-    /// stays on every interface because peers have to reach it.
-    pub fn environment(&self) -> Vec<(&'static str, String)> {
-        let mut env = vec![
-            ("SLSKD_HTTP_IP_ADDRESS", "127.0.0.1".to_owned()),
-            ("SLSKD_HTTP_PORT", self.ports.http.to_string()),
-            ("SLSKD_HTTPS_PORT", self.ports.https.to_string()),
-            ("SLSKD_NO_HTTPS", "true".to_owned()),
-            ("SLSKD_SLSK_LISTEN_PORT", self.ports.listen.to_string()),
-            ("SLSKD_API_KEY", self.api_key.clone()),
-            ("SLSKD_DOWNLOADS_DIR", path_text(&self.downloads)),
-            ("SLSKD_INCOMPLETE_DIR", path_text(&self.incomplete)),
-            ("SLSKD_REMOTE_FILE_MANAGEMENT", "false".to_owned()),
-            ("SLSKD_NO_VERSION_CHECK", "true".to_owned()),
-        ];
-        if let Some(account) = &self.account {
-            env.push(("SLSKD_SLSK_USERNAME", account.username.clone()));
-            env.push(("SLSKD_SLSK_PASSWORD", account.password.clone()));
-        }
-        env
-    }
-
-    pub fn pid_file(&self) -> PathBuf {
-        self.app_dir.join(PID_FILE)
-    }
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum SidecarError {
@@ -319,61 +263,5 @@ fn remove_pid_file(path: &Path) {
         && error.kind() != io::ErrorKind::NotFound
     {
         tracing::warn!(%error, "could not remove the slskd pid file");
-    }
-}
-
-fn path_text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn spec(account: Option<SoulseekAccount>) -> SidecarSpec {
-        SidecarSpec {
-            binary: PathBuf::from("/opt/slskd/slskd"),
-            app_dir: PathBuf::from("/data/slskd"),
-            downloads: PathBuf::from("/music/downloads"),
-            incomplete: PathBuf::from("/music/incomplete"),
-            ports: Ports {
-                http: 5130,
-                https: 5131,
-                listen: 50400,
-            },
-            api_key: "key".to_owned(),
-            account,
-            parent: 1,
-        }
-    }
-
-    fn value<'a>(env: &'a [(&'static str, String)], name: &str) -> Option<&'a str> {
-        env.iter()
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| value.as_str())
-    }
-
-    #[test]
-    fn the_api_answers_on_loopback_only() {
-        let env = spec(None).environment();
-        assert_eq!(value(&env, "SLSKD_HTTP_IP_ADDRESS"), Some("127.0.0.1"));
-        assert_eq!(value(&env, "SLSKD_NO_HTTPS"), Some("true"));
-        assert_eq!(value(&env, "SLSKD_HTTP_PORT"), Some("5130"));
-        assert_eq!(value(&env, "SLSKD_SLSK_LISTEN_PORT"), Some("50400"));
-    }
-
-    #[test]
-    fn the_account_is_passed_only_when_known() {
-        let env = spec(None).environment();
-        assert_eq!(value(&env, "SLSKD_SLSK_USERNAME"), None);
-        assert_eq!(value(&env, "SLSKD_SLSK_PASSWORD"), None);
-
-        let env = spec(Some(SoulseekAccount {
-            username: "digger".to_owned(),
-            password: "hunter2".to_owned(),
-        }))
-        .environment();
-        assert_eq!(value(&env, "SLSKD_SLSK_USERNAME"), Some("digger"));
-        assert_eq!(value(&env, "SLSKD_SLSK_PASSWORD"), Some("hunter2"));
     }
 }

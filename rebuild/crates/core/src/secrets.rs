@@ -5,6 +5,11 @@ use std::fmt::Debug;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SecretKey {
     DiscogsToken,
+    SoulseekPassword,
+    /// The key the bundled slskd is started with; generated once and kept.
+    BundledSlskdKey,
+    /// The key of the user's own slskd (External mode).
+    ExternalSlskdKey,
 }
 
 impl SecretKey {
@@ -12,6 +17,9 @@ impl SecretKey {
     pub const fn name(self) -> &'static str {
         match self {
             Self::DiscogsToken => "discogs-token",
+            Self::SoulseekPassword => "soulseek-password",
+            Self::BundledSlskdKey => "slskd-api-key",
+            Self::ExternalSlskdKey => "external-slskd-api-key",
         }
     }
 }

@@ -5,6 +5,7 @@ mod http;
 mod payload;
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use domain::search::PeerAnswer;
@@ -39,6 +40,32 @@ pub trait Slskd: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Vec<PeerAnswer>, SlskdError>> + Send;
 
     fn delete_search(&self, id: &SearchId) -> impl Future<Output = Result<(), SlskdError>> + Send;
+}
+
+impl<S: Slskd> Slskd for Arc<S> {
+    async fn server(&self) -> Result<ServerStatus, SlskdError> {
+        S::server(self).await
+    }
+
+    async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {
+        S::start_search(self, request).await
+    }
+
+    async fn search(&self, id: &SearchId) -> Result<SearchProgress, SlskdError> {
+        S::search(self, id).await
+    }
+
+    async fn stop_search(&self, id: &SearchId) -> Result<(), SlskdError> {
+        S::stop_search(self, id).await
+    }
+
+    async fn responses(&self, id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
+        S::responses(self, id).await
+    }
+
+    async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {
+        S::delete_search(self, id).await
+    }
 }
 
 /// slskd wants a GUID, and answers 500 to an id it already holds. Built from the job, its attempt and the rung
@@ -87,6 +114,8 @@ pub struct SearchProgress {
 pub struct ServerStatus {
     pub connected: bool,
     pub logged_in: bool,
+    /// On its way to logged in. A link being torn down is not.
+    pub signing_in: bool,
     /// slskd's flags as it wrote them, for the engine status line.
     pub state: String,
 }

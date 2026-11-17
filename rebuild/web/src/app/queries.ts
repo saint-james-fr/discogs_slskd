@@ -13,6 +13,11 @@ export const settingsQuery = queryOptions({
   queryFn: () => commands.getSettings(),
 });
 
+export const engineStatusQuery = queryOptions({
+  queryKey: ["engine"] as const,
+  queryFn: () => commands.getEngineStatus(),
+});
+
 /** Data stays fresh until a backend notice says otherwise: no refetch on focus, no polling. */
 export const createQueryClient = () =>
   new QueryClient({

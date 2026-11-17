@@ -13,5 +13,5 @@ mod world;
 
 pub use fakes::{DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, MemorySecrets, Recorded};
 pub use fixtures::{DiscogsRelease, release};
-pub use slskd::{FakePeer, FakeSlskd};
+pub use slskd::{FakeConnect, FakePeer, FakeSlskd};
 pub use world::{User, World};
