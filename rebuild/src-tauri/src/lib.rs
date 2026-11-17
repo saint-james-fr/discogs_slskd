@@ -138,10 +138,14 @@ async fn run_jobs(
     data_dir: PathBuf,
     cancel: CancellationToken,
 ) {
-    if let Err(failure) = mode::prepare(&app, &discogs, &data_dir).await {
-        error!(%failure, "preparing the app failed");
-    }
-    if let Err(failure) = app.on_launch().await {
+    let just_onboarded = mode::prepare(&app, &discogs, &data_dir)
+        .await
+        .unwrap_or_else(|failure| {
+            error!(%failure, "preparing the app failed");
+            false
+        });
+    // Onboarding has just queued the full sync; an incremental one on top would only repeat it.
+    if !just_onboarded && let Err(failure) = app.on_launch().await {
         error!(%failure, "queuing the launch sync failed");
     }
     let runner = app.runner(executor, RunnerConfig::default());

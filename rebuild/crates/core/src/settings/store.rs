@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use domain::{JobPayload, QualityTier, Timestamp};
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::{Folders, Preferences, Settings};
+use crate::collection::DiscogsList;
 use crate::jobs::{Origin, enqueue};
 use crate::store::{StoreError, text_column};
 
@@ -16,6 +17,8 @@ const ONBOARDING_DONE: &str = "onboarding.done";
 const QUALITY_FLOOR: &str = "preferences.quality_floor";
 const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
+const SYNCED_COLLECTION: &str = "discogs.synced_until.collection";
+const SYNCED_WANTLIST: &str = "discogs.synced_until.wantlist";
 
 text_column!(tier_to_sql, tier_from_sql, "settings.preferences.quality_floor", QualityTier {
     Wav => "wav",
@@ -27,7 +30,7 @@ text_column!(tier_to_sql, tier_from_sql, "settings.preferences.quality_floor", Q
 });
 
 /// A key and its new value; `None` removes the row, which reads back as the default.
-pub(super) type Change = (&'static str, Option<String>);
+pub(crate) type Change = (&'static str, Option<String>);
 
 pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
     let mut statement = conn.prepare_cached("SELECT key, value FROM settings")?;
@@ -69,7 +72,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
 pub(super) type FollowUp = (JobPayload, Origin, Timestamp);
 
 /// Returns whether the follow-up was enqueued (it may already be queued).
-pub(super) fn write(
+pub(crate) fn write(
     conn: &mut Connection,
     changes: &[Change],
     follow_up: Option<&FollowUp>,
@@ -103,8 +106,44 @@ pub(super) fn folder_changes(folders: &Folders) -> [Change; 3] {
     ]
 }
 
-pub(super) fn discogs_change(username: Option<&str>) -> Change {
-    (DISCOGS_USERNAME, username.map(str::to_owned))
+const fn synced_key(list: DiscogsList) -> &'static str {
+    match list {
+        DiscogsList::Collection => SYNCED_COLLECTION,
+        DiscogsList::Wantlist => SYNCED_WANTLIST,
+    }
+}
+
+/// The newest `added_at` the last completed sync of `list` saw: an incremental sync walks at least down to it.
+pub(crate) fn synced_until(
+    conn: &Connection,
+    list: DiscogsList,
+) -> Result<Option<Timestamp>, StoreError> {
+    let key = synced_key(list);
+    let value: Option<String> = conn
+        .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
+        .query_row([key], |row| row.get(0))
+        .optional()?;
+    value
+        .map(|value| {
+            value
+                .parse()
+                .map(Timestamp)
+                .map_err(|_| StoreError::Corrupt { column: key, value })
+        })
+        .transpose()
+}
+
+pub(crate) fn synced_until_change(list: DiscogsList, until: Option<Timestamp>) -> Change {
+    (synced_key(list), until.map(|until| until.0.to_string()))
+}
+
+/// Connecting or disconnecting may change the account, so the next sync walks every page again.
+pub(super) fn discogs_change(username: Option<&str>) -> [Change; 3] {
+    [
+        (DISCOGS_USERNAME, username.map(str::to_owned)),
+        synced_until_change(DiscogsList::Collection, None),
+        synced_until_change(DiscogsList::Wantlist, None),
+    ]
 }
 
 pub(super) fn onboarding_done_change() -> Change {

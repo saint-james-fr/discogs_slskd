@@ -183,14 +183,21 @@ fn list_query(request: ListRequest) -> Result<ListQuery, CommandError> {
             })?))
         }
     };
+    let decade = match request.decade {
+        None => None,
+        Some(DecadeDto::Unknown) => Some(Decade::Unknown),
+        Some(DecadeDto::Of { start }) if start % 10 == 0 => Some(Decade::Of(start)),
+        Some(DecadeDto::Of { start }) => {
+            return Err(CommandError::Invalid {
+                message: format!("{start} does not start a decade"),
+            });
+        }
+    };
     Ok(ListQuery {
         scope: request.scope.map(scope_from_dto),
         status: request.status.map(status_from_dto),
         genre: request.genre,
-        decade: request.decade.map(|decade| match decade {
-            DecadeDto::Of { start } => Decade::Of(start),
-            DecadeDto::Unknown => Decade::Unknown,
-        }),
+        decade,
         letter,
         text: request.text,
         sort: match request.sort {
@@ -301,5 +308,48 @@ fn track_row(track: &Track) -> TrackRow {
             .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
         wanted: track.wanted,
         filed: track.outcome.is_filed(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(decade: Option<DecadeDto>) -> ListRequest {
+        ListRequest {
+            scope: None,
+            status: None,
+            genre: None,
+            decade,
+            letter: None,
+            text: None,
+            sort: SortDto::Artist,
+            offset: 0,
+            limit: 10,
+        }
+    }
+
+    #[test]
+    fn a_decade_starts_on_a_multiple_of_ten() {
+        let query = list_query(request(Some(DecadeDto::Of { start: 1990 }))).unwrap();
+        assert_eq!(query.decade, Some(Decade::Of(1990)));
+
+        let refused = list_query(request(Some(DecadeDto::Of { start: 1995 })));
+        assert!(
+            matches!(refused, Err(CommandError::Invalid { .. })),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_letter_is_one_of_a_to_z() {
+        let refused = list_query(ListRequest {
+            letter: Some(LetterDto::Alpha { letter: '1' }),
+            ..request(None)
+        });
+        assert!(
+            matches!(refused, Err(CommandError::Invalid { .. })),
+            "{refused:?}"
+        );
     }
 }

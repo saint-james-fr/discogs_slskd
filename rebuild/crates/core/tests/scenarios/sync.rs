@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use domain::{DiscogsId, History, JobPayload, ReleaseId, Scope};
+use dss_core::collection::DiscogsError;
 use dss_core::settings::SettingsError;
 use dss_testkit::{DISCOGS_TOKEN, World, release};
 
@@ -232,4 +233,70 @@ fn a_sync_queued_before_disconnecting_fails_without_asking_discogs() {
     assert_eq!(w.run_until_idle(), [], "a missing token is not retried");
     assert_eq!(requests_since(&w, before), Vec::<String>::new());
     assert!(w.list().is_empty());
+}
+
+#[test]
+fn a_sync_that_failed_halfway_is_finished_by_its_retry() {
+    let mut w = World::new();
+    w.discogs().set_page_size(2);
+    collection_of(&mut w, 2);
+    for discogs in 3..=6 {
+        w.discogs().add(&release(
+            discogs,
+            &format!("Artist - Album {discogs}"),
+            &["1"],
+        ));
+    }
+    w.discogs()
+        .fail_on("collection 2", DiscogsError::Unreachable("offline".into()));
+
+    w.launch();
+    w.advance(Duration::from_hours(1));
+    w.run_until_idle();
+
+    let mut titles: Vec<_> = w.list().into_iter().map(|summary| summary.title).collect();
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "Album 1", "Album 2", "Album 3", "Album 4", "Album 5", "Album 6"
+        ],
+        "page 1 held nothing new on the retry, but the pages after it were never read"
+    );
+}
+
+#[test]
+fn two_copies_of_a_release_keep_one_date_added() {
+    let mut w = World::new();
+    let copy = release(7, "Artist - Album 7", &["1"]);
+    w.discogs().add(&copy);
+    w.discogs().add_copy(&copy);
+    w.user().sync_discogs(true).unwrap();
+    w.run_until_idle();
+    let id = id_of(&w, "Album 7");
+    let before = w.history(id).len();
+
+    w.user().sync_discogs(true).unwrap();
+    w.run_until_idle();
+
+    assert_eq!(w.history(id).len(), before, "a resync changes nothing");
+}
+
+#[test]
+fn launch_retries_tracklists_that_never_arrived() {
+    let mut w = World::new();
+    w.discogs()
+        .add(&release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
+    w.discogs().fail_on(
+        "release 1001",
+        DiscogsError::NotFound("release 1001".into()),
+    );
+    w.user().sync_discogs(false).unwrap();
+    w.run_until_idle();
+    let id = id_of(&w, "Tender Buttons");
+    assert!(w.view(id).tracks.is_empty());
+
+    w.launch();
+
+    assert_eq!(w.view(id).tracks.len(), 2);
 }

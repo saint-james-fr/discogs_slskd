@@ -38,7 +38,8 @@ pub(super) const SUMMARY_COLUMNS: &str = "r.id, r.artist, r.title, r.scope, r.hu
      r.track_count, r.wanted_count, r.filed_count, r.wanted_missing_count, r.active_transfer_count, \
      r.year, r.thumb_url";
 
-/// Every release, artist order.
+/// Every release, artist order. Tests only; the app pages through `list_releases`.
+#[cfg(feature = "testing")]
 pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreError> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT {SUMMARY_COLUMNS} FROM releases r

@@ -1,7 +1,7 @@
 //! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets in
 //! the keychain. The onboarding commands live here.
 
-mod store;
+pub(crate) mod store;
 
 use std::path::PathBuf;
 
@@ -12,7 +12,7 @@ use self::store::{
     Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
 };
 use crate::app::App;
-use crate::collection::{Discogs, DiscogsError, DiscogsToken};
+use crate::collection::{Discogs, DiscogsError, DiscogsToken, Fetches};
 use crate::jobs::Origin;
 use crate::secrets::{SecretError, SecretKey};
 use crate::store::StoreError;
@@ -128,7 +128,7 @@ impl App {
         let secret = token.to_owned();
         self.with_secrets(move |secrets| secrets.set(SecretKey::DiscogsToken, &secret))
             .await?;
-        self.write_settings(vec![discogs_change(Some(&username))])
+        self.write_settings(discogs_change(Some(&username)).into())
             .await?;
         self.settings().await
     }
@@ -137,7 +137,7 @@ impl App {
     pub async fn disconnect_discogs(&self) -> Result<SettingsView, SettingsError> {
         self.with_secrets(|secrets| secrets.delete(SecretKey::DiscogsToken))
             .await?;
-        self.write_settings(vec![discogs_change(None)]).await?;
+        self.write_settings(discogs_change(None).into()).await?;
         self.settings().await
     }
 
@@ -153,7 +153,7 @@ impl App {
     }
 
     /// At every launch once onboarding is done: an incremental sync in the background, so new Discogs
-    /// additions show up without the user asking (3.1).
+    /// additions show up without the user asking (3.1), and the tracklists that never arrived.
     pub async fn on_launch(&self) -> Result<(), SettingsError> {
         let view = self.settings().await?;
         if view.settings.onboarding_done && view.discogs_connected {
@@ -163,6 +163,8 @@ impl App {
                 Origin::Background,
             )
             .await?;
+            self.queue_fetches(Fetches::Missing, Origin::Background)
+                .await?;
         }
         Ok(())
     }

@@ -48,7 +48,8 @@ impl App {
     }
 
     /// A release on a Discogs collection or wantlist page: merged through `decide`, starting from
-    /// `Release::empty` the first time.
+    /// `Release::empty` the first time. Tests only; the app lists through the sync job.
+    #[cfg(feature = "testing")]
     pub async fn list_release(
         &self,
         listed: ListedRelease,
@@ -130,14 +131,15 @@ fn write(
     if changed {
         save_release(conn, Some(before), &decision.release)?;
     }
+    let mut enqueued = false;
     for job in &decision.jobs {
-        enqueue(conn, job, origin, now)?;
+        enqueued |= enqueue(conn, job, origin, now)?.is_some();
     }
     append_history(conn, release, now, &decision.history)?;
     Ok(Committed {
         release,
         changed,
-        enqueued: !decision.jobs.is_empty(),
+        enqueued,
     })
 }
 

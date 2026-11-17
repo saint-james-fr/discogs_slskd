@@ -297,6 +297,75 @@ fn facets_count_under_every_filter_but_their_own() {
 }
 
 #[test]
+fn a_scope_filter_leaves_the_scope_facet_whole() {
+    let conn = library();
+    let page = list_releases(
+        &conn,
+        &ListQuery {
+            scope: Some(Scope::Wantlist),
+            ..query()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(page.total, 1);
+    assert_eq!(
+        page.facets.scopes,
+        [(Scope::Collection, 5), (Scope::Wantlist, 1)]
+    );
+    assert_eq!(page.facets.statuses, [(ReleaseStatus::Hunting, 1)]);
+    assert_eq!(page.facets.decades, [(Decade::Of(1990), 1)]);
+}
+
+#[test]
+fn status_and_decade_facets_each_ignore_only_their_own_filter() {
+    let conn = library();
+    let page = list_releases(
+        &conn,
+        &ListQuery {
+            status: Some(ReleaseStatus::Complete),
+            decade: Some(Decade::Of(2000)),
+            ..query()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(page.total, 0);
+    assert_eq!(
+        page.facets.statuses,
+        [
+            (ReleaseStatus::NothingWanted, 1),
+            (ReleaseStatus::Transferring, 1),
+            (ReleaseStatus::NotHunted, 1)
+        ],
+        "statuses of the 2000s releases"
+    );
+    assert_eq!(
+        page.facets.decades,
+        [(Decade::Of(1990), 1)],
+        "decades of the complete releases"
+    );
+    assert_eq!(page.facets.scopes, []);
+    assert_eq!(page.facets.genres, Vec::<(String, u32)>::new());
+}
+
+#[test]
+fn a_zero_limit_returns_no_rows_but_the_total() {
+    let conn = library();
+    let page = list_releases(
+        &conn,
+        &ListQuery {
+            limit: 0,
+            ..query()
+        },
+    )
+    .unwrap();
+
+    assert!(page.rows.is_empty());
+    assert_eq!(page.total, 6);
+}
+
+#[test]
 fn decades_run_oldest_first_with_unknown_last() {
     let conn = library();
     let decades = list_releases(&conn, &query()).unwrap().facets.decades;

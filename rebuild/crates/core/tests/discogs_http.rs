@@ -102,6 +102,32 @@ async fn a_collection_page_is_read_newest_first_and_parsed() {
 }
 
 #[tokio::test]
+async fn an_entry_it_cannot_read_is_skipped_and_nulls_read_as_defaults() {
+    let body = r#"{
+        "pagination": { "pages": 1 },
+        "releases": [
+            { "date_added": "2024-01-01T00:00:00-08:00", "basic_information": { "id": "not a number", "title": "Odd" } },
+            { "date_added": null, "basic_information": {
+                "id": 42, "title": "Kept", "year": null, "thumb": null, "genres": null,
+                "artists": [{ "name": "Someone" }]
+            } }
+        ]
+    }"#;
+    let (_server, discogs) =
+        answering(ResponseTemplate::new(200).set_body_raw(body, "application/json")).await;
+
+    let page = discogs
+        .page(&token(), "example", DiscogsList::Collection, 1)
+        .await
+        .unwrap();
+
+    assert_eq!(page.releases.len(), 1);
+    assert_eq!(page.releases[0].discogs, DiscogsId(42));
+    assert_eq!(page.releases[0].catalog.year, None);
+    assert!(page.releases[0].catalog.genres.is_empty());
+}
+
+#[tokio::test]
 async fn a_wantlist_page_lists_wanted_releases() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
-use domain::Timestamp;
 use dss_core::App;
 use dss_core::clock::Clock;
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
@@ -47,13 +46,14 @@ pub(crate) const fn engine() -> AppEngine {
 }
 
 /// Fills `FakeDiscogs`, then onboards once: the folders under the scratch dir, the fake token, a full sync.
+/// Returns whether it onboarded just now.
 /// `DSS_SCRATCH_ONBOARDING=manual` (`just scratch manual`) leaves onboarding to the user; the token is
 /// `fake-discogs-token`.
 pub(crate) async fn prepare(
     app: &App,
     discogs: &AppDiscogs,
     data_dir: &Path,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     for fixture in library() {
         discogs.add(&fixture);
     }
@@ -62,11 +62,8 @@ pub(crate) async fn prepare(
         reason = "scratch's own switch, set by `just scratch`"
     )]
     let manual = std::env::var("DSS_SCRATCH_ONBOARDING").is_ok_and(|value| value == "manual");
-    if manual {
-        return Ok(());
-    }
-    if app.settings().await?.settings.onboarding_done {
-        return Ok(());
+    if manual || app.settings().await?.settings.onboarding_done {
+        return Ok(false);
     }
     let folders = Folders {
         downloads: data_dir.join("downloads"),
@@ -80,7 +77,7 @@ pub(crate) async fn prepare(
     app.connect_discogs(discogs, DISCOGS_TOKEN).await?;
     app.finish_onboarding().await?;
     info!("scratch onboarded; the first sync is queued");
-    Ok(())
+    Ok(true)
 }
 
 const ARTISTS: [&str; 12] = [
@@ -129,7 +126,6 @@ fn library() -> Vec<DiscogsRelease> {
                 catalog.catalog_number = Some(format!("DSS-{n:03}"));
                 catalog.format = Some(FORMATS[index % FORMATS.len()].to_owned());
             }
-            fixture.listed.added_at = Some(Timestamp(1_700_000_000_000 - n * 86_400_000));
             if n % 5 == 0 {
                 fixture.wanted()
             } else {

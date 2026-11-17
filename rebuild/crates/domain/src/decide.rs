@@ -64,7 +64,7 @@ fn check_tracklist(fetched: &FetchedRelease) -> Result<(), Rejected> {
 }
 
 /// A collection or wantlist page names the release. Until its tracklist arrives, every listing asks for it again:
-/// the queue keeps one copy, and a fetch that failed for good gets another chance at the next sync.
+/// the queue keeps one copy, and launch queues again the fetches that ran out of attempts.
 fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected> {
     check_discogs(release, listed.discogs)?;
 
@@ -77,7 +77,14 @@ fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected>
     }
     next.scope = release.scope.merge(listed.scope);
     if next.scope == listed.scope && listed.added_at.is_some() {
-        next.added_at = listed.added_at;
+        // A collection can hold several copies of one release, each with its own date: the newest wins, so a sync
+        // doesn't flip between them.
+        let same_list = release.discogs.is_some() && release.scope == listed.scope;
+        next.added_at = if same_list {
+            release.added_at.max(listed.added_at)
+        } else {
+            listed.added_at
+        };
     }
 
     let mut history = Vec::new();

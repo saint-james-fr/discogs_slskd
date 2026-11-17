@@ -185,3 +185,39 @@ const fn quality_tier_dto(tier: QualityTier) -> QualityTierDto {
         QualityTier::Other => QualityTierDto::Other,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use dss_core::settings::{Settings, SettingsView};
+
+    use super::*;
+
+    /// 1.9 at the boundary: what the webview receives names whether Discogs is connected, never the token.
+    #[test]
+    fn the_settings_the_webview_gets_have_no_secret_fields() {
+        let view = SettingsView {
+            settings: Settings {
+                folders: None,
+                discogs_username: Some("collector".into()),
+                onboarding_done: true,
+                preferences: Preferences::default(),
+            },
+            discogs_connected: true,
+        };
+
+        let json = serde_json::to_value(settings_dto(view)).unwrap();
+        let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+
+        assert_eq!(
+            keys,
+            [
+                "discogsConnected",
+                "discogsUsername",
+                "folders",
+                "onboardingDone",
+                "preferences"
+            ]
+        );
+    }
+}

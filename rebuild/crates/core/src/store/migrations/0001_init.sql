@@ -1,3 +1,4 @@
+-- Edited in place until the first release (M6): after pulling a change here, `rm -rf data/scratch`.
 -- Enum columns mirror the domain enums; the CHECKs refuse combinations the Rust types can't express.
 
 CREATE TABLE releases (

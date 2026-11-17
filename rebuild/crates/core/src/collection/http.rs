@@ -1,20 +1,28 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "list entries are parsed one by one from untyped JSON, as the Discogs adapter may"
+)]
+
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{DiscogsId, FetchedRelease, Scope, Timestamp};
-use reqwest::header::{ACCEPT, AUTHORIZATION, RETRY_AFTER};
+use domain::{DiscogsId, FetchedRelease, ListedRelease, Scope, Timestamp};
+use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 
-use super::payload::{CollectionPage, Identity, Release, WantsPage};
+use serde_json::Value;
+use tracing::warn;
+
+use super::payload::{CollectionPage, Identity, ListItem, Release, WantsPage};
 use super::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page, parse};
 use crate::clock::Clock;
 
 const PRODUCTION: &str = "https://api.discogs.com";
 const USER_AGENT: &str = concat!("darksoulseek/", env!("CARGO_PKG_VERSION"));
-/// Discogs allows 60 authenticated requests a minute.
-const PRODUCTION_SPACING: Duration = Duration::from_secs(1);
+/// Discogs allows 60 authenticated requests a minute; a little over a second apart stays under it.
+const PRODUCTION_SPACING: Duration = Duration::from_millis(1_100);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const PER_PAGE: &str = "100";
 /// When a 429 comes without `Retry-After`: Discogs' budget is per minute.
@@ -84,7 +92,7 @@ impl HttpDiscogs {
         let response = self
             .client
             .get(url)
-            .header(AUTHORIZATION, format!("Discogs token={}", token.expose()))
+            .header(AUTHORIZATION, authorization(token)?)
             .header(ACCEPT, "application/json")
             .send()
             .await
@@ -103,6 +111,32 @@ impl HttpDiscogs {
         self.clock.sleep_until(*next).await;
         *next = self.clock.now().plus(self.spacing);
     }
+}
+
+/// Marked sensitive so the header never shows in `Debug` output or traces.
+fn authorization(token: &DiscogsToken) -> Result<HeaderValue, DiscogsError> {
+    let mut value = HeaderValue::from_str(&format!("Discogs token={}", token.expose()))
+        .map_err(|_| DiscogsError::Unauthorized)?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+/// Each entry on its own: one Discogs can't describe as a release is skipped with a warning, and the rest of
+/// the page still lists.
+fn listed_items(items: Vec<Value>, scope: Scope) -> Vec<ListedRelease> {
+    items
+        .into_iter()
+        .filter_map(|item| {
+            let id = item.pointer("/basic_information/id").cloned();
+            match serde_json::from_value::<ListItem>(item) {
+                Ok(item) => Some(parse::listed(item, scope)),
+                Err(error) => {
+                    warn!(?id, %error, "skipping a Discogs list entry this app can't read");
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 fn check_status(response: Response, what: &str) -> Result<Response, DiscogsError> {
@@ -160,11 +194,7 @@ impl Discogs for HttpDiscogs {
                 let body: CollectionPage = self.get(token, url, "collection page").await?;
                 Ok(Page {
                     pages: body.pagination.pages,
-                    releases: body
-                        .releases
-                        .into_iter()
-                        .map(|item| parse::listed(item, Scope::Collection))
-                        .collect(),
+                    releases: listed_items(body.releases, Scope::Collection),
                 })
             }
             DiscogsList::Wantlist => {
@@ -172,11 +202,7 @@ impl Discogs for HttpDiscogs {
                 let body: WantsPage = self.get(token, url, "wantlist page").await?;
                 Ok(Page {
                     pages: body.pagination.pages,
-                    releases: body
-                        .wants
-                        .into_iter()
-                        .map(|item| parse::listed(item, Scope::Wantlist))
-                        .collect(),
+                    releases: listed_items(body.wants, Scope::Wantlist),
                 })
             }
         }

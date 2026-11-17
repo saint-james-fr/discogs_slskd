@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 domain.workspace = true
-dss-core.workspace = true
+dss-core = { workspace = true, features = ["testing"] }
 rusqlite.workspace = true
 tokio.workspace = true
 

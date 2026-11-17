@@ -10,7 +10,7 @@ use super::summary::{ReleaseSummary, SUMMARY_COLUMNS, summary_from_row};
 use crate::store::StoreError;
 
 /// Rows per page beyond which a request is cut down.
-pub const MAX_PAGE: u32 = 500;
+const MAX_PAGE: u32 = 500;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListQuery {
@@ -39,7 +39,7 @@ pub enum SortKey {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Decade {
-    /// Named by its first year: 1990 is 1990–1999.
+    /// Named by its first year, a multiple of 10: 1990 is 1990–1999.
     Of(u16),
     Unknown,
 }
@@ -131,7 +131,10 @@ pub fn list_releases(conn: &Connection, query: &ListQuery) -> Result<ListPage, S
 }
 
 fn page(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseSummary>, StoreError> {
-    let limit = query.limit.clamp(1, MAX_PAGE);
+    if query.limit == 0 {
+        return Ok(Vec::new());
+    }
+    let limit = query.limit.min(MAX_PAGE);
     let filter = Filter::of(query, &[]);
     let order = order_by(query.sort);
     let mut params = filter.params();

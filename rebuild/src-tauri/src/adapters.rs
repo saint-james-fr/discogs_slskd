@@ -48,7 +48,7 @@ pub(crate) const fn engine() -> AppEngine {
     EngineUnavailable
 }
 
-/// Nothing to prepare: the user onboards through the UI.
+/// Nothing to prepare: the user onboards through the UI. Returns whether it onboarded (never, here).
 #[expect(
     clippy::unused_async,
     reason = "same signature as scratch's prepare, which onboards"
@@ -57,6 +57,6 @@ pub(crate) async fn prepare(
     _app: &App,
     _discogs: &AppDiscogs,
     _data_dir: &Path,
-) -> anyhow::Result<()> {
-    Ok(())
+) -> anyhow::Result<bool> {
+    Ok(false)
 }
