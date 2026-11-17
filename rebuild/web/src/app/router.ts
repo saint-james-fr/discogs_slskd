@@ -5,6 +5,7 @@ import { createRouter, type RouterHistory } from "vue-router";
 import LibraryList from "@/features/library/LibraryList.vue";
 import SetupPage from "@/features/onboarding/SetupPage.vue";
 import ReleasePage from "@/features/release/ReleasePage.vue";
+import TransfersPage from "@/features/transfers/TransfersPage.vue";
 
 import AppShell from "./AppShell.vue";
 import { settingsQuery } from "./queries";
@@ -31,6 +32,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
             component: ReleasePage,
             props: (route) => ({ releaseId: Number(route.params.id) }),
           },
+          { path: "transfers", name: "transfers", component: TransfersPage },
         ],
       },
       { path: "/:unknown(.*)*", redirect: { name: "library" } },

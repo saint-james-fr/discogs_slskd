@@ -12,6 +12,7 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import { releaseStatus } from "@/shared/release-status";
+import { transferLine } from "@/shared/transfer-text";
 
 import { trackState } from "./candidate-text";
 import CandidatesTable from "./CandidatesTable.vue";
@@ -63,6 +64,41 @@ const huntable = computed(() => {
   const status = view.value?.release.status;
   return status === "not_hunted" || status === "hunting" || status === "candidates_found";
 });
+
+const download = useMutation({
+  mutationFn: () => commands.downloadBest(releaseId),
+});
+const downloadError = computed(() => (download.error.value ? errorMessage(download.error.value) : undefined));
+
+const canDownload = computed(() => {
+  const current = view.value;
+  if (!current || current.candidates.length === 0) {
+    return false;
+  }
+  return current.release.status === "candidates_found" || current.release.status === "transferring";
+});
+
+/** Stays busy until the notice refetch shows transfers starting. */
+const downloadAwaitingNotice = ref(false);
+const downloadBusy = computed(() => download.isPending.value || downloadAwaitingNotice.value);
+
+watch(
+  () => view.value?.activeTransfers.length,
+  (count) => {
+    if (downloadAwaitingNotice.value && count !== undefined && count > 0) {
+      downloadAwaitingNotice.value = false;
+    }
+  },
+);
+
+const queueDownload = () => {
+  downloadAwaitingNotice.value = true;
+  download.mutate(undefined, {
+    onError: () => {
+      downloadAwaitingNotice.value = false;
+    },
+  });
+};
 
 /** Searches don't fail: a queued one waits for a slot or for Soulseek, and says which. */
 const searchLine = computed(() => {
@@ -180,6 +216,14 @@ const duration = (track: TrackRow) => {
             @click="toggleHunt(!view.release.hunting)"
             >{{ view.release.hunting ? "Stop hunting" : "Hunt" }}</UiButton
           >
+          <UiButton
+            v-if="canDownload"
+            variant="primary"
+            icon="download"
+            :busy="downloadBusy"
+            @click="queueDownload"
+            >Download best</UiButton
+          >
           <UiButton v-if="view.discogsUrl" icon="link" @click="openOnDiscogs(view.discogsUrl)"
             >Open on Discogs</UiButton
           >
@@ -187,7 +231,16 @@ const duration = (track: TrackRow) => {
       </UiPageHeader>
       <p v-if="openError" role="alert">{{ openError }}</p>
       <p v-if="huntError" role="alert">{{ huntError }}</p>
+      <p v-if="downloadError" role="alert">{{ downloadError }}</p>
       <p v-if="searchLine" role="status">{{ searchLine }}</p>
+      <template v-if="view.activeTransfers.length > 0">
+        <h2 id="transfers-title">Active transfers</h2>
+        <ul class="transfers" aria-labelledby="transfers-title">
+          <li v-for="transfer in view.activeTransfers" :key="`${transfer.position}-${transfer.peer}`">
+            {{ transferLine(transfer) }}
+          </li>
+        </ul>
+      </template>
       <dl class="details">
         <template v-for="detail in details" :key="detail.term">
           <dt>{{ detail.term }}</dt>
@@ -263,5 +316,12 @@ const duration = (track: TrackRow) => {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: var(--space-xs) var(--space-xl);
+}
+
+.transfers {
+  margin: 0;
+  padding-inline-start: var(--space-xl);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 </style>

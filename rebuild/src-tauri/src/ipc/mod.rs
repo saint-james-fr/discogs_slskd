@@ -58,6 +58,8 @@ pub fn builder() -> Builder<Wry> {
             release::get_release,
             release::hunt_release,
             release::stop_hunt,
+            release::download_best,
+            release::download_tracks,
             release::hunt_matching,
             settings::get_settings,
             settings::save_folders,

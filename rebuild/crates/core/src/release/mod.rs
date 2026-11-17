@@ -14,5 +14,6 @@ pub use list::{AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, SortKey,
 #[cfg(feature = "testing")]
 pub use summary::list_summaries;
 pub use summary::{
-    Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary, SearchActivity, get_release, history,
+    ActiveTransfer, Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary, SearchActivity,
+    get_release, history,
 };

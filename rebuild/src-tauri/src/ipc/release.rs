@@ -1,10 +1,13 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
 
 use domain::search::SourceCheck;
-use domain::{FoundBy, Input, LastSearch, ReleaseId, Track};
+use domain::{
+    DEFAULT_QUEUE_WAIT_MS, FoundBy, Input, LastSearch, Position, ReleaseId, Track, TransferState,
+    moves_on_at,
+};
 use dss_core::App;
 use dss_core::jobs::Origin;
-use dss_core::release::{self, Candidate, HandleError};
+use dss_core::release::{self, ActiveTransfer, Candidate, HandleError};
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -32,6 +35,8 @@ pub(super) struct ReleaseView {
     /// When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise.
     pub comparison: Vec<u32>,
     pub last_search: Option<LastSearchDto>,
+    /// Downloads still running on Soulseek (story 6.1).
+    pub active_transfers: Vec<ActiveTransferDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -80,6 +85,29 @@ pub(super) enum SourceCheckDto {
     Clean,
     Unverified,
     Suspect,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ActiveTransferDto {
+    pub position: String,
+    pub peer: String,
+    pub state: TransferStateDto,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum TransferStateDto {
+    Requested,
+    QueuedAtPeer {
+        /// Milliseconds since the Unix epoch.
+        queued_since: f64,
+        /// When this file moves to the next source if nothing changes (story 6.3).
+        moves_on_at: f64,
+    },
+    InProgress {
+        bytes: u32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -133,6 +161,11 @@ pub(super) async fn get_release(
             .map(|index| u32::try_from(*index).unwrap_or(u32::MAX))
             .collect(),
         last_search: detail.last_search.map(last_search_dto),
+        active_transfers: detail
+            .active_transfers
+            .iter()
+            .map(active_transfer_dto)
+            .collect(),
     }))
 }
 
@@ -150,6 +183,40 @@ pub(super) async fn hunt_release(app: State<'_, App>, release_id: u32) -> Result
 pub(super) async fn stop_hunt(app: State<'_, App>, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.handle(id, Input::StopHunt, Origin::User).await?)
+}
+
+/// Queue every wanted, missing track from the best ranked source.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn download_best(
+    app: State<'_, App>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app.handle(id, Input::DownloadBest, Origin::User).await?)
+}
+
+/// Queue downloads for these positions from the best source.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn download_tracks(
+    app: State<'_, App>,
+    release_id: u32,
+    positions: Vec<String>,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(
+            id,
+            Input::DownloadTracks {
+                positions: positions
+                    .iter()
+                    .map(|position| Position::from(position.as_str()))
+                    .collect(),
+            },
+            Origin::User,
+        )
+        .await?)
 }
 
 /// "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started.
@@ -210,5 +277,34 @@ fn last_search_dto(search: LastSearch) -> LastSearchDto {
         at: search.at.0 as f64,
         query: search.query,
         found: search.found,
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
+fn active_transfer_dto(transfer: &ActiveTransfer) -> ActiveTransferDto {
+    ActiveTransferDto {
+        position: transfer.track.0.clone(),
+        peer: transfer.peer.0.clone(),
+        state: match &transfer.state {
+            TransferState::Requested => TransferStateDto::Requested,
+            TransferState::QueuedAtPeer { since } => {
+                let deadline = transfer
+                    .moves_on_at
+                    .unwrap_or_else(|| moves_on_at(*since, DEFAULT_QUEUE_WAIT_MS));
+                TransferStateDto::QueuedAtPeer {
+                    queued_since: since.0 as f64,
+                    moves_on_at: deadline.0 as f64,
+                }
+            }
+            TransferState::InProgress { bytes } => TransferStateDto::InProgress {
+                bytes: u32::try_from(*bytes).unwrap_or(u32::MAX),
+            },
+            TransferState::Completed | TransferState::Failed(_) => {
+                unreachable!("active_transfers excludes completed and failed rows")
+            }
+        },
     }
 }

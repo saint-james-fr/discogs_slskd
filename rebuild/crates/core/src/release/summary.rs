@@ -3,8 +3,8 @@ use std::sync::LazyLock;
 use crate::peers::{read_peer_filters, store_now};
 use domain::search::{RankedSource, SourceCheck, comparison_columns, is_contested, rank_sources};
 use domain::{
-    Catalog, DiscogsId, FoundBy, History, LastSearch, PeerName, QualityTier, ReleaseId, Rollup,
-    Scope, Timestamp, Track,
+    Catalog, DEFAULT_QUEUE_WAIT_MS, DiscogsId, FoundBy, History, LastSearch, PeerName, Position,
+    QualityTier, ReleaseId, Rollup, Scope, Timestamp, Track, Transfer, TransferState, moves_on_at,
 };
 use rusqlite::{Connection, Row};
 
@@ -56,6 +56,18 @@ pub struct ReleaseDetail {
     /// When contested, the candidates to compare side by side, as indexes into `candidates`; empty otherwise.
     pub comparison: Vec<usize>,
     pub last_search: Option<LastSearch>,
+    /// Transfers still running on Soulseek (story 6.1, 6.3).
+    pub active_transfers: Vec<ActiveTransfer>,
+}
+
+/// One row on the release or transfers page while a download is active.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveTransfer {
+    pub track: Position,
+    pub peer: PeerName,
+    pub state: TransferState,
+    /// When a queued file will move to the next source (story 6.3).
+    pub moves_on_at: Option<Timestamp>,
 }
 
 /// A source as the release page shows it, ranked under the current settings.
@@ -130,6 +142,12 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         Vec::new()
     };
     let candidates = ranked.iter().map(candidate).collect();
+    let active_transfers = release
+        .transfers
+        .iter()
+        .filter(|transfer| transfer.state.is_active())
+        .map(active_transfer)
+        .collect();
     Ok(Some(ReleaseDetail {
         summary: ReleaseSummary {
             id: release.id,
@@ -149,7 +167,24 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         contested,
         comparison,
         last_search: release.last_search,
+        active_transfers,
     }))
+}
+
+fn active_transfer(transfer: &Transfer) -> ActiveTransfer {
+    let moves_on_at = match transfer.state {
+        TransferState::QueuedAtPeer { since } => Some(moves_on_at(since, DEFAULT_QUEUE_WAIT_MS)),
+        TransferState::Requested
+        | TransferState::InProgress { .. }
+        | TransferState::Completed
+        | TransferState::Failed(_) => None,
+    };
+    ActiveTransfer {
+        track: transfer.track.clone(),
+        peer: transfer.peer.clone(),
+        state: transfer.state.clone(),
+        moves_on_at,
+    }
 }
 
 fn candidate(ranked: &RankedSource<'_>) -> Candidate {

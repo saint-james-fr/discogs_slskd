@@ -15,6 +15,10 @@ export const commands = {
 	huntRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("hunt_release", { releaseId }, options),
 	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
+	/**  Queue every wanted, missing track from the best ranked source. */
+	downloadBest: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best", { releaseId }, options),
+	/**  Queue downloads for these positions from the best source. */
+	downloadTracks: (releaseId: number, positions: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("download_tracks", { releaseId, positions }, options),
 	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
@@ -45,6 +49,12 @@ export const events = {
 };
 
 /* Types */
+export type ActiveTransferDto = {
+	position: string,
+	peer: string,
+	state: TransferStateDto,
+};
+
 export type CandidateDto = {
 	peer: string,
 	directory: string,
@@ -190,6 +200,8 @@ export type ReleaseView = {
 	/**  When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise. */
 	comparison: number[],
 	lastSearch: LastSearchDto | null,
+	/**  Downloads still running on Soulseek (story 6.1). */
+	activeTransfers: ActiveTransferDto[],
 };
 
 export type ScopeDto = "collection" | "wantlist" | "other";
@@ -227,6 +239,12 @@ export type TrackRow = {
 	filed: boolean,
 };
 
+export type TransferStateDto = { kind: "requested" } | { kind: "queued_at_peer"; 
+/**  Milliseconds since the Unix epoch. */
+queued_since: number | null; 
+/**  When this file moves to the next source if nothing changes (story 6.3). */
+moves_on_at: number | null } | { kind: "in_progress"; bytes: number };
+
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
@@ -261,6 +279,8 @@ export type MockCommandHandlers = {
     getRelease: (args: { releaseId: number }) => ReleaseView | null | Promise<ReleaseView | null>,
     huntRelease: (args: { releaseId: number }) => null | Promise<null>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
+    downloadBest: (args: { releaseId: number }) => null | Promise<null>,
+    downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
@@ -304,6 +324,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_release": return mockCommandHandler(mockHandlers.getRelease, "get_release", args);
             case "hunt_release": return mockCommandHandler(mockHandlers.huntRelease, "hunt_release", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
+            case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
+            case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);

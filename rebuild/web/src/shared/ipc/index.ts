@@ -1,5 +1,6 @@
 export { commands, events } from "./bindings";
 export type {
+  ActiveTransferDto,
   CandidateDto,
   CommandError,
   EngineStatusDto,
@@ -19,6 +20,7 @@ export type {
   SortDto,
   StatusDto,
   TrackRow,
+  TransferStateDto,
 } from "./bindings";
 export { openInBrowser, pickFolder } from "./native";
 

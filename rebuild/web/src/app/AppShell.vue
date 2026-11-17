@@ -15,6 +15,7 @@ const router = useRouter();
 /** `routes`: every page that belongs to the destination, so the rail stays marked on its detail pages. */
 const destinations = [
   { name: "library", label: "Library", icon: "library", shortcut: "Meta+1", routes: ["library", "release"] },
+  { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+2", routes: ["transfers"] },
 ] as const;
 
 const isCurrent = (destination: (typeof destinations)[number]) =>

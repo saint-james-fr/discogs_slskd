@@ -26,6 +26,7 @@ const view: ReleaseView = {
   contested: false,
   comparison: [],
   lastSearch: null,
+  activeTransfers: [],
 };
 
 const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
@@ -160,6 +161,37 @@ it("is named while it loads, keeps Library marked in the rail, and moves focus w
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Library" }));
   });
+});
+
+it("queues download best from the release page", async () => {
+  let current: ReleaseView = {
+    ...view,
+    release: { ...view.release, status: "candidates_found", hunting: true },
+    candidates: [candidate()],
+  };
+  mockApp({
+    getRelease: () => current,
+    downloadBest: ({ releaseId }) => {
+      expect(releaseId).toBe(7);
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Download best" }));
+  current = {
+    ...current,
+    activeTransfers: [
+      {
+        position: "A2",
+        peer: "vinyl-keeper",
+        state: { kind: "requested" },
+      },
+    ],
+  };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  expect(await screen.findByText(/A2 from vinyl-keeper/)).toBeTruthy();
 });
 
 it("hunts the release, then offers to stop the hunt once it is on", async () => {
