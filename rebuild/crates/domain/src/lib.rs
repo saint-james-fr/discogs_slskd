@@ -8,6 +8,7 @@ mod input;
 mod quality;
 mod release;
 mod rollup;
+pub mod search;
 mod values;
 
 #[cfg(any(test, feature = "testing"))]

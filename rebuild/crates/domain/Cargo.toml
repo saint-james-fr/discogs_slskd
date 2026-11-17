@@ -12,6 +12,7 @@ testing = []
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 domain = { path = ".", features = ["testing"] }

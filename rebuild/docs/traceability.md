@@ -31,7 +31,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `acquire-rank` | 2 | Golden | M2 | Acquisition rank ordering: coverage, then tier. |
 | `action-eligibility` | 6 | Invariant | M4 | Becomes "an action offered in the UI is one `decide` accepts", derived from the aggregate instead of pending sets. |
 | `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
-| `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). |
+| `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). **Covered:** `search_goldens::coverage_counts_tracks_with_a_file`. |
 | `auto-hunt-eligibility` | 4 | Golden | M4 | `AutoPlanner` scope eligibility. |
 | `auto-hunt` | 9 | Scenario | M4 | Per-stage automation (P11). |
 | `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
@@ -83,7 +83,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `mix-plan` | 6 | Golden | M3 | Mix planning cases. |
 | `monitor` | 13 | Vue | M3 | The monitor becomes the Hunt transfers page and the release timeline. |
 | `next-action` | 12 | Golden | M4 | Release state to next action and label. `Rollup::status` is the start. |
-| `normalize` | 5 | Golden | M2 | Name normalization for matching. |
+| `normalize` | 5 | Golden | M2 | Name normalization for matching. **Covered:** `search_goldens::{discogs_suffix, normalize_for_matching}`, `search_props`. |
 | `packaged-data-dir` | 7 | Scenario | M6 | Data directory and health in the packaged smoke test. `.env` writing goes. |
 | `paths-events` | 5 | Scenario | M3 | Volume reachability notices. |
 | `perf-improvements` | 9 | Bench | M1, M4 | Library list over 50k releases (M1); `AutoPlanner` snapshot (M4). |
@@ -101,8 +101,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `retry-escalation-pipeline` | 6 | Scenario | M4 | Exhausted retries re-search (P8). |
 | `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. |
 | `search-mode` | 3 | Vue | M5 | Release or track mode in manual search. |
-| `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. |
-| `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. |
+| `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer is the `remembered_query_comes_first` scenario (M2-U5). |
+| `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. Classification, folders, matching and queries **covered:** `search_goldens`; ranking cases go with acquisition rank (M2-U3). |
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
 | `setup-status` | 2 | Golden | M2 | Engine status text. |
@@ -116,8 +116,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `statistics` | 2 | Store | M5 | Statistics snapshot. |
 | `switch-candidate` | 21 | Scenario + Golden | M3 | Failover and offline peers as scenarios. File-name track keys are replaced by tracklist positions (P5); their cases become mapping data. |
 | `telemetry-store` | 8 | Store | M3 | Transfer observations. |
-| `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). |
-| `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. |
+| `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; the row kinds come with the release page (M2-U7). |
+| `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. **Covered:** `search_goldens::{library_stem_strips_every_position_notation, track_keys_are_unchanged_by_the_position_strip}`. |
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
 | `transcode-check` | 20 | Golden + Scenario | M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. |
 | `transfer-progress` | 21 | Golden | M3 | Speed, progress and stall detection. |

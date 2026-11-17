@@ -1,0 +1,225 @@
+//! Which track a file is: keys for recognizing the same track across peers, and the files a folder holds
+//! mapped onto the tracklist (coverage).
+
+use super::folders::base_name;
+use super::text::normalize_for_match;
+
+/// A peer note after the title ("Title (Live)", "Title 1995 remaster") is at most this many words; a longer
+/// tail is the next track, as when the album title sits in front of every file name.
+const MAX_NOTE_WORDS: usize = 2;
+
+/// The track a file is: its name without folder, track number, extension, and the artist when the name starts
+/// with it. Transfers, failover and the mixed-source plan all identify a track this way.
+pub fn track_key(path: &str, artist: Option<&str>) -> String {
+    let track = file_key(path);
+    let artist = artist.map(normalize_for_match).unwrap_or_default();
+    if !artist.is_empty()
+        && let Some(rest) = track.strip_prefix(&format!("{artist} "))
+    {
+        return rest.to_owned();
+    }
+    track
+}
+
+/// [`track_key`] without a leading disc or track number left over ("01-01 Title" against "01 - Title").
+pub fn loose_track_key(path: &str, artist: Option<&str>) -> String {
+    let key = track_key(path, artist);
+    match strip_leading_number_word(&key) {
+        Some(rest) if !rest.is_empty() => rest.to_owned(),
+        _ => key,
+    }
+}
+
+/// The library name of a file, for recognizing one already on disk for the same track. Every position notation
+/// goes: digital ("1 Pure Love", "01 - Pure Love"), vinyl ("A1 - Pure Love"), disc and track ("1-03 Trinidad
+/// Rock"); then trailing counters a copy leaves ("Pure Love (2)").
+pub fn library_stem(path: &str, artist: Option<&str>) -> String {
+    let key = track_key(path, artist);
+    let without_digits = strip_short_number_word(&key).unwrap_or(&key);
+    let without_position = strip_side_track(without_digits);
+    let stem = if without_position.is_empty() {
+        key.as_str()
+    } else {
+        without_position
+    };
+    without_trailing_counters(stem)
+}
+
+/// For each track title, the index of the file that holds it, if any. A file is the track when the title ends
+/// its name, or is followed by a short note. Each file serves one track, and longer titles choose first, so
+/// "One Love" is not also "Rose in the Dark" because the album name sits in front of every file.
+pub fn cover_tracklist(titles: &[&str], paths: &[&str]) -> Vec<Option<usize>> {
+    let file_keys: Vec<String> = paths.iter().map(|path| file_key(path)).collect();
+    let lengths: Vec<usize> = file_keys.iter().map(|key| key.chars().count()).collect();
+    let keys: Vec<String> = file_keys.iter().map(|key| relaxed(key)).collect();
+    let raw_title_keys: Vec<Vec<String>> = titles.iter().map(|title| title_keys(title)).collect();
+    let longest_title: Vec<Option<usize>> = raw_title_keys
+        .iter()
+        .map(|keys| keys.iter().map(|key| key.chars().count()).max())
+        .collect();
+    let title_keys: Vec<Vec<String>> = raw_title_keys
+        .iter()
+        .map(|keys| keys.iter().map(|key| relaxed(key)).collect())
+        .collect();
+    let mut chosen: Vec<Option<usize>> = vec![None; titles.len()];
+    let mut used = vec![false; paths.len()];
+
+    for max_note in [0, MAX_NOTE_WORDS] {
+        let mut order: Vec<usize> = (0..titles.len())
+            .filter(|&index| chosen[index].is_none() && !title_keys[index].is_empty())
+            .collect();
+        order.sort_by_key(|&index| (std::cmp::Reverse(longest_title[index]), index));
+        for index in order {
+            let mut best: Option<usize> = None;
+            for (file, key) in keys.iter().enumerate() {
+                if used[file] {
+                    continue;
+                }
+                let fits = title_keys[index]
+                    .iter()
+                    .filter_map(|wanted| words_after(key, wanted))
+                    .min()
+                    .is_some_and(|words| words <= max_note);
+                let shorter = best.is_none_or(|best| lengths[file] < lengths[best]);
+                if fits && shorter {
+                    best = Some(file);
+                }
+            }
+            if let Some(file) = best {
+                used[file] = true;
+                chosen[index] = Some(file);
+            }
+        }
+    }
+    chosen
+}
+
+/// A file's name without folder, extension and leading track number, normalized.
+fn file_key(path: &str) -> String {
+    let name = base_name(path);
+    let stem = match name.rsplit_once('.') {
+        Some((stem, extension)) if !extension.is_empty() => stem,
+        _ => name,
+    };
+    normalize_for_match(strip_track_number(stem))
+}
+
+/// "01 - ", "1. ", "03_": up to three digits, then separators. Four digits are a title ("1999").
+fn strip_track_number(stem: &str) -> &str {
+    let text = stem.trim_start();
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || digits > 3 {
+        return stem;
+    }
+    let rest = &text[digits..];
+    let is_separator = |c: char| matches!(c, '-' | '.' | ')' | '_') || c.is_whitespace();
+    if rest.starts_with(is_separator) {
+        rest.trim_start_matches(is_separator)
+    } else {
+        stem
+    }
+}
+
+/// A leading "<digits> " word of a folded key, whatever its length.
+fn strip_leading_number_word(key: &str) -> Option<&str> {
+    let (word, rest) = key.split_once(' ')?;
+    (!word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())).then_some(rest)
+}
+
+/// A leading word of one to three digits: the track number of "1-03 Trinidad Rock" once the disc is gone.
+fn strip_short_number_word(key: &str) -> Option<&str> {
+    let (word, rest) = key.split_once(' ')?;
+    (1..=3).contains(&word.len()).then_some(())?;
+    word.bytes().all(|b| b.is_ascii_digit()).then_some(rest)
+}
+
+/// A vinyl side and track ("a1 ", "b12 ") at the start of a folded key.
+fn strip_side_track(key: &str) -> &str {
+    let bytes = key.as_bytes();
+    if !bytes.first().is_some_and(|b| matches!(b, b'a'..=b'd')) {
+        return key;
+    }
+    let digits = bytes[1..]
+        .iter()
+        .take(2)
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digits == 0 {
+        return key;
+    }
+    key[1 + digits..].trim_start()
+}
+
+/// Trailing number words come off one at a time, unless nothing would be left.
+fn without_trailing_counters(stem: &str) -> String {
+    let mut current = normalize_for_match(stem);
+    loop {
+        let next = match current.rsplit_once(' ') {
+            Some((head, last)) if last.bytes().all(|b| b.is_ascii_digit()) => {
+                head.trim().to_owned()
+            }
+            _ => return current,
+        };
+        if next.is_empty() || next == current {
+            return current;
+        }
+        current = next;
+    }
+}
+
+/// A Discogs title's keys: without a trailing reissue note first ("Shine On (Remastered)" finds "Shine On"),
+/// then whole, for peers who keep a mix name.
+fn title_keys(title: &str) -> Vec<String> {
+    let stripped = normalize_for_match(without_trailing_note(title));
+    let full = normalize_for_match(title.trim());
+    let mut keys = Vec::new();
+    for key in [stripped, full] {
+        if !key.is_empty() && !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+/// "Title (Remastered)", "Title [Mono]" without the trailing note.
+fn without_trailing_note(title: &str) -> &str {
+    let trimmed = title.trim_end();
+    let Some(inner) = trimmed.strip_suffix([')', ']']) else {
+        return title;
+    };
+    let after_close = inner.rfind([')', ']']).map_or(0, |at| at + 1);
+    match inner[after_close..].find(['(', '[']) {
+        Some(open) => inner[..after_close + open].trim_end(),
+        None => title,
+    }
+}
+
+/// Discogs typography against peer file names, at match time only.
+fn relaxed(key: &str) -> String {
+    key.split(' ')
+        .map(|word| if word == "jazz" { "jaz" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// How many words follow `wanted` in `key` when it appears there as whole words; the fewest over every
+/// occurrence. `None` when it does not appear.
+fn words_after(key: &str, wanted: &str) -> Option<usize> {
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut best: Option<usize> = None;
+    let mut from = 0;
+    while let Some(found) = key[from..].find(wanted) {
+        let at = from + found;
+        let end = at + wanted.len();
+        let starts_word = at == 0 || key.as_bytes()[at - 1] == b' ';
+        let ends_word = end == key.len() || key.as_bytes()[end] == b' ';
+        if starts_word && ends_word {
+            let words = key[end..].split_whitespace().count();
+            best = Some(best.map_or(words, |best| best.min(words)));
+        }
+        from = end;
+    }
+    best
+}

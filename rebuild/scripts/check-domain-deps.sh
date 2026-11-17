@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-allowed="serde thiserror"
+# unicode-normalization: accent folding for name matching, pure computation.
+allowed="serde thiserror unicode-normalization"
 
 deps="$(cargo tree -p domain -e normal --depth 1 --prefix none --quiet | tail -n +2 | awk '{print $1}' | sort -u)"
 bad=""
