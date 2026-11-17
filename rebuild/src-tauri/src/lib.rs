@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
-use dss_core::clock::SystemClock;
+use dss_core::clock::{Clock, SystemClock};
 use dss_core::secrets::SecretStore;
 use dss_core::store::{Readers, Writer, open};
 use dss_core::{App, Notice as CoreNotice};
@@ -22,6 +22,12 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
+
+/// The Discogs adapter commands and jobs share. Scratch never reaches the real Discogs.
+#[cfg(not(feature = "scratch"))]
+pub(crate) type AppDiscogs = dss_core::collection::HttpDiscogs;
+#[cfg(feature = "scratch")]
+pub(crate) type AppDiscogs = dss_testkit::FakeDiscogs;
 
 /// Root of every long-lived task; cancelled when the app exits.
 #[derive(Debug, Default)]
@@ -65,9 +71,11 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
     info!(db = %db_path.display(), "opening store");
 
     let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
-    let app =
-        App::new(writer, Arc::new(SystemClock), secrets()).with_readers(Readers::new(&db_path));
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let app = App::new(writer, Arc::clone(&clock), secrets()).with_readers(Readers::new(&db_path));
     handle.manage(app.clone());
+    let discogs = Arc::new(discogs(clock)?);
+    handle.manage(Arc::clone(&discogs));
 
     let lifecycle = Lifecycle::default();
     let cancel = lifecycle.cancel.clone();
@@ -76,7 +84,7 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
         let mut tasks = JoinSet::new();
         tasks.spawn(bridge_notices(notices_handle, app.clone(), cancel.clone()));
         #[cfg(feature = "scratch")]
-        tasks.spawn(scratch::run(app, cancel));
+        tasks.spawn(scratch::run(app, discogs, cancel));
         while let Some(done) = tasks.join_next().await {
             if let Err(failure) = done {
                 error!(%failure, "a background task stopped");
@@ -106,6 +114,20 @@ fn shut_down(handle: &AppHandle) {
     {
         warn!(%failure, "background tasks did not stop cleanly");
     }
+}
+
+#[cfg(not(feature = "scratch"))]
+fn discogs(clock: Arc<dyn Clock>) -> anyhow::Result<AppDiscogs> {
+    AppDiscogs::production(clock).context("building the Discogs client")
+}
+
+#[cfg(feature = "scratch")]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "same signature as the app's discogs"
+)]
+fn discogs(_clock: Arc<dyn Clock>) -> anyhow::Result<AppDiscogs> {
+    Ok(AppDiscogs::default())
 }
 
 /// Scratch never touches the user's keychain; its fake Discogs accepts the token it starts with.

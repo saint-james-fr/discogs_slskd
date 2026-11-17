@@ -1,0 +1,116 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use domain::QualityTier;
+use rusqlite::{Connection, TransactionBehavior, params};
+
+use super::{Folders, Preferences, Settings};
+use crate::store::{StoreError, text_column};
+
+const DOWNLOADS: &str = "folders.downloads";
+const INCOMPLETE: &str = "folders.incomplete";
+const LIBRARY: &str = "folders.library";
+const DISCOGS_USERNAME: &str = "discogs.username";
+const ONBOARDING_DONE: &str = "onboarding.done";
+const QUALITY_FLOOR: &str = "preferences.quality_floor";
+const AUTO_SEARCH: &str = "preferences.auto_search";
+const AUTO_TRANSFER: &str = "preferences.auto_transfer";
+
+text_column!(tier_to_sql, tier_from_sql, "settings.preferences.quality_floor", QualityTier {
+    Wav => "wav",
+    Flac => "flac",
+    Alac => "alac",
+    Mp3High => "mp3_320",
+    Mp3Low => "mp3_low",
+    Other => "other",
+});
+
+/// A key and its new value; `None` removes the row, which reads back as the default.
+pub(super) type Change = (&'static str, Option<String>);
+
+pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
+    let mut statement = conn.prepare_cached("SELECT key, value FROM settings")?;
+    let rows: HashMap<String, String> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let text = |key: &str| rows.get(key).cloned();
+    let flag = |key: &'static str| match rows.get(key).map(String::as_str) {
+        None | Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(other) => Err(StoreError::Corrupt {
+            column: key,
+            value: other.to_owned(),
+        }),
+    };
+    let folders = match (text(DOWNLOADS), text(INCOMPLETE), text(LIBRARY)) {
+        (Some(downloads), Some(incomplete), Some(library)) => Some(Folders {
+            downloads: PathBuf::from(downloads),
+            incomplete: PathBuf::from(incomplete),
+            library: PathBuf::from(library),
+        }),
+        _ => None,
+    };
+    Ok(Settings {
+        folders,
+        discogs_username: text(DISCOGS_USERNAME),
+        onboarding_done: flag(ONBOARDING_DONE)?,
+        preferences: Preferences {
+            quality_floor: text(QUALITY_FLOOR)
+                .map(|tier| tier_from_sql(&tier))
+                .transpose()?,
+            auto_search: flag(AUTO_SEARCH)?,
+            auto_transfer: flag(AUTO_TRANSFER)?,
+        },
+    })
+}
+
+pub(super) fn write(conn: &mut Connection, changes: &[Change]) -> Result<(), StoreError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (key, value) in changes {
+        match value {
+            Some(value) => tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )?,
+            None => tx.execute("DELETE FROM settings WHERE key = ?1", [key])?,
+        };
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// `save_folders` refuses a path that is not UTF-8 before it gets here.
+pub(super) fn folder_changes(folders: &Folders) -> [Change; 3] {
+    let text = |path: &PathBuf| path.to_str().map(str::to_owned);
+    [
+        (DOWNLOADS, text(&folders.downloads)),
+        (INCOMPLETE, text(&folders.incomplete)),
+        (LIBRARY, text(&folders.library)),
+    ]
+}
+
+pub(super) fn discogs_change(username: &str) -> Change {
+    (DISCOGS_USERNAME, Some(username.to_owned()))
+}
+
+pub(super) fn onboarding_done_change() -> Change {
+    (ONBOARDING_DONE, Some(flag(true)))
+}
+
+pub(super) fn preference_changes(preferences: Preferences) -> [Change; 3] {
+    [
+        (
+            QUALITY_FLOOR,
+            preferences
+                .quality_floor
+                .map(|tier| tier_to_sql(tier).to_owned()),
+        ),
+        (AUTO_SEARCH, Some(flag(preferences.auto_search))),
+        (AUTO_TRANSFER, Some(flag(preferences.auto_transfer))),
+    ]
+}
+
+fn flag(value: bool) -> String {
+    if value { "1" } else { "0" }.to_owned()
+}

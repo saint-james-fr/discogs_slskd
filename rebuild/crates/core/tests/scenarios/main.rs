@@ -4,3 +4,4 @@
 
 mod collection;
 mod hunt;
+mod onboarding;

@@ -5,6 +5,7 @@ mod builder;
 mod decide;
 mod decision;
 mod input;
+mod quality;
 mod release;
 mod rollup;
 mod values;
@@ -14,6 +15,7 @@ pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{Context, Decision, History, JobPayload, Rejected};
 pub use input::{FetchedRelease, FetchedTrack, Input, ListedRelease};
+pub use quality::QualityTier;
 pub use release::{
     Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome,
     Transfer, TransferState,

@@ -144,12 +144,12 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 1.1 A fresh install opens onboarding until it is complete | `onboarding_blocks_until_done` | Vue | M1 | planned |
 | 1.2 Folders: pick, create, native dialog | `onboarding_folders` | Vue | M1 | planned |
 | 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | planned |
-| 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token` | Scenario | M1 | planned |
+| 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token` | Scenario | M1 | **covered** |
 | 1.5 Preferences: quality floor, auto stages off by default | `onboarding_preferences_default_auto_off` | Vue | M1 | planned |
 | 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | planned |
 | 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | planned |
 | 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M2 | planned |
-| 1.9 Secrets never reach the webview | `settings_view_has_no_secrets` | Scenario | M1 | planned |
+| 1.9 Secrets never reach the webview | `settings_view_has_no_secrets` | Scenario | M1 | **covered** |
 | 2.1 Nothing listens beyond the local machine | `no_network_listener_in_release_build` | Bench (build check) | M2 | planned |
 | 2.2 The bundled slskd is started and stopped by the app | `sidecar_starts_and_stops_with_the_app` | Contract | M2 | planned |
 | 2.3 Menu: engine start/stop, quit, open folders | `menu_actions` | Vue | M5 | planned |

@@ -9,8 +9,7 @@ use dss_testkit::{FakeDiscogs, RecordedEngine, release};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
-pub(crate) async fn run(app: App, cancel: CancellationToken) {
-    let discogs = Arc::new(FakeDiscogs::default());
+pub(crate) async fn run(app: App, discogs: Arc<FakeDiscogs>, cancel: CancellationToken) {
     if let Err(failure) = seed(&app, &discogs).await {
         error!(%failure, "seeding scratch releases failed");
     }

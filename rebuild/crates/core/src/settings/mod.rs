@@ -1,0 +1,161 @@
+//! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets in
+//! the keychain. The onboarding commands live here.
+
+mod store;
+
+use std::path::PathBuf;
+
+use domain::QualityTier;
+
+pub(crate) use self::store::read_settings;
+use self::store::{
+    Change, discogs_change, folder_changes, onboarding_done_change, preference_changes,
+};
+use crate::app::App;
+use crate::collection::{Discogs, DiscogsError, DiscogsToken};
+use crate::secrets::{SecretError, SecretKey};
+use crate::store::StoreError;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Saved together, so either all three are known or none is.
+    pub folders: Option<Folders>,
+    pub discogs_username: Option<String>,
+    pub onboarding_done: bool,
+    pub preferences: Preferences,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folders {
+    pub downloads: PathBuf,
+    pub incomplete: PathBuf,
+    pub library: PathBuf,
+}
+
+impl Folders {
+    /// A relative path would resolve against wherever the app was started from, not where the user means.
+    pub fn check(&self) -> Result<(), SettingsError> {
+        for (folder, path) in [
+            (Folder::Downloads, &self.downloads),
+            (Folder::Incomplete, &self.incomplete),
+            (Folder::Library, &self.library),
+        ] {
+            if !path.is_absolute() || path.to_str().is_none() {
+                return Err(SettingsError::FolderNotAbsolute(folder));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Defaults are what a first install wants: no floor, nothing automatic.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Preferences {
+    pub quality_floor: Option<QualityTier>,
+    pub auto_search: bool,
+    pub auto_transfer: bool,
+}
+
+/// What the UI may know: settings, and whether each secret is set. Never a secret's value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsView {
+    pub settings: Settings,
+    pub discogs_connected: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    Downloads,
+    Incomplete,
+    Library,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("the {0:?} folder must be a full path")]
+    FolderNotAbsolute(Folder),
+    #[error("a Discogs token is required")]
+    TokenRequired,
+    #[error("Discogs refused this token")]
+    TokenRejected,
+    #[error("Discogs could not check the token: {0}")]
+    DiscogsUnavailable(DiscogsError),
+    #[error("onboarding needs the folders saved first")]
+    FoldersMissing,
+    #[error("onboarding needs Discogs connected first")]
+    DiscogsMissing,
+    #[error(transparent)]
+    Secret(#[from] SecretError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl App {
+    pub async fn settings(&self) -> Result<SettingsView, SettingsError> {
+        let settings = self.read(read_settings).await?;
+        let discogs_connected =
+            settings.discogs_username.is_some() && self.discogs_token().await?.is_some();
+        Ok(SettingsView {
+            settings,
+            discogs_connected,
+        })
+    }
+
+    /// Stores the folders. Creating missing ones is the caller's job (after `Folders::check`): core does no
+    /// filesystem I/O.
+    pub async fn save_folders(&self, folders: Folders) -> Result<SettingsView, SettingsError> {
+        folders.check()?;
+        self.write_settings(folder_changes(&folders).into()).await?;
+        self.settings().await
+    }
+
+    /// Checks the token against Discogs before keeping it, so a typo fails here rather than at the first sync.
+    pub async fn connect_discogs(
+        &self,
+        discogs: &impl Discogs,
+        token: &str,
+    ) -> Result<SettingsView, SettingsError> {
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(SettingsError::TokenRequired);
+        }
+        let username = match discogs.identity(&DiscogsToken::new(token)).await {
+            Ok(username) => username,
+            Err(DiscogsError::Unauthorized) => return Err(SettingsError::TokenRejected),
+            Err(error) => return Err(SettingsError::DiscogsUnavailable(error)),
+        };
+        let secret = token.to_owned();
+        self.with_secrets(move |secrets| secrets.set(SecretKey::DiscogsToken, &secret))
+            .await?;
+        self.write_settings(vec![discogs_change(&username)]).await?;
+        self.settings().await
+    }
+
+    pub async fn save_preferences(
+        &self,
+        preferences: Preferences,
+    ) -> Result<SettingsView, SettingsError> {
+        self.write_settings(preference_changes(preferences).into())
+            .await?;
+        self.settings().await
+    }
+
+    /// Ends onboarding once the folders and Discogs are set.
+    pub async fn finish_onboarding(&self) -> Result<SettingsView, SettingsError> {
+        let view = self.settings().await?;
+        if view.settings.folders.is_none() {
+            return Err(SettingsError::FoldersMissing);
+        }
+        if !view.discogs_connected {
+            return Err(SettingsError::DiscogsMissing);
+        }
+        self.write_settings(vec![onboarding_done_change()]).await?;
+        self.settings().await
+    }
+
+    async fn write_settings(&self, changes: Vec<Change>) -> Result<(), StoreError> {
+        self.writer()
+            .call(move |conn| store::write(conn, &changes))
+            .await?
+    }
+}

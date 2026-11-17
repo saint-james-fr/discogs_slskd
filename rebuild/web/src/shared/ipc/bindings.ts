@@ -11,6 +11,12 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	listReleases: (options?: InvokeOptions) => __TAURI_INVOKE<ReleaseRow[]>("list_releases", undefined, options),
 	getRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseView | null>("get_release", { releaseId }, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
+	/**  Creates the folders that don't exist yet, then stores them. */
+	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
+	connectDiscogs: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("connect_discogs", { token }, options),
+	savePreferences: (preferences: PreferencesDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_preferences", { preferences }, options),
+	finishOnboarding: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("finish_onboarding", undefined, options),
 };
 
 /** Events */
@@ -19,10 +25,28 @@ export const events = {
 };
 
 /* Types */
-export type CommandError = { code: "internal"; message: string };
+export type CommandError = 
+/**  The user can fix it: a field, a missing step, a refused token. */
+{ code: "invalid"; message: string } | 
+/**  Something outside the app (Discogs) didn't answer; trying again later may work. */
+{ code: "unavailable"; message: string } | { code: "internal"; message: string };
+
+export type FoldersDto = {
+	downloads: string,
+	incomplete: string,
+	library: string,
+};
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
 export type Notice = { kind: "release_changed"; release: number } | { kind: "invalidate_all" };
+
+export type PreferencesDto = {
+	qualityFloor: QualityTierDto | null,
+	autoSearch: boolean,
+	autoTransfer: boolean,
+};
+
+export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
 
 export type ReleaseRow = {
 	id: number,
@@ -40,6 +64,14 @@ export type ReleaseView = {
 };
 
 export type ScopeDto = "collection" | "wantlist" | "other";
+
+export type SettingsDto = {
+	folders: FoldersDto | null,
+	discogsUsername: string | null,
+	discogsConnected: boolean,
+	onboardingDone: boolean,
+	preferences: PreferencesDto,
+};
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "hunting" | "not_hunted";
 
@@ -83,6 +115,11 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 export type MockCommandHandlers = {
     listReleases: () => ReleaseRow[] | Promise<ReleaseRow[]>,
     getRelease: (args: { releaseId: number }) => ReleaseView | null | Promise<ReleaseView | null>,
+    getSettings: () => SettingsDto | Promise<SettingsDto>,
+    saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
+    connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
+    savePreferences: (args: { preferences: PreferencesDto }) => SettingsDto | Promise<SettingsDto>,
+    finishOnboarding: () => SettingsDto | Promise<SettingsDto>,
 };
 
 /**
@@ -111,6 +148,11 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
         switch (cmd) {
             case "list_releases": return mockCommandHandler(mockHandlers.listReleases, "list_releases", args);
             case "get_release": return mockCommandHandler(mockHandlers.getRelease, "get_release", args);
+            case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
+            case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
+            case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);
+            case "save_preferences": return mockCommandHandler(mockHandlers.savePreferences, "save_preferences", args);
+            case "finish_onboarding": return mockCommandHandler(mockHandlers.finishOnboarding, "finish_onboarding", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

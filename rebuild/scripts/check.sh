@@ -55,6 +55,8 @@ bindings_fresh() {
 if $rust; then
   step "rustfmt" cargo fmt --all --check
   step "clippy" cargo clippy --workspace --all-targets --all-features --message-format short --quiet -- -D warnings
+  # --all-features turns scratch on, which compiles out the real adapters (keychain, HttpDiscogs wiring).
+  step "clippy (app build)" cargo clippy -p darksoulseek --all-targets --message-format short --quiet -- -D warnings
   step "nextest" cargo nextest run --workspace --no-tests=pass --status-level fail --final-status-level fail --failure-output final --hide-progress-bar
   step "domain has no I/O deps" scripts/check-domain-deps.sh
   step "cargo-deny" cargo deny --log-level error check bans licenses sources

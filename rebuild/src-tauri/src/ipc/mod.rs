@@ -10,6 +10,8 @@ use specta::Type;
 use tauri::{State, Wry};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+mod settings;
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseRow {
@@ -69,7 +71,17 @@ pub enum Notice {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum CommandError {
-    Internal { message: String },
+    /// The user can fix it: a field, a missing step, a refused token.
+    Invalid {
+        message: String,
+    },
+    /// Something outside the app (Discogs) didn't answer; trying again later may work.
+    Unavailable {
+        message: String,
+    },
+    Internal {
+        message: String,
+    },
 }
 
 impl From<StoreError> for CommandError {
@@ -82,7 +94,15 @@ impl From<StoreError> for CommandError {
 
 pub fn builder() -> Builder<Wry> {
     Builder::<Wry>::new()
-        .commands(collect_commands![list_releases, get_release])
+        .commands(collect_commands![
+            list_releases,
+            get_release,
+            settings::get_settings,
+            settings::save_folders,
+            settings::connect_discogs,
+            settings::save_preferences,
+            settings::finish_onboarding,
+        ])
         .events(collect_events![Notice])
         .disable_serde_phases()
         .mocks()

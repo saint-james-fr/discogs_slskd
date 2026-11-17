@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,13 +9,14 @@ use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
     HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
 };
+use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::fakes::{FakeDiscogs, MemorySecrets, Recorded, RecordedEngine};
+use crate::fakes::{DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded, RecordedEngine};
 use crate::fixtures::DiscogsRelease;
 use crate::timeline::Timeline;
 
@@ -45,7 +47,33 @@ impl Default for World {
 }
 
 impl World {
+    /// An install that finished onboarding: Discogs connected, folders saved.
     pub fn new() -> Self {
+        let mut world = Self::fresh_install();
+        world
+            .user()
+            .connect_discogs(DISCOGS_TOKEN)
+            .expect("connect Discogs");
+        world
+            .user()
+            .save_folders(World::folders())
+            .expect("save folders");
+        world.user().finish_onboarding().expect("finish onboarding");
+        world.run_until_idle();
+        world
+    }
+
+    /// The folders `World::new` saves.
+    pub fn folders() -> Folders {
+        Folders {
+            downloads: PathBuf::from("/music/downloads"),
+            incomplete: PathBuf::from("/music/incomplete"),
+            library: PathBuf::from("/music/library"),
+        }
+    }
+
+    /// First launch: nothing set, nothing in the keychain.
+    pub fn fresh_install() -> Self {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("tokio runtime");
@@ -55,7 +83,7 @@ impl World {
         let app = App::new(
             writer,
             Arc::clone(&clock) as Arc<dyn Clock>,
-            Arc::new(MemorySecrets::with_discogs_token()),
+            Arc::new(MemorySecrets::default()),
         );
         let discogs = Arc::new(FakeDiscogs::default());
         let (executor, ran) = Recorded::new(Executor::new(
@@ -177,6 +205,35 @@ impl World {
             .record(self.clock.now(), "clock", format!("advanced {by:?}"));
     }
 
+    pub fn settings(&self) -> SettingsView {
+        self.runtime
+            .block_on(self.app.settings())
+            .expect("settings")
+    }
+
+    /// Runs a settings command and checks it sent no release notice.
+    fn settings_command(
+        &mut self,
+        label: &str,
+        command: impl Future<Output = Result<SettingsView, SettingsError>>,
+    ) -> Result<SettingsView, SettingsError> {
+        let result = self.runtime.block_on(command);
+        let outcome = match &result {
+            Ok(_) => "ok".to_owned(),
+            Err(error) => format!("refused: {error}"),
+        };
+        self.timeline
+            .record(self.clock.now(), "user", format!("{label} → {outcome}"));
+        let sent = self.drain_notices();
+        assert_eq!(
+            sent,
+            [],
+            "settings commands change no release\n{}",
+            self.timeline.render()
+        );
+        result
+    }
+
     pub fn view(&self, release: ReleaseId) -> ReleaseDetail {
         self.read(move |conn| get_release(conn, release))
             .expect("the viewed release exists")
@@ -272,6 +329,38 @@ pub struct User<'w> {
 }
 
 impl User<'_> {
+    pub fn connect_discogs(self, token: &str) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        let discogs = Arc::clone(&self.world.discogs);
+        let token = token.to_owned();
+        self.world.settings_command("connect Discogs", async move {
+            app.connect_discogs(&*discogs, &token).await
+        })
+    }
+
+    pub fn save_folders(self, folders: Folders) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world.settings_command(
+            "save folders",
+            async move { app.save_folders(folders).await },
+        )
+    }
+
+    pub fn save_preferences(self, preferences: Preferences) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world.settings_command("save preferences", async move {
+            app.save_preferences(preferences).await
+        })
+    }
+
+    pub fn finish_onboarding(self) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world.settings_command(
+            "finish onboarding",
+            async move { app.finish_onboarding().await },
+        )
+    }
+
     pub fn hunt(self, release: ReleaseId) -> Result<(), HandleError> {
         self.world.handle(release, Input::HuntRelease, Origin::User)
     }

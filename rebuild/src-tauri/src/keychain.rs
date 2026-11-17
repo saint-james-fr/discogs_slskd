@@ -10,11 +10,11 @@ pub(crate) struct Keychain;
 
 impl Keychain {
     fn entry(key: SecretKey) -> Result<Entry, SecretError> {
-        Entry::new(SERVICE, key.name()).map_err(refused)
+        Entry::new(SERVICE, key.name()).map_err(|error| refused(&error))
     }
 }
 
-fn refused(error: keyring::Error) -> SecretError {
+fn refused(error: &keyring::Error) -> SecretError {
     SecretError(error.to_string())
 }
 
@@ -23,18 +23,20 @@ impl SecretStore for Keychain {
         match Self::entry(key)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(refused(error)),
+            Err(error) => Err(refused(&error)),
         }
     }
 
     fn set(&self, key: SecretKey, value: &str) -> Result<(), SecretError> {
-        Self::entry(key)?.set_password(value).map_err(refused)
+        Self::entry(key)?
+            .set_password(value)
+            .map_err(|error| refused(&error))
     }
 
     fn delete(&self, key: SecretKey) -> Result<(), SecretError> {
         match Self::entry(key)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(refused(error)),
+            Err(error) => Err(refused(&error)),
         }
     }
 }

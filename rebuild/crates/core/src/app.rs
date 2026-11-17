@@ -89,11 +89,21 @@ impl App {
 
     /// The Discogs token, read from the keychain now: a token changed in Settings applies to the next call.
     pub async fn discogs_token(&self) -> Result<Option<DiscogsToken>, SecretError> {
-        let secrets = Arc::clone(&self.secrets);
-        let token = tokio::task::spawn_blocking(move || secrets.get(SecretKey::DiscogsToken))
-            .await
-            .map_err(|error| SecretError(error.to_string()))??;
+        let token = self
+            .with_secrets(|secrets| secrets.get(SecretKey::DiscogsToken))
+            .await?;
         Ok(token.map(DiscogsToken::new))
+    }
+
+    /// Keychain calls block (macOS may even ask the user), so they run on the blocking pool.
+    pub(crate) async fn with_secrets<T: Send + 'static>(
+        &self,
+        call: impl FnOnce(&dyn SecretStore) -> Result<T, SecretError> + Send + 'static,
+    ) -> Result<T, SecretError> {
+        let secrets = Arc::clone(&self.secrets);
+        tokio::task::spawn_blocking(move || call(&*secrets))
+            .await
+            .map_err(|error| SecretError(error.to_string()))?
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Notice> {
