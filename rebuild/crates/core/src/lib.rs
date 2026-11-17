@@ -16,6 +16,7 @@ pub mod store;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod transfer;
+pub mod volumes;
 
 pub use app::{App, Notice};
 pub use executor::Executor;

@@ -166,6 +166,46 @@ fn offline_peer_skipped_then_retried() {
 }
 
 #[test]
+fn volume_unmount_fails_nothing_then_heals() {
+    use std::time::Duration;
+
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.set_volumes_readable(false);
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 0);
+    assert!(
+        !w.history(id)
+            .iter()
+            .any(|entry| matches!(entry, History::FailedOver { .. })),
+        "volume offline pauses filing; it must not fail over to another source"
+    );
+
+    w.set_volumes_readable(true);
+    w.advance(Duration::from_secs(31));
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+    assert!(
+        w.history(id)
+            .iter()
+            .any(|entry| matches!(entry, History::TrackFiled { position } if position.0 == "1"))
+    );
+}
+
+#[test]
 fn refusal_from_sharers_only_peer() {
     let mut w = World::new();
     w.slskd()

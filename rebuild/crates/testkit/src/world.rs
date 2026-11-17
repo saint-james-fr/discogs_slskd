@@ -13,6 +13,7 @@ use dss_core::release::{
 use dss_core::secrets::{SecretKey, SecretStore};
 use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
+use dss_core::volumes::{FakeVolumes, SharedVolumes};
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
 use tokio::runtime::Runtime;
@@ -39,6 +40,7 @@ pub struct World {
     clock: Arc<ManualClock>,
     discogs: Arc<FakeDiscogs>,
     slskd: Arc<FakeSlskd>,
+    volumes: Arc<FakeVolumes>,
     secrets: Arc<MemorySecrets>,
     runner: Runner<WorldExecutor>,
     ran: mpsc::UnboundedReceiver<JobPayload>,
@@ -107,10 +109,13 @@ impl World {
         app.set_engine_state(EngineState::Ready);
         let discogs = Arc::new(FakeDiscogs::default());
         let slskd = Arc::new(FakeSlskd::default());
-        let (executor, ran) = Recorded::new(Executor::new(
+        let volumes = Arc::new(FakeVolumes::new());
+        let executor_volumes: SharedVolumes = Arc::clone(&volumes) as SharedVolumes;
+        let (executor, ran) = Recorded::new(Executor::with_volumes(
             app.clone(),
             Arc::clone(&discogs),
             Arc::clone(&slskd),
+            executor_volumes,
         ));
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
@@ -120,6 +125,7 @@ impl World {
             clock,
             discogs,
             slskd,
+            volumes,
             secrets,
             runner,
             ran,
@@ -144,6 +150,10 @@ impl World {
 
     pub fn slskd(&self) -> &FakeSlskd {
         &self.slskd
+    }
+
+    pub fn set_volumes_readable(&self, readable: bool) {
+        self.volumes.set_readable(readable);
     }
 
     /// Whoever watches slskd says it can't take searches (down, or logged out of Soulseek).
@@ -257,18 +267,26 @@ impl World {
     }
 
     /// Runs due jobs one at a time until none may run. Returns what ran. Jobs report through `handle`, so every
-    /// release whose history grew must have been announced, and no other.
+    /// release that changed must have been announced, and no other.
     pub fn run_until_idle(&mut self) -> Vec<JobPayload> {
-        let before = self.history_by_release();
+        let before_hist = self.history_by_release();
+        let before_rollup = self.release_rollups();
         self.runtime
             .block_on(self.runner.run_until_idle())
             .expect("job runner");
-        let after = self.history_by_release();
-        let committed: BTreeSet<ReleaseId> = after
+        let after_hist = self.history_by_release();
+        let after_rollup = self.release_rollups();
+        let mut committed: BTreeSet<ReleaseId> = after_hist
             .iter()
-            .filter(|(release, rows)| before.get(*release) != Some(*rows))
+            .filter(|(release, rows)| before_hist.get(*release) != Some(*rows))
             .map(|(release, _)| *release)
             .collect();
+        committed.extend(
+            after_rollup
+                .iter()
+                .filter(|(release, rollup)| before_rollup.get(*release) != Some(*rollup))
+                .map(|(release, _)| *release),
+        );
         let announced: BTreeSet<ReleaseId> = self
             .drain_notices()
             .into_iter()
@@ -387,6 +405,29 @@ impl World {
                 .prepare("SELECT release_id, count(*) FROM release_history GROUP BY release_id")?;
             let rows = statement
                 .query_map([], |row| Ok((ReleaseId(row.get(0)?), row.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String)> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status \
+                 FROM releases",
+            )?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        ReleaseId(row.get(0)?),
+                        (
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get::<_, String>(4)?,
+                        ),
+                    ))
+                })?
                 .collect::<Result<_, _>>()?;
             Ok(rows)
         })
