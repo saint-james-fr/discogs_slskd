@@ -1,40 +1,191 @@
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useQuery } from "@tanstack/vue-query";
+import { computed, watchEffect } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
-import { commands, type ListRequest, type StatusDto } from "@/shared/ipc";
+import { commands, type DecadeDto, type ScopeDto } from "@/shared/ipc";
+import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
+import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import UiTextField from "@/shared/ui/UiTextField.vue";
+import UiToolbar from "@/shared/ui/UiToolbar.vue";
 
-const status = {
-  no_tracks: { label: "No tracklist", tone: "neutral" },
-  complete: { label: "In library", tone: "ok" },
-  nothing_wanted: { label: "Nothing wanted", tone: "neutral" },
-  transferring: { label: "Downloading", tone: "accent" },
-  hunting: { label: "Hunting", tone: "info" },
-  not_hunted: { label: "Not hunted", tone: "neutral" },
-} as const satisfies Record<StatusDto, { label: string; tone: PillTone }>;
+import {
+  DEFAULT_FILTERS,
+  decadeParam,
+  isFiltered,
+  type LibraryFilters,
+  letterParam,
+  libraryQuery,
+  listRequest,
+  PAGE_SIZE,
+  parseLibraryQuery,
+  SORTS,
+  STATUSES,
+} from "./library-url";
+import { lastLibraryQuery } from "./last-location";
+import { releaseStatus } from "./status";
 
-const firstPage: ListRequest = {
-  scope: null,
-  status: null,
-  genre: null,
-  decade: null,
-  letter: null,
-  text: null,
-  sort: "artist",
-  offset: 0,
-  limit: 200,
+const route = useRoute();
+const router = useRouter();
+
+const filters = computed(() => parseLibraryQuery(route.query));
+
+watchEffect(() => {
+  if (route.name === "library") {
+    lastLibraryQuery.value = route.query;
+  }
+});
+
+const releases = useQuery({
+  queryKey: computed(() => releaseKeys.list(listRequest(filters.value))),
+  queryFn: ({ queryKey }) => commands.listReleases(queryKey[2]),
+  placeholderData: keepPreviousData,
+});
+
+const page = computed(() => releases.data.value);
+
+/** Filters push a history entry so Back undoes them; typing replaces it so Back doesn't replay each key. */
+const update = (change: Partial<LibraryFilters>, history: "push" | "replace" = "push") => {
+  const query = libraryQuery({ ...filters.value, page: 1, ...change });
+  void (history === "push" ? router.push({ query }) : router.replace({ query }));
 };
 
-const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => commands.listReleases(firstPage) });
+const text = computed({
+  get: () => filters.value.text,
+  set: (value: string) => {
+    update({ text: value }, "replace");
+  },
+});
+
+const scopeLabels = {
+  collection: "Collection",
+  wantlist: "Wantlist",
+  other: "Other",
+} as const satisfies Record<ScopeDto, string>;
+
+const scopeOptions = computed((): Segment<ScopeDto | "all">[] => {
+  const counts = page.value?.facets.scopes ?? [];
+  const all = counts.reduce((sum, facet) => sum + facet.count, 0);
+  return [
+    { value: "all", label: "All", count: all },
+    ...counts.map((facet) => ({ value: facet.value, label: scopeLabels[facet.value], count: facet.count })),
+  ];
+});
+
+const scope = computed({
+  get: () => filters.value.scope ?? "all",
+  set: (value: ScopeDto | "all") => {
+    update({ scope: value === "all" ? null : value });
+  },
+});
+
+const statusOptions = computed((): SelectOption<string>[] => {
+  const counts = new Map(page.value?.facets.statuses.map((facet) => [facet.value, facet.count]));
+  return [
+    { value: "", label: "Any status" },
+    ...STATUSES.filter((value) => counts.has(value) || value === filters.value.status).map((value) => ({
+      value,
+      label: `${releaseStatus[value].label} (${String(counts.get(value) ?? 0)})`,
+    })),
+  ];
+});
+
+const status = computed({
+  get: () => filters.value.status ?? "",
+  set: (value: string) => {
+    update({ status: STATUSES.find((candidate) => candidate === value) ?? null });
+  },
+});
+
+const genreOptions = computed((): SelectOption<string>[] => [
+  { value: "", label: "Any genre" },
+  ...(page.value?.facets.genres ?? []).map((facet) => ({
+    value: facet.value,
+    label: `${facet.value} (${String(facet.count)})`,
+  })),
+]);
+
+const genre = computed({
+  get: () => filters.value.genre ?? "",
+  set: (value: string) => {
+    update({ genre: value || null });
+  },
+});
+
+const decadeLabel = (decade: DecadeDto) =>
+  decade.kind === "of" ? `${String(decade.start)}s` : "Unknown year";
+
+const decadeOptions = computed((): SelectOption<string>[] => [
+  { value: "", label: "Any decade" },
+  ...(page.value?.facets.decades ?? []).map((facet) => ({
+    value: decadeParam(facet.value),
+    label: `${decadeLabel(facet.value)} (${String(facet.count)})`,
+  })),
+]);
+
+const decade = computed({
+  get: () => (filters.value.decade ? decadeParam(filters.value.decade) : ""),
+  set: (value: string) => {
+    update({ decade: parseLibraryQuery({ decade: value }).decade });
+  },
+});
+
+const letterOptions: SelectOption<string>[] = [
+  { value: "", label: "Any letter" },
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((letter) => ({ value: letter, label: letter })),
+  { value: "#", label: "Other characters" },
+];
+
+const letter = computed({
+  get: () => (filters.value.letter ? letterParam(filters.value.letter) : ""),
+  set: (value: string) => {
+    update({ letter: parseLibraryQuery({ letter: value }).letter });
+  },
+});
+
+const sortLabels = {
+  artist: "Artist",
+  title: "Title",
+  year: "Newest year",
+  added: "Recently added",
+} as const;
+const sortOptions = SORTS.map((value) => ({ value, label: sortLabels[value] }));
+
+const sort = computed({
+  get: () => filters.value.sort,
+  set: (value: (typeof SORTS)[number]) => {
+    update({ sort: value });
+  },
+});
+
+const range = computed(() => {
+  const total = page.value?.total ?? 0;
+  const from = (filters.value.page - 1) * PAGE_SIZE;
+  return { from: from + 1, to: Math.min(from + PAGE_SIZE, total), total };
+});
+
+const goToPage = (number: number) => {
+  void router.push({ query: libraryQuery({ ...filters.value, page: number }) });
+};
+
+const clearFilters = () => {
+  void router.push({ query: libraryQuery({ ...DEFAULT_FILTERS, sort: filters.value.sort }) });
+};
+
+const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(filters.value));
 </script>
 
 <template>
   <section class="library" aria-labelledby="library-title" :aria-busy="releases.isPending.value">
-    <UiPageHeader title="Library" title-id="library-title" />
+    <UiPageHeader title="Library" title-id="library-title">
+      <template v-if="page && !libraryIsEmpty" #status>{{ page.total }} releases</template>
+    </UiPageHeader>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
       v-else-if="releases.isError.value"
@@ -44,31 +195,79 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
       body="The app's store did not answer. Restart the app; if it happens again, the log says why."
     />
     <UiEmptyState
-      v-else-if="releases.data.value?.total === 0"
+      v-else-if="libraryIsEmpty"
       icon="album"
       title="No releases yet"
       body="Releases from your Discogs collection and wantlist appear here."
     />
-    <table v-else class="table">
-      <thead>
-        <tr>
-          <th scope="col">Artist</th>
-          <th scope="col">Title</th>
-          <th scope="col">Tracks</th>
-          <th scope="col">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="release in releases.data.value?.rows" :key="release.id">
-          <td>{{ release.artist }}</td>
-          <td>{{ release.title }}</td>
-          <td>{{ release.filed }}/{{ release.wanted }}</td>
-          <td>
-            <UiPill :tone="status[release.status].tone">{{ status[release.status].label }}</UiPill>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <template v-else-if="page">
+      <UiToolbar label="Library filters">
+        <UiTextField
+          v-model="text"
+          class="search"
+          label="Search artists and titles"
+          hide-label
+          type="search"
+          size="sm"
+          placeholder="Search"
+        />
+        <UiSegmentedControl v-model="scope" label="Scope" :options="scopeOptions" />
+        <UiSelect v-model="status" label="Status" hide-label size="sm" :options="statusOptions" />
+        <UiSelect v-model="genre" label="Genre" hide-label size="sm" :options="genreOptions" />
+        <UiSelect v-model="decade" label="Decade" hide-label size="sm" :options="decadeOptions" />
+        <UiSelect v-model="letter" label="First letter" hide-label size="sm" :options="letterOptions" />
+        <template #end>
+          <UiSelect v-model="sort" label="Sort by" hide-label size="sm" :options="sortOptions" />
+        </template>
+      </UiToolbar>
+      <UiEmptyState
+        v-if="page.total === 0"
+        icon="search"
+        title="No releases match"
+        body="Nothing in the library fits every filter."
+      >
+        <UiButton @click="clearFilters">Clear filters</UiButton>
+      </UiEmptyState>
+      <template v-else>
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Artist</th>
+              <th scope="col">Title</th>
+              <th scope="col">Year</th>
+              <th scope="col">Tracks</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="release in page.rows" :key="release.id">
+              <td>{{ release.artist }}</td>
+              <td>
+                <RouterLink :to="{ name: 'release', params: { id: release.id } }">{{
+                  release.title
+                }}</RouterLink>
+              </td>
+              <td>{{ release.year ?? "—" }}</td>
+              <td>{{ release.filed }}/{{ release.wanted }}</td>
+              <td>
+                <UiPill :tone="releaseStatus[release.status].tone">{{
+                  releaseStatus[release.status].label
+                }}</UiPill>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <nav v-if="range.total > PAGE_SIZE" class="pager" aria-label="Pages">
+          <UiButton size="sm" :disabled="filters.page <= 1" @click="goToPage(filters.page - 1)"
+            >Previous</UiButton
+          >
+          <span>{{ range.from }}–{{ range.to }} of {{ range.total }}</span>
+          <UiButton size="sm" :disabled="range.to >= range.total" @click="goToPage(filters.page + 1)"
+            >Next</UiButton
+          >
+        </nav>
+      </template>
+    </template>
   </section>
 </template>
 
@@ -76,6 +275,10 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
 .library {
   display: grid;
   gap: var(--space-lg);
+}
+
+.search {
+  width: 220px;
 }
 
 .table {
@@ -87,5 +290,12 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
 .table td {
   padding-block: var(--space-sm);
   padding-inline: var(--space-md);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
 }
 </style>

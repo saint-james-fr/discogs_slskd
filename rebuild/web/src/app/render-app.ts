@@ -1,0 +1,62 @@
+import { VueQueryPlugin } from "@tanstack/vue-query";
+import { render } from "@testing-library/vue";
+import { createMemoryHistory } from "vue-router";
+
+import type { ReleasePage, ReleaseRow, SettingsDto } from "@/shared/ipc";
+
+import App from "./App.vue";
+import { trackNoticeBridge } from "./notice-bridges";
+import { bridgeNotices } from "./notices";
+import { createQueryClient } from "./queries";
+import { createAppRouter } from "./router";
+
+/** The whole app at `path`, as `main.ts` builds it but on an in-memory history. Install command mocks first. */
+export const renderApp = async (path: string) => {
+  const queryClient = createQueryClient();
+  const unlisten = await bridgeNotices(queryClient);
+  trackNoticeBridge(unlisten);
+  const router = createAppRouter(queryClient, createMemoryHistory());
+  await router.push(path);
+  render(App, { global: { plugins: [[VueQueryPlugin, { queryClient }], router] } });
+  return { router, queryClient };
+};
+
+export const onboarded: SettingsDto = {
+  folders: { downloads: "/music/downloads", incomplete: "/music/incomplete", library: "/music/library" },
+  discogsUsername: "collector",
+  discogsConnected: true,
+  onboardingDone: true,
+  preferences: { qualityFloor: null, autoSearch: false, autoTransfer: false },
+};
+
+export const freshInstall: SettingsDto = {
+  folders: null,
+  discogsUsername: null,
+  discogsConnected: false,
+  onboardingDone: false,
+  preferences: { qualityFloor: null, autoSearch: false, autoTransfer: false },
+};
+
+export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
+  id: 1,
+  artist: "Broadcast",
+  title: "Tender Buttons",
+  year: 2005,
+  thumbUrl: null,
+  scope: "collection",
+  status: "not_hunted",
+  wanted: 3,
+  filed: 0,
+  ...overrides,
+});
+
+export const page = (rows: ReleaseRow[], total = rows.length): ReleasePage => ({
+  rows,
+  total,
+  facets: {
+    scopes: [{ value: "collection", count: total }],
+    statuses: [{ value: "not_hunted", count: total }],
+    genres: [{ value: "Electronic", count: total }],
+    decades: [{ value: { kind: "of", start: 2000 }, count: total }],
+  },
+});

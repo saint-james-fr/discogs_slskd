@@ -47,7 +47,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["@tauri-apps/api", "@tauri-apps/api/*"],
+              group: ["@tauri-apps/api", "@tauri-apps/api/*", "@tauri-apps/plugin-*"],
               message: "Only src/shared/ipc talks to Tauri.",
             },
             {

@@ -49,6 +49,8 @@ pub fn run() -> anyhow::Result<()> {
 
     let ipc = ipc::builder();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(ipc.invoke_handler())
         .setup(move |tauri_app| {
             ipc.mount_events(tauri_app);

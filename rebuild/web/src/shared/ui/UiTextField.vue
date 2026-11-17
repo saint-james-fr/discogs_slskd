@@ -16,7 +16,7 @@ const {
   type?: "text" | "search" | "password";
   size?: "sm" | "md";
   placeholder?: string;
-  error?: string;
+  error?: string | undefined;
 }>();
 
 defineOptions({ inheritAttrs: false });

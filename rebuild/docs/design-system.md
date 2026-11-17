@@ -31,8 +31,8 @@ Add it to `tokens.css` and to the table below in the same commit, with its use. 
 component belongs in that component as a local custom property, not here.
 
 Rows marked † are designed but not yet in `tokens.css`: they arrive with the first component that uses them,
-since an unused token fails the test above. The app shell (M1) brings chrome, vibrancy, the opaque lines, the rail
-width and `--space-2xl`; sheets, popovers and menus (M2) bring the scrim, `--radius-lg`, the larger shadows,
+since an unused token fails the test above. The app shell (M1) brought chrome, the opaque line, the rail width and `--space-2xl`; vibrancy and
+`--color-line-strong` wait for a translucent rail; sheets, popovers and menus (M2) bring the scrim, `--radius-lg`, the larger shadows,
 the blur, the layers and the drawer motion; transfers (M3) bring `--font-mono`.
 
 ## Tokens
@@ -46,7 +46,7 @@ the token in its row.
 | Token | Light | Dark | Use | Today |
 |---|---|---|---|---|
 | `--color-bg` | `#f5f5f7` | `#1c1c1e` | Window background | `--bg`, `--page-bg` |
-| `--color-chrome` † | `#ebebed` | `#2c2c2e` | Rail and title area (under vibrancy) | `--chrome` |
+| `--color-chrome` | `#ebebed` | `#2c2c2e` | Rail and title area (under vibrancy) | `--chrome` |
 | `--color-panel` | `#fff` | `#2c2c2e` | Content surfaces: lists, sheets, cards | `--panel`, `--surface` |
 | `--color-panel-2` | `#f5f5f7` | `#3a3a3c` | A surface inside a panel | `--panel-2`, `--hover` |
 | `--color-panel-3` | `#e8e8ed` | `#48484a` | Raised fills: counts, selected segment track | `--panel-3` |
@@ -63,7 +63,7 @@ the token in its row.
 |---|---|---|---|---|
 | `--color-hairline` | fg 10% | fg 10% | Default divider and control edge | `--hairline` |
 | `--color-hairline-strong` | fg 16% | fg 16% | Input edges, segment edges | `--hairline-strong` |
-| `--color-line` † | `#d2d2d7` | `#3a3a3c` | Opaque divider where a hairline would vanish | `--line`, `--border` |
+| `--color-line` | `#d2d2d7` | `#3a3a3c` | Opaque divider where a hairline would vanish | `--line`, `--border` |
 | `--color-line-strong` † | `#c7c7cc` | `#48484a` | Opaque strong divider | `--line-2`, `--border-strong` |
 
 Today's `--line-3` is unused and isn't carried over.
@@ -150,7 +150,7 @@ gaps and paddings.
 | `--space-md` | 8px | Between controls in a toolbar, list cell padding |
 | `--space-lg` | 12px | Button horizontal padding, between groups |
 | `--space-xl` | 16px | Page padding, between sections |
-| `--space-2xl` † | 24px | Between page regions |
+| `--space-2xl` | 24px | Between page regions |
 | `--space-3xl` | 32px | Empty state padding |
 
 Today's 10px (75 uses) is mostly the compact control's horizontal padding, which is `--size-control-pad-x`;
@@ -168,7 +168,7 @@ elsewhere it rounds to 8 or 12. Today's 14px rounds to 12 or 16.
 | `--size-icon-lg` | 16px | Standalone icon buttons | — |
 | `--size-row` | 52px | List row (release, candidate, transfer) | `--row-h` |
 | `--size-row-compact` | 36px | List row in compact density | — |
-| `--size-rail` † | 272px | Rail width | `--rail` |
+| `--size-rail` | 272px | Rail width | `--rail` |
 | `--size-drag-zone` | 50px | Window drag area at the top | `--shell-drag-h` |
 
 Today's list column widths (`--col-*`) are layout, so they move to the list feature that uses them. Today's
@@ -255,13 +255,13 @@ were moved up from the later list when the doc was approved.
 | `Kbd` | Keyboard shortcut hint | `keys` | `<kbd>` | `.kbd`, `.rail-kbd` |
 | `Checkbox` | Boolean choice, like ticking a track | `modelValue`, `label`, `hideLabel`, `disabled` | Native checkbox wrapped in its label | native checkbox + `accent-color` |
 | `Switch` | A setting that applies at once | `modelValue`, `label`, `disabled` | Native checkbox with `role="switch"` | settings checkboxes |
+| `Select` | Choose one from many: facet filters, sort, quality floor (moved up from M2 for the library filters) | `options` (`value`, `label`), `modelValue`, `label`, `hideLabel`, `size` | Native `<select>` with `<label>` | `select`, `SortSelect` |
 | `VisuallyHidden` | Text for screen readers only | default slot | Clipped off screen, still in the accessibility tree; used by `hideLabel` | `.visually-hidden` |
 
 ### Later, with the milestone that first needs them
 
 | Primitive | Purpose | Milestone | Replaces today |
 |---|---|---|---|
-| `Select` | Choose one from many | M2 (sort) | `select`, `SortSelect` |
 | `Sheet` | Modal dialog on a scrim (`<dialog>`) | M2 (resolution) | `.modal-backdrop`, `.modal-sheet`, `.confirm-sheet` |
 | `Popover`, `Menu` | Anchored floating panel and action menu | M2 (search editor) | `.search-editor-popover`, `.command-list` |
 | `Progress` | Determinate and indeterminate progress | M3 (transfers) | `progress.bar` |

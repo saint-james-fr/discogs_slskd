@@ -1,0 +1,60 @@
+import { expect, it } from "vitest";
+
+import {
+  DEFAULT_FILTERS,
+  type LibraryFilters,
+  libraryQuery,
+  listRequest,
+  parseLibraryQuery,
+} from "./library-url";
+
+it("round-trips every filter through the address", () => {
+  const filters: LibraryFilters = {
+    scope: "wantlist",
+    status: "hunting",
+    genre: "Funk / Soul",
+    decade: { kind: "of", start: 1990 },
+    letter: { kind: "alpha", letter: "B" },
+    text: "tender buttons",
+    sort: "year",
+    page: 3,
+  };
+
+  const query = libraryQuery(filters);
+  const asRead = Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)]));
+
+  expect(parseLibraryQuery(asRead)).toEqual(filters);
+});
+
+it("leaves defaults out of the address", () => {
+  expect(libraryQuery(DEFAULT_FILTERS)).toEqual({});
+  expect(parseLibraryQuery({})).toEqual(DEFAULT_FILTERS);
+});
+
+it("spells the unknown decade and non-letters", () => {
+  const filters = { ...DEFAULT_FILTERS, decade: { kind: "unknown" }, letter: { kind: "other" } } as const;
+
+  expect(libraryQuery(filters)).toEqual({ decade: "unknown", letter: "#" });
+  expect(parseLibraryQuery({ decade: "unknown", letter: "#" })).toEqual(filters);
+});
+
+it("ignores what it can't read instead of failing the page", () => {
+  expect(
+    parseLibraryQuery({
+      scope: "everything",
+      status: "lost",
+      decade: "1995",
+      letter: "ab",
+      sort: "x",
+      page: "-2",
+    }),
+  ).toEqual(DEFAULT_FILTERS);
+});
+
+it("turns the page number into an offset and blank text into no search", () => {
+  const request = listRequest({ ...DEFAULT_FILTERS, page: 2, text: "   " });
+
+  expect(request.offset).toBe(100);
+  expect(request.limit).toBe(100);
+  expect(request.text).toBeNull();
+});

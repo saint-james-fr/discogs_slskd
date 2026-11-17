@@ -8,9 +8,10 @@ import { releaseKeys } from "./queries";
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
     case "release_changed":
-      return [releaseKeys.list(), releaseKeys.detail(notice.release)];
+      return [releaseKeys.lists(), releaseKeys.detail(notice.release)];
     case "invalidate_all":
-      return [releaseKeys.all];
+      // Notices were lost, so anything may have changed: the empty key matches every query.
+      return [[]];
     default: {
       const unhandled: never = notice;
       return unhandled;

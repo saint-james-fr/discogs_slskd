@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
+use domain::Timestamp;
 use dss_core::App;
 use dss_core::clock::Clock;
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
 use dss_core::settings::Folders;
-use dss_testkit::{DISCOGS_TOKEN, FakeDiscogs, RecordedEngine, release};
+use dss_testkit::{DISCOGS_TOKEN, DiscogsRelease, FakeDiscogs, RecordedEngine, release};
 use tauri::AppHandle;
 use tracing::info;
 
@@ -46,26 +47,23 @@ pub(crate) const fn engine() -> AppEngine {
 }
 
 /// Fills `FakeDiscogs`, then onboards once: the folders under the scratch dir, the fake token, a full sync.
+/// `DSS_SCRATCH_ONBOARDING=manual` (`just scratch manual`) leaves onboarding to the user; the token is
+/// `fake-discogs-token`.
 pub(crate) async fn prepare(
     app: &App,
     discogs: &AppDiscogs,
     data_dir: &Path,
 ) -> anyhow::Result<()> {
-    for fixture in [
-        release(
-            1001,
-            "Broadcast - Tender Buttons",
-            &["1", "2", "3", "4", "5"],
-        ),
-        release(
-            1002,
-            "Stereolab - Dots and Loops",
-            &["A1", "A2", "B1", "B2"],
-        ),
-        release(1003, "Boards of Canada - Geogaddi", &["1", "2", "3"]),
-        release(2001, "Pram - Helium", &["1", "2"]).wanted(),
-    ] {
+    for fixture in library() {
         discogs.add(&fixture);
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "scratch's own switch, set by `just scratch`"
+    )]
+    let manual = std::env::var("DSS_SCRATCH_ONBOARDING").is_ok_and(|value| value == "manual");
+    if manual {
+        return Ok(());
     }
     if app.settings().await?.settings.onboarding_done {
         return Ok(());
@@ -83,6 +81,62 @@ pub(crate) async fn prepare(
     app.finish_onboarding().await?;
     info!("scratch onboarded; the first sync is queued");
     Ok(())
+}
+
+const ARTISTS: [&str; 12] = [
+    "Broadcast",
+    "Stereolab",
+    "Boards of Canada",
+    "Pram",
+    "Björk",
+    "Can",
+    "Alice Coltrane",
+    "Aphex Twin",
+    "Sade",
+    "Talk Talk",
+    "Ésprit Air",
+    "808 State",
+];
+const GENRES: [&str; 6] = [
+    "Electronic",
+    "Rock",
+    "Jazz",
+    "Funk / Soul",
+    "Pop",
+    "Classical",
+];
+const FORMATS: [&str; 3] = ["Vinyl, LP, Album", "CD, Album", "Vinyl, 12\", 33 ⅓ RPM"];
+
+/// A few hundred releases across artists, decades, genres and both scopes, so every filter has something.
+fn library() -> Vec<DiscogsRelease> {
+    (0..360_i64)
+        .map(|n| {
+            let index = usize::try_from(n).unwrap_or_default();
+            let artist = ARTISTS[index % ARTISTS.len()];
+            let tracks: Vec<String> = (1..=4 + index % 9).map(|track| track.to_string()).collect();
+            let tracks: Vec<&str> = tracks.iter().map(String::as_str).collect();
+            let mut fixture = release(
+                10_000 + n,
+                &format!("{artist} - Record {}", n / 12 + 1),
+                &tracks,
+            );
+            let genre = GENRES[index % GENRES.len()].to_owned();
+            for catalog in [&mut fixture.listed.catalog, &mut fixture.fetched.catalog] {
+                catalog.year =
+                    (n % 13 != 0).then(|| 1965 + u16::try_from(n % 60).unwrap_or_default());
+                catalog.genres = vec![genre.clone()];
+                catalog.label = Some(format!("{artist} Records"));
+                catalog.catalog_number = Some(format!("DSS-{n:03}"));
+                catalog.format = Some(FORMATS[index % FORMATS.len()].to_owned());
+            }
+            fixture.listed.added_at = Some(Timestamp(1_700_000_000_000 - n * 86_400_000));
+            if n % 5 == 0 {
+                fixture.wanted()
+            } else {
+                fixture
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug)]

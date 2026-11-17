@@ -141,11 +141,11 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 
 | Story | Test that covers it | Kind | Milestone | Status |
 |-------|---------------------|------|-----------|--------|
-| 1.1 A fresh install opens onboarding until it is complete | `onboarding_blocks_until_done` | Vue | M1 | planned |
-| 1.2 Folders: pick, create, native dialog | `onboarding_folders` | Vue | M1 | planned |
+| 1.1 A fresh install opens onboarding until it is complete | `opens setup on a fresh install, whatever the address`, `keeps the library closed until setup is finished, then opens it` | Vue | M1 | **covered** |
+| 1.2 Folders: pick, create, native dialog | `fills a folder from the native dialog and saves all three`, `says why a folder can't be used` | Vue | M1 | **covered** |
 | 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | planned |
 | 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token` | Scenario | M1 | **covered** |
-| 1.5 Preferences: quality floor, auto stages off by default | `onboarding_preferences_default_auto_off` | Vue | M1 | planned |
+| 1.5 Preferences: quality floor, auto stages off by default | `starts with the automatic stages off and saves a change at once` | Vue | M1 | **covered** |
 | 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | **covered** |
 | 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | planned |
 | 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M2 | planned |
@@ -160,9 +160,9 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 3.3 Releases removed from Discogs are kept | `resync_never_deletes` | Scenario | M1 | **covered** |
 | 3.4 Wantlist synced in the same pass, shown as a scope (P4) | `wantlist_is_a_scope` | Scenario | M1 | **covered** |
 | 3.5 Resync keeps what the user unticked and adds new tracks | `resyncing_keeps_what_the_user_unticked_and_adds_new_tracks` | Scenario | M0 | **covered** |
-| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`; `LibraryList` filters | Vue + Store | M1 | partly covered (store queries; UI in U6) |
-| 4.2 URL is state; Back works | `library_url_round_trip` | Vue | M1 | planned |
-| 4.3 Release page with tracklist and Discogs link (P3) | `ReleasePage` | Vue | M1 | planned |
+| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`, `offers facet counts and asks for what the user picks`, `pages through a long list` | Vue + Store | M1 | **covered** |
+| 4.2 URL is state; Back works | `round-trips every filter through the address`, `keeps the filters in the address, so Back undoes the last one`, `opens from the list and goes back to it as it was` | Vue | M1 | **covered** |
+| 4.3 Release page with tracklist and Discogs link (P3) | `shows the catalog entry and the tracklist with each track's state`, `opens the release on Discogs in the browser` | Vue | M1 | **covered** |
 | 4.4 Bulk actions on a filter or a selection, offered only when valid | `bulk_hunt_by_filter`, eligibility invariant | Scenario + Invariant | M2, M4 | planned |
 | 4.5 Density toggle | `density_toggle` | Vue | D | planned |
 | 4.6 The library updates when a release changes, without reload | `refreshes when the backend announces a change` | Vue | M0 | **covered** |
@@ -215,7 +215,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 15.4 Doctor: integrity check and diagnostics bundle | `diagnostics_bundle_contents` | Scenario | M5 | planned |
 | 15.5 Low disk space blocks automation and transfers | `full_disk_holds_transfers` | Scenario | M3 | planned |
 | 16.1 Every committed change announces itself once, after commit | harness invariant in every `World` scenario | Scenario | M0 | **covered** |
-| 16.2 A missed notice refreshes everything | `lagged_notices_invalidate_all` | Vue | M1 | planned |
+| 16.2 A missed notice refreshes everything | `a missed notice refreshes everything on screen, settings included` | Vue | M1 | **covered** |
 | 16.3 No polling for data the backend announces | ESLint `no-restricted-globals` on `setInterval` | Lint | M0 | **covered** |
 | P5 Every track wanted by default; unticked tracks are never queued | `synced_release_is_listed_with_every_track_wanted_then_unticking_shows_at_once`, P5 property | Scenario + Invariant | M0 | **covered** |
 | P5 A release with nothing wanted cannot be hunted | `a_release_with_nothing_wanted_cannot_be_hunted` | Scenario | M0 | **covered** |

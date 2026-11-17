@@ -24,9 +24,11 @@ scenario name:
     cargo nextest run -p dss-core --no-tests=fail --success-output immediate {{ name }}
 
 # Isolated app instance: fakes, seeded store in data/scratch, never the live app's data.
-scratch:
+# `just scratch manual` leaves onboarding to you (Discogs token: fake-discogs-token); start from `rm -rf data/scratch`.
+scratch onboarding="auto":
     #!/usr/bin/env bash
     set -euo pipefail
+    export DSS_SCRATCH_ONBOARDING={{ onboarding }}
     (cd web && pnpm -s dev) &
     vite=$!
     trap 'kill $vite 2>/dev/null' EXIT

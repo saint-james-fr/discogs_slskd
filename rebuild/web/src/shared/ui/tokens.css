@@ -7,6 +7,7 @@
 
   /* Surfaces, back to front. Dark levels sit further apart than light ones on purpose. */
   --color-bg: light-dark(#f5f5f7, #1c1c1e);
+  --color-chrome: light-dark(#ebebed, #2c2c2e);
   --color-panel: light-dark(#fff, #2c2c2e);
   --color-panel-2: light-dark(#f5f5f7, #3a3a3c);
   --color-panel-3: light-dark(#e8e8ed, #48484a);
@@ -19,6 +20,7 @@
   /* Lines. Hairlines follow the text color so they work on every surface. */
   --color-hairline: color-mix(in srgb, var(--color-fg) 10%, transparent);
   --color-hairline-strong: color-mix(in srgb, var(--color-fg) 16%, transparent);
+  --color-line: light-dark(#d2d2d7, #3a3a3c);
 
   /* Text. --color-fg-2 on --color-panel-3 drops under 4.5:1; use --color-fg-on-raised there. */
   --color-fg: light-dark(#1d1d1f, #f5f5f7);
@@ -86,6 +88,7 @@
   --space-md: 8px;
   --space-lg: 12px;
   --space-xl: 16px;
+  --space-2xl: 24px;
   --space-3xl: 32px;
 
   /* Sizes of things, not gaps between them. */
@@ -97,6 +100,7 @@
   --size-icon-lg: 16px;
   --size-row: 52px;
   --size-row-compact: 36px;
+  --size-rail: 272px;
   --size-drag-zone: 50px;
 
   --border-hairline: 0.5px;
