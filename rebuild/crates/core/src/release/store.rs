@@ -41,6 +41,40 @@ pub(super) fn insert_empty_release(conn: &Connection) -> Result<Release, StoreEr
     Ok(Release::empty(ReleaseId(id)))
 }
 
+/// One in-flight transfer across releases, for the transfer monitor poll wave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ActiveTransferRow {
+    pub release_id: ReleaseId,
+    pub id: TransferId,
+    pub state: TransferState,
+}
+
+pub(crate) fn list_active_transfers(
+    conn: &Connection,
+) -> Result<Vec<ActiveTransferRow>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT release_id, id, state, queued_since, bytes, failure
+         FROM transfers
+         WHERE state IN ('requested', 'queued_at_peer', 'in_progress')
+         ORDER BY release_id, ordinal",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut actives = Vec::new();
+    while let Some(row) = rows.next()? {
+        actives.push(ActiveTransferRow {
+            release_id: ReleaseId(row.get(0)?),
+            id: TransferId(row.get(1)?),
+            state: transfer_state_from_columns(
+                &row.get::<_, String>(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            )?,
+        });
+    }
+    Ok(actives)
+}
+
 pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>, StoreError> {
     let header = conn
         .query_row(
@@ -494,30 +528,55 @@ fn load_transfers(conn: &Connection, release: ReleaseId) -> Result<Vec<Transfer>
 }
 
 fn transfer_from_row(row: &Row<'_>) -> Result<Transfer, StoreError> {
-    let state: String = row.get(3)?;
-    let state = match state.as_str() {
-        "requested" => TransferState::Requested,
-        "queued_at_peer" => TransferState::QueuedAtPeer {
-            since: Timestamp(row.get(4)?),
-        },
-        "in_progress" => TransferState::InProgress {
-            bytes: from_i64(row.get(5)?, "transfers.bytes")?,
-        },
-        "completed" => TransferState::Completed,
-        "failed" => TransferState::Failed(failure_from_sql(&row.get::<_, String>(6)?)?),
-        other => {
-            return Err(StoreError::Corrupt {
-                column: "transfers.state",
-                value: other.to_owned(),
-            });
-        }
-    };
+    let state = transfer_state_from_columns(
+        &row.get::<_, String>(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+    )?;
     Ok(Transfer {
         id: TransferId(row.get(0)?),
         track: Position(row.get(1)?),
         peer: PeerName(row.get(2)?),
         state,
     })
+}
+
+fn transfer_state_from_columns(
+    state: &str,
+    queued_since: Option<i64>,
+    bytes: Option<i64>,
+    failure: Option<String>,
+) -> Result<TransferState, StoreError> {
+    match state {
+        "requested" => Ok(TransferState::Requested),
+        "queued_at_peer" => Ok(TransferState::QueuedAtPeer {
+            since: Timestamp(queued_since.ok_or(StoreError::Corrupt {
+                column: "transfers.queued_since",
+                value: "missing for queued_at_peer".into(),
+            })?),
+        }),
+        "in_progress" => Ok(TransferState::InProgress {
+            bytes: from_i64(
+                bytes.ok_or(StoreError::Corrupt {
+                    column: "transfers.bytes",
+                    value: "missing for in_progress".into(),
+                })?,
+                "transfers.bytes",
+            )?,
+        }),
+        "completed" => Ok(TransferState::Completed),
+        "failed" => Ok(TransferState::Failed(failure_from_sql(&failure.ok_or(
+            StoreError::Corrupt {
+                column: "transfers.failure",
+                value: "missing for failed".into(),
+            },
+        )?)?)),
+        other => Err(StoreError::Corrupt {
+            column: "transfers.state",
+            value: other.to_owned(),
+        }),
+    }
 }
 
 /// The next library file id: tracks store their filed copy only, and ids are unique across releases.

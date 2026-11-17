@@ -13,6 +13,7 @@ use dss_core::release::{
 use dss_core::secrets::{SecretKey, SecretStore};
 use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
+use dss_core::transfer::tick as transfer_monitor_tick;
 use dss_core::volumes::{FakeVolumes, SharedVolumes};
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
@@ -271,9 +272,25 @@ impl World {
     pub fn run_until_idle(&mut self) -> Vec<JobPayload> {
         let before_hist = self.history_by_release();
         let before_rollup = self.release_rollups();
-        self.runtime
-            .block_on(self.runner.run_until_idle())
-            .expect("job runner");
+        loop {
+            let ran = self
+                .runtime
+                .block_on(self.runner.run_until_idle())
+                .expect("job runner");
+            if ran.is_empty()
+                && self
+                    .runtime
+                    .block_on(transfer_monitor_tick(
+                        &self.app,
+                        &self.slskd,
+                        Origin::Background,
+                    ))
+                    .expect("transfer monitor")
+                    == 0
+            {
+                break;
+            }
+        }
         let after_hist = self.history_by_release();
         let after_rollup = self.release_rollups();
         let mut committed: BTreeSet<ReleaseId> = after_hist

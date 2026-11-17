@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use domain::search::{PeerAnswer, SharedFile, fold};
-use domain::{FailureReason, PeerName, TransferState};
+use domain::{FailureReason, PeerName, Timestamp, TransferId, TransferState};
 use dss_core::engine::{Connect, Url};
 use dss_core::slskd::{
     SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey, SlskdError,
@@ -162,6 +162,10 @@ pub struct FakeSlskd {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "slskd modes are independent toggles"
+)]
 struct FakeSlskdState {
     up: bool,
     logged_in: bool,
@@ -175,6 +179,36 @@ struct FakeSlskdState {
     stalled_peers: HashSet<PeerName>,
     offline_peers: HashSet<PeerName>,
     non_sharer_peers: HashSet<PeerName>,
+    /// When false, downloads complete on the request job alone, as most scenarios expect.
+    deferred_transfers: bool,
+    transfer_polls_to_complete: u32,
+    downloads: HashMap<TransferId, FakeDownload>,
+}
+
+#[derive(Debug)]
+struct FakeDownload {
+    polls: u32,
+    sent_terminal: bool,
+}
+
+impl FakeDownload {
+    const fn new() -> Self {
+        Self {
+            polls: 0,
+            sent_terminal: false,
+        }
+    }
+
+    fn tick(&mut self, polls_to_complete: u32) -> TransferState {
+        self.polls += 1;
+        if self.polls >= polls_to_complete {
+            TransferState::Completed
+        } else {
+            TransferState::InProgress {
+                bytes: u64::from(self.polls) * 1_000_000,
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -203,6 +237,9 @@ impl Default for FakeSlskd {
                 stalled_peers: HashSet::new(),
                 offline_peers: HashSet::new(),
                 non_sharer_peers: HashSet::new(),
+                deferred_transfers: false,
+                transfer_polls_to_complete: 2,
+                downloads: HashMap::new(),
             }),
         }
     }
@@ -292,6 +329,22 @@ impl FakeSlskd {
     /// Downloads from this peer refuse non-sharers (S4b).
     pub fn refuse_non_sharers_from(&self, peer: &str) {
         self.state().non_sharer_peers.insert(PeerName::from(peer));
+    }
+
+    /// When true, enqueue returns `QueuedAtPeer` and `poll_transfer` drives progress (M3-U3 monitor).
+    pub fn set_deferred_transfers(&self, on: bool) {
+        self.state().deferred_transfers = on;
+    }
+
+    pub fn set_transfer_polls_to_complete(&self, polls: u32) {
+        self.state().transfer_polls_to_complete = polls.max(1);
+    }
+
+    /// Registers a download slskd will report on without a `request_download` call (monitor unit tests).
+    pub fn register_deferred(&self, transfer: &TransferId, _peer: &PeerName, _remote_path: &str) {
+        self.state()
+            .downloads
+            .insert(transfer.clone(), FakeDownload::new());
     }
 
     pub fn allow_downloads_from(&self, peer: &str) {
@@ -493,10 +546,11 @@ impl Slskd for FakeSlskd {
 
     async fn request_download(
         &self,
+        transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
     ) -> Result<TransferState, SlskdError> {
-        let state = self.begin(format!("download {} {}", peer.0, remote_path))?;
+        let mut state = self.begin(format!("download {} {}", peer.0, remote_path))?;
         if state.stalled_peers.contains(peer) {
             return Ok(TransferState::Failed(FailureReason::Stalled));
         }
@@ -506,7 +560,33 @@ impl Slskd for FakeSlskd {
         if state.non_sharer_peers.contains(peer) {
             return Ok(TransferState::Failed(FailureReason::PeerRefusedNonSharer));
         }
-        drop(state);
+        if state.deferred_transfers {
+            state
+                .downloads
+                .insert(transfer.clone(), FakeDownload::new());
+            return Ok(TransferState::QueuedAtPeer {
+                since: Timestamp(0),
+            });
+        }
         Ok(TransferState::Completed)
+    }
+
+    async fn poll_transfer(
+        &self,
+        transfer: &TransferId,
+    ) -> Result<Option<TransferState>, SlskdError> {
+        let mut state = self.begin(format!("poll transfer {}", transfer.0))?;
+        let polls_to_complete = state.transfer_polls_to_complete;
+        let Some(download) = state.downloads.get_mut(transfer) else {
+            return Ok(None);
+        };
+        if download.sent_terminal {
+            return Ok(None);
+        }
+        let next = download.tick(polls_to_complete);
+        if matches!(next, TransferState::Completed | TransferState::Failed(_)) {
+            download.sent_terminal = true;
+        }
+        Ok(Some(next))
     }
 }

@@ -19,7 +19,7 @@ pub async fn run_request_transfer<S: Slskd>(
     else {
         return Err(JobError::permanent("wrong payload"));
     };
-    let state = slskd.request_download(peer, remote_path).await?;
+    let state = slskd.request_download(transfer, peer, remote_path).await?;
     app.handle(
         *release,
         Input::TransferObserved {

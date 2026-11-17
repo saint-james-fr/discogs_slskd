@@ -194,11 +194,19 @@ impl Slskd for HttpSlskd {
 
     async fn request_download(
         &self,
+        _transfer: &domain::TransferId,
         _peer: &PeerName,
         _remote_path: &str,
     ) -> Result<domain::TransferState, SlskdError> {
         Err(SlskdError::Refused(
             "transfer enqueue is not wired on HttpSlskd yet".into(),
         ))
+    }
+
+    async fn poll_transfer(
+        &self,
+        _transfer: &domain::TransferId,
+    ) -> Result<Option<domain::TransferState>, SlskdError> {
+        Ok(None)
     }
 }

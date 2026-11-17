@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::search::PeerAnswer;
-use domain::{PeerName, TransferState};
+use domain::{PeerName, TransferId, TransferState};
 
 pub use self::http::HttpSlskd;
 use crate::jobs::{JobError, JobId};
@@ -45,9 +45,16 @@ pub trait Slskd: Send + Sync + 'static {
     /// Queues one remote file from `peer`. Tests return the first observation; the monitor will poll in the app.
     fn request_download(
         &self,
+        transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
     ) -> impl Future<Output = Result<TransferState, SlskdError>> + Send;
+
+    /// slskd's latest state for a download the app asked for. `None` when slskd is not tracking it (finished or lost).
+    fn poll_transfer(
+        &self,
+        transfer: &TransferId,
+    ) -> impl Future<Output = Result<Option<TransferState>, SlskdError>> + Send;
 }
 
 impl<S: Slskd> Slskd for Arc<S> {
@@ -77,10 +84,18 @@ impl<S: Slskd> Slskd for Arc<S> {
 
     async fn request_download(
         &self,
+        transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
     ) -> Result<TransferState, SlskdError> {
-        S::request_download(self, peer, remote_path).await
+        S::request_download(self, transfer, peer, remote_path).await
+    }
+
+    async fn poll_transfer(
+        &self,
+        transfer: &TransferId,
+    ) -> Result<Option<TransferState>, SlskdError> {
+        S::poll_transfer(self, transfer).await
     }
 }
 

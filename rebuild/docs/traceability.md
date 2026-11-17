@@ -121,6 +121,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
 | `transcode-check` | 20 | Golden + Scenario | M2, M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. Size check and its ranking **covered (M2):** `rank_goldens::{file_check, source_check, a_suspect_source_*}`; the ffmpeg verdict stays M3. |
 | `transfer-progress` | 21 | Golden | M3 | Speed, progress and stall detection. |
+| `transfer-monitor` | 3 | Unit + Core | M3 | **covered:** `transfer_monitor` test, `Slskd::poll_transfer`, 3s background poll (release refresh on `TransferObserved`). Deferred: batch HTTP snapshot, `Notice::TransferProgress`, 404 debounce (`batch-404-debounce`). |
 | `transfer-settings` | 1 | Store | M3 | Transfer settings read fresh at use. |
 | `user-facing-failure` | 4 | Golden | M3 | Failure text shown to the user. |
 | `views-and-settings` | 13 | Vue | M5 | Settings page and downloads filter. |
@@ -171,7 +172,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 5.3 Remove a release from the search queue | `cancelling_a_queued_search` | Scenario | M2 | **covered** |
 | 5.4 Interrupted work resumes after a crash or restart | `an_expired_lease_runs_the_job_again_until_attempts_run_out`, `restart_mid_hunt_resumes` | Store + Scenario | M0, M4 | partly covered |
 | 5.5 slskd rate limits back off | `rate_limited_search_retries_later` | Scenario | M2 | **covered** |
-| 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | **covered** (list + active transfer lines; speed/progress when monitor lands) |
+| 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | **covered** (list + active transfer lines; in-progress bytes refresh via monitor → `ReleaseChanged`; ephemeral speed UI deferred) |
 | 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, Vue `queues download best from the release page` | Scenario + Vue | M3 | **covered:** download best + cherry-pick + release IPC; cancel/retry/switch planned |
 | 6.3 Move-on countdown from server deadlines | `countdown_from_deadline`, `counts down toward the server-stored move-on instant` | Scenario + Vue | M3 | **covered** |
 | 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | planned |

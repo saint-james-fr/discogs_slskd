@@ -87,9 +87,19 @@ impl<S: Slskd> Slskd for EngineSlskd<S> {
 
     async fn request_download(
         &self,
+        transfer: &domain::TransferId,
         peer: &domain::PeerName,
         remote_path: &str,
     ) -> Result<domain::TransferState, SlskdError> {
-        self.current()?.request_download(peer, remote_path).await
+        self.current()?
+            .request_download(transfer, peer, remote_path)
+            .await
+    }
+
+    async fn poll_transfer(
+        &self,
+        transfer: &domain::TransferId,
+    ) -> Result<Option<domain::TransferState>, SlskdError> {
+        self.current()?.poll_transfer(transfer).await
     }
 }

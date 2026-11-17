@@ -18,8 +18,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
 use dss_core::clock::{Clock, SystemClock};
+use dss_core::jobs::Origin;
 use dss_core::jobs::RunnerConfig;
+use dss_core::slskd::Slskd;
 use dss_core::store::{Readers, Writer, open};
+use dss_core::transfer::{POLL_INTERVAL, tick as transfer_monitor_tick};
 use dss_core::{App, Executor, Notice as CoreNotice};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent};
@@ -108,6 +111,7 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
             app.clone(),
             cancel.clone(),
         ));
+        let engine_monitor = Arc::clone(&engine);
         tasks.spawn(mode::run(
             app.clone(),
             task_handle,
@@ -115,7 +119,14 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
             data_dir.clone(),
             cancel.clone(),
         ));
-        tasks.spawn(run_jobs(app, discogs, executor, data_dir, cancel));
+        tasks.spawn(run_jobs(
+            app.clone(),
+            discogs,
+            executor,
+            data_dir,
+            cancel.clone(),
+        ));
+        tasks.spawn(run_transfer_monitor(app, engine_monitor, cancel.clone()));
         while let Some(done) = tasks.join_next().await {
             if let Err(failure) = done {
                 error!(%failure, "a background task stopped");
@@ -148,6 +159,21 @@ fn shut_down(handle: &AppHandle) {
 }
 
 /// Prepares the mode (scratch onboards itself), queues the launch sync, then runs jobs until shutdown.
+async fn run_transfer_monitor<S: Slskd>(app: App, slskd: Arc<S>, cancel: CancellationToken) {
+    let mut interval = tokio::time::interval(POLL_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            _ = interval.tick() => {
+                if let Err(failure) = transfer_monitor_tick(&app, &*slskd, Origin::Background).await {
+                    warn!(%failure, "transfer monitor tick failed");
+                }
+            }
+        }
+    }
+}
+
 async fn run_jobs(
     app: App,
     discogs: Arc<AppDiscogs>,
