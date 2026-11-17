@@ -184,6 +184,26 @@ it("keeps a chosen genre or decade selectable when nothing matches it any more",
   expect(screen.getByRole("option", { name: "1960s (0)" })).toBeTruthy();
 });
 
+it("leaves search terms as typed: no autocorrect, capitals or spellcheck", async () => {
+  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  await renderApp("/library");
+
+  const search = await screen.findByRole("searchbox", { name: "Search artists and titles" });
+  expect(search.getAttribute("autocorrect")).toBe("off");
+  expect(search.getAttribute("autocapitalize")).toBe("off");
+  expect(search.getAttribute("spellcheck")).toBe("false");
+});
+
+it("keeps the chosen scope visible when nothing matches", async () => {
+  mockCommands({ getSettings: () => onboarded, listReleases: () => page([]) });
+  await renderApp("/library?scope=wantlist&q=nothing");
+
+  const wantlist = await screen.findByRole("radio", { name: /Wantlist/ });
+  expect(wantlist.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("radio", { name: /Collection/ })).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: /Other/ })).toBeNull();
+});
+
 it("adds one history entry per search, not one per key", async () => {
   mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   const { router } = await renderApp("/library?status=hunting");

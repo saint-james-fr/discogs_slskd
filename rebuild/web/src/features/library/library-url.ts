@@ -17,7 +17,7 @@ export type LibraryFilters = {
   page: number;
 };
 
-const SCOPES = ["collection", "wantlist", "other"] as const satisfies readonly ScopeDto[];
+export const SCOPES = ["collection", "wantlist", "other"] as const satisfies readonly ScopeDto[];
 export const STATUSES = [
   "not_hunted",
   "hunting",

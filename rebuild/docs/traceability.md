@@ -160,7 +160,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 3.3 Releases removed from Discogs are kept | `resync_never_deletes` | Scenario | M1 | **covered** |
 | 3.4 Wantlist synced in the same pass, shown as a scope (P4) | `wantlist_is_a_scope` | Scenario | M1 | **covered** |
 | 3.5 Resync keeps what the user unticked and adds new tracks | `resyncing_keeps_what_the_user_unticked_and_adds_new_tracks` | Scenario | M0 | **covered** |
-| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`, `a_scope_filter_leaves_the_scope_facet_whole`, `status_and_decade_facets_each_ignore_only_their_own_filter`, `offers facet counts and asks for what the user picks`, `keeps a chosen genre or decade selectable when nothing matches it any more`, `pages through a long list`, `moves a page past the end to the last page with releases` | Vue + Store | M1 | **covered** |
+| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`, `a_scope_filter_leaves_the_scope_facet_whole`, `status_and_decade_facets_each_ignore_only_their_own_filter`, `offers facet counts and asks for what the user picks`, `keeps a chosen genre or decade selectable when nothing matches it any more`, `pages through a long list`, `moves a page past the end to the last page with releases`, `keeps the chosen scope visible when nothing matches` | Vue + Store | M1 | **covered** |
 | 4.2 URL is state; Back works | `round-trips every filter through the address`, `keeps the filters in the address, so Back undoes the last one`, `adds one history entry per search, not one per key`, `goes back to the first page when a filter changes`, `goes back through history when it was opened from the list`, `leads back to the list as it was when there is no history to go back through` | Vue | M1 | **covered** |
 | 4.3 Release page with tracklist and Discogs link (P3) | `shows the catalog entry and the tracklist with each track's state`, `opens the release on Discogs in the browser` | Vue | M1 | **covered** |
 | 4.4 Bulk actions on a filter or a selection, offered only when valid | `bulk_hunt_by_filter`, eligibility invariant | Scenario + Invariant | M2, M4 | planned |
@@ -291,6 +291,12 @@ behavior:
   page title (or the content while it loads). ⌘1 matches the physical key, so it works on AZERTY.
 - **Features can't import each other** (ESLint), so shared pieces live in `shared/` or `app/`.
 - **Errors from the folder picker, the browser and Disconnect show inline** instead of disappearing.
+- **Found in the scratch demo.** Typing quickly in the search lost characters: the field was bound to the
+  address, and Vue redrew it with the address's older value before navigation caught up. The field now owns its
+  text and the address only overwrites it on Back or Clear filters. jsdom doesn't reproduce the redraw
+  (`user-event` keeps its own copy of the field's text), so this was checked by hand in the app, with the old
+  binding put back to confirm it loses text. The search field also no longer autocorrects or capitalizes, and
+  the chosen scope stays visible when nothing matches (`keeps the chosen scope visible when nothing matches`).
 
 Kept:
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
-import { computed, watch, watchEffect } from "vue";
+import { computed, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { lastLibraryQuery } from "@/app/last-library-query";
@@ -27,6 +27,7 @@ import {
   listRequest,
   PAGE_SIZE,
   parseLibraryQuery,
+  SCOPES,
   SORTS,
   STATUSES,
 } from "./library-url";
@@ -65,11 +66,31 @@ const update = (change: Partial<LibraryFilters>, history: "push" | "replace" = "
   void (history === "push" ? router.push({ query }) : router.replace({ query }));
 };
 
-const text = computed({
-  get: () => filters.value.text,
-  set: (value: string) => {
-    update({ text: value }, filters.value.text === "" ? "push" : "replace");
+/**
+ * The field owns what is typed. Navigation is async, so binding the field to the address would put an older value
+ * back into it on any re-render before the address caught up, eating keystrokes. The address only overwrites the
+ * field when it changes for another reason (Back, Clear filters); the router drops superseded navigations, so the
+ * address never lands on an older keystroke.
+ */
+const text = ref(filters.value.text);
+let sentText = text.value;
+
+watch(
+  () => filters.value.text,
+  (fromAddress) => {
+    if (fromAddress !== sentText) {
+      text.value = fromAddress;
+      sentText = fromAddress;
+    }
   },
+);
+
+watch(text, (value) => {
+  if (value !== sentText) {
+    const history = sentText === "" ? "push" : "replace";
+    sentText = value;
+    update({ text: value }, history);
+  }
 });
 
 const scopeLabels = {
@@ -78,12 +99,16 @@ const scopeLabels = {
   other: "Other",
 } as const satisfies Record<ScopeDto, string>;
 
+/** Collection and wantlist are always offered, at 0 when nothing matches, so the chosen one stays visible and the
+ * control keeps its shape as filters change. "Other" (neither list) only shows when it has releases or is chosen. */
 const scopeOptions = computed((): Segment<ScopeDto | "all">[] => {
-  const counts = page.value?.facets.scopes ?? [];
-  const all = counts.reduce((sum, facet) => sum + facet.count, 0);
+  const counts = new Map(page.value?.facets.scopes.map((facet) => [facet.value, facet.count]));
+  const all = [...counts.values()].reduce((sum, count) => sum + count, 0);
   return [
     { value: "all", label: "All", count: all },
-    ...counts.map((facet) => ({ value: facet.value, label: scopeLabels[facet.value], count: facet.count })),
+    ...SCOPES.filter((value) => value !== "other" || counts.has(value) || filters.value.scope === value).map(
+      (value) => ({ value, label: scopeLabels[value], count: counts.get(value) ?? 0 }),
+    ),
   ];
 });
 
@@ -237,6 +262,9 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
           type="search"
           size="sm"
           placeholder="Search"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
         />
         <UiSegmentedControl v-model="scope" label="Scope" :options="scopeOptions" />
         <UiSelect v-model="status" label="Status" hide-label size="sm" :options="statusOptions" />
