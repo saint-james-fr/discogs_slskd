@@ -224,8 +224,23 @@ fn input_strategy() -> impl Strategy<Value = Input> {
     ]
 }
 
+/// Until M3, nothing queues a download without an explicit user command. A new `JobPayload` variant must opt in here.
+fn assert_no_download_jobs(job: &JobPayload) -> Result<(), TestCaseError> {
+    match job {
+        JobPayload::FetchRelease { .. }
+        | JobPayload::ReleaseSearch { .. }
+        | JobPayload::TrackSearch { .. }
+        | JobPayload::CancelTransfers { .. } => Ok(()),
+        JobPayload::DiscogsSync { .. } => {
+            prop_assert!(false, "decide asked for a Discogs sync");
+            Ok(())
+        }
+    }
+}
+
 /// What each job kind may ask for, given the state before and after. Exhaustive so a new job kind has to answer.
 fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), TestCaseError> {
+    assert_no_download_jobs(job)?;
     prop_assert_eq!(job.release(), Some(before.id));
     match job {
         JobPayload::FetchRelease { discogs, .. } => {
@@ -248,9 +263,7 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
                 track
             );
         }
-        JobPayload::DiscogsSync { .. } => {
-            prop_assert!(false, "decide asked for a Discogs sync");
-        }
+        JobPayload::DiscogsSync { .. } => unreachable!("caught by assert_no_download_jobs"),
         JobPayload::CancelTransfers { transfers, .. } => {
             for id in transfers {
                 let transfer = before.transfers.iter().find(|t| &t.id == id);
@@ -276,6 +289,27 @@ fn filed_positions(release: &Release) -> Vec<(Position, TrackOutcome)> {
         .filter(|track| track.outcome.is_filed())
         .map(|track| (track.position.clone(), track.outcome.clone()))
         .collect()
+}
+
+#[test]
+fn nothing_downloads_without_a_click() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .discogs(DiscogsId(1))
+        .tracks(&["1", "2", "3"])
+        .build()
+        .unwrap();
+    let ctx = Context {
+        now: Timestamp(0),
+        ranking: RankRules::DEFAULT,
+    };
+    let hunted = decide(&release, Input::HuntRelease, &ctx).unwrap();
+    for job in &hunted.jobs {
+        assert_no_download_jobs(job).unwrap();
+    }
+    assert!(
+        hunted.release.transfers.is_empty(),
+        "hunting alone must not open a transfer"
+    );
 }
 
 proptest! {

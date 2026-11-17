@@ -61,6 +61,10 @@ fn hunt_finds_candidates_ranked_by_acquisition_rank() {
     );
     let view = w.view(id);
     assert_eq!(view.summary.rollup.status(), ReleaseStatus::CandidatesFound);
+    assert_eq!(
+        view.summary.rollup.active_transfers, 0,
+        "candidates found does not start a download"
+    );
     assert_eq!(view.summary.search, SearchActivity::Idle);
     assert_eq!(
         view.last_search.map(|search| (search.query, search.found)),

@@ -184,7 +184,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 8.1 Candidates ranked by acquisition rank | `hunt_finds_candidates_ranked_by_acquisition_rank`, `rank_goldens` | Scenario + Golden | M2 | **covered** |
 | 8.2 Below-floor candidates flagged; bulk refuses them by default | `below_floor_candidates_are_flagged_and_ranked_last` | Scenario + Vue | M2, M3 | flag **covered** (Vue "lists candidates best first, with what each holds and why one ranks low"); refusal comes with bulk download (M3) |
 | 8.3 Contested releases compare up to three columns | `a_contested_release_compares_distinct_sources`, `ComparisonView` | Vue + Golden | M2 | **covered** |
-| 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click` | Invariant | M2 | planned |
+| 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click`, rollup after hunt | Invariant + Scenario | M2 | **covered** (M3 adds transfer jobs to the invariant match) |
 | 9.1 Offline peers skipped, clock counts only while running | `offline_peer_skipped_then_retried` | Scenario | M3 | planned |
 | 9.2 Queue limit and stall limit move to the next source per track | `stalled_track_moves_to_next_source` | Scenario | M3 | planned |
 | 9.3 A release fails only when no source remains for wanted tracks | `release_fails_only_without_sources` | Invariant | M3 | planned |

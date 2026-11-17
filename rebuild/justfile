@@ -49,7 +49,11 @@ bench-list:
     cargo test -q -p dss-core --release --test library_list listing_stays_fast -- --nocapture
 
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check bench-claim bench-list test-contract
+verify-release: check bench-claim bench-list test-contract release-symbols
+
+# Scratch-only surfaces must not appear in the default-feature release binary.
+release-symbols:
+    scripts/check-release-symbols.sh
     cargo deny check advisories
 
 # Download the pinned slskd for a target into dist/slskd-<target>/ (checksum-verified).
