@@ -126,7 +126,8 @@ Later milestones get their own unit breakdown when they start, using what M0 tea
 
 ### U5. Job queue and `handle`
 
-- Writer thread (owns the write connection, bounded channel, `oneshot` replies, panic caught per request) and read pool.
+- Writer thread (owns the write connection, bounded channel, `oneshot` replies, panic caught per request). The read pool moves to U7, where the first queries reach the UI; until then reads go through the writer.
+- Finished jobs are deleted rather than kept as `done`; failed jobs stay for diagnostics. Expired leases are re-queued by the claim itself, so there is no boot-time recovery step.
 - `jobs` table, typed `JobPayload` serialized to the payload column (unparseable payload → job failed, no panic), the claim query as `UPDATE … RETURNING` (priority by origin, `serial_key`, `run_after`, lease, dedupe key; S11 window as a parameter, unused until M4).
 - `handle(release_id, input)`: on the writer thread, one transaction: load → `decide` → write changed rows + enqueue jobs + peer signals + history → commit; after commit, `Notice::ReleaseChanged`.
 - Runner: Tokio-driven in the app (wakes on `Notify` or earliest `run_after`); stepped (`run_one`, `run_until_idle`) behind the same trait for tests. `JoinSet` + `CancellationToken` lifecycle, panics → `JobError::Permanent(Panic)`.

@@ -1,12 +1,14 @@
 //! Opening the database. The only module that creates connections; everything else receives one.
 
 mod migrations;
+mod writer;
 
 use std::path::Path;
 
 use rusqlite::Connection;
 
 pub use migrations::{LATEST_VERSION, migrate};
+pub use writer::{Writer, WriterError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -20,6 +22,8 @@ pub enum StoreError {
     Corrupt { column: &'static str, value: String },
     #[error("value for {column} does not fit in a SQLite integer")]
     OutOfRange { column: &'static str },
+    #[error("could not encode a stored value: {0}")]
+    Encode(#[from] serde_json::Error),
 }
 
 /// Opens (or creates) the app database at `path` and brings its schema up to date.

@@ -12,6 +12,10 @@ domain = { path = "crates/domain" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"
+tokio = { version = "1.54", features = ["rt", "sync", "macros", "time"] }
+tokio-util = "0.7"
+tracing = "0.1"
 proptest = "1"
 insta = "1"
 

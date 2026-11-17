@@ -3,7 +3,10 @@ use rusqlite::Connection;
 use super::StoreError;
 
 /// Append-only. A shipped migration is never edited; a change is a new file.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_init.sql"),
+    include_str!("migrations/0002_jobs.sql"),
+];
 
 #[expect(clippy::cast_possible_wrap, reason = "a few dozen migrations at most")]
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -79,12 +82,10 @@ mod tests {
     #[test]
     fn a_failing_migration_leaves_the_previous_version() {
         let mut conn = open_in_memory().unwrap();
-        let broken = [
-            MIGRATIONS[0],
-            "CREATE TABLE half_done (id INTEGER); SELECT * FROM no_such_table;",
-        ];
+        let mut broken = MIGRATIONS.to_vec();
+        broken.push("CREATE TABLE half_done (id INTEGER); SELECT * FROM no_such_table;");
         assert!(apply(&mut conn, &broken).is_err());
-        assert_eq!(version(&conn), 1);
+        assert_eq!(version(&conn), LATEST_VERSION);
         let leaked: i64 = conn
             .query_row(
                 "SELECT count(*) FROM sqlite_schema WHERE name = 'half_done'",

@@ -2,6 +2,16 @@
 source: crates/core/src/store/migrations.rs
 expression: "schema.join(\";\\n\\n\")"
 ---
+CREATE INDEX jobs_claimable ON jobs (priority, run_after, id) WHERE state = 'queued';
+
+CREATE UNIQUE INDEX jobs_dedupe ON jobs (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed';
+
+CREATE INDEX jobs_running_by_group ON jobs (slot_group) WHERE state = 'running';
+
+CREATE INDEX jobs_running_by_lease ON jobs (lease_until) WHERE state = 'running';
+
+CREATE INDEX jobs_running_by_serial_key ON jobs (serial_key) WHERE state = 'running' AND serial_key IS NOT NULL;
+
 CREATE INDEX release_history_by_release ON release_history (release_id, at);
 
 CREATE INDEX tracks_needing_retry ON tracks (next_try_at) WHERE next_try_at IS NOT NULL;
@@ -10,6 +20,27 @@ CREATE INDEX transfers_by_release ON transfers (release_id, ordinal);
 
 CREATE UNIQUE INDEX transfers_one_active_per_track ON transfers (release_id, position)
     WHERE state IN ('requested', 'queued_at_peer', 'in_progress');
+
+CREATE TABLE jobs (
+    id           INTEGER PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    release_id   INTEGER,
+    payload      TEXT NOT NULL,
+    origin       TEXT NOT NULL CHECK (origin IN ('user', 'auto', 'background')),
+    priority     INTEGER NOT NULL CHECK (priority BETWEEN 0 AND 2),
+    slot_group   TEXT NOT NULL,
+    slot_limit   INTEGER NOT NULL CHECK (slot_limit >= 1),
+    serial_key   TEXT,
+    dedupe_key   TEXT,
+    state        TEXT NOT NULL CHECK (state IN ('queued', 'running', 'failed')),
+    run_after    INTEGER NOT NULL,
+    lease_until  INTEGER,
+    attempts     INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    max_attempts INTEGER NOT NULL CHECK (max_attempts >= 1),
+    last_error   TEXT,
+    CHECK ((state = 'running') = (lease_until IS NOT NULL)),
+    CHECK (priority = CASE origin WHEN 'user' THEN 0 WHEN 'auto' THEN 1 ELSE 2 END)
+) STRICT;
 
 CREATE TABLE release_history (
     id         INTEGER PRIMARY KEY,
