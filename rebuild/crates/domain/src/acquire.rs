@@ -2,8 +2,11 @@
 
 use std::time::Duration;
 
+use std::collections::HashSet;
+
 use crate::Rejected;
 use crate::decision::{Context, Decision, History, JobPayload};
+use crate::input::MixPick;
 use crate::peer::PeerSignal;
 use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
 use crate::search::rank_sources;
@@ -89,6 +92,94 @@ pub(crate) fn download_tracks(
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
     queue_from_best(release, ctx, Some(positions))
+}
+
+/// The user chose a track from each of several ranked sources (story 6.5).
+pub(crate) fn queue_mix(
+    release: &Release,
+    picks: &[MixPick],
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    if picks.is_empty() {
+        return Err(Rejected::NothingToDownload);
+    }
+    if release.sources.is_empty() {
+        return Err(Rejected::NothingToDownload);
+    }
+
+    let mut seen = HashSet::new();
+    let mut next = release.clone();
+    let mut jobs = Vec::new();
+    let mut history = Vec::new();
+
+    for pick in picks {
+        if !seen.insert(pick.position.clone()) {
+            return Err(Rejected::DuplicatePosition(pick.position.clone()));
+        }
+        let Some(track) = release.track(&pick.position) else {
+            return Err(Rejected::UnknownTrack(pick.position.clone()));
+        };
+        if !track.wanted {
+            return Err(Rejected::TrackNotWanted(pick.position.clone()));
+        }
+        if track.outcome.is_filed() {
+            continue;
+        }
+        if release
+            .active_transfers_for(&pick.position)
+            .next()
+            .is_some()
+        {
+            continue;
+        }
+        if !source_holds_file(release, ctx, &pick.peer, &pick.position, &pick.remote_path) {
+            return Err(Rejected::NothingToDownload);
+        }
+
+        let transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
+        next.transfers.push(Transfer {
+            id: transfer_id.clone(),
+            track: pick.position.clone(),
+            peer: pick.peer.clone(),
+            state: TransferState::Requested,
+        });
+        jobs.push(JobPayload::RequestTransfers {
+            release: release.id,
+            transfer: transfer_id,
+            peer: pick.peer.clone(),
+            remote_path: pick.remote_path.clone(),
+        });
+        if !history
+            .iter()
+            .any(|entry| matches!(entry, History::DownloadQueued { peer } if peer == &pick.peer))
+        {
+            history.push(History::DownloadQueued {
+                peer: pick.peer.clone(),
+            });
+        }
+    }
+
+    if jobs.is_empty() {
+        return Err(Rejected::NothingToDownload);
+    }
+
+    Ok(Decision {
+        release: next,
+        jobs,
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history,
+    })
+}
+
+fn source_holds_file(
+    release: &Release,
+    ctx: &Context,
+    peer: &PeerName,
+    position: &Position,
+    path: &str,
+) -> bool {
+    remote_path_for(release, ctx, peer, position).is_ok_and(|expected| expected == path)
 }
 
 fn queue_from_best(
@@ -407,6 +498,77 @@ pub(crate) mod tests {
                 .all(|job| matches!(job, JobPayload::RequestTransfers { .. }))
         );
         assert_eq!(decision.release.transfers.len(), 3);
+    }
+
+    #[test]
+    pub(crate) fn mix_queues_tracks_from_two_peers() {
+        let mut release = release_with_source();
+        release.sources.push(Source {
+            peer: PeerName("mp3".into()),
+            directory: "Music\\Artist\\Album Mp3".into(),
+            files: ["Track 1", "Track 2", "Track 3"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, title)| SourceFile {
+                    path: format!("Music\\Artist\\Album Mp3\\{index} {title}.mp3"),
+                    size: 9_600_000,
+                    extension: "mp3".into(),
+                    bit_rate: Some(320),
+                    bit_depth: None,
+                    sample_rate: None,
+                    length_secs: Some(200),
+                })
+                .collect(),
+            free_slot: true,
+            upload_speed: 1,
+            queue_length: 0,
+            match_score: 1000,
+            found_by: FoundBy::ReleaseSearch,
+            rejected_at: None,
+        });
+        let flac_path = "Music\\Artist\\Album\\0 Track 1.flac";
+        let mp3_two = "Music\\Artist\\Album Mp3\\1 Track 2.mp3";
+        let mp3_three = "Music\\Artist\\Album Mp3\\2 Track 3.mp3";
+        let decision = queue_mix(
+            &release,
+            &[
+                MixPick {
+                    position: Position("1".into()),
+                    peer: PeerName("keeper".into()),
+                    remote_path: flac_path.into(),
+                },
+                MixPick {
+                    position: Position("2".into()),
+                    peer: PeerName("mp3".into()),
+                    remote_path: mp3_two.into(),
+                },
+                MixPick {
+                    position: Position("3".into()),
+                    peer: PeerName("mp3".into()),
+                    remote_path: mp3_three.into(),
+                },
+            ],
+            &ctx(),
+        )
+        .unwrap();
+        assert_eq!(decision.jobs.len(), 3);
+        assert!(
+            decision.history.iter().any(
+                |entry| matches!(entry, History::DownloadQueued { peer } if peer.0 == "keeper")
+            )
+        );
+        assert!(
+            decision
+                .history
+                .iter()
+                .any(|entry| matches!(entry, History::DownloadQueued { peer } if peer.0 == "mp3"))
+        );
+        assert_eq!(decision.release.transfers.len(), 3);
+        assert_eq!(
+            decision.release.transfers[0].peer,
+            PeerName("keeper".into())
+        );
+        assert_eq!(decision.release.transfers[1].peer, PeerName("mp3".into()));
     }
 
     #[test]

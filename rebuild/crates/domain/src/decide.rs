@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::acquire::{download_best, download_tracks, track_filed, transfer_observed};
+use crate::acquire::{download_best, download_tracks, queue_mix, track_filed, transfer_observed};
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{search_finished, search_jobs, stop_hunt};
 use crate::input::{FetchedRelease, Input, ListedRelease};
@@ -19,6 +19,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::DownloadBest => download_best(release, ctx),
         Input::DownloadTracks { positions } => download_tracks(release, &positions, ctx),
+        Input::QueueMix { picks } => queue_mix(release, &picks, ctx),
         Input::TransferObserved { transfer, state } => {
             transfer_observed(release, &transfer, &state, ctx)
         }
@@ -358,6 +359,7 @@ mod tests {
             Input::DownloadTracks { .. } => {
                 crate::acquire::tests::cherry_pick_queues_only_the_positions_asked
             }
+            Input::QueueMix { .. } => crate::acquire::tests::mix_queues_tracks_from_two_peers,
             Input::TransferObserved { .. } => {
                 crate::acquire::tests::a_completed_transfer_queues_filing
             }
@@ -385,6 +387,13 @@ mod tests {
             Input::DownloadBest,
             Input::DownloadTracks {
                 positions: vec!["1".into()],
+            },
+            Input::QueueMix {
+                picks: vec![crate::input::MixPick {
+                    position: "1".into(),
+                    peer: "keeper".into(),
+                    remote_path: "Music\\Artist\\Album\\0 Track 1.flac".into(),
+                }],
             },
             Input::TransferObserved {
                 transfer: "1:1".into(),

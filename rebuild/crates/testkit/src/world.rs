@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{History, Input, JobPayload, Position, ReleaseId, Timestamp};
+use domain::{History, Input, JobPayload, MixPick, PeerName, Position, ReleaseId, Timestamp};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
@@ -641,6 +641,28 @@ impl User<'_> {
                 positions: positions
                     .iter()
                     .map(|position| Position::from(*position))
+                    .collect(),
+            },
+            Origin::User,
+        )
+    }
+
+    /// Queue a mixed download: each tuple is `(position, peer, remote_path)`.
+    pub fn queue_mix(
+        self,
+        release: ReleaseId,
+        picks: &[(impl AsRef<str>, impl AsRef<str>, impl AsRef<str>)],
+    ) -> Result<(), HandleError> {
+        self.world.handle(
+            release,
+            Input::QueueMix {
+                picks: picks
+                    .iter()
+                    .map(|(position, peer, path)| MixPick {
+                        position: Position::from(position.as_ref()),
+                        peer: PeerName::from(peer.as_ref()),
+                        remote_path: path.as_ref().to_owned(),
+                    })
                     .collect(),
             },
             Origin::User,

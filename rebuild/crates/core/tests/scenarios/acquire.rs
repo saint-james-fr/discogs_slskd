@@ -165,6 +165,54 @@ fn offline_peer_skipped_then_retried() {
     assert_eq!(view.candidates[0].peer.0, "flac-full");
 }
 
+fn sharing_path(folder: &str, position: &str, ext: &str) -> String {
+    let number: u32 = position.parse().expect("position");
+    format!("{folder}\\{number:02} Track {number}.{ext}")
+}
+
+#[test]
+fn mix_from_two_candidates() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-a").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-b").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.view(id).candidates.len(), 2);
+
+    w.user()
+        .queue_mix(
+            id,
+            &[
+                ("1", "flac-a", &sharing_path(TENDER_BUTTONS, "1", "flac")),
+                ("2", "mp3-b", &sharing_path(TENDER_BUTTONS, "2", "mp3")),
+                ("3", "mp3-b", &sharing_path(TENDER_BUTTONS, "3", "mp3")),
+            ],
+        )
+        .unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 3);
+    assert!(
+        view.candidates
+            .iter()
+            .any(|candidate| candidate.peer.0 == "flac-a")
+    );
+    assert!(
+        view.candidates
+            .iter()
+            .any(|candidate| candidate.peer.0 == "mp3-b")
+    );
+}
+
 #[test]
 fn volume_unmount_fails_nothing_then_heals() {
     use std::time::Duration;

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::release::{Catalog, Scope, TransferState};
 use crate::source::Source;
-use crate::values::{DiscogsId, FileId, Position, Timestamp, TransferId};
+use crate::values::{DiscogsId, FileId, PeerName, Position, Timestamp, TransferId};
 
 /// Everything that can change a release: user commands and observations, one enum.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +23,10 @@ pub enum Input {
     DownloadTracks {
         positions: Vec<Position>,
     },
+    /// One track from each named peer (story 6.5). Paths must match the source on that peer.
+    QueueMix {
+        picks: Vec<MixPick>,
+    },
     /// A transfer monitor observation or a job reporting slskd state.
     TransferObserved {
         transfer: TransferId,
@@ -34,6 +38,14 @@ pub enum Input {
         position: Position,
         file: FileId,
     },
+}
+
+/// One track in a mixed download: which peer and which remote file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MixPick {
+    pub position: Position,
+    pub peer: PeerName,
+    pub remote_path: String,
 }
 
 /// What one search found, already matched to the release (`search::best_match`) but not yet size-checked.

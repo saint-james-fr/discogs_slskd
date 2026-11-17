@@ -21,7 +21,9 @@ pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{Context, Decision, History, JobPayload, Rejected};
 pub use hunting::MAX_SOURCES;
-pub use input::{FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, SearchTarget};
+pub use input::{
+    FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick, SearchTarget,
+};
 pub use peer::{PeerFilters, PeerSignal};
 pub use quality::QualityTier;
 pub use release::{
