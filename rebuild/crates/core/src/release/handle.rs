@@ -9,6 +9,10 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use super::store::{insert_empty_release, load_release, save_release};
 use crate::app::App;
 use crate::jobs::{Origin, enqueue, withdraw};
+use crate::peers::{
+    DEFAULT_NON_SHARER_MEMORY_MS, DEFAULT_OFFLINE_SKIP_MS, accrue_skips, apply_signals,
+    read_peer_filters,
+};
 use crate::settings::read_ranking;
 use crate::store::StoreError;
 
@@ -90,8 +94,20 @@ impl App {
                 let committed = in_transaction(conn, |conn| {
                     let now = clock.now();
                     let (before, input) = load(conn)?;
+                    accrue_skips(conn, now)?;
                     let ranking = read_ranking(conn)?;
-                    let decision = decide(&before, input, &Context { now, ranking })?;
+                    let peers = read_peer_filters(conn, now)?;
+                    let decision = decide(
+                        &before,
+                        input,
+                        &Context {
+                            now,
+                            ranking,
+                            peers,
+                            offline_skip_window_ms: DEFAULT_OFFLINE_SKIP_MS,
+                            non_sharer_memory_ms: DEFAULT_NON_SHARER_MEMORY_MS,
+                        },
+                    )?;
                     write(conn, &before, &decision, origin, now)
                 })?;
                 announcer.committed(committed);
@@ -141,11 +157,16 @@ fn write(
     for job in &decision.jobs {
         enqueued |= enqueue(conn, job, origin, now)?.is_some();
     }
+    apply_signals(conn, now, &decision.peer_signals)?;
     append_history(conn, release, now, &decision.history)?;
     Ok(Committed {
         release,
         // History and the release's queued searches show on its page even when the aggregate is the same.
-        changed: saved || withdrawn || enqueued || !decision.history.is_empty(),
+        changed: saved
+            || withdrawn
+            || enqueued
+            || !decision.history.is_empty()
+            || !decision.peer_signals.is_empty(),
         enqueued,
     })
 }

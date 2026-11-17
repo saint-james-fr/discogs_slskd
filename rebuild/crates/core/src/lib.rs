@@ -6,6 +6,7 @@ pub mod collection;
 pub mod engine;
 mod executor;
 pub mod jobs;
+pub mod peers;
 pub mod release;
 pub mod search;
 pub mod secrets;

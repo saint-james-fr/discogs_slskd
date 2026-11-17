@@ -264,7 +264,7 @@ fn release(tracks: usize, seeds: &[Seed]) -> Release {
 }
 
 fn order(release: &Release, rules: RankRules) -> Vec<String> {
-    rank_sources(release, rules)
+    rank_sources(release, rules, &domain::PeerFilters::default())
         .iter()
         .map(|ranked| ranked.source.peer.0.clone())
         .collect()
@@ -283,7 +283,7 @@ fn coverage_outranks_tier_when_the_tracklist_is_known() {
             seed("flac", QualityTier::Flac, 8),
         ],
     );
-    let ranked = rank_sources(&r, RankRules::DEFAULT);
+    let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
     assert_eq!(default_order(&r), ["flac", "wav"]);
     assert_eq!(ranked[0].covered(), Some(8));
     assert_eq!(ranked[1].covered(), Some(1));
@@ -392,7 +392,7 @@ fn the_floor_flags_lower_tiers_and_ranks_them_last() {
             seed("high", QualityTier::Mp3High, 2),
         ],
     );
-    let ranked = rank_sources(&r, rules);
+    let ranked = rank_sources(&r, rules, &domain::PeerFilters::default());
     let flags: Vec<(&str, bool)> = ranked
         .iter()
         .map(|s| (s.source.peer.0.as_str(), s.below_floor))
@@ -474,7 +474,7 @@ fn without_a_tracklist_a_partial_copy_ranks_below_the_full_folder_of_its_tier() 
         let r = release(0, &seeds);
         assert_eq!(default_order(&r), expected, "{name}");
         assert!(
-            rank_sources(&r, RankRules::DEFAULT)
+            rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default())
                 .iter()
                 .all(|s| s.covered().is_none())
         );
@@ -497,7 +497,7 @@ fn a_suspect_source_ranks_below_a_clean_one_of_a_lower_tier() {
         path: "Music\\flac\\01 Track 1.mp3".into(),
         ..lossy(192, Some(320), Some(FOUR_MINUTES))
     };
-    let ranked = rank_sources(&r, RankRules::DEFAULT);
+    let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
     assert_eq!(default_order(&r), ["mp3", "flac"]);
     assert_eq!(ranked[1].verdict.check, SourceCheck::Suspect);
 }
@@ -531,7 +531,10 @@ fn expected_file_count_and_incomplete() {
 
 fn contested(tracks: usize, seeds: &[Seed]) -> bool {
     let r = release(tracks, seeds);
-    is_contested(&rank_sources(&r, RankRules::DEFAULT), &r.tracks)
+    is_contested(
+        &rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default()),
+        &r.tracks,
+    )
 }
 
 #[test]
@@ -603,7 +606,7 @@ fn with_the_tracklist_a_full_lower_tier_leads_and_nothing_is_contested() {
             seed("b", QualityTier::Mp3High, 8),
         ],
     );
-    let ranked = rank_sources(&r, RankRules::DEFAULT);
+    let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
     assert_eq!(
         ranked[0].source.peer.0, "b",
         "coverage first: the full album leads"
@@ -644,7 +647,7 @@ fn a_short_top_against_a_peer_that_covers_more_wanted_tracks_is_contested() {
     {
         track.title = title.into();
     }
-    let ranked = rank_sources(&r, RankRules::DEFAULT);
+    let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
     let peers: Vec<&str> = ranked.iter().map(|s| s.source.peer.0.as_str()).collect();
     assert_eq!(peers, ["early", "happily", "sekhu"]);
     assert!(!is_contested(&ranked, &r.tracks));
@@ -671,7 +674,7 @@ fn comparison_columns_skip_a_repeat_of_an_earlier_folder() {
             titled("mp3", QualityTier::Mp3High, &all[..7]),
         ],
     );
-    let ranked = rank_sources(&r, RankRules::DEFAULT);
+    let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
     let picked: Vec<&str> = comparison_columns(&ranked)
         .iter()
         .map(|s| s.source.peer.0.as_str())

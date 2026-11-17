@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::peer::{PeerFilters, PeerSignal};
 use crate::release::{Release, Scope};
 use crate::search::RankRules;
 use crate::values::{DiscogsId, Position, ReleaseId, Timestamp, TransferId};
@@ -10,6 +11,24 @@ pub struct Context {
     pub now: Timestamp,
     /// The user's tier order and floor, read from settings for each input.
     pub ranking: RankRules,
+    /// Offline skips and non-sharer peers, read fresh for each input.
+    pub peers: PeerFilters,
+    /// How long an offline skip runs (accrued only while the app runs).
+    pub offline_skip_window_ms: u64,
+    /// How long a non-sharer refusal is remembered.
+    pub non_sharer_memory_ms: u64,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self {
+            now: Timestamp(0),
+            ranking: RankRules::DEFAULT,
+            peers: PeerFilters::default(),
+            offline_skip_window_ms: 3_600_000,
+            non_sharer_memory_ms: 30 * 24 * 3_600_000,
+        }
+    }
 }
 
 /// The outcome of one input: the new state plus everything to persist with it, in one transaction.
@@ -20,6 +39,7 @@ pub struct Decision {
     /// Queued jobs that no longer apply, removed in the same transaction. A job already running finishes, and
     /// `decide` ignores what it reports.
     pub withdraw: Vec<JobPayload>,
+    pub peer_signals: Vec<PeerSignal>,
     pub history: Vec<History>,
 }
 
@@ -137,6 +157,7 @@ impl Decision {
             release: release.clone(),
             jobs: Vec::new(),
             withdraw: Vec::new(),
+            peer_signals: Vec::new(),
             history: Vec::new(),
         }
     }
@@ -145,6 +166,7 @@ impl Decision {
     pub fn is_noop(&self, before: &Release) -> bool {
         self.jobs.is_empty()
             && self.withdraw.is_empty()
+            && self.peer_signals.is_empty()
             && self.history.is_empty()
             && &self.release == before
     }

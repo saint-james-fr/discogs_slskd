@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use crate::peers::{read_peer_filters, store_now};
 use domain::search::{RankedSource, SourceCheck, comparison_columns, is_contested, rank_sources};
 use domain::{
     Catalog, DiscogsId, FoundBy, History, LastSearch, PeerName, QualityTier, ReleaseId, Rollup,
@@ -116,7 +117,9 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         [id.0],
         |row| row.get(0),
     )?)?;
-    let ranked = rank_sources(&release, read_ranking(conn)?);
+    let now = store_now(conn)?;
+    let peers = read_peer_filters(conn, now)?;
+    let ranked = rank_sources(&release, read_ranking(conn)?, &peers);
     let contested = is_contested(&ranked, &release.tracks);
     let comparison = if contested {
         comparison_columns(&ranked)

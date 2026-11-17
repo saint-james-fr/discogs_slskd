@@ -39,6 +39,7 @@ pub(crate) fn stop_hunt(release: &Release) -> Decision {
         release: next,
         jobs: Vec::new(),
         withdraw: search_jobs(release),
+        peer_signals: Vec::new(),
         history: vec![History::HuntStopped],
     }
 }
@@ -143,6 +144,7 @@ pub(crate) fn search_finished(
         release: next,
         jobs,
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history: vec![History::Searched {
             track,
             query: finished.query.clone(),
@@ -197,7 +199,7 @@ fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
     let mut per_track: HashMap<&Position, usize> = HashMap::new();
     let mut release_sources = 0;
     let mut kept = Vec::new();
-    for ranked in rank_sources(release, ctx.ranking) {
+    for ranked in rank_sources(release, ctx.ranking, &ctx.peers) {
         let keep = match &ranked.source.found_by {
             FoundBy::ReleaseSearch => {
                 release_sources < MAX_SOURCES && peers.insert(&ranked.source.peer)
@@ -221,7 +223,7 @@ fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
 /// Right after a release search, every wanted missing track no source holds gets its own search, even when the
 /// release search found nothing.
 fn uncovered_track_searches(release: &Release, ctx: &Context) -> Vec<JobPayload> {
-    let ranked = rank_sources(release, ctx.ranking);
+    let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
     release
         .tracks
         .iter()
@@ -247,14 +249,15 @@ pub(crate) mod tests {
     use crate::builder::ReleaseBuilder;
     use crate::decide::decide;
     use crate::input::Input;
-    use crate::search::RankRules;
     use crate::source::SourceFile;
     use crate::values::{ReleaseId, Timestamp};
 
-    const NOW: Context = Context {
-        now: Timestamp(5_000),
-        ranking: RankRules::DEFAULT,
-    };
+    fn now_ctx() -> Context {
+        Context {
+            now: Timestamp(5_000),
+            ..Context::default()
+        }
+    }
 
     fn hunting(positions: &[&str]) -> ReleaseBuilder {
         ReleaseBuilder::new(ReleaseId(1))
@@ -343,13 +346,13 @@ pub(crate) mod tests {
             vec![album("good", &["Track A1", "Track A2"]), fake],
         );
 
-        let d = decide(&release, input, &NOW).unwrap();
+        let d = decide(&release, input, &now_ctx()).unwrap();
 
         assert_eq!(peers(&d.release), ["good"]);
         assert_eq!(
             d.release.last_search,
             Some(LastSearch {
-                at: NOW.now,
+                at: now_ctx().now,
                 query: "Artist Album".into(),
                 found: 1
             })
@@ -390,7 +393,7 @@ pub(crate) mod tests {
         let d = decide(
             &release,
             finished(SearchTarget::Release, "new words", false, Vec::new()),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
 
@@ -418,7 +421,7 @@ pub(crate) mod tests {
             vec![album("p", &["Track A1"])],
         );
 
-        let d = decide(&release, input, &NOW).unwrap();
+        let d = decide(&release, input, &now_ctx()).unwrap();
 
         assert_eq!(d.release.query_memory, release.query_memory);
     }
@@ -442,7 +445,7 @@ pub(crate) mod tests {
         let d = decide(
             &release,
             finished(SearchTarget::Release, "q", false, vec![partial, full]),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
 
@@ -461,7 +464,7 @@ pub(crate) mod tests {
         let d = decide(
             &release,
             finished(SearchTarget::Release, "q", false, found),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
 
@@ -486,7 +489,7 @@ pub(crate) mod tests {
             vec![with_length("close", 308), with_length("far", 330)],
         );
 
-        let d = decide(&release, input, &NOW).unwrap();
+        let d = decide(&release, input, &now_ctx()).unwrap();
 
         assert_eq!(peers(&d.release), ["close"]);
         assert_eq!(
@@ -519,8 +522,8 @@ pub(crate) mod tests {
             )
         };
 
-        let first = decide(&release, input(), &NOW).unwrap().release;
-        let second = decide(&first, input(), &NOW).unwrap();
+        let first = decide(&release, input(), &now_ctx()).unwrap().release;
+        let second = decide(&first, input(), &now_ctx()).unwrap();
 
         assert_eq!(second.release.sources, first.sources);
     }
@@ -538,7 +541,7 @@ pub(crate) mod tests {
             vec![album("p", &["Track A1"])],
         );
         assert!(
-            decide(&stopped, release_search, &NOW)
+            decide(&stopped, release_search, &now_ctx())
                 .unwrap()
                 .is_noop(&stopped)
         );
@@ -553,24 +556,28 @@ pub(crate) mod tests {
             false,
             vec![album("p", &["Track A2"])],
         );
-        assert!(decide(&filed, track_search, &NOW).unwrap().is_noop(&filed));
+        assert!(
+            decide(&filed, track_search, &now_ctx())
+                .unwrap()
+                .is_noop(&filed)
+        );
 
         let gone = finished(SearchTarget::Track("Z9".into()), "q", false, Vec::new());
-        assert!(decide(&filed, gone, &NOW).unwrap().is_noop(&filed));
+        assert!(decide(&filed, gone, &now_ctx()).unwrap().is_noop(&filed));
     }
 
     #[test]
     pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
         let release = hunting(&["A1", "A2"]).source("p", &["A1"]).build().unwrap();
 
-        let d = decide(&release, Input::StopHunt, &NOW).unwrap();
+        let d = decide(&release, Input::StopHunt, &now_ctx()).unwrap();
 
         assert!(!d.release.is_hunting());
         assert_eq!(d.release.sources, release.sources);
         assert_eq!(d.history, [History::HuntStopped]);
         assert_eq!(d.withdraw, search_jobs(&release));
         assert!(
-            decide(&d.release, Input::StopHunt, &NOW)
+            decide(&d.release, Input::StopHunt, &now_ctx())
                 .unwrap()
                 .is_noop(&d.release)
         );
@@ -584,7 +591,7 @@ pub(crate) mod tests {
             wanted: false,
         };
 
-        let d = decide(&release, input, &NOW).unwrap();
+        let d = decide(&release, input, &now_ctx()).unwrap();
 
         assert_eq!(d.withdraw, search_jobs(&release));
     }

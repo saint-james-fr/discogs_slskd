@@ -173,6 +173,8 @@ struct FakeSlskdState {
     failures: VecDeque<SlskdError>,
     requests: Vec<String>,
     stalled_peers: HashSet<PeerName>,
+    offline_peers: HashSet<PeerName>,
+    non_sharer_peers: HashSet<PeerName>,
 }
 
 #[derive(Debug, Clone)]
@@ -199,6 +201,8 @@ impl Default for FakeSlskd {
                 failures: VecDeque::new(),
                 requests: Vec::new(),
                 stalled_peers: HashSet::new(),
+                offline_peers: HashSet::new(),
+                non_sharer_peers: HashSet::new(),
             }),
         }
     }
@@ -278,6 +282,24 @@ impl FakeSlskd {
     /// Downloads from this peer report stalled on enqueue, as when a transfer never moves.
     pub fn fail_downloads_from(&self, peer: &str) {
         self.state().stalled_peers.insert(PeerName::from(peer));
+    }
+
+    /// Downloads from this peer answer as if the peer were offline (R5: skip, not source rejection).
+    pub fn offline_downloads_from(&self, peer: &str) {
+        self.state().offline_peers.insert(PeerName::from(peer));
+    }
+
+    /// Downloads from this peer refuse non-sharers (S4b).
+    pub fn refuse_non_sharers_from(&self, peer: &str) {
+        self.state().non_sharer_peers.insert(PeerName::from(peer));
+    }
+
+    pub fn allow_downloads_from(&self, peer: &str) {
+        let name = PeerName::from(peer);
+        let mut state = self.state();
+        state.stalled_peers.remove(&name);
+        state.offline_peers.remove(&name);
+        state.non_sharer_peers.remove(&name);
     }
 
     /// Every request so far: `"server"`, `"start daft punk"`, `"poll daft punk"`, `"stop …"`, `"responses …"`,
@@ -477,6 +499,12 @@ impl Slskd for FakeSlskd {
         let state = self.begin(format!("download {} {}", peer.0, remote_path))?;
         if state.stalled_peers.contains(peer) {
             return Ok(TransferState::Failed(FailureReason::Stalled));
+        }
+        if state.offline_peers.contains(peer) {
+            return Ok(TransferState::Failed(FailureReason::PeerOffline));
+        }
+        if state.non_sharer_peers.contains(peer) {
+            return Ok(TransferState::Failed(FailureReason::PeerRefusedNonSharer));
         }
         drop(state);
         Ok(TransferState::Completed)

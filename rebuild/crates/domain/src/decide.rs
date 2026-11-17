@@ -121,6 +121,7 @@ fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected>
         release: next,
         jobs,
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history,
     })
 }
@@ -197,6 +198,7 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
         release: next,
         jobs: Vec::new(),
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history,
     })
 }
@@ -238,6 +240,7 @@ fn set_track_wanted(
         release: next,
         jobs,
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history: vec![History::TrackWantedChanged {
             position: position.clone(),
             wanted,
@@ -261,6 +264,7 @@ fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
             release: release.id,
         }],
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history: vec![History::HuntStarted],
     })
 }
@@ -275,10 +279,12 @@ mod tests {
     use crate::release::{Catalog, TransferState};
     use crate::values::{FileId, ReleaseId, Timestamp, TransferId};
 
-    const NOW: Context = Context {
-        now: Timestamp(1_000),
-        ranking: crate::search::RankRules::DEFAULT,
-    };
+    fn now_ctx() -> Context {
+        Context {
+            now: Timestamp(1_000),
+            ..Context::default()
+        }
+    }
 
     fn catalog(title: &str) -> Catalog {
         Catalog {
@@ -327,10 +333,10 @@ mod tests {
         let listed = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Collection),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
-        decide(&listed.release, fetch_input(positions), &NOW)
+        decide(&listed.release, fetch_input(positions), &now_ctx())
             .unwrap()
             .release
     }
@@ -400,7 +406,7 @@ mod tests {
         let d = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Wantlist),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
         assert_eq!(d.release.discogs, Some(DiscogsId(42)));
@@ -428,10 +434,10 @@ mod tests {
         let first = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Collection),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
-        let again = decide(&first.release, list_input(Scope::Collection), &NOW).unwrap();
+        let again = decide(&first.release, list_input(Scope::Collection), &now_ctx()).unwrap();
         assert_eq!(again.release, first.release);
         assert!(again.history.is_empty());
         assert_eq!(again.jobs, first.jobs);
@@ -440,7 +446,7 @@ mod tests {
     #[test]
     fn listing_a_fetched_release_with_nothing_new_is_a_noop() {
         let release = synced(&["A1"]);
-        let d = decide(&release, list_input(Scope::Collection), &NOW).unwrap();
+        let d = decide(&release, list_input(Scope::Collection), &now_ctx()).unwrap();
         assert!(d.is_noop(&release));
     }
 
@@ -449,7 +455,7 @@ mod tests {
         let first = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Collection),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
         let mut renamed = listed(Scope::Collection);
@@ -457,7 +463,7 @@ mod tests {
         let d = decide(
             &first.release,
             Input::ReleaseListed(Box::new(renamed)),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
         assert_eq!(d.release.catalog.title, "Album (Remastered)");
@@ -469,7 +475,12 @@ mod tests {
         let release = synced(&["A1"]);
         let mut renamed = listed(Scope::Collection);
         renamed.catalog = catalog("Album (Remastered)");
-        let d = decide(&release, Input::ReleaseListed(Box::new(renamed)), &NOW).unwrap();
+        let d = decide(
+            &release,
+            Input::ReleaseListed(Box::new(renamed)),
+            &now_ctx(),
+        )
+        .unwrap();
         assert!(d.is_noop(&release));
     }
 
@@ -478,7 +489,12 @@ mod tests {
         let release = synced(&["A1"]);
         let mut readded = listed(Scope::Collection);
         readded.added_at = Some(Timestamp(800));
-        let d = decide(&release, Input::ReleaseListed(Box::new(readded)), &NOW).unwrap();
+        let d = decide(
+            &release,
+            Input::ReleaseListed(Box::new(readded)),
+            &now_ctx(),
+        )
+        .unwrap();
         assert_eq!(d.release.added_at, Some(Timestamp(800)));
         assert_eq!(d.history, [History::CatalogChanged]);
         assert!(d.jobs.is_empty());
@@ -489,7 +505,7 @@ mod tests {
         let release = synced(&["A1"]);
         let mut wanted = listed(Scope::Wantlist);
         wanted.added_at = Some(Timestamp(900));
-        let d = decide(&release, Input::ReleaseListed(Box::new(wanted)), &NOW).unwrap();
+        let d = decide(&release, Input::ReleaseListed(Box::new(wanted)), &now_ctx()).unwrap();
         assert_eq!(d.release.scope, Scope::Collection);
         assert_eq!(d.release.added_at, Some(Timestamp(500)));
         assert!(d.is_noop(&release));
@@ -500,13 +516,13 @@ mod tests {
         let wanted = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Wantlist),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap()
         .release;
         let mut bought = listed(Scope::Collection);
         bought.added_at = Some(Timestamp(800));
-        let d = decide(&wanted, Input::ReleaseListed(Box::new(bought)), &NOW).unwrap();
+        let d = decide(&wanted, Input::ReleaseListed(Box::new(bought)), &now_ctx()).unwrap();
         assert_eq!(d.release.scope, Scope::Collection);
         assert_eq!(d.release.added_at, Some(Timestamp(800)));
         assert_eq!(
@@ -522,11 +538,11 @@ mod tests {
         let listed = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Collection),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap()
         .release;
-        let d = decide(&listed, fetch_input(&["A1", "A2", "B1"]), &NOW).unwrap();
+        let d = decide(&listed, fetch_input(&["A1", "A2", "B1"]), &now_ctx()).unwrap();
         assert!(d.release.tracklist_fetched);
         assert!(d.release.tracks.iter().all(|track| track.wanted));
         assert_eq!(d.release.wanted_missing().count(), 3);
@@ -546,11 +562,11 @@ mod tests {
         let listed = decide(
             &Release::empty(ReleaseId(1)),
             list_input(Scope::Collection),
-            &NOW,
+            &now_ctx(),
         )
         .unwrap()
         .release;
-        let d = decide(&listed, fetch_input(&[]), &NOW).unwrap();
+        let d = decide(&listed, fetch_input(&[]), &now_ctx()).unwrap();
         assert!(d.release.tracklist_fetched);
         assert_eq!(
             d.history,
@@ -559,7 +575,7 @@ mod tests {
                 removed: Vec::new(),
             }]
         );
-        let relisted = decide(&d.release, list_input(Scope::Collection), &NOW).unwrap();
+        let relisted = decide(&d.release, list_input(Scope::Collection), &now_ctx()).unwrap();
         assert!(relisted.is_noop(&d.release));
     }
 
@@ -573,7 +589,7 @@ mod tests {
             .build()
             .unwrap();
 
-        let d = decide(&release, fetch_input(&["A1", "A2", "B1"]), &NOW).unwrap();
+        let d = decide(&release, fetch_input(&["A1", "A2", "B1"]), &now_ctx()).unwrap();
 
         let positions: Vec<_> = d
             .release
@@ -600,7 +616,7 @@ mod tests {
     #[test]
     fn identical_fetch_is_a_noop() {
         let release = synced(&["A1", "A2"]);
-        let d = decide(&release, fetch_input(&["A1", "A2"]), &NOW).unwrap();
+        let d = decide(&release, fetch_input(&["A1", "A2"]), &now_ctx()).unwrap();
         assert!(d.is_noop(&release));
     }
 
@@ -617,14 +633,18 @@ mod tests {
             decide(
                 &release,
                 Input::ReleaseListed(Box::new(other_listing)),
-                &NOW
+                &now_ctx()
             ),
             mismatch
         );
         let mut other_fetch = fetched(&["A1"]);
         other_fetch.discogs = DiscogsId(99);
         assert_eq!(
-            decide(&release, Input::ReleaseFetched(Box::new(other_fetch)), &NOW),
+            decide(
+                &release,
+                Input::ReleaseFetched(Box::new(other_fetch)),
+                &now_ctx()
+            ),
             mismatch
         );
     }
@@ -639,7 +659,7 @@ mod tests {
         ];
         for (positions, expected) in cases {
             assert_eq!(
-                decide(&release, fetch_input(positions), &NOW),
+                decide(&release, fetch_input(positions), &now_ctx()),
                 Err(expected)
             );
         }
@@ -659,7 +679,7 @@ mod tests {
                 position: "A1".into(),
                 wanted: false,
             },
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
 
@@ -686,7 +706,7 @@ mod tests {
                 position: "A1".into(),
                 wanted: true,
             },
-            &NOW,
+            &now_ctx(),
         )
         .unwrap();
         assert!(d.jobs.is_empty());
@@ -706,7 +726,7 @@ mod tests {
                     position: "Z9".into(),
                     wanted: false,
                 },
-                &NOW,
+                &now_ctx(),
             ),
             Err(Rejected::UnknownTrack("Z9".into()))
         );
@@ -718,8 +738,13 @@ mod tests {
             .tracks(&["A1"])
             .build()
             .unwrap();
-        let d = decide(&release, Input::HuntRelease, &NOW).unwrap();
-        assert_eq!(d.release.hunt, HuntState::Hunting { since: NOW.now });
+        let d = decide(&release, Input::HuntRelease, &now_ctx()).unwrap();
+        assert_eq!(
+            d.release.hunt,
+            HuntState::Hunting {
+                since: now_ctx().now
+            }
+        );
         assert_eq!(
             d.jobs,
             [JobPayload::ReleaseSearch {
@@ -736,7 +761,7 @@ mod tests {
             .hunting(Timestamp(5))
             .build()
             .unwrap();
-        let d = decide(&release, Input::HuntRelease, &NOW).unwrap();
+        let d = decide(&release, Input::HuntRelease, &now_ctx()).unwrap();
         assert!(d.is_noop(&release));
     }
 
@@ -748,7 +773,7 @@ mod tests {
             .build()
             .unwrap();
         assert_eq!(
-            decide(&release, Input::HuntRelease, &NOW),
+            decide(&release, Input::HuntRelease, &now_ctx()),
             Err(Rejected::NothingToHunt)
         );
     }
@@ -766,12 +791,12 @@ mod tests {
             wanted,
         };
 
-        let ended = decide(&release, untick(false), &NOW).unwrap();
+        let ended = decide(&release, untick(false), &now_ctx()).unwrap();
         assert_eq!(ended.release.hunt, HuntState::NotHunted);
         assert_eq!(ended.history.last(), Some(&History::HuntEnded));
 
-        let reticked = decide(&ended.release, untick(true), &NOW).unwrap();
-        let hunted = decide(&reticked.release, Input::HuntRelease, &NOW).unwrap();
+        let reticked = decide(&ended.release, untick(true), &now_ctx()).unwrap();
+        let hunted = decide(&reticked.release, Input::HuntRelease, &now_ctx()).unwrap();
         assert_eq!(
             hunted.jobs,
             [JobPayload::ReleaseSearch {

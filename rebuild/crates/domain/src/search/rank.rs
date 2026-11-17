@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use super::check::{FileCheck, SourceCheck, SourceVerdict, check_file, check_source};
 use super::folders::classify;
 use super::tracks::cover_tracklist;
+use crate::peer::PeerFilters;
 use crate::quality::QualityTier;
 use crate::release::{Release, Track};
 use crate::source::{FoundBy, Source};
@@ -129,11 +130,16 @@ impl RankedSource<'_> {
 /// when found, but a tracklist edit can change the length a file is checked against); then tracks covered (with a
 /// tracklist); tier in the user's order; size check (clean before unverified); a partial copy after the fuller
 /// folder of the same tier; match score; peer speed, free slot, shortest queue.
-pub fn rank_sources<'a>(release: &'a Release, rules: RankRules) -> Vec<RankedSource<'a>> {
+pub fn rank_sources<'a>(
+    release: &'a Release,
+    rules: RankRules,
+    peers: &PeerFilters,
+) -> Vec<RankedSource<'a>> {
     let mut assessed: Vec<RankedSource<'a>> = release
         .sources
         .iter()
         .filter(|source| source.rejected_at.is_none())
+        .filter(|source| !peers.offline_skipped.contains(&source.peer))
         .map(|source| assess(release, source, rules))
         .collect();
 
@@ -149,6 +155,7 @@ pub fn rank_sources<'a>(release: &'a Release, rules: RankRules) -> Vec<RankedSou
 
     assessed.sort_by_key(|ranked| {
         (
+            peers.non_sharer.contains(&ranked.source.peer),
             ranked.below_floor,
             ranked.verdict.check == SourceCheck::Suspect,
             Reverse(ranked.covers_wanted(&release.tracks)),

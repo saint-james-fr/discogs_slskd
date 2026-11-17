@@ -8,6 +8,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0002_jobs.sql"),
     include_str!("migrations/0003_sources.sql"),
     include_str!("migrations/0004_source_rejected.sql"),
+    include_str!("migrations/0005_peer_memory.sql"),
 ];
 
 #[expect(clippy::cast_possible_wrap, reason = "a few dozen migrations at most")]

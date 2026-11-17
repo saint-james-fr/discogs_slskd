@@ -1,8 +1,11 @@
 //! Queueing downloads from ranked sources and reacting to transfer observations (M3-U1).
 
+use std::time::Duration;
+
 use crate::Rejected;
 use crate::decision::{Context, Decision, History, JobPayload};
-use crate::release::{Release, TrackOutcome, Transfer, TransferState};
+use crate::peer::PeerSignal;
+use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
 use crate::search::rank_sources;
 use crate::values::{FileId, PeerName, Position, TransferId};
 
@@ -20,7 +23,7 @@ fn remote_path_for(
     peer: &PeerName,
     position: &Position,
 ) -> Result<String, Rejected> {
-    let ranked = rank_sources(release, ctx.ranking);
+    let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
     let source = ranked
         .iter()
         .find(|ranked| &ranked.source.peer == peer)
@@ -53,9 +56,13 @@ fn file_for_position(
     release: &Release,
     ctx: &Context,
     position: &Position,
+    skip_peer: Option<&PeerName>,
 ) -> Result<(PeerName, String), Rejected> {
     let track_index = track_index(release, position)?;
-    for ranked in rank_sources(release, ctx.ranking) {
+    for ranked in rank_sources(release, ctx.ranking, &ctx.peers) {
+        if skip_peer.is_some_and(|peer| &ranked.source.peer == peer) {
+            continue;
+        }
         if ranked.below_floor {
             continue;
         }
@@ -92,7 +99,7 @@ fn queue_from_best(
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload);
     }
-    let ranked = rank_sources(release, ctx.ranking);
+    let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
     let Some(best) = ranked.first() else {
         return Err(Rejected::NothingToDownload);
     };
@@ -159,8 +166,43 @@ fn queue_from_best(
         release: next,
         jobs,
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history: vec![History::DownloadQueued { peer }],
     })
+}
+
+fn marks_source_rejected(reason: FailureReason) -> bool {
+    reason.should_failover()
+        && !matches!(
+            reason,
+            FailureReason::PeerOffline | FailureReason::PeerRefusedNonSharer
+        )
+}
+
+fn peer_signals_for_failure(
+    reason: FailureReason,
+    peer: &PeerName,
+    ctx: &Context,
+) -> Vec<PeerSignal> {
+    match reason {
+        FailureReason::PeerOffline => vec![PeerSignal::OfflineSkip {
+            peer: peer.clone(),
+            window_ms: ctx.offline_skip_window_ms,
+        }],
+        FailureReason::PeerRefusedNonSharer => vec![PeerSignal::NonSharerRefusal {
+            peer: peer.clone(),
+            until: ctx
+                .now
+                .plus(Duration::from_millis(ctx.non_sharer_memory_ms)),
+        }],
+        FailureReason::PeerRefused
+        | FailureReason::QueueTimeout
+        | FailureReason::Stalled
+        | FailureReason::TransferLost
+        | FailureReason::SizeCheckFailed
+        | FailureReason::LibraryWrite
+        | FailureReason::EngineUnreachable => Vec::new(),
+    }
 }
 
 /// slskd or the monitor reported a new transfer state.
@@ -183,13 +225,18 @@ pub(crate) fn transfer_observed(
     let mut next = release.clone();
     let mut jobs = Vec::new();
     let mut history = Vec::new();
+    let mut peer_signals = Vec::new();
 
     if let TransferState::Failed(reason) = state
         && reason.should_failover()
     {
-        reject_peer(&mut next, &peer, ctx.now);
+        if marks_source_rejected(*reason) {
+            reject_peer(&mut next, &peer, ctx.now);
+        }
+        peer_signals.extend(peer_signals_for_failure(*reason, &peer, ctx));
         next.transfers.remove(index);
-        match file_for_position(&next, ctx, &position) {
+        let skip = (!marks_source_rejected(*reason)).then_some(&peer);
+        match file_for_position(&next, ctx, &position, skip) {
             Ok((to_peer, remote_path)) => {
                 let transfer_id = transfer_id.clone();
                 next.transfers.push(Transfer {
@@ -224,6 +271,7 @@ pub(crate) fn transfer_observed(
             release: next,
             jobs,
             withdraw: Vec::new(),
+            peer_signals,
             history,
         });
     }
@@ -243,6 +291,7 @@ pub(crate) fn transfer_observed(
         release: next,
         jobs,
         withdraw: Vec::new(),
+        peer_signals,
         history,
     })
 }
@@ -281,6 +330,7 @@ pub(crate) fn track_filed(
         release: next,
         jobs: Vec::new(),
         withdraw: Vec::new(),
+        peer_signals: Vec::new(),
         history: vec![History::TrackFiled {
             position: position.clone(),
         }],
@@ -299,10 +349,12 @@ pub(crate) mod tests {
     use crate::values::{PeerName, Position, ReleaseId, Timestamp, TransferId};
     use crate::{ReleaseBuilder, decide};
 
-    const CTX: Context = Context {
-        now: Timestamp(0),
-        ranking: RankRules::DEFAULT,
-    };
+    fn ctx() -> Context {
+        Context {
+            ranking: RankRules::DEFAULT,
+            ..Context::default()
+        }
+    }
 
     fn release_with_source_on(mut release: Release) -> Release {
         release.hunt = HuntState::Hunting {
@@ -346,7 +398,7 @@ pub(crate) mod tests {
     #[test]
     pub(crate) fn download_best_queues_a_transfer_per_track() {
         let release = release_with_source();
-        let decision = download_best(&release, &CTX).unwrap();
+        let decision = download_best(&release, &ctx()).unwrap();
         assert_eq!(decision.jobs.len(), 3);
         assert!(
             decision
@@ -360,7 +412,7 @@ pub(crate) mod tests {
     #[test]
     pub(crate) fn cherry_pick_queues_only_the_positions_asked() {
         let release = release_with_source();
-        let decision = download_tracks(&release, &[Position("2".into())], &CTX).unwrap();
+        let decision = download_tracks(&release, &[Position("2".into())], &ctx()).unwrap();
         assert_eq!(decision.jobs.len(), 1);
         assert_eq!(decision.release.transfers[0].track, Position("2".into()));
     }
@@ -401,7 +453,7 @@ pub(crate) mod tests {
             &release,
             &TransferId("1:2".into()),
             &TransferState::Failed(FailureReason::Stalled),
-            &CTX,
+            &ctx(),
         )
         .unwrap();
         assert_eq!(decision.release.transfers.len(), 1);
@@ -430,7 +482,7 @@ pub(crate) mod tests {
             .unwrap();
         let release = release_with_source_on(release);
         assert!(matches!(
-            download_tracks(&release, &[Position("2".into())], &CTX),
+            download_tracks(&release, &[Position("2".into())], &ctx()),
             Err(Rejected::TrackNotWanted(_))
         ));
     }
@@ -448,7 +500,7 @@ pub(crate) mod tests {
             &release,
             &TransferId("1:1".into()),
             &TransferState::Completed,
-            &CTX,
+            &ctx(),
         )
         .unwrap();
         assert_eq!(decision.jobs.len(), 1);
@@ -469,7 +521,7 @@ pub(crate) mod tests {
                 position: Position("1".into()),
                 file: FileId(42),
             },
-            &CTX,
+            &ctx(),
         )
         .unwrap();
         assert!(decision.release.transfers.is_empty());

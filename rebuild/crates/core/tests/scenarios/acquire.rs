@@ -125,3 +125,75 @@ fn stalled_track_moves_to_next_source() {
             .any(|entry| matches!(entry, History::FailedOver { .. }))
     );
 }
+
+#[test]
+fn offline_peer_skipped_then_retried() {
+    use std::time::Duration;
+
+    use dss_core::peers::DEFAULT_OFFLINE_SKIP_MS;
+
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
+    w.slskd().offline_downloads_from("flac-full");
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+    assert_eq!(w.view(id).candidates[0].peer.0, "mp3-full");
+
+    w.user().download_tracks(id, &["2"]).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.view(id).candidates[0].peer.0, "mp3-full");
+
+    w.advance(Duration::from_millis(DEFAULT_OFFLINE_SKIP_MS + 1));
+    w.slskd().allow_downloads_from("flac-full");
+    w.user().download_tracks(id, &["3"]).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 3);
+    assert_eq!(view.candidates[0].peer.0, "flac-full");
+}
+
+#[test]
+fn refusal_from_sharers_only_peer() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-sharer").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd().add_peer(
+        FakePeer::new("flac-gatekeeper")
+            .sharing_album(TENDER_BUTTONS, &TRACKS, "flac")
+            .speed(5_000_000),
+    );
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.view(id).candidates[0].peer.0, "flac-gatekeeper");
+
+    w.slskd().refuse_non_sharers_from("flac-gatekeeper");
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 1);
+    assert_eq!(view.candidates[0].peer.0, "flac-sharer");
+    assert_eq!(
+        view.candidates.last().map(|c| c.peer.0.as_str()),
+        Some("flac-gatekeeper")
+    );
+}

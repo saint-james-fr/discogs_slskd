@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use std::collections::HashSet;
 
-use domain::search::RankRules;
 use domain::{
     Catalog, Context, DiscogsId, FetchedRelease, FetchedTrack, FileId, FinishedSearch, FoundBy,
     Input, JobPayload, ListedRelease, MAX_SOURCES, Position, Release, ReleaseBuilder, ReleaseId,
@@ -303,8 +302,7 @@ fn nothing_downloads_without_a_click() {
         .build()
         .unwrap();
     let ctx = Context {
-        now: Timestamp(0),
-        ranking: RankRules::DEFAULT,
+        ..Context::default()
     };
     let hunted = decide(&release, Input::HuntRelease, &ctx).unwrap();
     for job in &hunted.jobs {
@@ -326,7 +324,7 @@ proptest! {
         for (step, input) in inputs.into_iter().enumerate() {
             let ctx = Context {
                 now: Timestamp(i64::try_from(step).unwrap_or_default()),
-                ranking: RankRules::DEFAULT,
+                ..Context::default()
             };
             let search = matches!(input, Input::SearchFinished(_));
             let Ok(decision) = decide(&release, input, &ctx) else { continue };

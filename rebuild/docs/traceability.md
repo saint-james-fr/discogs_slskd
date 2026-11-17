@@ -185,7 +185,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 8.2 Below-floor candidates flagged; bulk refuses them by default | `below_floor_candidates_are_flagged_and_ranked_last` | Scenario + Vue | M2, M3 | flag **covered** (Vue "lists candidates best first, with what each holds and why one ranks low"); refusal comes with bulk download (M3) |
 | 8.3 Contested releases compare up to three columns | `a_contested_release_compares_distinct_sources`, `ComparisonView` | Vue + Golden | M2 | **covered** |
 | 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click`, rollup after hunt | Invariant + Scenario | M2 | **covered** (M3 adds transfer jobs to the invariant match) |
-| 9.1 Offline peers skipped, clock counts only while running | `offline_peer_skipped_then_retried` | Scenario | M3 | planned |
+| 9.1 Offline peers skipped, clock counts only while running | `offline_peer_skipped_then_retried` | Scenario | M3 | **covered** |
 | 9.2 Queue limit and stall limit move to the next source per track | `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source` | Scenario + domain | M3 | **covered** (stall failover; queue limit planned) |
 | 9.3 A release fails only when no source remains for wanted tracks | `release_fails_only_without_sources` | Invariant | M3 | planned |
 | 9.4 Peers that burn their queue rank lower | reputation in ranking | Golden | M3 | planned |
@@ -225,7 +225,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | P10 Discogs data overwrites tags; `Artist - Album/Title.ext` naming | `filing_writes_tags_and_names` | Scenario + Golden | M3 | planned |
 | S2 Files too small for their duration are not filed; suspect sources hidden | `truncated_file_fails_over`, size table | Scenario + Golden | M2, M3 | planned |
 | 8.5 Optional ffmpeg transcode check on suspect files, used in ranking | `transcoded_candidate_ranks_lower`, verdict table | Scenario + Golden | M3 | planned |
-| S4b Peers that refuse non-sharers are remembered and ranked last | `refusal_from_sharers_only_peer` | Scenario | M3 | planned |
+| S4b Peers that refuse non-sharers are remembered and ranked last | `refusal_from_sharers_only_peer` | Scenario | M3 | **covered** |
 | S6 Release timeline, compacted | `timeline_records_attempts`, `timeline_compaction` | Scenario + Vue | M5 | planned |
 | S7 Peer reputation shown as name color, used within a tier | `reputation_ranks_within_tier` | Golden + Vue | M3 | planned |
 | S8 The query that worked is remembered and reused | `remembered_query_comes_first` | Scenario | M2 | **covered** |
