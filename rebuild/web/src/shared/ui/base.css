@@ -19,32 +19,46 @@ body {
   margin: 0;
 }
 
+h1,
+h2,
+h3 {
+  margin: 0;
+}
+
 h1 {
   font-size: var(--font-size-title-1);
-  line-height: var(--line-height-title-1);
   font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-title-1);
 }
 
 h2 {
   font-size: var(--font-size-title-2);
-  line-height: var(--line-height-title-2);
   font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
 }
 
 h3 {
   font-size: var(--font-size-title-3);
-  line-height: var(--line-height-title-3);
   font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-3);
 }
 
 a {
   color: var(--color-link);
 }
 
-/* One focus ring for everything. Text fields add a halo in TextField. */
+/* Controls take the page's type; macOS controls show the arrow, not a hand. */
+button,
+input {
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+/* One focus ring for everything. Text fields add a halo in UiTextField. */
 :focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
 }
 
 @media (prefers-reduced-motion: reduce) {

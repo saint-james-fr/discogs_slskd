@@ -5,7 +5,7 @@ import { releaseKeys } from "@/app/queries";
 import { commands, type StatusDto } from "@/shared/ipc";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiPill from "@/shared/ui/UiPill.vue";
+import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 const status = {
@@ -15,18 +15,19 @@ const status = {
   transferring: { label: "Downloading", tone: "accent" },
   hunting: { label: "Hunting", tone: "info" },
   not_hunted: { label: "Not hunted", tone: "neutral" },
-} as const satisfies Record<StatusDto, { label: string; tone: "neutral" | "accent" | "ok" | "info" }>;
+} as const satisfies Record<StatusDto, { label: string; tone: PillTone }>;
 
 const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => commands.listReleases() });
 </script>
 
 <template>
-  <section class="library">
-    <UiPageHeader title="Library" />
+  <section class="library" aria-labelledby="library-title" :aria-busy="releases.isPending.value">
+    <UiPageHeader title="Library" title-id="library-title" />
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
       v-else-if="releases.isError.value"
       icon="alert"
+      role="alert"
       title="Could not load the library"
       body="The app's store did not answer. Restart the app; if it happens again, the log says why."
     />

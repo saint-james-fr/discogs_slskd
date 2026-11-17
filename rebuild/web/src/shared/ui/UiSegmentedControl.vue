@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string">
-import { computed, useTemplateRef } from "vue";
+import { computed, type ComponentPublicInstance } from "vue";
 
 import type { IconName } from "./icons";
 import UiCount from "./UiCount.vue";
@@ -20,7 +20,11 @@ const { options, label } = defineProps<{
 
 const model = defineModel<T>({ required: true });
 
-const buttons = useTemplateRef<HTMLButtonElement[]>("segment");
+const buttons: (HTMLButtonElement | undefined)[] = [];
+
+const setButton = (index: number) => (element: Element | ComponentPublicInstance | null) => {
+  buttons[index] = element instanceof HTMLButtonElement ? element : undefined;
+};
 
 /** The one segment Tab lands on: the selected one, or the first if the value matches none. */
 const focusable = computed(() =>
@@ -34,11 +38,14 @@ const select = (index: number) => {
   const option = options[index];
   if (option) {
     model.value = option.value;
-    buttons.value?.[index]?.focus();
+    buttons[index]?.focus();
   }
 };
 
 const onKeydown = (event: KeyboardEvent, index: number) => {
+  if (event.metaKey || event.altKey || event.ctrlKey) {
+    return;
+  }
   const last = options.length - 1;
   const target = {
     ArrowRight: index === last ? 0 : index + 1,
@@ -59,7 +66,7 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
   <div class="segmented" role="radiogroup" :aria-label="label">
     <button
       v-for="(option, index) in options"
-      ref="segment"
+      :ref="setButton(index)"
       :key="option.value"
       type="button"
       role="radio"
@@ -81,7 +88,7 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
   display: inline-flex;
   gap: var(--space-2xs);
   padding: var(--space-2xs);
-  border: 0.5px solid var(--color-hairline);
+  border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-sm);
   background-color: var(--color-panel-2);
   box-shadow: var(--shadow-inset);
@@ -98,9 +105,7 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
   border-radius: var(--radius-xs);
   background-color: transparent;
   color: var(--color-fg-2);
-  font: inherit;
   font-size: var(--font-size-callout);
-  cursor: default;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 

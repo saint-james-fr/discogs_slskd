@@ -36,6 +36,30 @@ it("lists releases with their status", async () => {
   unlisten();
 });
 
+it("is a named region that reads as busy while the list loads", async () => {
+  mockCommands({ listReleases: () => new Promise<never>(() => undefined) });
+  const unlisten = await renderLibrary();
+
+  const region = screen.getByRole("region", { name: "Library" });
+  expect(region.getAttribute("aria-busy")).toBe("true");
+  expect(screen.queryByRole("table")).toBeNull();
+  unlisten();
+});
+
+it("alerts when the store does not answer", async () => {
+  mockCommands({
+    listReleases: () => {
+      throw new Error("store closed");
+    },
+  });
+  const unlisten = await renderLibrary();
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not load the library");
+  expect(screen.getByRole("region", { name: "Library" }).getAttribute("aria-busy")).toBe("false");
+  unlisten();
+});
+
 it("says so when there are no releases yet", async () => {
   mockCommands({ listReleases: () => [] });
   const unlisten = await renderLibrary();

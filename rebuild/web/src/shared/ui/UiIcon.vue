@@ -28,7 +28,7 @@ const { size = "md", label } = defineProps<{
   flex-shrink: 0;
   fill: none;
   stroke: currentcolor;
-  stroke-width: 1.75;
+  stroke-width: var(--stroke-icon);
   stroke-linecap: round;
   stroke-linejoin: round;
 }

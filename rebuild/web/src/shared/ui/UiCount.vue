@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+export type CountTone = "neutral" | "accent" | "ok";
+
 const { value, tone = "neutral" } = defineProps<{
   value: number;
-  tone?: "neutral" | "accent" | "ok";
+  tone?: CountTone;
   /** The surrounding label already says the number, so screen readers skip this one. */
   decorative?: boolean;
 }>();

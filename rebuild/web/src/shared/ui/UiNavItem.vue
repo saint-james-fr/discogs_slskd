@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IconName } from "./icons";
-import UiCount from "./UiCount.vue";
+import { shortcutGlyphs } from "./shortcut";
+import UiCount, { type CountTone } from "./UiCount.vue";
 import UiIcon from "./UiIcon.vue";
 import UiKbd from "./UiKbd.vue";
 
@@ -11,10 +12,9 @@ defineProps<{
   href: string;
   current?: boolean;
   count?: number;
-  countTone?: "neutral" | "accent" | "ok";
-  /** In `aria-keyshortcuts` notation (`Meta+1`); `shortcutLabel` is how it's shown (`⌘1`). */
+  countTone?: CountTone;
+  /** In `aria-keyshortcuts` notation (`Meta+1`); shown as macOS glyphs (`⌘1`). */
   shortcut?: string;
-  shortcutLabel?: string;
 }>();
 </script>
 
@@ -27,7 +27,7 @@ defineProps<{
       :value="count"
       :tone="countTone ?? (current ? 'accent' : 'neutral')"
     />
-    <UiKbd v-if="shortcutLabel" class="shortcut" :keys="shortcutLabel" aria-hidden="true" />
+    <UiKbd v-if="shortcut" :keys="shortcutGlyphs(shortcut)" aria-hidden="true" />
   </a>
 </template>
 
@@ -53,16 +53,16 @@ defineProps<{
   font-weight: var(--font-weight-medium);
 }
 
+.glyph {
+  display: inline-flex;
+  color: var(--color-accent);
+}
+
 .label {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.glyph {
-  display: inline-flex;
-  color: var(--color-accent);
 }
 </style>

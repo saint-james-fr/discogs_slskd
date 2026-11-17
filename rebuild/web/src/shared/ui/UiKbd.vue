@@ -13,7 +13,7 @@ defineProps<{
 .kbd {
   display: inline-block;
   padding-inline: var(--space-xs);
-  border: 0.5px solid var(--color-hairline-strong);
+  border: var(--border-hairline) solid var(--color-hairline-strong);
   border-radius: var(--radius-xs);
   color: var(--color-fg-3);
   font-family: var(--font-sans);

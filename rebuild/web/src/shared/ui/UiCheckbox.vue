@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useSplitAttrs } from "./split-attrs";
+import UiVisuallyHidden from "./UiVisuallyHidden.vue";
+
 defineProps<{
   label: string;
   /** Keeps the label for screen readers but doesn't show it, when the row around it already says it. */
@@ -6,13 +9,18 @@ defineProps<{
   disabled?: boolean;
 }>();
 
+defineOptions({ inheritAttrs: false });
+
 const model = defineModel<boolean>({ required: true });
+
+const { root, control } = useSplitAttrs();
 </script>
 
 <template>
-  <label class="checkbox" :data-disabled="disabled ? 'true' : undefined">
-    <input v-model="model" class="box" type="checkbox" :disabled="disabled" />
-    <span class="label" :data-hidden="hideLabel ? 'true' : undefined">{{ label }}</span>
+  <label class="checkbox" :data-disabled="disabled ? 'true' : undefined" v-bind="root">
+    <input v-bind="control" v-model="model" class="box" type="checkbox" :disabled="disabled" />
+    <UiVisuallyHidden v-if="hideLabel">{{ label }}</UiVisuallyHidden>
+    <span v-else>{{ label }}</span>
   </label>
 </template>
 
@@ -32,14 +40,5 @@ const model = defineModel<boolean>({ required: true });
   height: var(--size-icon-md);
   margin: 0;
   accent-color: var(--color-accent);
-}
-
-.label[data-hidden] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 </style>

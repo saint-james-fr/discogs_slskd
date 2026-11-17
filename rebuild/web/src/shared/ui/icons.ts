@@ -1,4 +1,4 @@
-// Line icons on a 24px grid, drawn with a 2px stroke. Each entry is a list of SVG path data.
+// Line icons on a 24px grid; UiIcon draws them with `--stroke-icon`. Each entry is a list of SVG path data.
 const CIRCLE = "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0z";
 
 export const ICON_PATHS = {

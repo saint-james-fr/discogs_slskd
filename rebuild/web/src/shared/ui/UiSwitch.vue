@@ -1,16 +1,29 @@
 <script setup lang="ts">
+import { useSplitAttrs } from "./split-attrs";
+
 defineProps<{
   label: string;
   disabled?: boolean;
 }>();
 
+defineOptions({ inheritAttrs: false });
+
 const model = defineModel<boolean>({ required: true });
+
+const { root, control } = useSplitAttrs();
 </script>
 
 <template>
-  <label class="switch" :data-disabled="disabled ? 'true' : undefined">
-    <span class="label">{{ label }}</span>
-    <input v-model="model" class="track" type="checkbox" role="switch" :disabled="disabled" />
+  <label class="switch" :data-disabled="disabled ? 'true' : undefined" v-bind="root">
+    <span>{{ label }}</span>
+    <input
+      v-bind="control"
+      v-model="model"
+      class="track"
+      type="checkbox"
+      role="switch"
+      :disabled="disabled"
+    />
   </label>
 </template>
 
@@ -19,6 +32,7 @@ const model = defineModel<boolean>({ required: true });
   --track-width: 26px;
   --track-height: 16px;
   --knob-inset: 2px;
+  --knob-size: calc(var(--track-height) - 2 * var(--knob-inset));
 
   display: inline-flex;
   align-items: center;
@@ -47,13 +61,13 @@ const model = defineModel<boolean>({ required: true });
   position: absolute;
   inset-block-start: var(--knob-inset);
   inset-inline-start: var(--knob-inset);
-  width: calc(var(--track-height) - 2 * var(--knob-inset));
-  height: calc(var(--track-height) - 2 * var(--knob-inset));
+  width: var(--knob-size);
+  height: var(--knob-size);
   border-radius: var(--radius-pill);
-  background-color: var(--color-on-accent);
+  background-color: var(--color-knob);
   box-shadow: var(--shadow-sm);
   content: "";
-  transition: transform var(--duration-fast) var(--ease-out);
+  transition: inset-inline-start var(--duration-fast) var(--ease-out);
 }
 
 .track:checked {
@@ -61,10 +75,10 @@ const model = defineModel<boolean>({ required: true });
 }
 
 .track:checked::before {
-  transform: translateX(calc(var(--track-width) - var(--track-height)));
+  inset-inline-start: calc(var(--track-width) - var(--knob-size) - var(--knob-inset));
 }
 
 .track:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-dimmed);
 }
 </style>

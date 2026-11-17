@@ -3,7 +3,7 @@ import { useId } from "vue";
 
 import UiIconButton from "./UiIconButton.vue";
 
-const { compact, expandable, expanded } = defineProps<{
+defineProps<{
   title: string;
   subtitle?: string;
   /** The row whose detail is open next to the list. */
@@ -51,7 +51,7 @@ const detailsId = useId();
         :label="expanded ? 'Hide details' : 'Show details'"
         size="sm"
         :aria-expanded="expanded ? 'true' : 'false'"
-        :aria-controls="detailsId"
+        :aria-controls="expanded ? detailsId : undefined"
         @click="emit('toggle')"
       />
     </div>
@@ -61,7 +61,7 @@ const detailsId = useId();
 
 <style scoped>
 .row {
-  border-bottom: 0.5px solid var(--color-hairline);
+  border-bottom: var(--border-hairline) solid var(--color-hairline);
 }
 
 .line {
@@ -100,10 +100,7 @@ const detailsId = useId();
   padding: 0;
   border: 0;
   background-color: transparent;
-  color: inherit;
-  font: inherit;
   text-align: start;
-  cursor: default;
 }
 
 .title,
@@ -122,12 +119,8 @@ const detailsId = useId();
   font-size: var(--font-size-callout);
 }
 
-.disclosure {
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
 .disclosure[data-expanded] {
-  transform: rotate(90deg);
+  rotate: 90deg;
 }
 
 .details {

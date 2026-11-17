@@ -2,10 +2,10 @@
 import type { IconName } from "./icons";
 import UiIcon from "./UiIcon.vue";
 
-type Tone = "neutral" | "accent" | "ok" | "warn" | "bad" | "info";
+export type PillTone = "neutral" | "accent" | "ok" | "warn" | "bad" | "info";
 
 const { tone = "neutral", icon } = defineProps<{
-  tone?: Tone;
+  tone?: PillTone;
   icon?: IconName;
 }>();
 </script>
@@ -24,7 +24,7 @@ const { tone = "neutral", icon } = defineProps<{
   gap: var(--space-xs);
   padding-block: var(--space-2xs);
   padding-inline: var(--space-md);
-  border: 0.5px solid var(--color-hairline);
+  border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-pill);
   background-color: var(--color-panel-2);
   color: var(--color-fg-2);

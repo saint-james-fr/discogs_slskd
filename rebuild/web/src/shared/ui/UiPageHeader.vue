@@ -1,5 +1,9 @@
 <script setup lang="ts">
-defineProps<{ title: string }>();
+defineProps<{
+  title: string;
+  /** Lets the page name its region after the title (`aria-labelledby`). */
+  titleId?: string;
+}>();
 
 defineSlots<{
   /** Next to the title: what the page is doing right now. */
@@ -9,10 +13,9 @@ defineSlots<{
 </script>
 
 <template>
-  <!-- The header doubles as the window's drag zone, as in native macOS title bars. -->
   <header class="page-header" data-tauri-drag-region>
-    <h1 class="title" data-tauri-drag-region>{{ title }}</h1>
-    <div v-if="$slots.status" class="status"><slot name="status" /></div>
+    <h1 :id="titleId" data-tauri-drag-region>{{ title }}</h1>
+    <div v-if="$slots.status" class="status" data-tauri-drag-region><slot name="status" /></div>
     <div v-if="$slots.actions" class="actions"><slot name="actions" /></div>
   </header>
 </template>
@@ -23,10 +26,6 @@ defineSlots<{
   align-items: center;
   gap: var(--space-lg);
   min-height: var(--size-drag-zone);
-}
-
-.title {
-  margin: 0;
 }
 
 .status {

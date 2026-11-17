@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useId } from "vue";
 
+import { useSplitAttrs } from "./split-attrs";
 import UiIcon from "./UiIcon.vue";
+import UiVisuallyHidden from "./UiVisuallyHidden.vue";
 
 const {
   type = "text",
@@ -17,18 +19,25 @@ const {
   error?: string;
 }>();
 
+defineOptions({ inheritAttrs: false });
+
 const model = defineModel<string>({ required: true });
 
+const { root, control } = useSplitAttrs();
 const id = useId();
 const errorId = `${id}-error`;
 </script>
 
 <template>
-  <div class="field" :data-size="size">
-    <label :for="id" class="label" :data-hidden="hideLabel ? 'true' : undefined">{{ label }}</label>
+  <div class="field" :data-size="size" v-bind="root">
+    <label :for="id" class="label" :data-hidden="hideLabel ? 'true' : undefined">
+      <UiVisuallyHidden v-if="hideLabel">{{ label }}</UiVisuallyHidden>
+      <template v-else>{{ label }}</template>
+    </label>
     <div class="control">
       <UiIcon v-if="type === 'search'" class="leading" name="search" size="sm" />
       <input
+        v-bind="control"
         :id="id"
         v-model="model"
         class="input"
@@ -54,12 +63,7 @@ const errorId = `${id}-error`;
 }
 
 .label[data-hidden] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  display: contents;
 }
 
 .control {
@@ -79,12 +83,11 @@ const errorId = `${id}-error`;
   min-height: var(--size-control-md);
   padding-block: 0;
   padding-inline: var(--space-md);
-  border: 0.5px solid var(--color-hairline-strong);
+  border: var(--border-hairline) solid var(--color-hairline-strong);
   border-radius: var(--radius-sm);
   background-color: var(--color-panel);
   box-shadow: var(--shadow-inset);
-  color: var(--color-fg);
-  font: inherit;
+  appearance: none;
 }
 
 .input::placeholder {
@@ -103,6 +106,10 @@ const errorId = `${id}-error`;
 
 .input[aria-invalid="true"] {
   border-color: var(--color-bad);
+}
+
+.input[aria-invalid="true"]:focus-visible {
+  box-shadow: var(--shadow-invalid-focus);
 }
 
 .field[data-size="sm"] .input {

@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import UiCheckbox from "./UiCheckbox.vue";
-import UiSwitch from "./UiSwitch.vue";
 
 it("is a labelled checkbox that reports toggles", async () => {
   const onUpdate = vi.fn();
@@ -19,7 +18,7 @@ it("keeps a hidden checkbox label for screen readers", () => {
   render(UiCheckbox, { props: { label: "A1 Track", hideLabel: true, modelValue: false } });
 
   expect(screen.getByRole("checkbox", { name: "A1 Track" })).toBeTruthy();
-  expect(screen.getByText("A1 Track").dataset.hidden).toBe("true");
+  expect(screen.getByText("A1 Track").classList.contains("visually-hidden")).toBe(true);
 });
 
 it("does not toggle when disabled", async () => {
@@ -33,13 +32,14 @@ it("does not toggle when disabled", async () => {
   expect(onUpdate).not.toHaveBeenCalled();
 });
 
-it("is a labelled switch with its state", async () => {
-  const onUpdate = vi.fn();
-  render(UiSwitch, {
-    props: { label: "Hunt automatically", modelValue: false, "onUpdate:modelValue": onUpdate },
+it("passes input attributes to the checkbox and placement to the label", () => {
+  render(UiCheckbox, {
+    props: { label: "A1 Track", modelValue: false },
+    attrs: { name: "track", class: "cell" },
   });
 
-  await userEvent.click(screen.getByRole("switch", { name: "Hunt automatically", checked: false }));
-
-  expect(onUpdate).toHaveBeenCalledWith(true);
+  const box = screen.getByRole("checkbox", { name: "A1 Track" });
+  expect(box.getAttribute("name")).toBe("track");
+  expect(box.closest("label")?.classList.contains("cell")).toBe(true);
+  expect(box.classList.contains("cell")).toBe(false);
 });

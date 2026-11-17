@@ -22,6 +22,8 @@ defineSlots<{ default?: () => unknown }>();
 
 <style scoped>
 .empty {
+  --badge-size: 48px;
+
   display: grid;
   justify-items: center;
   gap: var(--space-md);
@@ -32,15 +34,14 @@ defineSlots<{ default?: () => unknown }>();
 .badge {
   display: grid;
   place-items: center;
-  width: calc(2 * var(--size-control-sm));
-  height: calc(2 * var(--size-control-sm));
+  width: var(--badge-size);
+  height: var(--badge-size);
   border-radius: var(--radius-md);
   background-color: var(--color-panel-2);
   color: var(--color-fg-2);
 }
 
 .title {
-  margin: 0;
   font-size: var(--font-size-title-3);
   line-height: var(--line-height-title-3);
 }

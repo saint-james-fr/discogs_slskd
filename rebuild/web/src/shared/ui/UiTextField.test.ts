@@ -22,7 +22,7 @@ it("keeps a hidden label for screen readers on a search field", () => {
 
   const field = screen.getByRole("searchbox", { name: "Search library" });
   expect(field.getAttribute("type")).toBe("search");
-  expect(screen.getByText("Search library").dataset.hidden).toBe("true");
+  expect(screen.getByText("Search library").classList.contains("visually-hidden")).toBe(true);
 });
 
 it("describes an error and marks the field invalid", () => {
@@ -42,4 +42,27 @@ it("has no error state when there is no error", () => {
   const field = screen.getByLabelText("Folder");
   expect(field.hasAttribute("aria-invalid")).toBe(false);
   expect(field.hasAttribute("aria-describedby")).toBe(false);
+});
+
+it("passes input attributes to the input and placement to the wrapper", () => {
+  render(UiTextField, {
+    props: {
+      label: "Discogs token",
+      type: "password",
+      size: "sm",
+      placeholder: "Paste it here",
+      modelValue: "",
+    },
+    attrs: { autocomplete: "off", spellcheck: "false", class: "grow" },
+  });
+
+  const field = screen.getByLabelText("Discogs token");
+  expect(field.getAttribute("type")).toBe("password");
+  expect(field.getAttribute("placeholder")).toBe("Paste it here");
+  expect(field.getAttribute("autocomplete")).toBe("off");
+  expect(field.getAttribute("spellcheck")).toBe("false");
+  expect(field.classList.contains("grow")).toBe(false);
+  const wrapper = field.closest("[data-size]") as HTMLElement;
+  expect(wrapper.dataset.size).toBe("sm");
+  expect(wrapper.classList.contains("grow")).toBe(true);
 });

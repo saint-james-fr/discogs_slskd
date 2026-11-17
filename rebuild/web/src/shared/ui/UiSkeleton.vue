@@ -29,23 +29,22 @@ const { lines = 3, shape = "text" } = defineProps<{
   animation-direction: alternate;
 }
 
-.line:last-child:not(:first-child) {
-  width: 60%;
-}
-
 .skeleton[data-shape="row"] {
   gap: var(--space-2xs);
 }
 
 .skeleton[data-shape="row"] .line {
-  width: auto;
   height: var(--size-row);
   border-radius: var(--radius-sm);
 }
 
+.skeleton[data-shape="text"] .line:last-child:not(:first-child) {
+  width: 60%;
+}
+
 @keyframes skeleton-pulse {
   to {
-    opacity: 0.5;
+    opacity: var(--opacity-dimmed);
   }
 }
 </style>

@@ -6,7 +6,6 @@ const {
   variant = "default",
   size = "md",
   busy,
-  icon,
 } = defineProps<{
   variant?: "default" | "primary" | "danger" | "plain";
   size?: "sm" | "md";
@@ -32,7 +31,8 @@ const onClick = (event: MouseEvent) => {
     :data-variant="variant"
     :data-size="size"
     :disabled="disabled"
-    :aria-busy="busy ? 'true' : undefined"
+    :aria-disabled="busy ? 'true' : undefined"
+    :data-busy="busy ? 'true' : undefined"
     @click="onClick"
   >
     <UiIcon v-if="icon" :name="icon" :size="size === 'sm' ? 'sm' : 'md'" />
@@ -49,35 +49,31 @@ const onClick = (event: MouseEvent) => {
   min-height: var(--size-control-md);
   padding-block: 0;
   padding-inline: var(--space-lg);
-  border: 0.5px solid var(--color-hairline-strong);
+  border: var(--border-hairline) solid transparent;
   border-radius: var(--radius-sm);
   background-color: var(--color-panel);
   box-shadow: var(--shadow-sm);
-  color: var(--color-fg);
-  font: inherit;
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
-  cursor: default;
   transition:
-    transform var(--duration-press) var(--ease-out),
+    scale var(--duration-press) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out);
 }
 
 .button:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-dimmed);
 }
 
-.button:hover:not(:disabled, [aria-busy]) {
+.button[data-busy] {
+  cursor: progress;
+}
+
+.button:hover:enabled:not([data-busy]) {
   background-color: var(--color-panel-2);
 }
 
-.button:active:not(:disabled, [aria-busy]) {
-  transform: scale(0.97);
-}
-
-.button[aria-busy] {
-  cursor: progress;
-  opacity: 0.7;
+.button:active:enabled:not([data-busy]) {
+  scale: 0.97;
 }
 
 .button[data-size="sm"] {
@@ -87,14 +83,13 @@ const onClick = (event: MouseEvent) => {
 }
 
 .button[data-variant="primary"] {
-  border-color: transparent;
   background-color: var(--color-accent-fill);
   color: var(--color-on-accent);
   font-weight: var(--font-weight-semibold);
 }
 
-.button[data-variant="primary"]:hover:not(:disabled, [aria-busy]) {
-  background-color: var(--color-accent);
+.button[data-variant="primary"]:hover:enabled:not([data-busy]) {
+  background-color: var(--color-accent-fill-hover);
 }
 
 .button[data-variant="danger"] {
@@ -104,13 +99,12 @@ const onClick = (event: MouseEvent) => {
 .button[data-variant="plain"] {
   min-height: 0;
   padding-inline: 0;
-  border-color: transparent;
   background-color: transparent;
   box-shadow: none;
   color: var(--color-link);
 }
 
-.button[data-variant="plain"]:hover:not(:disabled, [aria-busy]) {
+.button[data-variant="plain"]:hover:enabled:not([data-busy]) {
   background-color: transparent;
   text-decoration: underline;
 }

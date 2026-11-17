@@ -269,3 +269,18 @@ Every finding of the strict review of the M0 diff was fixed, except three that w
 
 The schema change rode along while 0001 can still change: track retry columns (`attempts`, `next_try_at`,
 `needs_you`) come back with M4's track searches, and release ids no longer get reused (`AUTOINCREMENT`).
+
+## Milestone D review (2026-11-17)
+
+Every finding of the strict review of the design-system diff was fixed. The ones that change how the code is
+guarded:
+
+- **Stylelint expands shorthands.** `border: 1px solid …`, `font: …` and `outline` were slipping past the
+  token-only rule; it now checks each longhand, and fonts, border and stroke widths, outlines and opacity are
+  token-only too.
+- **Tokens must be used and can't be shadowed.** `tokens.test.ts` fails a token nothing references and a
+  component that redeclares a token's name. Tokens without a user yet are † rows in `design-system.md` and arrive
+  with their milestone.
+- **Attributes reach the native control.** Text field, checkbox and switch send everything but `class` and
+  `style` to the `<input>` (`useSplitAttrs`), with a test each.
+- **One test file per primitive**, covering every prop in the primitives table.

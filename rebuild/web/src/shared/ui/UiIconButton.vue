@@ -36,28 +36,28 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
   width: var(--size-control-md);
   height: var(--size-control-md);
   padding: 0;
-  border: 0.5px solid transparent;
+  border: var(--border-hairline) solid transparent;
   border-radius: var(--radius-sm);
   background-color: transparent;
   color: var(--color-fg-2);
-  cursor: default;
   transition:
-    transform var(--duration-press) var(--ease-out),
+    scale var(--duration-press) var(--ease-out),
+    rotate var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out);
 }
 
 .icon-button:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-dimmed);
 }
 
-.icon-button:hover:not(:disabled) {
+.icon-button:hover:enabled {
   background-color: var(--color-hover);
   color: var(--color-fg);
 }
 
-.icon-button:active:not(:disabled) {
+.icon-button:active:enabled {
   background-color: var(--color-pressed);
-  transform: scale(0.97);
+  scale: 0.97;
 }
 
 .icon-button[data-size="sm"] {
@@ -66,7 +66,6 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
 }
 
 .icon-button[data-variant="default"] {
-  border-color: var(--color-hairline-strong);
   background-color: var(--color-panel);
   box-shadow: var(--shadow-sm);
 }

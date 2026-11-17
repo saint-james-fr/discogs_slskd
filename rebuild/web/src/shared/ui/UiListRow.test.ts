@@ -41,6 +41,7 @@ it("asks to expand, and shows its details once expanded", async () => {
   const disclosure = screen.getByRole("button", { name: "Show details" });
   expect(disclosure.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("Tracklist")).toBeNull();
+  expect(disclosure.hasAttribute("aria-controls")).toBe(false);
   await userEvent.click(disclosure);
   expect(onToggle).toHaveBeenCalledOnce();
 
@@ -49,4 +50,15 @@ it("asks to expand, and shows its details once expanded", async () => {
   const open = screen.getByRole("button", { name: "Hide details" });
   expect(open.getAttribute("aria-expanded")).toBe("true");
   expect(document.getElementById(open.getAttribute("aria-controls") ?? "")?.textContent).toBe("Tracklist");
+});
+
+it("puts its leading content outside the select button and can be compact", () => {
+  render(UiListRow, {
+    props: { title: "Tender Buttons", compact: true },
+    slots: { leading: "<input type='checkbox' aria-label='Pick' />" },
+  });
+
+  const main = screen.getByRole("button", { name: "Tender Buttons" });
+  expect(main.contains(screen.getByRole("checkbox", { name: "Pick" }))).toBe(false);
+  expect(main.closest<HTMLElement>("[data-compact]")?.dataset.compact).toBe("true");
 });

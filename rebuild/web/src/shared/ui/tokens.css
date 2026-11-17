@@ -1,12 +1,12 @@
 /* The only file with raw design values. Every token is documented in rebuild/docs/design-system.md;
-   add a token there and here together. Colors are `light-dark(light, dark)` pairs. */
+   add a token there and here together, when the first component uses it. Colors that differ between
+   appearances are `light-dark(light, dark)` pairs. */
 
 :root {
   color-scheme: light dark;
 
   /* Surfaces, back to front. Dark levels sit further apart than light ones on purpose. */
   --color-bg: light-dark(#f5f5f7, #1c1c1e);
-  --color-chrome: light-dark(#ebebed, #2c2c2e);
   --color-panel: light-dark(#fff, #2c2c2e);
   --color-panel-2: light-dark(#f5f5f7, #3a3a3c);
   --color-panel-3: light-dark(#e8e8ed, #48484a);
@@ -16,16 +16,9 @@
   --color-selected: color-mix(in srgb, var(--color-fg) 8%, transparent);
   --color-pressed: color-mix(in srgb, var(--color-fg) 12%, transparent);
 
-  /* Translucent bars and the rail, used with --blur-vibrancy. */
-  --color-vibrancy-rail: color-mix(in srgb, var(--color-chrome) 78%, transparent);
-  --color-vibrancy-bar: color-mix(in srgb, var(--color-panel) 82%, transparent);
-  --color-scrim: color-mix(in srgb, var(--color-bg) 36%, transparent);
-
   /* Lines. Hairlines follow the text color so they work on every surface. */
   --color-hairline: color-mix(in srgb, var(--color-fg) 10%, transparent);
   --color-hairline-strong: color-mix(in srgb, var(--color-fg) 16%, transparent);
-  --color-line: light-dark(#d2d2d7, #3a3a3c);
-  --color-line-strong: light-dark(#c7c7cc, #48484a);
 
   /* Text. --color-fg-2 on --color-panel-3 drops under 4.5:1; use --color-fg-on-raised there. */
   --color-fg: light-dark(#1d1d1f, #f5f5f7);
@@ -37,14 +30,16 @@
   /* Link text, not a fill: the light accent is 4.0:1 on white, so light links take the darker blue. */
   --color-link: light-dark(#0059bc, #0a84ff);
 
-  /* Accent: highlights and interactive elements only, never large areas. */
+  /* Accent: highlights and interactive elements only, never large areas. White text clears 4.5:1 on both
+     fills; it doesn't on --color-accent, which is why buttons don't use it. */
   --color-accent: light-dark(#007aff, #0a84ff);
-  --color-accent-hover: light-dark(#0066d6, #409cff);
   --color-accent-fill: light-dark(#0066d6, #006edc);
+  --color-accent-fill-hover: light-dark(#0059bc, #005bb8);
   --color-accent-soft: light-dark(#e8f2ff, #1a2a3d);
   --color-accent-line: light-dark(#b3d7ff, #2f5f99);
   --color-on-accent: #fff;
   --color-on-accent-soft: light-dark(#0059bc, #64b5ff);
+  --color-knob: #fff;
 
   /* Status tones: text (base), fill (-soft), border (-line). Text is 4.5:1 on its own -soft fill. */
   --color-ok: light-dark(#1f6b44, #6fd39a);
@@ -62,12 +57,12 @@
 
   --color-focus: var(--color-accent);
   --color-focus-halo: color-mix(in srgb, var(--color-accent) 28%, transparent);
+  --color-invalid-halo: color-mix(in srgb, var(--color-bad) 28%, transparent);
 
   /* Type: Apple's macOS scale. Body is 13px. */
   --font-sans:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI Variable Text",
     "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas, monospace;
   --font-size-title-1: 22px;
   --font-size-title-2: 17px;
   --font-size-title-3: 15px;
@@ -80,7 +75,6 @@
   --line-height-body: 18px;
   --line-height-callout: 16px;
   --line-height-caption: 14px;
-  --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
@@ -92,7 +86,6 @@
   --space-md: 8px;
   --space-lg: 12px;
   --space-xl: 16px;
-  --space-2xl: 24px;
   --space-3xl: 32px;
 
   /* Sizes of things, not gaps between them. */
@@ -104,37 +97,30 @@
   --size-icon-lg: 16px;
   --size-row: 52px;
   --size-row-compact: 36px;
-  --size-rail: 272px;
   --size-drag-zone: 50px;
+
+  --border-hairline: 0.5px;
+  --stroke-icon: 1.75;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --opacity-dimmed: 0.5;
 
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 10px;
   --radius-pill: 999px;
 
-  /* Elevation: a 0.5px ring for the edge, then soft spread. Dark mode doubles the shadow opacity. */
+  /* Elevation: a 0.5px ring for the edge, then soft spread, darker in dark mode. */
   --shadow-sm: 0 0 0 0.5px var(--color-hairline), 0 1px 2px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 24%));
-  --shadow-md:
-    0 0 0 0.5px var(--color-hairline-strong), 0 4px 16px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 32%));
-  --shadow-lg:
-    0 0 0 0.5px var(--color-hairline-strong), 0 8px 30px light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%));
   --shadow-inset: inset 0 0.5px 1px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 20%));
   --shadow-focus: 0 0 0 3px var(--color-focus-halo);
-  --blur-vibrancy: saturate(180%) blur(20px);
-
-  --layer-raised: 1;
-  --layer-popover: 50;
-  --layer-sheet: 60;
-  --layer-toast: 70;
+  --shadow-invalid-focus: 0 0 0 3px var(--color-invalid-halo);
 
   /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --duration-press: 100ms;
   --duration-fast: 150ms;
-  --duration-normal: 220ms;
   --duration-pulse: 1400ms;
 }
 
