@@ -50,3 +50,11 @@ bench-list:
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
 verify-release: check bench-claim bench-list
     cargo deny check advisories
+
+# Download the pinned slskd for a target into dist/slskd-<target>/ (checksum-verified).
+fetch-slskd target="darwin-arm64":
+    scripts/fetch-slskd.sh {{ target }}
+
+# The real slskd under the sidecar: start/stop 10x, dies with the app, crash restart, stale reap.
+test-engine: fetch-slskd
+    cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only --no-tests=fail

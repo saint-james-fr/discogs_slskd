@@ -25,6 +25,7 @@ disallowed-methods = [
   { path = "std::fs::remove_file", reason = "file writes live in core::library and core::store" },
   { path = "std::fs::remove_dir_all", reason = "file writes live in core::library and core::store" },
   { path = "std::process::Command::new", reason = "child processes only in core::engine and core::library::ffmpeg" },
+  { path = "tokio::process::Command::new", reason = "child processes only in core::engine and core::library::ffmpeg", allow-invalid = true },
   { path = "std::env::var", reason = "src-tauri startup is the only reader of the environment" },
   { path = "std::env::var_os", reason = "src-tauri startup is the only reader of the environment" },
 ]

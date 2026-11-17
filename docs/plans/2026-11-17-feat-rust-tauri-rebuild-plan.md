@@ -229,6 +229,20 @@ Decided when M2 started (2026-11-17):
   killed after a timeout). A crash restarts it with backoff.
 - **Done when:** an ignored-by-default test (`just test-engine`) starts and stops the real binary ten times with no
   orphan process, and kills the app mid-run to show the sidecar dies with it. If that fails, stop and re-plan.
+- **Done (2026-11-17).** `just test-engine` passes twice in a row (7 tests, about 33 s) with nothing left running.
+  slskd runs under a `/bin/sh` watchdog in its own process group. The watchdog stops it within about 2 s of the
+  app's process disappearing (`kill -9` included); a pid file lets the next start reap a group the watchdog failed
+  to stop. Findings that shape U6:
+  - slskd allows **one instance per login session** (a named mutex in its `Program.cs`, independent of the app dir
+    and the ports). A running slskd, the user's own or today's app's (which outlives quit), blocks the sidecar.
+    The sidecar reports it as `SidecarError::AlreadyRunning`. U6 offers to stop the other one or to connect to it
+    in External mode. Real-binary tests take turns (nextest group `real-slskd`).
+  - slskd prints a refused configuration (missing folder, unwritable folder) and **exits with status 0**. The
+    error carries the end of its output, which U6 turns into the onboarding message.
+  - Without `SLSKD_HTTP_IP_ADDRESS` slskd's API listens on every interface; today's app does not set it. The
+    sidecar binds the API to `127.0.0.1` and sets `SLSKD_NO_VERSION_CHECK`. The Soulseek listen port stays on
+    every interface, as peers must reach it.
+  - Windows needs its own "dies with the app" mechanism (a Job Object) in M6; `core::engine` is unix-only until then.
 
 ### M2-U2. Domain: queries and track matching
 

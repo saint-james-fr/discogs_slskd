@@ -1,0 +1,7 @@
+# slskd allows one instance per login session (a named mutex in its Program.cs), so real-binary tests take turns.
+[test-groups]
+real-slskd = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "binary(engine_sidecar)"
+test-group = "real-slskd"

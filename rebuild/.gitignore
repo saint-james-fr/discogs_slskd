@@ -2,3 +2,4 @@ target/
 data/
 web/dist/
 src-tauri/gen/
+dist/
