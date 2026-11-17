@@ -142,26 +142,26 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | Story | Test that covers it | Kind | Milestone | Status |
 |-------|---------------------|------|-----------|--------|
 | 1.1 A fresh install opens onboarding until it is complete | `opens setup on a fresh install, whatever the address`, `keeps the library closed until setup is finished, then opens it` | Vue | M1 | **covered** |
-| 1.2 Folders: pick, create, native dialog | `fills a folder from the native dialog and saves all three`, `says why a folder can't be used` | Vue | M1 | **covered** |
+| 1.2 Folders: pick, create, native dialog | `fills a folder from the native dialog and saves all three`, `says why a folder can't be used`, `says why the folder picker did not open` | Vue | M1 | **covered** |
 | 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | planned |
-| 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token` | Scenario | M1 | **covered** |
-| 1.5 Preferences: quality floor, auto stages off by default | `starts with the automatic stages off and saves a change at once` | Vue | M1 | **covered** |
+| 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token`, `connects with Enter and clears a refusal once the token is edited`, `says why Discogs could not be disconnected` | Scenario + Vue | M1 | **covered** |
+| 1.5 Preferences: quality floor, auto stages off by default | `starts with the automatic stages off and saves a change at once`, `keeps two quick preference changes, each saved on top of the one before` | Vue | M1 | **covered** |
 | 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | **covered** |
 | 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | planned |
 | 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M2 | planned |
-| 1.9 Secrets never reach the webview | `settings_view_has_no_secrets` | Scenario | M1 | **covered** |
+| 1.9 Secrets never reach the webview | `settings_view_has_no_secrets`, `the_settings_the_webview_gets_have_no_secret_fields` | Scenario + Unit | M1 | **covered** |
 | 2.1 Nothing listens beyond the local machine | `no_network_listener_in_release_build` | Bench (build check) | M2 | planned |
 | 2.2 The bundled slskd is started and stopped by the app | `sidecar_starts_and_stops_with_the_app` | Contract | M2 | planned |
 | 2.3 Menu: engine start/stop, quit, open folders | `menu_actions` | Vue | M5 | planned |
 | 2.4 ffmpeg is bundled; nothing to install | packaged smoke | Bench | M6 | planned |
 | 2.5 Unsigned macOS and Windows builds with data in the platform folder | packaged smoke on both targets | Bench | M6 | planned |
-| 3.1 Incremental sync and enrich at every launch, without blocking (P2) | `launch_sync_adds_only_new_releases` | Scenario | M1 | **covered** |
+| 3.1 Incremental sync and enrich at every launch, without blocking (P2) | `launch_sync_adds_only_new_releases`, `a_sync_that_failed_halfway_is_finished_by_its_retry`, `launch_retries_tracklists_that_never_arrived`, `two_copies_of_a_release_keep_one_date_added` | Scenario | M1 | **covered** |
 | 3.2 A forced full sync finds old additions and refreshes tracklists | `full_sync_walks_every_page`, `full_sync_refreshes_tracklists` | Scenario | M1 | **covered** |
 | 3.3 Releases removed from Discogs are kept | `resync_never_deletes` | Scenario | M1 | **covered** |
 | 3.4 Wantlist synced in the same pass, shown as a scope (P4) | `wantlist_is_a_scope` | Scenario | M1 | **covered** |
 | 3.5 Resync keeps what the user unticked and adds new tracks | `resyncing_keeps_what_the_user_unticked_and_adds_new_tracks` | Scenario | M0 | **covered** |
-| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`, `offers facet counts and asks for what the user picks`, `pages through a long list` | Vue + Store | M1 | **covered** |
-| 4.2 URL is state; Back works | `round-trips every filter through the address`, `keeps the filters in the address, so Back undoes the last one`, `opens from the list and goes back to it as it was` | Vue | M1 | **covered** |
+| 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`, `a_scope_filter_leaves_the_scope_facet_whole`, `status_and_decade_facets_each_ignore_only_their_own_filter`, `offers facet counts and asks for what the user picks`, `keeps a chosen genre or decade selectable when nothing matches it any more`, `pages through a long list`, `moves a page past the end to the last page with releases` | Vue + Store | M1 | **covered** |
+| 4.2 URL is state; Back works | `round-trips every filter through the address`, `keeps the filters in the address, so Back undoes the last one`, `adds one history entry per search, not one per key`, `goes back to the first page when a filter changes`, `goes back through history when it was opened from the list`, `leads back to the list as it was when there is no history to go back through` | Vue | M1 | **covered** |
 | 4.3 Release page with tracklist and Discogs link (P3) | `shows the catalog entry and the tracklist with each track's state`, `opens the release on Discogs in the browser` | Vue | M1 | **covered** |
 | 4.4 Bulk actions on a filter or a selection, offered only when valid | `bulk_hunt_by_filter`, eligibility invariant | Scenario + Invariant | M2, M4 | planned |
 | 4.5 Density toggle | `density_toggle` | Vue | D | planned |
@@ -269,6 +269,36 @@ Every finding of the strict review of the M0 diff was fixed, except three that w
 
 The schema change rode along while 0001 can still change: track retry columns (`attempts`, `next_try_at`,
 `needs_you`) come back with M4's track searches, and release ids no longer get reused (`AUTOINCREMENT`).
+
+## M1 review (2026-11-17)
+
+Every finding of the strict review of the M1 diff was fixed, except two kept on purpose. The ones that change
+behavior:
+
+- **Incremental sync can't skip what a failed sync missed.** Each list keeps a high-water mark of the newest
+  date added it has seen, saved only after the whole list is read. An incremental sync stops at a page with
+  nothing new only once it reaches the mark, so a retry finishes the pages a failed sync never got to. Two
+  copies of one release keep the newest date added, and every launch re-queues tracklists that never arrived.
+- **The Discogs adapter skips an entry it can't read** (with a warning) instead of failing the page, and reads
+  JSON nulls as defaults.
+- **Settings commands run one at a time.** Preferences show a change at once and send it merged onto the latest
+  settings, and a reply only replaces the cache when no other settings command is waiting, so two quick toggles
+  can't undo each other.
+- **The guard opens setup when the settings can't be read**, rather than a shell full of failures.
+- **The library list** moves a page past the end to the last page, reads as busy while a filter loads over the
+  previous rows, keeps a chosen genre or decade selectable at 0, and adds one history entry per search.
+- **Navigation** keeps Back and forward scroll positions, starts a new page at the top, and moves focus to the
+  page title (or the content while it loads). ⌘1 matches the physical key, so it works on AZERTY.
+- **Features can't import each other** (ESLint), so shared pieces live in `shared/` or `app/`.
+- **Errors from the folder picker, the browser and Disconnect show inline** instead of disappearing.
+
+Kept:
+
+- **`DiscogsUnavailable` carries its cause as text, not `#[source]`.** The UI shows the error's `to_string()`,
+  and the cause is the part the user needs. A source chain would print it twice or not at all.
+- **`SecretError` stays a string.** Keychain errors differ by platform and nothing branches on them.
+- **`scrollBehavior` stays** although Vue Router 5 deprecates it: its replacement is still experimental, and by
+  default it keys positions by path, so page 2 of the list would reuse page 1's position.
 
 ## Milestone D review (2026-11-17)
 
