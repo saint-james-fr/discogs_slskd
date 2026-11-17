@@ -84,4 +84,12 @@ impl<S: Slskd> Slskd for EngineSlskd<S> {
     async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {
         self.current()?.delete_search(id).await
     }
+
+    async fn request_download(
+        &self,
+        peer: &domain::PeerName,
+        remote_path: &str,
+    ) -> Result<(), SlskdError> {
+        self.current()?.request_download(peer, remote_path).await
+    }
 }

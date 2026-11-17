@@ -44,6 +44,20 @@ pub enum JobPayload {
         release: ReleaseId,
         transfers: Vec<TransferId>,
     },
+    /// Ask slskd to download one remote file for an existing transfer row.
+    RequestTransfers {
+        release: ReleaseId,
+        transfer: TransferId,
+        peer: crate::values::PeerName,
+        remote_path: String,
+    },
+    /// Move a completed download into the library and file the track.
+    FileTrack {
+        release: ReleaseId,
+        transfer: TransferId,
+        position: Position,
+        remote_path: String,
+    },
     /// Lists the Discogs collection then the wantlist, newest additions first. Incremental stops at the first
     /// page that changes nothing; full walks every page and fetches every known tracklist again. Enqueued by the
     /// app (onboarding, launch, the user), never by `decide`.
@@ -81,6 +95,12 @@ pub enum History {
         found: u32,
         hidden: u32,
     },
+    DownloadQueued {
+        peer: crate::values::PeerName,
+    },
+    TrackFiled {
+        position: Position,
+    },
 }
 
 /// A command that doesn't apply to this release. Nothing is written.
@@ -96,6 +116,12 @@ pub enum Rejected {
     DuplicatePosition(Position),
     #[error("tracklist has a track without a position")]
     BlankPosition,
+    #[error("no source can download the wanted tracks")]
+    NothingToDownload,
+    #[error("the best source is below the quality floor")]
+    BelowQualityFloor,
+    #[error("no transfer {0:?} on this release")]
+    UnknownTransfer(TransferId),
 }
 
 impl Decision {
@@ -124,7 +150,9 @@ impl JobPayload {
             Self::FetchRelease { release, .. }
             | Self::ReleaseSearch { release }
             | Self::TrackSearch { release, .. }
-            | Self::CancelTransfers { release, .. } => Some(*release),
+            | Self::CancelTransfers { release, .. }
+            | Self::RequestTransfers { release, .. }
+            | Self::FileTrack { release, .. } => Some(*release),
             Self::DiscogsSync { .. } => None,
         }
     }

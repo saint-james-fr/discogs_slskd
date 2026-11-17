@@ -1,5 +1,6 @@
 //! Release aggregate and the pure `decide` function. No I/O, no async, no clock.
 
+mod acquire;
 #[cfg(any(test, feature = "testing"))]
 mod builder;
 mod decide;

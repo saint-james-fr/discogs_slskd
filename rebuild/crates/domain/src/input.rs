@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use crate::release::{Catalog, Scope};
+use crate::release::{Catalog, Scope, TransferState};
 use crate::source::Source;
-use crate::values::{DiscogsId, Position, Timestamp};
+use crate::values::{DiscogsId, FileId, Position, Timestamp, TransferId};
 
 /// Everything that can change a release: user commands and observations, one enum.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +17,19 @@ pub enum Input {
     /// Back to not hunted: queued searches are withdrawn, sources already found are kept.
     StopHunt,
     SearchFinished(Box<FinishedSearch>),
+    /// Queue every wanted, missing track from the best ranked source (story 6.2).
+    DownloadBest,
+    /// A transfer monitor observation or a job reporting slskd state.
+    TransferObserved {
+        transfer: TransferId,
+        state: TransferState,
+    },
+    /// The library job finished; the track now holds `file`.
+    TrackFiled {
+        transfer: TransferId,
+        position: Position,
+        file: FileId,
+    },
 }
 
 /// What one search found, already matched to the release (`search::best_match`) but not yet size-checked.

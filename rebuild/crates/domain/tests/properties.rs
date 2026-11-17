@@ -230,7 +230,9 @@ fn assert_no_download_jobs(job: &JobPayload) -> Result<(), TestCaseError> {
         JobPayload::FetchRelease { .. }
         | JobPayload::ReleaseSearch { .. }
         | JobPayload::TrackSearch { .. }
-        | JobPayload::CancelTransfers { .. } => Ok(()),
+        | JobPayload::CancelTransfers { .. }
+        | JobPayload::RequestTransfers { .. }
+        | JobPayload::FileTrack { .. } => Ok(()),
         JobPayload::DiscogsSync { .. } => {
             prop_assert!(false, "decide asked for a Discogs sync");
             Ok(())
@@ -264,6 +266,7 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
             );
         }
         JobPayload::DiscogsSync { .. } => unreachable!("caught by assert_no_download_jobs"),
+        JobPayload::RequestTransfers { .. } | JobPayload::FileTrack { .. } => {}
         JobPayload::CancelTransfers { transfers, .. } => {
             for id in transfers {
                 let transfer = before.transfers.iter().find(|t| &t.id == id);

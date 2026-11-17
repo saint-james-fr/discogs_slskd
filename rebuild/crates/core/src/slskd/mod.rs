@@ -8,6 +8,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::PeerName;
 use domain::search::PeerAnswer;
 
 pub use self::http::HttpSlskd;
@@ -40,6 +41,13 @@ pub trait Slskd: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Vec<PeerAnswer>, SlskdError>> + Send;
 
     fn delete_search(&self, id: &SearchId) -> impl Future<Output = Result<(), SlskdError>> + Send;
+
+    /// Queues one remote file from `peer`. Tests fake an immediate completion; the monitor will poll in the app.
+    fn request_download(
+        &self,
+        peer: &PeerName,
+        remote_path: &str,
+    ) -> impl Future<Output = Result<(), SlskdError>> + Send;
 }
 
 impl<S: Slskd> Slskd for Arc<S> {
@@ -65,6 +73,10 @@ impl<S: Slskd> Slskd for Arc<S> {
 
     async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {
         S::delete_search(self, id).await
+    }
+
+    async fn request_download(&self, peer: &PeerName, remote_path: &str) -> Result<(), SlskdError> {
+        S::request_download(self, peer, remote_path).await
     }
 }
 

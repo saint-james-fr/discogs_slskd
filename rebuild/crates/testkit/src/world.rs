@@ -584,6 +584,11 @@ impl User<'_> {
         self.world.handle(release, Input::StopHunt, Origin::User)
     }
 
+    pub fn download_best(self, release: ReleaseId) -> Result<(), HandleError> {
+        self.world
+            .handle(release, Input::DownloadBest, Origin::User)
+    }
+
     pub fn untick(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
         self.set_wanted(release, position, false)
     }

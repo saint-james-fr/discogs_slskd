@@ -2,6 +2,7 @@
 //! `just scenario <name>` to see its timeline.
 #![cfg(test)]
 
+mod acquire;
 mod collection;
 mod hunt;
 mod onboarding;

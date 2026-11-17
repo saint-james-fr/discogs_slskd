@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::acquire::{download_best, track_filed, transfer_observed};
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{search_finished, search_jobs, stop_hunt};
 use crate::input::{FetchedRelease, Input, ListedRelease};
@@ -16,6 +17,15 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::HuntRelease => hunt(release, ctx),
         Input::StopHunt => Ok(stop_hunt(release)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
+        Input::DownloadBest => download_best(release, ctx),
+        Input::TransferObserved { transfer, state } => {
+            transfer_observed(release, &transfer, &state, ctx)
+        }
+        Input::TrackFiled {
+            transfer,
+            position,
+            file,
+        } => track_filed(release, &transfer, &position, file),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));
@@ -337,6 +347,11 @@ mod tests {
             Input::SearchFinished(_) => {
                 crate::hunting::tests::release_search_keeps_clean_sources_and_searches_uncovered_tracks
             }
+            Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
+            Input::TransferObserved { .. } => {
+                crate::acquire::tests::a_completed_transfer_queues_filing
+            }
+            Input::TrackFiled { .. } => crate::acquire::tests::filing_marks_the_track,
         }
     }
 
@@ -357,6 +372,16 @@ mod tests {
                 typed: false,
                 sources: Vec::new(),
             })),
+            Input::DownloadBest,
+            Input::TransferObserved {
+                transfer: "1:1".into(),
+                state: TransferState::Completed,
+            },
+            Input::TrackFiled {
+                transfer: "1:1".into(),
+                position: "1".into(),
+                file: FileId(1),
+            },
         ];
         for input in &inputs {
             table_test_for(input)();

@@ -1,0 +1,48 @@
+//! M3: hunt → download best → filed (story 6.2, traceability `full_album_filed`).
+
+use domain::{JobPayload, ReleaseStatus};
+use dss_testkit::{FakePeer, World, release};
+
+const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
+const TRACKS: [&str; 3] = ["Track 1", "Track 2", "Track 3"];
+
+#[test]
+fn full_album_filed() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(
+        w.view(id).summary.rollup.status(),
+        ReleaseStatus::CandidatesFound
+    );
+
+    w.user().download_best(id).unwrap();
+    let ran = w.run_until_idle();
+    assert_eq!(ran.len(), 6, "three queue jobs, three file jobs");
+    assert!(
+        ran.iter()
+            .filter(|job| matches!(job, JobPayload::RequestTransfers { .. }))
+            .count()
+            == 3
+    );
+    assert!(
+        ran.iter()
+            .filter(|job| matches!(job, JobPayload::FileTrack { .. }))
+            .count()
+            == 3
+    );
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.status(), ReleaseStatus::Complete);
+    assert_eq!(view.summary.rollup.filed, 3);
+    assert_eq!(view.summary.rollup.wanted_missing, 0);
+    assert!(view.tracks.iter().all(|track| track.outcome.is_filed()));
+}

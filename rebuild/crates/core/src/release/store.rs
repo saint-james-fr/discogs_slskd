@@ -519,3 +519,13 @@ fn transfer_from_row(row: &Row<'_>) -> Result<Transfer, StoreError> {
         state,
     })
 }
+
+/// The next library file id: tracks store their filed copy only, and ids are unique across releases.
+pub(crate) fn next_file_id(conn: &Connection) -> Result<FileId, StoreError> {
+    let next: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(filed_file_id), 0) + 1 FROM tracks",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(FileId(next))
+}

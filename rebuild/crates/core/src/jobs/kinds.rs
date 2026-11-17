@@ -51,12 +51,12 @@ pub(super) const SLOT_GROUPS: [SlotGroup; 3] = [
 /// The release whose search activity reads differently while this job waits or runs.
 pub(super) fn shown_on(payload: &JobPayload) -> Option<ReleaseId> {
     match payload {
-        JobPayload::ReleaseSearch { release } | JobPayload::TrackSearch { release, .. } => {
-            Some(*release)
-        }
-        JobPayload::FetchRelease { .. }
-        | JobPayload::CancelTransfers { .. }
-        | JobPayload::DiscogsSync { .. } => None,
+        JobPayload::ReleaseSearch { release }
+        | JobPayload::TrackSearch { release, .. }
+        | JobPayload::CancelTransfers { release, .. }
+        | JobPayload::RequestTransfers { release, .. }
+        | JobPayload::FileTrack { release, .. } => Some(*release),
+        JobPayload::FetchRelease { .. } | JobPayload::DiscogsSync { .. } => None,
     }
 }
 
@@ -84,6 +84,18 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             slot_group: TRANSFER,
             serial_key: Some(format!("transfers:{}", release.0)),
             dedupe_key: None,
+            max_attempts: 5,
+        },
+        JobPayload::RequestTransfers { transfer, .. } => JobMeta {
+            slot_group: TRANSFER,
+            serial_key: Some(format!("transfer:{}", transfer.0)),
+            dedupe_key: Some(format!("request-transfer:{}", transfer.0)),
+            max_attempts: 5,
+        },
+        JobPayload::FileTrack { transfer, .. } => JobMeta {
+            slot_group: TRANSFER,
+            serial_key: Some(format!("transfer:{}", transfer.0)),
+            dedupe_key: Some(format!("file-track:{}", transfer.0)),
             max_attempts: 5,
         },
         // Separate keys: a full sync asked for while an incremental one is queued must not be swallowed by it.
@@ -126,6 +138,18 @@ mod tests {
             JobPayload::CancelTransfers {
                 release: ReleaseId(1),
                 transfers: Vec::new(),
+            },
+            JobPayload::RequestTransfers {
+                release: ReleaseId(1),
+                transfer: domain::TransferId("t1".into()),
+                peer: domain::PeerName("peer".into()),
+                remote_path: String::new(),
+            },
+            JobPayload::FileTrack {
+                release: ReleaseId(1),
+                transfer: domain::TransferId("t1".into()),
+                position: "1".into(),
+                remote_path: String::new(),
             },
             JobPayload::DiscogsSync { full: true },
         ];

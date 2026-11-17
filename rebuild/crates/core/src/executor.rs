@@ -11,6 +11,7 @@ use crate::search::{SearchTuning, run_search};
 use crate::settings::read_settings;
 use crate::slskd::Slskd;
 use crate::store::StoreError;
+use crate::transfer::{run_file_track, run_request_transfer};
 
 /// Runs every job kind against the ports: the one place a payload meets I/O. A job's result goes back
 /// through `handle`, which decides against the state at that time.
@@ -103,7 +104,10 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 )
                 .await
             }
-            // Only `decide` queues it, for a transfer it is giving up on, and nothing transfers before M3.
+            JobPayload::RequestTransfers { .. } => {
+                run_request_transfer(&self.app, &*self.slskd, &job, &job.payload).await
+            }
+            JobPayload::FileTrack { .. } => run_file_track(&self.app, &job, &job.payload).await,
             JobPayload::CancelTransfers { .. } => Ok(()),
         }
     }

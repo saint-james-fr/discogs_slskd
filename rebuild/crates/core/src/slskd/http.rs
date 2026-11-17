@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use domain::PeerName;
 use domain::search::PeerAnswer;
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use reqwest::{Client, Method, Response, StatusCode, Url};
@@ -189,5 +190,15 @@ impl Slskd for HttpSlskd {
         self.send(Method::DELETE, &["searches", id.as_str()], None, &what)
             .await
             .map(drop)
+    }
+
+    async fn request_download(
+        &self,
+        _peer: &PeerName,
+        _remote_path: &str,
+    ) -> Result<(), SlskdError> {
+        Err(SlskdError::Refused(
+            "transfer enqueue is not wired on HttpSlskd yet".into(),
+        ))
     }
 }

@@ -14,6 +14,7 @@ pub mod slskd;
 pub mod store;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod transfer;
 
 pub use app::{App, Notice};
 pub use executor::Executor;

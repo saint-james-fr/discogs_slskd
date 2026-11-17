@@ -461,4 +461,9 @@ impl Slskd for FakeSlskd {
             .map(drop)
             .ok_or_else(|| SlskdError::NotFound(format!("search {id}")))
     }
+
+    async fn request_download(&self, peer: &PeerName, remote_path: &str) -> Result<(), SlskdError> {
+        drop(self.begin(format!("download {} {}", peer.0, remote_path))?);
+        Ok(())
+    }
 }
