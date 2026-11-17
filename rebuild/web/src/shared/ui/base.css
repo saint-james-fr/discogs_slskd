@@ -1,0 +1,60 @@
+/* Element defaults. Primitives style themselves; this file only sets what every page inherits. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--font-size-title-1);
+  line-height: var(--line-height-title-1);
+  font-weight: var(--font-weight-bold);
+}
+
+h2 {
+  font-size: var(--font-size-title-2);
+  line-height: var(--line-height-title-2);
+  font-weight: var(--font-weight-semibold);
+}
+
+h3 {
+  font-size: var(--font-size-title-3);
+  line-height: var(--line-height-title-3);
+  font-weight: var(--font-weight-semibold);
+}
+
+a {
+  color: var(--color-link);
+}
+
+/* One focus ring for everything. Text fields add a halo in TextField. */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* stylelint-disable scale-unlimited/declaration-strict-value -- reduced motion overrides every token */
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    /* stylelint-enable scale-unlimited/declaration-strict-value */
+    animation-iteration-count: 1 !important;
+  }
+}

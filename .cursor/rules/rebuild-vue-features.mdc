@@ -12,6 +12,6 @@ alwaysApply: false
 - Only `shared/ipc` talks to Tauri; nothing imports the generated bindings directly.
 - Cache invalidation lives in one module (`notice → query keys`), typed exhaustively over `Notice["kind"]`.
 - No polling (`setInterval` is banned): the backend sends notices.
-- Styling: tokens and primitives from `shared/ui` only. Stylelint rejects raw colors, spacing, radii and font sizes
-  outside `shared/ui/tokens.css`. Feature CSS is layout only.
+- Styling: tokens and primitives from `shared/ui` only; feature CSS is layout only. Details in the
+  `rebuild-design-tokens` rule and `rebuild/docs/design-system.md`.
 - `type` not `interface`, no `enum`, exhaustive switches.

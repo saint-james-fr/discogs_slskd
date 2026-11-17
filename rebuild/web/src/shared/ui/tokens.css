@@ -1,5 +1,146 @@
-/* Placeholder until the design pass (milestone D) formalizes today's tokens. */
+/* The only file with raw design values. Every token is documented in rebuild/docs/design-system.md;
+   add a token there and here together. Colors are `light-dark(light, dark)` pairs. */
+
 :root {
-  --color-text: #1d1d1f;
-  --space-4: 16px;
+  color-scheme: light dark;
+
+  /* Surfaces, back to front. Dark levels sit further apart than light ones on purpose. */
+  --color-bg: light-dark(#f5f5f7, #1c1c1e);
+  --color-chrome: light-dark(#ebebed, #2c2c2e);
+  --color-panel: light-dark(#fff, #2c2c2e);
+  --color-panel-2: light-dark(#f5f5f7, #3a3a3c);
+  --color-panel-3: light-dark(#e8e8ed, #48484a);
+
+  /* State overlays on any surface. */
+  --color-hover: color-mix(in srgb, var(--color-fg) 4%, transparent);
+  --color-selected: color-mix(in srgb, var(--color-fg) 8%, transparent);
+  --color-pressed: color-mix(in srgb, var(--color-fg) 12%, transparent);
+
+  /* Translucent bars and the rail, used with --blur-vibrancy. */
+  --color-vibrancy-rail: color-mix(in srgb, var(--color-chrome) 78%, transparent);
+  --color-vibrancy-bar: color-mix(in srgb, var(--color-panel) 82%, transparent);
+  --color-scrim: color-mix(in srgb, var(--color-bg) 36%, transparent);
+
+  /* Lines. Hairlines follow the text color so they work on every surface. */
+  --color-hairline: color-mix(in srgb, var(--color-fg) 10%, transparent);
+  --color-hairline-strong: color-mix(in srgb, var(--color-fg) 16%, transparent);
+  --color-line: light-dark(#d2d2d7, #3a3a3c);
+  --color-line-strong: light-dark(#c7c7cc, #48484a);
+
+  /* Text. --color-fg-2 on --color-panel-3 drops under 4.5:1; use --color-fg-on-raised there. */
+  --color-fg: light-dark(#1d1d1f, #f5f5f7);
+  --color-fg-2: light-dark(#5f5f64, #a8a8ad);
+  --color-fg-3: light-dark(#86868b, #8e8e93);
+  --color-fg-on-raised: light-dark(#5c5c61, #c7c7cc);
+  --color-placeholder: light-dark(#6e6e73, #aeaeb2);
+
+  /* Link text, not a fill: the light accent is 4.0:1 on white, so light links take the darker blue. */
+  --color-link: light-dark(#0059bc, #0a84ff);
+
+  /* Accent: highlights and interactive elements only, never large areas. */
+  --color-accent: light-dark(#007aff, #0a84ff);
+  --color-accent-hover: light-dark(#0066d6, #409cff);
+  --color-accent-fill: light-dark(#0066d6, #006edc);
+  --color-accent-soft: light-dark(#e8f2ff, #1a2a3d);
+  --color-accent-line: light-dark(#b3d7ff, #2f5f99);
+  --color-on-accent: #fff;
+  --color-on-accent-soft: light-dark(#0059bc, #64b5ff);
+
+  /* Status tones: text (base), fill (-soft), border (-line). Text is 4.5:1 on its own -soft fill. */
+  --color-ok: light-dark(#1f6b44, #6fd39a);
+  --color-ok-soft: light-dark(#e7f4ec, #10251a);
+  --color-ok-line: light-dark(#bbe0ca, #205134);
+  --color-warn: light-dark(#7d5200, #f0c05a);
+  --color-warn-soft: light-dark(#fdf3dd, #2a2110);
+  --color-warn-line: light-dark(#eed8a4, #55431a);
+  --color-bad: light-dark(#a8352a, #ff8178);
+  --color-bad-soft: light-dark(#fcebe9, #2b1514);
+  --color-bad-line: light-dark(#f0c2bb, #5c2824);
+  --color-info: light-dark(#44567a, #9fb2da);
+  --color-info-soft: light-dark(#edf1f8, #192132);
+  --color-info-line: light-dark(#c6d2e7, #35486c);
+
+  --color-focus: var(--color-accent);
+  --color-focus-halo: color-mix(in srgb, var(--color-accent) 28%, transparent);
+
+  /* Type: Apple's macOS scale. Body is 13px. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI Variable Text",
+    "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --font-size-title-1: 22px;
+  --font-size-title-2: 17px;
+  --font-size-title-3: 15px;
+  --font-size-body: 13px;
+  --font-size-callout: 12px;
+  --font-size-caption: 11px;
+  --line-height-title-1: 28px;
+  --line-height-title-2: 22px;
+  --line-height-title-3: 20px;
+  --line-height-body: 18px;
+  --line-height-callout: 16px;
+  --line-height-caption: 14px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Spacing: a 4px grid with the 2px and 6px steps macOS controls use. */
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+
+  /* Sizes of things, not gaps between them. */
+  --size-control-sm: 24px;
+  --size-control-md: 28px;
+  --size-control-pad-x: 10px;
+  --size-icon-sm: 12px;
+  --size-icon-md: 14px;
+  --size-icon-lg: 16px;
+  --size-row: 52px;
+  --size-row-compact: 36px;
+  --size-rail: 272px;
+  --size-drag-zone: 50px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* Elevation: a 0.5px ring for the edge, then soft spread. Dark mode doubles the shadow opacity. */
+  --shadow-sm: 0 0 0 0.5px var(--color-hairline), 0 1px 2px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 24%));
+  --shadow-md:
+    0 0 0 0.5px var(--color-hairline-strong), 0 4px 16px light-dark(rgb(0 0 0 / 10%), rgb(0 0 0 / 32%));
+  --shadow-lg:
+    0 0 0 0.5px var(--color-hairline-strong), 0 8px 30px light-dark(rgb(0 0 0 / 14%), rgb(0 0 0 / 40%));
+  --shadow-inset: inset 0 0.5px 1px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 20%));
+  --blur-vibrancy: saturate(180%) blur(20px);
+
+  --layer-raised: 1;
+  --layer-popover: 50;
+  --layer-sheet: 60;
+  --layer-toast: 70;
+
+  /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-press: 100ms;
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+}
+
+/* No attribute follows the system. Settings (M5) sets it to force one appearance. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }

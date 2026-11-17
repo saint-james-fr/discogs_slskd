@@ -1,0 +1,257 @@
+# Design system
+
+The rebuild keeps today's design language: a macOS-native utility, 13px body text, quiet chrome, accent color
+only on what you can act on. It doesn't chase today's pixels. Screens change (tracklists, expandable Hunt rows,
+palette search), so the target is today's look made explicit: **tokens** for every raw value, **primitives** for
+every repeated control, and features that only lay primitives out.
+
+There is no gallery tool. This document and the code in `web/src/shared/ui/` are the reference.
+
+## Rules
+
+- **Raw values live in one file.** `web/src/shared/ui/tokens.css` is the only place a color, size, radius,
+  shadow, weight, z-index or timing is written as a literal. Stylelint fails anything else (`just check`).
+- **Every `var(--…)` resolves.** `tokens.test.ts` fails a file that references a token `tokens.css` doesn't
+  declare. Today's app has ten such dangling references (`--type-title-sm`, `--radius-md`, `--danger-text`, …);
+  the five without a fallback silently do nothing.
+- **Primitives own their CSS.** A feature component composes primitives and writes layout only: `display`,
+  `grid-*`, `gap`, `padding`, widths. If a feature needs a new look, that's a new primitive or a new variant.
+- **Element defaults live in `base.css`.** Box sizing, page font and colors, headings, links, the focus ring and
+  reduced motion. Nothing else is global: no utility classes, no shared stylesheets.
+- **Both appearances are designed.** Every color is a `light-dark()` pair. Dark surfaces sit further apart than
+  light ones and status colors are brighter, rather than inverted.
+
+### Adding a token
+
+Add it to `tokens.css` and to the table below in the same commit, with its use. A token that exists for one
+component belongs in that component as a local custom property, not here.
+
+## Tokens
+
+The *Today* column is the name in today's `web/src/tokens.css` or `macos-native.css`, so ports can be read side
+by side. Today's legacy aliases (`--text`, `--muted`, `--surface`, `--success`, …) have no equivalent: each maps to
+the token in its row.
+
+### Surfaces
+
+| Token | Light | Dark | Use | Today |
+|---|---|---|---|---|
+| `--color-bg` | `#f5f5f7` | `#1c1c1e` | Window background | `--bg`, `--page-bg` |
+| `--color-chrome` | `#ebebed` | `#2c2c2e` | Rail and title area (under vibrancy) | `--chrome` |
+| `--color-panel` | `#fff` | `#2c2c2e` | Content surfaces: lists, sheets, cards | `--panel`, `--surface` |
+| `--color-panel-2` | `#f5f5f7` | `#3a3a3c` | A surface inside a panel | `--panel-2`, `--hover` |
+| `--color-panel-3` | `#e8e8ed` | `#48484a` | Raised fills: counts, selected segment track | `--panel-3` |
+| `--color-hover` | fg 4% | fg 4% | Hover overlay on any surface | `--surface-hover` |
+| `--color-selected` | fg 8% | fg 8% | Selected row or nav item | `--surface-active` |
+| `--color-pressed` | fg 12% | fg 12% | Pressed overlay | `--surface-pressed` |
+| `--color-vibrancy-rail` | chrome 78% | chrome 78% | Rail background, with `--blur-vibrancy` | `--vibrancy-rail` |
+| `--color-vibrancy-bar` | panel 82% | panel 82% | Floating bars, sheets, toasts | `--vibrancy-bar` |
+| `--color-scrim` | bg 36% | bg 36% | Behind a sheet | `--modal-scrim` |
+
+### Lines
+
+| Token | Light | Dark | Use | Today |
+|---|---|---|---|---|
+| `--color-hairline` | fg 10% | fg 10% | Default divider and control edge | `--hairline` |
+| `--color-hairline-strong` | fg 16% | fg 16% | Input edges, segment edges | `--hairline-strong` |
+| `--color-line` | `#d2d2d7` | `#3a3a3c` | Opaque divider where a hairline would vanish | `--line`, `--border` |
+| `--color-line-strong` | `#c7c7cc` | `#48484a` | Opaque strong divider | `--line-2`, `--border-strong` |
+
+Today's `--line-3` is unused and isn't carried over.
+
+### Text
+
+| Token | Light | Dark | Use | Today |
+|---|---|---|---|---|
+| `--color-fg` | `#1d1d1f` | `#f5f5f7` | Primary text | `--fg`, `--text` |
+| `--color-fg-2` | `#5f5f64` | `#a8a8ad` | Secondary text, metadata | `--fg-2`, `--muted` |
+| `--color-fg-3` | `#86868b` | `#8e8e93` | Tertiary text: disabled labels, hints. Large or non-essential text only | `--fg-3` |
+| `--color-fg-on-raised` | `#5c5c61` | `#c7c7cc` | Secondary text on `--color-panel-3` (`--color-fg-2` drops under 4.5:1 there) | `--fg-on-raised` |
+| `--color-placeholder` | `#6e6e73` | `#aeaeb2` | Input placeholders | `--placeholder` |
+| `--color-link` | `#0059bc` | `#0a84ff` | Link text (the light accent is only 4.0:1 on white) | `--link` |
+
+### Accent
+
+| Token | Light | Dark | Use | Today |
+|---|---|---|---|---|
+| `--color-accent` | `#007aff` | `#0a84ff` | Selected state, focus, progress, toggles | `--accent`, `--accent-text` |
+| `--color-accent-hover` | `#0066d6` | `#409cff` | Accent hover | `--accent-hi` |
+| `--color-accent-fill` | `#0066d6` | `#006edc` | Primary button fill (white text clears 4.5:1) | `--accent-button` |
+| `--color-accent-soft` | `#e8f2ff` | `#1a2a3d` | Selected rail item, accent pill fill | `--accent-soft`, `--accent-bg` |
+| `--color-accent-line` | `#b3d7ff` | `#2f5f99` | Accent pill border | `--accent-line`, `--accent-border` |
+| `--color-on-accent` | `#fff` | `#fff` | Text on `--color-accent-fill` | `--on-accent` |
+| `--color-on-accent-soft` | `#0059bc` | `#64b5ff` | Text on `--color-accent-soft` | `--accent-on-soft` |
+
+### Status tones
+
+Each tone has text (base), fill (`-soft`) and border (`-line`); the text is 4.5:1 on its own fill. Tones carry
+meaning, so a tone is never the only signal: pills always have a label.
+
+| Tone | Text light / dark | Fill light / dark | Border light / dark | Means | Today |
+|---|---|---|---|---|---|
+| `ok` | `#1f6b44` / `#6fd39a` | `#e7f4ec` / `#10251a` | `#bbe0ca` / `#205134` | In the library, done | `--ok`, `--success*` |
+| `warn` | `#7d5200` / `#f0c05a` | `#fdf3dd` / `#2a2110` | `#eed8a4` / `#55431a` | Needs a look, below floor | `--warn`, `--warning*` |
+| `bad` | `#a8352a` / `#ff8178` | `#fcebe9` / `#2b1514` | `#f0c2bb` / `#5c2824` | Failed, refused | `--bad`, `--danger*` |
+| `info` | `#44567a` / `#9fb2da` | `#edf1f8` / `#192132` | `#c6d2e7` / `#35486c` | Waiting, queued | `--info`, `--pill-waiting*` |
+
+Today's `--pill-candidates*` (a second blue-grey, close to `info`) is dropped: "has candidates" uses the
+accent tone. Today's 7 pill tones become `neutral`, `accent`, `ok`, `warn`, `bad`, `info` (see `Pill`).
+
+### Focus
+
+| Token | Value | Use |
+|---|---|---|
+| `--color-focus` | `--color-accent` | The focus ring: 2px solid, 2px offset, on every focusable element (`base.css`) |
+| `--color-focus-halo` | accent 28% | The 3px halo text fields add around their edge |
+
+Today has five focus styles (a neutral grey ring for buttons, accent rings for rail links and chips, a grey halo
+for inputs). The rebuild has one, in the accent color, like macOS.
+
+### Type
+
+| Token | Value | Line height token | Value | Use |
+|---|---|---|---|---|
+| `--font-size-title-1` | 22px | `--line-height-title-1` | 28px | Page title (`h1`) |
+| `--font-size-title-2` | 17px | `--line-height-title-2` | 22px | Section title (`h2`), sheet title |
+| `--font-size-title-3` | 15px | `--line-height-title-3` | 20px | Group title (`h3`), release name on its page |
+| `--font-size-body` | 13px | `--line-height-body` | 18px | Everything by default |
+| `--font-size-callout` | 12px | `--line-height-callout` | 16px | Small controls, pills, table metadata |
+| `--font-size-caption` | 11px | `--line-height-caption` | 14px | Counts, keyboard hints, rail section labels |
+
+`--font-sans` is the system stack (SF Pro on macOS, Segoe UI Variable on Windows); `--font-mono` the system
+monospace. Weights: `--font-weight-regular` 400, `-medium` 500, `-semibold` 600, `-bold` 700. Today's 550, 560,
+620 and 650 round to the nearest of these. Today's 14px (20 uses) becomes body or title-3 depending on whether
+it's text or a heading; 10px, 16px and 18px go the same way.
+
+### Spacing
+
+A 4px grid with the 2px and 6px steps macOS controls use. Today's code already uses these values for 80% of its
+gaps and paddings.
+
+| Token | Value | Typical use |
+|---|---|---|
+| `--space-2xs` | 2px | Segment track inset, pill vertical padding |
+| `--space-xs` | 4px | Inside compact controls, icon-to-count |
+| `--space-sm` | 6px | Icon-to-label, between segments |
+| `--space-md` | 8px | Between controls in a toolbar, list cell padding |
+| `--space-lg` | 12px | Button horizontal padding, between groups |
+| `--space-xl` | 16px | Page padding, between sections |
+| `--space-2xl` | 24px | Between page regions |
+| `--space-3xl` | 32px | Empty state padding |
+
+Today's 10px (75 uses) is mostly the compact control's horizontal padding, which is `--size-control-pad-x`;
+elsewhere it rounds to 8 or 12. Today's 14px rounds to 12 or 16.
+
+### Sizes
+
+| Token | Value | Use | Today |
+|---|---|---|---|
+| `--size-control-sm` | 24px | Compact buttons, segments, toolbar fields | `--control-h` |
+| `--size-control-md` | 28px | Standard buttons and text fields | `--control-h-md` |
+| `--size-control-pad-x` | 10px | Horizontal padding in compact controls | `--control-pad-x` |
+| `--size-icon-sm` | 12px | Icons inside pills and segments | — |
+| `--size-icon-md` | 14px | Rail, toolbar and field icons | — |
+| `--size-icon-lg` | 16px | Standalone icon buttons | — |
+| `--size-row` | 52px | List row (release, candidate, transfer) | `--row-h` |
+| `--size-row-compact` | 36px | List row in compact density | — |
+| `--size-rail` | 272px | Rail width | `--rail` |
+| `--size-drag-zone` | 50px | Window drag area at the top | `--shell-drag-h` |
+
+Today's list column widths (`--col-*`) are layout, so they move to the list feature that uses them. Today's
+coarse-pointer overrides (32/36px controls on touch screens) are dropped: the rebuild is a desktop app.
+
+### Radius, elevation, layers
+
+| Token | Value | Use | Today |
+|---|---|---|---|
+| `--radius-xs` | 4px | Counts, keyboard hints, small badges | literal 4px, 3px, 2px |
+| `--radius-sm` | 6px | Buttons, fields, segments, rail items | `--r-sm` |
+| `--radius-md` | 8px | Cards, popovers, list containers | `--r-md` |
+| `--radius-lg` | 10px | Sheets | `--r-lg` |
+| `--radius-pill` | 999px | Pills | literal 999px |
+| `--shadow-sm` | ring + 1px soft | Selected segment, primary button, cards | `--shadow-sm` |
+| `--shadow-md` | ring + 4px/16px | Popovers, menus | `--shadow-md`, `--shadow-popover` |
+| `--shadow-lg` | ring + 8px/30px | Sheets, toasts | `--shadow-lg` |
+| `--shadow-inset` | inset 0.5px | Recessed fields, segment track | literal |
+| `--blur-vibrancy` | `saturate(180%) blur(20px)` | Rail, floating bars, sheets, toasts | literal (16–24px) |
+| `--layer-raised` | 1 | Sticky headers inside a list | literal |
+| `--layer-popover` | 50 | Popovers and menus | literal |
+| `--layer-sheet` | 60 | Sheets and their scrim | literal |
+| `--layer-toast` | 70 | Toasts, above everything | literal |
+
+Every shadow starts with a 0.5px hairline ring, which gives macOS edges without a visible border. Dark mode
+doubles the spread's opacity, since shadows read less against dark surfaces. Today's shadows use the same black
+in both modes.
+
+### Motion
+
+| Token | Value | Use |
+|---|---|---|
+| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | Things appearing: popovers, toasts, rows expanding |
+| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Things moving on screen |
+| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Sheets and side panels |
+| `--duration-press` | 100ms | Press feedback (`scale(0.97)`) |
+| `--duration-fast` | 150ms | Hover, color changes |
+| `--duration-normal` | 220ms | Appearing, expanding, sliding |
+
+`prefers-reduced-motion` collapses every transition and animation to an instant (`base.css`), so primitives don't
+each handle it.
+
+## Primitives
+
+Each primitive is a component in `web/src/shared/ui/` that owns its CSS and has a component test for its
+props, states and roles. Variants are props, never classes a caller adds. Primitives use native elements
+(`<button>`, `<input>`, `<dialog>`) so keyboard and screen-reader behavior comes for free.
+
+### First set (milestone D)
+
+What the M1 screens (app shell, library list, release page, onboarding) need first.
+
+| Primitive | Purpose | Props | States and roles | Replaces today |
+|---|---|---|---|---|
+| `Icon` | One SVG icon from the icon set, sized by token, colored by `currentColor` | `name`, `size` (`sm`·`md`·`lg`) | `aria-hidden` unless given a `label` | `AppIcon` + `icons.ts` |
+| `Button` | Every text button | `variant` (`default`·`primary`·`danger`·`plain`), `size` (`sm`·`md`), `busy`, `disabled`, optional leading `icon` | Native `<button type="button">`; `busy` sets `aria-busy` and blocks clicks; press scales to 0.97 | `button`, `.compact`, `.primary`, `.danger`, `.link`, `.ghost`, `.quiet` |
+| `IconButton` | A button with only an icon | `icon`, `label` (required), `size` | `aria-label` from `label`; same variants as `Button` minus `primary` | `.rail-toggle`, `.toast-close`, ad hoc icon buttons |
+| `Pill` | A short status label with a tone | `tone` (`neutral`·`accent`·`ok`·`warn`·`bad`·`info`), optional `icon` | Text always present; tone is never the only signal | `.pill.tone-*`, `StatusPill`, `TierPill`, `DownloadStatePill` |
+| `Count` | A number badge | `value`, `tone` (`neutral`·`accent`·`ok`) | Tabular figures; hidden from screen readers when the label already says the number | `.count`, rail `.count.live/.auto-on/.soft` |
+| `SegmentedControl` | Pick one of a few options (filters, density, tabs inside a page) | `options` (`value`, `label`, optional `icon`, optional `count`), `modelValue` | `role="radiogroup"` of `role="radio"` buttons, `aria-checked`, arrow keys move the selection | `.status-seg`, `.density`, `.appearance`, `.chips` |
+| `TextField` | Single-line text input with label | `modelValue`, `label`, `placeholder`, `type` (`text`·`search`·`password`), `size`, `error` | Native `<input>` with `<label>`; `error` sets `aria-invalid` and `aria-describedby`; focus halo | `input`, `.search-field`, `.field` |
+| `EmptyState` | What goes here and how to start | `title`, `body`, optional `icon`, default slot for one action | Centered; the page hides filters and toolbars while it shows | `.empty-state*`, `.empty` |
+| `Skeleton` | Placeholder while the first fetch is pending | `lines`, `shape` (`text`·`row`) | `aria-hidden`; the region it fills sets `aria-busy` | `.page-skeleton`, `.skel-*` |
+
+### Later, with the milestone that first needs them
+
+| Primitive | Purpose | Milestone | Replaces today |
+|---|---|---|---|
+| `ListRow` | A selectable, optionally expandable row: leading slot, title and subtitle, trailing slot | M1 (library list) | `.release-grid`, `.release` |
+| `PageHeader` | Page title, live status, trailing actions | M1 | `.page-header`, `.page-title` |
+| `Toolbar` | A row of controls above a list | M1 | `.library-toolbar`, `.filter-toolbar`, `.list-head` |
+| `NavItem` | Rail destination with icon, label, count, shortcut | M1 (app shell) | `.rail-dest`, `.menu-subnav a` |
+| `Kbd` | Keyboard shortcut hint | M1 | `.kbd`, `.rail-kbd` |
+| `Checkbox`, `Switch` | Boolean inputs | M1 (onboarding, track ticks) | native checkbox + `accent-color` |
+| `Select` | Choose one from many | M2 (sort) | `select`, `SortSelect` |
+| `Sheet` | Modal dialog on a scrim (`<dialog>`) | M2 (resolution) | `.modal-backdrop`, `.modal-sheet`, `.confirm-sheet` |
+| `Popover`, `Menu` | Anchored floating panel and action menu | M2 (search editor) | `.search-editor-popover`, `.command-list` |
+| `Progress` | Determinate and indeterminate progress | M3 (transfers) | `progress.bar` |
+| `Toast` | Transient confirmation | M3 | `ToastHost` |
+| `SelectionBar` | Floating bar for bulk actions | M4 | `.selection-bar` |
+| `CommandPalette` | ⌘K palette (composes `Sheet` and `Menu`) | M5 | `CommandPalette` |
+
+## Today's styles, mapped
+
+Where each of today's shared stylesheets ends up. Anything not listed is page-specific and is rewritten with the
+page.
+
+| Today | Becomes |
+|---|---|
+| `tokens.css` | `tokens.css` (renamed tokens, one `light-dark()` per color, no aliases) |
+| `macos-native.css` `:root` (hairlines, surfaces, vibrancy, shadows) | `tokens.css` |
+| `styles.css` element rules (body, headings, focus, reduced motion) | `base.css` |
+| `styles.css` buttons, pills, counts, chips, empty state, skeleton, progress, inputs | The primitives above |
+| `macos-native.css` segments, search field, page header, selection bar, modal | `SegmentedControl`, `TextField`, `PageHeader`, `SelectionBar`, `Sheet` |
+| `shell.css` rail, nav, counts | `NavItem` + the app shell's layout |
+| `release-row.css` | `ListRow` + the library feature's column layout |
+| `library.css`, `settings.css` | The library and settings features (layout only) |
+| `responsive.css` | Dropped. One desktop layout, with the rail collapsing under a width breakpoint in the shell |
+| `drag-drop.css` | The feature that accepts drops (M5) |
+| `.muted`, `.visually-hidden`, `.notice`, `.error` | `--color-fg-2` in place; a `VisuallyHidden` component if needed; `EmptyState` or inline field errors |

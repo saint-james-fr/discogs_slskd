@@ -46,7 +46,7 @@ const releases = useQuery({ queryKey: releaseKeys.list(), queryFn: () => command
 <style scoped>
 .library {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-lg);
 }
 
 .title {

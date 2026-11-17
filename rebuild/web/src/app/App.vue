@@ -10,7 +10,6 @@ import LibraryList from "@/features/library/LibraryList.vue";
 
 <style scoped>
 .shell {
-  color: var(--color-text);
-  padding: var(--space-4);
+  padding: var(--space-xl);
 }
 </style>
