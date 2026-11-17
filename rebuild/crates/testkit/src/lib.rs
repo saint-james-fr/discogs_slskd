@@ -7,11 +7,16 @@
 
 mod fakes;
 mod fixtures;
+mod peer_control;
 mod slskd;
 mod timeline;
 mod world;
 
-pub use fakes::{DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, MemorySecrets, Recorded};
+pub use fakes::{
+    DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, MemorySecrets, Recorded, SOULSEEK_PASSWORD,
+    SOULSEEK_USER,
+};
 pub use fixtures::{DiscogsRelease, release};
+pub use peer_control::{PEER_CONTROL_ADDR, peer_control, serve_peer_control};
 pub use slskd::{FakeConnect, FakePeer, FakeSlskd};
 pub use world::{User, World};

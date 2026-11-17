@@ -16,6 +16,7 @@ just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint
 just test <filter>  # one test or a group, Rust and web
 just scenario <n>   # one World scenario with its release timeline
 just scratch        # isolated app with fakes and its own data dir (from M0-U7)
+                    # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
 ```
 
 Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.

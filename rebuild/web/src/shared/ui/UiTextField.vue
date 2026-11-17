@@ -15,7 +15,7 @@ const {
   hideLabel?: boolean;
   type?: "text" | "search" | "password";
   size?: "sm" | "md";
-  placeholder?: string;
+  placeholder?: string | undefined;
   error?: string | undefined;
 }>();
 

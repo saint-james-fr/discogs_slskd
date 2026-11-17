@@ -2,12 +2,11 @@ import { screen, waitFor } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
-import { onboarded, page, renderApp, row } from "@/app/testing";
+import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
 import { events, type ListRequest } from "@/shared/ipc";
-import { mockCommands } from "@/shared/ipc/testing";
 
 it("lists releases with their status", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   await renderApp("/library");
 
   expect(await screen.findByRole("link", { name: "Tender Buttons" })).toBeTruthy();
@@ -15,7 +14,7 @@ it("lists releases with their status", async () => {
 });
 
 it("is a named region that reads as busy while the list loads", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => new Promise<never>(() => undefined) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => new Promise<never>(() => undefined) });
   await renderApp("/library");
 
   const region = await screen.findByRole("region", { name: "Library" });
@@ -24,7 +23,7 @@ it("is a named region that reads as busy while the list loads", async () => {
 });
 
 it("alerts when the store does not answer", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: () => {
       throw new Error("store closed");
@@ -38,7 +37,7 @@ it("alerts when the store does not answer", async () => {
 });
 
 it("says so when there are no releases yet, without filters to pick", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([]) });
   await renderApp("/library");
 
   expect(await screen.findByRole("heading", { name: "No releases yet" })).toBeTruthy();
@@ -47,7 +46,7 @@ it("says so when there are no releases yet, without filters to pick", async () =
 
 it("refreshes when the backend announces a change", async () => {
   let releases = [row()];
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page(releases) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page(releases) });
   await renderApp("/library");
   await screen.findByRole("cell", { name: "Not hunted" });
 
@@ -59,7 +58,7 @@ it("refreshes when the backend announces a change", async () => {
 
 it("offers facet counts and asks for what the user picks", async () => {
   const requests: ListRequest[] = [];
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: ({ request }) => {
       requests.push(request);
@@ -100,7 +99,7 @@ it("offers facet counts and asks for what the user picks", async () => {
 });
 
 it("keeps the filters in the address, so Back undoes the last one", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   const { router } = await renderApp("/library?status=hunting");
 
   expect((await screen.findByRole<HTMLSelectElement>("combobox", { name: "Status" })).value).toBe("hunting");
@@ -119,7 +118,7 @@ it("keeps the filters in the address, so Back undoes the last one", async () => 
 
 it("pages through a long list", async () => {
   const offsets: number[] = [];
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: ({ request }) => {
       offsets.push(request.offset);
@@ -137,7 +136,7 @@ it("pages through a long list", async () => {
 });
 
 it("offers to clear filters that match nothing", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: ({ request }) => (request.text ? page([]) : page([row()])),
   });
@@ -152,7 +151,7 @@ it("offers to clear filters that match nothing", async () => {
 });
 
 it("moves a page past the end to the last page with releases", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: ({ request }) => (request.offset >= 200 ? page([], 150) : page([row()], 150)),
   });
@@ -163,7 +162,7 @@ it("moves a page past the end to the last page with releases", async () => {
 });
 
 it("goes back to the first page when a filter changes", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()], 250) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()], 250) });
   const { router } = await renderApp("/library?page=2");
 
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (250)");
@@ -174,7 +173,7 @@ it("goes back to the first page when a filter changes", async () => {
 });
 
 it("keeps a chosen genre or decade selectable when nothing matches it any more", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   await renderApp("/library?genre=Jazz&decade=1960");
 
   const genre = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Genre" });
@@ -185,7 +184,7 @@ it("keeps a chosen genre or decade selectable when nothing matches it any more",
 });
 
 it("leaves search terms as typed: no autocorrect, capitals or spellcheck", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   await renderApp("/library");
 
   const search = await screen.findByRole("searchbox", { name: "Search artists and titles" });
@@ -195,7 +194,7 @@ it("leaves search terms as typed: no autocorrect, capitals or spellcheck", async
 });
 
 it("keeps the chosen scope visible when nothing matches", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([]) });
   await renderApp("/library?scope=wantlist&q=nothing");
 
   const wantlist = await screen.findByRole("radio", { name: /Wantlist/ });
@@ -205,7 +204,7 @@ it("keeps the chosen scope visible when nothing matches", async () => {
 });
 
 it("adds one history entry per search, not one per key", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   const { router } = await renderApp("/library?status=hunting");
 
   await userEvent.type(await screen.findByRole("searchbox", { name: "Search artists and titles" }), "tender");
@@ -221,7 +220,7 @@ it("adds one history entry per search, not one per key", async () => {
 });
 
 it("reads as busy while a new filter loads over the previous rows", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: ({ request }) => (request.genre ? new Promise<never>(() => undefined) : page([row()])),
   });
@@ -233,4 +232,67 @@ it("reads as busy while a new filter loads over the previous rows", async () => 
     expect(screen.getByRole("region", { name: "Library" }).getAttribute("aria-busy")).toBe("true");
   });
   expect(screen.getByRole("link", { name: "Tender Buttons" })).toBeTruthy();
+});
+
+it("shows when a release's search waits or runs", async () => {
+  mockApp({
+    listReleases: () =>
+      page([
+        row({ id: 1, title: "Tender Buttons", status: "hunting", hunting: true, search: "queued" }),
+        row({ id: 2, title: "Haha Sound", status: "hunting", hunting: true, search: "searching" }),
+        row({ id: 3, title: "The Noise Made by People", status: "candidates_found", hunting: true }),
+      ]),
+  });
+  await renderApp("/library");
+
+  const statuses = (await screen.findAllByRole("row"))
+    .slice(1)
+    .map((tableRow) => tableRow.lastElementChild?.textContent);
+  expect(statuses).toEqual(["HuntingSearch queued", "HuntingSearching", "Candidates found"]);
+});
+
+it("hunts every not-hunted release under the filters at once", async () => {
+  const requests: ListRequest[] = [];
+  mockApp({
+    listReleases: () => ({
+      ...page([row()], 6),
+      facets: {
+        ...page([row()], 6).facets,
+        statuses: [
+          { value: "not_hunted", count: 4 },
+          { value: "hunting", count: 2 },
+        ],
+      },
+    }),
+    huntMatching: ({ request }) => {
+      requests.push(request);
+      return 4;
+    },
+  });
+  await renderApp("/library?genre=Jazz&page=2");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt 4 not hunted" }));
+
+  expect((await screen.findByText("Started 4 hunts.")).getAttribute("role")).toBe("status");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.genre).toBe("Jazz");
+});
+
+it("offers no bulk hunt when the status filter shows releases already hunted", async () => {
+  mockApp({
+    listReleases: () => ({
+      ...page([row({ status: "hunting", hunting: true })]),
+      facets: {
+        ...page([row()]).facets,
+        statuses: [
+          { value: "not_hunted", count: 4 },
+          { value: "hunting", count: 1 },
+        ],
+      },
+    }),
+  });
+  await renderApp("/library?status=hunting");
+
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Nothing to hunt here" });
+  expect(button.disabled).toBe(true);
 });

@@ -16,6 +16,7 @@ const LIBRARY: &str = "folders.library";
 const DISCOGS_USERNAME: &str = "discogs.username";
 const ONBOARDING_DONE: &str = "onboarding.done";
 const QUALITY_FLOOR: &str = "preferences.quality_floor";
+const TIER_ORDER: &str = "preferences.tier_order";
 const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
 const SOULSEEK_USERNAME: &str = "soulseek.username";
@@ -37,12 +38,34 @@ text_column!(tier_to_sql, tier_from_sql, "settings.preferences.quality_floor", Q
 /// A key and its new value; `None` removes the row, which reads back as the default.
 pub(crate) type Change = (&'static str, Option<String>);
 
-/// How sources rank, from settings. The tier order is the default until the settings screen offers it.
+/// How sources rank, from settings.
 pub(crate) fn read_ranking(conn: &Connection) -> Result<RankRules, StoreError> {
+    let preferences = read_settings(conn)?.preferences;
     Ok(RankRules {
-        tier_order: TierOrder::DEFAULT,
-        floor: read_settings(conn)?.preferences.quality_floor,
+        tier_order: preferences.tier_order,
+        floor: preferences.quality_floor,
     })
+}
+
+/// Tier names best first, comma-separated. No row is the default order.
+fn tier_order_to_sql(order: TierOrder) -> Option<String> {
+    (order != TierOrder::DEFAULT).then(|| order.tiers().map(tier_to_sql).join(","))
+}
+
+fn tier_order_from_sql(value: Option<String>) -> Result<TierOrder, StoreError> {
+    let Some(value) = value else {
+        return Ok(TierOrder::DEFAULT);
+    };
+    let corrupt = || StoreError::Corrupt {
+        column: TIER_ORDER,
+        value: value.clone(),
+    };
+    let tiers: Vec<QualityTier> = value
+        .split(',')
+        .map(tier_from_sql)
+        .collect::<Result<_, _>>()?;
+    let tiers: [QualityTier; 6] = tiers.try_into().map_err(|_| corrupt())?;
+    TierOrder::new(tiers).ok_or_else(corrupt)
 }
 
 pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
@@ -92,6 +115,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
             quality_floor: text(QUALITY_FLOOR)
                 .map(|tier| tier_from_sql(&tier))
                 .transpose()?,
+            tier_order: tier_order_from_sql(text(TIER_ORDER))?,
             auto_search: flag(AUTO_SEARCH)?,
             auto_transfer: flag(AUTO_TRANSFER)?,
         },
@@ -195,7 +219,7 @@ pub(super) fn onboarding_done_change() -> Change {
     (ONBOARDING_DONE, Some(flag(true)))
 }
 
-pub(super) fn preference_changes(preferences: Preferences) -> [Change; 3] {
+pub(super) fn preference_changes(preferences: Preferences) -> [Change; 4] {
     [
         (
             QUALITY_FLOOR,
@@ -203,6 +227,7 @@ pub(super) fn preference_changes(preferences: Preferences) -> [Change; 3] {
                 .quality_floor
                 .map(|tier| tier_to_sql(tier).to_owned()),
         ),
+        (TIER_ORDER, tier_order_to_sql(preferences.tier_order)),
         (AUTO_SEARCH, Some(flag(preferences.auto_search))),
         (AUTO_TRANSFER, Some(flag(preferences.auto_transfer))),
     ]

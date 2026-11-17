@@ -3,7 +3,7 @@ use std::time::Duration;
 use domain::{DiscogsId, History, JobPayload, ReleaseId, Scope};
 use dss_core::collection::DiscogsError;
 use dss_core::settings::SettingsError;
-use dss_testkit::{DISCOGS_TOKEN, World, release};
+use dss_testkit::{DISCOGS_TOKEN, SOULSEEK_PASSWORD, SOULSEEK_USER, World, release};
 
 fn id_of(w: &World, title: &str) -> ReleaseId {
     w.list()
@@ -42,6 +42,9 @@ fn onboarding_then_first_full_sync() {
 
     w.user().connect_discogs(DISCOGS_TOKEN).unwrap();
     w.user().save_folders(World::folders()).unwrap();
+    w.user()
+        .save_soulseek_account(SOULSEEK_USER, SOULSEEK_PASSWORD, false)
+        .unwrap();
     w.user().finish_onboarding().unwrap();
     let ran = w.run_until_idle();
 

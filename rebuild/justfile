@@ -25,6 +25,7 @@ scenario name:
 
 # Isolated app instance: fakes, seeded store in data/scratch, never the live app's data.
 # `just scratch manual` leaves onboarding to you (Discogs token: fake-discogs-token); start from `rm -rf data/scratch`.
+# Any Soulseek account works. Peers and the engine are steered on http://127.0.0.1:5279 (GET / lists the routes).
 scratch onboarding="auto":
     #!/usr/bin/env bash
     set -euo pipefail

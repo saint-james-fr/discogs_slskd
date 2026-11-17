@@ -6,10 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 domain.workspace = true
 dss-core = { workspace = true, features = ["testing"] }
 rusqlite.workspace = true
-tokio.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true

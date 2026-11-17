@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use domain::QualityTier;
+use domain::search::TierOrder;
 use dss_core::App;
 use dss_core::settings::{EngineMode, Folders, Preferences, SettingsError, SettingsView};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub(super) struct SettingsDto {
     pub discogs_connected: bool,
     pub soulseek_username: Option<String>,
     pub soulseek_password_set: bool,
+    /// The Soulseek step is done: an account for the bundled slskd, or the user's own slskd with its key.
+    pub soulseek_ready: bool,
     pub engine: EngineModeDto,
     pub external_key_set: bool,
     pub onboarding_done: bool,
@@ -47,10 +50,12 @@ pub(super) struct FoldersDto {
     pub library: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct PreferencesDto {
     pub quality_floor: Option<QualityTierDto>,
+    /// Every tier once, best first.
+    pub tier_order: Vec<QualityTierDto>,
     pub auto_search: bool,
     pub auto_transfer: bool,
 }
@@ -76,6 +81,7 @@ impl From<SettingsError> for CommandError {
             | SettingsError::TokenRejected
             | SettingsError::FoldersMissing
             | SettingsError::DiscogsMissing
+            | SettingsError::SoulseekMissing
             | SettingsError::UsernameRequired
             | SettingsError::PasswordRequired
             | SettingsError::AccountSwapNeedsConfirm { .. }
@@ -151,8 +157,22 @@ pub(super) async fn save_preferences(
     app: State<'_, App>,
     preferences: PreferencesDto,
 ) -> Result<SettingsDto, CommandError> {
+    let tiers: Option<[QualityTier; 6]> = preferences
+        .tier_order
+        .iter()
+        .copied()
+        .map(quality_tier)
+        .collect::<Vec<_>>()
+        .try_into()
+        .ok();
+    let tier_order = tiers
+        .and_then(TierOrder::new)
+        .ok_or_else(|| CommandError::Invalid {
+            message: "the tier order must list every tier exactly once".to_owned(),
+        })?;
     let preferences = Preferences {
         quality_floor: preferences.quality_floor.map(quality_tier),
+        tier_order,
         auto_search: preferences.auto_search,
         auto_transfer: preferences.auto_transfer,
     };
@@ -166,6 +186,7 @@ pub(super) async fn finish_onboarding(app: State<'_, App>) -> Result<SettingsDto
 }
 
 pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
+    let soulseek_ready = view.soulseek_ready();
     let SettingsView {
         settings,
         discogs_connected,
@@ -182,6 +203,7 @@ pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
         discogs_connected,
         soulseek_username: settings.soulseek_username,
         soulseek_password_set,
+        soulseek_ready,
         engine: match settings.engine {
             EngineMode::Bundled => EngineModeDto::Bundled,
             EngineMode::External { url } => EngineModeDto::External { url },
@@ -190,13 +212,19 @@ pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
         onboarding_done: settings.onboarding_done,
         preferences: PreferencesDto {
             quality_floor: settings.preferences.quality_floor.map(quality_tier_dto),
+            tier_order: settings
+                .preferences
+                .tier_order
+                .tiers()
+                .map(quality_tier_dto)
+                .to_vec(),
             auto_search: settings.preferences.auto_search,
             auto_transfer: settings.preferences.auto_transfer,
         },
     }
 }
 
-const fn quality_tier(tier: QualityTierDto) -> QualityTier {
+pub(super) const fn quality_tier(tier: QualityTierDto) -> QualityTier {
     match tier {
         QualityTierDto::Wav => QualityTier::Wav,
         QualityTierDto::Flac => QualityTier::Flac,
@@ -207,7 +235,7 @@ const fn quality_tier(tier: QualityTierDto) -> QualityTier {
     }
 }
 
-const fn quality_tier_dto(tier: QualityTier) -> QualityTierDto {
+pub(super) const fn quality_tier_dto(tier: QualityTier) -> QualityTierDto {
     match tier {
         QualityTier::Wav => QualityTierDto::Wav,
         QualityTier::Flac => QualityTierDto::Flac,
@@ -258,6 +286,7 @@ mod tests {
                 "onboardingDone",
                 "preferences",
                 "soulseekPasswordSet",
+                "soulseekReady",
                 "soulseekUsername",
             ]
         );

@@ -1,10 +1,9 @@
-import { screen, waitFor } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { freshInstall, onboarded, page, renderApp } from "@/app/testing";
+import { freshInstall, mockApp, onboarded, page, renderApp, TIER_ORDER } from "@/app/testing";
 import { type CommandError, pickFolder, type SettingsDto } from "@/shared/ipc";
-import { mockCommands } from "@/shared/ipc/testing";
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
 
@@ -18,7 +17,7 @@ const refuse = (message: string) => {
 const folders = { downloads: "/music/downloads", incomplete: "/music/incomplete", library: "/music/library" };
 
 it("opens setup on a fresh install, whatever the address", async () => {
-  mockCommands({ getSettings: () => freshInstall });
+  mockApp({ getSettings: () => freshInstall });
   const { router } = await renderApp("/release/7");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Set up darksoulseek" })).toBeTruthy();
@@ -31,8 +30,11 @@ it("keeps the library closed until setup is finished, then opens it", async () =
     folders,
     discogsConnected: true,
     discogsUsername: "collector",
+    soulseekUsername: "digger",
+    soulseekPasswordSet: true,
+    soulseekReady: true,
   };
-  mockCommands({
+  mockApp({
     getSettings: () => settings,
     finishOnboarding: () => {
       settings = { ...settings, onboardingDone: true };
@@ -53,7 +55,7 @@ it("keeps the library closed until setup is finished, then opens it", async () =
 });
 
 it("can't finish before the folders are saved and Discogs is connected", async () => {
-  mockCommands({ getSettings: () => freshInstall });
+  mockApp({ getSettings: () => freshInstall });
   await renderApp("/setup");
 
   const finish = await screen.findByRole<HTMLButtonElement>("button", { name: "Finish setup" });
@@ -66,7 +68,7 @@ it("fills a folder from the native dialog and saves all three", async () => {
     ...freshInstall,
     folders: args.folders,
   }));
-  mockCommands({ getSettings: () => freshInstall, saveFolders: saved });
+  mockApp({ getSettings: () => freshInstall, saveFolders: saved });
   await renderApp("/setup");
 
   await userEvent.type(await screen.findByLabelText("Downloads"), "/music/downloads");
@@ -89,7 +91,7 @@ it("fills a folder from the native dialog and saves all three", async () => {
 });
 
 it("says why a folder can't be used", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => freshInstall,
     saveFolders: () => {
       return refuse("downloads must be an absolute path");
@@ -107,7 +109,7 @@ it("says why a folder can't be used", async () => {
 
 it("shows a refused Discogs token next to the field and never keeps it on screen once connected", async () => {
   let attempts = 0;
-  mockCommands({
+  mockApp({
     getSettings: () => freshInstall,
     connectDiscogs: () => {
       attempts += 1;
@@ -136,7 +138,7 @@ it("starts with the automatic stages off and saves a change at once", async () =
     ...freshInstall,
     preferences: args.preferences,
   }));
-  mockCommands({ getSettings: () => freshInstall, savePreferences: saved });
+  mockApp({ getSettings: () => freshInstall, savePreferences: saved });
   await renderApp("/setup");
 
   const search = await screen.findByRole<HTMLInputElement>("switch", {
@@ -152,20 +154,20 @@ it("starts with the automatic stages off and saves a change at once", async () =
 
   await waitFor(() => {
     expect(saved).toHaveBeenCalledWith({
-      preferences: { qualityFloor: "flac", autoSearch: false, autoTransfer: false },
+      preferences: { qualityFloor: "flac", tierOrder: TIER_ORDER, autoSearch: false, autoTransfer: false },
     });
   });
 });
 
 it("an onboarded install skips setup", async () => {
-  mockCommands({ getSettings: () => onboarded, listReleases: () => page([]) });
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([]) });
   const { router } = await renderApp("/setup");
 
   expect(router.currentRoute.value.name).toBe("library");
 });
 
 it("opens setup and says so when the settings can't be read", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => {
       throw new Error("store closed");
     },
@@ -179,7 +181,7 @@ it("opens setup and says so when the settings can't be read", async () => {
 it("keeps two quick preference changes, each saved on top of the one before", async () => {
   const sent: SettingsDto["preferences"][] = [];
   const replies: (() => void)[] = [];
-  mockCommands({
+  mockApp({
     getSettings: () => freshInstall,
     savePreferences: ({ preferences }) => {
       sent.push(preferences);
@@ -210,7 +212,12 @@ it("keeps two quick preference changes, each saved on top of the one before", as
   expect(transfer.checked).toBe(true);
   replies[1]?.();
 
-  expect(sent[1]).toEqual({ qualityFloor: null, autoSearch: true, autoTransfer: true });
+  expect(sent[1]).toEqual({
+    qualityFloor: null,
+    tierOrder: TIER_ORDER,
+    autoSearch: true,
+    autoTransfer: true,
+  });
   await waitFor(() => {
     expect(search.checked && transfer.checked).toBe(true);
   });
@@ -218,7 +225,7 @@ it("keeps two quick preference changes, each saved on top of the one before", as
 
 it("connects with Enter and clears a refusal once the token is edited", async () => {
   let attempts = 0;
-  mockCommands({
+  mockApp({
     getSettings: () => freshInstall,
     connectDiscogs: () => {
       attempts += 1;
@@ -241,7 +248,7 @@ it("connects with Enter and clears a refusal once the token is edited", async ()
 });
 
 it("says why Discogs could not be disconnected", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => ({ ...freshInstall, discogsConnected: true, discogsUsername: "collector" }),
     disconnectDiscogs: () => refuse("The keychain is locked."),
   });
@@ -254,10 +261,142 @@ it("says why Discogs could not be disconnected", async () => {
 
 it("says why the folder picker did not open", async () => {
   vi.mocked(pickFolder).mockRejectedValue(new Error("dialog unavailable"));
-  mockCommands({ getSettings: () => freshInstall });
+  mockApp({ getSettings: () => freshInstall });
   await renderApp("/setup");
 
   await userEvent.click(await screen.findByRole("button", { name: "Choose… the library folder" }));
 
   expect((await screen.findByRole("alert")).textContent).toContain("dialog unavailable");
+});
+
+const beforeSoulseek: SettingsDto = {
+  ...freshInstall,
+  folders,
+  discogsConnected: true,
+  discogsUsername: "collector",
+};
+
+it("saves a Soulseek account for the app, keeping the password out of the page", async () => {
+  const saved = vi.fn((args: { username: string; password: string; confirmSwap: boolean }) => ({
+    ...beforeSoulseek,
+    soulseekUsername: args.username.trim(),
+    soulseekPasswordSet: true,
+    soulseekReady: true,
+  }));
+  mockApp({ getSettings: () => beforeSoulseek, saveSoulseekAccount: saved });
+  await renderApp("/setup");
+  const finish = await screen.findByRole<HTMLButtonElement>("button", { name: "Finish setup" });
+  expect(finish.disabled).toBe(true);
+
+  await userEvent.type(screen.getByLabelText("Soulseek username"), "digger");
+  await userEvent.type(screen.getByLabelText("Soulseek password"), "hunter2{Enter}");
+
+  expect(await screen.findByText("Signs in as digger.")).toBeTruthy();
+  expect(saved).toHaveBeenCalledWith({ username: "digger", password: "hunter2", confirmSwap: false });
+  expect(screen.getByLabelText<HTMLInputElement>("Soulseek password").value).toBe("");
+  expect(screen.getByLabelText<HTMLInputElement>("Soulseek password").placeholder).toBe(
+    "Saved; leave blank to keep it",
+  );
+  expect(finish.disabled).toBe(false);
+});
+
+it("asks before replacing the account the app signs in with", async () => {
+  const saved = vi.fn((args: { username: string; password: string; confirmSwap: boolean }) => ({
+    ...onboarded,
+    soulseekUsername: args.username,
+  }));
+  mockApp({ getSettings: () => ({ ...onboarded, onboardingDone: false }), saveSoulseekAccount: saved });
+  await renderApp("/setup");
+
+  const username = await screen.findByLabelText("Soulseek username");
+  await userEvent.clear(username);
+  await userEvent.type(username, "crate-digger");
+  await userEvent.type(screen.getByLabelText("Soulseek password"), "other");
+  await userEvent.click(screen.getByRole("button", { name: "Save account" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "This install signs in as digger. Saving crate-digger signs digger out of the app.",
+  );
+  expect(saved).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Replace digger" }));
+
+  await waitFor(() => {
+    expect(saved).toHaveBeenCalledWith({ username: "crate-digger", password: "other", confirmSwap: true });
+  });
+});
+
+it("connects to the user's own slskd once it answers, and says why it didn't", async () => {
+  let attempts = 0;
+  mockApp({
+    getSettings: () => beforeSoulseek,
+    useExternalEngine: ({ url }) => {
+      attempts += 1;
+      return attempts === 1
+        ? refuse("slskd refused this API key")
+        : {
+            ...beforeSoulseek,
+            engine: { kind: "external", url: `${url}/` },
+            externalKeySet: true,
+            soulseekReady: true,
+          };
+    },
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("radio", { name: "My own slskd" }));
+  await userEvent.type(screen.getByLabelText("slskd address"), "http://nas:5030");
+  await userEvent.type(screen.getByLabelText("slskd API key"), "wrong{Enter}");
+  expect(await screen.findByText("slskd refused this API key")).toBeTruthy();
+
+  await userEvent.clear(screen.getByLabelText("slskd API key"));
+  await userEvent.type(screen.getByLabelText("slskd API key"), "right{Enter}");
+
+  expect(await screen.findByText("Connected to http://nas:5030/.")).toBeTruthy();
+});
+
+it("explains port forwarding and checks the port from outside", async () => {
+  mockApp({
+    getSettings: () => beforeSoulseek,
+    checkListenPort: () => ({
+      port: 50300,
+      reachable: false,
+      detail: "Port 50300 is closed from the internet at 203.0.113.7.",
+    }),
+  });
+  await renderApp("/setup");
+
+  expect(await screen.findByText(/send you search results on port 50300\./)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Check the port" }));
+
+  const verdict = await screen.findByText("Port 50300 is closed from the internet at 203.0.113.7.");
+  expect(verdict.getAttribute("role")).toBe("status");
+});
+
+it("moves a format up the order candidates rank by", async () => {
+  const saved = vi.fn((args: { preferences: SettingsDto["preferences"] }) => ({
+    ...freshInstall,
+    preferences: args.preferences,
+  }));
+  mockApp({ getSettings: () => freshInstall, savePreferences: saved });
+  await renderApp("/setup");
+
+  const order = await screen.findByRole("list", { name: "Format order" });
+  expect(
+    within(order)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent.trim()),
+  ).toEqual(["WAV", "FLAC", "ALAC", "MP3 320", "MP3 below 320", "Any other format"]);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move WAV up" }).disabled).toBe(true);
+
+  await userEvent.click(screen.getByRole("button", { name: "Move FLAC up" }));
+
+  await waitFor(() => {
+    expect(saved).toHaveBeenCalledWith({
+      preferences: {
+        ...freshInstall.preferences,
+        tierOrder: ["flac", "wav", "alac", "mp3_320", "mp3_low", "other"],
+      },
+    });
+  });
 });

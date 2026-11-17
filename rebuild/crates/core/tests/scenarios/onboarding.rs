@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use domain::QualityTier;
+use domain::search::TierOrder;
 use dss_core::collection::DiscogsError;
 use dss_core::settings::{Folder, Folders, Preferences, SettingsError};
-use dss_testkit::{DISCOGS_TOKEN, DISCOGS_USER, World};
+use dss_testkit::{DISCOGS_TOKEN, DISCOGS_USER, SOULSEEK_PASSWORD, SOULSEEK_USER, World};
 
 #[test]
 fn a_fresh_install_needs_onboarding_with_nothing_automatic() {
@@ -100,7 +101,7 @@ fn folders_must_be_full_paths() {
 }
 
 #[test]
-fn onboarding_finishes_only_with_folders_and_discogs() {
+fn onboarding_finishes_only_with_folders_discogs_and_soulseek() {
     let mut w = World::fresh_install();
 
     let early = w.user().finish_onboarding();
@@ -117,6 +118,15 @@ fn onboarding_finishes_only_with_folders_and_discogs() {
     );
 
     w.user().connect_discogs(DISCOGS_TOKEN).unwrap();
+    let no_soulseek = w.user().finish_onboarding();
+    assert!(
+        matches!(no_soulseek, Err(SettingsError::SoulseekMissing)),
+        "{no_soulseek:?}"
+    );
+
+    w.user()
+        .save_soulseek_account(SOULSEEK_USER, SOULSEEK_PASSWORD, false)
+        .unwrap();
     let done = w.user().finish_onboarding().unwrap();
 
     assert!(done.settings.onboarding_done);
@@ -128,6 +138,15 @@ fn preferences_are_read_back_as_saved() {
     let mut w = World::fresh_install();
     let preferences = Preferences {
         quality_floor: Some(QualityTier::Mp3High),
+        tier_order: TierOrder::new([
+            QualityTier::Flac,
+            QualityTier::Wav,
+            QualityTier::Alac,
+            QualityTier::Mp3High,
+            QualityTier::Mp3Low,
+            QualityTier::Other,
+        ])
+        .unwrap(),
         auto_search: true,
         auto_transfer: false,
     };

@@ -6,6 +6,7 @@ pub(crate) mod store;
 
 use std::path::PathBuf;
 
+use domain::search::TierOrder;
 use domain::{JobPayload, QualityTier};
 
 use self::store::{
@@ -64,10 +65,12 @@ impl Folders {
     }
 }
 
-/// Defaults are what a first install wants: no floor, nothing automatic.
+/// Defaults are what a first install wants: no floor, the usual tier order, nothing automatic.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Preferences {
     pub quality_floor: Option<QualityTier>,
+    /// Best first: how candidates of different tiers rank, and what "at or above the floor" means.
+    pub tier_order: TierOrder,
     pub auto_search: bool,
     pub auto_transfer: bool,
 }
@@ -79,6 +82,18 @@ pub struct SettingsView {
     pub discogs_connected: bool,
     pub soulseek_password_set: bool,
     pub external_key_set: bool,
+}
+
+impl SettingsView {
+    /// The Soulseek step is done: an account for the bundled slskd, or the user's own slskd with its key.
+    pub const fn soulseek_ready(&self) -> bool {
+        match self.settings.engine {
+            EngineMode::Bundled => {
+                self.settings.soulseek_username.is_some() && self.soulseek_password_set
+            }
+            EngineMode::External { .. } => self.external_key_set,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +117,8 @@ pub enum SettingsError {
     FoldersMissing,
     #[error("onboarding needs Discogs connected first")]
     DiscogsMissing,
+    #[error("onboarding needs a Soulseek account, or your own slskd, first")]
+    SoulseekMissing,
     #[error("a Soulseek username is required")]
     UsernameRequired,
     #[error("a Soulseek password is required")]
@@ -215,16 +232,22 @@ impl App {
         Ok(())
     }
 
+    /// A new floor or tier order re-ranks every release's candidates, so it is announced.
     pub async fn save_preferences(
         &self,
         preferences: Preferences,
     ) -> Result<SettingsView, SettingsError> {
+        let before = self.read(read_ranking).await?;
         self.write_settings(preference_changes(preferences).into())
             .await?;
+        if before.floor != preferences.quality_floor || before.tier_order != preferences.tier_order
+        {
+            self.announcer().ranking_changed();
+        }
         self.settings().await
     }
 
-    /// Ends onboarding once the folders and Discogs are set, and starts the first full sync (1.6).
+    /// Ends onboarding once the folders, Discogs and Soulseek are set, and starts the first full sync (1.6).
     pub async fn finish_onboarding(&self) -> Result<SettingsView, SettingsError> {
         let view = self.settings().await?;
         if view.settings.folders.is_none() {
@@ -232,6 +255,9 @@ impl App {
         }
         if !view.discogs_connected {
             return Err(SettingsError::DiscogsMissing);
+        }
+        if !view.soulseek_ready() {
+            return Err(SettingsError::SoulseekMissing);
         }
         self.enqueue_with(
             vec![onboarding_done_change()],

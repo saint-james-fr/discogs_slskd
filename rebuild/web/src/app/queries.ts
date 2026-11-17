@@ -5,6 +5,7 @@ import { commands, type ListRequest } from "@/shared/ipc";
 export const releaseKeys = {
   lists: () => ["releases", "list"] as const,
   list: (request: ListRequest) => ["releases", "list", request] as const,
+  details: () => ["releases", "detail"] as const,
   detail: (id: number) => ["releases", "detail", id] as const,
 };
 

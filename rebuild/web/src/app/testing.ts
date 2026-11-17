@@ -2,7 +2,9 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { render } from "@testing-library/vue";
 import { createMemoryHistory, type RouterHistory } from "vue-router";
 
-import type { LibraryPage, ReleaseRow, SettingsDto } from "@/shared/ipc";
+import type { EngineStatusDto, LibraryPage, QualityTierDto, ReleaseRow, SettingsDto } from "@/shared/ipc";
+
+import { mockCommands } from "@/shared/ipc/testing";
 
 import App from "./App.vue";
 import { trackNoticeBridge } from "./testing-bridges";
@@ -22,16 +24,19 @@ export const renderApp = async (path: string, history: RouterHistory = createMem
   return { router, queryClient };
 };
 
+export const TIER_ORDER: QualityTierDto[] = ["wav", "flac", "alac", "mp3_320", "mp3_low", "other"];
+
 export const onboarded: SettingsDto = {
   folders: { downloads: "/music/downloads", incomplete: "/music/incomplete", library: "/music/library" },
   discogsUsername: "collector",
   discogsConnected: true,
   soulseekUsername: "digger",
   soulseekPasswordSet: true,
+  soulseekReady: true,
   engine: { kind: "bundled" },
   externalKeySet: false,
   onboardingDone: true,
-  preferences: { qualityFloor: null, autoSearch: false, autoTransfer: false },
+  preferences: { qualityFloor: null, tierOrder: TIER_ORDER, autoSearch: false, autoTransfer: false },
 };
 
 export const freshInstall: SettingsDto = {
@@ -40,10 +45,11 @@ export const freshInstall: SettingsDto = {
   discogsConnected: false,
   soulseekUsername: null,
   soulseekPasswordSet: false,
+  soulseekReady: false,
   engine: { kind: "bundled" },
   externalKeySet: false,
   onboardingDone: false,
-  preferences: { qualityFloor: null, autoSearch: false, autoTransfer: false },
+  preferences: { qualityFloor: null, tierOrder: TIER_ORDER, autoSearch: false, autoTransfer: false },
 };
 
 export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
@@ -54,6 +60,7 @@ export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
   thumbUrl: null,
   scope: "collection",
   status: "not_hunted",
+  hunting: false,
   search: "idle",
   wanted: 3,
   filed: 0,
@@ -70,3 +77,15 @@ export const page = (rows: ReleaseRow[], total = rows.length): LibraryPage => ({
     decades: [{ value: { kind: "of", start: 2000 }, count: total }],
   },
 });
+
+export const engineReady: EngineStatusDto = {
+  ready: true,
+  severity: "ok",
+  detail: "Soulseek is connected and signed in.",
+  listenPort: 50300,
+};
+
+/** Command mocks for a page inside the shell: onboarded settings and a ready engine unless the test says otherwise. */
+export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
+  mockCommands({ getSettings: () => onboarded, getEngineStatus: () => engineReady, ...handlers });
+};

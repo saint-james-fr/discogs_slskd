@@ -1,6 +1,6 @@
-//! The library list and the release page.
+//! The library list.
 
-use domain::{ReleaseId, ReleaseStatus, Scope, Track};
+use domain::{ReleaseStatus, Scope};
 use dss_core::App;
 use dss_core::release::{
     self, AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, ReleaseSummary, SearchActivity,
@@ -22,33 +22,11 @@ pub(super) struct ReleaseRow {
     pub thumb_url: Option<String>,
     pub scope: ScopeDto,
     pub status: StatusDto,
+    /// A hunt is on: searches run or wait, and the release shows "Stop".
+    pub hunting: bool,
     pub search: SearchActivityDto,
     pub wanted: u32,
     pub filed: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ReleaseView {
-    pub release: ReleaseRow,
-    pub genres: Vec<String>,
-    pub styles: Vec<String>,
-    pub label: Option<String>,
-    pub catalog_number: Option<String>,
-    pub format: Option<String>,
-    pub cover_url: Option<String>,
-    pub discogs_url: Option<String>,
-    pub tracks: Vec<TrackRow>,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct TrackRow {
-    pub position: String,
-    pub title: String,
-    pub duration_seconds: Option<u32>,
-    pub wanted: bool,
-    pub filed: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -156,33 +134,7 @@ pub(super) async fn list_releases(
     library_page(page)
 }
 
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn get_release(
-    app: State<'_, App>,
-    release_id: u32,
-) -> Result<Option<ReleaseView>, CommandError> {
-    let id = ReleaseId(i64::from(release_id));
-    let Some(detail) = app.read(move |conn| release::get_release(conn, id)).await? else {
-        return Ok(None);
-    };
-    let catalog = detail.catalog;
-    Ok(Some(ReleaseView {
-        release: release_row(&detail.summary)?,
-        genres: catalog.genres,
-        styles: catalog.styles,
-        label: catalog.label,
-        catalog_number: catalog.catalog_number,
-        format: catalog.format,
-        cover_url: catalog.cover_url,
-        discogs_url: detail
-            .discogs
-            .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
-        tracks: detail.tracks.iter().map(track_row).collect(),
-    }))
-}
-
-fn list_query(request: ListRequest) -> Result<ListQuery, CommandError> {
+pub(super) fn list_query(request: ListRequest) -> Result<ListQuery, CommandError> {
     let letter = match request.letter {
         None => None,
         Some(LetterDto::Other) => Some(Letter::Other),
@@ -258,7 +210,7 @@ fn counts<K, T>(values: Vec<(K, u32)>, to_dto: impl Fn(K) -> T) -> Vec<Count<T>>
         .collect()
 }
 
-fn release_row(summary: &ReleaseSummary) -> Result<ReleaseRow, CommandError> {
+pub(super) fn release_row(summary: &ReleaseSummary) -> Result<ReleaseRow, CommandError> {
     Ok(ReleaseRow {
         id: ipc_id(summary.id)?,
         artist: summary.artist.clone(),
@@ -267,6 +219,7 @@ fn release_row(summary: &ReleaseSummary) -> Result<ReleaseRow, CommandError> {
         thumb_url: summary.thumb_url.clone(),
         scope: scope_dto(summary.scope),
         status: status_dto(summary.rollup.status()),
+        hunting: summary.rollup.hunting,
         search: search_dto(summary.search),
         wanted: summary.rollup.wanted,
         filed: summary.rollup.filed,
@@ -318,18 +271,6 @@ const fn search_dto(search: SearchActivity) -> SearchActivityDto {
         SearchActivity::Idle => SearchActivityDto::Idle,
         SearchActivity::Queued => SearchActivityDto::Queued,
         SearchActivity::Searching => SearchActivityDto::Searching,
-    }
-}
-
-fn track_row(track: &Track) -> TrackRow {
-    TrackRow {
-        position: track.position.0.clone(),
-        title: track.title.clone(),
-        duration_seconds: track
-            .duration
-            .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
-        wanted: track.wanted,
-        filed: track.outcome.is_filed(),
     }
 }
 

@@ -21,6 +21,8 @@ pub enum Notice {
     JobsChanged(ReleaseId),
     /// The engine's state changed (`App::engine_state`).
     EngineChanged,
+    /// The quality floor or the tier order changed: every release's candidates rank and flag differently.
+    RankingChanged,
 }
 
 /// Slow listeners lag and resync (`RecvError::Lagged` → invalidate everything) rather than stall writers.
@@ -61,6 +63,10 @@ impl Announcer {
     /// For jobs enqueued outside `handle` (syncs, refetches), once their transaction committed.
     pub(crate) fn enqueued(&self) {
         self.wake_jobs.notify_one();
+    }
+
+    pub(crate) fn ranking_changed(&self) {
+        drop(self.notices.send(Notice::RankingChanged));
     }
 
     /// After a claim or a finish committed.

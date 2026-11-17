@@ -1,8 +1,9 @@
 use std::time::Duration;
 
-use domain::search::SharedFile;
-use domain::{History, JobPayload, PeerName, ReleaseId, ReleaseStatus, Scope};
+use domain::search::{SharedFile, TierOrder};
+use domain::{History, JobPayload, PeerName, QualityTier, ReleaseId, ReleaseStatus, Scope};
 use dss_core::release::{ListQuery, SearchActivity};
+use dss_core::settings::Preferences;
 use dss_testkit::{FakePeer, World, release};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
@@ -79,6 +80,111 @@ fn hunt_finds_candidates_ranked_by_acquisition_rank() {
         Vec::<String>::new(),
         "nothing left in slskd"
     );
+}
+
+/// 8.2: a source under the floor is kept and shown, flagged, after every source that clears it, whatever it
+/// covers. Bulk download refusing it comes with transfers (M3).
+#[test]
+fn below_floor_candidates_are_flagged_and_ranked_last() {
+    let mut w = World::new();
+    w.user()
+        .save_preferences(Preferences {
+            quality_floor: Some(QualityTier::Flac),
+            ..Preferences::default()
+        })
+        .unwrap();
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
+    w.slskd()
+        .add_peer(FakePeer::new("flac-partial").sharing_album(
+            TENDER_BUTTONS,
+            &TRACKS[..1],
+            "flac",
+        ));
+    let id = tender_buttons(&mut w);
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+
+    let flags: Vec<(String, bool)> = w
+        .view(id)
+        .candidates
+        .into_iter()
+        .map(|candidate| (candidate.peer.0, candidate.below_floor))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            ("flac-partial".to_owned(), false),
+            ("mp3-full".to_owned(), true)
+        ]
+    );
+}
+
+/// 8.3: the best source misses tracks and another tier holds clearly more files, so the page compares them; a
+/// second FLAC folder identical to the first gets no column of its own.
+#[test]
+fn a_contested_release_compares_distinct_sources() {
+    let mut w = World::new();
+    let titles = ["Track 1", "Track 2", "Track 3"];
+    w.slskd().add_peer(
+        FakePeer::new("flac-a")
+            .sharing_album(TENDER_BUTTONS, &titles, "flac")
+            .speed(2_000_000),
+    );
+    w.slskd()
+        .add_peer(FakePeer::new("flac-b").sharing_album(TENDER_BUTTONS, &titles, "flac"));
+    w.slskd().add_peer(FakePeer::new("mp3-extra").sharing_album(
+        TENDER_BUTTONS,
+        &["Track 1", "Track 2", "Track 3", "Interview"],
+        "mp3",
+    ));
+    let id = w.sync(&release(
+        1001,
+        "Broadcast - Tender Buttons",
+        &["1", "2", "3", "4", "5"],
+    ));
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(peers(&w, id), ["flac-a", "flac-b", "mp3-extra"]);
+    assert!(view.contested);
+    assert_eq!(view.comparison, [0, 2]);
+}
+
+/// The tier order is a setting; changing it reorders sources already found, without searching again.
+#[test]
+fn the_tier_order_setting_reorders_candidates() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
+    let id = tender_buttons(&mut w);
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(peers(&w, id), ["flac-full", "mp3-full"]);
+
+    let mp3_first = TierOrder::new([
+        QualityTier::Mp3High,
+        QualityTier::Wav,
+        QualityTier::Flac,
+        QualityTier::Alac,
+        QualityTier::Mp3Low,
+        QualityTier::Other,
+    ])
+    .unwrap();
+    w.user()
+        .save_preferences(Preferences {
+            tier_order: mp3_first,
+            ..Preferences::default()
+        })
+        .unwrap();
+
+    assert_eq!(w.run_until_idle(), []);
+    assert_eq!(peers(&w, id), ["mp3-full", "flac-full"]);
 }
 
 #[test]

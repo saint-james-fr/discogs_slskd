@@ -10,6 +10,7 @@ use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 mod engine;
 mod library;
+mod release;
 mod settings;
 
 /// What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost.
@@ -21,6 +22,8 @@ pub enum Notice {
     },
     /// Ask `get_engine_status` again.
     EngineChanged,
+    /// The floor or the tier order changed: every release page's candidates rank differently.
+    RankingChanged,
     InvalidateAll,
 }
 
@@ -52,7 +55,10 @@ pub fn builder() -> Builder<Wry> {
     Builder::<Wry>::new()
         .commands(collect_commands![
             library::list_releases,
-            library::get_release,
+            release::get_release,
+            release::hunt_release,
+            release::stop_hunt,
+            release::hunt_matching,
             settings::get_settings,
             settings::save_folders,
             settings::connect_discogs,

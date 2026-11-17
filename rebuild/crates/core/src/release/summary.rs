@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use domain::search::{RankedSource, SourceCheck, is_contested, rank_sources};
+use domain::search::{RankedSource, SourceCheck, comparison_columns, is_contested, rank_sources};
 use domain::{
     Catalog, DiscogsId, FoundBy, History, LastSearch, PeerName, QualityTier, ReleaseId, Rollup,
     Scope, Timestamp, Track,
@@ -52,6 +52,8 @@ pub struct ReleaseDetail {
     pub candidates: Vec<Candidate>,
     /// The best candidate is incomplete and another tier holds nearly as much (8.3).
     pub contested: bool,
+    /// When contested, the candidates to compare side by side, as indexes into `candidates`; empty otherwise.
+    pub comparison: Vec<usize>,
     pub last_search: Option<LastSearch>,
 }
 
@@ -117,6 +119,14 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     let ranked = rank_sources(&release, read_ranking(conn)?);
     let track_count = release.tracklist_fetched.then_some(release.tracks.len());
     let contested = is_contested(&ranked, track_count);
+    let comparison = if contested {
+        comparison_columns(&ranked)
+            .iter()
+            .map(|source| source.rank - 1)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let candidates = ranked.iter().map(candidate).collect();
     Ok(Some(ReleaseDetail {
         summary: ReleaseSummary {
@@ -135,6 +145,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         tracks: release.tracks,
         candidates,
         contested,
+        comparison,
         last_search: release.last_search,
     }))
 }

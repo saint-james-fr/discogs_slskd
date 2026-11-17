@@ -11,6 +11,8 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
       return [releaseKeys.lists(), releaseKeys.detail(notice.release)];
     case "engine_changed":
       return [engineStatusQuery.queryKey];
+    case "ranking_changed":
+      return [releaseKeys.details()];
     case "invalidate_all":
       // Notices were lost, so anything may have changed: the empty key matches every query.
       return [[]];

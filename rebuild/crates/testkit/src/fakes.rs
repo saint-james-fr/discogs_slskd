@@ -12,6 +12,9 @@ use crate::fixtures::DiscogsRelease;
 /// The token `FakeDiscogs` accepts unless told otherwise, and the account it belongs to.
 pub const DISCOGS_TOKEN: &str = "fake-discogs-token";
 pub const DISCOGS_USER: &str = "collector";
+/// The Soulseek account `World::new` signs in with.
+pub const SOULSEEK_USER: &str = "world-digger";
+pub const SOULSEEK_PASSWORD: &str = "world-password";
 
 /// Discogs as lists and a map of releases. Tests add what Discogs would answer, newest additions first, and read
 /// back which requests were made.

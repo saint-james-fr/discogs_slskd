@@ -16,11 +16,16 @@ fn bundled(plan: EnginePlan) -> SidecarSpec {
 }
 
 /// 1.3: a dedicated account, its password in the keychain, a generated API key, and the bundled slskd set up
-/// with them.
+/// with them. Onboarding finishes only once the step is done.
 #[test]
 fn onboarding_soulseek_account() {
-    let mut w = World::new();
+    let mut w = World::before_soulseek();
     assert_eq!(w.engine_plan(), EnginePlan::NotSetUp(Missing::Account));
+    let early = w.user().finish_onboarding();
+    assert!(
+        matches!(early, Err(SettingsError::SoulseekMissing)),
+        "{early:?}"
+    );
 
     let view = w
         .user()
@@ -59,6 +64,13 @@ fn onboarding_soulseek_account() {
     assert_eq!(spec.app_dir, World::host().app_dir);
     assert_eq!(spec.binary, World::host().binary);
     assert_eq!(spec.parent, World::host().parent);
+    assert!(
+        w.user()
+            .finish_onboarding()
+            .unwrap()
+            .settings
+            .onboarding_done
+    );
 }
 
 #[test]
@@ -87,7 +99,7 @@ fn the_bundled_slskd_waits_for_folders_and_an_account() {
 /// account needs a confirmation because it signs the current one out.
 #[test]
 fn rerunning_onboarding_keeps_the_key() {
-    let mut w = World::new();
+    let mut w = World::before_soulseek();
     w.user()
         .save_soulseek_account("digger", PASSWORD, false)
         .unwrap();
@@ -186,6 +198,7 @@ fn an_external_slskd_is_checked_before_it_is_kept() {
         }
     );
     assert!(view.external_key_set);
+    assert!(view.soulseek_ready());
     assert!(!format!("{view:?}").contains("nas-key"));
     assert_eq!(
         w.engine_plan(),
@@ -196,7 +209,7 @@ fn an_external_slskd_is_checked_before_it_is_kept() {
     );
 
     w.user().use_bundled_engine().unwrap();
-    assert_eq!(w.engine_plan(), EnginePlan::NotSetUp(Missing::Account));
+    assert!(matches!(w.engine_plan(), EnginePlan::Bundled(_)));
     w.user()
         .use_external_engine("http://nas:5030", "nas-key")
         .unwrap();

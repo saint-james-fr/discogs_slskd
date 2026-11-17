@@ -13,12 +13,16 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import DiscogsSection from "./DiscogsSection.vue";
 import FoldersSection from "./FoldersSection.vue";
 import PreferencesSection from "./PreferencesSection.vue";
+import SoulseekSection from "./SoulseekSection.vue";
 import { useSettingsMutation } from "./settings-mutation";
 
 const router = useRouter();
 const settings = useQuery(settingsQuery);
 
-const ready = computed(() => Boolean(settings.data.value?.folders && settings.data.value.discogsConnected));
+const ready = computed(() => {
+  const current = settings.data.value;
+  return Boolean(current?.folders && current.discogsConnected && current.soulseekReady);
+});
 
 const finish = useSettingsMutation(() => commands.finishOnboarding());
 
@@ -48,10 +52,11 @@ const done = () => {
         :connected="settings.data.value.discogsConnected"
         :username="settings.data.value.discogsUsername"
       />
+      <SoulseekSection :settings="settings.data.value" />
       <PreferencesSection :preferences="settings.data.value.preferences" />
       <section class="section" aria-labelledby="finish-title">
         <h2 id="finish-title">Finish</h2>
-        <p v-if="!ready">Save the folders and connect Discogs to continue.</p>
+        <p v-if="!ready">Save the folders, connect Discogs and set up Soulseek to continue.</p>
         <p v-else>Finishing starts a full sync of your Discogs collection and wantlist.</p>
         <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
         <div>

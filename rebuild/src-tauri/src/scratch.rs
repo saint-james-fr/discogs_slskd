@@ -14,9 +14,13 @@ use dss_core::settings::Folders;
 use dss_testkit::{
     DISCOGS_TOKEN, DiscogsRelease, FakeConnect, FakeDiscogs, FakePeer, FakeSlskd, release,
 };
+#[cfg(debug_assertions)]
+use dss_testkit::{PEER_CONTROL_ADDR, peer_control, serve_peer_control};
 use tauri::AppHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
+#[cfg(debug_assertions)]
+use tracing::warn;
 
 pub(crate) type AppDiscogs = FakeDiscogs;
 pub(crate) type AppEngine = FakeSlskd;
@@ -48,7 +52,7 @@ pub(crate) fn discogs(_clock: Arc<dyn Clock>) -> anyhow::Result<AppDiscogs> {
 }
 
 /// Two peers share part of the scratch library: one in FLAC with a free slot, one in MP3 behind a queue. Peer
-/// control in the UI comes with the search screens.
+/// control (`PEER_CONTROL_ADDR`) changes them while the app runs.
 pub(crate) fn engine() -> AppEngine {
     let slskd = FakeSlskd::default();
     let mut flac = FakePeer::new("vinyl-keeper");
@@ -78,15 +82,26 @@ pub(crate) fn connect(engine: &Arc<AppEngine>) -> AppConnect {
     FakeConnect::new(Arc::clone(engine))
 }
 
-/// No slskd to supervise: the fake is ready while the app runs.
+/// No slskd to supervise: the fake is ready while the app runs, unless peer control says otherwise. Peer control
+/// has no authentication, so it is served on 127.0.0.1 and in debug builds only.
 pub(crate) async fn run(
     app: App,
     _handle: AppHandle,
-    _engine: Arc<AppEngine>,
+    engine: Arc<AppEngine>,
     _data_dir: PathBuf,
     cancel: CancellationToken,
 ) {
     app.set_engine_state(EngineState::Ready);
+    #[cfg(debug_assertions)]
+    {
+        info!("scratch peer control on http://{PEER_CONTROL_ADDR}");
+        let router = peer_control(app.clone(), engine);
+        if let Err(error) = serve_peer_control(router, cancel.clone().cancelled_owned()).await {
+            warn!(%error, "scratch peer control did not start");
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    drop(engine);
     cancel.cancelled().await;
     app.set_engine_state(EngineState::Stopped);
 }

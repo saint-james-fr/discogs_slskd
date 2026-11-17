@@ -59,6 +59,8 @@ export const ICON_PATHS = {
   ],
   moon: ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"],
   monitor: ["M3 4h18v12H3z", "M8 20h8", "M12 16v4"],
+  "chevron-up": ["M18 15l-6-6-6 6"],
+  "chevron-down": ["M6 9l6 6 6-6"],
   "chevron-left": ["M15 18l-6-6 6-6"],
   "chevron-right": ["M9 18l6-6-6-6"],
   help: [CIRCLE, "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"],

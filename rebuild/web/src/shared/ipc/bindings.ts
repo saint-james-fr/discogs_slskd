@@ -11,6 +11,12 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	listReleases: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<LibraryPage>("list_releases", { request }, options),
 	getRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseView | null>("get_release", { releaseId }, options),
+	/**  Starts hunting: the release search is queued, and its state arrives as notices. */
+	huntRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("hunt_release", { releaseId }, options),
+	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
+	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
+	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
+	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
 	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
@@ -39,6 +45,26 @@ export const events = {
 };
 
 /* Types */
+export type CandidateDto = {
+	peer: string,
+	directory: string,
+	foundBy: FoundByDto,
+	tier: QualityTierDto,
+	check: SourceCheckDto,
+	/**  Files whose size contradicts what they claim to be. */
+	flaggedFiles: number,
+	files: number,
+	/**  For each track of the release, in tracklist order, whether this candidate holds it. */
+	covers: boolean[],
+	belowFloor: boolean,
+	/**  Well short of the fullest folder of the same tier. */
+	partial: boolean,
+	freeSlot: boolean,
+	/**  Bytes per second, as the peer reports it (saturates at 4 GB/s). */
+	uploadSpeed: number,
+	queueLength: number,
+};
+
 export type CommandError = 
 /**  The user can fix it: a field, a missing step, a refused token. */
 { code: "invalid"; message: string } | 
@@ -60,6 +86,8 @@ export type EngineStatusDto = {
 	ready: boolean,
 	severity: SeverityDto,
 	detail: string,
+	/**  The Soulseek port peers connect to, which the user forwards on their router. */
+	listenPort: number,
 };
 
 /**  Counts per value, each under every filter but its own. */
@@ -74,6 +102,16 @@ export type FoldersDto = {
 	downloads: string,
 	incomplete: string,
 	library: string,
+};
+
+export type FoundByDto = { kind: "release_search" } | { kind: "track_search"; position: string };
+
+export type LastSearchDto = {
+	/**  Milliseconds since the Unix epoch. */
+	at: number | null,
+	query: string,
+	/**  Sources kept after the size check. */
+	found: number,
 };
 
 /**  First character of the artist: one letter A–Z, or anything else. */
@@ -100,7 +138,9 @@ export type ListRequest = {
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
 export type Notice = { kind: "release_changed"; release: number } | 
 /**  Ask `get_engine_status` again. */
-{ kind: "engine_changed" } | { kind: "invalidate_all" };
+{ kind: "engine_changed" } | 
+/**  The floor or the tier order changed: every release page's candidates rank differently. */
+{ kind: "ranking_changed" } | { kind: "invalidate_all" };
 
 export type PortCheckDto = {
 	port: number,
@@ -110,6 +150,8 @@ export type PortCheckDto = {
 
 export type PreferencesDto = {
 	qualityFloor: QualityTierDto | null,
+	/**  Every tier once, best first. */
+	tierOrder: QualityTierDto[],
 	autoSearch: boolean,
 	autoTransfer: boolean,
 };
@@ -124,6 +166,8 @@ export type ReleaseRow = {
 	thumbUrl: string | null,
 	scope: ScopeDto,
 	status: StatusDto,
+	/**  A hunt is on: searches run or wait, and the release shows "Stop". */
+	hunting: boolean,
 	search: SearchActivityDto,
 	wanted: number,
 	filed: number,
@@ -139,6 +183,13 @@ export type ReleaseView = {
 	coverUrl: string | null,
 	discogsUrl: string | null,
 	tracks: TrackRow[],
+	/**  In acquisition-rank order: the first is the one to take. */
+	candidates: CandidateDto[],
+	/**  The best candidate misses tracks and another tier holds clearly more (8.3). */
+	contested: boolean,
+	/**  When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise. */
+	comparison: number[],
+	lastSearch: LastSearchDto | null,
 };
 
 export type ScopeDto = "collection" | "wantlist" | "other";
@@ -151,6 +202,8 @@ export type SettingsDto = {
 	discogsConnected: boolean,
 	soulseekUsername: string | null,
 	soulseekPasswordSet: boolean,
+	/**  The Soulseek step is done: an account for the bundled slskd, or the user's own slskd with its key. */
+	soulseekReady: boolean,
 	engine: EngineModeDto,
 	externalKeySet: boolean,
 	onboardingDone: boolean,
@@ -160,6 +213,9 @@ export type SettingsDto = {
 export type SeverityDto = "ok" | "pending" | "fail";
 
 export type SortDto = "artist" | "title" | "year" | "added";
+
+/**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
+export type SourceCheckDto = "clean" | "unverified" | "suspect";
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "candidates_found" | "hunting" | "not_hunted";
 
@@ -203,6 +259,9 @@ function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload:
 export type MockCommandHandlers = {
     listReleases: (args: { request: ListRequest }) => LibraryPage | Promise<LibraryPage>,
     getRelease: (args: { releaseId: number }) => ReleaseView | null | Promise<ReleaseView | null>,
+    huntRelease: (args: { releaseId: number }) => null | Promise<null>,
+    stopHunt: (args: { releaseId: number }) => null | Promise<null>,
+    huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
     connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
@@ -243,6 +302,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
         switch (cmd) {
             case "list_releases": return mockCommandHandler(mockHandlers.listReleases, "list_releases", args);
             case "get_release": return mockCommandHandler(mockHandlers.getRelease, "get_release", args);
+            case "hunt_release": return mockCommandHandler(mockHandlers.huntRelease, "hunt_release", args);
+            case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
+            case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
             case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);

@@ -18,6 +18,8 @@ pub(super) struct EngineStatusDto {
     pub ready: bool,
     pub severity: SeverityDto,
     pub detail: String,
+    /// The Soulseek port peers connect to, which the user forwards on their router.
+    pub listen_port: u16,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -106,5 +108,6 @@ fn engine_status_dto(state: &EngineState) -> EngineStatusDto {
             Severity::Fail => SeverityDto::Fail,
         },
         detail: line.detail,
+        listen_port: LISTEN_PORT,
     }
 }

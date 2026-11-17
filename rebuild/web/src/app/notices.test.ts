@@ -4,8 +4,7 @@ import { expect, it } from "vitest";
 import { events, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
-import { engineStatusQuery } from "./queries";
-import { freshInstall, onboarded, renderApp } from "./testing";
+import { engineReady, freshInstall, mockApp, page, renderApp, row } from "./testing";
 
 it("a missed notice refreshes everything on screen, settings included", async () => {
   let settings: SettingsDto = freshInstall;
@@ -19,18 +18,44 @@ it("a missed notice refreshes everything on screen, settings included", async ()
   expect(await screen.findByText(/Connected as collector/)).toBeTruthy();
 });
 
-it("an engine notice makes the engine status stale", async () => {
-  mockCommands({
-    getSettings: () => onboarded,
-    getEngineStatus: () => ({ ready: true, severity: "ok", detail: "Soulseek is connected and signed in." }),
+it("an engine notice asks for the engine status again", async () => {
+  let asked = 0;
+  mockApp({
+    listReleases: () => page([row()]),
+    getEngineStatus: () => {
+      asked += 1;
+      return engineReady;
+    },
   });
-  const { queryClient } = await renderApp("/");
-  await queryClient.query(engineStatusQuery);
-  expect(queryClient.getQueryState(engineStatusQuery.queryKey)?.isInvalidated).toBe(false);
+  await renderApp("/library");
+  await screen.findByText("Soulseek ready");
+  expect(asked).toBe(1);
 
   await events.notice.emit({ kind: "engine_changed" });
 
   await waitFor(() => {
-    expect(queryClient.getQueryState(engineStatusQuery.queryKey)?.isInvalidated).toBe(true);
+    expect(asked).toBe(2);
+  });
+});
+
+it("a ranking notice asks for the open release page again, not the list", async () => {
+  const asked: string[] = [];
+  mockApp({
+    listReleases: () => {
+      asked.push("list");
+      return page([row({ id: 7 })]);
+    },
+    getRelease: () => {
+      asked.push("release");
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+  await screen.findByRole("heading", { name: "This release is not in the library" });
+
+  await events.notice.emit({ kind: "ranking_changed" });
+
+  await waitFor(() => {
+    expect(asked).toEqual(["release", "release"]);
   });
 });

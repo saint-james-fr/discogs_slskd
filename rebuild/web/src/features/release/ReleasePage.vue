@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
+import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { lastLibraryQuery } from "@/app/last-library-query";
-import { releaseKeys } from "@/app/queries";
+import { engineStatusQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage, openInBrowser, type TrackRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -12,6 +12,10 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import { releaseStatus } from "@/shared/release-status";
+
+import { trackState } from "./candidate-text";
+import CandidatesTable from "./CandidatesTable.vue";
+import ComparisonView from "./ComparisonView.vue";
 
 const { releaseId } = defineProps<{ releaseId: number }>();
 
@@ -23,6 +27,46 @@ const release = useQuery({
 });
 
 const view = computed(() => release.data.value ?? undefined);
+
+const engine = useQuery(engineStatusQuery);
+
+/** Hunting starts or stops here; the release's new state arrives as a notice. */
+const hunt = useMutation({
+  mutationFn: (start: boolean) => (start ? commands.huntRelease(releaseId) : commands.stopHunt(releaseId)),
+});
+const huntError = computed(() => (hunt.error.value ? errorMessage(hunt.error.value) : undefined));
+
+/** A hunt has something to look for only while a wanted track is missing from the library. */
+const huntable = computed(() => {
+  const status = view.value?.release.status;
+  return status === "not_hunted" || status === "hunting" || status === "candidates_found";
+});
+
+/** Searches don't fail: a queued one waits for a slot or for Soulseek, and says which. */
+const searchLine = computed(() => {
+  const current = view.value;
+  if (!current) {
+    return undefined;
+  }
+  switch (current.release.search) {
+    case "searching":
+      return "Searching Soulseek…";
+    case "queued":
+      return engine.data.value && !engine.data.value.ready
+        ? `Search waiting for Soulseek: ${engine.data.value.detail}`
+        : "Search queued; it starts when a search slot is free.";
+    case "idle":
+      if (current.lastSearch) {
+        const { query, found } = current.lastSearch;
+        return `Last search: “${query}”, ${String(found)} ${found === 1 ? "candidate" : "candidates"} kept.`;
+      }
+      return undefined;
+    default: {
+      const unhandled: never = current.release.search;
+      return unhandled;
+    }
+  }
+});
 
 /** Back to the list as the user left it (filters, page) when they came from there. */
 const backToLibrary = () => {
@@ -68,15 +112,6 @@ const duration = (track: TrackRow) => {
   const seconds = String(track.durationSeconds % 60).padStart(2, "0");
   return `${String(minutes)}:${seconds}`;
 };
-
-const trackState = (track: TrackRow) => {
-  if (track.filed) {
-    return { label: "In library", tone: "ok" } as const;
-  }
-  return track.wanted
-    ? ({ label: "Wanted", tone: "accent" } as const)
-    : ({ label: "Not wanted", tone: "neutral" } as const);
-};
 </script>
 
 <template>
@@ -110,11 +145,30 @@ const trackState = (track: TrackRow) => {
             {{ releaseStatus[view.release.status].label }}
           </UiPill>
         </template>
-        <template v-if="view.discogsUrl" #actions>
-          <UiButton icon="link" @click="openOnDiscogs(view.discogsUrl)">Open on Discogs</UiButton>
+        <template #actions>
+          <UiButton
+            v-if="view.release.hunting"
+            icon="x-circle"
+            :busy="hunt.isPending.value"
+            @click="hunt.mutate(false)"
+            >Stop hunting</UiButton
+          >
+          <UiButton
+            v-else-if="huntable"
+            variant="primary"
+            icon="crosshair"
+            :busy="hunt.isPending.value"
+            @click="hunt.mutate(true)"
+            >Hunt</UiButton
+          >
+          <UiButton v-if="view.discogsUrl" icon="link" @click="openOnDiscogs(view.discogsUrl)"
+            >Open on Discogs</UiButton
+          >
         </template>
       </UiPageHeader>
       <p v-if="openError" role="alert">{{ openError }}</p>
+      <p v-if="huntError" role="alert">{{ huntError }}</p>
+      <p v-if="searchLine" role="status">{{ searchLine }}</p>
       <dl class="details">
         <template v-for="detail in details" :key="detail.term">
           <dt>{{ detail.term }}</dt>
@@ -139,16 +193,38 @@ const trackState = (track: TrackRow) => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="track in view.tracks" :key="track.position">
+          <tr v-for="(track, index) in view.tracks" :key="track.position">
             <td>{{ track.position }}</td>
             <td>{{ track.title }}</td>
             <td>{{ duration(track) }}</td>
             <td>
-              <UiPill :tone="trackState(track).tone">{{ trackState(track).label }}</UiPill>
+              <UiPill :tone="trackState(track, index, view.candidates).tone">{{
+                trackState(track, index, view.candidates).label
+              }}</UiPill>
             </td>
           </tr>
         </tbody>
       </table>
+      <ComparisonView
+        v-if="view.contested"
+        :candidates="view.candidates"
+        :columns="view.comparison"
+        :tracks="view.tracks"
+      />
+      <h2 id="candidates-title">Candidates</h2>
+      <p v-if="view.candidates.length === 0">
+        {{
+          view.release.hunting
+            ? "Nothing found yet."
+            : "No candidates. Hunt this release to look for it on Soulseek."
+        }}
+      </p>
+      <template v-else>
+        <p id="candidates-order">
+          Best first: tracks held, then format in your order, then the size check and the peer's speed.
+        </p>
+        <CandidatesTable :candidates="view.candidates" :track-count="view.tracks.length" />
+      </template>
     </template>
   </section>
 </template>

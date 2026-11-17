@@ -1,11 +1,10 @@
-import { screen, waitFor } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
-import { onboarded, page, renderApp, row } from "@/app/testing";
-import { openInBrowser, type ReleaseView } from "@/shared/ipc";
-import { mockCommands } from "@/shared/ipc/testing";
+import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
+import { type CandidateDto, events, openInBrowser, type ReleaseView } from "@/shared/ipc";
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
 
@@ -23,10 +22,41 @@ const view: ReleaseView = {
     { position: "A2", title: "Corporeal", durationSeconds: 65, wanted: true, filed: false },
     { position: "B1", title: "Interlude", durationSeconds: null, wanted: false, filed: false },
   ],
+  candidates: [],
+  contested: false,
+  comparison: [],
+  lastSearch: null,
 };
 
+const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
+  peer: "vinyl-keeper",
+  directory: "Music\\Broadcast\\Tender Buttons",
+  foundBy: { kind: "release_search" },
+  tier: "flac",
+  check: "clean",
+  flaggedFiles: 0,
+  files: 3,
+  covers: [true, true, true],
+  belowFloor: false,
+  partial: false,
+  freeSlot: true,
+  uploadSpeed: 2_500_000,
+  queueLength: 0,
+  ...overrides,
+});
+
+const cells = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((tableRow) =>
+      within(tableRow)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent.trim()),
+    );
+
 it("shows the catalog entry and the tracklist with each track's state", async () => {
-  mockCommands({ getSettings: () => onboarded, getRelease: () => view });
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
@@ -41,7 +71,7 @@ it("shows the catalog entry and the tracklist with each track's state", async ()
 });
 
 it("opens the release on Discogs in the browser", async () => {
-  mockCommands({ getSettings: () => onboarded, getRelease: () => view });
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
   await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
@@ -50,14 +80,14 @@ it("opens the release on Discogs in the browser", async () => {
 });
 
 it("says so when the release is gone", async () => {
-  mockCommands({ getSettings: () => onboarded, getRelease: () => null });
+  mockApp({ getSettings: () => onboarded, getRelease: () => null });
   await renderApp("/release/7");
 
   expect(await screen.findByRole("heading", { name: "This release is not in the library" })).toBeTruthy();
 });
 
 it("leads back to the list as it was when there is no history to go back through", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: () => page([row({ id: 7 })]),
     getRelease: () => view,
@@ -75,7 +105,7 @@ it("leads back to the list as it was when there is no history to go back through
 });
 
 it("goes back through history when it was opened from the list", async () => {
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: () => page([row({ id: 7 })]),
     getRelease: () => view,
@@ -95,7 +125,7 @@ it("goes back through history when it was opened from the list", async () => {
 
 it("says why the browser did not open", async () => {
   vi.mocked(openInBrowser).mockRejectedValue(new Error("no default browser"));
-  mockCommands({ getSettings: () => onboarded, getRelease: () => view });
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
   await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
@@ -105,7 +135,7 @@ it("says why the browser did not open", async () => {
 
 it("is named while it loads, keeps Library marked in the rail, and moves focus with each page", async () => {
   let resolve: (value: ReleaseView) => void = () => undefined;
-  mockCommands({
+  mockApp({
     getSettings: () => onboarded,
     listReleases: () => page([row({ id: 7 })]),
     getRelease: () =>
@@ -130,4 +160,142 @@ it("is named while it loads, keeps Library marked in the rail, and moves focus w
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Library" }));
   });
+});
+
+it("hunts the release, then offers to stop the hunt once it is on", async () => {
+  let current = view;
+  const calls: string[] = [];
+  mockApp({
+    getRelease: () => current,
+    huntRelease: ({ releaseId }) => {
+      calls.push(`hunt ${String(releaseId)}`);
+      return null;
+    },
+    stopHunt: ({ releaseId }) => {
+      calls.push(`stop ${String(releaseId)}`);
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt" }));
+  current = { ...view, release: { ...view.release, status: "hunting", hunting: true, search: "searching" } };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  expect((await screen.findByRole("status", { name: "" })).textContent).toBe("Searching Soulseek…");
+  await userEvent.click(screen.getByRole("button", { name: "Stop hunting" }));
+  expect(calls).toEqual(["hunt 7", "stop 7"]);
+});
+
+it("offers no hunt when nothing wanted is missing", async () => {
+  mockApp({ getRelease: () => ({ ...view, release: { ...view.release, status: "complete" } }) });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  expect(screen.queryByRole("button", { name: "Hunt" })).toBeNull();
+});
+
+it("says why a queued search is waiting", async () => {
+  mockApp({
+    getRelease: () => ({ ...view, release: { ...view.release, hunting: true, search: "queued" } }),
+    getEngineStatus: () => ({
+      ready: false,
+      severity: "fail",
+      detail: "Soulseek is not set up yet. Add your Soulseek account.",
+      listenPort: 50300,
+    }),
+  });
+  await renderApp("/release/7");
+
+  expect(
+    await screen.findByText(
+      "Search waiting for Soulseek: Soulseek is not set up yet. Add your Soulseek account.",
+    ),
+  ).toBeTruthy();
+});
+
+it("lists candidates best first, with what each holds and why one ranks low", async () => {
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "candidates_found", hunting: true },
+      candidates: [
+        candidate({
+          covers: [false, true, false],
+          files: 1,
+          foundBy: { kind: "track_search", position: "A2" },
+        }),
+        candidate({
+          peer: "mp3-sharer",
+          tier: "mp3_320",
+          check: "suspect",
+          flaggedFiles: 2,
+          belowFloor: true,
+          freeSlot: false,
+          queueLength: 12,
+          uploadSpeed: 200_000,
+        }),
+      ],
+      lastSearch: { at: 0, query: "broadcast tender buttons", found: 2 },
+    }),
+  });
+  await renderApp("/release/7");
+
+  const table = await screen.findByRole("table", { name: "Candidates" });
+  expect(cells(table)).toEqual([
+    ["1", "vinyl-keeper", "FLAC", "1/3 tracks", "Sizes fit", "Found for track A2", "Free slot · 2.5 MB/s"],
+    [
+      "2",
+      "mp3-sharer",
+      "MP3 320",
+      "3/3 tracks",
+      "2 files look transcoded",
+      "Below your minimum quality",
+      "12 in queue · 200 kB/s",
+    ],
+  ]);
+  expect(screen.getByText("Last search: “broadcast tender buttons”, 2 candidates kept.")).toBeTruthy();
+  const tracks = screen.getByRole("table", { name: "Tracklist" });
+  expect(cells(tracks).map((track) => track.at(-1))).toEqual([
+    "In library",
+    "Top candidate has it",
+    "Not wanted",
+  ]);
+});
+
+it("compares a contested release's candidates side by side", async () => {
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      tracks: view.tracks.map((track) => ({ ...track, filed: false, wanted: true })),
+      candidates: [
+        candidate({ covers: [true, true, false], files: 2 }),
+        candidate({ peer: "flac-twin", covers: [true, false, false], files: 1 }),
+        candidate({ peer: "mp3-sharer", tier: "mp3_320", covers: [true, true, true], files: 4 }),
+      ],
+      contested: true,
+      comparison: [0, 2],
+    }),
+  });
+  await renderApp("/release/7");
+
+  const comparison = await screen.findByRole("table", { name: "Compare candidates" });
+  expect(
+    within(comparison)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent.trim()),
+  ).toEqual(["Track", "1. vinyl-keeper · FLAC", "3. mp3-sharer · MP3 320"]);
+  expect(cells(comparison)).toEqual([
+    ["Has it", "Has it"],
+    ["Has it", "Has it"],
+    ["Missing", "Has it"],
+    ["2", "4"],
+    ["Sizes fit", "Sizes fit"],
+  ]);
+  const tracks = screen.getByRole("table", { name: "Tracklist" });
+  expect(cells(tracks).map((track) => track.at(-1))).toEqual([
+    "Top candidate has it",
+    "Top candidate has it",
+    "Another candidate has it",
+  ]);
 });

@@ -214,6 +214,21 @@ impl FakeSlskd {
         state.peers.push(peer);
     }
 
+    /// Every peer, in the order they joined.
+    pub fn peers(&self) -> Vec<FakePeer> {
+        self.state().peers.clone()
+    }
+
+    /// Changes the named peer. `false` when no peer has that name.
+    pub fn update_peer(&self, name: &str, change: impl FnOnce(&mut FakePeer)) -> bool {
+        let mut state = self.state();
+        let Some(peer) = state.peers.iter_mut().find(|peer| peer.name.0 == name) else {
+            return false;
+        };
+        change(peer);
+        true
+    }
+
     pub fn set_online(&self, peer: &str, online: bool) {
         for known in self
             .state()

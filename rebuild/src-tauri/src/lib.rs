@@ -187,6 +187,7 @@ async fn bridge_notices(handle: AppHandle, app: App, cancel: CancellationToken) 
                     }
                 },
                 Ok(CoreNotice::EngineChanged) => ipc::Notice::EngineChanged,
+                Ok(CoreNotice::RankingChanged) => ipc::Notice::RankingChanged,
                 Err(RecvError::Lagged(missed)) => {
                     warn!(missed, "notice bridge lagged");
                     ipc::Notice::InvalidateAll

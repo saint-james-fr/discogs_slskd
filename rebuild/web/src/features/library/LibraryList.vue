@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { keepPreviousData, useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { lastLibraryQuery } from "@/app/last-library-query";
 import { releaseKeys } from "@/app/queries";
-import { commands, type DecadeDto, type ScopeDto } from "@/shared/ipc";
+import { commands, type DecadeDto, errorMessage, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
@@ -226,6 +226,31 @@ const clearFilters = () => {
   void router.push({ query: libraryQuery({ ...DEFAULT_FILTERS, sort: filters.value.sort }) });
 };
 
+/** What "hunt these" would start: the not-hunted releases under every filter. The status facet ignores only the
+ * status filter, so its not-hunted count is that number unless another status is chosen. */
+const huntableCount = computed(() => {
+  const status = filters.value.status;
+  if (status !== null && status !== "not_hunted") {
+    return 0;
+  }
+  return page.value?.facets.statuses.find((facet) => facet.value === "not_hunted")?.count ?? 0;
+});
+
+const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
+
+watch(filters, () => {
+  huntMatching.reset();
+});
+
+const huntResult = computed(() => {
+  const started = huntMatching.data.value;
+  return started === undefined
+    ? undefined
+    : `Started ${String(started)} ${started === 1 ? "hunt" : "hunts"}.`;
+});
+
+const searchLabel = { queued: "Search queued", searching: "Searching" } as const;
+
 const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(filters.value));
 </script>
 
@@ -237,7 +262,20 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
   >
     <UiPageHeader title="Library" title-id="library-title">
       <template v-if="page && !libraryIsEmpty" #status>{{ page.total }} releases</template>
+      <template v-if="page && !libraryIsEmpty" #actions>
+        <UiButton
+          icon="crosshair"
+          :disabled="huntableCount === 0"
+          :busy="huntMatching.isPending.value"
+          @click="huntMatching.mutate()"
+          >{{
+            huntableCount === 0 ? "Nothing to hunt here" : `Hunt ${String(huntableCount)} not hunted`
+          }}</UiButton
+        >
+      </template>
     </UiPageHeader>
+    <p v-if="huntResult" role="status">{{ huntResult }}</p>
+    <p v-if="huntMatching.error.value" role="alert">{{ errorMessage(huntMatching.error.value) }}</p>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
       v-else-if="releases.isError.value"
@@ -304,9 +342,12 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
               </td>
               <td>{{ release.year ?? "—" }}</td>
               <td>{{ release.filed }}/{{ release.wanted }}</td>
-              <td>
+              <td class="status">
                 <UiPill :tone="releaseStatus[release.status].tone">{{
                   releaseStatus[release.status].label
+                }}</UiPill>
+                <UiPill v-if="release.search !== 'idle'" tone="info">{{
+                  searchLabel[release.search]
                 }}</UiPill>
               </td>
             </tr>
@@ -334,6 +375,12 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
 
 .search {
   width: 220px;
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
 }
 
 .pager {

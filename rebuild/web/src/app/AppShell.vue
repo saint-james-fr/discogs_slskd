@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { useQuery } from "@tanstack/vue-query";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
+import type { SeverityDto } from "@/shared/ipc";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
+import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+
+import { engineStatusQuery } from "./queries";
 
 const route = useRoute();
 const router = useRouter();
@@ -14,6 +19,25 @@ const destinations = [
 
 const isCurrent = (destination: (typeof destinations)[number]) =>
   destination.routes.some((name) => name === route.name);
+
+const engine = useQuery(engineStatusQuery);
+
+const severity = {
+  ok: { label: "Soulseek ready", tone: "ok" },
+  pending: { label: "Soulseek starting", tone: "info" },
+  fail: { label: "Soulseek needs you", tone: "bad" },
+} as const satisfies Record<SeverityDto, { label: string; tone: PillTone }>;
+
+/** Searches wait while the engine is not ready; the rail always says why. */
+const engineLine = computed(() => {
+  if (engine.isError.value) {
+    return { ...severity.fail, detail: "The app could not read the Soulseek status." };
+  }
+  const status = engine.data.value;
+  return (
+    status && { ...severity[status.severity], detail: status.severity === "ok" ? undefined : status.detail }
+  );
+});
 
 const onKeydown = (event: KeyboardEvent) => {
   if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.repeat) {
@@ -54,6 +78,10 @@ onBeforeUnmount(() => {
           @click="navigate"
         />
       </RouterLink>
+      <div v-if="engineLine" class="engine" role="status" aria-label="Soulseek status">
+        <UiPill :tone="engineLine.tone">{{ engineLine.label }}</UiPill>
+        <p v-if="engineLine.detail">{{ engineLine.detail }}</p>
+      </div>
     </nav>
     <main class="content" tabindex="-1">
       <RouterView />
@@ -68,13 +96,24 @@ onBeforeUnmount(() => {
   min-height: 100vh;
 }
 
+/* Stays in view while the page scrolls, so the Soulseek status at its foot is always visible. */
 .rail {
-  display: grid;
-  align-content: start;
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   gap: var(--space-2xs);
   padding: var(--size-drag-zone) var(--space-md) var(--space-md);
   border-inline-end: var(--border-hairline) solid var(--color-line);
   background-color: var(--color-chrome);
+}
+
+.engine {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+  margin-block-start: auto;
 }
 
 .content {

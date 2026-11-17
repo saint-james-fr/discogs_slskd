@@ -1,6 +1,8 @@
 export { commands, events } from "./bindings";
 export type {
+  CandidateDto,
   CommandError,
+  EngineStatusDto,
   DecadeDto,
   FoldersDto,
   LetterDto,
@@ -12,6 +14,7 @@ export type {
   ReleaseRow,
   ReleaseView,
   ScopeDto,
+  SeverityDto,
   SettingsDto,
   SortDto,
   StatusDto,

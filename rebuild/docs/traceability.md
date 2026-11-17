@@ -36,7 +36,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `auto-hunt` | 9 | Scenario | M4 | Per-stage automation (P11). |
 | `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
 | `batch-404-debounce` | 2 | Golden | M3 | Lost-transfer debounce in the transfer monitor. |
-| `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; the bulk hunt button comes with the screens (M2-U7). |
+| `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; Vue "hunts every not-hunted release under the filters at once". |
 | `bulk-downloads` | 15 | Scenario | M3 | Download best for a selection. |
 | `clock-store` | 9 | Golden | M3 | Offline-peer skip clock that only counts while the app runs. |
 | `cover-art` | 11 | Golden + Scenario | M3 | Cover choice as a table; embedding at filing as a scenario. |
@@ -96,10 +96,10 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `releases-api` | 48 | Vue + Scenario | M1, M3 | List, filters, genres and sort as Vue tests (M1); move-on countdowns from server deadlines as scenarios (M3). Superseded files go with hedging. |
 | `releases-list` | 5 | Store | M1 | Paged list query with filters. |
 | `repoint-library-root` | 2 | Scenario | M5 | Repoint the library root from Settings. |
-| `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. **Covered:** `rank_goldens::{expected_file_count_and_incomplete, contested_*, the_release_track_count_*, comparison_columns_*}`. Mix plans and recommendations go with the comparison screen (M2-U7); `tracklistOf`/`readStoredTracklist` are the Discogs adapter's (M1). |
+| `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. **Covered:** `rank_goldens::{expected_file_count_and_incomplete, contested_*, the_release_track_count_*, comparison_columns_*}`. The comparison screen is **covered:** `a_contested_release_compares_distinct_sources`, Vue "compares a contested release's candidates side by side". Mix plans and recommendations need downloads (M3); `tracklistOf`/`readStoredTracklist` are the Discogs adapter's (M1). |
 | `retry-escalation-api` | 6 | Scenario | M4 | Retry and escalation from the UI. |
 | `retry-escalation-pipeline` | 6 | Scenario | M4 | Exhausted retries re-search (P8). |
-| `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. |
+| `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. Rebuild searches do not fail; they wait for the engine. **Covered:** Vue "says why a queued search is waiting". |
 | `search-mode` | 3 | Vue | M5 | Release or track mode in manual search. |
 | `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer **covered:** `remembered_query_comes_first`. |
 | `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. Classification, folders, matching and queries **covered:** `search_goldens`; ranking **covered:** `rank_goldens` (tier order, floor, tie-breaks, partial copies) and `hunting.rs` (one folder per peer, the cap). |
@@ -116,7 +116,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `statistics` | 2 | Store | M5 | Statistics snapshot. |
 | `switch-candidate` | 21 | Scenario + Golden | M3 | Failover and offline peers as scenarios. File-name track keys are replaced by tracklist positions (P5); their cases become mapping data. |
 | `telemetry-store` | 8 | Store | M3 | Transfer observations. |
-| `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; the row kinds come with the release page (M2-U7). |
+| `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; row kinds **covered:** Vue "shows the catalog entry and the tracklist with each track's state". |
 | `track-key` | 6 | Golden | M2 | Same mapping; today's cases kept as data. **Covered:** `search_goldens::{library_stem_strips_every_position_notation, track_keys_are_unchanged_by_the_position_strip}`. |
 | `tracklist-repair` | 7 | Delete | — | Tracklists come from Discogs at sync; the rebuild has no repair modules. |
 | `transcode-check` | 20 | Golden + Scenario | M2, M3 | The ffmpeg transcode verdict stays alongside the S2 size check: verdict cases as a table, its effect on ranking as a scenario. Size check and its ranking **covered (M2):** `rank_goldens::{file_check, source_check, a_suspect_source_*}`; the ffmpeg verdict stays M3. |
@@ -143,11 +143,11 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 |-------|---------------------|------|-----------|--------|
 | 1.1 A fresh install opens onboarding until it is complete | `opens setup on a fresh install, whatever the address`, `keeps the library closed until setup is finished, then opens it` | Vue | M1 | **covered** |
 | 1.2 Folders: pick, create, native dialog | `fills a folder from the native dialog and saves all three`, `says why a folder can't be used`, `says why the folder picker did not open` | Vue | M1 | **covered** |
-| 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | scenario covered; Vue in M2-U7 |
+| 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | **covered**; Vue "saves a Soulseek account for the app, keeping the password out of the page", "asks before replacing the account the app signs in with" |
 | 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token`, `connects with Enter and clears a refusal once the token is edited`, `says why Discogs could not be disconnected` | Scenario + Vue | M1 | **covered** |
 | 1.5 Preferences: quality floor, auto stages off by default | `starts with the automatic stages off and saves a change at once`, `keeps two quick preference changes, each saved on top of the one before` | Vue | M1 | **covered** |
 | 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | **covered** |
-| 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | golden covered; Vue in M2-U7 |
+| 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | **covered**; Vue "explains port forwarding and checks the port from outside" |
 | 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M2 | covered |
 | 1.9 Secrets never reach the webview | `settings_view_has_no_secrets`, `the_settings_the_webview_gets_have_no_secret_fields` | Scenario + Unit | M1 | **covered** |
 | 2.1 Nothing listens beyond the local machine | `sidecar_starts_and_stops_with_the_app` (lsof: only the API on 127.0.0.1 and the Soulseek port), `the_api_answers_on_loopback_only` | Contract + Golden | M2 | covered |
@@ -163,11 +163,11 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 4.1 Library list with facets and sort keys | `facets_count_under_every_filter_but_their_own`, `every_sort_key_orders_as_documented`, `listing_stays_fast_with_fifty_thousand_releases`, `a_scope_filter_leaves_the_scope_facet_whole`, `status_and_decade_facets_each_ignore_only_their_own_filter`, `offers facet counts and asks for what the user picks`, `keeps a chosen genre or decade selectable when nothing matches it any more`, `pages through a long list`, `moves a page past the end to the last page with releases`, `keeps the chosen scope visible when nothing matches` | Vue + Store | M1 | **covered** |
 | 4.2 URL is state; Back works | `round-trips every filter through the address`, `keeps the filters in the address, so Back undoes the last one`, `adds one history entry per search, not one per key`, `goes back to the first page when a filter changes`, `goes back through history when it was opened from the list`, `leads back to the list as it was when there is no history to go back through` | Vue | M1 | **covered** |
 | 4.3 Release page with tracklist and Discogs link (P3) | `shows the catalog entry and the tracklist with each track's state`, `opens the release on Discogs in the browser` | Vue | M1 | **covered** |
-| 4.4 Bulk actions on a filter or a selection, offered only when valid | `bulk_hunt_by_filter`, eligibility invariant | Scenario + Invariant | M2, M4 | planned |
+| 4.4 Bulk actions on a filter or a selection, offered only when valid | `bulk_hunt_by_filter`, eligibility invariant | Scenario + Invariant | M2, M4 | filter hunt **covered** (`bulk_hunt_by_filter`, Vue "offers no bulk hunt when the status filter shows releases already hunted"); selections and the invariant in M4 |
 | 4.5 Density toggle | `density_toggle` | Vue | D | planned |
 | 4.6 The library updates when a release changes, without reload | `refreshes when the backend announces a change` | Vue | M0 | **covered** |
-| 5.1 Hunt one release, a selection or a filter | `hunting_a_release_runs_its_search_once`, `bulk_hunt_by_filter` | Scenario | M0, M2 | partly covered |
-| 5.2 Search states visible: queued, searching, results | `search_states_in_the_queue`, `two_searches_run_at_once` | Scenario + Vue | M2 | scenario **covered**; Vue with the screens (M2-U7) |
+| 5.1 Hunt one release, a selection or a filter | `hunting_a_release_runs_its_search_once`, `bulk_hunt_by_filter` | Scenario + Vue | M0, M2 | release and filter **covered** (Vue "hunts the release, then offers to stop the hunt once it is on"); selections in M4 |
+| 5.2 Search states visible: queued, searching, results | `search_states_in_the_queue`, `two_searches_run_at_once` | Scenario + Vue | M2 | **covered**; Vue "shows when a release's search waits or runs", "says why a queued search is waiting" |
 | 5.3 Remove a release from the search queue | `cancelling_a_queued_search` | Scenario | M2 | **covered** |
 | 5.4 Interrupted work resumes after a crash or restart | `an_expired_lease_runs_the_job_again_until_attempts_run_out`, `restart_mid_hunt_resumes` | Store + Scenario | M0, M4 | partly covered |
 | 5.5 slskd rate limits back off | `rate_limited_search_retries_later` | Scenario | M2 | **covered** |
@@ -182,8 +182,8 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 7.3 Auto pauses on full disk, offline volume, or only human picks left | `auto_pauses_when_blocked` | Scenario | M4 | planned |
 | 7.4 Counts and phase per stage without internal timers | `AutoPage` | Vue | M4 | planned |
 | 8.1 Candidates ranked by acquisition rank | `hunt_finds_candidates_ranked_by_acquisition_rank`, `rank_goldens` | Scenario + Golden | M2 | **covered** |
-| 8.2 Below-floor candidates flagged; bulk refuses them by default | `below_floor_flagged_and_refused` | Scenario | M2 | planned |
-| 8.3 Contested releases compare up to three columns | `ResolutionView` | Vue + Golden | M2 | planned |
+| 8.2 Below-floor candidates flagged; bulk refuses them by default | `below_floor_candidates_are_flagged_and_ranked_last` | Scenario + Vue | M2, M3 | flag **covered** (Vue "lists candidates best first, with what each holds and why one ranks low"); refusal comes with bulk download (M3) |
+| 8.3 Contested releases compare up to three columns | `a_contested_release_compares_distinct_sources`, `ComparisonView` | Vue + Golden | M2 | **covered** |
 | 8.4 Downloads start on a user click unless automation is on | `nothing_downloads_without_a_click` | Invariant | M2 | planned |
 | 9.1 Offline peers skipped, clock counts only while running | `offline_peer_skipped_then_retried` | Scenario | M3 | planned |
 | 9.2 Queue limit and stall limit move to the next source per track | `stalled_track_moves_to_next_source` | Scenario | M3 | planned |

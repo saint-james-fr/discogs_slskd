@@ -18,7 +18,9 @@ use rusqlite::Connection;
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::fakes::{DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded};
+use crate::fakes::{
+    DISCOGS_TOKEN, FakeDiscogs, MemorySecrets, Recorded, SOULSEEK_PASSWORD, SOULSEEK_USER,
+};
 use crate::fixtures::DiscogsRelease;
 use crate::slskd::{FakeConnect, FakeSlskd};
 use crate::timeline::Timeline;
@@ -52,8 +54,21 @@ impl Default for World {
 }
 
 impl World {
-    /// An install that finished onboarding: Discogs connected, folders saved.
+    /// An install that finished onboarding: Discogs connected, folders saved, the Soulseek account
+    /// `SOULSEEK_USER` set.
     pub fn new() -> Self {
+        let mut world = Self::before_soulseek();
+        world
+            .user()
+            .save_soulseek_account(SOULSEEK_USER, SOULSEEK_PASSWORD, false)
+            .expect("save the Soulseek account");
+        world.user().finish_onboarding().expect("finish onboarding");
+        world.run_until_idle();
+        world
+    }
+
+    /// Onboarding up to the Soulseek step: Discogs connected, folders saved.
+    pub fn before_soulseek() -> Self {
         let mut world = Self::fresh_install();
         world
             .user()
@@ -63,8 +78,6 @@ impl World {
             .user()
             .save_folders(World::folders())
             .expect("save folders");
-        world.user().finish_onboarding().expect("finish onboarding");
-        world.run_until_idle();
         world
     }
 
@@ -122,6 +135,11 @@ impl World {
 
     pub fn discogs(&self) -> &FakeDiscogs {
         &self.discogs
+    }
+
+    /// The fake slskd itself, to hand to something that outlives a borrow (the peer control router).
+    pub fn shared_slskd(&self) -> Arc<FakeSlskd> {
+        Arc::clone(&self.slskd)
     }
 
     pub fn slskd(&self) -> &FakeSlskd {
@@ -256,7 +274,7 @@ impl World {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) | Notice::EngineChanged => None,
+                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
             })
             .collect();
         assert_eq!(
@@ -299,6 +317,15 @@ impl World {
         label: &str,
         command: impl Future<Output = Result<SettingsView, SettingsError>>,
     ) -> Result<SettingsView, SettingsError> {
+        self.settings_command_announcing(label, &[], command)
+    }
+
+    fn settings_command_announcing(
+        &mut self,
+        label: &str,
+        expected: &[Notice],
+        command: impl Future<Output = Result<SettingsView, SettingsError>>,
+    ) -> Result<SettingsView, SettingsError> {
         let result = self.runtime.block_on(command);
         let outcome = match &result {
             Ok(_) => "ok".to_owned(),
@@ -307,10 +334,11 @@ impl World {
         self.timeline
             .record(self.clock.now(), "user", format!("{label} → {outcome}"));
         let sent = self.drain_notices();
+        let expected = if result.is_ok() { expected } else { &[] };
         assert_eq!(
             sent,
-            [],
-            "settings commands change no release\n{}",
+            expected,
+            "settings commands change no release, and announce only what they change\n{}",
             self.timeline.render()
         );
         result
@@ -448,11 +476,22 @@ impl User<'_> {
         )
     }
 
+    /// A changed floor or tier order must announce itself once, since every release ranks differently.
     pub fn save_preferences(self, preferences: Preferences) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        self.world.settings_command("save preferences", async move {
-            app.save_preferences(preferences).await
-        })
+        let world = self.world;
+        let before = world.settings().settings.preferences;
+        let app = world.app.clone();
+        let reranks = before.quality_floor != preferences.quality_floor
+            || before.tier_order != preferences.tier_order;
+        world.settings_command_announcing(
+            "save preferences",
+            if reranks {
+                &[Notice::RankingChanged]
+            } else {
+                &[]
+            },
+            async move { app.save_preferences(preferences).await },
+        )
     }
 
     pub fn save_soulseek_account(
@@ -529,7 +568,7 @@ impl User<'_> {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => Some(release),
-                Notice::EngineChanged => None,
+                Notice::EngineChanged | Notice::RankingChanged => None,
             })
             .collect();
         assert_eq!(

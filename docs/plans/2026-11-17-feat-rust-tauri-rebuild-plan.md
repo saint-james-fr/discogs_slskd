@@ -278,8 +278,8 @@ Decided when M2 started (2026-11-17):
   - A release search replaces the release-search sources and keeps track-search ones; a track search adds files
     not already held, at most 20 per track. Stopping or ending a hunt withdraws its queued searches
     (`Decision.withdraw`); a running one finishes and its result is ignored.
-  - The tier order setting is not stored yet: `Context.ranking` reads the floor from settings and uses the default
-    order until the settings screen offers it (M2-U7).
+  - The tier order is a preference since M2-U7 (`preferences.tier_order`); `Context.ranking` reads it with the
+    floor.
 
 ### M2-U4. slskd port, HTTP adapter and contract suite
 
@@ -380,6 +380,24 @@ Decided when M2 started (2026-11-17):
   control from the debug-only HTTP bridge.
 - **Done when:** the Vue tests named in the traceability table pass and a hunt shows ranked candidates in
   `just scratch`.
+- **Done (2026-11-17).** Vue tests for the release page (hunt and stop, why a search waits, candidates,
+  comparison), the library (search pills, hunt everything not hunted under the filters), setup (Soulseek account,
+  swap confirm, own slskd, port check, tier order) and the shell's engine status; scenarios
+  `below_floor_candidates_are_flagged_and_ranked_last`, `a_contested_release_compares_distinct_sources`,
+  `the_tier_order_setting_reorders_candidates`; `peer_control` in the testkit. Decisions taken here:
+  - **`finish_onboarding` needs the Soulseek step** (`SoulseekMissing`): a Soulseek account for the bundled
+    engine, or a checked address and key for an external one.
+  - **The tier order is a preference**, edited with move up and move down in the preferences section. Saving a
+    floor or an order that changes the ranking sends `Notice::RankingChanged`, which refetches open release pages;
+    ranks are computed on read, so nothing is rewritten.
+  - **The release page reads one view** (`get_release`): candidates in acquisition-rank order, the contested
+    columns as indexes into them, and the last search. Hunts and stops go through `handle`; the bulk hunt takes
+    the list's own request, so the button and the list never disagree about what matches.
+  - **Peer control is its own debug-only server on 127.0.0.1:5279**, in the testkit next to `FakeSlskd`, not a
+    route in the app's bridge: it steers fakes, so release builds don't compile it. It lists, adds and changes
+    peers, switches the engine between ready, logged out and down, and holds searches so the queued state can be
+    seen.
+  - **Match settings move to the M5 settings page**; setup keeps the stages, the floor and the tier order.
 
 ---
 
