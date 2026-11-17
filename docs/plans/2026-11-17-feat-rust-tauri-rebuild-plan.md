@@ -1,0 +1,176 @@
+---
+title: "darksoulseek rebuild in Rust + Tauri + Vue - Plan"
+type: feat
+date: 2026-11-17
+artifact_contract: ce-unified-plan/v1
+execution: code
+origin: "User request: rebuild darksoulseek in Rust/Tauri/Vue now that the flows and retries are understood; brainstorms first, then plans"
+---
+
+# darksoulseek rebuild in Rust + Tauri + Vue - Plan
+
+## Goal Capsule
+
+- **Objective:** Replace the Node/Fastify/Electron app with a Rust + Tauri 2 + Vue 3 app that does the same job (Discogs collection → Soulseek via slskd → tagged library) with the Step 1 product changes, on an architecture where state has one owner, follow-up work can't be lost, and the UI is notified by construction.
+- **Means:** Three crates (`domain`, `core`, `src-tauri`) plus `web/`. A pure `decide` per Release aggregate, one `handle(release_id, input)` writer, a durable SQLite job queue, fakes only at out-of-process boundaries, typed IPC with generated bindings. Built milestone by milestone, each ending with green scenarios.
+- **Authority:** The brainstorm docs decide behavior and architecture; this plan decides order and exit criteria. Where they disagree, the brainstorms win and this plan is corrected.
+  - Product: [rebuild brainstorm](../brainstorms/2026-11-17-rust-tauri-rebuild-brainstorm.md) (Step 1 stories, P1–P11, S-items), [P5 tracks](../brainstorms/2026-11-17-p5-tracks-first-class-brainstorm.md), [P6 manual search](../brainstorms/2026-11-17-p6-manual-search-brainstorm.md), [P7 palette](../brainstorms/2026-11-17-p7-palette-search-brainstorm.md), [P8 missing tracks](../brainstorms/2026-11-17-p8-missing-tracks-brainstorm.md), [P9 duplicates](../brainstorms/2026-11-17-p9-duplicates-brainstorm.md), [P10 tags](../brainstorms/2026-11-17-p10-tags-renaming-brainstorm.md), [small items](../brainstorms/2026-11-17-small-items-brainstorm.md).
+  - Architecture: [architecture brainstorm](../brainstorms/2026-11-17-architecture-brainstorm.md), [reference of today's app](../brainstorms/2026-11-17-rust-tauri-rebuild-architecture-reference.md).
+  - Quality: [testing brainstorm](../brainstorms/2026-11-17-testing-brainstorm.md), [tooling and agent harness](../brainstorms/2026-11-17-tooling-and-agent-harness-brainstorm.md).
+- **Decisions already taken (2026-11-17):** Tauri IPC only; detect old `app.db` and offer migration; hand-rolled SQLite job runtime; slskd bundled sidecar with optional external instance; hedging dropped; whole fast suite as commit gate; nightly slskd contract tests in Docker; no pixel parity, a formal design pass on tokens and primitives instead; today's suite left as is.
+- **Stop conditions:**
+  - Stop and re-plan if the M0 claim query can't express priorities + `serial_key` ordering + S11 windows in one statement with acceptable latency (under 5 ms on 50k jobs).
+  - Stop if `handle` on the single writer thread can't keep up with transfer observations at 3 s polling for 200 concurrent transfers (M3 benchmark).
+  - Stop if the Tauri sidecar can't own slskd's lifecycle reliably on macOS (M2 spike).
+- **Execution profile:** M0 is strictly first. The design pass (D) comes next, before any UI work (decided 2026-11-17). M1 → M2 → M3 are ordered (each needs the previous pipeline stage). M4 and M5 can overlap after M3. M6 is last.
+- **Who finishes and ships:** agents run the units with the harness from M0; the user reviews each milestone and decides when the rebuild replaces today's app.
+
+---
+
+## Product Contract
+
+### Summary
+
+Same app, same job, same look and feel, with the Step 1 changes:
+
+- No CSV import (P1); Discogs sync at launch and after onboarding, with tracklists fetched at sync (P2, P5).
+- Tracks are first-class: per-track intent (all wanted by default), per-track state, per-track retry; the release is the unit of search (P5).
+- Missing tracks are hunted automatically with release and track searches and growing backoff (P8).
+- One file per track, gate before queueing and at filing (P9).
+- Discogs data overwrites tags; `Artist - Album/Title.ext` naming (P10).
+- Free-text manual search creating "Other" releases (P6); ⌘K palette across releases and tracks (P7).
+- Auto granularity: collection→search and search→transfer stages plus a global switch (P11); schedules (S11).
+- Size/duration sanity check (S2), refusal handling for peers that want sharers (S4b), release timeline (S6), peer reputation shown as name color (S7), query memory (S8).
+- No hedging.
+
+### Acceptance (whole rebuild)
+
+- Every Step 1 user story is covered by at least one passing scenario or Vue feature test (traceability table built in M0-U8, completed in M6).
+- A user with today's `app.db` launches the new app, accepts migration, and finds their collection, library links, settings and secrets in place.
+- `just verify-release` green: fast suite, slskd contract suite, legacy fixtures, packaged smoke.
+- The user has used the rebuild for a week of normal hunting with no state needing manual repair.
+
+---
+
+## Planning Contract
+
+### Key Technical Decisions
+
+- **KTD1 — Location (decided 2026-11-17): a `rebuild/` subfolder of this repository.** Paths in this plan are relative to `rebuild/`. Consequences:
+  - `rebuild/AGENTS.md` (nested) carries the rebuild's instructions; the root `AGENTS.md` gets one line pointing to it. Scoped rules use `rebuild/**` globs so legacy and rebuild guidance never mix.
+  - The git pre-commit hook dispatches by staged paths: `just check` when anything under `rebuild/` is staged, today's `test:critical` + `typecheck` when anything outside it is staged, both when both are.
+  - Cursor hooks (`.cursor/hooks.json`) filter by path the same way: the `stop` hook runs `just check-changed` only if `rebuild/` files changed.
+  - `rebuild/` has its own `Cargo.toml` workspace and `web/package.json`; nothing imports across the two apps.
+  - At cut-over (M6), today's app moves out (`legacy/` or deleted) and `rebuild/` becomes the root.
+- **KTD2 — Workspace.** `crates/domain`, `crates/core`, `src-tauri`, `web/`, `crates/core/tests/support` (fakes and `World`). Workspace dependencies and lints in the root `Cargo.toml`.
+- **KTD3 — Store.** `rusqlite` (bundled SQLite with FTS5), WAL, one writer thread owning the write connection (runs `handle` and job claims, fed by a bounded channel), a small read pool through `spawn_blocking`. Newtypes and enums implement `ToSql`/`FromSql`; `CHECK` constraints mirror the enums. Migrations: a small versioned runner (numbered SQL files embedded with `include_str!`), no ORM.
+- **KTD4 — Jobs.** One `jobs` table and one claim query (architecture B5): origin priority, `serial_key`, `run_after`, leases, S11. A decision's jobs are enqueued in the same transaction as the state change. Runner wakes on `Notify` or the earliest `run_after`, never polls. Stepped runner in tests, Tokio-driven runner in the app.
+- **KTD4b — Lifecycle.** One `JoinSet` + root `CancellationToken`, ordered startup, graceful shutdown relying on leases, panics caught per job (architecture B13).
+- **KTD5 — IPC.** Tauri commands + `tauri-specta` bindings; one generated `Notice` enum; a single frontend `notice → query keys` module.
+- **KTD6 — Frontend.** Vue 3 `<script setup>`, Vue Router, TanStack Vue Query for server state, Pinia for UI state only, `web/src/{app,features,shared}`; tokens + primitives from the design pass.
+- **KTD7 — Quality gates.** As in the tooling doc: workspace lints, `disallowed-*` architecture checks, `just check` under ~30 s, Cursor hooks, size guardrail.
+
+### Milestones
+
+| # | Milestone | Delivers | Exit criteria |
+|---|-----------|----------|---------------|
+| **M0** | Foundations and harness | Workspace, lints, `just`, hooks, `AGENTS.md`, domain skeleton, store + migrations, job queue, `World` harness, Tauri shell, test triage | `just check` green on an empty-but-wired app; claim-query and crash tests green; a trivial scenario runs through `World`; triage table complete |
+| **D** | Design pass | Design-system doc (tokens, primitives, mapping from today's CSS), tokens file, first primitives | Doc approved by the user; Stylelint guard active; primitives covered by component tests |
+| **M1** | Collection | Onboarding (Discogs token in keychain, folders), Discogs sync (collection, wantlist, tracklists, enrich), Release aggregate creation, rollup query, FTS5; app shell, library list, release page (tracklist, Discogs link) | Scenarios: onboarding → first sync; resync adds/updates; wantlist is a scope (P4); list and release page render real data in scratch |
+| **M2** | Search | slskd adapter (HTTP, recorded payloads, contract suite), engine (sidecar + external), search jobs, ranking and scoring ported as golden tables, S2 size filter, S8 query memory, candidates on the release page | Scenarios: hunt → candidates ranked by acquisition rank; contradicted sizes hidden; query memory reused; engine down → jobs wait; contract suite green against real slskd |
+| **M3** | Acquire and file | Transfer monitor (observations into `handle`), queueing wanted files only, failover (stall, queue limit, offline), S4b, S7 reputation, P9 duplicate gate, filing with tags and naming (P10), volume and disk guards, Hunt transfers page | Scenarios: full album filed; partial + failover; refusal from sharers-only peer; truncated file → failover + reputation hit; volume unmount → nothing failed → heal; duplicate gate on retry; observation benchmark under budget |
+| **M4** | Missing tracks and automation | P8 track searches and backoff, P11 stages + global switch, `AutoPlanner`, S11 schedules, Needs you lanes, release rollup states | Scenarios: partial → track searches → completed from another release; below-floor only → Needs you while hunting continues; schedule window respected, user clicks bypass it; restart mid-hunt resumes |
+| **M5** | Search UX, history, settings | Manual search (P6) and "Other" releases, ⌘K palette (P7), S6 timeline + compaction, full settings, Settings tools (find duplicates, retag and rename library), statistics, diagnostics bundle | Scenarios + Vue feature tests per story in the traceability table |
+| **M6** | Migration, packaging, cut-over | Legacy `app.db` import (`core/legacy`) with fixtures, packaging for **macOS arm64 and Windows x64 together** (per-target slskd and ffmpeg sidecars, magic-number check as today), `just verify-release`, Drive archive step, packaged smoke on both targets, traceability complete, repository restructure (`rebuild/` becomes the root) | Acceptance list above, on both platforms |
+
+### Sequencing and Gates
+
+- Each milestone ends with: `just check` green, its scenarios green, a strict review (thermo-nuclear rubric) on the milestone diff with findings fixed or recorded, and a short user demo in `just scratch`.
+- New scenarios are written **before** the code that makes them pass, from the triage table (M0-U8) and the Step 1 stories.
+- No milestone adds a repair or startup-fix module. If a state needs repairing, the fix is in `decide` or the job queue, plus an invariant in the property suite.
+
+---
+
+## Implementation Units — M0 (Foundations and harness)
+
+Later milestones get their own unit breakdown when they start, using what M0 teaches.
+
+### U1. Workspace, toolchain and lint suite
+
+- Create the workspace: `crates/domain`, `crates/core`, `src-tauri` (Tauri 2 app), `web/` (Vite + Vue 3 + TS).
+- `rust-toolchain.toml`, `rustfmt.toml`, root `Cargo.toml` with `[workspace.dependencies]` and `[workspace.lints]` exactly as tooling doc B2; `clippy.toml` with the `disallowed-*` table (B3) and the `allow-*-in-tests` options.
+- `deny.toml` (`bans`, `licenses`, `sources`), `cargo-machete` config.
+- `web/`: `tsconfig` strict, ESLint flat config, Prettier, Stylelint (token guard on, with an empty tokens file for now), `knip`.
+- **Done when:** `cargo clippy --workspace --all-targets -- -D warnings` and `pnpm/yarn lint` pass on the skeleton; a deliberate `Instant::now()` in `domain` and an `enum` in `web/` both fail.
+
+### U2. `just` recipes, hooks and agent instructions
+
+- `justfile` with `check`, `check-changed`, `fix`, `test`, `scenario`, `scratch` (stub until U7), `bindings`, `verify-release` (stub); quiet output and one summary line per step.
+- Size guardrail, domain dependency allowlist, bindings freshness, gitleaks: small scripts called by `just check`.
+- Git `pre-commit` dispatching by staged paths (KTD1): `just check` for `rebuild/`, today's checks for the rest. `.cursor/hooks.json`: `afterFileEdit` format, `stop` → `just check-changed` with follow-up, `beforeShellExecution` live-data guard (`failClosed`). Scripts executable and tested by triggering each event once.
+- `AGENTS.md` (rebuild version) and scoped rules `rust-domain`, `rust-core`, `tauri-commands`, `testing`, `vue-features`, `design-tokens`; adapt `no-live-app-testing` and `release-verification`.
+- **Done when:** a red test makes the `stop` hook send a follow-up; a command touching `~/Library/Application Support/darksoulseek` is denied; `just check` runs in under 30 s warm.
+
+### U3. Domain skeleton: the Release aggregate and `decide`
+
+- Newtype IDs (`ReleaseId`, `TrackId`, `JobId`, `PeerName`), `Release` with tracks (`wanted` + `TrackOutcome` enum), sources, transfers (`TransferState` enum with data per variant); `Input`, `JobPayload`, `PeerSignal`, `History` enums and the `Decision` struct, with the first variants needed by M1 (`ReleaseSynced`, `SetTrackWanted`, `HuntRelease`).
+- `Release::check_invariants()`, `ReleaseBuilder` that calls it.
+- The enumeration test (every `Input` and `JobPayload` variant appears in a table test) and the `proptest` harness with the first invariants (P5 unticked never queued; state changes produce history).
+- **Done when:** table tests and the property suite run in under 2 s; adding an `Input` variant without a test fails to compile.
+
+### U4. Store: schema, migrations, rollup
+
+- Migration runner and the first migration: `releases`, `tracks`, `sources`, `transfers`, `jobs`, `release_history`, `settings`, `peers`; FTS5 table with triggers.
+- `load_release` / `save_release` (one aggregate in, one out), rollup `GROUP BY` query + pure labeling function.
+- **Done when:** fresh-schema = migrations-applied test; save/load round-trips through a property test; rollup labels match the pure function on generated data.
+
+### U5. Job queue and `handle`
+
+- Writer thread (owns the write connection, bounded channel, `oneshot` replies, panic caught per request) and read pool.
+- `jobs` table, typed `JobPayload` serialized to the payload column (unparseable payload → job failed, no panic), the claim query as `UPDATE … RETURNING` (priority by origin, `serial_key`, `run_after`, lease, dedupe key; S11 window as a parameter, unused until M4).
+- `handle(release_id, input)`: on the writer thread, one transaction: load → `decide` → write changed rows + enqueue jobs + peer signals + history → commit; after commit, `Notice::ReleaseChanged`.
+- Runner: Tokio-driven in the app (wakes on `Notify` or earliest `run_after`); stepped (`run_one`, `run_until_idle`) behind the same trait for tests. `JoinSet` + `CancellationToken` lifecycle, panics → `JobError::Permanent(Panic)`.
+- **Done when:** a test shows a release's track search runs while its transfer job runs (no per-release serialization, P8); claim-query table tests, crash-recovery test (drop mid-job, lease expires, job re-runs, idempotent), atomicity test (failure between save and enqueue leaves neither), and the 50k-jobs latency check (stop condition) all pass.
+
+### U6. `World` harness and fakes
+
+- `crates/core/tests/support`: `World::new()` builds `core::App::build(deps)` with every port faked: `FakeClock`, scripted `FakeSlskd` (peer behaviors, step-driven), `FakeDiscogs`, `FakeLibraryFs` (volumes, free space, reachability), `FakeTagger`.
+- `run_until_idle`, `advance`, `view`, `notices`, `history`; harness invariant "exactly one `ReleaseChanged` per committed `handle`"; timeline printed on failure.
+- `just scenario <name>` prints the timeline.
+- **Done when:** a first scenario (sync one release, tick a track off, see the notice and the view) passes, and its failure output shows the timeline.
+
+### U7. Tauri shell, IPC and scratch
+
+- `src-tauri`: app state built from production deps (the only place real adapters are constructed), two commands (`list_releases`, `get_release`), `Notice` emitted to the webview, `tauri-specta` bindings generated into `web/src/shared/ipc`.
+- `web/`: `shared/ipc` wrapper, Vue Query setup, `notice → query keys` module typed exhaustively, an empty app shell.
+- `just scratch`: launches the app with the `--scratch` profile (fakes from the support crate, `data/scratch/`), plus the debug-only HTTP bridge (`debug-bridge` feature) and peer control.
+- **Done when:** the scratch app opens, lists seeded releases, and updates when a release changes; the release build has no bridge (checked by a test on the feature set).
+
+### U8. Test triage and story traceability
+
+- One row per file of today's 105 test files: ported as golden table / rewritten as scenario / replaced by invariant / deleted (with reason), and the target milestone.
+- One row per Step 1 user story: the scenario or Vue feature test that will cover it, and the milestone.
+- Lives in the rebuild repo as `docs/traceability.md`; milestone exit criteria point to it.
+- **Done when:** every file and every story has a row; the user has reviewed the deletions.
+
+---
+
+## Risks
+
+- **Scope creep from parity.** Today's app has many small behaviors. Mitigation: the traceability table is the scope; anything not in it is a conscious addition or a conscious drop.
+- **slskd sidecar on macOS** (signing, lifecycle, ports). Mitigation: M2 spike first, external-instance mode as fallback.
+- **Observation throughput through `handle`.** Mitigation: M3 benchmark and stop condition; the monitor can coalesce observations per release per tick.
+- **Two apps in parallel for a long time, in one repository.** Mitigation: today's app gets fixes only; hooks and rules dispatch by path so each app's checks and guidance stay separate; no imports across `rebuild/` and the rest.
+- **Windows in the same milestone as macOS** widens M6. Mitigation: per-target sidecars and the magic-number check from today's build are reused; a cross-built Windows package with the target check is produced from M2 onward (as `yarn dist:win` does today), so surprises surface early, not in M6.
+- **Migration fidelity.** Mitigation: fixtures generated from today's app by script, assertions through the new views.
+
+## Decisions (2026-11-17)
+
+- Rebuild lives in `rebuild/` in this repository (KTD1).
+- Windows ships with macOS in M6.
+- Design pass right after M0, before any UI work.
+
+## Open Questions
+
+- Confirm the primitive list once the design-system doc is drafted (milestone D).
+- Whether the bundled slskd version offers push notifications that could replace polling (M2 spike).
