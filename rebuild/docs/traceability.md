@@ -70,7 +70,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `link-check` | 5 | Scenario | M2 | Engine unreachable: jobs wait; offline skips. |
 | `link-down-batch` | 3 | Scenario | M2 | A dead engine never fails a search. |
 | `list-sort` | 2 | Vue | M1 | Library sort defaults. |
-| `listen-port-probe` | 2 | Golden | M1 | Onboarding port check. |
+| `listen-port-probe` | 2 | Golden | M2 | Onboarding port check. |
 | `live-events` | 10 | Scenario | M0 | Replaced by the harness invariant: exactly one `ReleaseChanged` per committed change. **Covered** by every `World` scenario. |
 | `live-socket` | 5 | Scenario + Vue | M0, M1 | Replaced by Tauri events. Refresh on notice is **covered** (`LibraryList.test.ts`); the lagged-receiver path (`InvalidateAll`) gets a test in M1. |
 | `log-excerpt` | 3 | Golden | M5 | Log tail in the diagnostics bundle. |
@@ -105,7 +105,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. |
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
-| `setup-status` | 2 | Golden | M1 | Engine status text. |
+| `setup-status` | 2 | Golden | M2 | Engine status text. |
 | `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. |
 | `slskd-env` | 7 | Golden | M2 | Sidecar environment and refused folders. |
 | `slskd-host-data-dir` | 2 | Golden | M2 | Sidecar data directory per platform. |
@@ -137,18 +137,18 @@ Status is **planned** until the test exists and passes, then **covered** with it
 ## User stories
 
 Section numbers refer to Step 1 of the rebuild brainstorm. P and S items refer to its review tables and the
-per-item brainstorms.
+per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 with the engine they need.
 
 | Story | Test that covers it | Kind | Milestone | Status |
 |-------|---------------------|------|-----------|--------|
 | 1.1 A fresh install opens onboarding until it is complete | `onboarding_blocks_until_done` | Vue | M1 | planned |
 | 1.2 Folders: pick, create, native dialog | `onboarding_folders` | Vue | M1 | planned |
-| 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M1 | planned |
+| 1.3 Soulseek: dedicated account, generated API key, warn before swapping | `onboarding_soulseek_account` | Scenario + Vue | M2 | planned |
 | 1.4 Discogs token required and validated live (P1) | `onboarding_rejects_a_bad_discogs_token` | Scenario | M1 | planned |
 | 1.5 Preferences: quality floor, auto stages off by default | `onboarding_preferences_default_auto_off` | Vue | M1 | planned |
 | 1.6 After onboarding, a full sync and enrich start (P2) | `onboarding_then_first_full_sync` | Scenario | M1 | planned |
-| 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M1 | planned |
-| 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M1 | planned |
+| 1.7 Port forwarding explained and checked | `port_check_reports_reachability` | Golden + Vue | M2 | planned |
+| 1.8 Re-running the wizard keeps the API key and guards the account | `rerunning_onboarding_keeps_the_key` | Scenario | M2 | planned |
 | 1.9 Secrets never reach the webview | `settings_view_has_no_secrets` | Scenario | M1 | planned |
 | 2.1 Nothing listens beyond the local machine | `no_network_listener_in_release_build` | Bench (build check) | M2 | planned |
 | 2.2 The bundled slskd is started and stopped by the app | `sidecar_starts_and_stops_with_the_app` | Contract | M2 | planned |

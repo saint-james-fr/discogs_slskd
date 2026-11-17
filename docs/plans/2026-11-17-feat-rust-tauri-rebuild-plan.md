@@ -156,6 +156,50 @@ Later milestones get their own unit breakdown when they start, using what M0 tea
 
 ---
 
+## Implementation Units — M1 (Collection)
+
+Decided when M1 started (2026-11-17):
+
+- **Two Discogs inputs.** A collection or wantlist page lists a release without its tracklist; `GET /releases/{id}` fetches the tracklist. So `decide` takes `ReleaseListed` (metadata and scope, from a page) and `ReleaseFetched` (metadata and tracks, from the release endpoint), replacing M0's `ReleaseSynced`. Listing a release that was never fetched returns a `FetchRelease` job in the same transaction, so a new release can't miss its tracklist. Catalog metadata (year, genres, styles, label, format, covers, date added) is on the aggregate, as the architecture brainstorm puts it.
+- **Soulseek onboarding moves to M2.** Stories 1.3, 1.7 and 1.8 need the engine, which arrives in M2. M1's onboarding is folders, Discogs and preferences.
+- **Enrich is the release fetch.** Collection pages already carry genres, styles and covers; what they lack is the tracklist. `DiscogsEnrich` in the architecture brainstorm is the `FetchRelease` job.
+
+### M1-U1. Domain: listed and fetched releases
+
+- `Catalog` (artist, title, year, genres, styles, label, catalog number, format, cover and thumb URLs) and `added_at` on `Release`; `tracklist` becomes fetched-or-not, so "Discogs lists no tracks" and "not fetched yet" differ.
+- `Input::ReleaseListed`, `Input::ReleaseFetched`; `JobPayload::FetchRelease`; scope merge unchanged. Schema 0001 changes in place (nothing ships before M6).
+- **Done when:** table tests cover listing (new, known, scope merge, fetch job only once), fetching (P5 intent kept, removals), and the property suite still passes.
+
+### M1-U2. Discogs port and HTTP adapter
+
+- `core::collection`: a `Discogs` port (`identity`, `collection_page`, `wantlist_page`, `release`), the `reqwest` adapter (token header, user agent, 1 request per second, one retry on 429 with `Retry-After`), and parsing into domain inputs (artist joins, index headings and headings dropped, blank positions refused, `m:ss` durations).
+- Recorded payloads in `crates/core/tests/fixtures/discogs/` are parsed by contract tests; `FakeDiscogs` in testkit serves pages and releases from fixtures and can fail on cue.
+- **Done when:** the parser golden tests and the fake-vs-recording shape tests pass.
+
+### M1-U3. Settings and secrets
+
+- Typed settings in the `settings` table (folders, Discogs username, onboarding done, quality floor, auto stages), read at use time. A `Secrets` port: `keyring` in the app, in memory in tests, a file under `data/scratch` in scratch.
+- Commands: `get_settings` (booleans for secrets, 1.9), `save_folders` (create missing), `connect_discogs` (validated live through `identity`, 1.4), `save_preferences`, `finish_onboarding` (enqueues a full sync, 1.6).
+- **Done when:** `settings_view_has_no_secrets` and `onboarding_rejects_a_bad_discogs_token` pass.
+
+### M1-U4. Sync jobs
+
+- `DiscogsSync { full }`: collection pages newest first, stopping at the first page with nothing new unless `full`, then the wantlist the same way; each item goes through `App::list_release`. `FetchRelease` runs through `handle` with `ReleaseFetched`. Discogs jobs share one slot group of 1.
+- The executor dispatches every payload; slskd and filesystem payloads stay recorded until M2–M3. Launch enqueues an incremental sync when onboarding is done (3.1).
+- **Done when:** scenarios `onboarding_then_first_full_sync`, `launch_sync_adds_only_new_releases`, `full_sync_walks_every_page`, `resync_never_deletes`, `wantlist_is_a_scope`, `discogs_actions_need_a_token` pass.
+
+### M1-U5. Library queries
+
+- Paged list query with filters (scope, status, genre, decade, first letter, text through FTS5) and sort keys (artist, title, year, added); facet counts; the release detail with tracklist and Discogs URL.
+- **Done when:** store tests for each filter and sort pass and the 50k-release list query stays under budget (`just bench-list`).
+
+### M1-U6. App shell, onboarding and library screens
+
+- Vue Router; the shell (rail with `NavItem`s, page header); `/setup` until onboarding is done (1.1), folders with the native dialog (1.2), Discogs, preferences; the library list with toolbar filters and URL state (4.1, 4.2); the release page with tracklist and Discogs link (4.3); `InvalidateAll` refetches everything (16.2).
+- **Done when:** the Vue tests named in the traceability table pass and the screens show real data in `just scratch` (scratch serves `FakeDiscogs` with a few hundred releases).
+
+---
+
 ## Risks
 
 - **Scope creep from parity.** Today's app has many small behaviors. Mitigation: the traceability table is the scope; anything not in it is a conscious addition or a conscious drop.
