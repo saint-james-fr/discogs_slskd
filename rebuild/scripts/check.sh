@@ -40,17 +40,21 @@ step() {
 web_run() { (cd web && pnpm -s "$@"); }
 
 bindings_fresh() {
-  local fresh
+  local fresh status=0
   fresh="$(mktemp)"
-  cargo run -q -p darksoulseek --bin export-bindings -- "$fresh" &&
-    diff -u web/src/shared/ipc/bindings.ts "$fresh" ||
-    { echo "Stale bindings: run \`just bindings\`."; rm -f "$fresh"; return 1; }
+  if ! cargo run -q -p darksoulseek --bin export-bindings -- "$fresh"; then
+    status=1
+  elif ! diff -u web/src/shared/ipc/bindings.ts "$fresh"; then
+    echo "Stale bindings: run \`just bindings\`."
+    status=1
+  fi
   rm -f "$fresh"
+  return "$status"
 }
 
 if $rust; then
   step "rustfmt" cargo fmt --all --check
-  step "clippy" cargo clippy --workspace --all-targets --message-format short --quiet -- -D warnings
+  step "clippy" cargo clippy --workspace --all-targets --all-features --message-format short --quiet -- -D warnings
   step "nextest" cargo nextest run --workspace --no-tests=pass --status-level fail --final-status-level fail --failure-output final --hide-progress-bar
   step "domain has no I/O deps" scripts/check-domain-deps.sh
   step "cargo-deny" cargo deny --log-level error check bans licenses sources

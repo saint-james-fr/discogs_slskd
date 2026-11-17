@@ -17,7 +17,7 @@ fix:
 # Run tests matching a filter (Rust and web).
 test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
-    cd web && pnpm -s vitest run {{ filter }}
+    cd web && pnpm -s vitest run --passWithNoTests {{ filter }}
 
 # Run one World scenario and print its release timeline.
 scenario name:
@@ -37,6 +37,10 @@ scratch:
 bindings:
     cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 
+# The claim query against its release-build budget (5 ms with 50k jobs); debug builds only check 50 ms.
+bench-claim:
+    cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
+
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check
+verify-release: check bench-claim
     cargo deny check advisories

@@ -24,6 +24,10 @@ export default defineConfig(
       "no-restricted-syntax": [
         "error",
         { selector: "TSEnumDeclaration", message: "No enum: use an `as const` map." },
+        {
+          selector: "Property[key.name='refetchInterval']",
+          message: "No polling: the backend sends notices.",
+        },
       ],
       "@typescript-eslint/consistent-type-definitions": ["error", "type"],
       "@typescript-eslint/switch-exhaustiveness-check": [
