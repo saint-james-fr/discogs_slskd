@@ -1,25 +1,25 @@
 ---
-description: Run critical integration tests and typecheck before committing
+description: Checks to run before committing, for today's app and for rebuild/
 alwaysApply: true
 ---
 
 # Pre-commit verification
 
-Before you create a git commit (or tell the user work is ready to commit):
+Before you create a git commit (or tell the user work is ready to commit), run the checks for what you changed:
 
-1. Run `yarn test:critical` — integration tests for import, list, batch search, and download. **No Redis required.**
-2. Run `yarn typecheck`.
+- **Files outside `rebuild/`** (today's Node app): `yarn test:critical` and `yarn typecheck`.
+- **Files under `rebuild/`**: `cd rebuild && just check`.
 
-If either fails, fix the failure before committing.
+If any fails, fix the failure before committing. Commits use conventional commit messages
+(`feat`, `fix`, `chore`, `docs`, `refactor`, `test`), one per finished step.
 
 ## Git hook (optional, local)
-
-To enforce the same checks on every `git commit`:
 
 ```bash
 yarn hooks:install
 ```
 
-That sets `core.hooksPath` to `.githooks/`, which runs `yarn test:critical` and `yarn typecheck` in `.githooks/pre-commit`.
+That sets `core.hooksPath` to `.githooks/`. The pre-commit hook scans staged changes with `gitleaks`, then runs
+the checks above for whichever side has staged files.
 
-The full suite (`yarn test`) still needs Redis: `docker compose up -d redis`.
+The full legacy suite (`yarn test`) needs nothing running.

@@ -1,0 +1,36 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Whole fast suite: the commit gate.
+check:
+    scripts/check.sh all
+
+# Same checks, limited to the Rust or web side touched since HEAD.
+check-changed:
+    scripts/check.sh changed
+
+# Format and apply automatic lint fixes.
+fix:
+    cargo fmt --all
+    cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged --quiet -- -D warnings || true
+    cd web && pnpm -s fix
+
+# Run tests matching a filter (Rust and web).
+test filter="":
+    cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
+    cd web && pnpm -s vitest run {{ filter }}
+
+# Run one World scenario and print its release timeline.
+scenario name:
+    cargo nextest run -p dss-core --no-tests=fail --success-output immediate {{ name }}
+
+# Isolated app instance with fakes (arrives in M0-U7).
+scratch:
+    @echo "just scratch arrives in M0-U7" && exit 1
+
+# Regenerate the TypeScript IPC bindings (arrives in M0-U7).
+bindings:
+    @echo "just bindings arrives in M0-U7" && exit 1
+
+# Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
+verify-release: check
+    cargo deny check advisories

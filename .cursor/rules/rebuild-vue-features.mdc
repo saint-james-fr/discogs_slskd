@@ -1,0 +1,17 @@
+---
+description: Frontend structure and design-token rules for the rebuild
+globs: rebuild/web/src/**
+alwaysApply: false
+---
+
+# rebuild — `web/src`
+
+- Layout: `app/` (router, shell, providers), `features/<name>/` (views, composables, queries), `shared/` (`ui`
+  primitives and tokens, `ipc`, utils). A feature never imports another feature.
+- Server state: TanStack Vue Query. UI state only: Pinia. Routes: Vue Router.
+- Only `shared/ipc` talks to Tauri; nothing imports the generated bindings directly.
+- Cache invalidation lives in one module (`notice → query keys`), typed exhaustively over `Notice["kind"]`.
+- No polling (`setInterval` is banned): the backend sends notices.
+- Styling: tokens and primitives from `shared/ui` only. Stylelint rejects raw colors, spacing, radii and font sizes
+  outside `shared/ui/tokens.css`. Feature CSS is layout only.
+- `type` not `interface`, no `enum`, exhaustive switches.

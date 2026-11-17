@@ -11,6 +11,20 @@ if [ -s "$NVM_DIR/nvm.sh" ]; then
   nvm use --silent
 fi
 
-# npm ships with the nvm Node above; global yarn may live on another major.
-npm run test:critical --silent
-npm run typecheck --silent
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+rebuild_staged="$(printf '%s\n' "$staged" | grep '^rebuild/' || true)"
+legacy_staged="$(printf '%s\n' "$staged" | grep -v '^rebuild/' | grep -v '^$' || true)"
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner --log-level warn
+fi
+
+if [ -n "$legacy_staged" ]; then
+  # npm ships with the nvm Node above; global yarn may live on another major.
+  npm run test:critical --silent
+  npm run typecheck --silent
+fi
+
+if [ -n "$rebuild_staged" ]; then
+  (cd rebuild && just check)
+fi

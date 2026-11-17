@@ -1,0 +1,14 @@
+---
+description: Rules for the Tauri composition root in the rebuild
+globs: rebuild/src-tauri/**
+alwaysApply: false
+---
+
+# rebuild — `src-tauri`
+
+- Composition root: the only place real adapters are constructed (HTTP clients, filesystem, keychain, clock).
+- Commands are thin: parse arguments into typed values, call `dss-core`, map errors to `CommandError { code, detail }`.
+  No business logic here.
+- Every command and notice type is exported through `tauri-specta`; run `just bindings` after changing one.
+- Secrets never cross IPC; settings reads return booleans for configured secrets.
+- `anyhow` with `.context()` is fine for startup; everything the UI sees is typed.

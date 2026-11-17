@@ -2,6 +2,8 @@
 
 Read this before changing anything. The README explains *how to run it*; this file explains *what will break*.
 
+**Working under `rebuild/`?** That is the Rust + Tauri + Vue rebuild; read `rebuild/AGENTS.md` instead. This file is about today's Node app.
+
 ## Commands
 
 ```bash

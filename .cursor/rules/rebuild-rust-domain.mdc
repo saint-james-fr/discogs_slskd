@@ -1,0 +1,17 @@
+---
+description: Rules for the pure domain crate of the rebuild
+globs: rebuild/crates/domain/**
+alwaysApply: false
+---
+
+# rebuild — `crates/domain`
+
+- Pure code only: no I/O, no async, no clock, no randomness. Allowed deps: `serde`, `thiserror` (checked by `just check`).
+- All acquisition rules are in `decide(&Release, Input, &Context) -> Decision`. Time is `ctx.now`.
+- `Input` and `JobPayload` are enums matched exhaustively (no wildcard arms; clippy denies them).
+- States are enums with data per variant (`TrackOutcome`, `TransferState`), never flags plus `Option`s.
+- `ReleaseBuilder::build()` calls `Release::check_invariants()`; tests build states only through the builder.
+- Every new `Input` or `JobPayload` variant gets a table test (the enumeration test fails to compile otherwise) and,
+  when it can break an invariant, a property in `tests/properties.rs`.
+- Large variants are boxed (`SearchFinished(Box<SearchResults>)`).
+- See the `rust-skills` skill: `type-*`, `err-*`, `own-*`.

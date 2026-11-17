@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "hooks": {
+    "afterFileEdit": [
+      {
+        "command": "bash .cursor/hooks/format.sh",
+        "timeout": 30
+      }
+    ],
+    "stop": [
+      {
+        "command": "bash .cursor/hooks/check-changed.sh",
+        "timeout": 300,
+        "loop_limit": 3
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "bash .cursor/hooks/guard.sh",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+# AGENTS.md — rebuild/
+
+The Rust + Tauri + Vue rebuild of darksoulseek. Today's Node app lives in the repository root and has its own
+`AGENTS.md`; nothing here imports from it, and nothing there imports from here.
+
+Design docs (read before a non-trivial change): `../docs/brainstorms/2026-11-17-architecture-brainstorm.md`,
+`…-testing-brainstorm.md`, `…-tooling-and-agent-harness-brainstorm.md`, and the plan
+`../docs/plans/2026-11-17-feat-rust-tauri-rebuild-plan.md`.
+
+## Commands
+
+```bash
+just check          # the commit gate: fmt, clippy -D warnings, nextest, boundaries, deny, machete, vue-tsc, lint, vitest, sizes
+just check-changed  # same, limited to the Rust or web side you touched (the Cursor stop hook runs this)
+just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
+just test <filter>  # one test or a group, Rust and web
+just scenario <n>   # one World scenario with its release timeline
+just scratch        # isolated app with fakes and its own data dir (from M0-U7)
+```
+
+Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
+
+## Invariants
+
+- **`release::handle` is the only writer of release state.** It runs load → `decide` → save on the writer thread, in
+  one transaction, and sends `Notice::ReleaseChanged` after commit. Nothing else writes tracks, sources or transfers.
+- **`decide` is pure** (`crates/domain`): no I/O, no async, no clock. Time comes in through `Context.now`.
+- **Follow-up work is `Decision.jobs`**, enqueued in the same transaction as the state change. No in-memory
+  dispatch after commit.
+- **States are enums with data per variant**, never flags plus optional fields. `CHECK` constraints mirror them.
+- **No real I/O by default.** Real adapters are built only in `src-tauri`; tests and scratch use fakes.
+- **No wall-clock time and no sleeps** outside `core::clock` and the job runner (clippy enforces it).
+- **Tests arrange state through behavior** (`World`, builders), never with SQL, except store and legacy tests.
+
+## Where things go
+
+| Change | Goes in |
+|--------|---------|
+| A new rule ("when X, do Y") | `decide` + a table test in `crates/domain` |
+| A new kind of I/O | a `JobPayload` variant + its job in the owning `core` module |
+| A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
+| A new screen | `web/src/features/<name>/` |
+| A new setting | the typed `Settings` struct |
+
+## Conventions
+
+- Rust: `thiserror` where code matches on the error, `anyhow` only in `src-tauri` startup; `#[expect(lint, reason)]`,
+  never `#[allow]`; newtype IDs; exhaustive matches (no wildcard arms on our enums).
+- TypeScript: `type`, not `interface`; no `enum` (use `as const` maps); exhaustive switches; no polling.
+- Comments only for constraints the code can't show.
+- **Commits: conventional commits** (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, with scope `rebuild` or a
+  module), one commit per finished unit or big step, after `just check` is green. The pre-commit hook runs it.
+
+## Do not
+
+- Do not touch the live app: `~/Library/Application Support/darksoulseek`, `../data/app.db`, port 3847, the user's slskd.
+- Do not send secrets (slskd API key, Discogs token, Soulseek password) to the webview; they live in the keychain.
+- Do not bind anything beyond 127.0.0.1. The debug HTTP bridge exists only in debug builds.
+- Do not commit `.env`, `data/`, or CSV files.
