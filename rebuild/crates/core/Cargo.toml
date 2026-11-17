@@ -15,6 +15,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+dss-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

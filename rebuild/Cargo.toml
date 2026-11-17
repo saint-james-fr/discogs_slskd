@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/core"]
+members = ["crates/domain", "crates/core", "crates/testkit"]
 
 [workspace.package]
 edition = "2024"
@@ -9,6 +9,8 @@ publish = false
 
 [workspace.dependencies]
 domain = { path = "crates/domain" }
+dss-core = { path = "crates/core" }
+dss-testkit = { path = "crates/testkit" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }

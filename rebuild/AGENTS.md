@@ -40,6 +40,7 @@ Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
 | A new kind of I/O | a `JobPayload` variant + its job in the owning `core` module |
 | A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
 | A new screen | `web/src/features/<name>/` |
+| A user journey test | `crates/core/tests/scenarios/<journey>.rs` with `dss_testkit::World`; a new fake goes in `crates/testkit` |
 | A new setting | the typed `Settings` struct |
 | A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
 | A new enum column | a `text_column!` in `core::release::columns` + the matching `CHECK` list |

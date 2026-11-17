@@ -1,0 +1,34 @@
+use domain::{JobPayload, Rejected, ReleaseStatus};
+use dss_core::release::HandleError;
+use dss_testkit::{World, release};
+
+#[test]
+fn hunting_a_release_runs_its_search_once() {
+    let mut w = World::new();
+    let id = w.sync(release(1001, "Broadcast - Tender Buttons", &["1", "2"]));
+
+    w.user().hunt(id).unwrap();
+    w.user().hunt(id).unwrap();
+
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::Hunting);
+    assert_eq!(
+        w.run_until_idle(),
+        [JobPayload::ReleaseSearch { release: id }]
+    );
+    assert_eq!(w.run_until_idle(), []);
+}
+
+#[test]
+fn a_release_with_nothing_wanted_cannot_be_hunted() {
+    let mut w = World::new();
+    let id = w.sync(release(7, "Stereolab - Dots and Loops", &["A1"]));
+    w.user().untick(id, "A1").unwrap();
+
+    let result = w.user().hunt(id);
+
+    assert!(matches!(
+        result,
+        Err(HandleError::Rejected(Rejected::NothingToHunt))
+    ));
+    assert_eq!(w.run_until_idle(), []);
+}

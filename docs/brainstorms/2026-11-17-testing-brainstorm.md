@@ -238,7 +238,7 @@ crates/domain/src/**            # unit + table tests next to the code (#[cfg(tes
 crates/domain/tests/properties.rs
 crates/core/src/store/**        # claim query, migrations tests next to the code
 crates/core/tests/scenarios/    # one file per journey, using World
-crates/core/tests/support/      # World, fake slskd/discogs/fs/clock/tagger, builders
+crates/testkit/                 # World, fake slskd/discogs/fs/clock/tagger, builders (a crate, so `just scratch` can reuse the fakes)
 crates/core/tests/contract/     # shared contract suites (fake + real)
 crates/core/tests/legacy/       # old app.db fixtures + generator script
 web/src/**/*.test.ts            # feature, composable and helper tests next to the code

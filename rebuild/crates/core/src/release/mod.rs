@@ -8,4 +8,6 @@ mod summary;
 
 pub use handle::HandleError;
 pub use store::{load_release, save_release};
-pub use summary::{ReleaseSummary, list_summaries};
+pub use summary::{
+    HistoryEntry, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
+};

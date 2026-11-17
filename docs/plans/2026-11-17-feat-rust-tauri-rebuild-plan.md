@@ -62,7 +62,7 @@ Same app, same job, same look and feel, with the Step 1 changes:
   - Cursor hooks (`.cursor/hooks.json`) filter by path the same way: the `stop` hook runs `just check-changed` only if `rebuild/` files changed.
   - `rebuild/` has its own `Cargo.toml` workspace and `web/package.json`; nothing imports across the two apps.
   - At cut-over (M6), today's app moves out (`legacy/` or deleted) and `rebuild/` becomes the root.
-- **KTD2 — Workspace.** `crates/domain`, `crates/core`, `src-tauri`, `web/`, `crates/core/tests/support` (fakes and `World`). Workspace dependencies and lints in the root `Cargo.toml`.
+- **KTD2 — Workspace.** `crates/domain`, `crates/core`, `src-tauri`, `web/`, `crates/testkit` (fakes and `World`; a library crate so `just scratch` reuses the fakes, dev-dependency of `core`). Workspace dependencies and lints in the root `Cargo.toml`.
 - **KTD3 — Store.** `rusqlite` (bundled SQLite with FTS5), WAL, one writer thread owning the write connection (runs `handle` and job claims, fed by a bounded channel), a small read pool through `spawn_blocking`. `core` maps rows to domain types in explicit per-column functions (the orphan rule rules out `ToSql`/`FromSql` on `domain` types); `CHECK` constraints mirror the enums. Migrations: a small versioned runner (numbered SQL files embedded with `include_str!`), no ORM.
 - **KTD4 — Jobs.** One `jobs` table and one claim query (architecture B5): origin priority, `serial_key`, `run_after`, leases, S11. A decision's jobs are enqueued in the same transaction as the state change. Runner wakes on `Notify` or the earliest `run_after`, never polls. Stepped runner in tests, Tokio-driven runner in the app.
 - **KTD4b — Lifecycle.** One `JoinSet` + root `CancellationToken`, ordered startup, graceful shutdown relying on leases, panics caught per job (architecture B13).
@@ -135,7 +135,7 @@ Later milestones get their own unit breakdown when they start, using what M0 tea
 
 ### U6. `World` harness and fakes
 
-- `crates/core/tests/support`: `World::new()` builds `core::App::build(deps)` with every port faked: `FakeClock`, scripted `FakeSlskd` (peer behaviors, step-driven), `FakeDiscogs`, `FakeLibraryFs` (volumes, free space, reachability), `FakeTagger`.
+- `crates/testkit`: `World::new()` builds the real `App` with every port faked. In M0 the only port is the clock (`ManualClock`); jobs that will need slskd, Discogs or the filesystem are recorded. Scripted `FakeSlskd` (peer behaviors, step-driven), `FakeDiscogs`, `FakeLibraryFs` (volumes, free space, reachability) and `FakeTagger` arrive with their ports in M1–M3.
 - `run_until_idle`, `advance`, `view`, `notices`, `history`; harness invariant "exactly one `ReleaseChanged` per committed `handle`"; timeline printed on failure.
 - `just scenario <name>` prints the timeline.
 - **Done when:** a first scenario (sync one release, tick a track off, see the notice and the view) passes, and its failure output shows the timeline.

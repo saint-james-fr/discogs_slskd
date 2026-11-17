@@ -136,6 +136,7 @@ name = "dss-core"
 version = "0.1.0"
 dependencies = [
  "domain",
+ "dss-testkit",
  "insta",
  "proptest",
  "rusqlite",
@@ -144,6 +145,16 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "dss-testkit"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "dss-core",
+ "rusqlite",
+ "tokio",
 ]
 
 [[package]]
