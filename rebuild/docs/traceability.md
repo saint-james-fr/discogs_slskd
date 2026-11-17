@@ -62,7 +62,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `import` | 13 | Delete | — | CSV import is dropped (P1). |
 | `inbox-counts` | 4 | Store + Invariant | M4 | Needs you counts from SQL equal the counts from `Rollup::of`. |
 | `incomplete-album-lane` | 5 | Scenario | M4 | Partial album: tracks are hunted; Needs you only when stuck (P8). |
-| `library-and-transfer-state` | 7 | Golden | M3 | **partial:** slskd flag mapping in `map_slskd_transfer` tests; path segments and filing names **deferred** (M3-U2, `2026-11-17-m3-review.md`). |
+| `library-and-transfer-state` | 7 | Golden | M3 | **covered:** `map_slskd_transfer` + `library_path_goldens`. |
 | `library-cleanup` | 32 | Scenario | M5 | Settings tools: find duplicates, retag and rename the library. |
 | `library-duplicate-copies` | 9 | Golden + Invariant | M3 | Filing never adds a second copy under another name (P9). |
 | `library-move-hint` | 2 | Golden | M3 | User-facing text when filing fails. |
@@ -92,7 +92,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `reconcile-completed` | 6 | Golden | M3 | Loose name matching at filing (P9). |
 | `recover-stuck-searches` | 1 | Delete | — | Leases replace startup recovery. **Covered** by `an_expired_lease_runs_the_job_again_until_attempts_run_out`. |
 | `redis-migration` | 6 | Delete | — | Redis data has been migrated by today's app; the legacy import starts from SQLite. |
-| `release-folder` | 1 | Golden | M3 | `Artist - Album` folder naming (P10). |
+| `release-folder` | 1 | Golden | M3 | **covered:** `album_folder_is_flat_and_clashes_with_release_id`. |
 | `releases-api` | 48 | Vue + Scenario | M1, M3 | List, filters, genres and sort as Vue tests (M1); move-on countdowns from server deadlines as scenarios (M3). Superseded files go with hedging. |
 | `releases-list` | 5 | Store | M1 | Paged list query with filters. |
 | `repoint-library-root` | 2 | Scenario | M5 | Repoint the library root from Settings. |
@@ -175,7 +175,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 6.1 Transfers page with speed, progress, slskd state | `TransfersPage` | Vue | M3 | **covered** (list + active transfer lines; in-progress bytes refresh via monitor → `ReleaseChanged`; ephemeral speed UI deferred) |
 | 6.2 Queue a folder, cherry-pick tracks, download best, cancel, retry, switch | `full_album_filed`, `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, Vue `queues download best from the release page` | Scenario + Vue | M3 | **covered:** download best + cherry-pick + release IPC; cancel/retry/switch planned |
 | 6.3 Move-on countdown from server deadlines | `countdown_from_deadline`, `counts down toward the server-stored move-on instant` | Scenario + Vue | M3 | **covered** |
-| 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | **deferred:** M3-U2 library port (`2026-11-17-m3-review.md`). |
+| 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes` | Scenario | M3 | **covered** (naming helpers; real `FileTrack` I/O still deferred). |
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
 | 6.6 Volume offline pauses filing and failover; heals on return | `volume_unmount_fails_nothing_then_heals` | Scenario | M3 | **covered** |
 | 7.1 Two auto stages plus a global switch (P11) | `auto_search_only`, `auto_transfer_only` | Scenario | M4 | planned |
