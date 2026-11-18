@@ -134,6 +134,12 @@ pub enum History {
     RetriesExhausted {
         position: Position,
     },
+    /// S6: a run of older attempts, standing in for itself in the timeline after compaction. `attempts` is how many
+    /// entries it replaced, and `line` is the latest one's own words.
+    Compacted {
+        attempts: u32,
+        line: String,
+    },
 }
 
 /// A command that doesn't apply to this release. Nothing is written.

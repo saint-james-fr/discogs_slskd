@@ -29,6 +29,7 @@ const releaseView = (id: number): ReleaseView => ({
   comparison: [],
   lastSearch: null,
   activeTransfers: [queuedTransfer],
+  timeline: [],
 });
 
 it("lists active transfers for releases that are downloading", async () => {

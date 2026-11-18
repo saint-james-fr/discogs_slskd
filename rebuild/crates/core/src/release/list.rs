@@ -345,7 +345,8 @@ fn search_query(entry: &str) -> Option<String> {
         | History::FailedOver { .. }
         | History::TrackFiled { .. }
         | History::SearchForced { .. }
-        | History::RetriesExhausted { .. } => None,
+        | History::RetriesExhausted { .. }
+        | History::Compacted { .. } => None,
     }
 }
 

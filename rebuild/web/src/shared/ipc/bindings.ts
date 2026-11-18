@@ -318,6 +318,8 @@ export type ReleaseView = {
 	lastSearch: LastSearchDto | null,
 	/**  Downloads still running on Soulseek (story 6.1). */
 	activeTransfers: ActiveTransferDto[],
+	/**  The release's timeline (S6), newest first, with old runs already compacted by the rule in the domain. */
+	timeline: TimelineRowDto[],
 };
 
 export type ScheduleDto = {
@@ -354,6 +356,17 @@ export type SortDto = "artist" | "title" | "year" | "added";
 export type SourceCheckDto = "clean" | "unverified" | "suspect";
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "candidates_found" | "hunting" | "not_hunted";
+
+/**  One timeline row: a whole entry, or a run of old attempts standing in for itself. */
+export type TimelineRowDto = { kind: "entry"; 
+/**  Milliseconds since the Unix epoch. */
+at: number | null; 
+/**  The entry as the domain names it (`hunt_started`, `searched`, …). */
+what: string; 
+/**  A short line the page can print without decoding the entry itself. */
+line: string } | { kind: "compacted"; 
+/**  Milliseconds since the Unix epoch. */
+at: number | null; attempts: number; line: string };
 
 export type TrackRow = {
 	position: string,

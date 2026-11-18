@@ -267,7 +267,27 @@ impl App {
             self.queue_fetches(Fetches::Missing, Origin::Background)
                 .await?;
         }
+        // S6: old timelines shrink once per launch. It is idempotent and bounded, so a crash mid-pass costs nothing.
+        self.compact_timelines().await?;
         Ok(())
+    }
+
+    /// Compacts the timelines that have rows past their detail window (S6). Returns how many rows were replaced.
+    pub async fn compact_timelines(&self) -> Result<u32, SettingsError> {
+        let now = self.clock().now();
+        let ids = self
+            .read(move |conn| crate::release::releases_with_old_entries(conn, now, 200))
+            .await?;
+        let mut removed = 0_u32;
+        for id in ids {
+            let done = self
+                .writer()
+                .call(move |conn| crate::release::compact_release(conn, id, now))
+                .await
+                .map_err(StoreError::from)??;
+            removed = removed.saturating_add(done.removed);
+        }
+        Ok(removed)
     }
 
     /// A new floor or tier order re-ranks every release's candidates, so it is announced.

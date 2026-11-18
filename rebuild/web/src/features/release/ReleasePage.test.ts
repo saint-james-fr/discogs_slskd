@@ -57,6 +57,7 @@ const view: ReleaseView = {
   comparison: [],
   lastSearch: null,
   activeTransfers: [],
+  timeline: [],
 };
 
 const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
@@ -442,4 +443,30 @@ it("compares a contested release's candidates side by side", async () => {
     "Top candidate has it",
     "Another candidate has it",
   ]);
+});
+
+it("shows the timeline, with old attempts compacted into one line", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      timeline: [
+        { kind: "entry" as const, at: 1_700_000_000_000, what: "hunt_started", line: "hunting" },
+        {
+          kind: "compacted" as const,
+          at: 1_690_000_000_000,
+          attempts: 4,
+          line: 'searched "broadcast", 2 found',
+        },
+      ],
+    }),
+  });
+  await renderApp("/release/7");
+
+  const timeline = await screen.findByRole("list", { name: "Timeline" });
+  const rows = within(timeline).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.textContent).toContain("hunting");
+  expect(rows[1]?.textContent).toContain("4 attempts");
+  expect(rows[1]?.textContent).toContain('searched "broadcast", 2 found');
 });

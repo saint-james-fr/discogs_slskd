@@ -2,6 +2,7 @@
 //! state, and the per-release rollup for lists.
 
 mod columns;
+pub(crate) mod compact;
 mod handle;
 pub(crate) mod list;
 mod needs_you;
@@ -10,6 +11,7 @@ mod sources;
 pub(crate) mod store;
 mod summary;
 
+pub use compact::{Compacted, compact_release, releases_with_old_entries};
 pub(crate) use handle::Committed;
 pub use handle::HandleError;
 pub use list::{

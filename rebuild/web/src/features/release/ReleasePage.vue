@@ -168,6 +168,17 @@ const details = computed(() => {
   ].filter((detail): detail is { term: string; value: string } => Boolean(detail.value));
 });
 
+/** A timeline instant as a short local date and time; the page never prints raw milliseconds. */
+const when = (at: number | null) =>
+  at === null
+    ? "—"
+    : new Date(at).toLocaleString(undefined, {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
 const duration = (track: TrackRow) => {
   if (track.durationSeconds === null) {
     return "—";
@@ -404,6 +415,20 @@ const huntLine = computed(() => {
         :columns="view.comparison"
         :tracks="view.tracks"
       />
+      <template v-if="view.timeline.length > 0">
+        <h2 id="timeline-title">Timeline</h2>
+        <ol class="timeline" aria-labelledby="timeline-title">
+          <li v-for="(row, index) in view.timeline" :key="`${String(row.at)}-${String(index)}`">
+            <time class="at">{{ when(row.at) }}</time>
+            <span class="what">
+              <template v-if="row.kind === 'compacted'">
+                {{ row.attempts }} attempts · {{ row.line }}
+              </template>
+              <template v-else>{{ row.line }}</template>
+            </span>
+          </li>
+        </ol>
+      </template>
       <h2 id="candidates-title">Candidates</h2>
       <p v-if="view.candidates.length === 0">
         {{
@@ -446,6 +471,33 @@ const huntLine = computed(() => {
   grid-template-columns: var(--size-icon-md) 3.5rem minmax(0, 1fr) 11rem minmax(0, 10rem) 3.5rem 7rem;
   align-items: center;
   gap: var(--space-md);
+}
+
+/* The timeline: one line per entry, oldest runs already compacted by the store. */
+.timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline li {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: var(--space-md);
+  padding-block: var(--space-2xs);
+  font-size: var(--font-size-callout);
+}
+
+.timeline .at {
+  color: var(--color-fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The gap band sits where the old action bands did: above the rows, quiet until something is picked. */

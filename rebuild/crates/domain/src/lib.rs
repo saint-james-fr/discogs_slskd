@@ -20,6 +20,7 @@ pub mod schedule;
 pub mod search;
 mod search_plan;
 mod source;
+pub mod timeline;
 mod values;
 
 pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
@@ -46,4 +47,5 @@ pub use rollup::{ReleaseStatus, Rollup};
 pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};
 pub use source::{FoundBy, LastSearch, QueryMemory, Source, SourceFile};
+pub use timeline::{AttemptKind, FULL_DETAIL_MS, Summary, TimelineRow, timeline};
 pub use values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};

@@ -37,6 +37,28 @@ pub(super) struct ReleaseView {
     pub last_search: Option<LastSearchDto>,
     /// Downloads still running on Soulseek (story 6.1).
     pub active_transfers: Vec<ActiveTransferDto>,
+    /// The release's timeline (S6), newest first, with old runs already compacted by the rule in the domain.
+    pub timeline: Vec<TimelineRowDto>,
+}
+
+/// One timeline row: a whole entry, or a run of old attempts standing in for itself.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum TimelineRowDto {
+    Entry {
+        /// Milliseconds since the Unix epoch.
+        at: f64,
+        /// The entry as the domain names it (`hunt_started`, `searched`, …).
+        what: String,
+        /// A short line the page can print without decoding the entry itself.
+        line: String,
+    },
+    Compacted {
+        /// Milliseconds since the Unix epoch.
+        at: f64,
+        attempts: u32,
+        line: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -149,6 +171,18 @@ pub(super) async fn get_release(
     let Some(detail) = app.read(move |conn| release::get_release(conn, id)).await? else {
         return Ok(None);
     };
+    // The timeline is built here rather than in the store: it is the domain's rule applied to the stored entries.
+    let entries = app
+        .read(move |conn| release::history(conn, id))
+        .await?
+        .into_iter()
+        .map(|entry| (entry.at, entry.entry))
+        .collect::<Vec<_>>();
+    let now = app.clock().now();
+    let timeline = domain::timeline(&entries, now)
+        .into_iter()
+        .map(timeline_row_dto)
+        .collect();
     let catalog = detail.catalog;
     Ok(Some(ReleaseView {
         release: release_row(&detail.summary)?,
@@ -175,6 +209,7 @@ pub(super) async fn get_release(
             .iter()
             .map(active_transfer_dto)
             .collect(),
+        timeline,
     }))
 }
 
@@ -403,5 +438,84 @@ fn active_transfer_dto(transfer: &ActiveTransfer) -> ActiveTransferDto {
                 unreachable!("active_transfers excludes completed and failed rows")
             }
         },
+    }
+}
+
+/// One domain timeline row as the page reads it: a short line, so the webview never decodes a `History` itself.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
+fn timeline_row_dto(row: domain::TimelineRow) -> TimelineRowDto {
+    match row {
+        domain::TimelineRow::Entry { at, entry } => TimelineRowDto::Entry {
+            at: at.0 as f64,
+            what: entry_kind(&entry).to_owned(),
+            line: describe(&entry),
+        },
+        domain::TimelineRow::Compacted { latest_at, summary } => TimelineRowDto::Compacted {
+            at: latest_at.0 as f64,
+            attempts: summary.count,
+            line: summary.line,
+        },
+    }
+}
+
+/// The entry's discriminant, spelled the way the domain's serde tag spells it.
+const fn entry_kind(entry: &domain::History) -> &'static str {
+    match entry {
+        domain::History::Listed { .. } => "listed",
+        domain::History::TracklistFetched { .. } => "tracklist_fetched",
+        domain::History::CatalogChanged => "catalog_changed",
+        domain::History::TrackWantedChanged { .. } => "track_wanted_changed",
+        domain::History::HuntStarted => "hunt_started",
+        domain::History::HuntEnded => "hunt_ended",
+        domain::History::HuntStopped => "hunt_stopped",
+        domain::History::Searched { .. } => "searched",
+        domain::History::DownloadQueued { .. } => "download_queued",
+        domain::History::FailedOver { .. } => "failed_over",
+        domain::History::TrackFiled { .. } => "track_filed",
+        domain::History::SearchForced { .. } => "search_forced",
+        domain::History::RetriesExhausted { .. } => "retries_exhausted",
+        domain::History::Compacted { .. } => "compacted",
+    }
+}
+
+/// A timeline entry said in one line, from the entry's own words.
+fn describe(entry: &domain::History) -> String {
+    match entry {
+        domain::History::Listed { scope } => format!("listed as {scope:?}"),
+        domain::History::TracklistFetched { added, removed } => {
+            format!(
+                "tracklist: {} added, {} removed",
+                added.len(),
+                removed.len()
+            )
+        }
+        domain::History::CatalogChanged => "catalog changed".to_owned(),
+        domain::History::TrackWantedChanged { position, wanted } => format!(
+            "{position:?} {}",
+            if *wanted { "wanted" } else { "unticked" }
+        ),
+        domain::History::HuntStarted => "hunting".to_owned(),
+        domain::History::HuntEnded => "hunt ended".to_owned(),
+        domain::History::HuntStopped => "hunt stopped".to_owned(),
+        domain::History::Searched {
+            track,
+            query,
+            found,
+            ..
+        } => match track {
+            Some(position) => format!("searched {position:?} with {query:?}, {found} found"),
+            None => format!("searched {query:?}, {found} found"),
+        },
+        domain::History::DownloadQueued { peer } => format!("queued from {}", peer.0),
+        domain::History::FailedOver { position, to, .. } => {
+            format!("{position:?} failed over to {}", to.0)
+        }
+        domain::History::TrackFiled { position } => format!("filed {position:?}"),
+        domain::History::SearchForced { position } => format!("searched {position:?} now"),
+        domain::History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
+        domain::History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
     }
 }
