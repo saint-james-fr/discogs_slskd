@@ -238,6 +238,17 @@ impl User<'_> {
         self.world.handle(release, Input::StopHunt, Origin::User)
     }
 
+    /// Saves the auto stages' library filter (story 7.2).
+    pub fn save_auto_scope(
+        self,
+        scope: dss_core::settings::auto_scope::AutoScope,
+    ) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world.settings_command("save auto scope", async move {
+            app.save_auto_scope(scope).await
+        })
+    }
+
     /// Saves the automation window (S11).
     pub fn save_schedule(self, schedule: domain::Schedule) -> Result<SettingsView, SettingsError> {
         let app = self.world.app.clone();

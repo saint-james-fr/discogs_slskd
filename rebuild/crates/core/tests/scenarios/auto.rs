@@ -229,3 +229,51 @@ fn the_wantlist_joins_the_auto_scope_only_when_widened() {
         "the collection one was already hunted; the wantlist one was not"
     );
 }
+
+/// Story 7.2: the saved filter narrows what a pass starts, using the library's own vocabulary.
+#[test]
+fn the_auto_scope_filter_narrows_a_pass() {
+    let mut w = World::new();
+    sharing_tender_buttons(&mut w);
+    let electronic = w.sync(&tender_buttons());
+    // A release in another genre, which the filter can exclude.
+    let mut other = haha_sound();
+    other.listed.catalog.genres = vec!["Jazz".to_owned()];
+    other.fetched.catalog.genres = vec!["Jazz".to_owned()];
+    let jazz = w.sync(&other);
+    w.user()
+        .save_preferences(Preferences {
+            auto_search: true,
+            ..Preferences::default()
+        })
+        .unwrap();
+
+    // No filter: both are fed.
+    let unfiltered = w.auto_pass(&HEALTHY);
+    assert_eq!(unfiltered.releases.len(), 2, "both releases were hunted");
+
+    // Now only Electronic, and reset both releases to not-hunted so the pass has work to do again.
+    w.user()
+        .save_auto_scope(dss_core::settings::auto_scope::AutoScope {
+            genre: Some("Electronic".to_owned()),
+            ..Default::default()
+        })
+        .unwrap();
+    for id in [electronic, jazz] {
+        w.user().stop_hunt(id).unwrap();
+    }
+    w.run_until_idle();
+
+    let filtered = w.auto_pass(&HEALTHY);
+
+    assert_eq!(
+        filtered.releases,
+        [electronic],
+        "the genre filter fed only the Electronic release"
+    );
+    assert_eq!(
+        w.view(jazz).summary.rollup.status(),
+        ReleaseStatus::NotHunted,
+        "the release outside the filter waits for the user"
+    );
+}

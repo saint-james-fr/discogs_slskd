@@ -8,6 +8,7 @@ mod path;
 mod space;
 mod tags;
 mod target;
+pub mod tools;
 
 pub use disk_guard::{
     DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,

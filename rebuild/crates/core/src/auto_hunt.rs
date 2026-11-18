@@ -2,8 +2,8 @@
 //! download for the ones a stage may feed. Driven by a commit or a finish, never a timer: every decision is read
 //! from the store, so a restart resumes and a settings change applies at once.
 
+use domain::Input;
 use domain::auto_plan::{Action, Facts, Paused, Plan, plan};
-use domain::{Input, Scope};
 
 use crate::App;
 use crate::jobs::Origin;
@@ -24,11 +24,8 @@ pub trait AutoFacts: Send + Sync + std::fmt::Debug {
 /// The auto scope: the collection, and the wantlist too when the user widened it. One function, so a pass and its
 /// preview can never disagree about which releases they mean (story 7.2, today's `includeWantlist`).
 fn auto_query(settings: &crate::settings::Settings) -> ListQuery {
-    ListQuery {
-        scope: Some(Scope::Collection),
-        include_wantlist: settings.preferences.auto_include_wantlist,
-        ..ListQuery::default()
-    }
+    // The saved filter is the scope (story 7.2); an empty one is the whole collection.
+    crate::settings::auto_scope::read_scope(settings).query(&settings.preferences)
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AutoPass {

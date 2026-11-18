@@ -62,7 +62,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `inbox-counts` | 4 | Store + Invariant | M4 | **covered:** `the_badge_counts_what_the_lanes_list` (counts and the listed lanes come from `domain::lanes`; the badge excludes "Not found yet"), plus the page tests that read the same view. |
 | `incomplete-album-lane` | 5 | Scenario | M4 | **covered:** `below_floor_needs_you_while_hunting` (a partial album keeps hunting; the lane only asks when a copy under the floor is the only one). |
 | `library-and-transfer-state` | 7 | Golden | M3 | **covered:** `map_slskd_transfer` + `library_path_goldens`. |
-| `library-cleanup` | 32 | Scenario | M5 | Settings tools: find duplicates, retag and rename the library. |
+| `library-cleanup` | 32 | Scenario | M5 | **covered:** `two_files_for_one_track_are_a_duplicate`, `a_track_named_from_the_peer_file_is_renamed`, `a_dry_run_counts_without_moving_anything` (find duplicates, retag and rename, dry run first). |
 | `library-duplicate-copies` | 9 | Golden + Invariant | M3 | **covered:** `library_stem_strips_every_position_notation`, `copy_marker_before_alt_take_still_pairs`, `refiling_same_track_leaves_one_library_file`. |
 | `library-move-hint` | 2 | Golden | M3 | **deferred:** filing error copy (`2026-11-17-m3-review.md`). |
 | `library-root-repair` | 12 | Scenario | M5 | Repointing the library root stays as a settings action. Re-indexing missing files was a repair and goes. |
@@ -94,7 +94,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `release-folder` | 1 | Golden | M3 | **covered:** `album_folder_is_flat_and_clashes_with_release_id`. |
 | `releases-api` | 48 | Vue + Scenario | M1, M3 | M1 list/filters Vue tests **covered.** M3 move-on countdowns **covered:** `countdown_from_deadline`, release detail IPC. |
 | `releases-list` | 5 | Store | M1 | Paged list query with filters. |
-| `repoint-library-root` | 2 | Scenario | M5 | Repoint the library root from Settings. |
+| `repoint-library-root` | 2 | Scenario | M5 | **covered:** `repointing_the_root_moves_every_path_under_it` (paths under the old root are rewritten; others are left). |
 | `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. **Covered:** `rank_goldens::{expected_file_count_and_incomplete, contested_*, the_release_track_count_*, comparison_columns_*}`. The comparison screen is **covered:** `a_contested_release_compares_distinct_sources`, Vue "compares a contested release's candidates side by side". Mix plans and recommendations need downloads (M3); `tracklistOf`/`readStoredTracklist` are the Discogs adapter's (M1). |
 | `retry-escalation-api` | 6 | Scenario | M4 | **covered:** `retry_escalation_api` ("Try now" on one release), `bulk_retry` (the filter's releases and only those), both through the IPC-level commands. |
 | `retry-escalation-pipeline` | 6 | Scenario | M4 | **covered:** `retry_escalation_pipeline` (the budget runs out, the release is searched again, and history records `RetriesExhausted`). |
@@ -178,7 +178,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
 | 6.6 Volume offline pauses filing and failover; heals on return | `volume_unmount_fails_nothing_then_heals` | Scenario | M3 | **covered** |
 | 7.1 Two auto stages plus a global switch (P11) | `auto_search_only`, `auto_transfer_only`, `both_stages_off_starts_nothing` | Scenario | M4 | **covered:** each stage feeds only its own statuses; both off starts nothing. The global switch is the two preferences, and the Auto page (Vue) is U3 remainder. |
-| 7.2 Auto scope uses the library filter vocabulary | `auto_scope_filter` | Scenario | M4 | **covered:** the collection scope and statuses are the list's own columns; the editable filter arrives with the Auto page. |
+| 7.2 Auto scope uses the library filter vocabulary | `auto_scope_filter`, `the_auto_scope_filter_narrows_a_pass` | Scenario | M4, M5 | **covered:** the saved filter (status, genre, decade, letter) is the library's own vocabulary, and a genre filter provably narrows what a pass starts. |
 | 7.3 Auto pauses on full disk, offline volume, or only human picks left | `auto_pauses_when_blocked`, `auto_plan::tests::a_full_disk_or_a_missing_volume_pauses_everything` | Scenario | M4 | **covered:** a full disk and an unlistable volume pause both stages; the user's own click ignores the pause. "Only human picks left" is the Needs you lane (12.2). |
 | 7.4 Counts and phase per stage without internal timers | `shows each stage with what it owes, and why automation is holding back`, `auto-text` tests | Vue | M4 | **covered:** the page reads one view for both stages' counts and the pause reason, and a pass is a click or the app's own loop — no timer in the UI. |
 | 8.1 Candidates ranked by acquisition rank | `hunt_finds_candidates_ranked_by_acquisition_rank`, `rank_goldens` | Scenario + Golden | M2 | **covered** |
@@ -206,7 +206,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 13.4 Recent manual searches | `lists earlier manual searches, which nothing else shows` | Vue | M5 | **covered:** "Other" releases are listed with the words that found them, since nothing else lists them. |
 | 14.1 Settings read fresh; secrets returned as booleans | `settings_apply_without_restart` | Scenario | M5 | planned |
 | 14.2 Discogs actions disabled when not configured | `discogs_actions_need_a_token` | Scenario | M1 | **covered** |
-| 14.3 Library tools: find duplicates, retag and rename (P9, P10) | `retag_and_rename_library` | Scenario | M5 | planned |
+| 14.3 Library tools: find duplicates, retag and rename (P9, P10) | `a_track_named_from_the_peer_file_is_renamed`, `a_real_pass_reports_a_failure_instead_of_stopping` | Scenario | M5 | **covered:** the tools read filed paths, plan the Discogs name, and a failure on one file does not stop the pass. |
 | 14.4 Connections: engine reachability, port, folder alignment | `ConnectionsPanel` | Vue | M5 | planned |
 | 14.5 Danger zone: clear searches, cancel transfers, stop automation | `danger_zone_actions` | Scenario | M5 | planned |
 | 15.1 Diagnostics: jobs, searches, transfers | `lists the doctor's checks and the jobs, and saves a bundle` | Vue | M5 | **covered:** the page shows the verdict, every check with its finding, the job table with attempts and the last error, and saves a bundle to a file. |

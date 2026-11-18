@@ -1,6 +1,7 @@
 //! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets in
 //! the keychain. The onboarding commands live here.
 
+pub mod auto_scope;
 mod soulseek;
 pub(crate) mod store;
 
@@ -57,6 +58,8 @@ pub struct Settings {
     pub engine: EngineMode,
     pub onboarding_done: bool,
     pub preferences: Preferences,
+    /// The auto stages' library filter, as saved JSON. `None` is the whole collection (story 7.2).
+    pub auto_scope: Option<String>,
 }
 
 /// Which slskd the app uses: the one it bundles and runs, or the user's own (URL and API key, health only).
@@ -231,6 +234,18 @@ impl App {
         self.with_secrets(|secrets| secrets.delete(SecretKey::DiscogsToken))
             .await?;
         self.write_settings(discogs_change(None).into()).await?;
+        self.settings().await
+    }
+
+    /// Saves the auto stages' library filter (story 7.2). A change applies to the next pass, with no restart.
+    pub async fn save_auto_scope(
+        &self,
+        scope: auto_scope::AutoScope,
+    ) -> Result<SettingsView, SettingsError> {
+        self.write_settings(auto_scope::scope_changes(&scope))
+            .await?;
+        // A widened or narrowed scope changes what a pass would start, so the runner should look again.
+        self.announcer().enqueued();
         self.settings().await
     }
 

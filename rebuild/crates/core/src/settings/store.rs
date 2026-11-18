@@ -21,6 +21,8 @@ const TIER_ORDER: &str = "preferences.tier_order";
 const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
 const AUTO_INCLUDE_WANTLIST: &str = "preferences.auto_include_wantlist";
+/// The auto stages' library filter as JSON; no row is the whole collection (story 7.2).
+const AUTO_SCOPE: &str = "preferences.auto_scope";
 const DISK_GUARD_ENABLED: &str = "disk_guard.enabled";
 const MIN_FREE_GB: &str = "disk_guard.min_free_gb";
 /// S11: `start_minute,end_minute,mon,wed,…` — a subset of weekdays that are switched on.
@@ -140,6 +142,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
         soulseek_username: text(SOULSEEK_USERNAME),
         engine,
         onboarding_done: flag(ONBOARDING_DONE)?,
+        auto_scope: text(AUTO_SCOPE),
         preferences: Preferences {
             quality_floor: text(QUALITY_FLOOR)
                 .map(|tier| tier_from_sql(&tier))

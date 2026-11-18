@@ -270,6 +270,7 @@ mod tests {
                 },
                 onboarding_done: true,
                 preferences: Preferences::default(),
+                auto_scope: None,
             },
             discogs_connected: true,
             soulseek_password_set: true,
