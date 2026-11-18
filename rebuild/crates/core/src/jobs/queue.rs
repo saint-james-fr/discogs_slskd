@@ -109,7 +109,7 @@ pub fn requeue_expired(conn: &Connection, now: Timestamp) -> Result<usize, Store
 /// What may start now besides each job's own rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gates {
-    /// Non-user work may start (S11 schedules replace this flag in M4).
+    /// The automation window is open now (S11). User work ignores it.
     pub window_open: bool,
     /// slskd answers and is logged in to Soulseek: search and transfer jobs may start.
     pub engine_ready: bool,
@@ -122,27 +122,51 @@ impl Gates {
     };
 }
 
+/// The automation window as the store sees it: open or closed now, and when it next opens (so a closed window
+/// makes the runner sleep to the opening instead of polling).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub open: bool,
+    pub opens_at: Option<Timestamp>,
+}
+
+impl Window {
+    /// No schedule: automation always runs.
+    pub const ALWAYS_OPEN: Self = Self {
+        open: true,
+        opens_at: None,
+    };
+
+    pub const fn gates(self, engine_ready: bool) -> Gates {
+        Gates {
+            window_open: self.open,
+            engine_ready,
+        }
+    }
+}
+
 static CLAIM: LazyLock<String> = LazyLock::new(|| {
     let slots = SLOT_GROUPS
         .iter()
         .map(|slot| {
             format!(
-                "('{}', {}, {})",
+                "('{}', {}, {}, {})",
                 slot.name,
                 slot.limit,
-                i32::from(slot.needs_engine)
+                i32::from(slot.needs_engine),
+                i32::from(slot.scheduled)
             )
         })
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "WITH slots (slot_group, slot_limit, needs_engine) AS (VALUES {slots})
+        "WITH slots (slot_group, slot_limit, needs_engine, scheduled) AS (VALUES {slots})
          UPDATE jobs SET state = 'running', lease_until = :lease_until, attempts = attempts + 1
          WHERE id = (
              SELECT j.id FROM jobs j JOIN slots s ON s.slot_group = j.slot_group
              WHERE j.state = 'queued'
                AND j.run_after <= :now
-               AND (j.origin = 'user' OR :window_open)
+               AND (j.origin = 'user' OR s.scheduled = 0 OR :window_open)
                AND (s.needs_engine = 0 OR :engine_ready)
                AND (j.serial_key IS NULL OR NOT EXISTS (
                    SELECT 1 FROM jobs r WHERE r.state = 'running' AND r.serial_key = j.serial_key))
@@ -162,6 +186,7 @@ pub fn claim(
     now: Timestamp,
     lease: Duration,
     gates: Gates,
+    window: Window,
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
     enqueue_due_track_searches(conn, now)?;
@@ -187,7 +212,7 @@ pub fn claim(
             .optional()?;
         let Some((id, payload, origin, attempts)) = claimed else {
             return Ok(Claim::Idle {
-                next_due: next_due(conn, now)?,
+                next_due: next_due(conn, now, window)?,
             });
         };
         let attempt = u32::try_from(attempts).map_err(|_| StoreError::Corrupt {
@@ -310,7 +335,11 @@ fn enqueue_due_track_searches(conn: &Connection, now: Timestamp) -> Result<usize
     Ok(enqueued)
 }
 
-fn next_due(conn: &Connection, now: Timestamp) -> Result<Option<Timestamp>, StoreError> {
+fn next_due(
+    conn: &Connection,
+    now: Timestamp,
+    window: Window,
+) -> Result<Option<Timestamp>, StoreError> {
     let due: Option<i64> = conn.query_row(
         "SELECT min(at) FROM (
              SELECT min(run_after) AS at FROM jobs WHERE state = 'queued' AND run_after > ?1
@@ -323,5 +352,21 @@ fn next_due(conn: &Connection, now: Timestamp) -> Result<Option<Timestamp>, Stor
         [now.0],
         |row| row.get(0),
     )?;
-    Ok(due.map(Timestamp))
+    let due = due.map(Timestamp);
+    match (window.open, window.opens_at) {
+        // A closed window with non-user work waiting: waking at the opening is the only thing that helps.
+        (false, Some(opens_at)) if !user_work_waiting(conn, now)? => Ok(Some(opens_at)),
+        _ => Ok(due),
+    }
+}
+
+/// Whether any queued job that the window holds could run once it opens, or is already waiting only on a slot.
+fn user_work_waiting(conn: &Connection, now: Timestamp) -> Result<bool, StoreError> {
+    let count: i64 = conn.query_row(
+        "SELECT count(*) FROM jobs j
+         WHERE j.state = 'queued' AND j.origin = 'user' AND j.run_after > ?1",
+        [now.0],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
 }

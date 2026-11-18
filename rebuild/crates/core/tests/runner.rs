@@ -39,7 +39,6 @@ fn config() -> RunnerConfig {
     RunnerConfig {
         lease: LEASE,
         shutdown_grace: Duration::ZERO,
-        ..RunnerConfig::default()
     }
 }
 

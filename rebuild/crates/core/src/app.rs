@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use domain::ReleaseId;
+use domain::schedule::Zone;
 use rusqlite::Connection;
 use tokio::sync::{Notify, broadcast, watch};
 
@@ -40,6 +41,8 @@ pub struct App {
     engine: watch::Sender<EngineState>,
     /// Bumped when a setting the engine reads changes, so the supervisor restarts with it.
     engine_settings: watch::Sender<u64>,
+    /// The machine's local calendar: the automation window reads it (S11).
+    zone: Arc<dyn Zone>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -94,7 +97,15 @@ impl App {
             },
             engine: watch::Sender::new(EngineState::Starting),
             engine_settings: watch::Sender::new(0),
+            zone: Arc::new(crate::schedule::SystemZone),
         }
+    }
+
+    /// A fixed local calendar instead of the machine's: tests and scratch runs that must be reproducible.
+    #[must_use]
+    pub fn with_zone(mut self, zone: Arc<dyn Zone>) -> Self {
+        self.zone = zone;
+        self
     }
 
     #[must_use]
@@ -150,7 +161,13 @@ impl App {
             executor,
             config,
             self.engine.subscribe(),
+            Arc::clone(&self.zone),
         )
+    }
+
+    /// The machine's local calendar, used by the automation window (S11).
+    pub fn zone(&self) -> &Arc<dyn Zone> {
+        &self.zone
     }
 
     /// The engine supervisor says what slskd is doing. Waiting jobs start once it is ready; a job already

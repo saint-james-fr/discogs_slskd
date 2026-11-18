@@ -126,7 +126,10 @@ impl World {
             writer,
             Arc::clone(&clock) as Arc<dyn Clock>,
             Arc::clone(&secrets) as Arc<dyn SecretStore>,
-        );
+        )
+        // Scenarios start at 2026-01-01T00:00:00Z and must not depend on the machine's time zone: the window
+        // (S11) reads UTC unless a scenario sets another calendar.
+        .with_zone(Arc::new(domain::schedule::UtcZone));
         app.set_engine_state(EngineState::Ready);
         let discogs = Arc::new(FakeDiscogs::default());
         let slskd = Arc::new(FakeSlskd::default());
@@ -440,13 +443,20 @@ impl World {
         self.read(list_summaries)
     }
 
+    /// The settings row as the queue reads it, for asserting on what a save stored.
+    pub fn saved_schedule(&self) -> domain::Schedule {
+        self.read(dss_core::settings::stored_schedule)
+    }
+
     /// What asks for a person, as the Needs you page lists it.
     pub fn needs_you(&self) -> Vec<NeedsYouEntry> {
         self.read(needs_you)
     }
 
-    /// One auto pass with the given facts (disk and volumes), then the queue drains.
+    /// One auto pass with the given facts (disk and volumes), then the queue drains. Each hunt or download it
+    /// starts is a commit, so the pass is checked the way a user command is.
     pub fn auto_pass(&mut self, facts: &dyn AutoFacts) -> AutoPass {
+        let before = self.history_by_release();
         let app = self.app.clone();
         let pass = self
             .runtime
@@ -456,6 +466,26 @@ impl World {
             self.clock.now(),
             "auto",
             format!("pass started {} ({:?})", pass.started, pass.paused),
+        );
+        let after = self.history_by_release();
+        let committed: BTreeSet<ReleaseId> = after
+            .iter()
+            .filter(|(release, rows)| before.get(*release) != Some(*rows))
+            .map(|(release, _)| *release)
+            .collect();
+        let announced: BTreeSet<ReleaseId> = self
+            .drain_notices()
+            .into_iter()
+            .filter_map(|notice| match notice {
+                Notice::ReleaseChanged(release) => Some(release),
+                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+            })
+            .collect();
+        assert_eq!(
+            announced,
+            committed,
+            "each release the pass changed announces itself once\n{}",
+            self.timeline.render()
         );
         self.run_until_idle();
         pass
@@ -729,6 +759,15 @@ impl User<'_> {
 
     pub fn stop_hunt(self, release: ReleaseId) -> Result<(), HandleError> {
         self.world.handle(release, Input::StopHunt, Origin::User)
+    }
+
+    /// Saves the automation window (S11).
+    pub fn save_schedule(self, schedule: domain::Schedule) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        self.world.settings_command(
+            "save schedule",
+            async move { app.save_schedule(schedule).await },
+        )
     }
 
     pub fn download_best(self, release: ReleaseId) -> Result<(), HandleError> {

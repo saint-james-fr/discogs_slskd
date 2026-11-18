@@ -26,6 +26,9 @@ pub(super) struct SlotGroup {
     pub(super) limit: u32,
     /// Waits while the engine is not ready, rather than failing against a slskd that isn't there.
     pub(super) needs_engine: bool,
+    /// Non-user runs wait for the automation window (S11). Discogs work does not: a sync is housekeeping, not
+    /// automation, and holding it would leave the library stale all day.
+    pub(super) scheduled: bool,
 }
 
 /// Two searches run at once on slskd; Discogs allows 60 requests a minute, which one run at a time with the
@@ -35,16 +38,19 @@ pub(super) const SLOT_GROUPS: [SlotGroup; 3] = [
         name: DISCOGS,
         limit: 1,
         needs_engine: false,
+        scheduled: false,
     },
     SlotGroup {
         name: SEARCH,
         limit: 2,
         needs_engine: true,
+        scheduled: true,
     },
     SlotGroup {
         name: TRANSFER,
         limit: 4,
         needs_engine: true,
+        scheduled: true,
     },
 ];
 

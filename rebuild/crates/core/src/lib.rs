@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod library;
 pub mod peers;
 pub mod release;
+pub mod schedule;
 pub mod search;
 pub mod secrets;
 pub mod settings;

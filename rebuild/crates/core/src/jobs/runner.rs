@@ -3,6 +3,7 @@ use std::future::{Future, pending};
 use std::sync::Arc;
 use std::time::Duration;
 
+use domain::schedule::Zone;
 use domain::{ReleaseId, Timestamp};
 use tokio::sync::watch;
 use tokio::task::{self, JoinError, JoinSet};
@@ -10,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
 
 use super::kinds::shown_on;
-use super::queue::{self, Claim, Gates};
+use super::queue::{self, Claim};
 use super::{ClaimedJob, JobError, JobId};
 use crate::app::Announcer;
 use crate::clock::Clock;
@@ -29,8 +30,6 @@ pub struct RunnerConfig {
     pub lease: Duration,
     /// On shutdown, how long running jobs may finish before they are stopped and handed back to the queue.
     pub shutdown_grace: Duration,
-    /// Whether non-user work may start. S11 schedules replace this flag in M4.
-    pub window_open: bool,
 }
 
 impl Default for RunnerConfig {
@@ -38,7 +37,6 @@ impl Default for RunnerConfig {
         Self {
             lease: Duration::from_mins(5),
             shutdown_grace: Duration::from_secs(5),
-            window_open: true,
         }
     }
 }
@@ -81,6 +79,8 @@ pub struct Runner<E> {
     config: RunnerConfig,
     /// Whether slskd is ready; a change wakes the runner.
     engine: watch::Receiver<EngineState>,
+    /// The machine's local calendar, for the automation window (S11).
+    zone: Arc<dyn Zone>,
 }
 
 impl<E: JobExecutor> Runner<E> {
@@ -91,6 +91,7 @@ impl<E: JobExecutor> Runner<E> {
         executor: Arc<E>,
         config: RunnerConfig,
         engine: watch::Receiver<EngineState>,
+        zone: Arc<dyn Zone>,
     ) -> Self {
         Self {
             writer,
@@ -99,18 +100,20 @@ impl<E: JobExecutor> Runner<E> {
             executor,
             config,
             engine,
+            zone,
         }
     }
 
     pub async fn claim(&self) -> Result<Claim, StoreError> {
         let now = self.clock.now();
         let lease = self.config.lease;
-        let gates = Gates {
-            window_open: self.config.window_open,
-            engine_ready: self.engine.borrow().is_ready(),
-        };
+        let engine_ready = self.engine.borrow().is_ready();
+        let zone = Arc::clone(&self.zone);
         self.writer
-            .call(move |conn| queue::claim(conn, now, lease, gates))
+            .call(move |conn| {
+                let window = crate::schedule::window(conn, now, &*zone)?;
+                queue::claim(conn, now, lease, window.gates(engine_ready), window)
+            })
             .await?
     }
 

@@ -14,6 +14,7 @@ mod peer;
 mod quality;
 mod release;
 mod rollup;
+pub mod schedule;
 pub mod search;
 mod search_plan;
 mod source;
@@ -37,6 +38,7 @@ pub use release::{
     TrackOutcome, Transfer, TransferState,
 };
 pub use rollup::{ReleaseStatus, Rollup};
+pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};
 pub use source::{FoundBy, LastSearch, QueryMemory, Source, SourceFile};
 pub use values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};

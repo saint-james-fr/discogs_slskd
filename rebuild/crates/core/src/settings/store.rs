@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use domain::schedule::{Schedule, Weekday};
 use domain::search::{RankRules, TierOrder};
 use domain::{JobPayload, QualityTier, Timestamp};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -21,6 +22,8 @@ const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
 const DISK_GUARD_ENABLED: &str = "disk_guard.enabled";
 const MIN_FREE_GB: &str = "disk_guard.min_free_gb";
+/// S11: `start_minute,end_minute,mon,wed,…` — a subset of weekdays that are switched on.
+const SCHEDULE: &str = "schedule.window";
 const SOULSEEK_USERNAME: &str = "soulseek.username";
 const ENGINE_MODE: &str = "engine.mode";
 const EXTERNAL_URL: &str = "engine.external_url";
@@ -150,6 +153,61 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
 /// A job to enqueue with the settings change, in the same transaction.
 pub(super) type FollowUp = (JobPayload, Origin, Timestamp);
 
+/// The automation window (S11). No row is "no window": automation always runs.
+pub(crate) fn read_schedule(conn: &Connection) -> Result<Schedule, StoreError> {
+    let value: Option<String> = conn
+        .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
+        .query_row([SCHEDULE], |row| row.get(0))
+        .optional()?;
+    let Some(value) = value else {
+        return Ok(Schedule::ALWAYS);
+    };
+    parse_schedule(&value)
+}
+
+/// `start,end,day,day,…`: minutes from midnight and the weekdays that open the window.
+fn parse_schedule(value: &str) -> Result<Schedule, StoreError> {
+    let corrupt = || StoreError::Corrupt {
+        column: SCHEDULE,
+        value: value.to_owned(),
+    };
+    let mut parts = value.split(',');
+    let start = parts
+        .next()
+        .ok_or_else(corrupt)?
+        .parse()
+        .map_err(|_| corrupt())?;
+    let end = parts
+        .next()
+        .ok_or_else(corrupt)?
+        .parse()
+        .map_err(|_| corrupt())?;
+    let mut days = [false; 7];
+    for name in parts {
+        let day = Weekday::from_name(name).ok_or_else(corrupt)?;
+        days[day.index()] = true;
+    }
+    Ok(Schedule::new(start, end, days))
+}
+
+/// The value `parse_schedule` reads back.
+fn schedule_to_sql(schedule: Schedule) -> Option<String> {
+    if schedule == Schedule::ALWAYS {
+        return None;
+    }
+    let days: Vec<&str> = Weekday::ALL
+        .into_iter()
+        .filter(|day| schedule.days[day.index()])
+        .map(Weekday::name)
+        .collect();
+    let mut parts = vec![
+        schedule.start_minute.to_string(),
+        schedule.end_minute.to_string(),
+    ];
+    parts.extend(days.into_iter().map(str::to_owned));
+    Some(parts.join(","))
+}
+
 /// Returns whether the follow-up was enqueued (it may already be queued).
 pub(crate) fn write(
     conn: &mut Connection,
@@ -242,6 +300,11 @@ pub(super) fn engine_changes(mode: &EngineMode) -> Vec<Change> {
 
 pub(super) fn onboarding_done_change() -> Change {
     (ONBOARDING_DONE, Some(flag(true)))
+}
+
+/// The automation window, saved on its own because it is not part of the preferences form.
+pub(super) fn schedule_change(schedule: Schedule) -> Change {
+    (SCHEDULE, schedule_to_sql(schedule))
 }
 
 pub(super) fn preference_changes(preferences: Preferences) -> [Change; 4] {

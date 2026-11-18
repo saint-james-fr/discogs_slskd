@@ -229,7 +229,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | S6 Release timeline, compacted | `timeline_records_attempts`, `timeline_compaction` | Scenario + Vue | M5 | planned |
 | S7 Peer reputation shown as name color, used within a tier | `reputation_ranks_within_tier` | Golden + Vue | M3 | **deferred:** S7 (`2026-11-17-m3-review.md`). |
 | S8 The query that worked is remembered and reused | `remembered_query_comes_first` | Scenario | M2 | **covered** |
-| S11 Schedules hold back automation; user clicks bypass them | `a_closed_schedule_window_holds_back_everything_but_user_work`, `schedule_window_respected` | Store + Scenario | M0, M4 | partly covered |
+| S11 Schedules hold back automation; user clicks bypass them | `a_closed_schedule_window_holds_back_everything_but_user_work`, `schedule_window_respected`, `no_schedule_means_automation_always_runs`, `a_window_with_no_weekday_never_opens` | Store + Scenario | M0, M4 | **covered:** one window with per-weekday switches; search and transfer work waits, Discogs sync does not, and a user click never waits. `Claim::Idle.next_due` includes the opening. |
 
 ## Dropped stories
 
@@ -260,7 +260,8 @@ Two open points were settled in the same review:
 Every finding of the strict review of the M0 diff was fixed, except three that were deferred or kept on purpose:
 
 - **Deferred to M4 (S11).** `Claim::Idle.next_due` doesn't include the next opening of the schedule window,
-  because windows don't exist yet. A closed window is a config flag until then.
+  because windows don't exist yet. A closed window is a config flag until then. **Closed in M4:** `next_due`
+  now reports the opening, so a closed window sleeps instead of polling.
 - **Kept.** Job dedupe covers running jobs as well as queued ones, so a search that is running isn't queued a
   second time. The cost is that a retry has to reuse the row it already has, which the queue does.
 - **Moved to M1.** The Discogs parser must turn index headings into no track and reject blank positions before

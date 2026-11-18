@@ -7,12 +7,18 @@ pub(crate) mod store;
 use std::path::PathBuf;
 
 use domain::search::TierOrder;
-use domain::{JobPayload, QualityTier};
+use domain::{JobPayload, QualityTier, Schedule};
 
 use self::store::{
     Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
+    schedule_change,
 };
-pub(crate) use self::store::{read_ranking, read_settings};
+pub(crate) use self::store::{read_ranking, read_schedule, read_settings};
+
+/// The saved automation window, for the testkit and the settings page.
+pub fn stored_schedule(conn: &rusqlite::Connection) -> Result<Schedule, StoreError> {
+    read_schedule(conn)
+}
 use crate::app::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, Fetches};
 use crate::jobs::Origin;
@@ -217,6 +223,14 @@ impl App {
         self.with_secrets(|secrets| secrets.delete(SecretKey::DiscogsToken))
             .await?;
         self.write_settings(discogs_change(None).into()).await?;
+        self.settings().await
+    }
+
+    /// Saves the automation window (S11). A change applies at the next claim, with no restart.
+    pub async fn save_schedule(&self, schedule: Schedule) -> Result<SettingsView, SettingsError> {
+        self.write_settings(vec![schedule_change(schedule)]).await?;
+        // Queued non-user work may now be blocked or unblocked: wake the runner so it claims or sleeps.
+        self.announcer().enqueued();
         self.settings().await
     }
 
