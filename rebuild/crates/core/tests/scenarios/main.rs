@@ -11,6 +11,7 @@ mod hunt;
 mod hunt_tracks;
 mod needs_you;
 mod onboarding;
+mod restart;
 mod schedule;
 mod search;
 mod soulseek;

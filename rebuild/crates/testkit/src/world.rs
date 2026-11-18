@@ -395,6 +395,52 @@ impl World {
         self.run_until_idle()
     }
 
+    /// Queued jobs, by state, as the diagnostics page counts them.
+    pub fn job_count(&self, state: &str) -> u32 {
+        let state = state.to_owned();
+        self.read(move |conn| {
+            let count: i64 = conn.query_row(
+                "SELECT count(*) FROM jobs WHERE state = ?1",
+                [state],
+                |row| row.get(0),
+            )?;
+            Ok(u32::try_from(count).unwrap_or(u32::MAX))
+        })
+    }
+
+    /// Claims one due job without running it, as a runner that then dies would leave it.
+    pub fn claim_one(&mut self) -> dss_core::jobs::ClaimedJob {
+        let now = self.clock.now();
+        let engine_ready = true;
+        match self
+            .runtime
+            .block_on(dss_core::testing::with_connection(&self.app, move |conn| {
+                dss_core::testing::claim(
+                    conn,
+                    now,
+                    RunnerConfig::default().lease,
+                    dss_core::jobs::Gates {
+                        window_open: true,
+                        engine_ready,
+                    },
+                    dss_core::jobs::Window::ALWAYS_OPEN,
+                )
+            }))
+            .expect("claim")
+        {
+            dss_core::jobs::Claim::Job(job) => job,
+            dss_core::jobs::Claim::Idle { .. } => {
+                #[expect(
+                    clippy::panic,
+                    reason = "testkit helper: a missing job fails the scenario loudly"
+                )]
+                {
+                    panic!("a job should be claimable")
+                }
+            }
+        }
+    }
+
     pub fn settings(&self) -> SettingsView {
         self.runtime
             .block_on(self.app.settings())
