@@ -113,7 +113,7 @@ CREATE TABLE releases (
     source_count          INTEGER NOT NULL CHECK (source_count >= 0),
     status        TEXT NOT NULL CHECK (status IN
         ('no_tracks', 'nothing_wanted', 'complete', 'transferring', 'candidates_found', 'hunting',
-         'not_hunted')),
+         'not_hunted')), library_path TEXT,
     CHECK ((hunt = 'hunting') = (hunting_since IS NOT NULL)),
     CHECK ((last_search_at IS NULL) = (last_search_query IS NULL)
        AND (last_search_at IS NULL) = (last_search_found IS NULL))

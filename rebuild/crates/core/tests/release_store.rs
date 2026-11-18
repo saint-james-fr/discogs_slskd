@@ -275,6 +275,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                     transfers,
                     last_search,
                     query_memory,
+                    library_folder: None,
                 }
             },
         )

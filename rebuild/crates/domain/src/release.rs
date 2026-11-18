@@ -25,6 +25,8 @@ pub struct Release {
     pub last_search: Option<LastSearch>,
     /// The query release searches start with (S8).
     pub query_memory: Option<QueryMemory>,
+    /// Absolute album folder once the first track is filed (`Artist - Album` or `… [id]`).
+    pub library_folder: Option<String>,
 }
 
 /// What Discogs says about a release besides its tracks. Discogs is the source of truth: every listing or
@@ -168,6 +170,7 @@ impl Release {
             sources: Vec::new(),
             last_search: None,
             query_memory: None,
+            library_folder: None,
         }
     }
 

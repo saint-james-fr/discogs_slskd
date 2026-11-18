@@ -27,7 +27,8 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
             transfer,
             position,
             file,
-        } => track_filed(release, &transfer, &position, file),
+            album_folder,
+        } => track_filed(release, &transfer, &position, file, &album_folder),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));
@@ -403,6 +404,7 @@ mod tests {
                 transfer: "1:1".into(),
                 position: "1".into(),
                 file: FileId(1),
+                album_folder: "/music/library/Artist - Album".into(),
             },
         ];
         for input in &inputs {

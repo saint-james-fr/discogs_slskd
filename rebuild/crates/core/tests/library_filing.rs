@@ -1,5 +1,6 @@
 //! Library filing and P9 duplicate gate (`duplicate_gate_on_retry`).
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -44,6 +45,7 @@ fn duplicate_gate_on_retry() {
         &position,
         "1-01 - Free Will.flac",
         false,
+        &HashSet::new(),
     )
     .unwrap();
     file_into_library_for_transfer(
@@ -56,6 +58,7 @@ fn duplicate_gate_on_retry() {
         &position,
         "01 - Free Will.flac",
         false,
+        &HashSet::new(),
     )
     .unwrap();
 
@@ -96,6 +99,7 @@ fn p10_uses_discogs_title_not_remote_basename() {
         &Position("1".into()),
         "Music\\Broadcast\\01 Paper Girl.flac",
         false,
+        &HashSet::new(),
     )
     .unwrap();
     assert_eq!(
@@ -105,9 +109,42 @@ fn p10_uses_discogs_title_not_remote_basename() {
 }
 
 #[test]
-fn filing_writes_tags_and_clash_suffix_on_disk() {
-    use std::collections::HashSet;
+fn claimed_album_folder_gets_release_id_suffix() {
+    let library = Arc::new(FakeLibraryFs::new());
+    let plain = PathBuf::from("/music/library/Kraftwerk - Radioactivity");
+    let mut claimed = HashSet::new();
+    claimed.insert(plain.clone());
+    let release = ReleaseBuilder::new(ReleaseId(9))
+        .catalog(Catalog {
+            artist: "Kraftwerk".into(),
+            title: "Radioactivity".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Track")
+        .build()
+        .unwrap();
+    let path = file_into_library_for_transfer(
+        library.as_ref(),
+        &NoopTagWriter,
+        &folders(),
+        &release,
+        ReleaseId(9),
+        &TransferId("9:1".into()),
+        &Position("1".into()),
+        "01.flac",
+        false,
+        &claimed,
+    )
+    .unwrap();
+    assert_eq!(
+        path,
+        PathBuf::from("/music/library/Kraftwerk - Radioactivity [9]/Track.flac")
+    );
+}
 
+#[test]
+fn filing_writes_tags_and_clash_suffix_on_disk() {
     use domain::ReleaseId;
     use dss_core::library::{pick_album_folder, unique_file_name};
 
@@ -136,6 +173,7 @@ fn filing_writes_tags_and_clash_suffix_on_disk() {
         &Position("1".into()),
         "01 Paper Girl.flac",
         false,
+        &HashSet::new(),
     )
     .unwrap();
     let expected_patch = patch_for_track(

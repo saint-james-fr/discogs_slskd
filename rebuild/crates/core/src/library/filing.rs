@@ -1,6 +1,7 @@
 //! Moves a completed transfer into the library folder (M3-U2).
 
 use std::collections::HashSet;
+use std::hash::BuildHasher;
 use std::path::PathBuf;
 
 use domain::{Position, Release, ReleaseId, TransferId};
@@ -35,7 +36,7 @@ fn ensure_staging(
     clippy::too_many_arguments,
     reason = "filing context is one call site; bundling would obscure the job payload mapping"
 )]
-pub fn file_into_library_for_transfer(
+pub fn file_into_library_for_transfer<S: BuildHasher>(
     library: &dyn LibraryFs,
     tagger: &dyn TagWriter,
     folders: &Folders,
@@ -45,19 +46,21 @@ pub fn file_into_library_for_transfer(
     position: &Position,
     remote_path: &str,
     adding_second_source: bool,
+    claimed_by_others: &HashSet<PathBuf, S>,
 ) -> Result<PathBuf, LibraryError> {
     let track = release
         .track(position)
         .ok_or_else(|| LibraryError::UnknownTrack(position.clone()))?;
     let artist = release.catalog.artist.as_str();
     let title = release.catalog.title.as_str();
+    let own = release.library_folder.as_deref().map(std::path::Path::new);
     let album = pick_album_folder(
         folders.library.as_path(),
         artist,
         title,
         release_id,
-        None,
-        &HashSet::new(),
+        own,
+        claimed_by_others,
     );
     library.create_dir_all(&album).map_err(LibraryError::Io)?;
 

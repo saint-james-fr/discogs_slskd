@@ -37,6 +37,7 @@ pub enum Input {
         transfer: TransferId,
         position: Position,
         file: FileId,
+        album_folder: String,
     },
 }
 

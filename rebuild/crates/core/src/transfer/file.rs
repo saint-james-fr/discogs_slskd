@@ -6,7 +6,7 @@ use crate::App;
 use crate::jobs::{ClaimedJob, JobError};
 use crate::library::guard::guard_disk;
 use crate::library::{LibraryFs, TagWriter, VolumeSpace, file_into_library_for_transfer};
-use crate::release::store::{load_release, next_file_id};
+use crate::release::store::{claimed_library_folders, load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
 use crate::volumes::{VolumeOffline, Volumes, folders_listable};
@@ -45,11 +45,12 @@ pub async fn run_file_track(
     let remote_path = remote_path.clone();
     let position = position.clone();
 
-    let (release_row, folders, disk_space) = app
+    let (release_row, folders, disk_space, claimed) = app
         .read(move |conn| {
             let release_row = load_release(conn, release_id)?;
             let settings = read_settings(conn)?;
-            Ok::<_, StoreError>((release_row, settings.folders, settings.disk_space))
+            let claimed = claimed_library_folders(conn, release_id)?;
+            Ok::<_, StoreError>((release_row, settings.folders, settings.disk_space, claimed))
         })
         .await
         .map_err(store_to_job)?;
@@ -63,7 +64,7 @@ pub async fn run_file_track(
 
     guard_disk(disk_space, Some(&folders), volume_space)?;
 
-    file_into_library_for_transfer(
+    let target = file_into_library_for_transfer(
         library,
         tagger,
         &folders,
@@ -73,8 +74,14 @@ pub async fn run_file_track(
         &position,
         &remote_path,
         false,
+        &claimed,
     )
     .map_err(|error| JobError::retry(STORE_RETRY, error))?;
+
+    let album_folder = target
+        .parent()
+        .map(|path| path.to_string_lossy().into_owned())
+        .ok_or_else(|| JobError::permanent("file path has no parent"))?;
 
     let file: FileId = app.read(next_file_id).await.map_err(store_to_job)?;
     app.handle(
@@ -83,6 +90,7 @@ pub async fn run_file_track(
             transfer: transfer_id,
             position,
             file,
+            album_folder,
         },
         job.origin,
     )

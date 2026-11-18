@@ -393,6 +393,7 @@ pub(crate) fn track_filed(
     transfer_id: &TransferId,
     position: &Position,
     file: FileId,
+    album_folder: &str,
 ) -> Result<Decision, Rejected> {
     let Some(transfer_index) = release
         .transfers
@@ -415,6 +416,9 @@ pub(crate) fn track_filed(
             track.outcome = TrackOutcome::Filed { file };
             break;
         }
+    }
+    if next.library_folder.is_none() {
+        next.library_folder = Some(album_folder.to_owned());
     }
 
     Ok(Decision {
@@ -682,6 +686,7 @@ pub(crate) mod tests {
                 transfer: TransferId("1:1".into()),
                 position: Position("1".into()),
                 file: FileId(42),
+                album_folder: "/music/library/Artist - Album".into(),
             },
             &ctx(),
         )
@@ -694,6 +699,10 @@ pub(crate) mod tests {
                 .unwrap()
                 .outcome
                 .is_filed()
+        );
+        assert_eq!(
+            decision.release.library_folder.as_deref(),
+            Some("/music/library/Artist - Album")
         );
     }
 }

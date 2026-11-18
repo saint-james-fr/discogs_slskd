@@ -6,7 +6,8 @@
     )
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{
@@ -73,6 +74,17 @@ pub(crate) fn list_active_transfers(
         });
     }
     Ok(actives)
+}
+
+pub(crate) fn claimed_library_folders(
+    conn: &Connection,
+    except: ReleaseId,
+) -> Result<HashSet<PathBuf>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT library_path FROM releases WHERE library_path IS NOT NULL AND id != ?1",
+    )?;
+    let rows = statement.query_map([except.0], |row| row.get::<_, String>(0))?;
+    Ok(rows.filter_map(Result::ok).map(PathBuf::from).collect())
 }
 
 pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>, StoreError> {
@@ -184,7 +196,7 @@ fn save_header(
                      genres = :genres, styles = :styles, label = :label, catalog_number = :catalog_number,
                      format = :format, cover_url = :cover_url, thumb_url = :thumb_url, scope = :scope,
                      added_at = :added_at, tracklist_fetched = :tracklist_fetched, hunt = :hunt,
-                     hunting_since = :hunting_since, track_count = :track_count,
+                     hunting_since = :hunting_since, library_path = :library_path, track_count = :track_count,
                      wanted_count = :wanted_count, filed_count = :filed_count,
                      wanted_missing_count = :wanted_missing_count,
                      active_transfer_count = :active_transfer_count, source_count = :source_count,
@@ -220,14 +232,15 @@ fn header_differs(a: &Release, b: &Release) -> bool {
         || a.added_at != b.added_at
         || a.tracklist_fetched != b.tracklist_fetched
         || a.hunt != b.hunt
+        || a.library_folder != b.library_folder
         || Rollup::of(a) != Rollup::of(b)
 }
 
 /// The `releases` columns besides `id`, in the order `Header::from_row` reads them.
 const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, label, catalog_number, format, \
-     cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since";
+     cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since, library_path";
 const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
-     :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since";
+     :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since, :library_path";
 /// Written with the header, never read back by `load_release` (which derives the rollup from the tracks).
 const ROLLUP_COLUMNS: &str = "track_count, wanted_count, filed_count, wanted_missing_count, \
      active_transfer_count, source_count, status";
@@ -245,6 +258,7 @@ struct Header {
     tracklist_fetched: bool,
     hunt: String,
     hunting_since: Option<i64>,
+    library_path: Option<String>,
 }
 
 /// The stored rollup of a release, as SQL values.
@@ -288,6 +302,7 @@ impl Header {
             tracklist_fetched: release.tracklist_fetched,
             hunt: hunt.to_owned(),
             hunting_since,
+            library_path: release.library_folder.clone(),
         })
     }
 
@@ -314,6 +329,7 @@ impl Header {
             (":tracklist_fetched", &self.tracklist_fetched),
             (":hunt", &self.hunt),
             (":hunting_since", &self.hunting_since),
+            (":library_path", &self.library_path),
         ];
         params.extend(rollup.params());
         if let Some(id) = id {
@@ -344,6 +360,7 @@ impl Header {
             tracklist_fetched: row.get(13)?,
             hunt: row.get(14)?,
             hunting_since: row.get(15)?,
+            library_path: row.get(16)?,
         })
     }
 
@@ -370,6 +387,7 @@ impl Header {
             sources: Vec::new(),
             last_search: None,
             query_memory: None,
+            library_folder: self.library_path,
         })
     }
 }

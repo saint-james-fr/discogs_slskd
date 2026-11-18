@@ -73,6 +73,7 @@ fn filing_names_and_clashes_on_disk() {
         &Position("1".into()),
         "01 Paper Girl.flac",
         false,
+        &HashSet::new(),
     )
     .unwrap();
     assert_eq!(
@@ -90,6 +91,7 @@ fn filing_names_and_clashes_on_disk() {
         &Position("2".into()),
         "02 Microscopic.flac",
         false,
+        &HashSet::new(),
     )
     .unwrap();
     assert_eq!(

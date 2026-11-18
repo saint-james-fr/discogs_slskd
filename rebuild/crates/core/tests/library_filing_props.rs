@@ -1,5 +1,6 @@
 //! P9: one on-disk file per track, no matter how many filing attempts.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -57,6 +58,7 @@ proptest! {
             &position,
             &remote_a,
             false,
+            &HashSet::new(),
         )
         .unwrap();
         file_into_library_for_transfer(
@@ -69,6 +71,7 @@ proptest! {
             &position,
             &remote_b,
             false,
+            &HashSet::new(),
         )
         .unwrap();
 
