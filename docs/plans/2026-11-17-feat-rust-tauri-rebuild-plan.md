@@ -584,6 +584,16 @@ Inherited from M3:
 reason; strict review on the milestone diff; demo in `just scratch` (partial album → gap searches on a schedule
 → completed from another release).
 
+**Milestone M4 closed (2026-11-18).** Every unit landed, with two deliberate widenings beyond the unit text:
+the Auto page also carries the schedule window and the `includeWantlist` scope switch (U2/U3's UI remainder), and
+Handling joined the Transfers page (10.3). `just check` green, `just bench-auto` within budget, 230 web tests.
+Traceability rows for M4 are covered, or deferred with a reason in
+`rebuild/docs/2026-11-18-m4-review.md`. Five real defects were found by the milestone's own invariants and each now
+has a guard: the retry loop, the spent-budget reset, "Take anyway" having no accepting input, a failure stranding a
+peer, and a closed window blocking the Discogs sync. Deferred with reasons: S7 reputation, the post-download S2
+check and ffmpeg verdict (both need the ffmpeg probe), the production MME tag writer, cancel/switch from the UI,
+and the Auto scope's editable filter.
+
 ---
 
 ## Risks
