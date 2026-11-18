@@ -1,6 +1,7 @@
 //! Application core: the store, `handle`, jobs and the ports to the outside world.
 
 mod app;
+pub mod auto_hunt;
 pub mod clock;
 pub mod collection;
 pub mod engine;

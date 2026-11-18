@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 mod acquire;
+mod auto;
 mod collection;
 mod deadlines;
 mod filing;

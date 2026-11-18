@@ -1,6 +1,7 @@
 //! Release aggregate and the pure `decide` function. No I/O, no async, no clock.
 
 mod acquire;
+pub mod auto_plan;
 #[cfg(any(test, feature = "testing"))]
 mod builder;
 mod decide;
@@ -18,6 +19,7 @@ mod search_plan;
 mod source;
 mod values;
 
+pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
 #[cfg(any(test, feature = "testing"))]
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;

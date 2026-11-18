@@ -1,0 +1,195 @@
+//! P11 (stories 7.1–7.4): the auto stages start hunts and downloads on their own, and pause when blocked.
+
+use domain::auto_plan::Paused;
+use domain::{ReleaseId, ReleaseStatus};
+use dss_core::auto_hunt::AutoFacts;
+use dss_core::settings::Preferences;
+use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
+
+const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
+const TENDER_TRACKS: [&str; 2] = ["Paper Girl", "Microscopic"];
+const HAHA_TRACKS: [&str; 2] = ["Man Is Not A Bird", "Valerie"];
+
+/// The two releases the collection holds: one a peer shares, one nobody does.
+fn tender_buttons() -> DiscogsRelease {
+    release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[("1", TENDER_TRACKS[0]), ("2", TENDER_TRACKS[1])],
+    )
+}
+
+fn haha_sound() -> DiscogsRelease {
+    release_tracks(
+        1002,
+        "Broadcast - Haha Sound",
+        &[("1", HAHA_TRACKS[0]), ("2", HAHA_TRACKS[1])],
+    )
+}
+
+/// Facts a pass cannot read from the store: the disk guard's verdict and folder reachability.
+#[derive(Debug)]
+struct Blocked {
+    disk_ok: bool,
+    volumes_readable: bool,
+}
+
+impl AutoFacts for Blocked {
+    fn disk_ok(&self) -> bool {
+        self.disk_ok
+    }
+
+    fn volumes_readable(&self) -> bool {
+        self.volumes_readable
+    }
+}
+
+const HEALTHY: Blocked = Blocked {
+    disk_ok: true,
+    volumes_readable: true,
+};
+
+fn stages(search: bool, transfer: bool) -> Preferences {
+    Preferences {
+        auto_search: search,
+        auto_transfer: transfer,
+        ..Preferences::default()
+    }
+}
+
+fn sharing_tender_buttons(w: &mut World) {
+    w.slskd().add_peer(FakePeer::new("flac-full").sharing_album(
+        TENDER_BUTTONS,
+        &TENDER_TRACKS,
+        "flac",
+    ));
+}
+
+/// 7.1: the search stage hunts what nobody hunts yet; the transfer stage stops at candidates.
+#[test]
+fn auto_search_only() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, false)).unwrap();
+    sharing_tender_buttons(&mut w);
+    let with_source: ReleaseId = w.sync(&tender_buttons());
+    let without_source: ReleaseId = w.sync(&haha_sound());
+
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert_eq!(pass.started, 2, "both releases were hunted");
+    assert_eq!(pass.paused, None);
+    assert_eq!(
+        w.view(with_source).summary.rollup.status(),
+        ReleaseStatus::CandidatesFound,
+        "search does not download: a candidate waits for the user"
+    );
+    assert_eq!(
+        w.view(without_source).summary.rollup.status(),
+        ReleaseStatus::Hunting
+    );
+    assert_eq!(
+        w.view(with_source).summary.rollup.active_transfers,
+        0,
+        "the transfer stage is off"
+    );
+}
+
+/// 7.1: the transfer stage downloads the best source of what is already hunting, without searching again.
+#[test]
+fn auto_transfer_only() {
+    let mut w = World::new();
+    sharing_tender_buttons(&mut w);
+    let with_source = w.sync(&tender_buttons());
+    let not_hunted = w.sync(&haha_sound());
+    w.user().hunt(with_source).unwrap();
+    w.run_until_idle();
+    assert_eq!(
+        w.view(with_source).summary.rollup.status(),
+        ReleaseStatus::CandidatesFound
+    );
+
+    w.user().save_preferences(stages(false, true)).unwrap();
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert_eq!(pass.started, 1);
+    assert_eq!(pass.releases, [with_source]);
+    assert_eq!(
+        w.view(with_source).summary.rollup.status(),
+        ReleaseStatus::Complete,
+        "the transfer stage files the album"
+    );
+    assert_eq!(
+        w.view(not_hunted).summary.rollup.status(),
+        ReleaseStatus::NotHunted,
+        "with the search stage off, a release nobody hunted is left alone"
+    );
+}
+
+/// 7.2: the auto scope is the collection, so a wantlist release waits for the user.
+#[test]
+fn auto_scope_filter() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, true)).unwrap();
+    sharing_tender_buttons(&mut w);
+    let wanted = w.sync(&haha_sound().wanted());
+    let owned = w.sync(&tender_buttons());
+
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert_eq!(pass.started, 1, "only the collection release is fed");
+    assert_eq!(pass.releases, [owned]);
+    assert_eq!(
+        w.view(wanted).summary.rollup.status(),
+        ReleaseStatus::NotHunted,
+        "a wantlist release waits for the user"
+    );
+}
+
+/// 7.3: a full disk or an unlistable volume pauses both stages, and user clicks still work.
+#[test]
+fn auto_pauses_when_blocked() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, true)).unwrap();
+    sharing_tender_buttons(&mut w);
+    let id = w.sync(&tender_buttons());
+
+    let full = w.auto_pass(&Blocked {
+        disk_ok: false,
+        volumes_readable: true,
+    });
+    assert_eq!(full.started, 0);
+    assert_eq!(full.paused, Some(Paused::DiskFull));
+    assert_eq!(
+        w.view(id).summary.rollup.status(),
+        ReleaseStatus::NotHunted,
+        "nothing was hunted ahead of a download the guard would refuse"
+    );
+
+    let offline = w.auto_pass(&Blocked {
+        disk_ok: true,
+        volumes_readable: false,
+    });
+    assert_eq!(offline.paused, Some(Paused::VolumeOffline));
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::NotHunted);
+
+    // The user's own click ignores the pause.
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(
+        w.view(id).summary.rollup.status(),
+        ReleaseStatus::CandidatesFound
+    );
+}
+
+/// 7.1: with both stages off, a pass does nothing and says why.
+#[test]
+fn both_stages_off_starts_nothing() {
+    let mut w = World::new();
+    let id = w.sync(&tender_buttons());
+
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert_eq!(pass.started, 0);
+    assert_eq!(pass.paused, Some(Paused::BothStagesOff));
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::NotHunted);
+}

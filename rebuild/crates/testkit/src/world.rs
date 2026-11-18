@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{History, Input, JobPayload, MixPick, PeerName, Position, ReleaseId, Timestamp};
+use dss_core::auto_hunt::{AutoFacts, AutoPass};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
@@ -442,6 +443,22 @@ impl World {
     /// What asks for a person, as the Needs you page lists it.
     pub fn needs_you(&self) -> Vec<NeedsYouEntry> {
         self.read(needs_you)
+    }
+
+    /// One auto pass with the given facts (disk and volumes), then the queue drains.
+    pub fn auto_pass(&mut self, facts: &dyn AutoFacts) -> AutoPass {
+        let app = self.app.clone();
+        let pass = self
+            .runtime
+            .block_on(app.auto_pass(facts))
+            .expect("auto pass");
+        self.timeline.record(
+            self.clock.now(),
+            "auto",
+            format!("pass started {} ({:?})", pass.started, pass.paused),
+        );
+        self.run_until_idle();
+        pass
     }
 
     /// The Needs you badge and its lanes, counted from the same entries.

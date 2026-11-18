@@ -175,6 +175,37 @@ pub(crate) fn huntable(conn: &Connection, query: &ListQuery) -> Result<Vec<Relea
     Ok(ids)
 }
 
+/// Releases the auto stages see: the filter's rows (paging aside), with the status and scope `plan` decides on.
+pub(crate) fn auto_scoped(
+    conn: &Connection,
+    query: &ListQuery,
+) -> Result<Vec<domain::Scoped>, StoreError> {
+    let filter = Filter::of(query, &[]);
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT r.id, r.status, r.scope FROM releases r {} ORDER BY {}",
+        filter.where_clause(),
+        order_by(query.sort)
+    ))?;
+    let rows = statement
+        .query_map(filter.params().as_slice(), |row| {
+            Ok((
+                ReleaseId(row.get(0)?),
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|(id, status, scope)| {
+            Ok(domain::Scoped {
+                id,
+                status: status_from_sql(&status)?,
+                in_collection: scope_from_sql(&scope)? == Scope::Collection,
+            })
+        })
+        .collect()
+}
+
 /// Releases counted per scope, status and decade, under the other filters.
 #[derive(Debug)]
 struct Cell {

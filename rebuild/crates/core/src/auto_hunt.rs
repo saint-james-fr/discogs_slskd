@@ -1,0 +1,96 @@
+//! The auto stages (P11, stories 7.1–7.4): a pass over the releases the auto scope covers, starting a hunt or a
+//! download for the ones a stage may feed. Driven by a commit or a finish, never a timer: every decision is read
+//! from the store, so a restart resumes and a settings change applies at once.
+
+use domain::auto_plan::{Action, Facts, Paused, Plan, plan};
+use domain::{Input, Scope};
+
+use crate::App;
+use crate::jobs::Origin;
+use crate::release::HandleError;
+use crate::release::list::{ListQuery, auto_scoped};
+use crate::settings::read_settings;
+use crate::store::StoreError;
+
+/// The facts a pass cannot read from the store: the disk guard's verdict, and whether the configured folders can
+/// be listed. The app supplies the real ones; tests and scratch supply fakes.
+pub trait AutoFacts: Send + Sync + std::fmt::Debug {
+    /// The disk guard measured enough free space (always true when the guard is off).
+    fn disk_ok(&self) -> bool;
+    /// Every configured folder root is listable.
+    fn volumes_readable(&self) -> bool;
+}
+
+/// What one pass did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AutoPass {
+    /// Releases a stage started work on.
+    pub started: u32,
+    /// The releases it acted on, in order.
+    pub releases: Vec<domain::ReleaseId>,
+    /// Why the pass started nothing.
+    pub paused: Option<Paused>,
+}
+
+impl App {
+    /// One auto pass under `facts`. Reads the stages and the scope, then hands each action to `handle` as
+    /// `Origin::Auto`, so user work stays ahead of it and the schedule window applies.
+    pub async fn auto_pass(&self, facts: &dyn AutoFacts) -> Result<AutoPass, StoreError> {
+        let settings = self.read(read_settings).await?;
+        let facts = Facts {
+            search_on: settings.preferences.auto_search,
+            transfer_on: settings.preferences.auto_transfer,
+            // A volume that went away is the more specific reason, and it also fails the disk probe.
+            blocked: if !facts.volumes_readable() {
+                Some(Paused::VolumeOffline)
+            } else if !facts.disk_ok() {
+                Some(Paused::DiskFull)
+            } else {
+                None
+            },
+        };
+        // The auto scope is the collection under the user's filter; the filter itself arrives with the auto page.
+        let query = ListQuery {
+            scope: Some(Scope::Collection),
+            ..ListQuery::default()
+        };
+        let scoped = self.read(move |conn| auto_scoped(conn, &query)).await?;
+        let Plan { actions, paused } = plan(facts, &scoped);
+
+        let mut pass = AutoPass {
+            paused,
+            ..AutoPass::default()
+        };
+        for action in actions {
+            let (release, input) = match action {
+                Action::Hunt(id) => (id, Input::HuntRelease),
+                Action::DownloadBest(id) => (id, Input::DownloadBest),
+            };
+            match self.handle(release, input, Origin::Auto).await {
+                Ok(()) => {
+                    pass.started += 1;
+                    pass.releases.push(release);
+                }
+                // The release moved on between the query and the decision: nothing to do, not an error.
+                Err(HandleError::Rejected(_) | HandleError::UnknownRelease(_)) => {}
+                Err(HandleError::Store(error)) => return Err(error),
+            }
+        }
+        Ok(pass)
+    }
+}
+
+/// Folders that always exist and a disk that always has room: the default for tests that do not care, and for an
+/// install whose guard is off.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HealthyAuto;
+
+impl AutoFacts for HealthyAuto {
+    fn disk_ok(&self) -> bool {
+        true
+    }
+
+    fn volumes_readable(&self) -> bool {
+        true
+    }
+}

@@ -31,8 +31,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `acquire-rank` | 2 | Golden | M2 | Acquisition rank ordering: coverage, then tier. **Covered:** `rank_goldens::coverage_outranks_tier_when_the_tracklist_is_known`; the seeded-store case is the store round trip plus ranking on read. |
 | `action-eligibility` | 6 | Invariant | M4 | Becomes "an action offered in the UI is one `decide` accepts", derived from the aggregate instead of pending sets. || `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
 | `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). **Covered:** `search_goldens::coverage_counts_tracks_with_a_file`. |
-| `auto-hunt-eligibility` | 4 | Golden | M4 | `AutoPlanner` scope eligibility. |
-| `auto-hunt` | 9 | Scenario | M4 | Per-stage automation (P11). |
+| `auto-hunt-eligibility` | 4 | Golden | M4 | **covered:** `auto_plan::tests` (each stage acts only on its own statuses; a manual release is never fed; both stages off, a full disk and an offline volume start nothing). |
+| `auto-hunt` | 9 | Scenario | M4 | **covered:** `auto_search_only`, `auto_transfer_only`, `auto_scope_filter`, `auto_pauses_when_blocked`, `both_stages_off_starts_nothing` (auto runs at `Origin::Auto`, so user work stays ahead). |
 | `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
 | `batch-404-debounce` | 2 | Golden | M3 | **covered:** `lost_transfer_debounced`, `HttpSlskd::poll_transfer` debounced 404. |
 | `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; Vue "hunts every not-hunted release under the filters at once". |
@@ -177,9 +177,9 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 6.4 Filing into `Artist - Album/` with clash suffix | `filing_names_and_clashes`, `filing_names_and_clashes_on_disk`, `p10_uses_discogs_title_not_remote_basename` | Scenario + Golden | M3 | **covered:** `FileTrack` + `library_track_file_name`; path and on-disk scenarios. |
 | 6.5 Mix tracks from several candidates into one release | `mix_from_two_candidates` | Scenario | M3 | **covered** |
 | 6.6 Volume offline pauses filing and failover; heals on return | `volume_unmount_fails_nothing_then_heals` | Scenario | M3 | **covered** |
-| 7.1 Two auto stages plus a global switch (P11) | `auto_search_only`, `auto_transfer_only` | Scenario | M4 | planned |
-| 7.2 Auto scope uses the library filter vocabulary | `auto_scope_filter` | Scenario | M4 | planned |
-| 7.3 Auto pauses on full disk, offline volume, or only human picks left | `auto_pauses_when_blocked` | Scenario | M4 | planned |
+| 7.1 Two auto stages plus a global switch (P11) | `auto_search_only`, `auto_transfer_only`, `both_stages_off_starts_nothing` | Scenario | M4 | **covered:** each stage feeds only its own statuses; both off starts nothing. The global switch is the two preferences, and the Auto page (Vue) is U3 remainder. |
+| 7.2 Auto scope uses the library filter vocabulary | `auto_scope_filter` | Scenario | M4 | **covered:** the collection scope and statuses are the list's own columns; the editable filter arrives with the Auto page. |
+| 7.3 Auto pauses on full disk, offline volume, or only human picks left | `auto_pauses_when_blocked`, `auto_plan::tests::a_full_disk_or_a_missing_volume_pauses_everything` | Scenario | M4 | **covered:** a full disk and an unlistable volume pause both stages; the user's own click ignores the pause. "Only human picks left" is the Needs you lane (12.2). |
 | 7.4 Counts and phase per stage without internal timers | `AutoPage` | Vue | M4 | planned |
 | 8.1 Candidates ranked by acquisition rank | `hunt_finds_candidates_ranked_by_acquisition_rank`, `rank_goldens` | Scenario + Golden | M2 | **covered** |
 | 8.2 Below-floor candidates flagged; bulk refuses them by default | `below_floor_candidates_are_flagged_and_ranked_last` | Scenario + Vue | M2, M3 | flag **covered** (Vue "lists candidates best first, with what each holds and why one ranks low"); refusal comes with bulk download (M3) |
