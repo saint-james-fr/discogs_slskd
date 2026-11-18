@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use domain::{
     Catalog, DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Rollup,
-    Timestamp, Track, TrackOutcome, Transfer, TransferId, TransferState,
+    Timestamp, Track, TrackHunt, TrackOutcome, Transfer, TransferId, TransferState,
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 
@@ -435,12 +435,13 @@ fn upsert_track(
     };
     conn.execute(
         "INSERT INTO tracks (release_id, position, ordinal, title, duration_ms, wanted, outcome, filed_file_id,
-             query_memory)
+             query_memory, hunt_misses, hunt_next_try_at)
          VALUES (:release_id, :position, :ordinal, :title, :duration_ms, :wanted, :outcome, :filed_file_id,
-             :query_memory)
+             :query_memory, :hunt_misses, :hunt_next_try_at)
          ON CONFLICT (release_id, position) DO UPDATE SET ordinal = excluded.ordinal, title = excluded.title,
              duration_ms = excluded.duration_ms, wanted = excluded.wanted, outcome = excluded.outcome,
-             filed_file_id = excluded.filed_file_id, query_memory = excluded.query_memory",
+             filed_file_id = excluded.filed_file_id, query_memory = excluded.query_memory,
+             hunt_misses = excluded.hunt_misses, hunt_next_try_at = excluded.hunt_next_try_at",
         named_params! {
             ":release_id": release.0,
             ":position": track.position.0,
@@ -451,6 +452,8 @@ fn upsert_track(
             ":outcome": outcome,
             ":filed_file_id": file,
             ":query_memory": memory_to_sql(track.query_memory.as_ref())?,
+            ":hunt_misses": track.hunt.map_or(0, |hunt| hunt.misses),
+            ":hunt_next_try_at": track.hunt.map(|hunt| hunt.next_try_at.0),
         },
     )?;
     Ok(())
@@ -494,7 +497,8 @@ fn upsert_transfer(
 
 fn load_tracks(conn: &Connection, release: ReleaseId) -> Result<Vec<Track>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory
+        "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory, hunt_misses,
+             hunt_next_try_at
          FROM tracks WHERE release_id = ?1 ORDER BY ordinal",
     )?;
     let mut rows = statement.query([release.0])?;
@@ -529,7 +533,23 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
         wanted: row.get(3)?,
         outcome,
         query_memory: memory_from_sql(row.get(6)?, "tracks.query_memory")?,
+        hunt: hunt_from_columns(row)?,
     })
+}
+
+/// `hunt_next_try_at` says whether the track waits at all; `hunt_misses` alone is a count with no meaning.
+fn hunt_from_columns(row: &Row<'_>) -> Result<Option<TrackHunt>, StoreError> {
+    let Some(at) = row.get::<_, Option<i64>>(8)? else {
+        return Ok(None);
+    };
+    let misses: i64 = row.get(7)?;
+    Ok(Some(TrackHunt {
+        misses: u32::try_from(misses).map_err(|_| StoreError::Corrupt {
+            column: "tracks.hunt_misses",
+            value: misses.to_string(),
+        })?,
+        next_try_at: Timestamp(at),
+    }))
 }
 
 fn load_transfers(conn: &Connection, release: ReleaseId) -> Result<Vec<Transfer>, StoreError> {

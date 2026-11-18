@@ -126,6 +126,10 @@ pub enum History {
     TrackFiled {
         position: Position,
     },
+    /// The user asked for a track search now, skipping its wait (P8).
+    SearchForced {
+        position: Position,
+    },
 }
 
 /// A command that doesn't apply to this release. Nothing is written.

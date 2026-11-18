@@ -3,12 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::decision::{Context, Decision, History, JobPayload};
+use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::input::{FinishedSearch, SearchTarget};
-use crate::release::{HuntState, Release};
+use crate::release::{HuntState, Release, TrackHunt};
 use crate::search::{is_suspect, rank_sources};
 use crate::source::{FoundBy, LastSearch, QueryMemory, Source};
-use crate::values::{PeerName, Position};
+use crate::values::{PeerName, Position, Timestamp};
 
 /// Release-search sources kept, one per peer; and track-search sources kept per track.
 pub const MAX_SOURCES: usize = 20;
@@ -38,6 +38,7 @@ pub(crate) fn stop_hunt(release: &Release) -> Decision {
     Decision {
         release: next,
         jobs: Vec::new(),
+
         withdraw: search_jobs(release),
         peer_signals: Vec::new(),
         history: vec![History::HuntStopped],
@@ -136,9 +137,31 @@ pub(crate) fn search_finished(
                 query: finished.query.clone(),
                 found: found_count,
             });
+            // A track a source now holds has been found; the rest are searched again, now or on their wait.
+            let held = covered_positions(&next, ctx);
+            for track in &mut next.tracks {
+                if held.contains(&track.position) {
+                    track.hunt = None;
+                }
+            }
             (None, uncovered_track_searches(&next, ctx))
         }
-        SearchTarget::Track(position) => (Some(position.clone()), Vec::new()),
+        SearchTarget::Track(position) => {
+            // A track search either left the track held by a source (the loop is over) or found nothing, which
+            // waits longer each time. A miss is never a reason to stop hunting (P8).
+            let held = next
+                .sources
+                .iter()
+                .any(|source| source.found_by == FoundBy::TrackSearch(position.clone()));
+            for track in next
+                .tracks
+                .iter_mut()
+                .filter(|track| &track.position == position)
+            {
+                track.hunt = (!held).then(|| TrackHunt::after_miss(track.hunt, ctx.now));
+            }
+            (Some(position.clone()), Vec::new())
+        }
     };
     Decision {
         release: next,
@@ -220,8 +243,64 @@ fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
     kept
 }
 
-/// Right after a release search, every wanted missing track no source holds gets its own search, even when the
-/// release search found nothing.
+/// The positions some ranked source holds, so a release search can tell a found track from a missing one.
+fn covered_positions(release: &Release, ctx: &Context) -> HashSet<Position> {
+    rank_sources(release, ctx.ranking, &ctx.peers)
+        .iter()
+        .flat_map(|ranked| {
+            ranked
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(_, file)| file.is_some())
+                .filter_map(|(index, _)| release.tracks.get(index))
+                .map(|track| track.position.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The user asked for one track's search now: it skips whatever wait it had (P8's "Search now"), at user
+/// priority, which also bypasses the schedule window.
+pub(crate) fn search_track_now(
+    release: &Release,
+    position: &Position,
+) -> Result<Decision, Rejected> {
+    if !release.is_hunting() {
+        return Err(Rejected::NothingToHunt);
+    }
+    let Some(track) = release.track(position) else {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    };
+    if !track.wanted || track.outcome.is_filed() {
+        return Err(Rejected::TrackNotWanted(position.clone()));
+    }
+
+    let mut next = release.clone();
+    for track in &mut next.tracks {
+        if &track.position == position {
+            track.hunt = Some(TrackHunt {
+                misses: track.hunt.map_or(0, |hunt| hunt.misses),
+                next_try_at: Timestamp(i64::MIN),
+            });
+        }
+    }
+    Ok(Decision {
+        release: next,
+        jobs: vec![JobPayload::TrackSearch {
+            release: release.id,
+            track: position.clone(),
+        }],
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::SearchForced {
+            position: position.clone(),
+        }],
+    })
+}
+
+/// Right after a release search, every wanted missing track no source holds is searched now, and gets a wait for
+/// the next try if it was not already in the loop (P8). A track a source holds is not searched.
 fn uncovered_track_searches(release: &Release, ctx: &Context) -> Vec<JobPayload> {
     let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
     release
@@ -581,6 +660,199 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_noop(&d.release)
         );
+    }
+
+    #[test]
+    fn a_track_search_that_finds_nothing_waits_longer_each_time() {
+        let release = hunting(&["A1"]).build().unwrap();
+        let miss = || finished(SearchTarget::Track("A1".into()), "q", false, Vec::new());
+
+        // First miss: soon, and nothing is queued now — the claim materializes the wait when it ends.
+        let first = decide(&release, miss(), &now_ctx()).unwrap();
+        let hunt = first.release.tracks[0].hunt.expect("the track waits");
+        assert_eq!(hunt.misses, 1);
+        assert_eq!(hunt.next_try_at, now_ctx().now.plus(TrackHunt::gap(1)));
+        assert!(
+            first.jobs.is_empty(),
+            "a miss queues nothing: the queue sweeps due waits"
+        );
+
+        // Each later miss grows the wait, never shrinks it, and stops growing at the cap.
+        let mut state = first.release;
+        let mut waits = vec![TrackHunt::gap(1)];
+        for _ in 0..8 {
+            state = decide(&state, miss(), &now_ctx()).unwrap().release;
+            waits.push(TrackHunt::gap(state.tracks[0].hunt.unwrap().misses));
+        }
+        assert!(waits.windows(2).all(|pair| pair[1] >= pair[0]), "{waits:?}");
+        assert_eq!(*waits.last().unwrap(), TrackHunt::gap(u32::MAX));
+        assert_eq!(state.tracks[0].hunt.unwrap().misses, 9);
+    }
+
+    #[test]
+    fn a_track_search_that_finds_a_source_ends_its_wait() {
+        let waiting = hunting(&["A1"]).build().unwrap();
+        let mut waiting = decide(
+            &waiting,
+            finished(SearchTarget::Track("A1".into()), "q", false, Vec::new()),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+        waiting.tracks[0].hunt.as_mut().unwrap().misses = 4;
+
+        let d = decide(
+            &waiting,
+            finished(
+                SearchTarget::Track("A1".into()),
+                "q",
+                false,
+                vec![album("p", &["Track A1"])],
+            ),
+            &now_ctx(),
+        )
+        .unwrap();
+
+        assert_eq!(d.release.tracks[0].hunt, None, "found, so no more waiting");
+        assert!(d.jobs.is_empty());
+    }
+
+    #[test]
+    fn a_release_search_searches_every_uncovered_gap_again() {
+        let release = hunting(&["A1", "A2"]).build().unwrap();
+        let after_first = decide(
+            &release,
+            finished(SearchTarget::Track("A1".into()), "q", false, Vec::new()),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+        let waited_until = after_first.tracks[0].hunt.unwrap().next_try_at;
+
+        // A fresh release search reset the sources: both gaps are searched again. A1's wait is unchanged, so a
+        // later release search does not shorten it.
+        let d = decide(
+            &after_first,
+            finished(SearchTarget::Release, "q", false, Vec::new()),
+            &now_ctx(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            d.jobs,
+            [
+                JobPayload::TrackSearch {
+                    release: release.id,
+                    track: "A1".into()
+                },
+                JobPayload::TrackSearch {
+                    release: release.id,
+                    track: "A2".into()
+                },
+            ]
+        );
+        assert_eq!(
+            d.release.tracks[0].hunt.unwrap().next_try_at,
+            waited_until,
+            "the wait it earned does not move"
+        );
+    }
+
+    #[test]
+    fn a_source_covering_the_gap_clears_the_wait() {
+        let release = hunting(&["A1"]).build().unwrap();
+        let waiting = decide(
+            &release,
+            finished(SearchTarget::Track("A1".into()), "q", false, Vec::new()),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+
+        let d = decide(
+            &waiting,
+            finished(
+                SearchTarget::Release,
+                "q",
+                false,
+                vec![album("p", &["Track A1"])],
+            ),
+            &now_ctx(),
+        )
+        .unwrap();
+
+        assert_eq!(d.release.tracks[0].hunt, None);
+        assert!(d.jobs.is_empty());
+    }
+
+    #[test]
+    pub(crate) fn search_now_skips_the_wait() {
+        let release = hunting(&["A1"]).build().unwrap();
+        let waiting = decide(
+            &release,
+            finished(SearchTarget::Track("A1".into()), "q", false, Vec::new()),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+
+        let d = decide(
+            &waiting,
+            Input::SearchTrackNow {
+                position: "A1".into(),
+            },
+            &now_ctx(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            d.jobs,
+            [JobPayload::TrackSearch {
+                release: release.id,
+                track: "A1".into()
+            }]
+        );
+        let hunt = d.release.tracks[0].hunt.expect("still in the loop");
+        assert_eq!(hunt.misses, 1, "asking now does not count as a miss");
+        assert!(hunt.next_try_at < now_ctx().now, "the wait is behind us");
+    }
+
+    #[test]
+    fn search_now_is_refused_for_a_track_that_is_not_missing() {
+        let filed = hunting(&["A1", "A2"])
+            .filed("A2", crate::values::FileId(1))
+            .build()
+            .unwrap();
+        let result = decide(
+            &filed,
+            Input::SearchTrackNow {
+                position: "A2".into(),
+            },
+            &now_ctx(),
+        );
+        assert!(matches!(result, Err(Rejected::TrackNotWanted(_))));
+
+        let unknown = decide(
+            &filed,
+            Input::SearchTrackNow {
+                position: "Z9".into(),
+            },
+            &now_ctx(),
+        );
+        assert!(matches!(unknown, Err(Rejected::UnknownTrack(_))));
+
+        let stopped = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1"])
+            .build()
+            .unwrap();
+        let not_hunting = decide(
+            &stopped,
+            Input::SearchTrackNow {
+                position: "A1".into(),
+            },
+            &now_ctx(),
+        );
+        assert!(matches!(not_hunting, Err(Rejected::NothingToHunt)));
     }
 
     #[test]

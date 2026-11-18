@@ -372,6 +372,16 @@ impl World {
             .record(self.clock.now(), "clock", format!("advanced {by:?}"));
     }
 
+    /// Moves the clock to an instant (never backwards), for asserting on a wait found in the view.
+    pub fn set_now(&mut self, at: Timestamp) {
+        let now = self.clock.now();
+        if at > now {
+            self.advance(Duration::from_millis(
+                u64::try_from(at.0 - now.0).unwrap_or_default(),
+            ));
+        }
+    }
+
     /// The app starting again: the launch sync is queued and the queue drains. Returns what ran.
     pub fn launch(&mut self) -> Vec<JobPayload> {
         self.runtime.block_on(self.app.on_launch()).expect("launch");
@@ -639,6 +649,17 @@ impl User<'_> {
 
     pub fn hunt(self, release: ReleaseId) -> Result<(), HandleError> {
         self.world.handle(release, Input::HuntRelease, Origin::User)
+    }
+
+    /// "Search now" on one missing track: its search runs whatever wait it had (P8).
+    pub fn search_now(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
+        self.world.handle(
+            release,
+            Input::SearchTrackNow {
+                position: Position::from(position),
+            },
+            Origin::User,
+        )
     }
 
     /// "Hunt these" over the library filter. Returns how many hunts started; each announces its release.

@@ -1,8 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 2d1b356d4b795602458fe736af151d43b634f987e50e106aec8784b9418ae243 # shrinks to start = Release { id: ReleaseId(1), discogs: Some(DiscogsId(42)), artist: "Artist", title: "Album", scope: Collection, hunt: NotHunted, tracks: [Track { position: Position("P7"), title: "Track P7", duration: None, wanted: false, outcome: Filed { file: FileId(7) } }], transfers: [] }, inputs = [ReleaseSynced(SyncedRelease { discogs: DiscogsId(42), artist: "Artist", title: "Album", scope: Collection, tracks: [] })]
-cc 1620bcce889bc0c8cbacb2030c46f3bcf6d5e290c9e622803d92a30cde4268b7 # shrinks to start = Release { id: ReleaseId(1), discogs: Some(DiscogsId(42)), catalog: Catalog { artist: "Artist", title: "Album", year: None, genres: [], styles: [], label: None, catalog_number: None, format: None, cover_url: None, thumb_url: None }, scope: Collection, added_at: None, tracklist_fetched: true, hunt: NotHunted, tracks: [Track { position: Position("P2"), title: "Track P2", duration: None, wanted: true, outcome: Missing }], transfers: [] }, inputs = [ReleaseListed(ListedRelease { discogs: DiscogsId(42), scope: Collection, catalog: Catalog { artist: "Artist", title: "Album", year: None, genres: [], styles: [], label: None, catalog_number: None, format: None, cover_url: None, thumb_url: None }, added_at: Some(Timestamp(7)) })]

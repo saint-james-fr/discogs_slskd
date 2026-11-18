@@ -414,6 +414,8 @@ pub(crate) fn track_filed(
     for track in &mut next.tracks {
         if track.position == *position {
             track.outcome = TrackOutcome::Filed { file };
+            // A filed track is not searched any more, so it stops waiting too (P8).
+            track.hunt = None;
             break;
         }
     }
@@ -424,6 +426,7 @@ pub(crate) fn track_filed(
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
+
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::TrackFiled {

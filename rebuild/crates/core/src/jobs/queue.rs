@@ -164,6 +164,7 @@ pub fn claim(
     gates: Gates,
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
+    enqueue_due_track_searches(conn, now)?;
     let mut statement = conn.prepare_cached(&CLAIM)?;
     loop {
         let claimed = statement
@@ -288,12 +289,37 @@ fn fail(conn: &Connection, id: JobId, attempt: u32, reason: &str) -> Result<(), 
     Ok(())
 }
 
+/// P8: a missing track whose wait has ended is queued for another search. The wait lives on the track row, so it
+/// survives a restart, and the claim materializes it — the job that set the wait has already finished, so its
+/// dedupe key is free by now.
+fn enqueue_due_track_searches(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
+    let enqueued = conn.execute(
+        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
+             state, run_after, max_attempts)
+         SELECT 'track_search', t.release_id,
+             json_object('kind', 'track_search', 'release', t.release_id, 'track', t.position),
+             'background', 2, 'search', NULL,
+             'track-search:' || t.release_id || ':' || t.position,
+             'queued', :now, 5
+         FROM tracks t JOIN releases r ON r.id = t.release_id
+         WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
+           AND t.hunt_next_try_at IS NOT NULL AND t.hunt_next_try_at <= :now
+         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING",
+        named_params! { ":now": now.0 },
+    )?;
+    Ok(enqueued)
+}
+
 fn next_due(conn: &Connection, now: Timestamp) -> Result<Option<Timestamp>, StoreError> {
     let due: Option<i64> = conn.query_row(
         "SELECT min(at) FROM (
              SELECT min(run_after) AS at FROM jobs WHERE state = 'queued' AND run_after > ?1
              UNION ALL
-             SELECT min(lease_until) FROM jobs WHERE state = 'running')",
+             SELECT min(lease_until) FROM jobs WHERE state = 'running'
+             UNION ALL
+             SELECT min(t.hunt_next_try_at) FROM tracks t JOIN releases r ON r.id = t.release_id
+                 WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
+                   AND t.hunt_next_try_at > ?1)",
         [now.0],
         |row| row.get(0),
     )?;

@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::source::{FoundBy, LastSearch, QueryMemory, Source};
 use crate::values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};
-
 /// The aggregate: the only owner of acquisition state for one release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
@@ -67,6 +66,49 @@ pub struct Track {
     pub outcome: TrackOutcome,
     /// The query this track's searches start with (S8).
     pub query_memory: Option<QueryMemory>,
+    /// Set while track searches keep finding nothing, so the next try waits (P8). Cleared as soon as a search
+    /// finds a source, and never set for a track that is filed or unticked.
+    pub hunt: Option<TrackHunt>,
+}
+
+/// A missing track's search loop (P8): how many searches came back with nothing usable, and when to try again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackHunt {
+    pub misses: u32,
+    /// The earliest instant the next track search may run.
+    pub next_try_at: Timestamp,
+}
+
+impl TrackHunt {
+    /// The wait after each search that found nothing: soon, then hours, then daily, then weekly.
+    const LADDER: [Duration; 6] = [
+        Duration::from_mins(15),
+        Duration::from_hours(1),
+        Duration::from_hours(3),
+        Duration::from_hours(12),
+        Duration::from_hours(24),
+        Duration::from_hours(24 * 7),
+    ];
+
+    /// Misses after which a track also shows as "not found yet" (P8); the wait never stops it hunting.
+    pub const ROUNDS_BEFORE_NEEDS_YOU: u32 = 3;
+
+    /// The state after one more search that left the track without a source.
+    #[must_use]
+    pub fn after_miss(previous: Option<Self>, now: Timestamp) -> Self {
+        let misses = previous.map_or(1, |hunt| hunt.misses.saturating_add(1));
+        Self {
+            misses,
+            next_try_at: now.plus(Self::gap(misses)),
+        }
+    }
+
+    /// How long the `misses`-th wait lasts, capped at the last rung.
+    #[must_use]
+    pub fn gap(misses: u32) -> Duration {
+        let rung = usize::try_from(misses.saturating_sub(1)).unwrap_or(usize::MAX);
+        Self::LADDER[rung.min(Self::LADDER.len() - 1)]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +163,8 @@ pub enum InvariantViolation {
     TracksWithoutTracklist,
     #[error("source {0:?} was found by a search for unknown track {1:?}")]
     SourceForUnknownTrack(String, Position),
+    #[error("track {0:?} is filed or unticked but still waits to be searched")]
+    HuntedTrackNotMissing(Position),
 }
 
 impl TransferState {
@@ -233,6 +277,13 @@ impl Release {
         }
         if !self.tracklist_fetched && !self.tracks.is_empty() {
             return Err(InvariantViolation::TracksWithoutTracklist);
+        }
+        for track in &self.tracks {
+            if track.hunt.is_some() && (!track.wanted || track.outcome.is_filed()) {
+                return Err(InvariantViolation::HuntedTrackNotMissing(
+                    track.position.clone(),
+                ));
+            }
         }
         for source in &self.sources {
             if let FoundBy::TrackSearch(position) = &source.found_by

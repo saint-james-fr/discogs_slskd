@@ -17,6 +17,11 @@ pub enum Input {
     /// Back to not hunted: queued searches are withdrawn, sources already found are kept.
     StopHunt,
     SearchFinished(Box<FinishedSearch>),
+    /// The user asked for one missing track to be searched now, whatever its wait (P8). Never refused: the
+    /// search is queued at user priority, which also skips the schedule window.
+    SearchTrackNow {
+        position: Position,
+    },
     /// Queue every wanted, missing track from the best ranked source (story 6.2).
     DownloadBest,
     /// Queue only these positions from the best source; each must be wanted and missing (cherry-pick).

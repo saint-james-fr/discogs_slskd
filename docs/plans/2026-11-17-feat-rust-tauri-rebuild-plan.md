@@ -499,6 +499,93 @@ track visible on the release page).
 
 ---
 
+## Implementation Units — M4 (Missing tracks and automation)
+
+Decided when M4 started (2026-11-18). Authority: milestone table (above), the P8 brainstorm
+(`2026-11-17-p8-missing-tracks-brainstorm.md`), S11 in the small-items brainstorm, and
+`rebuild/docs/traceability.md`. Same gate as M3: **no unit starts without its scenario or golden names on the
+traceability row**, and the scenario is written first.
+
+Inherited from M3:
+
+- **A track search is enqueued, never repeated.** `uncovered_track_searches` queues one `TrackSearch` per wanted
+  missing track right after a release search; nothing brings it back once it reports. M4 makes that loop
+  persistent.
+- **The queue already has `run_after`, `attempts`, `max_attempts` and a refunding retry**, so a track's next
+  try is a `run_after`, not a new timer. `Claim::Idle.next_due` already reports the next `run_after`.
+- **`Gates.window_open` is a flag** until S11 gives it a window; the claim query already applies it to non-user
+  work.
+- **Needs you does not exist yet**: no lane tables, no badge. `Rollup` has no "needs a person" field.
+
+### M4-U1. Per-track hunting loop with backoff (P8, story 12.1)
+
+- Domain: a track records its hunt state — attempts and when the next search is due — and `search_finished`
+  reschedules a track search that found nothing usable, with growing gaps (soon, hours, daily, capped weekly).
+  A track search that found a source stops rescheduling; a transfer failure that exhausts sources puts the
+  track back in the loop.
+- `Track` carries the retry state; migration `0007_track_hunt.sql` adds the columns; the store round-trips them.
+- The **`Search now`** input clears the wait for one track (user bypasses the schedule).
+- **Done when:** `partial_then_track_searches_then_complete` still passes plus table tests for the ladder
+  (first gap, grown gaps, cap, found-stops-the-loop, untick-stops-it, an exhausted track rejoining), and the
+  property suite keeps every reachable state consistent.
+
+### M4-U2. Needs you: below the floor, and not found yet (stories 11.1, 11.2, 12.2)
+
+- Domain: `Rollup` gains what a person must decide (below-floor-only tracks, tracks past the first rounds with
+  nothing found, unfilable writes), and a pure lane mapping so the store and the UI label from one function.
+- Scenario `below_floor_needs_you_while_hunting`: a track with only below-floor copies lists under "Under your
+  floor" while its background searches continue; taking a copy by hand files it and clears the lane.
+- **Done when:** the lane counts derived from SQL equal `Rollup` over the same data (the `inbox-counts` row),
+  and the below-floor scenario passes.
+
+### M4-U3. Auto stages and `AutoPlanner` (P11, stories 7.1–7.4)
+
+- `AutoPlanner`: which releases the auto scope covers (the library filter vocabulary), what each stage may start
+  (search, transfer), and why it pauses (full disk, volume offline, only human picks left). Pure: a planner
+  input → a list of payloads, so a goldens table covers it.
+- The two stages plus the global switch act through `handle`, at `Origin::Auto`, so the claim keeps user work
+  ahead of it. The `perf-improvements` planner snapshot lands here.
+- **Done when:** `auto_search_only`, `auto_transfer_only`, `auto_scope_filter` and `auto_pauses_when_blocked`
+  pass, and no release state is written outside `decide`.
+
+### M4-U4. S11 schedules (story 7.3, S11)
+
+- The settings window (one window, per-weekday, off by default) replaces `RunnerConfig.window_open`; the claim
+  takes the window as a computed fact, so a change applies without a restart. Running transfers finish when the
+  window closes; nothing new starts.
+- `Claim::Idle.next_due` includes the next window opening (the M0 review deferral).
+- **Done when:** `a_closed_schedule_window_holds_back_everything_but_user_work` and
+  `schedule_window_respected` pass, and the claim test shows the runner sleeping to the opening rather than
+  polling.
+
+### M4-U5. Auto-retry and escalation (stories 10.1–10.5, S6-adjacent)
+
+- Backoff ladder as a table (`auto-retry` goldens); per-track retry with growing gaps and the five-attempt
+  budget; exhausted retries re-search the release once, above the floor only.
+- Handling: attempt *n* of *m* and the next try, from the stored retry row — not from a timer in the UI.
+- **Done when:** `retry_backs_off_per_track`, `exhausted_retries_research`, `manual_retry_ladder` and
+  `bulk_retry` pass.
+
+### M4-U6. Restart mid-hunt and the crash contract (story 5.4)
+
+- The lease already re-runs a job; this unit proves the *hunt* resumes: an interrupted release search or track
+  search comes back with its attempt and schedule intact, and nothing double-searches.
+- **Done when:** `restart_mid_hunt_resumes` passes, and a track whose search was running at the crash keeps its
+  backoff rather than restarting at attempt 1.
+
+### M4-U7. Release page track states (story 12.3)
+
+- Vue: the release page shows each missing track's state (searching, waiting for the next try, only below the
+  floor) and its two actions (Search now, Pick a source), from the view the IPC already returns.
+- **Done when:** the Vue test named in traceability passes and `just scratch` shows a partial album hunting a
+  gap track with a countdown.
+
+**M4 exit:** `just check` green; every M4 row in `rebuild/docs/traceability.md` **covered** or deferred with
+reason; strict review on the milestone diff; demo in `just scratch` (partial album → gap searches on a schedule
+→ completed from another release).
+
+---
+
 ## Risks
 
 - **Scope creep from parity.** Today's app has many small behaviors. Mitigation: the traceability table is the scope; anything not in it is a conscious addition or a conscious drop.

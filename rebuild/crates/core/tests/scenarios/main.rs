@@ -7,6 +7,7 @@ mod collection;
 mod deadlines;
 mod filing;
 mod hunt;
+mod hunt_tracks;
 mod onboarding;
 mod search;
 mod soulseek;

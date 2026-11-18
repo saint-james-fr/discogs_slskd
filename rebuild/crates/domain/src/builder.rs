@@ -70,6 +70,7 @@ impl ReleaseBuilder {
                 wanted: true,
                 outcome: TrackOutcome::Missing,
                 query_memory: None,
+                hunt: None,
             }));
         self
     }

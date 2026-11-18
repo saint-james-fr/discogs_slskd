@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::acquire::{download_best, download_tracks, queue_mix, track_filed, transfer_observed};
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
-use crate::hunting::{search_finished, search_jobs, stop_hunt};
+use crate::hunting::{search_finished, search_jobs, search_track_now, stop_hunt};
 use crate::input::{FetchedRelease, Input, ListedRelease};
 use crate::release::{HuntState, Release, Scope, Track, TrackOutcome};
 use crate::source::FoundBy;
@@ -17,6 +17,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::HuntRelease => hunt(release, ctx),
         Input::StopHunt => Ok(stop_hunt(release)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
+        Input::SearchTrackNow { position } => search_track_now(release, &position),
         Input::DownloadBest => download_best(release, ctx),
         Input::DownloadTracks { positions } => download_tracks(release, &positions, ctx),
         Input::QueueMix { picks } => queue_mix(release, &picks, ctx),
@@ -158,6 +159,7 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
                 wanted: true,
                 outcome: TrackOutcome::Missing,
                 query_memory: None,
+                hunt: None,
             });
         }
     }
@@ -199,6 +201,7 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
+
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history,
@@ -221,6 +224,8 @@ fn set_track_wanted(
     for track in &mut next.tracks {
         if &track.position == position {
             track.wanted = wanted;
+            // An unticked track is never searched, so it stops waiting too (P8).
+            track.hunt = None;
         }
     }
 
@@ -356,6 +361,7 @@ mod tests {
             Input::SearchFinished(_) => {
                 crate::hunting::tests::release_search_keeps_clean_sources_and_searches_uncovered_tracks
             }
+            Input::SearchTrackNow { .. } => crate::hunting::tests::search_now_skips_the_wait,
             Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
             Input::DownloadTracks { .. } => {
                 crate::acquire::tests::cherry_pick_queues_only_the_positions_asked
@@ -385,6 +391,9 @@ mod tests {
                 typed: false,
                 sources: Vec::new(),
             })),
+            Input::SearchTrackNow {
+                position: "1".into(),
+            },
             Input::DownloadBest,
             Input::DownloadTracks {
                 positions: vec!["1".into()],

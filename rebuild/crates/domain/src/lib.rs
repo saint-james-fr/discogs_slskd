@@ -29,8 +29,8 @@ pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use peer::{PeerFilters, PeerSignal};
 pub use quality::QualityTier;
 pub use release::{
-    Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome,
-    Transfer, TransferState,
+    Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackHunt,
+    TrackOutcome, Transfer, TransferState,
 };
 pub use rollup::{ReleaseStatus, Rollup};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};

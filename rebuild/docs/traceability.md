@@ -29,8 +29,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | File | Tests | Fate | Milestone | Notes |
 |------|------:|------|-----------|-------|
 | `acquire-rank` | 2 | Golden | M2 | Acquisition rank ordering: coverage, then tier. **Covered:** `rank_goldens::coverage_outranks_tier_when_the_tracklist_is_known`; the seeded-store case is the store round trip plus ranking on read. |
-| `action-eligibility` | 6 | Invariant | M4 | Becomes "an action offered in the UI is one `decide` accepts", derived from the aggregate instead of pending sets. |
-| `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
+| `action-eligibility` | 6 | Invariant | M4 | Becomes "an action offered in the UI is one `decide` accepts", derived from the aggregate instead of pending sets. || `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
 | `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). **Covered:** `search_goldens::coverage_counts_tracks_with_a_file`. |
 | `auto-hunt-eligibility` | 4 | Golden | M4 | `AutoPlanner` scope eligibility. |
 | `auto-hunt` | 9 | Scenario | M4 | Per-stage automation (P11). |
@@ -57,7 +56,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `gap-incomplete-policy` | 2 | Scenario | M4 | Replaced by the single "wanted tracks still missing" policy (P8). |
 | `gap-queue` | 3 | Scenario | M4 | **covered:** `partial_then_track_searches_then_complete` (track jobs after partial release search). |
 | `gap-readiness` | 2 | Delete | — | Tracklists arrive with the sync (P2, P5), so there is no readiness step. |
-| `gap-scout` | 3 | Scenario | M4 | Background track searches run at background priority in the job queue. |
+| `gap-scout` | 3 | Scenario | M4 | **covered:** `a_missing_track_is_searched_again_after_its_wait` (background track searches run from the queue at background priority, on the stored wait). |
 | `hedge-downloads` | 10 | Delete | — | Hedging is dropped. |
 | `import` | 13 | Delete | — | CSV import is dropped (P1). |
 | `inbox-counts` | 4 | Store + Invariant | M4 | Needs you counts from SQL equal the counts from `Rollup::of`. |
@@ -198,7 +197,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | planned |
 | 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup` | Store + Vue | M4 | planned |
 | 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |
-| 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete` | Scenario | M4 | **covered:** release search then `TrackSearch` for gaps; mix queues the partial and per-track sources to file. |
+| 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete`, `a_missing_track_is_searched_again_after_its_wait`, `the_wait_survives_a_restart`, `search_now_runs_while_the_track_waits` | Scenario | M4 | **covered:** a release search queues the gaps, a miss waits longer each time on the stored instant (restart included), and the user's Search now skips the wait. |
 | 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting` | Scenario | M4 | planned |
 | 12.3 Per-track progress visible on the release page | `ReleasePage` track states | Vue | M4 | planned |
 | 13.1 Free-text manual search creates an "Other" release (P6) | `manual_search_creates_other_release` | Scenario | M5 | planned |
