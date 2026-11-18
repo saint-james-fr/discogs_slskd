@@ -244,6 +244,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                         outcome,
                         query_memory: memory,
                         hunt: None,
+                        retry: None,
                     });
                 }
                 let something_missing = tracks

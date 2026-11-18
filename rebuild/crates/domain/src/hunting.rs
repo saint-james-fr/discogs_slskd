@@ -158,7 +158,15 @@ pub(crate) fn search_finished(
                 .iter_mut()
                 .filter(|track| &track.position == position)
             {
-                track.hunt = (!held).then(|| TrackHunt::after_miss(track.hunt, ctx.now));
+                if held {
+                    track.hunt = None;
+                    track.retry = None;
+                } else if track.retry.is_none() {
+                    // No download failure behind this search: it is P8 hunting, which waits on its own ladder.
+                    track.hunt = Some(TrackHunt::after_miss(track.hunt, ctx.now));
+                }
+                // A retry's next wait was already set when the queue dispatched it (`enqueue_due_retries`), so
+                // touching it here would count the same attempt twice.
             }
             (Some(position.clone()), Vec::new())
         }
@@ -294,6 +302,41 @@ pub(crate) fn search_track_now(
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::SearchForced {
+            position: position.clone(),
+        }],
+    })
+}
+
+/// A track's automatic retries are spent: the release is searched again once, so a stale peer list is replaced
+/// (10.4). The track's hunt loop then carries on from there, above the floor only.
+pub(crate) fn retries_exhausted(
+    release: &Release,
+    position: &Position,
+) -> Result<Decision, Rejected> {
+    if !release.is_hunting() {
+        return Err(Rejected::NothingToHunt);
+    }
+    let Some(track) = release.track(position) else {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    };
+    if !track.wanted || track.outcome.is_filed() {
+        return Err(Rejected::TrackNotWanted(position.clone()));
+    }
+    let mut next = release.clone();
+    for track in &mut next.tracks {
+        if &track.position == position {
+            // The budget is spent: clear it, so only a user retry starts the ladder again.
+            track.retry = None;
+        }
+    }
+    Ok(Decision {
+        release: next,
+        jobs: vec![JobPayload::ReleaseSearch {
+            release: release.id,
+        }],
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::RetriesExhausted {
             position: position.clone(),
         }],
     })
@@ -659,6 +702,40 @@ pub(crate) mod tests {
             decide(&d.release, Input::StopHunt, &now_ctx())
                 .unwrap()
                 .is_noop(&d.release)
+        );
+    }
+
+    #[test]
+    pub(crate) fn exhausted_retries_search_again() {
+        let release = hunting(&["A1"]).build().unwrap();
+        let mut waiting = release.clone();
+        waiting.tracks[0].retry = Some(crate::retry::TrackRetry {
+            attempts: crate::retry::TrackRetry::MAX_ATTEMPTS,
+            next_try_at: Some(Timestamp(9_999)),
+        });
+
+        let d = decide(
+            &waiting,
+            Input::RetriesExhausted {
+                position: "A1".into(),
+            },
+            &now_ctx(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            d.jobs,
+            [JobPayload::ReleaseSearch {
+                release: release.id
+            }],
+            "a fresh search replaces the stale peer list"
+        );
+        assert_eq!(d.release.tracks[0].retry, None, "the budget is spent");
+        assert_eq!(
+            d.history,
+            [History::RetriesExhausted {
+                position: "A1".into()
+            }]
         );
     }
 

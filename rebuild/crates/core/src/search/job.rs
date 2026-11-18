@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use domain::search::{MatchRules, PeerAnswer};
-use domain::{FinishedSearch, Input, ReleaseId, SearchTarget, plan_search, sources_from};
+use domain::{FinishedSearch, Input, Position, ReleaseId, SearchTarget, plan_search, sources_from};
+use rusqlite::OptionalExtension;
 use tracing::warn;
 
 use crate::App;
@@ -85,6 +86,10 @@ pub(crate) async fn run_search(
         return Ok(());
     };
     let sources = sources_from(&loaded, &target, step, &answers, MatchRules::default());
+    let retried_track = match &target {
+        SearchTarget::Track(position) => Some(position.clone()),
+        SearchTarget::Release => None,
+    };
     let finished = FinishedSearch {
         target,
         query: step.query.clone(),
@@ -97,7 +102,41 @@ pub(crate) async fn run_search(
         job.origin,
     )
     .await?;
+    // 10.4: a track whose retry budget the caller just spent gets one fresh release search, above the floor.
+    if let Some(position) = retried_track
+        && retries_were_spent(app, release, &position).await?
+    {
+        app.handle(release, Input::RetriesExhausted { position }, job.origin)
+            .await?;
+    }
     Ok(())
+}
+
+/// Whether this run was the last automatic retry the track had: the caller has already advanced the budget, so
+/// the wait is gone and the attempts reached the cap.
+async fn retries_were_spent(
+    app: &App,
+    release: ReleaseId,
+    position: &Position,
+) -> Result<bool, JobError> {
+    let position = position.clone();
+    let spent = app
+        .read(move |conn| {
+            let row: Option<(i64, Option<i64>)> = conn
+                .query_row(
+                    "SELECT retry_attempts, retry_next_try_at FROM tracks
+                     WHERE release_id = ?1 AND position = ?2",
+                    (release.0, position.0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            Ok(row.is_some_and(|(attempts, next)| {
+                next.is_none()
+                    && u32::try_from(attempts).unwrap_or(0) >= domain::TrackRetry::MAX_ATTEMPTS
+            }))
+        })
+        .await?;
+    Ok(spent)
 }
 
 /// One slskd search, start to settled answers, then deleted whatever happened: slskd keeps even a search it

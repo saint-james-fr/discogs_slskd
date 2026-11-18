@@ -1,9 +1,16 @@
 # Design system
 
 The rebuild keeps today's design language: a macOS-native utility, 13px body text, quiet chrome, accent color
-only on what you can act on. It doesn't chase today's pixels. Screens change (tracklists, expandable Hunt rows,
-palette search), so the target is today's look made explicit: **tokens** for every raw value, **primitives** for
-every repeated control, and features that only lay primitives out.
+only on what you can act on. **The Electron app is the visual reference, not a starting point to redesign.** A
+screen is ported by reproducing its layout, density, row grammar and chrome, then simplifying only where the new
+workflow genuinely needs it (a track state that did not exist, an action that moved). A screen that looks like a
+different, cheaper app is a regression, not a redesign. The target is today's look made explicit: **tokens** for
+every raw value, **primitives** for every repeated control, and features that only lay primitives out.
+
+Concretely, before writing a screen: open its draft in `docs/research/drafts/` (and the live page in the Electron
+app when it is running), and match — spacing rhythm, row height, type sizes, which things are visible at rest,
+where actions sit. Architecture (composables, feature boundaries, query keys) is free to be modern; **appearance
+is parity**.
 
 There is no gallery tool. This document and the code in `web/src/shared/ui/` are the reference.
 

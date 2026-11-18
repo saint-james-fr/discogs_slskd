@@ -111,6 +111,10 @@ pub(crate) fn queue_mix(
     let mut next = release.clone();
     let mut jobs = Vec::new();
     let mut history = Vec::new();
+    // The user picked these sources by hand, so a peer that failed earlier gets another chance (10.1).
+    for source in &mut next.sources {
+        source.rejected_at = None;
+    }
 
     for pick in picks {
         if !seen.insert(pick.position.clone()) {
@@ -132,7 +136,7 @@ pub(crate) fn queue_mix(
         {
             continue;
         }
-        if !source_holds_file(release, ctx, &pick.peer, &pick.position, &pick.remote_path) {
+        if !source_holds_file(&next, ctx, &pick.peer, &pick.position, &pick.remote_path) {
             return Err(Rejected::NothingToDownload);
         }
 
@@ -190,7 +194,14 @@ fn queue_from_best(
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload);
     }
-    let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
+    // The user asked again, so peers that failed before get another chance: a manual retry is the escape hatch
+    // from a rejected source (10.1). Rank the release with that reset already applied, or the retry would only
+    // ever see the sources that happened to survive.
+    let mut fresh = release.clone();
+    for source in &mut fresh.sources {
+        source.rejected_at = None;
+    }
+    let ranked = rank_sources(&fresh, ctx.ranking, &ctx.peers);
     let Some(best) = ranked.first() else {
         return Err(Rejected::NothingToDownload);
     };
@@ -223,6 +234,9 @@ fn queue_from_best(
     let mut next = release.clone();
     let mut jobs = Vec::new();
     let peer = best.source.peer.clone();
+    for source in &mut next.sources {
+        source.rejected_at = None;
+    }
 
     for (index, track) in release.tracks.iter().enumerate() {
         if !pick(&track.position)? {
@@ -327,35 +341,50 @@ pub(crate) fn transfer_observed(
         peer_signals.extend(peer_signals_for_failure(*reason, &peer, ctx));
         next.transfers.remove(index);
         let skip = (!marks_source_rejected(*reason)).then_some(&peer);
-        match file_for_position(&next, ctx, &position, skip) {
-            Ok((to_peer, remote_path)) => {
-                let transfer_id = transfer_id.clone();
-                next.transfers.push(Transfer {
-                    id: transfer_id.clone(),
-                    track: position.clone(),
-                    peer: to_peer.clone(),
-                    state: TransferState::Requested,
-                });
-                jobs.push(JobPayload::RequestTransfers {
-                    release: release.id,
-                    transfer: transfer_id,
-                    peer: to_peer.clone(),
-                    remote_path,
-                });
-                history.push(History::FailedOver {
-                    position: position.clone(),
-                    from: peer.clone(),
-                    to: to_peer.clone(),
-                });
-                history.push(History::DownloadQueued { peer: to_peer });
-            }
-            Err(_) => {
-                next.transfers.push(Transfer {
-                    id: transfer_id.clone(),
-                    track: position,
-                    peer,
-                    state: state.clone(),
-                });
+        if let Ok((to_peer, remote_path)) = file_for_position(&next, ctx, &position, skip) {
+            let transfer_id = transfer_id.clone();
+            next.transfers.push(Transfer {
+                id: transfer_id.clone(),
+                track: position.clone(),
+                peer: to_peer.clone(),
+                state: TransferState::Requested,
+            });
+            jobs.push(JobPayload::RequestTransfers {
+                release: release.id,
+                transfer: transfer_id,
+                peer: to_peer.clone(),
+                remote_path,
+            });
+            history.push(History::FailedOver {
+                position: position.clone(),
+                from: peer.clone(),
+                to: to_peer.clone(),
+            });
+            history.push(History::DownloadQueued { peer: to_peer });
+        } else {
+            // No other source left: the track waits for its next automatic try (10.2), and once the budget is
+            // spent the release is searched again (10.4).
+            next.transfers.push(Transfer {
+                id: transfer_id.clone(),
+                track: position.clone(),
+                peer,
+                state: state.clone(),
+            });
+            if let Some(track) = next
+                .tracks
+                .iter_mut()
+                .find(|track| track.position == position)
+            {
+                let retry = crate::retry::TrackRetry::after_failure(track.retry, ctx.now);
+                track.retry = Some(retry);
+                if retry.exhausted() {
+                    history.push(History::RetriesExhausted {
+                        position: position.clone(),
+                    });
+                    jobs.push(JobPayload::ReleaseSearch {
+                        release: release.id,
+                    });
+                }
             }
         }
         return Ok(Decision {
@@ -373,9 +402,15 @@ pub(crate) fn transfer_observed(
         jobs.push(JobPayload::FileTrack {
             release: release.id,
             transfer: transfer_id.clone(),
-            position,
+            position: position.clone(),
             remote_path,
         });
+        // A download went through: the track's retry budget starts over.
+        for track in &mut next.tracks {
+            if track.position == position {
+                track.retry = None;
+            }
+        }
     }
 
     Ok(Decision {

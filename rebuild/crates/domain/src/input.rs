@@ -22,6 +22,10 @@ pub enum Input {
     SearchTrackNow {
         position: Position,
     },
+    /// Every automatic download retry for one track is spent: search the release again, above the floor (10.4).
+    RetriesExhausted {
+        position: Position,
+    },
     /// Queue every wanted, missing track from the best ranked source (story 6.2).
     DownloadBest,
     /// Queue only these positions from the best source; each must be wanted and missing (cherry-pick).

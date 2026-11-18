@@ -69,6 +69,9 @@ pub struct Track {
     /// Set while track searches keep finding nothing, so the next try waits (P8). Cleared as soon as a search
     /// finds a source, and never set for a track that is filed or unticked.
     pub hunt: Option<TrackHunt>,
+    /// Set while automatic download retries are running (10.2), and cleared when a download succeeds, when the
+    /// track is filed or unticked, or when the budget is spent.
+    pub retry: Option<crate::retry::TrackRetry>,
 }
 
 /// A missing track's search loop (P8): how many searches came back with nothing usable, and when to try again.
@@ -165,6 +168,8 @@ pub enum InvariantViolation {
     SourceForUnknownTrack(String, Position),
     #[error("track {0:?} is filed or unticked but still waits to be searched")]
     HuntedTrackNotMissing(Position),
+    #[error("track {0:?} is filed or unticked but still waits for a retry")]
+    RetriedTrackNotMissing(Position),
 }
 
 impl TransferState {
@@ -281,6 +286,11 @@ impl Release {
         for track in &self.tracks {
             if track.hunt.is_some() && (!track.wanted || track.outcome.is_filed()) {
                 return Err(InvariantViolation::HuntedTrackNotMissing(
+                    track.position.clone(),
+                ));
+            }
+            if track.retry.is_some() && (!track.wanted || track.outcome.is_filed()) {
+                return Err(InvariantViolation::RetriedTrackNotMissing(
                     track.position.clone(),
                 ));
             }

@@ -13,6 +13,7 @@ mod needs_you;
 mod peer;
 mod quality;
 mod release;
+mod retry;
 mod rollup;
 pub mod schedule;
 pub mod search;
@@ -37,6 +38,7 @@ pub use release::{
     Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackHunt,
     TrackOutcome, Transfer, TransferState,
 };
+pub use retry::{TrackRetry, ladder as retry_ladder};
 pub use rollup::{ReleaseStatus, Rollup};
 pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};

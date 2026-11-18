@@ -71,6 +71,7 @@ impl ReleaseBuilder {
                 outcome: TrackOutcome::Missing,
                 query_memory: None,
                 hunt: None,
+                retry: None,
             }));
         self
     }

@@ -177,7 +177,7 @@ CREATE TABLE tracks (
     wanted        INTEGER NOT NULL CHECK (wanted IN (0, 1)),
     outcome       TEXT NOT NULL CHECK (outcome IN ('missing', 'filed')),
     filed_file_id INTEGER,
-    query_memory  TEXT CHECK (json_valid(query_memory)), hunt_misses INTEGER NOT NULL DEFAULT 0 CHECK (hunt_misses >= 0), hunt_next_try_at INTEGER,
+    query_memory  TEXT CHECK (json_valid(query_memory)), hunt_misses INTEGER NOT NULL DEFAULT 0 CHECK (hunt_misses >= 0), hunt_next_try_at INTEGER, retry_attempts INTEGER NOT NULL DEFAULT 0 CHECK (retry_attempts >= 0), retry_next_try_at INTEGER,
     PRIMARY KEY (release_id, position),
     CHECK ((outcome = 'filed') = (filed_file_id IS NOT NULL))
 ) STRICT;

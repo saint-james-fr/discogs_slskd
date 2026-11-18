@@ -33,7 +33,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). **Covered:** `search_goldens::coverage_counts_tracks_with_a_file`. |
 | `auto-hunt-eligibility` | 4 | Golden | M4 | **covered:** `auto_plan::tests` (each stage acts only on its own statuses; a manual release is never fed; both stages off, a full disk and an offline volume start nothing). |
 | `auto-hunt` | 9 | Scenario | M4 | **covered:** `auto_search_only`, `auto_transfer_only`, `auto_scope_filter`, `auto_pauses_when_blocked`, `both_stages_off_starts_nothing` (auto runs at `Origin::Auto`, so user work stays ahead). |
-| `auto-retry` | 13 | Golden + Scenario | M4 | Backoff ladder as a table; per-track retry with growing backoff (P8) as scenarios. |
+| `auto-retry` | 13 | Golden + Scenario | M4 | **covered:** `retry::the_ladder_doubles_then_caps_at_a_day`, `retry_backs_off_per_track`, `exhausted_retries_research`, `manual_retry_ladder`, `a_completed_download_clears_the_retry_budget` (30 min doubling to a daily cap, five tries, then one fresh search). |
 | `batch-404-debounce` | 2 | Golden | M3 | **covered:** `lost_transfer_debounced`, `HttpSlskd::poll_transfer` debounced 404. |
 | `batch-search` | 29 | Scenario | M2 | Batches become search jobs (two slots). "Search everything matching a filter" stays as a bulk hunt. **Covered:** `bulk_hunt_by_filter`, `two_searches_run_at_once`; Vue "hunts every not-hunted release under the filters at once". |
 | `bulk-downloads` | 15 | Scenario | M3 | **covered:** `full_album_filed`, download-best IPC. |
@@ -190,10 +190,10 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 9.3 A release fails only when no source remains for wanted tracks | `release_fails_only_without_sources` | Invariant | M3 | **deferred:** explicit invariant test (`2026-11-17-m3-review.md`). |
 | 9.4 Peers that burn their queue rank lower | reputation in ranking | Golden | M3 | **deferred:** S7 reputation goldens (`2026-11-17-m3-review.md`). |
 | 9.5 Lost transfers debounced over three polls | `lost_transfer_debounced` | Golden | M3 | **covered** |
-| 10.1 Manual retry follows the automatic ladder | `manual_retry_ladder` | Scenario | M4 | planned |
-| 10.2 Automatic retry with growing backoff, for download errors only | `retry_backs_off_per_track` | Scenario | M4 | planned |
-| 10.3 Retrying failures shown with attempt and next try | `HandlingView` | Vue | M4 | planned |
-| 10.4 Exhausted retries re-search the release | `exhausted_retries_research` | Scenario | M4 | planned |
+| 10.1 Manual retry follows the automatic ladder | `manual_retry_ladder` | Scenario | M4 | **covered:** a user retry clears earlier source rejections and restarts the ladder, so one failure never strands a source. |
+| 10.2 Automatic retry with growing backoff, for download errors only | `retry_backs_off_per_track`, `retry::the_ladder_doubles_then_caps_at_a_day` | Scenario + Golden | M4 | **covered:** the wait is stored on the track (30 min doubling to a day, five tries), so a restart keeps it; a search error is not retried. |
+| 10.3 Retrying failures shown with attempt and next try | `HandlingView` | Vue | M4 | planned (the data is in the view: `Track::retry`) |
+| 10.4 Exhausted retries re-search the release | `exhausted_retries_research` | Scenario | M4 | **covered:** the last try queues one fresh release search and records `RetriesExhausted` on the timeline. |
 | 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | planned |
 | 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup` | Store + Vue | M4 | **partly covered:** store counts `the_badge_counts_what_the_lanes_list`; the page and badge are Vue work (U2 remainder). |
 | 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |

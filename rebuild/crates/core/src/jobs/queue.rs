@@ -190,6 +190,7 @@ pub fn claim(
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
     enqueue_due_track_searches(conn, now)?;
+    enqueue_due_retries(conn, now)?;
     let mut statement = conn.prepare_cached(&CLAIM)?;
     loop {
         let claimed = statement
@@ -314,6 +315,45 @@ fn fail(conn: &Connection, id: JobId, attempt: u32, reason: &str) -> Result<(), 
     Ok(())
 }
 
+/// 10.2: a failed track whose wait has ended gets one automatic retry, as a track search that asks the peers
+/// again. Dispatching **advances the wait to the next rung in the same statement**, so a claim can never see it
+/// due twice — that was an endless loop. The budget (`TrackRetry::MAX_ATTEMPTS`) ends the ladder, and the last
+/// rung asks for a fresh release search (10.4).
+fn enqueue_due_retries(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
+    let enqueued = conn.execute(
+        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
+             state, run_after, max_attempts)
+         SELECT 'track_search', t.release_id,
+             json_object('kind', 'track_search', 'release', t.release_id, 'track', t.position),
+             'auto', 1, 'search', NULL,
+             'track-search:' || t.release_id || ':' || t.position,
+             'queued', :now, 5
+         FROM tracks t JOIN releases r ON r.id = t.release_id
+         WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
+           AND t.retry_next_try_at IS NOT NULL AND t.retry_next_try_at <= :now
+           AND t.retry_attempts < :max
+         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING",
+        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
+    )?;
+    if enqueued == 0 {
+        return Ok(0);
+    }
+    // One attempt spent, next wait already running. The last attempt leaves no wait, so nothing retries it again.
+    conn.execute(
+        "UPDATE tracks
+         SET retry_attempts = retry_attempts + 1,
+             retry_next_try_at = CASE WHEN retry_attempts + 1 >= :max THEN NULL
+                 ELSE :now + CASE retry_attempts + 1
+                     WHEN 1 THEN 1800000 WHEN 2 THEN 3600000 WHEN 3 THEN 7200000
+                     WHEN 4 THEN 14400000 ELSE 86400000 END END
+         WHERE wanted = 1 AND outcome = 'missing'
+           AND retry_next_try_at IS NOT NULL AND retry_next_try_at <= :now
+           AND retry_attempts < :max",
+        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
+    )?;
+    Ok(enqueued)
+}
+
 /// P8: a missing track whose wait has ended is queued for another search. The wait lives on the track row, so it
 /// survives a restart, and the claim materializes it — the job that set the wait has already finished, so its
 /// dedupe key is free by now.
@@ -342,14 +382,18 @@ fn next_due(
 ) -> Result<Option<Timestamp>, StoreError> {
     let due: Option<i64> = conn.query_row(
         "SELECT min(at) FROM (
-             SELECT min(run_after) AS at FROM jobs WHERE state = 'queued' AND run_after > ?1
+             SELECT min(run_after) AS at FROM jobs WHERE state = 'queued' AND run_after > :now
              UNION ALL
-             SELECT min(lease_until) FROM jobs WHERE state = 'running'
+             SELECT min(lease_until) AS at FROM jobs WHERE state = 'running'
              UNION ALL
-             SELECT min(t.hunt_next_try_at) FROM tracks t JOIN releases r ON r.id = t.release_id
+             SELECT min(t.hunt_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
                  WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-                   AND t.hunt_next_try_at > ?1)",
-        [now.0],
+                   AND t.hunt_next_try_at > :now
+             UNION ALL
+             SELECT min(t.retry_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
+                 WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
+                   AND t.retry_next_try_at > :now AND t.retry_attempts < :max)",
+        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
         |row| row.get(0),
     )?;
     let due = due.map(Timestamp);

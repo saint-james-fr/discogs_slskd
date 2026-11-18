@@ -395,6 +395,11 @@ impl World {
         self.run_until_idle()
     }
 
+    /// The scenario clock's current instant.
+    pub fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
     /// Queued jobs, by state, as the diagnostics page counts them.
     pub fn job_count(&self, state: &str) -> u32 {
         let state = state.to_owned();

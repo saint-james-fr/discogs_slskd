@@ -130,6 +130,10 @@ pub enum History {
     SearchForced {
         position: Position,
     },
+    /// Every automatic download retry for this track is spent, so the release was searched again (10.4).
+    RetriesExhausted {
+        position: Position,
+    },
 }
 
 /// A command that doesn't apply to this release. Nothing is written.
