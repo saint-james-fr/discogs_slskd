@@ -72,7 +72,7 @@ it("a ranking notice asks for the open release page again, not the list", async 
     },
   });
   const { queryClient, router } = await renderApp("/library");
-  await screen.findByRole("link", { name: "Tender Buttons" });
+  await screen.findByRole("link", { name: /Tender Buttons/ });
   expect(listReads).toBe(1);
 
   await router.push("/release/7");

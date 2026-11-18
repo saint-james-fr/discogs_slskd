@@ -5,7 +5,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { lastLibraryQuery } from "@/app/last-library-query";
 import { releaseKeys } from "@/app/queries";
-import { commands, type DecadeDto, errorMessage, type ScopeDto } from "@/shared/ipc";
+import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
@@ -31,6 +31,7 @@ import {
   SORTS,
   STATUSES,
 } from "./library-url";
+import { rowAction, rowMeta, rowState } from "./row-text";
 
 const route = useRoute();
 const router = useRouter();
@@ -267,7 +268,44 @@ const huntResult = computed(() => {
     : `Started ${String(started)} ${started === 1 ? "hunt" : "hunts"}.`;
 });
 
-const searchLabel = { queued: "Search queued", searching: "Searching" } as const;
+/** A release whose cover art 404s keeps its slot instead of showing a broken image. */
+const hideBrokenThumb = (event: Event) => {
+  const image = event.target as HTMLImageElement;
+  image.style.visibility = "hidden";
+};
+/** The row's one action, sent as the command for its status. */
+const acting = ref<number | null>(null);
+
+const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
+const stopOne = useMutation({ mutationFn: (id: number) => commands.stopHunt(id) });
+const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
+
+const act = (release: Row) => {
+  acting.value = release.id;
+  const done = { onSettled: () => (acting.value = null) };
+  switch (release.status) {
+    case "not_hunted":
+      huntOne.mutate(release.id, done);
+      break;
+    case "candidates_found":
+      downloadOne.mutate(release.id, done);
+      break;
+    case "hunting":
+      stopOne.mutate(release.id, done);
+      break;
+    // A row with no action is not clickable; nothing to send.
+    case "complete":
+    case "nothing_wanted":
+    case "no_tracks":
+    case "transferring":
+      acting.value = null;
+      break;
+    default: {
+      const unhandled: never = release.status;
+      return unhandled;
+    }
+  }
+};
 
 const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(filters.value));
 </script>
@@ -357,37 +395,49 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
         <UiButton @click="clearFilters">Clear filters</UiButton>
       </UiEmptyState>
       <template v-else>
-        <table aria-labelledby="library-title">
-          <thead>
-            <tr>
-              <th scope="col">Artist</th>
-              <th scope="col">Title</th>
-              <th scope="col">Year</th>
-              <th scope="col">Tracks</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="release in page.rows" :key="release.id">
-              <td>{{ release.artist }}</td>
-              <td>
-                <RouterLink :to="{ name: 'release', params: { id: release.id } }">{{
-                  release.title
-                }}</RouterLink>
-              </td>
-              <td>{{ release.year ?? "—" }}</td>
-              <td>{{ release.filed }}/{{ release.wanted }}</td>
-              <td class="status">
-                <UiPill :tone="releaseStatus[release.status].tone">{{
-                  releaseStatus[release.status].label
-                }}</UiPill>
-                <UiPill v-if="release.search !== 'idle'" tone="info">{{
-                  searchLabel[release.search]
-                }}</UiPill>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="rows-head small muted" aria-hidden="true">
+          <span class="cover" />
+          <span class="rec">Release</span>
+          <span class="state">State</span>
+          <span class="act" />
+        </div>
+        <ul class="rows" aria-labelledby="library-title">
+          <li v-for="release in page.rows" :key="release.id">
+            <RouterLink class="row" :to="{ name: 'release', params: { id: release.id } }">
+              <span class="cover">
+                <img
+                  v-if="release.thumbUrl"
+                  :src="release.thumbUrl"
+                  alt=""
+                  loading="lazy"
+                  @error="hideBrokenThumb"
+                />
+              </span>
+              <span class="rec">
+                <span class="rec-title"
+                  ><strong>{{ release.artist }}</strong> — {{ release.title }}</span
+                >
+                <span class="rec-meta">{{ rowMeta(release) }}</span>
+              </span>
+              <span class="state">
+                <UiPill :tone="rowState(release).tone">{{ rowState(release).headline }}</UiPill>
+                <span v-if="rowState(release).detail" class="state-detail">{{
+                  rowState(release).detail
+                }}</span>
+              </span>
+              <span class="act">
+                <UiButton
+                  v-if="rowAction(release)"
+                  size="sm"
+                  :variant="release.status === 'candidates_found' ? 'primary' : 'default'"
+                  :disabled="acting === release.id"
+                  @click.prevent.stop="act(release)"
+                  >{{ rowAction(release) }}</UiButton
+                >
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
         <nav v-if="filters.page > 1 || range.total > PAGE_SIZE" class="pager" aria-label="Pages">
           <UiButton size="sm" :disabled="filters.page <= 1" @click="goToPage(filters.page - 1)"
             >Previous</UiButton
@@ -416,6 +466,84 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
+}
+
+/* The row keeps today's grammar: cover, the record on two lines, the state, and one action at the end. */
+.rows-head,
+.row {
+  display: grid;
+  grid-template-columns: var(--size-row) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li + li {
+  border-block-start: 1px solid var(--color-line);
+}
+
+.row {
+  min-height: var(--size-row);
+  padding-block: var(--space-xs);
+  color: inherit;
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--color-hover);
+}
+
+.cover {
+  display: block;
+  width: var(--size-row);
+  height: var(--size-row);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel-2);
+}
+
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+.rec {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.rec-title,
+.rec-meta,
+.state-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rec-meta,
+.state-detail {
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-3);
+}
+
+.state {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.act {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .pager {

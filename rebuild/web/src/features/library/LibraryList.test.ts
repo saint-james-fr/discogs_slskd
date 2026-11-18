@@ -1,16 +1,42 @@
 import { screen, waitFor } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
 import { events, type ListRequest } from "@/shared/ipc";
+
+/** The list's rows, each read by its named cells rather than by position. One cell's text is empty when the row
+ * does not have it (an action-less row, a state with no detail). */
+const cellText = (item: Element, selector: string) => {
+  const cell = item.querySelector(selector);
+  return cell === null ? "" : cell.textContent.trim();
+};
+
+const rows = () => {
+  const list = screen.getByRole("list", { name: "Library" });
+  return Array.from(list.querySelectorAll("li")).map((item) => ({
+    title: cellText(item, ".rec-title"),
+    // The state cell is a pill plus an optional detail line; read them apart so "Hunting" and "Search queued"
+    // can't run together into one unreadable string.
+    pill: cellText(item, ".state .pill"),
+    detail: cellText(item, ".state .state-detail"),
+    action: cellText(item, ".act button"),
+  }));
+};
 
 it("lists releases with their status", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   await renderApp("/library");
 
-  expect(await screen.findByRole("link", { name: "Tender Buttons" })).toBeTruthy();
-  expect(screen.getByRole("cell", { name: "Not hunted" })).toBeTruthy();
+  expect(await screen.findByText(/Tender Buttons/)).toBeTruthy();
+  expect(rows()).toEqual([
+    {
+      title: "Broadcast — Tender Buttons",
+      pill: "Not hunted",
+      detail: "",
+      action: "Hunt",
+    },
+  ]);
 });
 
 it("is a named region that reads as busy while the list loads", async () => {
@@ -48,12 +74,43 @@ it("refreshes when the backend announces a change", async () => {
   let releases = [row()];
   mockApp({ getSettings: () => onboarded, listReleases: () => page(releases) });
   await renderApp("/library");
-  await screen.findByRole("cell", { name: "Not hunted" });
+  // Scoped to the rows: "Not hunted" also appears in the status filter.
+  await waitFor(() => {
+    expect(rows()[0]?.pill).toBe("Not hunted");
+  });
 
   releases = [row({ status: "hunting" })];
   await events.notice.emit({ kind: "release_changed", release: 1 });
 
-  expect(await screen.findByRole("cell", { name: "Hunting" })).toBeTruthy();
+  await waitFor(() => {
+    expect(rows()[0]?.pill).toBe("Hunting");
+  });
+});
+
+it("offers one action per row that matches its status", async () => {
+  const huntRelease = vi.fn(() => null);
+  const downloadBest = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () =>
+      page([
+        row({ id: 1, title: "Tender Buttons", status: "not_hunted" }),
+        row({ id: 2, title: "Haha Sound", status: "candidates_found", hunting: true }),
+        row({ id: 3, title: "The Noise Made by People", status: "complete", filed: 3 }),
+      ]),
+    huntRelease,
+    downloadBest,
+  });
+  await renderApp("/library");
+
+  await screen.findByText(/Haha Sound/);
+  expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download best", ""]);
+
+  await userEvent.click(screen.getByRole("button", { name: "Hunt" }));
+  expect(huntRelease).toHaveBeenCalledWith({ releaseId: 1 });
+
+  await userEvent.click(screen.getByRole("button", { name: "Download best" }));
+  expect(downloadBest).toHaveBeenCalledWith({ releaseId: 2 });
 });
 
 it("offers facet counts and asks for what the user picks", async () => {
@@ -147,7 +204,7 @@ it("offers to clear filters that match nothing", async () => {
   await waitFor(() => {
     expect(router.currentRoute.value.query).toEqual({});
   });
-  expect(await screen.findByRole("link", { name: "Tender Buttons" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
 });
 
 it("moves a page past the end to the last page with releases", async () => {
@@ -252,7 +309,7 @@ it("reads as busy while a new filter loads over the previous rows", async () => 
   await waitFor(() => {
     expect(screen.getByRole("region", { name: "Library" }).getAttribute("aria-busy")).toBe("true");
   });
-  expect(screen.getByRole("link", { name: "Tender Buttons" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
 });
 
 it("shows when a release's search waits or runs", async () => {
@@ -266,10 +323,14 @@ it("shows when a release's search waits or runs", async () => {
   });
   await renderApp("/library");
 
-  const statuses = (await screen.findAllByRole("row"))
-    .slice(1)
-    .map((tableRow) => tableRow.lastElementChild?.textContent);
-  expect(statuses).toEqual(["HuntingSearch queued", "HuntingSearching", "Candidates found"]);
+  await screen.findByText(/Haha Sound/);
+  expect(rows().map((release) => [release.pill, release.detail])).toEqual([
+    ["Hunting", "Search queued"],
+    ["Hunting", "Searching Soulseek…"],
+    // The fixture's releases have three wanted tracks, so a hunted release with candidates also says how many
+    // are still missing — the line the list exists to show.
+    ["Candidates found", "3 tracks still missing"],
+  ]);
 });
 
 it("hunts every not-hunted release under the filters at once", async () => {

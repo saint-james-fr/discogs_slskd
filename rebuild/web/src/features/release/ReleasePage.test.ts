@@ -201,7 +201,7 @@ it("leads back to the list as it was when there is no history to go back through
   });
   const { router } = await renderApp("/library?genre=Electronic");
 
-  await userEvent.click(await screen.findByRole("link", { name: "Tender Buttons" }));
+  await userEvent.click(await screen.findByRole("link", { name: /Tender Buttons/ }));
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
   expect(router.currentRoute.value.fullPath).toBe("/release/7");
 
@@ -220,7 +220,7 @@ it("goes back through history when it was opened from the list", async () => {
   const { router } = await renderApp("/library?genre=Electronic", createWebHashHistory());
   const back = vi.spyOn(router, "back");
 
-  await userEvent.click(await screen.findByRole("link", { name: "Tender Buttons" }));
+  await userEvent.click(await screen.findByRole("link", { name: /Tender Buttons/ }));
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
   await userEvent.click(screen.getByRole("button", { name: "Library" }));
 
@@ -252,7 +252,7 @@ it("is named while it loads, keeps Library marked in the rail, and moves focus w
   });
   await renderApp("/library");
 
-  await userEvent.click(await screen.findByRole("link", { name: "Tender Buttons" }));
+  await userEvent.click(await screen.findByRole("link", { name: /Tender Buttons/ }));
 
   expect(await screen.findByRole("region", { name: "Release" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
