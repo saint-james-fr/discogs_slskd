@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
-import { type CandidateDto, events, openInBrowser, type ReleaseView } from "@/shared/ipc";
+import { type CandidateDto, events, openInBrowser, type ReleaseView, type TrackRow } from "@/shared/ipc";
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
 
@@ -18,9 +18,39 @@ const view: ReleaseView = {
   coverUrl: null,
   discogsUrl: "https://www.discogs.com/release/1001",
   tracks: [
-    { position: "A1", title: "Michael A Grammar", durationSeconds: 222, wanted: true, filed: true },
-    { position: "A2", title: "Corporeal", durationSeconds: 65, wanted: true, filed: false },
-    { position: "B1", title: "Interlude", durationSeconds: null, wanted: false, filed: false },
+    {
+      position: "A1",
+      title: "Michael A Grammar",
+      durationSeconds: 222,
+      wanted: true,
+      filed: true,
+      huntMisses: null,
+      nextSearchAt: null,
+      retryAttempts: null,
+      nextRetryAt: null,
+    },
+    {
+      position: "A2",
+      title: "Corporeal",
+      durationSeconds: 65,
+      wanted: true,
+      filed: false,
+      huntMisses: null,
+      nextSearchAt: null,
+      retryAttempts: null,
+      nextRetryAt: null,
+    },
+    {
+      position: "B1",
+      title: "Interlude",
+      durationSeconds: null,
+      wanted: false,
+      filed: false,
+      huntMisses: null,
+      nextSearchAt: null,
+      retryAttempts: null,
+      nextRetryAt: null,
+    },
   ],
   candidates: [],
   contested: false,
@@ -46,6 +76,12 @@ const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
   ...overrides,
 });
 
+/** Each track row's cells, in order: position, title, state, source, length, actions. */
+const trackCells = (tracklist: HTMLElement) =>
+  within(tracklist)
+    .getAllByRole("listitem")
+    .map((row) => Array.from(row.children).map((cell) => cell.textContent.trim()));
+
 const cells = (table: HTMLElement) =>
   within(table)
     .getAllByRole("row")
@@ -63,12 +99,43 @@ it("shows the catalog entry and the tracklist with each track's state", async ()
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
   expect(screen.getByText("Warp Records")).toBeTruthy();
   expect(screen.getByText("WARP 123")).toBeTruthy();
-  const rows = screen.getAllByRole("row").slice(1);
-  expect(rows.map((tableRow) => tableRow.textContent)).toEqual([
-    "A1Michael A Grammar3:42In library",
-    "A2Corporeal1:05Wanted",
-    "B1Interlude—Not wanted",
+  const tracklist = screen.getByRole("list", { name: "Tracklist" });
+  expect(trackCells(tracklist).map((row) => [row[0], row[1], row[2], row[3]])).toEqual([
+    ["A1", "Michael A Grammar", "In library", "In library"],
+    ["A2", "Corporeal", "Wanted", "No source yet"],
+    ["B1", "Interlude", "Not wanted", "—"],
   ]);
+});
+
+it("says what a missing track's hunt and retry are doing, and offers Search now", async () => {
+  const now = Date.now();
+  const first = view.tracks[0] as TrackRow;
+  const second = view.tracks[1] as TrackRow;
+  const third = view.tracks[2] as TrackRow;
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      tracks: [
+        // In its search loop: searched twice, next try in 15 minutes.
+        { ...first, filed: false, huntMisses: 2, nextSearchAt: now + 15 * 60_000 },
+        // In the retry ladder: two automatic tries spent, the third in an hour.
+        { ...second, retryAttempts: 2, nextRetryAt: now + 60 * 60_000 },
+        // Budget spent: the page must not imply another try is coming.
+        { ...third, wanted: true, retryAttempts: 5, nextRetryAt: null },
+      ],
+    }),
+  });
+  await renderApp("/release/7");
+
+  const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  const states = trackCells(tracklist).map((row) => row[2]);
+  expect(states).toEqual([
+    "Searched 2× · next try in 15 min",
+    "Retry 2 of 5 · next try in 1 h",
+    "Gave up after 5 tries",
+  ]);
+  expect(within(tracklist).getAllByRole("button", { name: /Search now/ }).length).toBe(1);
 });
 
 it("opens the release on Discogs in the browser", async () => {
@@ -293,8 +360,8 @@ it("lists candidates best first, with what each holds and why one ranks low", as
     ],
   ]);
   expect(screen.getByText("Last search: “broadcast tender buttons”, 2 candidates kept.")).toBeTruthy();
-  const tracks = screen.getByRole("table", { name: "Tracklist" });
-  expect(cells(tracks).map((track) => track.at(-1))).toEqual([
+  const tracks = screen.getByRole("list", { name: "Tracklist" });
+  expect(trackCells(tracks).map((track) => track[2])).toEqual([
     "In library",
     "Top candidate has it",
     "Not wanted",
@@ -330,8 +397,8 @@ it("compares a contested release's candidates side by side", async () => {
     ["2", "4"],
     ["Sizes fit", "Sizes fit"],
   ]);
-  const tracks = screen.getByRole("table", { name: "Tracklist" });
-  expect(cells(tracks).map((track) => track.at(-1))).toEqual([
+  const tracks = screen.getByRole("list", { name: "Tracklist" });
+  expect(trackCells(tracks).map((track) => track[2])).toEqual([
     "Top candidate has it",
     "Top candidate has it",
     "Another candidate has it",

@@ -174,6 +174,41 @@ const duration = (track: TrackRow) => {
   const seconds = String(track.durationSeconds % 60).padStart(2, "0");
   return `${String(minutes)}:${seconds}`;
 };
+
+/** What holds the track: its library file, or the candidate that would supply it (today's "File or source"). */
+const trackSource = (track: TrackRow) => {
+  if (track.filed) {
+    return "In library";
+  }
+  const index = view.value?.tracks.findIndex((row) => row.position === track.position) ?? -1;
+  const holder = view.value?.candidates.find((candidate) => candidate.covers[index]);
+  if (holder) {
+    return holder.peer;
+  }
+  return track.wanted ? "No source yet" : "—";
+};
+
+/** "Search now" is offered while the track is in its search loop and still missing (P8). */
+const canSearchNow = (track: TrackRow) => track.huntMisses !== null && !track.filed && track.wanted;
+
+/** One track's forced search; stays busy until the release view refreshes. */
+const searchingNow = ref<string | null>(null);
+
+const searchNow = (position: string) => {
+  searchingNow.value = position;
+  searchTrack.mutate(position, {
+    onError: () => {
+      searchingNow.value = null;
+    },
+    onSuccess: () => {
+      searchingNow.value = null;
+    },
+  });
+};
+
+const searchTrack = useMutation({
+  mutationFn: (position: string) => commands.searchTrackNow(releaseId, position),
+});
 </script>
 
 <template>
@@ -255,28 +290,44 @@ const duration = (track: TrackRow) => {
             : "No tracks."
         }}
       </p>
-      <table v-else aria-labelledby="tracklist-title">
-        <thead>
-          <tr>
-            <th scope="col">Position</th>
-            <th scope="col">Title</th>
-            <th scope="col">Length</th>
-            <th scope="col">State</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(track, index) in view.tracks" :key="track.position">
-            <td>{{ track.position }}</td>
-            <td>{{ track.title }}</td>
-            <td>{{ duration(track) }}</td>
-            <td>
+      <template v-else>
+        <div class="tracklist-head small muted" aria-hidden="true">
+          <span class="position">#</span>
+          <span class="title">Track</span>
+          <span class="state">State</span>
+          <span class="source">File or source</span>
+          <span class="length">Length</span>
+          <span class="row-actions" />
+        </div>
+        <ul class="tracklist" aria-labelledby="tracklist-title">
+          <li
+            v-for="(track, index) in view.tracks"
+            :key="track.position"
+            :class="{ 'is-filed': track.filed, 'is-unwanted': !track.wanted }"
+          >
+            <span class="position muted">{{ track.position }}</span>
+            <span class="title" :title="track.title">{{ track.title }}</span>
+            <span class="state">
               <UiPill :tone="trackState(track, index, view.candidates).tone">{{
                 trackState(track, index, view.candidates).label
               }}</UiPill>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            </span>
+            <span class="source muted small">{{ trackSource(track) }}</span>
+            <span class="length muted small">{{ duration(track) }}</span>
+            <span class="row-actions">
+              <UiButton
+                v-if="canSearchNow(track)"
+                variant="plain"
+                size="sm"
+                icon="search"
+                :busy="searchingNow === track.position"
+                @click="searchNow(track.position)"
+                >Search now</UiButton
+              >
+            </span>
+          </li>
+        </ul>
+      </template>
       <ComparisonView
         v-if="view.contested && view.comparison.length > 1"
         :candidates="view.candidates"
@@ -316,6 +367,47 @@ const duration = (track: TrackRow) => {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: var(--space-xs) var(--space-xl);
+}
+
+/* The tracklist keeps today's row grammar: a fixed column grid, one line per track, actions at the end. */
+.tracklist-head,
+.tracklist li {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 11rem minmax(0, 10rem) 3.5rem 7rem;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.tracklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tracklist li {
+  min-height: var(--size-row);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.tracklist li.is-unwanted {
+  opacity: var(--opacity-dimmed);
+}
+
+.tracklist .title,
+.tracklist .source {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tracklist .position,
+.tracklist .length {
+  font-variant-numeric: tabular-nums;
+}
+
+.tracklist .row-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .transfers {

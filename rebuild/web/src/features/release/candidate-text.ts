@@ -11,6 +11,23 @@ export const trackState = (track: TrackRow, index: number, candidates: readonly 
   if (!track.wanted) {
     return { label: "Not wanted", tone: "neutral" };
   }
+  // P8/10.2: what the hunt loop and the retry budget are actually doing, before what candidates hold. Today's
+  // app names these states on the row ("searching", "next try in 3 h"), so the row says the same thing.
+  if (track.retryAttempts !== null) {
+    if (track.nextRetryAt === null) {
+      return { label: `Gave up after ${String(track.retryAttempts)} tries`, tone: "bad" };
+    }
+    return {
+      label: `Retry ${String(track.retryAttempts)} of 5 · ${whenLine(track.nextRetryAt)}`,
+      tone: "warn",
+    };
+  }
+  if (track.huntMisses !== null && track.nextSearchAt !== null) {
+    return {
+      label: `Searched ${String(track.huntMisses)}× · ${whenLine(track.nextSearchAt)}`,
+      tone: "info",
+    };
+  }
   if (candidates[0]?.covers[index]) {
     return { label: "Top candidate has it", tone: "accent" };
   }
@@ -21,6 +38,22 @@ export const trackState = (track: TrackRow, index: number, candidates: readonly 
     return { label: "No candidate has it", tone: "warn" };
   }
   return { label: "Wanted", tone: "accent" };
+};
+
+/** "next in 30 min", "next in 3 h", "next in 2 days": a wait said the way a person plans around it. */
+const whenLine = (at: number, now: number = Date.now()): string => {
+  const minutes = Math.max(0, Math.round((at - now) / 60_000));
+  if (minutes < 1) {
+    return "next try now";
+  }
+  if (minutes < 60) {
+    return `next try in ${String(minutes)} min`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) {
+    return `next try in ${String(hours)} h`;
+  }
+  return `next try in ${String(Math.round(hours / 24))} days`;
 };
 
 /** Tracks held out of the tracklist, or the file count when there is no tracklist to hold. */

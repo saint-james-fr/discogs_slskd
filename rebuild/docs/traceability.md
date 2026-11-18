@@ -199,7 +199,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |
 | 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete`, `a_missing_track_is_searched_again_after_its_wait`, `the_wait_survives_a_restart`, `search_now_runs_while_the_track_waits` | Scenario | M4 | **covered:** a release search queues the gaps, a miss waits longer each time on the stored instant (restart included), and the user's Search now skips the wait. |
 | 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting`, `taking_a_below_floor_copy_clears_the_lane`, `a_track_not_found_yet_does_not_ring_the_badge` | Scenario | M4 | **covered:** the lane lists the track while the hunt goes on, taking the copy clears it, and "not found yet" never rings the badge. |
-| 12.3 Per-track progress visible on the release page | `ReleasePage` track states | Vue | M4 | planned |
+| 12.3 Per-track progress visible on the release page | `says what a missing track's hunt and retry are doing, and offers Search now` | Vue | M4 | **covered:** the row shows searched-N/waiting and retry-N-of-5/next-try, "gave up" when the budget is spent, and offers Search now on a waiting track. |
 | 13.1 Free-text manual search creates an "Other" release (P6) | `manual_search_creates_other_release` | Scenario | M5 | planned |
 | 13.2 Release or track mode, remembered | `search_mode_remembered` | Vue | M5 | planned |
 | 13.3 "Not the release you meant?" picks another Discogs release | `manual_search_repick` | Scenario | M5 | planned |

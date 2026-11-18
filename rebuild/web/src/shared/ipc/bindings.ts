@@ -19,6 +19,11 @@ export const commands = {
 	downloadBest: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best", { releaseId }, options),
 	/**  Queue downloads for these positions from the best source. */
 	downloadTracks: (releaseId: number, positions: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("download_tracks", { releaseId, positions }, options),
+	/**
+	 *  "Search now" on one missing track: its search runs whatever wait it had (P8). A user click, so it also
+	 *  bypasses the automation window.
+	 */
+	searchTrackNow: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_track_now", { releaseId, position }, options),
 	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
@@ -237,6 +242,17 @@ export type TrackRow = {
 	durationSeconds: number | null,
 	wanted: boolean,
 	filed: boolean,
+	/**  Track searches so far that found nothing, and when the next one runs (P8). Absent outside the loop. */
+	huntMisses: number | null,
+	/**  Milliseconds since the Unix epoch. */
+	nextSearchAt: number | null,
+	/**
+	 *  Automatic download retries spent, and when the next try runs (10.2). `next_retry_at` is `None` when the
+	 *  budget is spent, which is how the page tells "gave up" from "never failed".
+	 */
+	retryAttempts: number | null,
+	/**  Milliseconds since the Unix epoch. */
+	nextRetryAt: number | null,
 };
 
 export type TransferStateDto = { kind: "requested" } | { kind: "queued_at_peer"; 
@@ -281,6 +297,7 @@ export type MockCommandHandlers = {
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
+    searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
@@ -326,6 +343,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
+            case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);

@@ -47,6 +47,15 @@ pub(super) struct TrackRow {
     pub duration_seconds: Option<u32>,
     pub wanted: bool,
     pub filed: bool,
+    /// Track searches so far that found nothing, and when the next one runs (P8). Absent outside the loop.
+    pub hunt_misses: Option<u32>,
+    /// Milliseconds since the Unix epoch.
+    pub next_search_at: Option<f64>,
+    /// Automatic download retries spent, and when the next try runs (10.2). `next_retry_at` is `None` when the
+    /// budget is spent, which is how the page tells "gave up" from "never failed".
+    pub retry_attempts: Option<u32>,
+    /// Milliseconds since the Unix epoch.
+    pub next_retry_at: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -219,6 +228,27 @@ pub(super) async fn download_tracks(
         .await?)
 }
 
+/// "Search now" on one missing track: its search runs whatever wait it had (P8). A user click, so it also
+/// bypasses the automation window.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn search_track_now(
+    app: State<'_, App>,
+    release_id: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(
+            id,
+            Input::SearchTrackNow {
+                position: Position::from(position.as_str()),
+            },
+            Origin::User,
+        )
+        .await?)
+}
+
 /// "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started.
 #[tauri::command]
 #[specta::specta]
@@ -229,6 +259,10 @@ pub(super) async fn hunt_matching(
     Ok(app.hunt_matching(list_query(request)?).await?)
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
 fn track_row(track: &Track) -> TrackRow {
     TrackRow {
         position: track.position.0.clone(),
@@ -238,6 +272,13 @@ fn track_row(track: &Track) -> TrackRow {
             .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
         wanted: track.wanted,
         filed: track.outcome.is_filed(),
+        hunt_misses: track.hunt.map(|hunt| hunt.misses),
+        next_search_at: track.hunt.map(|hunt| hunt.next_try_at.0 as f64),
+        retry_attempts: track.retry.map(|retry| retry.attempts),
+        next_retry_at: track
+            .retry
+            .and_then(|retry| retry.next_try_at)
+            .map(|at| at.0 as f64),
     }
 }
 
