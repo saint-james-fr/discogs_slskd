@@ -8,6 +8,19 @@ use dss_testkit::{FakePeer, World, release};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
 const TRACKS: [&str; 3] = ["Track 1", "Track 2", "Track 3"];
+const P8_TRACKS: [&str; 3] = ["Paper Girl", "Microscopic", "Arc Of A Journey"];
+
+fn tender_buttons_p8(w: &mut World) -> ReleaseId {
+    w.sync(&dss_testkit::release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[
+            ("1", P8_TRACKS[0]),
+            ("2", P8_TRACKS[1]),
+            ("3", P8_TRACKS[2]),
+        ],
+    ))
+}
 
 fn tender_buttons(w: &mut World) -> ReleaseId {
     w.sync(&release(
@@ -27,6 +40,89 @@ fn peers(w: &World, release: ReleaseId) -> Vec<String> {
 
 fn release_search(release: ReleaseId) -> JobPayload {
     JobPayload::ReleaseSearch { release }
+}
+
+fn numbered_flac(folder: &str, number: u32, title: &str) -> String {
+    format!("{folder}\\{number:02} {title}.flac")
+}
+
+/// 12.1 (P8): a partial album release-search leaves track searches for gaps, then sources cover every track.
+#[test]
+fn partial_then_track_searches_then_complete() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-partial").sharing_album(
+            TENDER_BUTTONS,
+            &P8_TRACKS[..2],
+            "flac",
+        ));
+    // Not under the album folder: release search must not match track 3 or no gap search runs.
+    let third_only = format!("Music\\Broadcast\\03 {}.flac", P8_TRACKS[2]);
+    w.slskd()
+        .add_peer(FakePeer::new("flac-track").file(SharedFile {
+            path: third_only,
+            size: 28_000_000,
+            extension: String::new(),
+            bit_rate: None,
+            bit_depth: Some(16),
+            sample_rate: Some(44_100),
+            length_secs: Some(210),
+            locked: false,
+        }));
+    let id = tender_buttons_p8(&mut w);
+
+    w.user().hunt(id).unwrap();
+    assert_eq!(
+        w.run_until_idle(),
+        [
+            release_search(id),
+            JobPayload::TrackSearch {
+                release: id,
+                track: "3".into()
+            },
+        ],
+        "partial album leaves a track search for the gap"
+    );
+    assert_eq!(w.run_until_idle(), [], "track search finished");
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.status(), ReleaseStatus::CandidatesFound);
+    assert_eq!(view.summary.rollup.wanted_missing, 3);
+    assert!(
+        view.candidates
+            .iter()
+            .any(|candidate| candidate.peer.0 == "flac-partial"),
+        "release-search source kept"
+    );
+    assert!(
+        view.candidates
+            .iter()
+            .any(|candidate| candidate.peer.0 == "flac-track"),
+        "track-search source added"
+    );
+
+    let third_path = numbered_flac("Music\\Broadcast", 3, P8_TRACKS[2]);
+    w.user()
+        .queue_mix(
+            id,
+            &[
+                (
+                    "1",
+                    "flac-partial",
+                    &numbered_flac(TENDER_BUTTONS, 1, P8_TRACKS[0]),
+                ),
+                (
+                    "2",
+                    "flac-partial",
+                    &numbered_flac(TENDER_BUTTONS, 2, P8_TRACKS[1]),
+                ),
+                ("3", "flac-track", &third_path),
+            ],
+        )
+        .unwrap();
+    w.run_until_idle();
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::Complete);
+    assert_eq!(w.view(id).summary.rollup.filed, 3);
 }
 
 #[test]

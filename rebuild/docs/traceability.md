@@ -55,7 +55,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `file-tags` | 5 | Golden | M3 | **covered:** `file_tags_goldens`, `FakeTagger` + `filing_writes_tags_and_clash_suffix_on_disk`; MME writer **deferred.** |
 | `folder-picker` | 2 | Delete | — | Native dialog through the Tauri plugin; the onboarding Vue test covers the wiring. |
 | `gap-incomplete-policy` | 2 | Scenario | M4 | Replaced by the single "wanted tracks still missing" policy (P8). |
-| `gap-queue` | 3 | Scenario | M4 | Track searches and queueing for missing tracks (P8). |
+| `gap-queue` | 3 | Scenario | M4 | **covered:** `partial_then_track_searches_then_complete` (track jobs after partial release search). |
 | `gap-readiness` | 2 | Delete | — | Tracklists arrive with the sync (P2, P5), so there is no readiness step. |
 | `gap-scout` | 3 | Scenario | M4 | Background track searches run at background priority in the job queue. |
 | `hedge-downloads` | 10 | Delete | — | Hedging is dropped. |
@@ -198,7 +198,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | planned |
 | 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup` | Store + Vue | M4 | planned |
 | 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |
-| 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete` | Scenario | M4 | planned |
+| 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete` | Scenario | M4 | **covered:** release search then `TrackSearch` for gaps; mix queues the partial and per-track sources to file. |
 | 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting` | Scenario | M4 | planned |
 | 12.3 Per-track progress visible on the release page | `ReleasePage` track states | Vue | M4 | planned |
 | 13.1 Free-text manual search creates an "Other" release (P6) | `manual_search_creates_other_release` | Scenario | M5 | planned |
