@@ -15,6 +15,9 @@ const MAX_PAGE: u32 = 500;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListQuery {
     pub scope: Option<Scope>,
+    /// The auto stages' scope: the collection plus the wantlist. A scope, not a filter, so the stored library
+    /// filter never carries it and a manual "Other" release never becomes automatic.
+    pub include_wantlist: bool,
     pub status: Option<ReleaseStatus>,
     pub genre: Option<String>,
     pub decade: Option<Decade>,
@@ -240,7 +243,14 @@ pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retry
 }
 
 /// Releases the auto stages see: the filter's rows (paging aside), with the status and scope `plan` decides on.
-pub(crate) fn auto_scoped(
+#[cfg_attr(
+    not(feature = "testing"),
+    expect(
+        unreachable_pub,
+        reason = "pub so `dss_core::testing` can re-export it"
+    )
+)]
+pub fn auto_scoped(
     conn: &Connection,
     query: &ListQuery,
 ) -> Result<Vec<domain::Scoped>, StoreError> {
@@ -264,7 +274,12 @@ pub(crate) fn auto_scoped(
             Ok(domain::Scoped {
                 id,
                 status: status_from_sql(&status)?,
-                in_collection: scope_from_sql(&scope)? == Scope::Collection,
+                // "In the auto scope" is what the planner means: the collection, and the wantlist when the user
+                // widened the scope. The query itself already chose which rows, so this only says it was on purpose.
+                in_collection: matches!(
+                    scope_from_sql(&scope)?,
+                    Scope::Collection | Scope::Wantlist
+                ),
             })
         })
         .collect()
@@ -384,7 +399,18 @@ impl Filter {
         let mut filter = Self::default();
         let keep = |dimension| !without.contains(&dimension);
         if let Some(scope) = query.scope.filter(|_| keep(Dimension::Scope)) {
-            filter.add("r.scope = ?", [Param::Text(scope_to_sql(scope).to_owned())]);
+            if scope == Scope::Collection && query.include_wantlist {
+                // The widened auto scope: the collection plus the wantlist, in one clause.
+                filter.add(
+                    "r.scope IN (?, ?)",
+                    [
+                        Param::Text(scope_to_sql(Scope::Collection).to_owned()),
+                        Param::Text(scope_to_sql(Scope::Wantlist).to_owned()),
+                    ],
+                );
+            } else {
+                filter.add("r.scope = ?", [Param::Text(scope_to_sql(scope).to_owned())]);
+            }
         }
         if let Some(status) = query.status.filter(|_| keep(Dimension::Status)) {
             filter.add(

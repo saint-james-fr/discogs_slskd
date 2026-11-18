@@ -52,8 +52,12 @@ bench-list:
 bench-transfers:
     cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling -- --nocapture
 
+# An auto pass over 50k releases: planning, and the scope query the app's loop reads (budget: 5 ms, 50 ms in release).
+bench-auto:
+    cargo test -q -p dss-core --release --test auto_bench -- --nocapture
+
 # Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check bench-claim bench-list bench-transfers test-contract release-symbols
+verify-release: check bench-claim bench-list bench-transfers bench-auto test-contract release-symbols
 
 # Scratch-only surfaces must not appear in the default-feature release binary.
 release-symbols:

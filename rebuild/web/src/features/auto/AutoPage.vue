@@ -22,7 +22,7 @@ const view = computed(() => auto.data.value);
 
 /** A stage toggle is a preference: it saves at once and the pass reads it fresh. */
 const saveStage = useMutation({
-  mutationFn: (patch: { autoSearch?: boolean; autoTransfer?: boolean }) => {
+  mutationFn: (patch: { autoSearch?: boolean; autoTransfer?: boolean; autoIncludeWantlist?: boolean }) => {
     const preferences = settings.data.value?.preferences;
     if (preferences === undefined) {
       return Promise.reject(new Error("settings are not loaded yet"));
@@ -43,6 +43,14 @@ const transferOn = computed({
   get: () => view.value?.transferOn ?? false,
   set: (on: boolean) => {
     saveStage.mutate({ autoTransfer: on });
+  },
+});
+
+/** Widening the scope is a preference like the stages, but it changes which releases they see (story 7.2). */
+const includeWantlist = computed({
+  get: () => view.value?.includeWantlist ?? false,
+  set: (on: boolean) => {
+    saveStage.mutate({ autoIncludeWantlist: on });
   },
 });
 
@@ -163,6 +171,10 @@ const error = computed(() => {
         Automatic downloads stay at or above your quality floor; a source under it is your choice, on the
         release page.
       </p>
+      <div class="stage">
+        <UiSwitch v-model="includeWantlist" label="Include the wantlist in what the stages may start" />
+        <p class="stage-detail">Off, only the collection is fed.</p>
+      </div>
 
       <h2>Window</h2>
       <p class="window-line">{{ draft ? windowLine(draft) : "" }}</p>

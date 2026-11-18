@@ -163,7 +163,13 @@ it("starts with the automatic stages off and saves a change at once", async () =
 
   await waitFor(() => {
     expect(saved).toHaveBeenCalledWith({
-      preferences: { qualityFloor: "flac", tierOrder: TIER_ORDER, autoSearch: false, autoTransfer: false },
+      preferences: {
+        qualityFloor: "flac",
+        tierOrder: TIER_ORDER,
+        autoSearch: false,
+        autoTransfer: false,
+        autoIncludeWantlist: false,
+      },
     });
   });
 });
@@ -226,6 +232,7 @@ it("keeps two quick preference changes, each saved on top of the one before", as
     tierOrder: TIER_ORDER,
     autoSearch: true,
     autoTransfer: true,
+    autoIncludeWantlist: false,
   });
   await waitFor(() => {
     expect(search.checked && transfer.checked).toBe(true);

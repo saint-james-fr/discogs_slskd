@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use crate::App;
 
 pub use crate::jobs::queue::{claim, enqueue, finish, release, renew, requeue_expired};
+pub use crate::release::list::auto_scoped as auto_scope;
 pub use crate::release::store::{load_release, save_release};
 
 /// Runs `f` on the app's write connection.

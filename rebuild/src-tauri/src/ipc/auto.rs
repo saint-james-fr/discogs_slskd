@@ -70,6 +70,8 @@ impl ScheduleDto {
 pub(super) struct AutoView {
     pub search_on: bool,
     pub transfer_on: bool,
+    /// The auto scope covers the wantlist too.
+    pub include_wantlist: bool,
     pub paused: Option<PausedDto>,
     pub schedule: ScheduleDto,
     /// What a pass would hunt now.
@@ -93,6 +95,7 @@ async fn view(app: &App) -> Result<AutoView, CommandError> {
     Ok(AutoView {
         search_on: settings.preferences.auto_search,
         transfer_on: settings.preferences.auto_transfer,
+        include_wantlist: settings.preferences.auto_include_wantlist,
         paused: PausedDto::of(preview.paused),
         schedule: ScheduleDto::of(schedule),
         hunts: u32::try_from(preview.hunts.len()).unwrap_or(u32::MAX),

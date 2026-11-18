@@ -193,3 +193,39 @@ fn both_stages_off_starts_nothing() {
     assert_eq!(pass.paused, Some(Paused::BothStagesOff));
     assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::NotHunted);
 }
+
+/// Story 7.2 / `wantlist-sync`: the auto scope covers the collection, and the wantlist only when the user widened
+/// it. A manual "Other" release never becomes automatic either way.
+#[test]
+fn the_wantlist_joins_the_auto_scope_only_when_widened() {
+    let mut w = World::new();
+    sharing_tender_buttons(&mut w);
+    let collection = w.sync(&tender_buttons());
+    let wanted = w.sync(&haha_sound().wanted());
+
+    // Collection only: the wantlist release is left for the user.
+    w.user()
+        .save_preferences(Preferences {
+            auto_search: true,
+            auto_include_wantlist: false,
+            ..Preferences::default()
+        })
+        .unwrap();
+    let narrow = w.auto_pass(&HEALTHY);
+    assert_eq!(narrow.releases, [collection]);
+
+    // Widened: the wantlist release is fed too.
+    w.user()
+        .save_preferences(Preferences {
+            auto_search: true,
+            auto_include_wantlist: true,
+            ..Preferences::default()
+        })
+        .unwrap();
+    let wide = w.auto_pass(&HEALTHY);
+    assert_eq!(
+        wide.releases,
+        [wanted],
+        "the collection one was already hunted; the wantlist one was not"
+    );
+}

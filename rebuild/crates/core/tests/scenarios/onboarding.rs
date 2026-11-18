@@ -150,6 +150,7 @@ fn preferences_are_read_back_as_saved() {
         .unwrap(),
         auto_search: true,
         auto_transfer: false,
+        auto_include_wantlist: true,
     };
 
     w.user().save_preferences(preferences).unwrap();

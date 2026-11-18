@@ -158,6 +158,8 @@ pub(super) fn list_query(request: ListRequest) -> Result<ListQuery, CommandError
     };
     Ok(ListQuery {
         scope: request.scope.map(scope_from_dto),
+        // A library list never widens its scope: "include wantlist" is the auto stages' setting, not a filter.
+        include_wantlist: false,
         status: request.status.map(status_from_dto),
         genre: request.genre,
         decade,

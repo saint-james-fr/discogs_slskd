@@ -21,7 +21,15 @@ pub trait AutoFacts: Send + Sync + std::fmt::Debug {
     fn volumes_readable(&self) -> bool;
 }
 
-/// What one pass did.
+/// The auto scope: the collection, and the wantlist too when the user widened it. One function, so a pass and its
+/// preview can never disagree about which releases they mean (story 7.2, today's `includeWantlist`).
+fn auto_query(settings: &crate::settings::Settings) -> ListQuery {
+    ListQuery {
+        scope: Some(Scope::Collection),
+        include_wantlist: settings.preferences.auto_include_wantlist,
+        ..ListQuery::default()
+    }
+}
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AutoPass {
     /// Releases a stage started work on.
@@ -49,11 +57,7 @@ impl App {
                 None
             },
         };
-        // The auto scope is the collection under the user's filter; the filter itself arrives with the auto page.
-        let query = ListQuery {
-            scope: Some(Scope::Collection),
-            ..ListQuery::default()
-        };
+        let query = auto_query(&settings);
         let scoped = self.read(move |conn| auto_scoped(conn, &query)).await?;
         let Plan { actions, paused } = plan(facts, &scoped);
 
@@ -105,11 +109,8 @@ impl App {
             transfer_on: settings.preferences.auto_transfer,
             blocked: blocked(facts),
         };
-        // The auto scope is the collection; the editable filter lands with the page's filter controls.
-        let query = ListQuery {
-            scope: Some(Scope::Collection),
-            ..ListQuery::default()
-        };
+        // The same scope the pass uses, so the preview and the pass agree on which releases they mean.
+        let query = auto_query(&settings);
         let scoped = self.read(move |conn| auto_scoped(conn, &query)).await?;
         let Plan { actions, paused } = plan(facts, &scoped);
         let mut preview = AutoPreview {

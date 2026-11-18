@@ -100,6 +100,9 @@ pub struct Preferences {
     pub tier_order: TierOrder,
     pub auto_search: bool,
     pub auto_transfer: bool,
+    /// The auto scope covers the wantlist too. A scope change rather than a filter: it widens which releases the
+    /// stages see, and the stored filter never carries it (story 7.2, today's `includeWantlist`).
+    pub auto_include_wantlist: bool,
 }
 
 /// What the UI may know: settings, and whether each secret is set. Never a secret's value.

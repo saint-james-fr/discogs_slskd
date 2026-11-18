@@ -58,6 +58,8 @@ pub(super) struct PreferencesDto {
     pub tier_order: Vec<QualityTierDto>,
     pub auto_search: bool,
     pub auto_transfer: bool,
+    /// The auto scope covers the wantlist too (a scope change, not a filter).
+    pub auto_include_wantlist: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -175,6 +177,7 @@ pub(super) async fn save_preferences(
         tier_order,
         auto_search: preferences.auto_search,
         auto_transfer: preferences.auto_transfer,
+        auto_include_wantlist: preferences.auto_include_wantlist,
     };
     Ok(settings_dto(app.save_preferences(preferences).await?))
 }
@@ -219,6 +222,7 @@ pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
                 .map(quality_tier_dto)
                 .to_vec(),
             auto_search: settings.preferences.auto_search,
+            auto_include_wantlist: settings.preferences.auto_include_wantlist,
             auto_transfer: settings.preferences.auto_transfer,
         },
     }

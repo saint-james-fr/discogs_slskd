@@ -44,7 +44,13 @@ export const onboarded: SettingsDto = {
   engine: { kind: "bundled" },
   externalKeySet: false,
   onboardingDone: true,
-  preferences: { qualityFloor: null, tierOrder: TIER_ORDER, autoSearch: false, autoTransfer: false },
+  preferences: {
+    qualityFloor: null,
+    tierOrder: TIER_ORDER,
+    autoSearch: false,
+    autoTransfer: false,
+    autoIncludeWantlist: false,
+  },
 };
 
 export const freshInstall: SettingsDto = {
@@ -57,7 +63,13 @@ export const freshInstall: SettingsDto = {
   engine: { kind: "bundled" },
   externalKeySet: false,
   onboardingDone: false,
-  preferences: { qualityFloor: null, tierOrder: TIER_ORDER, autoSearch: false, autoTransfer: false },
+  preferences: {
+    qualityFloor: null,
+    tierOrder: TIER_ORDER,
+    autoSearch: false,
+    autoTransfer: false,
+    autoIncludeWantlist: false,
+  },
 };
 
 export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
@@ -118,6 +130,7 @@ export const needsYouEmpty: NeedsYouView = {
 export const autoIdle: AutoView = {
   searchOn: false,
   transferOn: false,
+  includeWantlist: false,
   paused: "both_stages_off",
   schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
   hunts: 0,

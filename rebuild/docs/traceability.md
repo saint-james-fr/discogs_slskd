@@ -85,7 +85,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `normalize` | 5 | Golden | M2 | Name normalization for matching. **Covered:** `search_goldens::{discogs_suffix, normalize_for_matching}`, `search_props`. |
 | `packaged-data-dir` | 7 | Scenario | M6 | Data directory and health in the packaged smoke test. `.env` writing goes. |
 | `paths-events` | 5 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals` (volumes gate before fail-over). |
-| `perf-improvements` | 9 | Bench | M1, M4 | Library list over 50k releases (M1); `AutoPlanner` snapshot (M4). |
+| `perf-improvements` | 9 | Bench | M1, M4 | Library list over 50k releases **covered** (`listing_stays_fast`); the auto pass **covered:** `auto_bench` (planning under 5 ms and the scope query under 50 ms on release builds, `just bench-auto`). |
 | `queue-skip-filed-tracks` | 4 | Invariant | M3 | **covered:** `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, domain acquire tables. |
 | `re-search-low-quality` | 2 | Delete | — | Quality upgrades after filing are dropped (S3); continuous hunting (P8) covers releases still missing tracks. |
 | `reconcile-completed` | 6 | Golden | M3 | **deferred:** poll-time twin match (loose size/format) not in Rust acquire path yet. |
@@ -126,7 +126,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `views-and-settings` | 13 | Vue | M5 | Settings page and downloads filter. |
 | `volume-outage` | 10 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals`. |
 | `wantlist-isolation` | 7 | Scenario | M1 | The wantlist is a scope (P4). |
-| `wantlist-sync` | 15 | Scenario | M1, M4 | Wantlist sync (M1); wantlist in the auto scope (M4). |
+| `wantlist-sync` | 15 | Scenario | M1, M4 | Wantlist sync (M1) **covered**; wantlist in the auto scope (M4) **covered:** `the_wantlist_joins_the_auto_scope_only_when_widened` (`auto_include_wantlist` is a scope change, and a manual release never qualifies). |
 | `web-pages-served` | 1 | Delete | — | No HTTP server; Tauri serves the assets. The packaged smoke test (M6) opens the window. |
 | `web-query` | 19 | Vue | M1 | URL is state: list query parsing and serializing. |
 | `web-route-message` | 6 | Vue | M0 | Replaced by the notice-to-query-keys module. **Covered** by `LibraryList.test.ts`. |

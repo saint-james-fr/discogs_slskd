@@ -87,6 +87,8 @@ export type AutoPassDto = {
 export type AutoView = {
 	searchOn: boolean,
 	transferOn: boolean,
+	/**  The auto scope covers the wantlist too. */
+	includeWantlist: boolean,
 	paused: PausedDto | null,
 	schedule: ScheduleDto,
 	/**  What a pass would hunt now. */
@@ -243,6 +245,8 @@ export type PreferencesDto = {
 	tierOrder: QualityTierDto[],
 	autoSearch: boolean,
 	autoTransfer: boolean,
+	/**  The auto scope covers the wantlist too (a scope change, not a filter). */
+	autoIncludeWantlist: boolean,
 };
 
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";

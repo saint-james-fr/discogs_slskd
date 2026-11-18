@@ -58,6 +58,7 @@ describe("auto page text", () => {
       transferOn: false,
       paused: "both_stages_off",
       schedule: schedule(),
+      includeWantlist: false,
       hunts: 0,
       downloads: 0,
     } as const;

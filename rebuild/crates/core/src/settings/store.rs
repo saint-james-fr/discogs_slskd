@@ -20,6 +20,7 @@ const QUALITY_FLOOR: &str = "preferences.quality_floor";
 const TIER_ORDER: &str = "preferences.tier_order";
 const AUTO_SEARCH: &str = "preferences.auto_search";
 const AUTO_TRANSFER: &str = "preferences.auto_transfer";
+const AUTO_INCLUDE_WANTLIST: &str = "preferences.auto_include_wantlist";
 const DISK_GUARD_ENABLED: &str = "disk_guard.enabled";
 const MIN_FREE_GB: &str = "disk_guard.min_free_gb";
 /// S11: `start_minute,end_minute,mon,wed,…` — a subset of weekdays that are switched on.
@@ -146,6 +147,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
             tier_order: tier_order_from_sql(text(TIER_ORDER))?,
             auto_search: flag(AUTO_SEARCH)?,
             auto_transfer: flag(AUTO_TRANSFER)?,
+            auto_include_wantlist: flag(AUTO_INCLUDE_WANTLIST)?,
         },
     })
 }
@@ -307,7 +309,7 @@ pub(super) fn schedule_change(schedule: Schedule) -> Change {
     (SCHEDULE, schedule_to_sql(schedule))
 }
 
-pub(super) fn preference_changes(preferences: Preferences) -> [Change; 4] {
+pub(super) fn preference_changes(preferences: Preferences) -> [Change; 5] {
     [
         (
             QUALITY_FLOOR,
@@ -318,6 +320,10 @@ pub(super) fn preference_changes(preferences: Preferences) -> [Change; 4] {
         (TIER_ORDER, tier_order_to_sql(preferences.tier_order)),
         (AUTO_SEARCH, Some(flag(preferences.auto_search))),
         (AUTO_TRANSFER, Some(flag(preferences.auto_transfer))),
+        (
+            AUTO_INCLUDE_WANTLIST,
+            Some(flag(preferences.auto_include_wantlist)),
+        ),
     ]
 }
 
