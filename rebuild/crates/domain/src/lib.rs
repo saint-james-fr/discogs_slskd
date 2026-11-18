@@ -8,6 +8,7 @@ mod decide;
 mod decision;
 mod hunting;
 mod input;
+pub mod lookup;
 mod moves_on;
 mod needs_you;
 mod next_action;
@@ -32,6 +33,9 @@ pub use hunting::MAX_SOURCES;
 pub use input::{
     DiscogsMatch, FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick,
     SearchTarget,
+};
+pub use lookup::{
+    GuessTrack, Lookup, LookupMode, Suggestion, guess_credit, lookup, lookup_query, tracklist_of,
 };
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};
