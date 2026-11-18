@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import type { SeverityDto } from "@/shared/ipc";
+import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
@@ -76,7 +77,16 @@ const engineLine = computed(() => {
   );
 });
 
+/** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
+const paletteOpen = ref(false);
+
 const onKeydown = (event: KeyboardEvent) => {
+  // `code`, not `key`: K is the same physical key on every layout.
+  if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === "KeyK") {
+    event.preventDefault();
+    paletteOpen.value = !paletteOpen.value;
+    return;
+  }
   if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.repeat) {
     return;
   }
@@ -124,6 +134,7 @@ onBeforeUnmount(() => {
     <main class="content" tabindex="-1">
       <RouterView />
     </main>
+    <CommandPalette :open="paletteOpen" @close="paletteOpen = false" />
   </div>
 </template>
 

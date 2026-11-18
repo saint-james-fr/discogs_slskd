@@ -543,7 +543,7 @@ impl Filter {
 }
 
 /// Each word as a quoted prefix, so user text never reads as FTS5 syntax. `None` when there are no words.
-fn fts_query(text: &str) -> Option<String> {
+pub(crate) fn fts_query(text: &str) -> Option<String> {
     let words: Vec<String> = text
         .split_whitespace()
         .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))

@@ -13,6 +13,7 @@ mod engine;
 mod library;
 mod manual;
 mod needs_you;
+mod palette;
 mod release;
 mod settings;
 
@@ -69,6 +70,7 @@ pub fn builder() -> Builder<Wry> {
             manual::search_discogs,
             manual::keep_manual_release,
             manual::recent_manual_searches,
+            palette::palette_hits,
             auto::get_auto,
             auto::save_schedule,
             auto::run_auto_pass,

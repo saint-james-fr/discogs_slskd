@@ -120,6 +120,11 @@
   --shadow-focus: 0 0 0 3px var(--color-focus-halo);
   --shadow-invalid-focus: 0 0 0 3px var(--color-invalid-halo);
 
+  /* A dialog floating over the page, and the dimming behind it (the ⌘K palette). */
+  --shadow-overlay: 0 12px 40px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 52%));
+  --color-scrim: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 46%));
+  --z-overlay: 50;
+
   /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

@@ -147,6 +147,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getHandling: () => [],
     searchDiscogs: () => [],
     recentManualSearches: () => [],
+    paletteHits: () => [],
     ...handlers,
   });
 };

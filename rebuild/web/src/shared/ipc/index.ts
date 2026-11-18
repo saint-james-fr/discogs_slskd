@@ -9,6 +9,7 @@ export type {
   LetterDto,
   LibraryPage,
   MatchDto,
+  PaletteHitDto,
   ListRequest,
   AutoView,
   HandlingRow,

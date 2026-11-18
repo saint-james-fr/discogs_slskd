@@ -34,6 +34,8 @@ export const commands = {
 	keepManualRelease: (discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("keep_manual_release", { discogsRelease }, options),
 	/**  The other-releases the user has searched for, newest first: the page's "earlier searches". */
 	recentManualSearches: (options?: InvokeOptions) => __TAURI_INVOKE<RecentManualDto[]>("recent_manual_searches", undefined, options),
+	/**  Releases and tracks matching the typed words, best first. */
+	paletteHits: (text: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PaletteHitDto[]>("palette_hits", { text, limit }, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
 	getAuto: (options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("get_auto", undefined, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
@@ -249,6 +251,9 @@ export type Notice = { kind: "release_changed"; release: number } |
 /**  The floor or the tier order changed: every release page's candidates rank differently. */
 { kind: "ranking_changed" } | { kind: "invalidate_all" };
 
+/**  One palette row. The `kind` tag is how the overlay tells a release from a track without a second field. */
+export type PaletteHitDto = { kind: "release"; release: number; artist: string; title: string; status: string } | { kind: "track"; release: number; artist: string; title: string; position: string; track: string };
+
 /**  Why automation is not starting anything, as the page names it. */
 export type PausedDto = "both_stages_off" | "disk_full" | "volume_offline";
 
@@ -417,6 +422,7 @@ export type MockCommandHandlers = {
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
     keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
     recentManualSearches: () => RecentManualDto[] | Promise<RecentManualDto[]>,
+    paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
@@ -473,6 +479,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
             case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
             case "recent_manual_searches": return mockCommandHandler(mockHandlers.recentManualSearches, "recent_manual_searches", args);
+            case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);

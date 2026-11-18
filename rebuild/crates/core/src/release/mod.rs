@@ -5,6 +5,7 @@ mod columns;
 mod handle;
 pub(crate) mod list;
 mod needs_you;
+mod palette;
 mod sources;
 pub(crate) mod store;
 mod summary;
@@ -16,6 +17,7 @@ pub use list::{
     recent_manual,
 };
 pub use needs_you::{NeedsYouCounts, NeedsYouEntry, counts as needs_you_counts, needs_you};
+pub use palette::{Hit, palette};
 #[cfg(feature = "testing")]
 pub use summary::list_summaries;
 pub use summary::{
