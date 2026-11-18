@@ -29,7 +29,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | File | Tests | Fate | Milestone | Notes |
 |------|------:|------|-----------|-------|
 | `acquire-rank` | 2 | Golden | M2 | Acquisition rank ordering: coverage, then tier. **Covered:** `rank_goldens::coverage_outranks_tier_when_the_tracklist_is_known`; the seeded-store case is the store round trip plus ranking on read. |
-| `action-eligibility` | 6 | Invariant | M4 | Becomes "an action offered in the UI is one `decide` accepts", derived from the aggregate instead of pending sets. || `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
+| `action-eligibility` | 6 | Invariant | M4 | **covered:** `an_offered_action_is_one_decide_accepts` (every action `next_action` offers is accepted by `decide`; it found that "Take anyway" had no accepting input, which is now `DownloadBestAnyway`). || `activity-logging` | 9 | Scenario | M5 | Error reporting and retention become the release timeline (S6) and its compaction. The global activity log goes. |
 | `album-coverage` | 6 | Golden | M2 | Candidate coverage of the tracklist. `releasesWithFillableGap` moves to P8 (M4). **Covered:** `search_goldens::coverage_counts_tracks_with_a_file`. |
 | `auto-hunt-eligibility` | 4 | Golden | M4 | **covered:** `auto_plan::tests` (each stage acts only on its own statuses; a manual release is never fed; both stages off, a full disk and an offline volume start nothing). |
 | `auto-hunt` | 9 | Scenario | M4 | **covered:** `auto_search_only`, `auto_transfer_only`, `auto_scope_filter`, `auto_pauses_when_blocked`, `both_stages_off_starts_nothing` (auto runs at `Origin::Auto`, so user work stays ahead). |
@@ -53,7 +53,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `failed-pick-recovery` | 3 | Scenario | M3 | **covered:** `stalled_track_moves_to_next_source`, `stalled_track_fails_over_to_the_next_source`. |
 | `file-tags` | 5 | Golden | M3 | **covered:** `file_tags_goldens`, `FakeTagger` + `filing_writes_tags_and_clash_suffix_on_disk`; MME writer **deferred.** |
 | `folder-picker` | 2 | Delete | — | Native dialog through the Tauri plugin; the onboarding Vue test covers the wiring. |
-| `gap-incomplete-policy` | 2 | Scenario | M4 | Replaced by the single "wanted tracks still missing" policy (P8). |
+| `gap-incomplete-policy` | 2 | Scenario | M4 | **covered:** `a_partial_album_needs_no_opt_in_to_be_hunted`, `unticking_the_gap_replaces_dismissing_the_album` (no opt-in, dismissal or partial-mix marker; the gap is a wanted unfiled track). |
 | `gap-queue` | 3 | Scenario | M4 | **covered:** `partial_then_track_searches_then_complete` (track jobs after partial release search). |
 | `gap-readiness` | 2 | Delete | — | Tracklists arrive with the sync (P2, P5), so there is no readiness step. |
 | `gap-scout` | 3 | Scenario | M4 | **covered:** `a_missing_track_is_searched_again_after_its_wait` (background track searches run from the queue at background priority, on the stored wait). |
@@ -81,7 +81,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `mix-download` | 4 | Scenario | M3 | **covered:** `mix_from_two_candidates`. |
 | `mix-plan` | 6 | Golden | M3 | **covered:** domain `queue_mix` table tests + `mix_from_two_candidates`. |
 | `monitor` | 13 | Vue | M3 | **covered:** `TransfersPage`, release active transfers + move-on. |
-| `next-action` | 12 | Golden | M4 | Release state to next action and label. `Rollup::status` is the start. |
+| `next-action` | 12 | Golden | M4 | **covered:** `next_action::tests` (nine cases: not hunted, hunting, a ready source, below floor, retrying, an active transfer, complete, nothing wanted, no tracklist), plus the eligibility invariant. |
 | `normalize` | 5 | Golden | M2 | Name normalization for matching. **Covered:** `search_goldens::{discogs_suffix, normalize_for_matching}`, `search_props`. |
 | `packaged-data-dir` | 7 | Scenario | M6 | Data directory and health in the packaged smoke test. `.env` writing goes. |
 | `paths-events` | 5 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals` (volumes gate before fail-over). |
@@ -96,8 +96,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `releases-list` | 5 | Store | M1 | Paged list query with filters. |
 | `repoint-library-root` | 2 | Scenario | M5 | Repoint the library root from Settings. |
 | `resolution` | 28 | Golden | M2 | Contested, incomplete, expected file count, resolution columns. **Covered:** `rank_goldens::{expected_file_count_and_incomplete, contested_*, the_release_track_count_*, comparison_columns_*}`. The comparison screen is **covered:** `a_contested_release_compares_distinct_sources`, Vue "compares a contested release's candidates side by side". Mix plans and recommendations need downloads (M3); `tracklistOf`/`readStoredTracklist` are the Discogs adapter's (M1). |
-| `retry-escalation-api` | 6 | Scenario | M4 | Retry and escalation from the UI. |
-| `retry-escalation-pipeline` | 6 | Scenario | M4 | Exhausted retries re-search (P8). |
+| `retry-escalation-api` | 6 | Scenario | M4 | **covered:** `retry_escalation_api` ("Try now" on one release), `bulk_retry` (the filter's releases and only those), both through the IPC-level commands. |
+| `retry-escalation-pipeline` | 6 | Scenario | M4 | **covered:** `retry_escalation_pipeline` (the budget runs out, the release is searched again, and history records `RetriesExhausted`). |
 | `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. Rebuild searches do not fail; they wait for the engine. **Covered:** Vue "says why a queued search is waiting". |
 | `search-mode` | 3 | Vue | M5 | Release or track mode in manual search. |
 | `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer **covered:** `remembered_query_comes_first`. |
@@ -194,9 +194,9 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 10.2 Automatic retry with growing backoff, for download errors only | `retry_backs_off_per_track`, `retry::the_ladder_doubles_then_caps_at_a_day` | Scenario + Golden | M4 | **covered:** the wait is stored on the track (30 min doubling to a day, five tries), so a restart keeps it; a search error is not retried. |
 | 10.3 Retrying failures shown with attempt and next try | `HandlingView` | Vue | M4 | planned (the data is in the view: `Track::retry`) |
 | 10.4 Exhausted retries re-search the release | `exhausted_retries_research` | Scenario | M4 | **covered:** the last try queues one fresh release search and records `RetriesExhausted` on the timeline. |
-| 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | planned |
+| 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | **covered:** the filter's releases with a waiting retry are retried, and a release with no failure is untouched. |
 | 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup`, `lists each lane that has something, with its count and what it means`, `shows only the badge count in the header, since that is what asks for a decision` | Store + Vue | M4 | **covered:** one read feeds the page, the rail badge and the lane counts; the badge counts decisions only, and "Not found yet" says it is not counted. |
-| 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |
+| 11.2 Lane actions offered only when valid | `an_offered_action_is_one_decide_accepts`, `next_action::tests` | Invariant | M4 | **covered:** a release-level action is derived by one function and the invariant proves `decide` accepts it. Per-lane row actions (take anyway from the lane) reuse `TakeAnyway`, which the same invariant covers. |
 | 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete`, `a_missing_track_is_searched_again_after_its_wait`, `the_wait_survives_a_restart`, `search_now_runs_while_the_track_waits` | Scenario | M4 | **covered:** a release search queues the gaps, a miss waits longer each time on the stored instant (restart included), and the user's Search now skips the wait. |
 | 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting`, `taking_a_below_floor_copy_clears_the_lane`, `a_track_not_found_yet_does_not_ring_the_badge` | Scenario | M4 | **covered:** the lane lists the track while the hunt goes on, taking the copy clears it, and "not found yet" never rings the badge. |
 | 12.3 Per-track progress visible on the release page | `says what a missing track's hunt and retry are doing, and offers Search now` | Vue | M4 | **covered:** the row shows searched-N/waiting and retry-N-of-5/next-try, "gave up" when the budget is spent, and offers Search now on a waiting track. |

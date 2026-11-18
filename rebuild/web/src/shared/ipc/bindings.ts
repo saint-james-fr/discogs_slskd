@@ -28,6 +28,10 @@ export const commands = {
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	/**  Everything that asks for a person. */
 	getNeedsYou: (options?: InvokeOptions) => __TAURI_INVOKE<NeedsYouView>("get_needs_you", undefined, options),
+	/**  "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1). */
+	retryRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("retry_release", { releaseId }, options),
+	/**  "Retry these": every release under the filter with a track waiting for another try (10.5). */
+	retryMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("retry_matching", { request }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
 	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
@@ -327,6 +331,8 @@ export type MockCommandHandlers = {
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
+    retryRelease: (args: { releaseId: number }) => null | Promise<null>,
+    retryMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
     connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
@@ -374,6 +380,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
+            case "retry_release": return mockCommandHandler(mockHandlers.retryRelease, "retry_release", args);
+            case "retry_matching": return mockCommandHandler(mockHandlers.retryMatching, "retry_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
             case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);

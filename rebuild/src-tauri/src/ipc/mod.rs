@@ -64,6 +64,8 @@ pub fn builder() -> Builder<Wry> {
             release::search_track_now,
             release::hunt_matching,
             needs_you::get_needs_you,
+            release::retry_release,
+            release::retry_matching,
             settings::get_settings,
             settings::save_folders,
             settings::connect_discogs,

@@ -175,6 +175,31 @@ pub(crate) fn huntable(conn: &Connection, query: &ListQuery) -> Result<Vec<Relea
     Ok(ids)
 }
 
+/// Releases under the filters (paging aside) that have a track waiting for another automatic try: what "retry
+/// these" applies to (10.5). A release with a retryable track is, by construction, one whose download failed.
+pub(crate) fn retryable(
+    conn: &Connection,
+    query: &ListQuery,
+) -> Result<Vec<ReleaseId>, StoreError> {
+    // The retry predicate joins the WHERE list itself, so the filter's `?` placeholders keep their order and the
+    // attempt bound is bound last.
+    let mut filter = Filter::of(query, &[]);
+    filter.add(
+        "r.id IN (SELECT t.release_id FROM tracks t
+                  WHERE t.retry_next_try_at IS NOT NULL AND t.retry_attempts < ?)",
+        [Param::Int(i64::from(domain::TrackRetry::MAX_ATTEMPTS))],
+    );
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT r.id FROM releases r {} ORDER BY {}",
+        filter.where_clause(),
+        order_by(query.sort)
+    ))?;
+    let ids = statement
+        .query_map(filter.params().as_slice(), |row| row.get(0).map(ReleaseId))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
+}
+
 /// Releases the auto stages see: the filter's rows (paging aside), with the status and scope `plan` decides on.
 pub(crate) fn auto_scoped(
     conn: &Connection,

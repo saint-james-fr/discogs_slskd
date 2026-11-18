@@ -772,6 +772,62 @@ impl User<'_> {
         )
     }
 
+    /// "Try now" on one release: queue the best source again, whatever wait its tracks were on (10.1).
+    pub fn retry_release(self, release: ReleaseId) -> Result<(), HandleError> {
+        let world = self.world;
+        let before = world.history_by_release();
+        let result = world.runtime.block_on(world.app.retry_release(release));
+        let outcome = match &result {
+            Ok(()) => "ok".to_owned(),
+            Err(error) => format!("refused: {error}"),
+        };
+        world.timeline.record(
+            world.clock.now(),
+            "user",
+            format!("retry release {} → {outcome}", release.0),
+        );
+        let after = world.history_by_release();
+        let committed = after.get(&release) != before.get(&release);
+        world.check_notices(release, committed);
+        result
+    }
+
+    /// "Retry these" over the library filter (10.5). Returns how many retries started.
+    pub fn retry_matching(self, query: ListQuery) -> Result<u32, HandleError> {
+        let world = self.world;
+        let before = world.history_by_release();
+        let label = format!("retry matching {query:?}");
+        let result = world.runtime.block_on(world.app.retry_matching(query));
+        let outcome = match &result {
+            Ok(started) => format!("started {started}"),
+            Err(error) => format!("refused: {error}"),
+        };
+        world
+            .timeline
+            .record(world.clock.now(), "user", format!("{label} → {outcome}"));
+        let after = world.history_by_release();
+        let committed: BTreeSet<ReleaseId> = after
+            .iter()
+            .filter(|(release, rows)| before.get(*release) != Some(*rows))
+            .map(|(release, _)| *release)
+            .collect();
+        let announced: BTreeSet<ReleaseId> = world
+            .drain_notices()
+            .into_iter()
+            .filter_map(|notice| match notice {
+                Notice::ReleaseChanged(release) => Some(release),
+                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+            })
+            .collect();
+        assert_eq!(
+            announced,
+            committed,
+            "each retried release announces itself once\n{}",
+            world.timeline.render()
+        );
+        result
+    }
+
     /// "Hunt these" over the library filter. Returns how many hunts started; each announces its release.
     pub fn hunt_matching(self, query: ListQuery) -> Result<u32, HandleError> {
         let world = self.world;

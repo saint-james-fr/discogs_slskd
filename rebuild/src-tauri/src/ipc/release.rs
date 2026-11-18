@@ -249,6 +249,26 @@ pub(super) async fn search_track_now(
         .await?)
 }
 
+/// "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1).
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn retry_release(
+    app: State<'_, App>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    Ok(app.retry_release(ReleaseId(i64::from(release_id))).await?)
+}
+
+/// "Retry these": every release under the filter with a track waiting for another try (10.5).
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn retry_matching(
+    app: State<'_, App>,
+    request: ListRequest,
+) -> Result<u32, CommandError> {
+    Ok(app.retry_matching(list_query(request)?).await?)
+}
+
 /// "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started.
 #[tauri::command]
 #[specta::specta]
