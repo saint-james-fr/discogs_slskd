@@ -40,6 +40,16 @@ export const commands = {
 	 *  a release the library already holds.
 	 */
 	repickManualRelease: (release: number, discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("repick_manual_release", { release, discogsRelease }, options),
+	/**
+	 *  Asks Soulseek for the typed words and returns what it answered, ranked. **Nothing is written**: no release exists
+	 *  until one is picked (P6).
+	 */
+	lookupSoulseek: (words: string, mode: string, options?: InvokeOptions) => __TAURI_INVOKE<LookupDto>("lookup_soulseek", { words, mode }, options),
+	/**
+	 *  Picks one suggestion: it becomes an "Other" release whose tracklist is the folder's own files. No Discogs call,
+	 *  so this works with Discogs disconnected (P6). Returns the release to open.
+	 */
+	pickSuggestion: (words: string, mode: string, rank: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("pick_suggestion", { words, mode, rank }, options),
 	/**  Releases and tracks matching the typed words, best first. */
 	paletteHits: (text: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PaletteHitDto[]>("palette_hits", { text, limit }, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
@@ -326,6 +336,15 @@ export type ListRequest = {
 	limit: number,
 };
 
+/**  What a typed search found on Soulseek. */
+export type LookupDto = {
+	/**  The words actually sent, whitespace collapsed. */
+	query: string,
+	suggestions: SuggestionDto[],
+	/**  Answers hidden because their size contradicted their quality, so "nothing found" can say why. */
+	hidden: number,
+};
+
 /**  One Discogs search hit, as the manual search page lists it. */
 export type MatchDto = {
 	/**  Discogs release ids are small enough for u32 (Specta refuses i64 in DTOs). */
@@ -374,6 +393,12 @@ export type PaletteHitDto = { kind: "release"; release: number; artist: string; 
 
 /**  Why automation is not starting anything, as the page names it. */
 export type PausedDto = "both_stages_off" | "disk_full" | "volume_offline";
+
+export type PickedTrackDto = {
+	position: string,
+	title: string,
+	durationSeconds: number | null,
+};
 
 export type PortCheckDto = {
 	port: number,
@@ -517,6 +542,25 @@ export type StoppedDto = {
 	failures: string[],
 };
 
+/**  One suggestion, as the manual search page lists it: the peer's folder, what it holds, and how it ranks. */
+export type SuggestionDto = {
+	rank: number,
+	peer: string,
+	directory: string,
+	/**  The folder's own name (or the file's, in track mode), before any catalog named it. */
+	name: string,
+	tier: string,
+	check: string,
+	/**  How many files it holds, which is all the page can honestly say without a tracklist. */
+	files: number,
+	flaggedFiles: number,
+	/**  Short against the folders that answered the same search. A guess, and said as one. */
+	incomplete: boolean,
+	freeSlot: boolean,
+	/**  The tracks a pick would make, so the page can show them before anything is written. */
+	tracks: PickedTrackDto[],
+};
+
 /**  One timeline row: a whole entry, or a run of old attempts standing in for itself. */
 export type TimelineRowDto = { kind: "entry"; 
 /**  Milliseconds since the Unix epoch. */
@@ -596,6 +640,8 @@ export type MockCommandHandlers = {
     keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
     recentManualSearches: () => RecentManualDto[] | Promise<RecentManualDto[]>,
     repickManualRelease: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
+    lookupSoulseek: (args: { words: string; mode: string }) => LookupDto | Promise<LookupDto>,
+    pickSuggestion: (args: { words: string; mode: string; rank: number }) => number | Promise<number>,
     paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
@@ -668,6 +714,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
             case "recent_manual_searches": return mockCommandHandler(mockHandlers.recentManualSearches, "recent_manual_searches", args);
             case "repick_manual_release": return mockCommandHandler(mockHandlers.repickManualRelease, "repick_manual_release", args);
+            case "lookup_soulseek": return mockCommandHandler(mockHandlers.lookupSoulseek, "lookup_soulseek", args);
+            case "pick_suggestion": return mockCommandHandler(mockHandlers.pickSuggestion, "pick_suggestion", args);
             case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);

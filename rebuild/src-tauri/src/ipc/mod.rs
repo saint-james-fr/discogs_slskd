@@ -79,6 +79,8 @@ pub fn builder() -> Builder<Wry> {
             manual::keep_manual_release,
             manual::recent_manual_searches,
             manual::repick_manual_release,
+            manual::lookup_soulseek,
+            manual::pick_suggestion,
             palette::palette_hits,
             auto::get_auto,
             diagnostics::get_statistics,

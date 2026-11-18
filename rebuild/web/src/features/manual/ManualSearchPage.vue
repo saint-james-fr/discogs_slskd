@@ -1,19 +1,29 @@
 <script setup lang="ts">
-import { useMutation, useQuery } from "@tanstack/vue-query";
+/**
+ * Manual search (P6): the typed words go to **Soulseek**, and what comes back is ranked by the same engine the
+ * collection hunts use. Nothing here involves Discogs until the user wants a catalog to go with the folder — the
+ * link is optional and comes later, so this page works with Discogs disconnected.
+ *
+ * The screen is built around one idea from the brainstorm: a manual search answers "what does the network have for
+ * these words", which is a question about peers, not about the collection. So there is no Discogs box, no "add to
+ * collection", and nothing is written until a suggestion is picked.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 
-import { settingsQuery } from "@/app/queries";
-import { commands, errorMessage, type MatchDto } from "@/shared/ipc";
+import { commands, errorMessage, type LookupDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
-import { canSearch, type SearchMode, readStoredMode, searchWords, storeMode } from "./manual-mode";
+import { canSearch, readStoredMode, type SearchMode, searchWords, storeMode } from "./manual-mode";
 
 const router = useRouter();
+const client = useQueryClient();
 
 /** The mode survives a reload; a fresh window starts in release mode. */
 const mode = ref<SearchMode>(readStoredMode(typeof localStorage === "undefined" ? undefined : localStorage));
@@ -32,26 +42,25 @@ const remember = () => {
 /** The words actually sent: in track mode they include the track's title. */
 const words = computed(() => searchWords(typed.value, mode.value, track.value));
 
-const found = ref<MatchDto[]>([]);
-const searched = ref(false);
+const found = ref<LookupDto | null>(null);
 
 const search = useMutation({
-  mutationFn: () => commands.searchDiscogs(words.value, 10),
-  onSuccess: (matches) => {
-    found.value = matches;
-    searched.value = true;
+  mutationFn: () => commands.lookupSoulseek(words.value, mode.value),
+  onSuccess: (lookup) => {
+    found.value = lookup;
   },
 });
 
-const errors = computed(() => {
+const searchError = computed(() => {
   const failure = search.error.value;
   return failure ? errorMessage(failure) : undefined;
 });
 
-/** Keeping a pick opens the release it became, where it can be hunted like any other. */
+/** Picking runs the search again on the other side, so this is a few seconds of "asking Soulseek" too. */
 const keep = useMutation({
-  mutationFn: (discogs: number) => commands.keepManualRelease(discogs),
+  mutationFn: (rank: number) => commands.pickSuggestion(words.value, mode.value, rank),
   onSuccess: async (id) => {
+    await client.invalidateQueries();
     await router.push({ name: "release", params: { id } });
   },
 });
@@ -67,10 +76,27 @@ const recent = useQuery({
   queryFn: () => commands.recentManualSearches(),
 });
 
-/** Whether Discogs is connected at all, so the page says why a search would fail rather than letting it fail. */
-const settings = useQuery(settingsQuery);
+const tone = (check: string): PillTone => {
+  switch (check) {
+    case "clean":
+      return "ok";
+    case "unverified":
+      return "warn";
+    default:
+      return "bad";
+  }
+};
 
-const discogsReady = computed(() => settings.data.value?.discogsConnected ?? false);
+const checkWord = (check: string): string => {
+  switch (check) {
+    case "clean":
+      return "Sound";
+    case "unverified":
+      return "Unchecked";
+    default:
+      return "Suspect";
+  }
+};
 
 onMounted(() => {
   void recent.refetch();
@@ -79,9 +105,9 @@ onMounted(() => {
 
 <template>
   <section class="manual" aria-labelledby="manual-title">
-    <UiPageHeader title="Search Discogs" title-id="manual-title" />
-    <p v-if="settings.data.value && !discogsReady" class="note" role="status">
-      Connect Discogs in Settings to search it.
+    <UiPageHeader title="Search Soulseek" title-id="manual-title" />
+    <p class="note">
+      Ask the network for something. Nothing found here joins your collection until you pick it.
     </p>
     <form class="form" @submit.prevent="search.mutate()">
       <UiSegmentedControl
@@ -99,43 +125,61 @@ onMounted(() => {
       <UiTextField v-if="mode === 'track'" v-model="track" label="Track" size="sm" placeholder="Paper Girl" />
       <UiButton
         type="submit"
-        variant="primary"
         size="sm"
+        variant="primary"
         icon="search"
         :busy="search.isPending.value"
-        :disabled="!canSearch(typed, mode, track) || !discogsReady"
-        >Search</UiButton
+        :disabled="!canSearch(typed, mode, track)"
+        >Search Soulseek</UiButton
       >
     </form>
-    <p v-if="errors" role="alert">{{ errors }}</p>
+    <p class="note">
+      {{
+        mode === "release"
+          ? "Release mode groups answers by folder"
+          : "Track mode finds one file, even inside an album"
+      }}
+      — ranked by completeness, then your format order, with a size check on every file.
+    </p>
+    <p v-if="searchError" role="alert">{{ searchError }}</p>
     <p v-if="keepError" role="alert">{{ keepError }}</p>
 
-    <template v-if="searched">
+    <template v-if="found">
+      <p class="note" role="status">
+        {{ found.suggestions.length }}
+        {{ found.suggestions.length === 1 ? "answer" : "answers" }} for “{{ found.query }}”
+        <template v-if="found.hidden > 0"> · {{ found.hidden }} hidden by the size check </template>
+      </p>
       <UiEmptyState
-        v-if="found.length === 0"
+        v-if="found.suggestions.length === 0"
         icon="search"
         title="Nothing found"
         body="Try fewer words, or the artist's name on its own."
       />
-      <ul v-else class="results" aria-label="Discogs results">
-        <li v-for="match in found" :key="match.discogs">
-          <span class="cover">
-            <img v-if="match.thumbUrl" :src="match.thumbUrl" alt="" loading="lazy" />
-          </span>
+      <ul v-else class="results" aria-label="Soulseek results">
+        <li
+          v-for="suggestion in found.suggestions"
+          :key="`${suggestion.peer}-${suggestion.directory}-${String(suggestion.rank)}`"
+        >
+          <span class="rank">#{{ suggestion.rank }}</span>
           <span class="rec">
-            <span class="rec-title"
-              ><strong>{{ match.artist }}</strong> — {{ match.title }}</span
-            >
-            <span class="rec-meta">{{
-              [match.year, match.label, match.format, match.catalogNumber].filter(Boolean).join(" · ")
-            }}</span>
+            <span class="rec-title">{{ suggestion.name }}</span>
+            <span class="rec-meta">
+              {{ suggestion.peer }} · {{ suggestion.files }} files ·
+              {{ suggestion.tier.toUpperCase().replace("_", " ") }}
+              <template v-if="suggestion.incomplete"> · may be short</template>
+              <template v-if="suggestion.flaggedFiles > 0">
+                · {{ suggestion.flaggedFiles }} flagged
+              </template>
+            </span>
           </span>
+          <UiPill :tone="tone(suggestion.check)">{{ checkWord(suggestion.check) }}</UiPill>
           <UiButton
             size="sm"
             :busy="keep.isPending.value"
             :disabled="keep.isPending.value"
-            @click="keep.mutate(match.discogs)"
-            >Keep</UiButton
+            @click="keep.mutate(suggestion.rank)"
+            >This one</UiButton
           >
         </li>
       </ul>
@@ -145,7 +189,7 @@ onMounted(() => {
       <h2 id="earlier-title">Earlier searches</h2>
       <ul class="results" aria-labelledby="earlier-title">
         <li v-for="entry in recent.data.value" :key="entry.release">
-          <span class="cover" aria-hidden="true" />
+          <span class="rank" aria-hidden="true" />
           <span class="rec">
             <RouterLink class="rec-title" :to="{ name: 'release', params: { id: entry.release } }"
               ><strong>{{ entry.artist }}</strong> — {{ entry.title }}</RouterLink
@@ -179,6 +223,8 @@ onMounted(() => {
 }
 
 .results {
+  display: grid;
+  gap: var(--space-2xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -186,7 +232,7 @@ onMounted(() => {
 
 .results li {
   display: grid;
-  grid-template-columns: var(--size-row) minmax(0, 1fr) 6rem;
+  grid-template-columns: 3rem minmax(0, 1fr) 6rem 6rem;
   align-items: center;
   gap: var(--space-md);
   min-height: var(--size-row);
@@ -197,20 +243,10 @@ onMounted(() => {
   border-block-start: 1px solid var(--color-line);
 }
 
-.cover {
-  display: block;
-  width: var(--size-row);
-  height: var(--size-row);
-  border-radius: var(--radius-sm);
-  background: var(--color-panel-2);
-}
-
-.cover img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
+.rank {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+  font-variant-numeric: tabular-nums;
 }
 
 .rec {
@@ -222,8 +258,8 @@ onMounted(() => {
 .rec-title,
 .rec-meta {
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rec-title {

@@ -286,6 +286,64 @@ impl World {
         User::new(self)
     }
 
+    /// P6's manual search: the typed words go to Soulseek, and what comes back is ranked by the shared engine.
+    ///
+    /// The lookup waits on the app's clock while slskd finishes, and a `ManualClock` only moves when told. Rather
+    /// than sleeping, the lookup future is polled in a loop that advances the clock one second per turn: the same
+    /// wait the app performs, resolved deterministically.
+    pub fn lookup(
+        &mut self,
+        words: &str,
+        mode: domain::lookup::LookupMode,
+    ) -> domain::lookup::Lookup {
+        let found = self.block_on_lookup(words, mode).expect("a lookup");
+        self.timeline.record(
+            self.now(),
+            "user",
+            format!(
+                "looked up {words:?} in {mode:?} mode → {} suggestions",
+                found.suggestions.len()
+            ),
+        );
+        found
+    }
+
+    /// A lookup that is expected to fail: the reason, as the page would show it.
+    pub fn lookup_error(&mut self, words: &str, mode: domain::lookup::LookupMode) -> String {
+        let failure = self
+            .block_on_lookup(words, mode)
+            .expect_err("a lookup that should have failed");
+        self.timeline.record(
+            self.now(),
+            "user",
+            format!("lookup {words:?} → refused: {failure}"),
+        );
+        failure
+    }
+
+    /// Picks a lookup's suggestion: it becomes an "Other" release built from the folder's own file names.
+    pub fn pick_suggestion(&mut self, suggestion: &domain::lookup::Suggestion) -> ReleaseId {
+        let tracks = domain::lookup::tracklist_of(&suggestion.files);
+        let before = self.history_rows();
+        let app = self.app.clone();
+        let suggestion = suggestion.clone();
+        let id = self
+            .runtime
+            .block_on(app.pick_suggestion(&suggestion, tracks))
+            .expect("picking a suggestion");
+        self.timeline.record(
+            self.now(),
+            "user",
+            format!(
+                "picked {} from {} → release {}",
+                suggestion.name, suggestion.peer.0, id.0
+            ),
+        );
+        let committed = self.history_rows() > before;
+        self.check_notices(id, committed);
+        id
+    }
+
     /// A manual search as the user types it: what Discogs matches, through the app's own command path.
     pub fn search_discogs(&mut self, query: &str) -> Vec<domain::DiscogsMatch> {
         let found = self
@@ -698,6 +756,22 @@ impl World {
     }
 
     /// Takes every notice sent since the last check and records it, in order.
+    /// Runs a lookup to completion. The fake finishes its search on the first poll, so the lookup's own wait never
+    /// has to resolve: if a scripted peer does hold a search open, the answer is "it never finished", which is what a
+    /// test that scripted that wants to see.
+    pub(crate) fn block_on_lookup(
+        &mut self,
+        words: &str,
+        mode: domain::lookup::LookupMode,
+    ) -> Result<domain::lookup::Lookup, String> {
+        let app = self.app.clone();
+        let slskd = Arc::clone(&self.slskd);
+        let words = words.to_owned();
+        self.runtime
+            .block_on(app.lookup(&*slskd, &words, mode))
+            .map_err(|error| error.to_string())
+    }
+
     pub(crate) fn drain_notices(&mut self) -> Vec<Notice> {
         let mut sent = Vec::new();
         while let Ok(notice) = self.notices.try_recv() {

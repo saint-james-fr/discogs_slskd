@@ -8,9 +8,9 @@ use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{
     retries_exhausted, search_finished, search_jobs, search_track_now, stop_hunt,
 };
-use crate::input::{FetchedRelease, Input, ListedRelease};
+use crate::input::{FetchedRelease, FetchedTrack, Input, ListedRelease, PickedFolder};
 use crate::release::{HuntState, Release, Scope, Track, TrackOutcome};
-use crate::source::FoundBy;
+use crate::source::{FoundBy, Source};
 use crate::values::{DiscogsId, Position};
 
 /// All acquisition rules. Pure: the same release, input and context always give the same decision.
@@ -24,6 +24,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
         Input::ManualRelease(fetched) => manual_release(release, &fetched),
+        Input::PickedFolder(picked) => picked_folder(release, &picked, ctx),
         Input::RetriesExhausted { position } => retries_exhausted(release, &position),
         Input::DownloadBest => download_best(release, ctx),
         Input::DownloadBestAnyway => download_best_anyway(release, ctx),
@@ -80,16 +81,34 @@ fn check_discogs(release: &Release, incoming: DiscogsId) -> Result<(), Rejected>
 }
 
 fn check_tracklist(fetched: &FetchedRelease) -> Result<(), Rejected> {
+    check_positions(&fetched.tracks)
+}
+
+/// No blank position, no position twice. Read from a file list this can happen: two files whose names read as the
+/// same track number.
+fn check_positions<T: Positioned>(tracks: &[T]) -> Result<(), Rejected> {
     let mut seen = HashSet::new();
-    for track in &fetched.tracks {
-        if track.position.0.trim().is_empty() {
+    for track in tracks {
+        let position = track.position();
+        if position.0.trim().is_empty() {
             return Err(Rejected::BlankPosition);
         }
-        if !seen.insert(&track.position) {
-            return Err(Rejected::DuplicatePosition(track.position.clone()));
+        if !seen.insert(position) {
+            return Err(Rejected::DuplicatePosition(position.clone()));
         }
     }
     Ok(())
+}
+
+/// What both a Discogs tracklist and a picked folder's file list have in common for the position check.
+trait Positioned {
+    fn position(&self) -> &Position;
+}
+
+impl Positioned for FetchedTrack {
+    fn position(&self) -> &Position {
+        &self.position
+    }
 }
 
 /// A collection or wantlist page names the release. Until its tracklist arrives, every listing asks for it again:
@@ -263,6 +282,109 @@ fn set_track_wanted(
             position: position.clone(),
             wanted,
         }],
+    })
+}
+
+/// Manual search picked a **peer's folder** (P6), with no catalog naming it. The folder's file names become the
+/// tracklist, the folder becomes the release's only source, and the credit is read off the folder name. Nothing is
+/// downloaded: the release is `NotHunted` until the user hunts or takes the source, exactly like a Discogs pick.
+///
+/// Linking Discogs afterwards goes through `manual_release`, which fills in the catalog and tracklist and keeps the
+/// tracks already here (including anything filed, and the source).
+fn picked_folder(
+    release: &Release,
+    picked: &PickedFolder,
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    let mut next = release.clone();
+    if release.discogs.is_none() && release.tracks.is_empty() {
+        next.scope = Scope::Other;
+    }
+    // A picked folder is a *release* the user chose: name it from the folder, since no catalog has.
+    if picked.title.trim().is_empty() {
+        return Err(Rejected::BlankPosition);
+    }
+    let title = picked.title.trim();
+    if picked.artist.trim().is_empty() {
+        title.clone_into(&mut next.catalog.title);
+    } else {
+        picked.artist.trim().clone_into(&mut next.catalog.artist);
+        title.clone_into(&mut next.catalog.title);
+    }
+    // The format it was shared in, which is what the tags will be written from if no Discogs link ever comes (P10).
+    if next.catalog.format.is_none()
+        && let Some(first) = picked.source.files.first()
+    {
+        next.catalog.format = Some(first.extension.to_uppercase());
+    }
+
+    check_positions(&picked.tracks)?;
+    let mut added = Vec::new();
+    let mut tracks = Vec::with_capacity(picked.tracks.len());
+    for incoming in &picked.tracks {
+        if let Some(existing) = next.track(&incoming.position) {
+            tracks.push(Track {
+                title: incoming.title.clone(),
+                duration: incoming.duration,
+                ..existing.clone()
+            });
+        } else {
+            added.push(incoming.position.clone());
+            tracks.push(Track {
+                position: incoming.position.clone(),
+                title: incoming.title.clone(),
+                duration: incoming.duration,
+                wanted: true,
+                outcome: TrackOutcome::Missing,
+                query_memory: None,
+                hunt: None,
+                retry: None,
+            });
+        }
+    }
+    next.tracks = tracks;
+    next.tracklist_fetched = true;
+
+    // The picked folder is the release's source, so "Download" is one click away rather than a fresh hunt.
+    let source = Source {
+        found_by: FoundBy::ReleaseSearch,
+        ..picked.source.clone()
+    };
+    if !next
+        .sources
+        .iter()
+        .any(|held| held.peer == source.peer && held.directory == source.directory)
+    {
+        next.sources.push(source);
+    }
+
+    // Picking a folder is the user answering the search that just ran, so the release is now being pursued: that is
+    // what lets a stalled file fail over to the folder's other files and lets the retry ladder run (P6: "same engine
+    // as collection hunts"). No new search is queued — the picked folder *is* the answer — so the status is
+    // `CandidatesFound` and the page offers Download, one click from here.
+    let started_hunt = !next.is_hunting();
+    if started_hunt {
+        next.hunt = HuntState::Hunting { since: ctx.now };
+    }
+
+    let mut history = vec![History::TracklistFetched {
+        added,
+        removed: Vec::new(),
+    }];
+    if started_hunt {
+        history.push(History::HuntStarted);
+    }
+    // A new release is `Release::empty`, which is already `Other`, so the scope test below would stay silent — but
+    // the timeline still has to say where the release came from, and "found on Soulseek" is the first thing in it.
+    if next.scope != release.scope || release.tracks.is_empty() {
+        history.push(History::Listed { scope: next.scope });
+    }
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history,
     })
 }
 

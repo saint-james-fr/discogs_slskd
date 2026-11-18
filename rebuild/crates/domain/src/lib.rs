@@ -32,7 +32,7 @@ pub use decision::{Context, Decision, History, JobPayload, Rejected};
 pub use hunting::MAX_SOURCES;
 pub use input::{
     DiscogsMatch, FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick,
-    SearchTarget,
+    PickedFolder, SearchTarget,
 };
 pub use lookup::{
     GuessTrack, Lookup, LookupMode, Suggestion, guess_credit, lookup, lookup_query, tracklist_of,

@@ -12,6 +12,7 @@ mod filing;
 mod gap_policy;
 mod hunt;
 mod hunt_tracks;
+mod lookup;
 mod manual_search;
 mod needs_you;
 mod onboarding;

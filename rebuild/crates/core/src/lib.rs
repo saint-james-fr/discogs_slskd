@@ -11,6 +11,7 @@ pub mod engine;
 mod executor;
 pub mod jobs;
 pub mod library;
+pub mod lookup;
 pub mod manual;
 pub mod peers;
 pub mod release;

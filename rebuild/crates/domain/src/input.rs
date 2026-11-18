@@ -25,6 +25,11 @@ pub enum Input {
     /// Manual search picked a Discogs release the library does not hold (P6, story 13.1): it becomes an "Other"
     /// release with every track wanted. The auto stages never feed an "Other" release.
     ManualRelease(Box<FetchedRelease>),
+    /// Manual search picked a **peer's folder** rather than a Discogs release (P6): the picked folder's file names
+    /// become the tracklist, and the folder becomes the release's only source. No catalog has named this yet, so the
+    /// credit is read off the folder (`lookup::guess_credit`); linking Discogs afterwards is `ManualRelease`, which
+    /// keeps the tracks and sources already there.
+    PickedFolder(Box<PickedFolder>),
     /// Every automatic download retry for one track is spent: search the release again, above the floor (10.4).
     RetriesExhausted {
         position: Position,
@@ -66,6 +71,19 @@ pub struct MixPick {
     pub position: Position,
     pub peer: PeerName,
     pub remote_path: String,
+}
+
+/// What a manual search found on the network, before any catalog has named it (P6). Picking it makes a release
+/// whose tracklist is the folder's file names and whose only source is the folder itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickedFolder {
+    /// Read off the folder: `"Broadcast - Tender Buttons"`, or an empty artist and the leaf as the title.
+    pub artist: String,
+    pub title: String,
+    /// The folder, with the files it holds. This is the release's first source, so downloading it is one click.
+    pub source: Source,
+    /// One track per file, in the folder's own order.
+    pub tracks: Vec<FetchedTrack>,
 }
 
 /// What one search found, already matched to the release (`search::best_match`) but not yet size-checked.

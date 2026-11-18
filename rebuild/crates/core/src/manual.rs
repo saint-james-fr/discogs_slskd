@@ -80,8 +80,7 @@ impl App {
     }
 
     /// "Not the release you meant?" (13.3): replaces the release's catalog and tracklist with another Discogs
-    /// release, through `decide`, so filed tracks survive and the timeline says what happened.
-    ///
+    /// release, through `decide`, so filed tracks survive and the timeline says what happened.    ///
     /// A release the library already holds is not merged into this one — that would give the app two rows for one
     /// Discogs release. The caller opens the row it already had instead, which is why this returns the id to open.
     pub async fn repick_manual_release(
@@ -112,5 +111,51 @@ impl App {
 impl From<crate::secrets::SecretError> for ManualError {
     fn from(error: crate::secrets::SecretError) -> Self {
         Self::Discogs(DiscogsError::Unreachable(error.to_string()))
+    }
+}
+
+impl App {
+    /// Picks one of a lookup's suggestions (P6): the folder becomes an "Other" release whose tracklist is its own
+    /// file names. No Discogs call is made — the link is optional and comes later — so this works with Discogs
+    /// disconnected, which is the point of searching Soulseek first.
+    pub async fn pick_suggestion(
+        &self,
+        suggestion: &domain::lookup::Suggestion,
+        tracks: Vec<domain::lookup::GuessTrack>,
+    ) -> Result<domain::ReleaseId, ManualError> {
+        let (artist, title) = domain::lookup::guess_credit(&suggestion.directory);
+        let id = self
+            .writer()
+            .call(move |conn| crate::release::store::create_empty_release(conn))
+            .await
+            .map_err(StoreError::from)??;
+        let picked = domain::PickedFolder {
+            artist,
+            title,
+            source: domain::Source {
+                peer: suggestion.peer.clone(),
+                directory: suggestion.directory.clone(),
+                files: suggestion.files.clone(),
+                free_slot: suggestion.free_slot,
+                upload_speed: suggestion.upload_speed,
+                queue_length: suggestion.queue_length,
+                match_score: suggestion.match_score,
+                found_by: domain::FoundBy::ReleaseSearch,
+                rejected_at: None,
+            },
+            tracks: tracks
+                .into_iter()
+                .map(|track| domain::FetchedTrack {
+                    position: domain::Position(track.position),
+                    title: track.title,
+                    duration: track
+                        .duration_secs
+                        .map(|secs| std::time::Duration::from_secs(u64::from(secs))),
+                })
+                .collect(),
+        };
+        self.handle(id, Input::PickedFolder(Box::new(picked)), Origin::User)
+            .await?;
+        Ok(id)
     }
 }

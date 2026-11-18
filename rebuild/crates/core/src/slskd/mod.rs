@@ -6,6 +6,7 @@ mod payload;
 mod transfer_state;
 
 use std::fmt;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -121,6 +122,36 @@ impl SearchId {
     pub fn new(job: JobId, attempt: u32, rung: u16) -> Self {
         let job = job.0.cast_unsigned() & 0xFFFF_FFFF_FFFF;
         Self(format!("{attempt:08x}-{rung:04x}-4000-8000-{job:012x}"))
+    }
+
+    /// A search that belongs to no job: a manual lookup, which runs while the user waits rather than in the queue.
+    /// The bytes are random so two lookups (or a crash and a retry) can never collide on an id slskd still holds.
+    pub fn fresh() -> Self {
+        let mut bytes = [0_u8; 16];
+        if getrandom::fill(&mut bytes).is_err() {
+            // The OS random source is the only thing that can fail here. A process-local counter still separates two
+            // lookups; a collision would only make slskd refuse to start the second, which the caller reports.
+            static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            bytes[..8].copy_from_slice(&count.to_le_bytes());
+        }
+        // A version 4 GUID, which is what slskd's route validates.
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let hex = |slice: &[u8]| {
+            slice.iter().fold(String::new(), |mut out, byte| {
+                let _ = write!(out, "{byte:02x}");
+                out
+            })
+        };
+        Self(format!(
+            "{}-{}-{}-{}-{}",
+            hex(&bytes[..4]),
+            hex(&bytes[4..6]),
+            hex(&bytes[6..8]),
+            hex(&bytes[8..10]),
+            hex(&bytes[10..])
+        ))
     }
 
     pub fn as_str(&self) -> &str {

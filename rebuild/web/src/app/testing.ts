@@ -200,6 +200,8 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getDiagnostics: () => ({ ok: true, checks: [], jobs: [] }),
     cancelTransfers: () => null,
     searchDiscogs: () => [],
+    lookupSoulseek: () => ({ query: "", suggestions: [], hidden: 0 }),
+    pickSuggestion: () => 1,
     recentManualSearches: () => [],
     paletteHits: () => [],
     ...handlers,

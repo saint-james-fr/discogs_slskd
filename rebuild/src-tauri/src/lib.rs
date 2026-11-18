@@ -43,7 +43,7 @@ use tracing_subscriber::EnvFilter;
 /// The Discogs adapter commands and jobs share. Scratch never reaches the real Discogs.
 pub(crate) use mode::AppDiscogs;
 /// How "use my own slskd" reaches an address, and the listen-port check. Scratch fakes both.
-pub(crate) use mode::{AppConnect, PortChecker};
+pub(crate) use mode::{AppConnect, AppEngine, PortChecker};
 
 /// Root of every long-lived task; cancelled when the app exits.
 #[derive(Debug, Default)]
@@ -133,6 +133,8 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let discogs = Arc::new(mode::discogs(clock)?);
     handle.manage(Arc::clone(&discogs));
     let engine = Arc::new(mode::engine());
+    // Managed so a manual lookup can ask Soulseek while the user waits: it runs outside the job queue.
+    handle.manage(Arc::clone(&engine));
     handle.manage(mode::connect(&engine));
     handle.manage(PortChecker::new());
     let executor = Arc::new(Executor::new(
@@ -247,7 +249,7 @@ async fn run_auto(app: App, cancel: CancellationToken) {
 async fn run_jobs(
     app: App,
     discogs: Arc<AppDiscogs>,
-    executor: Arc<Executor<AppDiscogs, mode::AppEngine>>,
+    executor: Arc<Executor<AppDiscogs, AppEngine>>,
     data_dir: PathBuf,
     cancel: CancellationToken,
 ) {

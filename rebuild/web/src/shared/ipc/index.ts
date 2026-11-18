@@ -13,6 +13,7 @@ export type {
   MatchDto,
   PaletteHitDto,
   ListRequest,
+  LookupDto,
   AutoView,
   HandlingRow,
   PausedDto,
@@ -31,6 +32,7 @@ export type {
   SortDto,
   StatusDto,
   StoppedDto,
+  SuggestionDto,
   TrackRow,
   TransferStateDto,
 } from "./bindings";

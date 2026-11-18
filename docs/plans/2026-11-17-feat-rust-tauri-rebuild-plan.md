@@ -719,7 +719,7 @@ stopping the engine ends the connection peers dial, which is a different intent 
 
 | Gap | What the draft wants | Why it is not a UI fix |
 |-----|----------------------|------------------------|
-| Search asks Discogs, not Soulseek (P6 decision, draft 08, M5-U1) | P6: *"The manual search page searches Soulseek only"*; Discogs only labels what comes back; results group by folder (release mode) or file (track mode) and rank in the shared engine. | Needs a typed query against Soulseek not tied to a release, plus a candidate view that exists before a release row does — and the failover-from-results behaviour P6 specifies has nothing to act on today. |
+| ~~Search asks Discogs, not Soulseek~~ | **Closed in M5**, the same day: `domain::lookup` (grouping, S2, completeness, ranking, tracklist from file names), `App::lookup` (asks slskd outside the queue, writes nothing), `Input::PickedFolder` (a pick becomes an "Other" release, and starts the pursuit so failover and retries apply), and the rewritten page. | M5 |
 | Diagnostics is the doctor, not the live activity page (draft 09) | A live account — batches by wave, the searches running now, what happened, cancel per batch. | The job queue can feed it, but the read model and the per-batch cancel do not exist yet; it lands with the transfer telemetry. |
 
 ---
