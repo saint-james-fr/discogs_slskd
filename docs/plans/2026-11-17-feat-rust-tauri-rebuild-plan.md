@@ -724,6 +724,167 @@ stopping the engine ends the connection peers dial, which is a different intent 
 
 ---
 
+## Implementation Units — M6 (Migration, packaging, cut-over)
+
+Planned 2026-11-19, when M5 closed. Authority: the milestone table's M6 row, the acceptance list (whole rebuild),
+the four M3 deferrals in `rebuild/docs/2026-11-17-m3-review.md`, the M5 review's deferral table, and the open rows in
+`rebuild/docs/traceability.md`. Same gate as every milestone: no unit starts without its scenario, golden or Vue test
+named here, and the test is written first.
+
+**What was found when planning this, which shapes the units below.** Today's app and the rebuild disagree more than a
+schema rename would suggest:
+
+- **Legacy has no tracks.** `releases` is one row per Discogs release with a `status` string; the music on disk is
+  `library_files(path, release_id)` — a list of paths, with no position, no per-track intent and no per-track state.
+  The rebuild's whole model is the opposite (tracks first-class, `tracks` keyed by `(release_id, position)`). An import
+  therefore has to *derive* a tracklist from file paths, which is lossy and must be honest about it.
+- **The status vocabularies are disjoint.** Legacy: `not_searched`, `search_queued`, `searching`, `candidates_found`,
+  `queued`, `downloading`, `downloaded`, `no_good_match`, `failed`. Rebuild: `no_tracks`, `nothing_wanted`, `complete`,
+  `transferring`, `candidates_found`, `hunting`, `not_hunted`. There is no honest row-by-row mapping; the import maps
+  what it can (downloaded → complete, failed/no_good_match → a state the user can act on) and re-derives the rest from
+  the tracks it built.
+- **Secrets live in a `.env`**, next to the database, not in the keychain, and the rebuild reads `process.env` only
+  through `src/config.ts`. The rebuild's keychain has different keys (`DiscogsToken`, `SoulseekPassword`,
+  `BundledSlskdKey`, `ExternalSlskdKey`). Migration has to move values across, once, and never log them.
+- **`rebuild/src-tauri/tauri.conf.json` has `bundle.active: false`**, there is no ffmpeg in the rebuild at all, and
+  the tag writer is `FakeTagger`. Packaging is greenfield, not a port.
+- **Only three traceability rows are still `planned`** (2.4, 2.5 packaged smoke; 4.5 density), plus seven
+  `deferred`/`covered-with-gap` rows (S2 download-time, 8.5 ffmpeg, 9.2 queue limit, 9.3 invariant, 9.4/S7
+  reputation, 15.1 live diagnostics, 6.1 transfer speed).
+
+### M6-U1. The legacy import (`core/legacy`)
+
+- Core: a new `core::legacy` module that reads today's `app.db` **read-only** and writes through the rebuild's own
+  migration-safe path. It fills: releases (catalog, scope from `in_collection`/wantlist date, added date), the
+  tracklist derived from `library_files` paths, filed outcomes with their paths, settings (the keys that have an
+  equivalent), and the secrets moved from `.env` into the keychain. It is idempotent: running it twice changes
+  nothing the second time.
+- **The derived tracklist must be honest.** A path's file name gives a title and often a position (`01 Title.flac`).
+  Where a position cannot be read, the file's own order is used and the release is marked as having a guessed
+  tracklist, which the release page can say. Nothing is invented to make a release look complete.
+- Fixtures: a small legacy `app.db` built by a script from today's schema (`rebuild/scripts/make-legacy-fixture.ts` or
+  a committed binary fixture generated once), so the import is tested against the real schema rather than a
+  hand-written approximation.
+- **Done when:** `legacy_import_brings_the_collection_across`, `legacy_import_is_idempotent`,
+  `legacy_import_derives_tracks_from_library_paths`, `legacy_import_moves_secrets_to_the_keychain`,
+  `legacy_import_leaves_the_legacy_file_untouched` pass, and the imported store passes the doctor's checks
+  (`doctor::health`) with no finding.
+
+### M6-U2. S7 peer reputation, shown and ranked (M3 deferral)
+
+- Store: remember the signals the app already computes — a peer that refused as a non-sharer, one that went offline
+  mid-transfer, one whose queue expired. `peer_offline_skips` and non-sharer memory exist; this adds the *ranking*
+  and the *display*.
+- Domain: `rank_sources` already sorts suspect/skipped peers; a reputation score joins that sort, with goldens for
+  "a peer that burned its queue ranks below one that did not".
+- Vue: the peer name in the candidates table is toned by reputation, with a tooltip saying why.
+- **Done when:** `a_peer_that_burned_its_queue_ranks_lower`, `reputation_goldens`, and Vue "tones a peer name by its
+  record" pass, and rows 9.4 / S7 are covered.
+
+### M6-U3. The ffmpeg probe: post-download S2 and the transcode verdict (two M3 deferrals)
+
+One probe serves both, which is why they land together.
+
+- Core: a `Ffmpeg` port (like `Slskd`) that asks ffprobe for a file's real duration and codec. The bundled binary's
+  path comes from the same per-target sidecar directory packaging uses (M6-U6), so the app never needs ffmpeg on PATH.
+- S2 at filing: a downloaded file whose real duration contradicts its claimed quality is failed before it is filed,
+  with `FailureReason::SizeCheck` — the same rule the search already applies, now enforced on the bytes that arrived.
+- Verdict: a suspect lossless file is probed for its true codec; a FLAC that decodes to a lossy source is flagged, and
+  the optional transcode check can be turned on in settings.
+- **Done when:** `a_file_that_lies_about_its_length_is_not_filed`, `a_transcoded_flac_is_flagged`,
+  `the_probe_is_optional_and_off_by_default` pass, and rows S2 (download-time) and 8.5 are covered.
+
+### M6-U4. The production tag writer (M3 deferral)
+
+- Core: a real writer behind the existing `Tagger` trait, covering what the app actually files — FLAC (Vorbis
+  comments), MP3 (ID3v2.4), and the MME/RIFF case the deferral named. Discogs data overwrites the tags; the cover is
+  written into the file when the user asked for it.
+- Tests write to a temp directory and read the bytes back with a parser, so nothing depends on the user's library.
+- **Done when:** `tags_written_from_discogs_data_read_back`, `the_cover_is_embedded_when_asked`,
+  `an_unsupported_format_is_left_alone_without_failing` pass.
+
+### M6-U5. The live Diagnostics page (draft 09)
+
+- Store: an `activity_log` table (area, level, message, at) written by the app's own events, trimmed on a rolling
+  window, and a batch read model over the job queue (what a wave is doing, how many it has done).
+- Core: the counters the draft's header shows — searching, waiting for a slot, downloading, queued at a peer, stopped
+  in the last hour, peers being skipped — read from the queue and the peer tables.
+- Vue: the page the draft describes: the summary line, batches with their progress and a cancel per batch, the two
+  search slots, and "What happened" with its area/level filters. The doctor's checks stay on the page too, below,
+  since both are diagnostics.
+- **Done when:** `activity_is_recorded_and_filtered`, `the_batch_read_model_counts_a_wave`,
+  Vue "shows the running batches and the two search slots" and "filters what happened by area and level" pass, and
+  row 15.1's parity gap is closed.
+
+### M6-U6. Packaging for both targets
+
+- `rebuild/src-tauri/tauri.conf.json` gets `bundle.active: true` with the per-target sidecars as `externalBin`:
+  `dist/slskd-<target>/` and `dist/ffmpeg-<target>/`, exactly as today's app does it, because a shared folder is
+  whichever platform built last.
+- `rebuild/scripts/fetch-slskd.sh` grows a `fetch-ffmpeg.sh` sibling, and `verify-release-target` moves into the
+  rebuild with its magic-number check, so a Mach-O binary inside the Windows bundle fails the build rather than the
+  user.
+- `just dist:mac` / `just dist:win` / `just dist:mac:archive` mirror the legacy scripts, including the Drive sync.
+- **Done when:** `yarn verify:release`'s equivalent (`just verify-release`) passes, a packaged macOS build boots and
+  answers, and the Windows payload's sidecars pass the magic-number check.
+
+### M6-U7. Packaged smoke on both targets
+
+- A `verify-packaged-boot` equivalent for the rebuild: launch the built app, wait for the store to open and the engine
+  to report, then exit cleanly. On Windows, the packaged payload is inspected (binaries, sidecars, magic numbers)
+  even when the box cannot run it.
+- **Done when:** rows 2.4 (ffmpeg bundled, nothing to install) and 2.5 (unsigned builds with data in the platform
+  folder) are covered by a passing packaged-smoke run recorded with its output.
+
+### M6-U8. Repository restructure and cut-over
+
+- Today's app moves to `legacy/` (kept for one release so a user can go back) and `rebuild/` becomes the repository
+  root: its `justfile` gains the recipes the root had, its `AGENTS.md` becomes the root one, and the root keeps a
+  pointer while both exist.
+- The hooks and rules dispatch by path as KTD1 promised, and are simplified once there is only one app.
+- **Done when:** `just check` runs from the repository root, the Electron app is gone from the tree (or under
+  `legacy/`), and a fresh clone builds with the new layout.
+
+### M6-U9. The queue-timeout ladder and the release-level failure invariant (two M3 deferrals)
+
+The two rows M3 left without a home, and they share a cause: both are about what happens after every source is spent.
+
+- Core: `transfer_queue_wait_minutes` exists as a setting in today's app and was never ported. A transfer that has
+  waited longer than that at a peer is abandoned and the track moves to the next source, recorded against the peer so
+  it ranks lower (which feeds M6-U2's reputation).
+- Invariant: a property test over `decide` — a release fails only when **no** source remains for any wanted track, and
+  never while one does. This is the one row the milestone table left explicitly deferred, and it belongs in the
+  property suite beside the others.
+- **Done when:** `a_transfer_that_waited_too_long_moves_to_the_next_source`,
+  `a_release_fails_only_when_no_source_remains` (property) pass, and rows 9.2 and 9.3 are covered.
+
+### M6-U10. Transfer speed and progress (row 6.1's remainder)
+
+- Core: the transfer monitor already records bytes; this adds a windowed rate per transfer and an overall rate the
+  page can show, computed from the telemetry table rather than held in memory, so a restart does not lose the line.
+- Vue: the Transfers page shows speed and remaining bytes per active transfer, and the aggregate at the top.
+- **Done when:** `the_rate_is_measured_over_a_window`, Vue "shows the speed of each active transfer" pass, and row 6.1
+  is covered in full.
+
+### M6-U11. The density toggle (row 4.5)
+
+- Vue: the list's row density (comfortable/compact) as a display preference, remembered locally, with the row
+  grammar unchanged in both.
+- **Done when:** Vue "toggles the list density and remembers it" passes and row 4.5 is covered.
+
+### M6-U12. Traceability completion and the M6 review
+
+- Every row `covered` with a passing named test; `rebuild/docs/2026-11-19-m6-review.md` records what landed, what
+  was consciously dropped (with the decision that dropped it), and the acceptance run.
+- **Done when:** no row anywhere in `traceability.md` reads `planned` or `deferred`, the review exists, and the plan
+  marks M6 closed.
+
+**M6 exit:** the acceptance list — every Step 1 story covered by a passing test; a user with today's `app.db` launches,
+accepts migration, and finds collection, library links, settings and secrets in place; `just verify-release` green on
+both targets; the repository restructured.
+
+---
+
 ## Risks
 
 - **Scope creep from parity.** Today's app has many small behaviors. Mitigation: the traceability table is the scope; anything not in it is a conscious addition or a conscious drop.
