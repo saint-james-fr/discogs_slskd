@@ -22,3 +22,4 @@ mod schedule;
 mod search;
 mod soulseek;
 mod sync;
+mod timeline;
