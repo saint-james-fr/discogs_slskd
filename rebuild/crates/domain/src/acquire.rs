@@ -82,7 +82,12 @@ fn file_for_position(
 
 /// The user asked for the best ranked source that covers every wanted, missing track.
 pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    queue_from_best(release, ctx, None)
+    queue_from_best(release, ctx, None, false)
+}
+
+/// The user chose "Take anyway": the best source may be below the floor.
+pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
+    queue_from_best(release, ctx, None, true)
 }
 
 /// Queue downloads for a subset of positions from rank 1.
@@ -91,7 +96,7 @@ pub(crate) fn download_tracks(
     positions: &[Position],
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    queue_from_best(release, ctx, Some(positions))
+    queue_from_best(release, ctx, Some(positions), false)
 }
 
 /// The user chose a track from each of several ranked sources (story 6.5).
@@ -190,6 +195,7 @@ fn queue_from_best(
     release: &Release,
     ctx: &Context,
     only: Option<&[Position]>,
+    below_floor_allowed: bool,
 ) -> Result<Decision, Rejected> {
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload);
@@ -205,7 +211,7 @@ fn queue_from_best(
     let Some(best) = ranked.first() else {
         return Err(Rejected::NothingToDownload);
     };
-    if best.below_floor {
+    if best.below_floor && !below_floor_allowed {
         return Err(Rejected::BelowQualityFloor);
     }
 
@@ -611,6 +617,32 @@ pub(crate) mod tests {
             PeerName("keeper".into())
         );
         assert_eq!(decision.release.transfers[1].peer, PeerName("mp3".into()));
+    }
+
+    #[test]
+    pub(crate) fn take_anyway_allows_a_below_floor_source() {
+        let release = release_with_source_on(
+            ReleaseBuilder::new(ReleaseId(1))
+                .tracks(&["1"])
+                .hunting(Timestamp(0))
+                .build()
+                .unwrap(),
+        );
+        // A FLAC source with a FLAC floor is fine; ask for WAV so the source is below it.
+        let floor_ctx = Context {
+            ranking: RankRules {
+                floor: Some(crate::QualityTier::Wav),
+                ..RankRules::DEFAULT
+            },
+            ..ctx()
+        };
+
+        assert!(matches!(
+            download_best(&release, &floor_ctx),
+            Err(Rejected::BelowQualityFloor)
+        ));
+        let decision = download_best_anyway(&release, &floor_ctx).unwrap();
+        assert_eq!(decision.jobs.len(), 1, "the user's choice is honoured");
     }
 
     #[test]

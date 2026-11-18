@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use crate::acquire::{download_best, download_tracks, queue_mix, track_filed, transfer_observed};
+use crate::acquire::{
+    download_best, download_best_anyway, download_tracks, queue_mix, track_filed, transfer_observed,
+};
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{
     retries_exhausted, search_finished, search_jobs, search_track_now, stop_hunt,
@@ -22,6 +24,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::SearchTrackNow { position } => search_track_now(release, &position),
         Input::RetriesExhausted { position } => retries_exhausted(release, &position),
         Input::DownloadBest => download_best(release, ctx),
+        Input::DownloadBestAnyway => download_best_anyway(release, ctx),
         Input::DownloadTracks { positions } => download_tracks(release, &positions, ctx),
         Input::QueueMix { picks } => queue_mix(release, &picks, ctx),
         Input::TransferObserved { transfer, state } => {
@@ -368,6 +371,7 @@ mod tests {
             Input::SearchTrackNow { .. } => crate::hunting::tests::search_now_skips_the_wait,
             Input::RetriesExhausted { .. } => crate::hunting::tests::exhausted_retries_search_again,
             Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
+            Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
             Input::DownloadTracks { .. } => {
                 crate::acquire::tests::cherry_pick_queues_only_the_positions_asked
             }
@@ -403,6 +407,7 @@ mod tests {
                 position: "1".into(),
             },
             Input::DownloadBest,
+            Input::DownloadBestAnyway,
             Input::DownloadTracks {
                 positions: vec!["1".into()],
             },

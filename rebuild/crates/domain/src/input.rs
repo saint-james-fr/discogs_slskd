@@ -28,6 +28,9 @@ pub enum Input {
     },
     /// Queue every wanted, missing track from the best ranked source (story 6.2).
     DownloadBest,
+    /// The same, taking a source below the quality floor: only ever sent because the user chose "Take anyway"
+    /// (story 8.2). `DownloadBest` stays strict, so automation can never slip below the floor.
+    DownloadBestAnyway,
     /// Queue only these positions from the best source; each must be wanted and missing (cherry-pick).
     DownloadTracks {
         positions: Vec<Position>,

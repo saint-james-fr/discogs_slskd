@@ -10,6 +10,7 @@ mod hunting;
 mod input;
 mod moves_on;
 mod needs_you;
+mod next_action;
 mod peer;
 mod quality;
 mod release;
@@ -32,6 +33,7 @@ pub use input::{
 };
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};
+pub use next_action::{NextAction, NextActionKind, Phase, cannot_file, next_action};
 pub use peer::{PeerFilters, PeerSignal};
 pub use quality::QualityTier;
 pub use release::{
