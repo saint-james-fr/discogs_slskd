@@ -91,3 +91,39 @@ it("edits the auto scope on a copy, and saves only when asked", async () => {
     scope: expect.objectContaining({ genre: "Electronic" }) as never,
   });
 });
+
+it("orders its sections the way the Electron page does, connections first", async () => {
+  mockApp({ getSettings: () => onboarded });
+  await renderApp("/settings");
+
+  const page = await screen.findByRole("region", { name: "Settings" });
+  // Connections reads its table once, so wait for it before reading the page's headings.
+  await within(page).findByRole("region", { name: "Connections" });
+  const headings = within(page)
+    .getAllByRole("heading", { level: 2 })
+    .map((heading) => heading.textContent.trim());
+
+  // The draft's order (docs/research/drafts/07-settings.html): what the app is connected to, the collection, how hard
+  // it tries, what counts as good, then where files go. The danger zone closes the page.
+  const order = ["Connections", "Discogs", "Soulseek", "Hunting rules", "Quality"];
+  const positions = order.map((title) => headings.indexOf(title));
+  expect(
+    positions.every((at) => at >= 0),
+    `missing a section: ${headings.join(", ")}`,
+  ).toBe(true);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  expect(headings.at(-1)).toBe("Danger zone");
+});
+
+it("keeps quality apart from the automation switches", async () => {
+  mockApp({ getSettings: () => onboarded });
+  await renderApp("/settings");
+
+  const quality = await screen.findByRole("region", { name: "Quality" });
+  expect(within(quality).getByRole("combobox", { name: "Lowest quality to download" })).toBeTruthy();
+  // A stage switch is a hunting rule, not a quality setting: the two sections the draft keeps apart stay apart.
+  expect(within(quality).queryByRole("switch")).toBeNull();
+
+  const hunting = screen.getByRole("region", { name: "Hunting rules" });
+  expect(within(hunting).getByRole("switch", { name: /Search for wanted releases/ })).toBeTruthy();
+});

@@ -13,7 +13,8 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
 import FoldersSection from "@/shared/settings/FoldersSection.vue";
-import PreferencesSection from "@/shared/settings/PreferencesSection.vue";
+import HuntingSection from "@/shared/settings/HuntingSection.vue";
+import QualitySection from "@/shared/settings/QualitySection.vue";
 import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
 import ConnectionsPanel from "@/shared/settings/ConnectionsPanel.vue";
 import DangerZone from "@/shared/settings/DangerZone.vue";
@@ -105,11 +106,14 @@ const repointLine = computed(() => {
     />
     <template v-else>
       <p v-if="error" role="alert">{{ error }}</p>
-      <FoldersSection :saved="view.folders" />
+      <!-- The draft's order: what the app is connected to, then the collection, then how hard it tries, then what
+           counts as good, then where files go. Connections first because it answers "is anything broken at all". -->
+      <ConnectionsPanel />
       <DiscogsSection :connected="view.discogsConnected" :username="view.discogsUsername" />
       <SoulseekSection :settings="view" />
-      <ConnectionsPanel />
-      <PreferencesSection :preferences="view.preferences" />
+      <HuntingSection :preferences="view.preferences" />
+      <QualitySection :preferences="view.preferences" />
+      <FoldersSection :saved="view.folders" />
 
       <!-- The auto scope: the library's own filter vocabulary (story 7.2). -->
       <section class="section" aria-labelledby="scope-title">

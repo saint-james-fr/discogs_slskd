@@ -59,7 +59,7 @@ const autoTransfer = computed({
 
 <template>
   <section class="section" aria-labelledby="preferences-title">
-    <h2 id="preferences-title">Preferences</h2>
+    <h2 id="preferences-title">Quality and automation</h2>
     <p>These apply as soon as you change them, and stay editable in Settings.</p>
     <UiSelect v-model="floor" class="floor" label="Lowest quality to download" :options="floorOptions" />
     <h3 id="tier-order-title">Format order</h3>
