@@ -8,7 +8,7 @@ mod writer;
 use std::any::Any;
 use std::path::Path;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 pub use migrations::{LATEST_VERSION, migrate};
 pub use readers::Readers;
@@ -73,4 +73,15 @@ fn panic_message(panic: &(dyn Any + Send)) -> String {
         .map(|message| (*message).to_owned())
         .or_else(|| panic.downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "non-string panic".to_owned())
+}
+
+/// Opens another `SQLite` database read-only. The one caller is the legacy import (M6), which must never write to
+/// the app it is replacing; keeping the open here means the "only the store opens connections" rule still holds.
+pub fn open_read_only(path: &Path) -> Result<Connection, StoreError> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "core::store is the one place connections are opened"
+    )]
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(conn)
 }

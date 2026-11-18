@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod engine;
 mod executor;
 pub mod jobs;
+pub mod legacy;
 pub mod library;
 pub mod lookup;
 pub mod manual;

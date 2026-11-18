@@ -36,7 +36,8 @@
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.web.json",
     "ui:detect": "impeccable detect web/",
     "scratch": "tsx scripts/scratch.ts",
-    "story:short-album": "tsx scripts/stories/short-album.ts"
+    "story:short-album": "tsx scripts/stories/short-album.ts",
+    "fixture:legacy-schema": "tsx scripts/dump-legacy-schema.ts > rebuild/crates/core/tests/fixtures/legacy-schema.sql"
   },
   "dependencies": {
     "@akabeko/music-metadata-editor": "^1.2.0",
