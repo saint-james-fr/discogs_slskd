@@ -4,6 +4,7 @@
 
 mod acquire;
 mod auto;
+mod cancel;
 mod collection;
 mod deadlines;
 mod filing;

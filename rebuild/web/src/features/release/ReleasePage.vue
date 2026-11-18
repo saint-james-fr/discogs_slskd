@@ -102,6 +102,11 @@ const queueDownload = () => {
   });
 };
 
+/** Cancelling the running downloads (story 6.2): the tracks go back to missing. */
+const cancelTransfers = useMutation({
+  mutationFn: () => commands.cancelTransfers(releaseId),
+});
+
 /** Searches don't fail: a queued one waits for a slot or for Soulseek, and says which. */
 const searchLine = computed(() => {
   const current = view.value;
@@ -297,6 +302,13 @@ const huntLine = computed(() => {
             >{{ view.release.hunting ? "Stop hunting" : "Hunt" }}</UiButton
           >
           <UiButton
+            v-if="view.activeTransfers.length > 0"
+            icon="x-circle"
+            :busy="cancelTransfers.isPending.value"
+            @click="cancelTransfers.mutate()"
+            >Cancel downloads</UiButton
+          >
+          <UiButton
             v-if="canDownload"
             variant="primary"
             icon="download"
@@ -312,6 +324,9 @@ const huntLine = computed(() => {
       <p v-if="openError" role="alert">{{ openError }}</p>
       <p v-if="huntError" role="alert">{{ huntError }}</p>
       <p v-if="downloadError" role="alert">{{ downloadError }}</p>
+      <p v-if="cancelTransfers.error.value" role="alert">
+        {{ errorMessage(cancelTransfers.error.value) }}
+      </p>
       <p v-if="searchLine" role="status">{{ searchLine }}</p>
       <template v-if="view.activeTransfers.length > 0">
         <h2 id="transfers-title">Active transfers</h2>

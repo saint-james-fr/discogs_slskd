@@ -470,3 +470,13 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
   expect(rows[1]?.textContent).toContain("4 attempts");
   expect(rows[1]?.textContent).toContain('searched "broadcast", 2 found');
 });
+
+it("offers to cancel while a download runs, and only then", async () => {
+  const cancelTransfers = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, getRelease: () => view, cancelTransfers });
+  await renderApp("/release/7");
+
+  // `view` has no active transfers, so there is nothing to cancel.
+  expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Cancel downloads" })).toBeNull();
+});

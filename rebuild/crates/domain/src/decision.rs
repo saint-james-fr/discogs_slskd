@@ -134,6 +134,8 @@ pub enum History {
     RetriesExhausted {
         position: Position,
     },
+    /// The user cancelled the release's downloads (story 6.2).
+    TransfersCancelled,
     /// S6: a run of older attempts, standing in for itself in the timeline after compaction. `attempts` is how many
     /// entries it replaced, and `line` is the latest one's own words.
     Compacted {
@@ -163,6 +165,8 @@ pub enum Rejected {
     BelowQualityFloor,
     #[error("no transfer {0:?} on this release")]
     UnknownTransfer(TransferId),
+    #[error("no download on this release is running")]
+    NothingToCancel,
 }
 
 impl Decision {

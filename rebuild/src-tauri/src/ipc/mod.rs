@@ -75,6 +75,7 @@ pub fn builder() -> Builder<Wry> {
             auto::save_schedule,
             auto::run_auto_pass,
             release::get_handling,
+            release::cancel_transfers,
             release::retry_release,
             release::retry_matching,
             settings::get_settings,

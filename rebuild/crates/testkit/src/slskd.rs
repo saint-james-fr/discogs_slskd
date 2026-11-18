@@ -597,4 +597,11 @@ impl Slskd for FakeSlskd {
         }
         Ok(Some(next))
     }
+
+    /// Cancel drops the download: slskd stops tracking it, so polling afterwards finds nothing.
+    async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
+        let mut state = self.begin(format!("cancel transfer {}", transfer.0))?;
+        state.downloads.remove(transfer);
+        Ok(())
+    }
 }

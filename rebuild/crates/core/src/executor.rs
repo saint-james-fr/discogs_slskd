@@ -174,7 +174,16 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 )
                 .await
             }
-            JobPayload::CancelTransfers { .. } => Ok(()),
+            // Story 6.2: the rows are already gone from the aggregate, so this only stops slskd downloading.
+            JobPayload::CancelTransfers {
+                release: _,
+                transfers,
+            } => {
+                for transfer in transfers {
+                    self.slskd.cancel_transfer(transfer).await?;
+                }
+                Ok(())
+            }
         }
     }
 }

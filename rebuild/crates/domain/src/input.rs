@@ -34,6 +34,8 @@ pub enum Input {
     /// The same, taking a source below the quality floor: only ever sent because the user chose "Take anyway"
     /// (story 8.2). `DownloadBest` stays strict, so automation can never slip below the floor.
     DownloadBestAnyway,
+    /// The user cancelled the active downloads (story 6.2): the tracks stop transferring and go back to missing.
+    CancelTransfers,
     /// Queue only these positions from the best source; each must be wanted and missing (cherry-pick).
     DownloadTracks {
         positions: Vec<Position>,

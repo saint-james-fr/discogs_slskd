@@ -39,6 +39,7 @@ impl AttemptKind {
             | History::HuntStarted
             | History::HuntEnded
             | History::HuntStopped
+            | History::TransfersCancelled
             | History::Compacted { .. } => Self::State,
         }
     }
@@ -141,6 +142,7 @@ fn line_of(entry: &History) -> String {
         History::DownloadQueued { peer } => format!("queued from {}", peer.0),
         History::FailedOver { position, to, .. } => format!("{position:?} failed over to {}", to.0),
         History::TrackFiled { position } => format!("filed {position:?}"),
+        History::TransfersCancelled => "downloads cancelled".to_owned(),
         History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
         History::Listed { scope } => format!("listed as {scope:?}"),
         History::TracklistFetched { added, removed } => {

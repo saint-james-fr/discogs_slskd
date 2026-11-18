@@ -12,6 +12,7 @@ mod peer_control;
 mod slskd;
 mod tagger;
 mod timeline;
+mod user;
 mod world;
 
 pub use fakes::{

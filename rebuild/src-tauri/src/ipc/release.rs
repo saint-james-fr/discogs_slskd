@@ -297,6 +297,22 @@ pub(super) struct HandlingRow {
     pub next_try_at: f64,
 }
 
+/// Cancel the release's running downloads (story 6.2): the tracks go back to missing, and slskd stops them.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn cancel_transfers(
+    app: State<'_, App>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    Ok(app
+        .handle(
+            ReleaseId(i64::from(release_id)),
+            Input::CancelTransfers,
+            Origin::User,
+        )
+        .await?)
+}
+
 /// Releases the app is still handling: a failed track with automatic tries left. Not Needs you: nobody has to
 /// decide anything yet (10.3).
 #[tauri::command]
@@ -477,6 +493,7 @@ const fn entry_kind(entry: &domain::History) -> &'static str {
         domain::History::TrackFiled { .. } => "track_filed",
         domain::History::SearchForced { .. } => "search_forced",
         domain::History::RetriesExhausted { .. } => "retries_exhausted",
+        domain::History::TransfersCancelled => "transfers_cancelled",
         domain::History::Compacted { .. } => "compacted",
     }
 }
@@ -516,6 +533,7 @@ fn describe(entry: &domain::History) -> String {
         domain::History::TrackFiled { position } => format!("filed {position:?}"),
         domain::History::SearchForced { position } => format!("searched {position:?} now"),
         domain::History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
+        domain::History::TransfersCancelled => "downloads cancelled".to_owned(),
         domain::History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
     }
 }

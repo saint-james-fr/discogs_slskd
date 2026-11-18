@@ -334,4 +334,23 @@ impl Slskd for HttpSlskd {
             Err(error) => Err(error),
         }
     }
+
+    async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
+        // The app's transfer id is the slskd batch id (see `request_download`), so one download is one batch.
+        let mut tracked = self.downloads.lock().await;
+        tracked.remove(transfer);
+        match self
+            .send(
+                Method::DELETE,
+                &["transfers", "downloads", "all", transfer.0.as_str()],
+                None,
+                "cancel a download",
+            )
+            .await
+        {
+            // Already gone is the outcome cancel wants.
+            Ok(_) | Err(SlskdError::NotFound(_)) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
 }

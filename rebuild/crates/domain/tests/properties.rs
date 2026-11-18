@@ -344,6 +344,7 @@ fn an_offered_action_is_one_decide_accepts() {
                 NextActionKind::StopHunt => Some(Input::StopHunt),
                 NextActionKind::DownloadBest => Some(Input::DownloadBest),
                 NextActionKind::TakeAnyway => Some(Input::DownloadBestAnyway),
+                NextActionKind::Cancel => Some(Input::CancelTransfers),
                 // Nothing the invariant can send: compare and review are pages, retry re-searches one track, and
                 // `None` has no button.
                 NextActionKind::Compare

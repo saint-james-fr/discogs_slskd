@@ -56,6 +56,13 @@ pub trait Slskd: Send + Sync + 'static {
         &self,
         transfer: &TransferId,
     ) -> impl Future<Output = Result<Option<TransferState>, SlskdError>> + Send;
+
+    /// Drops a download the app queued (story 6.2's cancel). Deleting one slskd no longer tracks is fine: the point
+    /// is that nothing keeps downloading.
+    fn cancel_transfer(
+        &self,
+        transfer: &TransferId,
+    ) -> impl Future<Output = Result<(), SlskdError>> + Send;
 }
 
 impl<S: Slskd> Slskd for Arc<S> {
@@ -97,6 +104,10 @@ impl<S: Slskd> Slskd for Arc<S> {
         transfer: &TransferId,
     ) -> Result<Option<TransferState>, SlskdError> {
         S::poll_transfer(self, transfer).await
+    }
+
+    async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
+        S::cancel_transfer(self, transfer).await
     }
 }
 

@@ -3,18 +3,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{History, Input, JobPayload, MixPick, PeerName, Position, ReleaseId, Timestamp};
+use domain::{History, Input, JobPayload, ReleaseId, Timestamp};
 use dss_core::auto_hunt::{AutoFacts, AutoPass};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
-    HandleError, ListQuery, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
-    needs_you, needs_you_counts,
+    HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries, needs_you,
+    needs_you_counts,
 };
 use dss_core::release::{NeedsYouCounts, NeedsYouEntry};
 use dss_core::secrets::{SecretKey, SecretStore};
-use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
+use dss_core::settings::{Folders, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::transfer::tick as transfer_monitor_tick;
 use dss_core::volumes::{FakeVolumes, SharedVolumes};
@@ -28,7 +28,7 @@ use crate::fakes::{
 };
 use crate::fixtures::DiscogsRelease;
 use crate::library::{FakeLibraryFs, shared_library_fs};
-use crate::slskd::{FakeConnect, FakeSlskd};
+use crate::slskd::FakeSlskd;
 use crate::tagger::{FakeTagger, shared_tagger};
 use crate::timeline::Timeline;
 use tempfile::TempDir;
@@ -42,20 +42,20 @@ const START: Timestamp = Timestamp(1_767_225_600_000);
 /// `notices`, `history`.
 #[derive(Debug)]
 pub struct World {
-    runtime: Runtime,
-    app: App,
-    clock: Arc<ManualClock>,
-    discogs: Arc<FakeDiscogs>,
-    slskd: Arc<FakeSlskd>,
-    volumes: Arc<FakeVolumes>,
-    library: Arc<FakeLibraryFs>,
-    secrets: Arc<MemorySecrets>,
-    runner: Runner<WorldExecutor>,
-    ran: mpsc::UnboundedReceiver<JobPayload>,
-    notices: broadcast::Receiver<Notice>,
-    seen: Vec<Notice>,
-    timeline: Timeline,
-    folder_roots: TempDir,
+    pub(crate) runtime: Runtime,
+    pub(crate) app: App,
+    pub(crate) clock: Arc<ManualClock>,
+    pub(crate) discogs: Arc<FakeDiscogs>,
+    pub(crate) slskd: Arc<FakeSlskd>,
+    pub(crate) volumes: Arc<FakeVolumes>,
+    pub(crate) library: Arc<FakeLibraryFs>,
+    pub(crate) secrets: Arc<MemorySecrets>,
+    pub(crate) runner: Runner<WorldExecutor>,
+    pub(crate) ran: mpsc::UnboundedReceiver<JobPayload>,
+    pub(crate) notices: broadcast::Receiver<Notice>,
+    pub(crate) seen: Vec<Notice>,
+    pub(crate) timeline: Timeline,
+    pub(crate) folder_roots: TempDir,
 }
 
 impl Default for World {
@@ -283,7 +283,7 @@ impl World {
     }
 
     pub fn user(&mut self) -> User<'_> {
-        User { world: self }
+        User::new(self)
     }
 
     /// A manual search as the user types it: what Discogs matches, through the app's own command path.
@@ -404,6 +404,32 @@ impl World {
         ran
     }
 
+    /// Runs due jobs but not the transfer monitor, for a test that must act while a transfer is still in flight.
+    ///
+    /// Notices are drained but not compared: a transfer moving between active states (queued → in progress) is a
+    /// committed change that alters neither history nor the rollup, so the strict announce-once check in
+    /// `run_until_idle` would report it as unexpected. That check still runs whenever the test later calls
+    /// `run_until_idle`.
+    pub fn run_jobs_only(&mut self) -> Vec<JobPayload> {
+        loop {
+            let ran = self
+                .runtime
+                .block_on(self.runner.run_until_idle())
+                .expect("job runner");
+            if ran.is_empty() {
+                break;
+            }
+        }
+        drop(self.drain_notices());
+        let mut ran = Vec::new();
+        while let Ok(payload) = self.ran.try_recv() {
+            self.timeline
+                .record(self.clock.now(), "job", format!("ran {payload:?}"));
+            ran.push(payload);
+        }
+        ran
+    }
+
     pub fn advance(&mut self, by: Duration) {
         self.clock.advance(by);
         self.timeline
@@ -485,7 +511,7 @@ impl World {
     }
 
     /// Runs a settings command and checks it sent no release notice.
-    fn settings_command(
+    pub(crate) fn settings_command(
         &mut self,
         label: &str,
         command: impl Future<Output = Result<SettingsView, SettingsError>>,
@@ -493,7 +519,7 @@ impl World {
         self.settings_command_announcing(label, &[], command)
     }
 
-    fn settings_command_announcing(
+    pub(crate) fn settings_command_announcing(
         &mut self,
         label: &str,
         expected: &[Notice],
@@ -601,13 +627,13 @@ impl World {
     }
 
     /// Every committed change appends history, so a growing count is how the harness knows one happened.
-    fn history_rows(&self) -> i64 {
+    pub(crate) fn history_rows(&self) -> i64 {
         self.read(|conn| {
             Ok(conn.query_row("SELECT count(*) FROM release_history", [], |row| row.get(0))?)
         })
     }
 
-    fn history_by_release(&self) -> BTreeMap<ReleaseId, i64> {
+    pub(crate) fn history_by_release(&self) -> BTreeMap<ReleaseId, i64> {
         self.read(|conn| {
             let mut statement = conn
                 .prepare("SELECT release_id, count(*) FROM release_history GROUP BY release_id")?;
@@ -618,7 +644,7 @@ impl World {
         })
     }
 
-    fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String)> {
+    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String)> {
         self.read(|conn| {
             let mut statement = conn.prepare(
                 "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status \
@@ -642,7 +668,7 @@ impl World {
     }
 
     /// Takes every notice sent since the last check and records it, in order.
-    fn drain_notices(&mut self) -> Vec<Notice> {
+    pub(crate) fn drain_notices(&mut self) -> Vec<Notice> {
         let mut sent = Vec::new();
         while let Ok(notice) = self.notices.try_recv() {
             self.timeline
@@ -653,7 +679,7 @@ impl World {
         sent
     }
 
-    fn check_notices(&mut self, release: ReleaseId, committed: bool) {
+    pub(crate) fn check_notices(&mut self, release: ReleaseId, committed: bool) {
         let sent = self.drain_notices();
         let expected = if committed {
             vec![Notice::ReleaseChanged(release)]
@@ -682,301 +708,7 @@ impl Drop for World {
 }
 
 /// Commands as the UI sends them (`Origin::User`).
-#[derive(Debug)]
-pub struct User<'w> {
-    world: &'w mut World,
-}
-
-impl User<'_> {
-    pub fn connect_discogs(self, token: &str) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        let discogs = Arc::clone(&self.world.discogs);
-        let token = token.to_owned();
-        self.world.settings_command("connect Discogs", async move {
-            app.connect_discogs(&*discogs, &token).await
-        })
-    }
-
-    pub fn disconnect_discogs(self) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        self.world
-            .settings_command("disconnect Discogs", async move {
-                app.disconnect_discogs().await
-            })
-    }
-
-    /// "Sync now". Only queues the sync; `run_until_idle` runs it.
-    pub fn sync_discogs(self, full: bool) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        let label = if full {
-            "full Discogs sync"
-        } else {
-            "Discogs sync"
-        };
-        self.world
-            .settings_command(label, async move { app.sync_discogs(full).await })
-    }
-
-    pub fn save_folders(self, folders: Folders) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        self.world.settings_command(
-            "save folders",
-            async move { app.save_folders(folders).await },
-        )
-    }
-
-    /// A changed floor or tier order must announce itself once, since every release ranks differently.
-    pub fn save_preferences(self, preferences: Preferences) -> Result<SettingsView, SettingsError> {
-        let world = self.world;
-        let before = world.settings().settings.preferences;
-        let app = world.app.clone();
-        let reranks = before.quality_floor != preferences.quality_floor
-            || before.tier_order != preferences.tier_order;
-        world.settings_command_announcing(
-            "save preferences",
-            if reranks {
-                &[Notice::RankingChanged]
-            } else {
-                &[]
-            },
-            async move { app.save_preferences(preferences).await },
-        )
-    }
-
-    pub fn save_soulseek_account(
-        self,
-        username: &str,
-        password: &str,
-        confirm_swap: bool,
-    ) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        let (username, password) = (username.to_owned(), password.to_owned());
-        let label = format!("save Soulseek account {username:?}");
-        self.world.settings_command(&label, async move {
-            app.save_soulseek_account(&username, &password, confirm_swap)
-                .await
-        })
-    }
-
-    /// Any address reaches the World's `FakeSlskd`.
-    pub fn use_external_engine(
-        self,
-        url: &str,
-        api_key: &str,
-    ) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        let connect = FakeConnect::new(Arc::clone(&self.world.slskd));
-        let (url, api_key) = (url.to_owned(), api_key.to_owned());
-        let label = format!("use external slskd {url:?}");
-        self.world.settings_command(&label, async move {
-            app.use_external_engine(&connect, &url, &api_key).await
-        })
-    }
-
-    pub fn use_bundled_engine(self) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        self.world
-            .settings_command("use bundled slskd", async move {
-                app.use_bundled_engine().await
-            })
-    }
-
-    pub fn finish_onboarding(self) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        self.world.settings_command(
-            "finish onboarding",
-            async move { app.finish_onboarding().await },
-        )
-    }
-
-    pub fn hunt(self, release: ReleaseId) -> Result<(), HandleError> {
-        self.world.handle(release, Input::HuntRelease, Origin::User)
-    }
-
-    /// "Search now" on one missing track: its search runs whatever wait it had (P8).
-    pub fn search_now(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
-        self.world.handle(
-            release,
-            Input::SearchTrackNow {
-                position: Position::from(position),
-            },
-            Origin::User,
-        )
-    }
-
-    /// "Try now" on one release: queue the best source again, whatever wait its tracks were on (10.1).
-    pub fn retry_release(self, release: ReleaseId) -> Result<(), HandleError> {
-        let world = self.world;
-        let before = world.history_by_release();
-        let result = world.runtime.block_on(world.app.retry_release(release));
-        let outcome = match &result {
-            Ok(()) => "ok".to_owned(),
-            Err(error) => format!("refused: {error}"),
-        };
-        world.timeline.record(
-            world.clock.now(),
-            "user",
-            format!("retry release {} → {outcome}", release.0),
-        );
-        let after = world.history_by_release();
-        let committed = after.get(&release) != before.get(&release);
-        world.check_notices(release, committed);
-        result
-    }
-
-    /// "Retry these" over the library filter (10.5). Returns how many retries started.
-    pub fn retry_matching(self, query: ListQuery) -> Result<u32, HandleError> {
-        let world = self.world;
-        let before = world.history_by_release();
-        let label = format!("retry matching {query:?}");
-        let result = world.runtime.block_on(world.app.retry_matching(query));
-        let outcome = match &result {
-            Ok(started) => format!("started {started}"),
-            Err(error) => format!("refused: {error}"),
-        };
-        world
-            .timeline
-            .record(world.clock.now(), "user", format!("{label} → {outcome}"));
-        let after = world.history_by_release();
-        let committed: BTreeSet<ReleaseId> = after
-            .iter()
-            .filter(|(release, rows)| before.get(*release) != Some(*rows))
-            .map(|(release, _)| *release)
-            .collect();
-        let announced: BTreeSet<ReleaseId> = world
-            .drain_notices()
-            .into_iter()
-            .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
-            })
-            .collect();
-        assert_eq!(
-            announced,
-            committed,
-            "each retried release announces itself once\n{}",
-            world.timeline.render()
-        );
-        result
-    }
-
-    /// "Hunt these" over the library filter. Returns how many hunts started; each announces its release.
-    pub fn hunt_matching(self, query: ListQuery) -> Result<u32, HandleError> {
-        let world = self.world;
-        let before = world.history_by_release();
-        let label = format!("hunt matching {query:?}");
-        let result = world.runtime.block_on(world.app.hunt_matching(query));
-        let outcome = match &result {
-            Ok(started) => format!("started {started}"),
-            Err(error) => format!("refused: {error}"),
-        };
-        world
-            .timeline
-            .record(world.clock.now(), "user", format!("{label} → {outcome}"));
-        let after = world.history_by_release();
-        let committed: BTreeSet<ReleaseId> = after
-            .iter()
-            .filter(|(release, rows)| before.get(*release) != Some(*rows))
-            .map(|(release, _)| *release)
-            .collect();
-        let announced: BTreeSet<ReleaseId> = world
-            .drain_notices()
-            .into_iter()
-            .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => Some(release),
-                Notice::EngineChanged | Notice::RankingChanged => None,
-            })
-            .collect();
-        assert_eq!(
-            announced,
-            committed,
-            "each started hunt announces its release\n{}",
-            world.timeline.render()
-        );
-        result
-    }
-
-    pub fn stop_hunt(self, release: ReleaseId) -> Result<(), HandleError> {
-        self.world.handle(release, Input::StopHunt, Origin::User)
-    }
-
-    /// Saves the automation window (S11).
-    pub fn save_schedule(self, schedule: domain::Schedule) -> Result<SettingsView, SettingsError> {
-        let app = self.world.app.clone();
-        self.world.settings_command(
-            "save schedule",
-            async move { app.save_schedule(schedule).await },
-        )
-    }
-
-    pub fn download_best(self, release: ReleaseId) -> Result<(), HandleError> {
-        self.world
-            .handle(release, Input::DownloadBest, Origin::User)
-    }
-
-    pub fn download_tracks(
-        self,
-        release: ReleaseId,
-        positions: &[&str],
-    ) -> Result<(), HandleError> {
-        self.world.handle(
-            release,
-            Input::DownloadTracks {
-                positions: positions
-                    .iter()
-                    .map(|position| Position::from(*position))
-                    .collect(),
-            },
-            Origin::User,
-        )
-    }
-
-    /// Queue a mixed download: each tuple is `(position, peer, remote_path)`.
-    pub fn queue_mix(
-        self,
-        release: ReleaseId,
-        picks: &[(impl AsRef<str>, impl AsRef<str>, impl AsRef<str>)],
-    ) -> Result<(), HandleError> {
-        self.world.handle(
-            release,
-            Input::QueueMix {
-                picks: picks
-                    .iter()
-                    .map(|(position, peer, path)| MixPick {
-                        position: Position::from(position.as_ref()),
-                        peer: PeerName::from(peer.as_ref()),
-                        remote_path: path.as_ref().to_owned(),
-                    })
-                    .collect(),
-            },
-            Origin::User,
-        )
-    }
-
-    pub fn untick(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
-        self.set_wanted(release, position, false)
-    }
-
-    pub fn tick(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
-        self.set_wanted(release, position, true)
-    }
-
-    fn set_wanted(
-        self,
-        release: ReleaseId,
-        position: &str,
-        wanted: bool,
-    ) -> Result<(), HandleError> {
-        self.world.handle(
-            release,
-            Input::SetTrackWanted {
-                position: Position::from(position),
-                wanted,
-            },
-            Origin::User,
-        )
-    }
-}
+pub use crate::user::User;
 
 const fn actor(origin: Origin) -> &'static str {
     match origin {

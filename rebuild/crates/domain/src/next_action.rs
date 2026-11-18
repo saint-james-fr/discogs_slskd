@@ -21,6 +21,8 @@ pub enum NextActionKind {
     TakeAnyway,
     /// Download retries are running: wait, or try now.
     Retry,
+    /// Downloads are in flight and can be stopped (story 6.2).
+    Cancel,
     /// The user has to fix something the app cannot (a folder it cannot write).
     Review,
     /// Nothing to start: filed, nothing wanted, or a tracklist missing.
@@ -115,11 +117,12 @@ pub fn next_action(release: &Release, ranked: &[RankedSource<'_>]) -> NextAction
                     .filter(|transfer| transfer.state.is_active())
                     .count(),
             );
+            // A download in flight can always be stopped: that is the user's escape from a dead peer (6.2).
             some_track(
                 "Downloading",
                 format!("{active} of {missing} tracks on the way"),
-                NextActionKind::None,
-                "",
+                NextActionKind::Cancel,
+                "Cancel",
             )
         }
         Phase::CandidatesFound => {
@@ -368,7 +371,12 @@ mod tests {
         });
 
         let action = next(&release);
-        assert_eq!(action.action, NextActionKind::None);
+        assert_eq!(
+            action.action,
+            NextActionKind::Cancel,
+            "a download in flight can be stopped"
+        );
+        assert_eq!(action.label, "Cancel");
         assert_eq!(action.headline, "Downloading");
         assert_eq!(action.detail, "1 of 2 tracks on the way");
     }

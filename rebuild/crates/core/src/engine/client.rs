@@ -102,4 +102,8 @@ impl<S: Slskd> Slskd for EngineSlskd<S> {
     ) -> Result<Option<domain::TransferState>, SlskdError> {
         self.current()?.poll_transfer(transfer).await
     }
+
+    async fn cancel_transfer(&self, transfer: &domain::TransferId) -> Result<(), SlskdError> {
+        self.current()?.cancel_transfer(transfer).await
+    }
 }

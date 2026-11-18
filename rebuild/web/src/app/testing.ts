@@ -145,6 +145,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getNeedsYou: () => needsYouEmpty,
     getAuto: () => autoIdle,
     getHandling: () => [],
+    cancelTransfers: () => null,
     searchDiscogs: () => [],
     recentManualSearches: () => [],
     paletteHits: () => [],

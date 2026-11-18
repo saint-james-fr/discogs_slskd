@@ -428,6 +428,34 @@ pub(crate) fn transfer_observed(
     })
 }
 
+/// The user cancelled the active downloads (story 6.2). The transfer rows go and their tracks are missing again, so
+/// the release can be hunted or downloaded afresh. Files already filed are untouched.
+pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> {
+    let active: Vec<TransferId> = release
+        .transfers
+        .iter()
+        .filter(|transfer| transfer.state.is_active())
+        .map(|transfer| transfer.id.clone())
+        .collect();
+    if active.is_empty() {
+        return Err(Rejected::NothingToCancel);
+    }
+
+    let mut next = release.clone();
+    next.transfers
+        .retain(|transfer| !active.contains(&transfer.id));
+    Ok(Decision {
+        release: next,
+        jobs: vec![JobPayload::CancelTransfers {
+            release: release.id,
+            transfers: active,
+        }],
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::TransfersCancelled],
+    })
+}
+
 /// A finished transfer was written into the library; the track is filed.
 pub(crate) fn track_filed(
     release: &Release,
@@ -643,6 +671,51 @@ pub(crate) mod tests {
         ));
         let decision = download_best_anyway(&release, &floor_ctx).unwrap();
         assert_eq!(decision.jobs.len(), 1, "the user's choice is honoured");
+    }
+
+    #[test]
+    pub(crate) fn cancelling_stops_the_active_transfers() {
+        let mut release = release_with_source();
+        // A transfer in flight, and a finished one that must survive the cancel.
+        release.transfers.push(Transfer {
+            id: "t1".into(),
+            track: Position("1".into()),
+            peer: "keeper".into(),
+            state: TransferState::InProgress { bytes: 10 },
+        });
+        release.transfers.push(Transfer {
+            id: "t2".into(),
+            track: Position("2".into()),
+            peer: "keeper".into(),
+            state: TransferState::Completed,
+        });
+
+        let decision = cancel_transfers(&release).unwrap();
+
+        assert_eq!(
+            decision.jobs,
+            [JobPayload::CancelTransfers {
+                release: release.id,
+                transfers: vec![TransferId::from("t1")],
+            }],
+            "only the running transfer is cancelled"
+        );
+        assert_eq!(
+            decision.release.transfers.len(),
+            1,
+            "the finished row stays"
+        );
+        assert_eq!(decision.release.transfers[0].id, TransferId::from("t2"));
+        assert_eq!(decision.history, [History::TransfersCancelled]);
+    }
+
+    #[test]
+    pub(crate) fn cancelling_with_nothing_running_is_refused() {
+        let release = release_with_source();
+        assert!(matches!(
+            cancel_transfers(&release),
+            Err(Rejected::NothingToCancel)
+        ));
     }
 
     #[test]
