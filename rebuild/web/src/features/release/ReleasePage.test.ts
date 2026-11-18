@@ -76,11 +76,29 @@ const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
   ...overrides,
 });
 
-/** Each track row's cells, in order: position, title, state, source, length, actions. */
+/**
+ * Each track row's cells by their column class, so adding a column (the gap checkbox) does not silently shift
+ * every assertion.
+ */
+/** The text inside one column of a row, which every row is expected to have. */
+const text = (row: Element, selector: string) => {
+  const cell = row.querySelector(selector);
+  if (cell === null) {
+    throw new Error(`a track row has no ${selector} cell`);
+  }
+  return cell.textContent.trim();
+};
+
 const trackCells = (tracklist: HTMLElement) =>
   within(tracklist)
     .getAllByRole("listitem")
-    .map((row) => Array.from(row.children).map((cell) => cell.textContent.trim()));
+    .map((row) => ({
+      picked: row.querySelector(".pick input") !== null,
+      position: text(row, ".position"),
+      title: text(row, ".title"),
+      state: text(row, ".state"),
+      source: text(row, ".source"),
+    }));
 
 const cells = (table: HTMLElement) =>
   within(table)
@@ -100,7 +118,7 @@ it("shows the catalog entry and the tracklist with each track's state", async ()
   expect(screen.getByText("Warp Records")).toBeTruthy();
   expect(screen.getByText("WARP 123")).toBeTruthy();
   const tracklist = screen.getByRole("list", { name: "Tracklist" });
-  expect(trackCells(tracklist).map((row) => [row[0], row[1], row[2], row[3]])).toEqual([
+  expect(trackCells(tracklist).map((row) => [row.position, row.title, row.state, row.source])).toEqual([
     ["A1", "Michael A Grammar", "In library", "In library"],
     ["A2", "Corporeal", "Wanted", "No source yet"],
     ["B1", "Interlude", "Not wanted", "—"],
@@ -129,13 +147,34 @@ it("says what a missing track's hunt and retry are doing, and offers Search now"
   await renderApp("/release/7");
 
   const tracklist = await screen.findByRole("list", { name: "Tracklist" });
-  const states = trackCells(tracklist).map((row) => row[2]);
+  const states = trackCells(tracklist).map((row) => row.state);
   expect(states).toEqual([
     "Searched 2× · next try in 15 min",
     "Retry 2 of 5 · next try in 1 h",
     "Gave up after 5 tries",
   ]);
   expect(within(tracklist).getAllByRole("button", { name: /Search now/ }).length).toBe(1);
+});
+
+it("counts the missing tracks, selects them, and queues only what is picked", async () => {
+  const downloadTracks = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => view,
+    downloadTracks,
+  });
+  await renderApp("/release/7");
+
+  const band = await screen.findByRole("group", { name: "Missing tracks" });
+  expect(within(band).getByText(/still missing/).textContent).toContain("1");
+  expect(within(band).getByText(/still missing/).textContent).toContain("track is");
+
+  // A2 is the only gap here; its checkbox is the way to pick it.
+  const tracklist = screen.getByRole("list", { name: "Tracklist" });
+  await userEvent.click(within(tracklist).getByRole("checkbox", { name: "Queue Corporeal" }));
+
+  await userEvent.click(within(band).getByRole("button", { name: "Queue 1 selected" }));
+  expect(downloadTracks).toHaveBeenCalledWith({ releaseId: 7, positions: ["A2"] });
 });
 
 it("opens the release on Discogs in the browser", async () => {
@@ -361,7 +400,7 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   ]);
   expect(screen.getByText("Last search: “broadcast tender buttons”, 2 candidates kept.")).toBeTruthy();
   const tracks = screen.getByRole("list", { name: "Tracklist" });
-  expect(trackCells(tracks).map((track) => track[2])).toEqual([
+  expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "In library",
     "Top candidate has it",
     "Not wanted",
@@ -398,7 +437,7 @@ it("compares a contested release's candidates side by side", async () => {
     ["Sizes fit", "Sizes fit"],
   ]);
   const tracks = screen.getByRole("list", { name: "Tracklist" });
-  expect(trackCells(tracks).map((track) => track[2])).toEqual([
+  expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "Top candidate has it",
     "Top candidate has it",
     "Another candidate has it",

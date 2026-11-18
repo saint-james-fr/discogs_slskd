@@ -7,6 +7,7 @@ import { lastLibraryQuery } from "@/app/last-library-query";
 import { engineStatusQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage, openInBrowser, type TrackRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -17,6 +18,7 @@ import { transferLine } from "@/shared/transfer-text";
 import { trackState } from "./candidate-text";
 import CandidatesTable from "./CandidatesTable.vue";
 import ComparisonView from "./ComparisonView.vue";
+import { useGapSelection } from "./use-gap-selection";
 
 const { releaseId } = defineProps<{ releaseId: number }>();
 
@@ -209,6 +211,38 @@ const searchNow = (position: string) => {
 const searchTrack = useMutation({
   mutationFn: (position: string) => commands.searchTrackNow(releaseId, position),
 });
+
+/**
+ * The gaps: wanted tracks still missing. P8's single policy — the release keeps hunting them, and this page is
+ * where you see that and steer it. Selection exists so "download these" works without hunting again.
+ */
+const selection = useGapSelection(() => view.value?.tracks ?? []);
+
+// A notice replaces the view; a pick on a track that just filed must not survive it.
+watch(() => view.value?.tracks, selection.reconcile);
+
+/** Download the picked gaps from the best source that holds them (story 6.2, cherry-pick). */
+const queuePicked = useMutation({
+  mutationFn: () => commands.downloadTracks(releaseId, selection.pickedPositions.value),
+  onSuccess: () => {
+    selection.toggleAll();
+    selection.toggleAll();
+  },
+});
+
+const queuePickedBusy = computed(() => queuePicked.isPending.value);
+
+/** "Hunt" is the release-level action: one release search, which then fills the gaps with track searches. */
+const huntLine = computed(() => {
+  const current = view.value;
+  if (!current) {
+    return undefined;
+  }
+  if (current.release.hunting) {
+    return `Hunting ${String(selection.count.value)} missing ${selection.count.value === 1 ? "track" : "tracks"}.`;
+  }
+  return undefined;
+});
 </script>
 
 <template>
@@ -291,7 +325,34 @@ const searchTrack = useMutation({
         }}
       </p>
       <template v-else>
+        <!-- The gap band: one place for what the release is still after, in P8's terms. -->
+        <div v-if="selection.count.value > 0" class="gap-band" role="group" aria-label="Missing tracks">
+          <p class="gap-line">
+            <strong>{{ String(selection.count.value) }}</strong>
+            {{ selection.count.value === 1 ? "track is" : "tracks are" }} still missing.
+            <span v-if="huntLine" class="muted">{{ huntLine }}</span>
+          </p>
+          <div class="gap-actions">
+            <UiButton v-if="selection.count.value > 1" variant="plain" size="sm" @click="selection.toggleAll">
+              {{ selection.allPicked.value ? "Clear selection" : "Select all missing" }}
+            </UiButton>
+            <UiButton
+              v-if="selection.pickedCount.value > 0"
+              variant="primary"
+              size="sm"
+              icon="download"
+              :busy="queuePickedBusy"
+              @click="queuePicked.mutate()"
+            >
+              Queue {{ String(selection.pickedCount.value) }} selected
+            </UiButton>
+          </div>
+        </div>
+        <p v-if="queuePicked.error.value" role="alert">
+          {{ errorMessage(queuePicked.error.value) }}
+        </p>
         <div class="tracklist-head small muted" aria-hidden="true">
+          <span class="pick" />
           <span class="position">#</span>
           <span class="title">Track</span>
           <span class="state">State</span>
@@ -305,6 +366,15 @@ const searchTrack = useMutation({
             :key="track.position"
             :class="{ 'is-filed': track.filed, 'is-unwanted': !track.wanted }"
           >
+            <span class="pick">
+              <UiCheckbox
+                v-if="track.wanted && !track.filed"
+                :model-value="selection.isPicked(track.position)"
+                :label="`Queue ${track.title}`"
+                hide-label
+                @update:model-value="selection.toggle(track.position)"
+              />
+            </span>
             <span class="position muted">{{ track.position }}</span>
             <span class="title" :title="track.title">{{ track.title }}</span>
             <span class="state">
@@ -373,9 +443,36 @@ const searchTrack = useMutation({
 .tracklist-head,
 .tracklist li {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) 11rem minmax(0, 10rem) 3.5rem 7rem;
+  grid-template-columns: var(--size-icon-md) 3.5rem minmax(0, 1fr) 11rem minmax(0, 10rem) 3.5rem 7rem;
   align-items: center;
   gap: var(--space-md);
+}
+
+/* The gap band sits where the old action bands did: above the rows, quiet until something is picked. */
+.gap-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: var(--space-sm);
+}
+
+.gap-line {
+  margin: 0;
+  font-size: var(--font-size-callout);
+}
+
+.gap-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.tracklist .pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .tracklist {
