@@ -47,6 +47,13 @@ impl From<ManualError> for CommandError {
             ManualError::Discogs(error) => Self::Unavailable {
                 message: error.to_string(),
             },
+            // Not a failure the user has to fix: the release they picked is already theirs.
+            ManualError::AlreadyHeld { release } => Self::Invalid {
+                message: format!(
+                    "That release is already in your library (release {}).",
+                    release.0
+                ),
+            },
             ManualError::Store(error) => Self::from(error),
             ManualError::Release(error) => Self::Internal {
                 message: error.to_string(),
@@ -114,4 +121,25 @@ pub(super) async fn recent_manual_searches(
             query: row.query,
         })
         .collect())
+}
+
+/// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
+/// release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
+/// a release the library already holds.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn repick_manual_release(
+    app: State<'_, App>,
+    discogs: State<'_, Arc<AppDiscogs>>,
+    release: u32,
+    discogs_release: u32,
+) -> Result<u32, CommandError> {
+    let id = app
+        .repick_manual_release(
+            &**discogs,
+            domain::ReleaseId(i64::from(release)),
+            DiscogsId(i64::from(discogs_release)),
+        )
+        .await?;
+    Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }

@@ -20,6 +20,10 @@ pub enum ManualError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Release(#[from] HandleError),
+    /// The re-picked release is one the library already holds in its own row, so the app opens that row instead of
+    /// making a second copy of the same Discogs release.
+    #[error("release {} already in your library", .release.0)]
+    AlreadyHeld { release: domain::ReleaseId },
 }
 
 impl App {
@@ -73,6 +77,34 @@ impl App {
         self.handle(id, Input::ManualRelease(Box::new(fetched)), Origin::User)
             .await?;
         Ok(id)
+    }
+
+    /// "Not the release you meant?" (13.3): replaces the release's catalog and tracklist with another Discogs
+    /// release, through `decide`, so filed tracks survive and the timeline says what happened.
+    ///
+    /// A release the library already holds is not merged into this one — that would give the app two rows for one
+    /// Discogs release. The caller opens the row it already had instead, which is why this returns the id to open.
+    pub async fn repick_manual_release(
+        &self,
+        discogs: &impl Discogs,
+        release: domain::ReleaseId,
+        discogs_id: domain::DiscogsId,
+    ) -> Result<domain::ReleaseId, ManualError> {
+        let token = self.discogs_token().await?.ok_or(ManualError::NoToken)?;
+        let held = self
+            .read(move |conn| crate::release::store::release_id_for_discogs(conn, discogs_id))
+            .await?;
+        if let Some(other) = held.filter(|id| *id != release) {
+            return Err(ManualError::AlreadyHeld { release: other });
+        }
+        let fetched = discogs.release(&token, discogs_id).await?;
+        self.handle(
+            release,
+            Input::ManualRelease(Box::new(fetched)),
+            Origin::User,
+        )
+        .await?;
+        Ok(release)
     }
 }
 

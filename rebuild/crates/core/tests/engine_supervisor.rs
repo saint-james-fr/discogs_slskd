@@ -197,6 +197,32 @@ async fn switching_back_to_the_bundled_slskd_lets_go_of_the_external_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_deliberate_stop_pauses_the_engine_and_starting_again_brings_it_back() {
+    let engine = Running::start();
+    engine.use_external().await;
+    engine.reaches(&EngineState::Ready).await;
+
+    engine.app.set_engine_paused(true);
+
+    engine.reaches(&EngineState::Stopped).await;
+    assert!(
+        matches!(
+            engine.client.server().await,
+            Err(SlskdError::Unreachable(_))
+        ),
+        "the client points nowhere while the engine is stopped"
+    );
+
+    engine.app.set_engine_paused(false);
+
+    engine.reaches(&EngineState::Ready).await;
+    assert!(
+        engine.app.engine_state().is_ready(),
+        "the same settings run again, with no change to them"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stopping_the_app_stops_the_engine() {
     let engine = Running::start();
     engine.use_external().await;

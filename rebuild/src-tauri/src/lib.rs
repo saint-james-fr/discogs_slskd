@@ -5,6 +5,8 @@ mod adapters;
 pub mod ipc;
 #[cfg(not(feature = "scratch"))]
 mod keychain;
+#[cfg(not(feature = "scratch"))]
+mod menu;
 #[cfg(feature = "scratch")]
 mod scratch;
 
@@ -58,11 +60,19 @@ pub fn run() -> anyhow::Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(ipc.invoke_handler())
+        .on_menu_event(|handle, event| {
+            #[cfg(not(feature = "scratch"))]
+            menu::on_menu_event(handle, event);
+            #[cfg(feature = "scratch")]
+            drop((handle, event));
+        })
         .setup(move |tauri_app| {
             let data_dir = prepare_data_dir(tauri_app.handle())?;
             init_tracing(&data_dir);
             ipc.mount_events(tauri_app);
             start(tauri_app.handle(), data_dir.clone())?;
+            #[cfg(not(feature = "scratch"))]
+            menu::install(tauri_app.handle())?;
             Ok(())
         })
         .build(tauri::generate_context!())

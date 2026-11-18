@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import type { SeverityDto } from "@/shared/ipc";
+import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
@@ -13,8 +14,18 @@ import { engineStatusQuery, needsYouQuery } from "./queries";
 const route = useRoute();
 const router = useRouter();
 
+type Destination = {
+  name: string;
+  label: string;
+  icon: IconName;
+  /** In `aria-keyshortcuts` notation; `null` for a page with no shortcut, as Help has none in the app this replaces. */
+  shortcut: string | null;
+  /** Every page that belongs to the destination, so the rail stays marked on its detail pages. */
+  routes: readonly string[];
+};
+
 /** `routes`: every page that belongs to the destination, so the rail stays marked on its detail pages. */
-const destinations = [
+const destinations: readonly Destination[] = [
   { name: "library", label: "Library", icon: "library", shortcut: "Meta+1", routes: ["library", "release"] },
   {
     name: "needs-you",
@@ -40,8 +51,10 @@ const destinations = [
   { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+4", routes: ["transfers"] },
   { name: "statistics", label: "Statistics", icon: "activity", shortcut: "Meta+6", routes: ["statistics"] },
   { name: "diagnostics", label: "Diagnostics", icon: "sliders", shortcut: "Meta+7", routes: ["diagnostics"] },
+  // Before Settings, as in the app this replaces: someone looking for help reads down and finds it there.
+  { name: "help", label: "Help", icon: "help", shortcut: null, routes: ["help"] },
   { name: "settings", label: "Settings", icon: "sliders", shortcut: "Meta+8", routes: ["settings"] },
-] as const;
+];
 
 const isCurrent = (destination: (typeof destinations)[number]) =>
   destination.routes.some((name) => name === route.name);
@@ -93,8 +106,10 @@ const onKeydown = (event: KeyboardEvent) => {
   if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.repeat) {
     return;
   }
-  // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&".
-  const destination = destinations[Number(event.code.replace("Digit", "")) - 1];
+  // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&". Matched
+  // against each destination's own shortcut, so a page without one (Help) costs nothing and the order is free.
+  const digit = event.code.replace("Digit", "");
+  const destination = destinations.find((entry) => entry.shortcut === `Meta+${digit}`);
   if (destination) {
     event.preventDefault();
     void router.push({ name: destination.name });

@@ -1,8 +1,25 @@
 import type { QueryClient, QueryKey } from "@tanstack/vue-query";
+import type { Router } from "vue-router";
 
 import { events, type Notice } from "@/shared/ipc";
 
 import { engineStatusQuery, needsYouQuery, releaseKeys } from "./queries";
+
+/**
+ * Where a menu item asks the window to go (story 2.3). The menu is not a page, so it cannot be a route: it asks for
+ * one by name. Unknown names are ignored rather than pushed, since a menu item is not the place to find a typo.
+ */
+const menuDestination = (page: string): { name: string } | undefined => {
+  switch (page) {
+    case "library":
+    case "statistics":
+    case "help":
+    case "settings":
+      return { name: page };
+    default:
+      return undefined;
+  }
+};
 
 /** The one place a backend notice becomes stale queries. A new notice kind doesn't compile until handled. */
 const invalidatedBy = (notice: Notice): QueryKey[] => {
@@ -14,6 +31,9 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
       return [engineStatusQuery.queryKey];
     case "ranking_changed":
       return [releaseKeys.details()];
+    case "show_page":
+      // The menu only moves the router; nothing stored changed.
+      return [];
     case "invalidate_all":
       // Notices were lost, so anything may have changed: the empty key matches every query.
       return [[]];
@@ -25,7 +45,7 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
 };
 
 /** Listens for notices for the app's lifetime. Returns the unlisten function. */
-export const bridgeNotices = (client: QueryClient) => {
+export const bridgeNotices = (client: QueryClient, router?: Router) => {
   let listScheduled = false;
 
   const scheduleListInvalidation = () => {
@@ -42,6 +62,13 @@ export const bridgeNotices = (client: QueryClient) => {
   return events.notice.listen(({ payload }) => {
     if (payload.kind === "release_changed") {
       scheduleListInvalidation();
+    }
+    if (payload.kind === "show_page") {
+      const destination = menuDestination(payload.page);
+      if (destination && router) {
+        void router.push(destination);
+      }
+      return;
     }
     for (const queryKey of invalidatedBy(payload)) {
       void client.invalidateQueries({ queryKey });

@@ -100,3 +100,73 @@ fn manual_search_repick_keeps_the_release_it_already_had() {
         "one release, not a collection row and an Other row"
     );
 }
+
+#[test]
+fn repicking_another_pressing_replaces_the_catalog_and_keeps_filed_tracks() {
+    let mut w = World::new();
+    known_to_discogs(&mut w);
+    // A second pressing of the same album: two tracks, one of which the first pressing also has.
+    w.discogs().add(&release_tracks(
+        2002,
+        "Broadcast - Work and Non Work (reissue)",
+        &[
+            ("1", "Accidentals"),
+            ("2", "The Book Lovers"),
+            ("3", "Where Youth and Laughter Go"),
+        ],
+    ));
+
+    let id = w.keep_manual_release(DiscogsId(2001));
+    assert_eq!(w.view(id).tracks.len(), 2);
+
+    let opened = w.repick_manual_release(id, DiscogsId(2002)).unwrap();
+
+    assert_eq!(opened, id, "the same row is reopened, not a second one");
+    let view = w.view(opened);
+    assert_eq!(view.summary.title, "Work and Non Work (reissue)");
+    assert_eq!(view.tracks.len(), 3, "the new pressing's third track");
+    assert_eq!(
+        view.summary.scope,
+        Scope::Other,
+        "a manual release stays manual"
+    );
+    assert_eq!(w.list().len(), 1, "still one row");
+}
+
+#[test]
+fn repicking_a_release_the_library_holds_points_at_that_row() {
+    let mut w = World::new();
+    known_to_discogs(&mut w);
+    // A different manual release, and one the collection already owns.
+    w.discogs().add(&release_tracks(
+        2003,
+        "Broadcast - Ha ha Sound",
+        &[("1", "Colour Me In")],
+    ));
+    let held = w.sync(&not_the_collection());
+    let manual = w.keep_manual_release(DiscogsId(2003));
+    assert_ne!(manual, held);
+
+    let error = w
+        .repick_manual_release(manual, DiscogsId(2001))
+        .unwrap_err();
+
+    match error {
+        dss_core::manual::ManualError::AlreadyHeld { release } => assert_eq!(
+            release, held,
+            "the app says which row to open instead of duplicating it"
+        ),
+        // Every other answer means the pick was accepted, which is the bug this test is watching for.
+        dss_core::manual::ManualError::NoToken
+        | dss_core::manual::ManualError::Discogs(_)
+        | dss_core::manual::ManualError::Store(_)
+        | dss_core::manual::ManualError::Release(_) => {
+            panic!("expected the already-held answer, got {error}")
+        }
+    }
+    assert_eq!(
+        w.view(manual).summary.title,
+        "Ha ha Sound",
+        "a refused re-pick leaves the release as it was"
+    );
+}

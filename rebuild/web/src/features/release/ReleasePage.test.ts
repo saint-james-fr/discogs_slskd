@@ -480,3 +480,95 @@ it("offers to cancel while a download runs, and only then", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Cancel downloads" })).toBeNull();
 });
+
+const otherView: ReleaseView = {
+  ...view,
+  release: row({ id: 7, scope: "other", wanted: 2, filed: 1 }),
+};
+
+it("offers no re-pick on a collection release, which is the one Discogs says it is", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  expect(screen.queryByRole("heading", { name: "Not the release you meant?" })).toBeNull();
+});
+
+it("offers to re-pick a release that came from a manual search", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => otherView });
+  await renderApp("/release/7");
+
+  expect(await screen.findByRole("heading", { name: "Not the release you meant?" })).toBeTruthy();
+});
+
+it("re-picks another pressing and reloads the release", async () => {
+  const searchDiscogs = vi.fn(() => [
+    {
+      discogs: 2002,
+      artist: "Broadcast",
+      title: "Work and Non Work (reissue)",
+      year: 1997,
+      label: "Warp Records",
+      format: "CD",
+      catalogNumber: null,
+      thumbUrl: null,
+    },
+  ]);
+  const repickManualRelease = vi.fn(() => 7);
+  const getRelease = vi.fn(() => otherView);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease,
+    searchDiscogs,
+    repickManualRelease,
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Pick another release" }));
+  // The box starts with what the release is called, so the user does not have to retype it.
+  const box: HTMLInputElement = screen.getByRole("textbox", { name: "Artist and title" });
+  expect(box.value).toBe("Broadcast Tender Buttons");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+  const alternatives = await screen.findByRole("list", { name: "Other releases" });
+  expect(within(alternatives).getByText(/Work and Non Work \(reissue\)/)).toBeTruthy();
+  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+
+  expect(repickManualRelease).toHaveBeenCalledWith({ release: 7, discogsRelease: 2002 });
+  // The page reloads the release, since its catalog and tracklist are now another pressing's.
+  await waitFor(() => {
+    expect(getRelease).toHaveBeenCalledTimes(2);
+  });
+});
+
+it("says why a pick that is already in the library was not kept here", async () => {
+  const repickManualRelease = vi.fn(() => {
+    throw new Error("That release is already in your library (release 3).");
+  });
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => otherView,
+    searchDiscogs: () => [
+      {
+        discogs: 2001,
+        artist: "Broadcast",
+        title: "Work and Non Work",
+        year: 1997,
+        label: null,
+        format: null,
+        catalogNumber: null,
+        thumbUrl: null,
+      },
+    ],
+    repickManualRelease,
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Pick another release" }));
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  const alternatives = await screen.findByRole("list", { name: "Other releases" });
+  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("That release is already in your library (release 3).");
+});

@@ -109,3 +109,29 @@ it("release notices invalidate the library list once per tick, not once per rele
   });
   expect(invalidate.mock.calls.filter(([options]) => releaseInvalidateFilter(options)).length).toBe(4);
 });
+
+it("a menu item opens the page it names, without refetching anything", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { router, queryClient } = await renderApp("/library");
+  await screen.findByText("Soulseek ready");
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  invalidate.mockClear();
+
+  await events.notice.emit({ kind: "show_page", page: "statistics" });
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.name).toBe("statistics");
+  });
+  // The menu only moves the router: nothing the app stores changed.
+  expect(invalidate).not.toHaveBeenCalled();
+});
+
+it("a page the menu does not know is ignored rather than guessed", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { router } = await renderApp("/library");
+  await screen.findByText("Soulseek ready");
+
+  await events.notice.emit({ kind: "show_page", page: "not-a-page" });
+
+  expect(router.currentRoute.value.name).toBe("library");
+});

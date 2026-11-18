@@ -12,6 +12,7 @@ mod auto;
 mod diagnostics;
 mod engine;
 mod library;
+mod maintenance;
 mod manual;
 mod needs_you;
 mod palette;
@@ -30,6 +31,11 @@ pub enum Notice {
     EngineChanged,
     /// The floor or the tier order changed: every release page's candidates rank differently.
     RankingChanged,
+    /// The menu asked for a page (story 2.3). The window is already open — the menu cannot reach a hidden one — so
+    /// this only moves the router, which is the one thing a menu item can meaningfully ask for.
+    ShowPage {
+        page: String,
+    },
     InvalidateAll,
 }
 
@@ -72,6 +78,7 @@ pub fn builder() -> Builder<Wry> {
             manual::search_discogs,
             manual::keep_manual_release,
             manual::recent_manual_searches,
+            manual::repick_manual_release,
             palette::palette_hits,
             auto::get_auto,
             diagnostics::get_statistics,
@@ -83,6 +90,12 @@ pub fn builder() -> Builder<Wry> {
             settings::save_auto_scope,
             auto::save_schedule,
             auto::run_auto_pass,
+            maintenance::get_running,
+            maintenance::clear_search_queue,
+            maintenance::cancel_all_downloads,
+            maintenance::stop_all_automation,
+            maintenance::get_connections,
+            maintenance::get_app_info,
             release::get_handling,
             release::cancel_transfers,
             release::retry_release,

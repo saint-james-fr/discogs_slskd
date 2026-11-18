@@ -23,7 +23,8 @@ use crate::slskd::SlskdApiKey;
 /// How often a running slskd is asked whether it is still logged in.
 const LINK_POLL: Duration = Duration::from_secs(5);
 
-/// Until `cancel`: reads the plan, runs it, and starts over when an engine setting changes.
+/// Until `cancel`: reads the plan, runs it, and starts over when an engine setting changes. A deliberate stop from
+/// the menu pauses it instead of changing a setting, so starting again runs the same plan (story 2.3).
 pub async fn run_engine<C: Connect>(
     app: App,
     host: Host,
@@ -31,7 +32,16 @@ pub async fn run_engine<C: Connect>(
     client: &EngineSlskd<C::Client>,
     cancel: CancellationToken,
 ) {
+    let mut paused = app.watch_engine_paused();
     loop {
+        if *paused.borrow_and_update() {
+            client.clear();
+            app.set_engine_state(EngineState::Stopped);
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                _ = paused.changed() => continue,
+            }
+        }
         let mut settings = app.engine_settings();
         settings.mark_unchanged();
         let stop = cancel.child_token();
@@ -50,6 +60,13 @@ pub async fn run_engine<C: Connect>(
         tokio::select! {
             () = &mut run => {}
             changed = settings.changed() => {
+                stop.cancel();
+                run.await;
+                if changed.is_err() {
+                    break;
+                }
+            }
+            changed = paused.changed() => {
                 stop.cancel();
                 run.await;
                 if changed.is_err() {

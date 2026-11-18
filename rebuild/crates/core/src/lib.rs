@@ -4,6 +4,8 @@ mod app;
 pub mod auto_hunt;
 pub mod clock;
 pub mod collection;
+pub mod connections;
+pub mod danger;
 pub mod doctor;
 pub mod engine;
 mod executor;

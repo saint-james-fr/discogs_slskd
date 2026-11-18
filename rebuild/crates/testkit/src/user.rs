@@ -331,4 +331,44 @@ impl User<'_> {
             Origin::User,
         )
     }
+
+    /// "Clear search queue" (14.5): every hunting release stops, and each announces itself once.
+    pub fn clear_hunts(self) -> Result<dss_core::danger::Stopped, SettingsError> {
+        let world = self.world;
+        let before = world.history_by_release();
+        let result = world.runtime.block_on(world.app.clear_hunts());
+        world.settings_outcome("clear search queue", &result);
+        world.check_stopped(&before, result.as_ref().ok());
+        result.map_err(SettingsError::Store)
+    }
+
+    /// "Cancel all downloads" (14.5).
+    pub fn cancel_all_transfers(self) -> Result<dss_core::danger::Stopped, SettingsError> {
+        let world = self.world;
+        let before = world.history_by_release();
+        let result = world.runtime.block_on(world.app.cancel_all_transfers());
+        world.settings_outcome("cancel all downloads", &result);
+        world.check_stopped(&before, result.as_ref().ok());
+        result.map_err(SettingsError::Store)
+    }
+
+    /// "Stop all automation" (14.5): the stages off, optionally the downloads too.
+    pub fn stop_automation(
+        self,
+        cancel_downloads: bool,
+    ) -> Result<dss_core::danger::Stopped, SettingsError> {
+        let world = self.world;
+        let before = world.history_by_release();
+        let label = if cancel_downloads {
+            "stop all automation and downloads"
+        } else {
+            "stop all automation"
+        };
+        let result = world
+            .runtime
+            .block_on(world.app.stop_automation(cancel_downloads));
+        world.settings_outcome(label, &result);
+        world.check_stopped(&before, result.as_ref().ok());
+        result
+    }
 }

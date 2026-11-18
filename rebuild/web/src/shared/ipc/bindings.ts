@@ -34,6 +34,12 @@ export const commands = {
 	keepManualRelease: (discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("keep_manual_release", { discogsRelease }, options),
 	/**  The other-releases the user has searched for, newest first: the page's "earlier searches". */
 	recentManualSearches: (options?: InvokeOptions) => __TAURI_INVOKE<RecentManualDto[]>("recent_manual_searches", undefined, options),
+	/**
+	 *  "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
+	 *  release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
+	 *  a release the library already holds.
+	 */
+	repickManualRelease: (release: number, discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("repick_manual_release", { release, discogsRelease }, options),
 	/**  Releases and tracks matching the typed words, best first. */
 	paletteHits: (text: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PaletteHitDto[]>("palette_hits", { text, limit }, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
@@ -65,6 +71,20 @@ export const commands = {
 	saveSchedule: (schedule: ScheduleDto, options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("save_schedule", { schedule }, options),
 	/**  One pass now, as if the app's own loop had reached its turn. */
 	runAutoPass: (options?: InvokeOptions) => __TAURI_INVOKE<AutoPassDto>("run_auto_pass", undefined, options),
+	/**  The counts the three danger-zone buttons are enabled by. */
+	getRunning: (options?: InvokeOptions) => __TAURI_INVOKE<RunningDto>("get_running", undefined, options),
+	/**  "Clear search queue": every hunt stops, the sources it found stay. */
+	clearSearchQueue: (options?: InvokeOptions) => __TAURI_INVOKE<StoppedDto>("clear_search_queue", undefined, options),
+	/**  "Cancel all downloads": every transfer in flight is cancelled on slskd. */
+	cancelAllDownloads: (options?: InvokeOptions) => __TAURI_INVOKE<StoppedDto>("cancel_all_downloads", undefined, options),
+	/**  "Stop all automation": the stages off, the queue cleared, and the downloads when asked. */
+	stopAllAutomation: (cancelDownloads: boolean, options?: InvokeOptions) => __TAURI_INVOKE<StoppedDto>("stop_all_automation", { cancelDownloads }, options),
+	/**
+	 *  The connections table. The port is probed here rather than read, since only a request from outside tells the app
+	 *  whether peers can reach it; everything else is what the app already knows.
+	 */
+	getConnections: (options?: InvokeOptions) => __TAURI_INVOKE<ConnectionDto[]>("get_connections", undefined, options),
+	getAppInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfoDto>("get_app_info", undefined, options),
 	/**
 	 *  Releases the app is still handling: a failed track with automatic tries left. Not Needs you: nobody has to
 	 *  decide anything yet (10.3).
@@ -117,6 +137,14 @@ export type ActiveTransferDto = {
 	position: string,
 	peer: string,
 	state: TransferStateDto,
+};
+
+/**
+ *  The build, for a bug report and the Help page's aside. Read from Tauri rather than the bundle, so the number is the
+ *  packaged app's own.
+ */
+export type AppInfoDto = {
+	version: string,
 };
 
 /**  A pass the user asked for, and what it did. */
@@ -179,6 +207,12 @@ export type CommandError =
 { code: "invalid"; message: string } | 
 /**  Something outside the app (Discogs) didn't answer; trying again later may work. */
 { code: "unavailable"; message: string } | { code: "internal"; message: string };
+
+export type ConnectionDto = {
+	name: string,
+	link: LinkDto,
+	detail: string,
+};
 
 export type Count<T> = {
 	value: T,
@@ -277,6 +311,9 @@ export type LibraryPage = {
 	facets: FacetsDto,
 };
 
+/**  How one connection stands, as a word the page can style. */
+export type LinkDto = "ok" | "pending" | "fail" | "idle";
+
 export type ListRequest = {
 	scope: ScopeDto | null,
 	status: StatusDto | null,
@@ -325,7 +362,12 @@ export type Notice = { kind: "release_changed"; release: number } |
 /**  Ask `get_engine_status` again. */
 { kind: "engine_changed" } | 
 /**  The floor or the tier order changed: every release page's candidates rank differently. */
-{ kind: "ranking_changed" } | { kind: "invalidate_all" };
+{ kind: "ranking_changed" } | 
+/**
+ *  The menu asked for a page (story 2.3). The window is already open — the menu cannot reach a hidden one — so
+ *  this only moves the router, which is the one thing a menu item can meaningfully ask for.
+ */
+{ kind: "show_page"; page: string } | { kind: "invalidate_all" };
 
 /**  One palette row. The `kind` tag is how the overlay tells a release from a track without a second field. */
 export type PaletteHitDto = { kind: "release"; release: number; artist: string; title: string; status: string } | { kind: "track"; release: number; artist: string; title: string; position: string; track: string };
@@ -409,6 +451,14 @@ export type RenameReportDto = {
 	failed: string[],
 };
 
+/**  What the danger zone needs to say before anything is pressed: how much is running. */
+export type RunningDto = {
+	hunts: number,
+	transfers: number,
+	autoSearch: boolean,
+	autoTransfer: boolean,
+};
+
 export type ScheduleDto = {
 	/**  Minutes from local midnight. Equal start and end means the whole day. */
 	startMinute: number,
@@ -458,6 +508,14 @@ export type StatisticsView = {
 };
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "candidates_found" | "hunting" | "not_hunted";
+
+/**  What a danger-zone button did, in the user's words rather than as a boolean. */
+export type StoppedDto = {
+	hunts: number,
+	transfers: number,
+	automationOff: boolean,
+	failures: string[],
+};
 
 /**  One timeline row: a whole entry, or a run of old attempts standing in for itself. */
 export type TimelineRowDto = { kind: "entry"; 
@@ -537,6 +595,7 @@ export type MockCommandHandlers = {
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
     keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
     recentManualSearches: () => RecentManualDto[] | Promise<RecentManualDto[]>,
+    repickManualRelease: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
@@ -548,6 +607,12 @@ export type MockCommandHandlers = {
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
+    getRunning: () => RunningDto | Promise<RunningDto>,
+    clearSearchQueue: () => StoppedDto | Promise<StoppedDto>,
+    cancelAllDownloads: () => StoppedDto | Promise<StoppedDto>,
+    stopAllAutomation: (args: { cancelDownloads: boolean }) => StoppedDto | Promise<StoppedDto>,
+    getConnections: () => ConnectionDto[] | Promise<ConnectionDto[]>,
+    getAppInfo: () => AppInfoDto | Promise<AppInfoDto>,
     getHandling: () => HandlingRow[] | Promise<HandlingRow[]>,
     cancelTransfers: (args: { releaseId: number }) => null | Promise<null>,
     retryRelease: (args: { releaseId: number }) => null | Promise<null>,
@@ -602,6 +667,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
             case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
             case "recent_manual_searches": return mockCommandHandler(mockHandlers.recentManualSearches, "recent_manual_searches", args);
+            case "repick_manual_release": return mockCommandHandler(mockHandlers.repickManualRelease, "repick_manual_release", args);
             case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);
@@ -613,6 +679,12 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);
+            case "get_running": return mockCommandHandler(mockHandlers.getRunning, "get_running", args);
+            case "clear_search_queue": return mockCommandHandler(mockHandlers.clearSearchQueue, "clear_search_queue", args);
+            case "cancel_all_downloads": return mockCommandHandler(mockHandlers.cancelAllDownloads, "cancel_all_downloads", args);
+            case "stop_all_automation": return mockCommandHandler(mockHandlers.stopAllAutomation, "stop_all_automation", args);
+            case "get_connections": return mockCommandHandler(mockHandlers.getConnections, "get_connections", args);
+            case "get_app_info": return mockCommandHandler(mockHandlers.getAppInfo, "get_app_info", args);
             case "get_handling": return mockCommandHandler(mockHandlers.getHandling, "get_handling", args);
             case "cancel_transfers": return mockCommandHandler(mockHandlers.cancelTransfers, "cancel_transfers", args);
             case "retry_release": return mockCommandHandler(mockHandlers.retryRelease, "retry_release", args);

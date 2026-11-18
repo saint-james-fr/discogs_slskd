@@ -15,6 +15,8 @@ import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
 import FoldersSection from "@/shared/settings/FoldersSection.vue";
 import PreferencesSection from "@/shared/settings/PreferencesSection.vue";
 import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
+import ConnectionsPanel from "@/shared/settings/ConnectionsPanel.vue";
+import DangerZone from "@/shared/settings/DangerZone.vue";
 
 const client = useQueryClient();
 const settings = useQuery(settingsQuery);
@@ -106,6 +108,7 @@ const repointLine = computed(() => {
       <FoldersSection :saved="view.folders" />
       <DiscogsSection :connected="view.discogsConnected" :username="view.discogsUsername" />
       <SoulseekSection :settings="view" />
+      <ConnectionsPanel />
       <PreferencesSection :preferences="view.preferences" />
 
       <!-- The auto scope: the library's own filter vocabulary (story 7.2). -->
@@ -219,6 +222,8 @@ const repointLine = computed(() => {
           >
         </div>
       </section>
+
+      <DangerZone />
     </template>
   </section>
 </template>

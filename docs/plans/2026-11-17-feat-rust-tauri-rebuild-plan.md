@@ -692,6 +692,28 @@ Inherited from M4:
 reason in `rebuild/docs/2026-11-18-m5-review.md`; the review lists what was deferred and where it went; UI checked
 against the Electron screens per `.cursor/rules/rebuild-ui-parity.mdc`.
 
+### M5 — CLOSED (2026-11-18)
+
+`rebuild/docs/2026-11-18-m5-review.md` records the pass. All eight units landed, and every row the milestone table
+assigned to M5 is **covered**: 2.3 (menu), 6.2's cancel, 7.2's editable filter, 13.1–13.4 (manual search and re-pick),
+14.1, 14.3, 14.4, 14.5, 15.1–15.4. The only rows still `planned` in the traceability table are M6's packaged smoke
+(2.4, 2.5) and the density toggle (4.5), which sits after the cut-over by its own row.
+
+What M5 added that the plan did not name in advance, because the milestone's own invariants asked for it:
+
+- **`show_page` notice.** A menu item cannot be a route. Rather than a second IPC channel, the menu asks the window
+  for a page through the notice stream the shell already listens to.
+- **`engine_paused`.** "Stop Soulseek engine" is not a settings change: writing `engine.mode` would have made a
+  deliberate stop look like a configuration choice. The supervisor reads a paused flag instead, so starting again runs
+  the same plan.
+- **`ManualError::AlreadyHeld`.** Re-picking a release the library already owns must not make a second row; the
+  command answers with the row to open, and the page navigates there.
+
+Deferred with a home, from the review: full settings parity beyond the listed sections (4.5 and post-cut-over
+polish), live transfer speed (M6, with the size telemetry), and per-source cancel from the compare view (post-cut-over
+polish). "A stop everything that also pauses the engine" is **not** deferred — it is a deliberate split, because
+stopping the engine ends the connection peers dial, which is a different intent from stopping the app's work.
+
 ---
 
 ## Risks

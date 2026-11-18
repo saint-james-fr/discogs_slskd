@@ -13,13 +13,18 @@ defineProps<{
   current?: boolean;
   count?: number;
   countTone?: CountTone;
-  /** In `aria-keyshortcuts` notation (`Meta+1`); shown as macOS glyphs (`⌘1`). */
-  shortcut?: string;
+  /** In `aria-keyshortcuts` notation (`Meta+1`); shown as macOS glyphs (`⌘1`). `null` for a page with no shortcut. */
+  shortcut?: string | null;
 }>();
 </script>
 
 <template>
-  <a class="nav-item" :href="href" :aria-current="current ? 'page' : undefined" :aria-keyshortcuts="shortcut">
+  <a
+    class="nav-item"
+    :href="href"
+    :aria-current="current ? 'page' : undefined"
+    :aria-keyshortcuts="shortcut ?? undefined"
+  >
     <span class="glyph"><UiIcon :name="icon" /></span>
     <span class="label">{{ label }}</span>
     <UiCount

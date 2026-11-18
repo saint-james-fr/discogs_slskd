@@ -6,6 +6,7 @@ mod acquire;
 mod auto;
 mod cancel;
 mod collection;
+mod danger;
 mod deadlines;
 mod filing;
 mod gap_policy;

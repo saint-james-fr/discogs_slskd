@@ -318,6 +318,36 @@ impl World {
         id
     }
 
+    /// "Not the release you meant?": replaces `release` with another Discogs release. Returns the id to open, which is
+    /// `release` itself, or the row the library already held when the pick is one it owns.
+    pub fn repick_manual_release(
+        &mut self,
+        release: ReleaseId,
+        discogs: domain::DiscogsId,
+    ) -> Result<ReleaseId, dss_core::manual::ManualError> {
+        let before = self.history_rows();
+        let result = self.runtime.block_on(self.app.repick_manual_release(
+            &*self.discogs,
+            release,
+            discogs,
+        ));
+        let outcome = match &result {
+            Ok(id) => format!("opened release {}", id.0),
+            Err(error) => format!("refused: {error}"),
+        };
+        self.timeline.record(
+            self.now(),
+            "user",
+            format!(
+                "re-picked Discogs release {} for release {} → {outcome}",
+                discogs.0, release.0
+            ),
+        );
+        let committed = self.history_rows() > before;
+        self.check_notices(release, committed);
+        result
+    }
+
     /// Sends one input through `handle` and checks that it announced exactly what it committed.
     pub fn handle(
         &mut self,
@@ -692,6 +722,59 @@ impl World {
             "every committed change announces itself exactly once, and nothing else does\n{}",
             self.timeline.render()
         );
+    }
+
+    /// Records an app-wide command's outcome on the timeline, like `settings_command` does for settings commands.
+    pub(crate) fn settings_outcome<T, E: std::fmt::Display>(
+        &mut self,
+        label: &str,
+        result: &Result<T, E>,
+    ) {
+        let outcome = match result {
+            Ok(_) => "ok".to_owned(),
+            Err(error) => format!("refused: {error}"),
+        };
+        self.timeline
+            .record(self.clock.now(), "user", format!("{label} → {outcome}"));
+    }
+
+    /// A danger-zone action changes releases through `handle`, so each release it touched announced itself once and
+    /// no release it left alone did. The action's own count is the claim; this checks it against the notices.
+    pub(crate) fn check_stopped(
+        &mut self,
+        before: &BTreeMap<ReleaseId, i64>,
+        stopped: Option<&dss_core::danger::Stopped>,
+    ) {
+        let after = self.history_by_release();
+        let committed: BTreeSet<ReleaseId> = after
+            .iter()
+            .filter(|(release, rows)| before.get(*release) != Some(*rows))
+            .map(|(release, _)| *release)
+            .collect();
+        let announced: BTreeSet<ReleaseId> = self
+            .drain_notices()
+            .into_iter()
+            .filter_map(|notice| match notice {
+                Notice::ReleaseChanged(release) => Some(release),
+                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+            })
+            .collect();
+        assert_eq!(
+            announced,
+            committed,
+            "each release the user stopped announces itself once\n{}",
+            self.timeline.render()
+        );
+        if let Some(stopped) = stopped {
+            let claimed = usize::try_from(stopped.hunts.saturating_add(stopped.transfers))
+                .unwrap_or(usize::MAX);
+            assert!(
+                claimed >= committed.len(),
+                "the action reported {claimed} releases but {} changed\n{}",
+                committed.len(),
+                self.timeline.render()
+            );
+        }
     }
 }
 

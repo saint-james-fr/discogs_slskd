@@ -5,13 +5,14 @@ import { useRouter } from "vue-router";
 
 import { lastLibraryQuery } from "@/app/last-library-query";
 import { engineStatusQuery, releaseKeys } from "@/app/queries";
-import { commands, errorMessage, openInBrowser, type TrackRow } from "@/shared/ipc";
+import { commands, errorMessage, openInBrowser, type MatchDto, type TrackRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import UiTextField from "@/shared/ui/UiTextField.vue";
 import { releaseStatus } from "@/shared/release-status";
 import { transferLine } from "@/shared/transfer-text";
 
@@ -248,6 +249,49 @@ const queuePicked = useMutation({
 
 const queuePickedBusy = computed(() => queuePicked.isPending.value);
 
+/**
+ * "Not the release you meant?" (story 13.3): only an "Other" release can be re-picked — a collection release is the
+ * one Discogs says it is. The picker searches Discogs again, so the user is not stuck with the words that got it
+ * wrong the first time.
+ */
+const picking = ref(false);
+const alternativesFor = ref("");
+const alternatives = ref<MatchDto[]>([]);
+const searchedAlternatives = ref(false);
+
+const openPicker = () => {
+  picking.value = true;
+  alternativesFor.value = `${view.value?.release.artist ?? ""} ${view.value?.release.title ?? ""}`.trim();
+};
+
+const searchAlternatives = useMutation({
+  mutationFn: () => commands.searchDiscogs(alternativesFor.value, 10),
+  onSuccess: (matches) => {
+    alternatives.value = matches;
+    searchedAlternatives.value = true;
+  },
+});
+
+const repick = useMutation({
+  mutationFn: (discogs: number) => commands.repickManualRelease(releaseId, discogs),
+  onSuccess: async (opened) => {
+    picking.value = false;
+    alternatives.value = [];
+    searchedAlternatives.value = false;
+    // A pick the library already holds answers with that row: open it rather than pretending this page changed.
+    if (opened !== releaseId) {
+      await router.push({ name: "release", params: { id: opened } });
+      return;
+    }
+    await release.refetch();
+  },
+});
+
+const repickError = computed(() => {
+  const failure = repick.error.value ?? searchAlternatives.error.value;
+  return failure ? errorMessage(failure) : undefined;
+});
+
 /** "Hunt" is the release-level action: one release search, which then fills the gaps with track searches. */
 const huntLine = computed(() => {
   const current = view.value;
@@ -328,6 +372,64 @@ const huntLine = computed(() => {
         {{ errorMessage(cancelTransfers.error.value) }}
       </p>
       <p v-if="searchLine" role="status">{{ searchLine }}</p>
+
+      <template v-if="view.release.scope === 'other'">
+        <section class="repick" aria-labelledby="repick-title">
+          <h2 id="repick-title">Not the release you meant?</h2>
+          <p class="note">
+            Search Discogs again and pick another pressing. Tracks you already filed stay filed.
+          </p>
+          <template v-if="!picking">
+            <div>
+              <UiButton size="sm" icon="search" @click="openPicker">Pick another release</UiButton>
+            </div>
+          </template>
+          <template v-else>
+            <form class="repick-form" @submit.prevent="searchAlternatives.mutate()">
+              <UiTextField
+                v-model="alternativesFor"
+                label="Artist and title"
+                size="sm"
+                placeholder="Broadcast Work and Non Work"
+              />
+              <UiButton
+                type="submit"
+                size="sm"
+                variant="primary"
+                :busy="searchAlternatives.isPending.value"
+                :disabled="alternativesFor.trim() === ''"
+                >Search</UiButton
+              >
+              <UiButton size="sm" :disabled="searchAlternatives.isPending.value" @click="picking = false"
+                >Cancel</UiButton
+              >
+            </form>
+            <p v-if="repickError" role="alert">{{ repickError }}</p>
+            <p v-if="alternatives.length === 0 && searchedAlternatives" class="note">
+              Nothing found. Try fewer words, or the artist's name on its own.
+            </p>
+            <ul v-else-if="alternatives.length > 0" class="alternatives" aria-label="Other releases">
+              <li v-for="match in alternatives" :key="match.discogs" class="alternative">
+                <span class="rec">
+                  <span class="rec-title"
+                    ><strong>{{ match.artist }}</strong> — {{ match.title }}</span
+                  >
+                  <span class="rec-meta">{{
+                    [match.year, match.label, match.format].filter(Boolean).join(" · ")
+                  }}</span>
+                </span>
+                <UiButton
+                  size="sm"
+                  :busy="repick.isPending.value"
+                  :disabled="repick.isPending.value"
+                  @click="repick.mutate(match.discogs)"
+                  >This one</UiButton
+                >
+              </li>
+            </ul>
+          </template>
+        </section>
+      </template>
       <template v-if="view.activeTransfers.length > 0">
         <h2 id="transfers-title">Active transfers</h2>
         <ul class="transfers" aria-labelledby="transfers-title">
@@ -471,6 +573,76 @@ const huntLine = computed(() => {
 .back {
   display: flex;
   padding-block-start: var(--space-md);
+}
+
+/* The re-pick block: a small panel, since it is an aside to the release rather than part of it. */
+.repick {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel);
+}
+
+.repick h2 {
+  margin: 0;
+  font-size: var(--font-size-title-3);
+  line-height: var(--line-height-title-3);
+  font-weight: var(--font-weight-medium);
+}
+
+.repick .note {
+  margin: 0;
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-3);
+}
+
+.repick-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-sm);
+}
+
+.alternatives {
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-callout);
+}
+
+/* A class rather than `.alternatives li`: the tracklist and timeline also style `li` in this file, and an element
+   selector here would out-rank them by source order alone. */
+.alternative {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: var(--space-2xs);
+}
+
+.alternative + .alternative {
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
+}
+
+.rec {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.rec-title,
+.rec-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec-meta {
+  color: var(--color-fg-3);
 }
 
 .details {

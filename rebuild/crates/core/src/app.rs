@@ -41,6 +41,9 @@ pub struct App {
     engine: watch::Sender<EngineState>,
     /// Bumped when a setting the engine reads changes, so the supervisor restarts with it.
     engine_settings: watch::Sender<u64>,
+    /// Set by "Stop Soulseek engine" in the menu (story 2.3). The supervisor runs nothing while it is true, and
+    /// starting again rebuilds the plan from the settings.
+    engine_paused: watch::Sender<bool>,
     /// The machine's local calendar: the automation window reads it (S11).
     zone: Arc<dyn Zone>,
 }
@@ -97,6 +100,7 @@ impl App {
             },
             engine: watch::Sender::new(EngineState::Starting),
             engine_settings: watch::Sender::new(0),
+            engine_paused: watch::Sender::new(false),
             zone: Arc::new(crate::schedule::SystemZone),
         }
     }
@@ -201,6 +205,20 @@ impl App {
     pub(crate) fn engine_settings_changed(&self) {
         self.engine_settings
             .send_modify(|generation| *generation += 1);
+    }
+
+    /// "Stop Soulseek engine" / "Start Soulseek engine" from the menu (story 2.3). Quitting does not stop the engine
+    /// on its own path — the process ends — so this is the only deliberate stop, and the only way back.
+    pub fn set_engine_paused(&self, paused: bool) {
+        self.engine_paused.send_modify(|current| *current = paused);
+    }
+
+    pub fn engine_paused(&self) -> bool {
+        *self.engine_paused.borrow()
+    }
+
+    pub fn watch_engine_paused(&self) -> watch::Receiver<bool> {
+        self.engine_paused.subscribe()
     }
 
     pub(crate) fn writer(&self) -> &Writer {

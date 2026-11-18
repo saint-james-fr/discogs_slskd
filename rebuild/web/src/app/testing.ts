@@ -4,11 +4,14 @@ import { createMemoryHistory, type RouterHistory } from "vue-router";
 
 import type {
   AutoView,
+  ConnectionDto,
   EngineStatusDto,
   LibraryPage,
   NeedsYouView,
   ReleaseRow,
+  RunningDto,
   SettingsDto,
+  StoppedDto,
 } from "@/shared/ipc";
 import { TIERS } from "@/shared/quality-tier";
 
@@ -24,9 +27,9 @@ import { createAppRouter } from "./router";
  * command mocks first. */
 export const renderApp = async (path: string, history: RouterHistory = createMemoryHistory()) => {
   const queryClient = createQueryClient();
-  const unlisten = await bridgeNotices(queryClient);
-  trackNoticeBridge(unlisten);
   const router = createAppRouter(queryClient, history);
+  const unlisten = await bridgeNotices(queryClient, router);
+  trackNoticeBridge(unlisten);
   await router.push(path);
   render(App, { global: { plugins: [[VueQueryPlugin, { queryClient }], router] } });
   return { router, queryClient };
@@ -139,6 +142,30 @@ export const autoIdle: AutoView = {
   downloads: 0,
 };
 
+/** The connections table with everything healthy: a test about something else should not have to say so. */
+const connectionsOk: ConnectionDto[] = [
+  { name: "Soulseek engine", link: "ok", detail: "Soulseek is connected and signed in." },
+  { name: "Inbound port", link: "ok", detail: "Reachable from outside (port 50300)." },
+  { name: "Folders", link: "ok", detail: "Downloads /music/downloads, library /music/library." },
+];
+
+/** Nothing running: the danger zone's disabled state, which is the default a test is not about. */
+export const nothingRunning: RunningDto = {
+  hunts: 0,
+  transfers: 0,
+  autoSearch: false,
+  autoTransfer: false,
+};
+
+/** An action that found nothing to stop. */
+export const stopped = (overrides: Partial<StoppedDto> = {}): StoppedDto => ({
+  hunts: 0,
+  transfers: 0,
+  automationOff: false,
+  failures: [],
+  ...overrides,
+});
+
 /** Command mocks for a page inside the shell: onboarded settings and a ready engine unless the test says otherwise. */
 export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
   mockCommands({
@@ -147,6 +174,12 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getNeedsYou: () => needsYouEmpty,
     getAuto: () => autoIdle,
     getHandling: () => [],
+    getConnections: () => connectionsOk,
+    getRunning: () => nothingRunning,
+    getAppInfo: () => ({ version: "3.4.0" }),
+    clearSearchQueue: () => stopped(),
+    cancelAllDownloads: () => stopped(),
+    stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
     retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
     findDuplicates: () => [],
