@@ -9,7 +9,9 @@ use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
     HandleError, ListQuery, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries,
+    needs_you, needs_you_counts,
 };
+use dss_core::release::{NeedsYouCounts, NeedsYouEntry};
 use dss_core::secrets::{SecretKey, SecretStore};
 use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
@@ -435,6 +437,16 @@ impl World {
 
     pub fn list(&self) -> Vec<ReleaseSummary> {
         self.read(list_summaries)
+    }
+
+    /// What asks for a person, as the Needs you page lists it.
+    pub fn needs_you(&self) -> Vec<NeedsYouEntry> {
+        self.read(needs_you)
+    }
+
+    /// The Needs you badge and its lanes, counted from the same entries.
+    pub fn needs_you_counts(&self) -> NeedsYouCounts {
+        needs_you_counts(&self.needs_you())
     }
 
     pub fn history(&self, release: ReleaseId) -> Vec<History> {

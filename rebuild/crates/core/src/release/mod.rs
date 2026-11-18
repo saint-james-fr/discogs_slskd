@@ -4,6 +4,7 @@
 mod columns;
 mod handle;
 pub(crate) mod list;
+mod needs_you;
 mod sources;
 pub(crate) mod store;
 mod summary;
@@ -11,6 +12,7 @@ mod summary;
 pub(crate) use handle::Committed;
 pub use handle::HandleError;
 pub use list::{AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, SortKey, list_releases};
+pub use needs_you::{NeedsYouCounts, NeedsYouEntry, counts as needs_you_counts, needs_you};
 #[cfg(feature = "testing")]
 pub use summary::list_summaries;
 pub use summary::{

@@ -59,8 +59,8 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `gap-scout` | 3 | Scenario | M4 | **covered:** `a_missing_track_is_searched_again_after_its_wait` (background track searches run from the queue at background priority, on the stored wait). |
 | `hedge-downloads` | 10 | Delete | — | Hedging is dropped. |
 | `import` | 13 | Delete | — | CSV import is dropped (P1). |
-| `inbox-counts` | 4 | Store + Invariant | M4 | Needs you counts from SQL equal the counts from `Rollup::of`. |
-| `incomplete-album-lane` | 5 | Scenario | M4 | Partial album: tracks are hunted; Needs you only when stuck (P8). |
+| `inbox-counts` | 4 | Store + Invariant | M4 | **covered:** `the_badge_counts_what_the_lanes_list` (counts and the listed lanes come from `domain::lanes`; the badge excludes "Not found yet"). |
+| `incomplete-album-lane` | 5 | Scenario | M4 | **covered:** `below_floor_needs_you_while_hunting` (a partial album keeps hunting; the lane only asks when a copy under the floor is the only one). |
 | `library-and-transfer-state` | 7 | Golden | M3 | **covered:** `map_slskd_transfer` + `library_path_goldens`. |
 | `library-cleanup` | 32 | Scenario | M5 | Settings tools: find duplicates, retag and rename the library. |
 | `library-duplicate-copies` | 9 | Golden + Invariant | M3 | **covered:** `library_stem_strips_every_position_notation`, `copy_marker_before_alt_take_still_pairs`, `refiling_same_track_leaves_one_library_file`. |
@@ -195,10 +195,10 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 10.3 Retrying failures shown with attempt and next try | `HandlingView` | Vue | M4 | planned |
 | 10.4 Exhausted retries re-search the release | `exhausted_retries_research` | Scenario | M4 | planned |
 | 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | planned |
-| 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup` | Store + Vue | M4 | planned |
+| 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup` | Store + Vue | M4 | **partly covered:** store counts `the_badge_counts_what_the_lanes_list`; the page and badge are Vue work (U2 remainder). |
 | 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |
 | 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete`, `a_missing_track_is_searched_again_after_its_wait`, `the_wait_survives_a_restart`, `search_now_runs_while_the_track_waits` | Scenario | M4 | **covered:** a release search queues the gaps, a miss waits longer each time on the stored instant (restart included), and the user's Search now skips the wait. |
-| 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting` | Scenario | M4 | planned |
+| 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting`, `taking_a_below_floor_copy_clears_the_lane`, `a_track_not_found_yet_does_not_ring_the_badge` | Scenario | M4 | **covered:** the lane lists the track while the hunt goes on, taking the copy clears it, and "not found yet" never rings the badge. |
 | 12.3 Per-track progress visible on the release page | `ReleasePage` track states | Vue | M4 | planned |
 | 13.1 Free-text manual search creates an "Other" release (P6) | `manual_search_creates_other_release` | Scenario | M5 | planned |
 | 13.2 Release or track mode, remembered | `search_mode_remembered` | Vue | M5 | planned |

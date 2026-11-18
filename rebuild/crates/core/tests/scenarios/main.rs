@@ -8,6 +8,7 @@ mod deadlines;
 mod filing;
 mod hunt;
 mod hunt_tracks;
+mod needs_you;
 mod onboarding;
 mod search;
 mod soulseek;
