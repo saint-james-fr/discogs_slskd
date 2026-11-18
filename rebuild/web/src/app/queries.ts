@@ -25,6 +25,12 @@ export const needsYouQuery = queryOptions({
   queryFn: () => commands.getNeedsYou(),
 });
 
+/** The auto stages: switches, window, what blocks them, and what a pass would do. */
+export const autoQuery = queryOptions({
+  queryKey: ["auto"] as const,
+  queryFn: () => commands.getAuto(),
+});
+
 /** Data stays fresh until a backend notice says otherwise: no refetch on focus, no polling. */
 export const createQueryClient = () =>
   new QueryClient({

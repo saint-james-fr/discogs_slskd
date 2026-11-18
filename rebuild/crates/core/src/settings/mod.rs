@@ -19,6 +19,11 @@ pub(crate) use self::store::{read_ranking, read_schedule, read_settings};
 pub fn stored_schedule(conn: &rusqlite::Connection) -> Result<Schedule, StoreError> {
     read_schedule(conn)
 }
+
+/// The current settings, for a caller outside core that needs them per command (the app's auto page).
+pub fn current_settings(conn: &rusqlite::Connection) -> Result<Settings, StoreError> {
+    read_settings(conn)
+}
 use crate::app::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, Fetches};
 use crate::jobs::Origin;

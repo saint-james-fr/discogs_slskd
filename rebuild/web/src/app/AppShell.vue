@@ -22,7 +22,14 @@ const destinations = [
     shortcut: "Meta+2",
     routes: ["needs-you"],
   },
-  { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+3", routes: ["transfers"] },
+  {
+    name: "auto",
+    label: "Auto",
+    icon: "clock",
+    shortcut: "Meta+3",
+    routes: ["auto"],
+  },
+  { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+4", routes: ["transfers"] },
 ] as const;
 
 const isCurrent = (destination: (typeof destinations)[number]) =>

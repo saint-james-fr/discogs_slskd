@@ -17,12 +17,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
+use dss_core::auto_hunt::LiveAuto;
 use dss_core::clock::{Clock, SystemClock};
 use dss_core::jobs::Origin;
 use dss_core::jobs::RunnerConfig;
 use dss_core::slskd::Slskd;
 use dss_core::store::{Readers, Writer, open};
 use dss_core::transfer::{POLL_INTERVAL, tick as transfer_monitor_tick};
+
+/// How often the auto stages take a turn. Slower than the transfer monitor: it only enqueues, and a pass that
+/// finds nothing to do costs one read.
+const AUTO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 use dss_core::{App, Executor, Notice as CoreNotice};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent};
@@ -104,6 +109,9 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
     let lifecycle = Lifecycle::default();
     let cancel = lifecycle.cancel.clone();
     let task_handle = handle.clone();
+    // The auto loop gets its own clone of the app and the cancel token, so it can share the supervisor.
+    let app_for_auto = app.clone();
+    let auto_cancel = cancel.clone();
     let supervisor = tauri::async_runtime::spawn(async move {
         let mut tasks = JoinSet::new();
         tasks.spawn(bridge_notices(
@@ -127,6 +135,7 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
             cancel.clone(),
         ));
         tasks.spawn(run_transfer_monitor(app, engine_monitor, cancel.clone()));
+        tasks.spawn(run_auto(app_for_auto, auto_cancel));
         while let Some(done) = tasks.join_next().await {
             if let Err(failure) = done {
                 error!(%failure, "a background task stopped");
@@ -168,6 +177,30 @@ async fn run_transfer_monitor<S: Slskd>(app: App, slskd: Arc<S>, cancel: Cancell
             _ = interval.tick() => {
                 if let Err(failure) = transfer_monitor_tick(&app, &*slskd, Origin::Background).await {
                     warn!(%failure, "transfer monitor tick failed");
+                }
+            }
+        }
+    }
+}
+
+/// The auto stages' turn: a pass at a steady interval, which reads the stages, the window and the disk each time.
+/// Nothing here reaches slskd directly; a pass only enqueues jobs, and the schedule window gates those in the claim.
+async fn run_auto(app: App, cancel: CancellationToken) {
+    let mut interval = tokio::time::interval(AUTO_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            _ = interval.tick() => {
+                let settings = match app.read(dss_core::settings::current_settings).await {
+                    Ok(settings) => settings,
+                    Err(failure) => {
+                        warn!(%failure, "reading settings for the auto stages failed");
+                        continue;
+                    }
+                };
+                if let Err(failure) = app.auto_pass(&LiveAuto::new(settings)).await {
+                    warn!(%failure, "an auto pass failed");
                 }
             }
         }

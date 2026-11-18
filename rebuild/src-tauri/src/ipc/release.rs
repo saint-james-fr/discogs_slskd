@@ -249,6 +249,42 @@ pub(super) async fn search_track_now(
         .await?)
 }
 
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HandlingRow {
+    pub release: u32,
+    pub artist: String,
+    pub title: String,
+    pub track: String,
+    /// Automatic tries already spent on that track.
+    pub attempts: u32,
+    /// When the next try runs, in milliseconds since the Unix epoch.
+    pub next_try_at: f64,
+}
+
+/// Releases the app is still handling: a failed track with automatic tries left. Not Needs you: nobody has to
+/// decide anything yet (10.3).
+#[tauri::command]
+#[specta::specta]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
+pub(super) async fn get_handling(app: State<'_, App>) -> Result<Vec<HandlingRow>, CommandError> {
+    let rows = app.handling().await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| HandlingRow {
+            release: u32::try_from(row.release.0).unwrap_or(u32::MAX),
+            artist: row.artist,
+            title: row.title,
+            track: row.track.0,
+            attempts: row.attempts,
+            next_try_at: row.next_try_at as f64,
+        })
+        .collect())
+}
+
 /// "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1).
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

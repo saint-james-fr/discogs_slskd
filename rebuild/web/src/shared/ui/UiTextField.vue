@@ -13,7 +13,7 @@ const {
   label: string;
   /** Keeps the label for screen readers but doesn't show it, for a field whose purpose is obvious (search). */
   hideLabel?: boolean;
-  type?: "text" | "search" | "password";
+  type?: "text" | "search" | "password" | "time";
   size?: "sm" | "md";
   placeholder?: string | undefined;
   error?: string | undefined;

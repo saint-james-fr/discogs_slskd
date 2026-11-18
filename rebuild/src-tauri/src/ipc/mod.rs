@@ -8,6 +8,7 @@ use specta::Type;
 use tauri::Wry;
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
+mod auto;
 mod engine;
 mod library;
 mod needs_you;
@@ -64,6 +65,10 @@ pub fn builder() -> Builder<Wry> {
             release::search_track_now,
             release::hunt_matching,
             needs_you::get_needs_you,
+            auto::get_auto,
+            auto::save_schedule,
+            auto::run_auto_pass,
+            release::get_handling,
             release::retry_release,
             release::retry_matching,
             settings::get_settings,

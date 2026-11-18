@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use domain::{ReleaseId, ReleaseStatus, Scope};
+use domain::{Position, ReleaseId, ReleaseStatus, Scope};
 use rusqlite::{Connection, ToSql};
 
 use super::columns::{from_i64, scope_from_sql, scope_to_sql, status_from_sql, status_to_sql};
@@ -181,23 +181,62 @@ pub(crate) fn retryable(
     conn: &Connection,
     query: &ListQuery,
 ) -> Result<Vec<ReleaseId>, StoreError> {
-    // The retry predicate joins the WHERE list itself, so the filter's `?` placeholders keep their order and the
-    // attempt bound is bound last.
-    let mut filter = Filter::of(query, &[]);
-    filter.add(
-        "r.id IN (SELECT t.release_id FROM tracks t
-                  WHERE t.retry_next_try_at IS NOT NULL AND t.retry_attempts < ?)",
-        [Param::Int(i64::from(domain::TrackRetry::MAX_ATTEMPTS))],
-    );
+    Ok(retrying(conn, query)?
+        .into_iter()
+        .map(|row| row.release)
+        .collect())
+}
+
+/// One release in Handling (10.3): the track that failed, which try is coming, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retrying {
+    pub release: ReleaseId,
+    pub artist: String,
+    pub title: String,
+    pub track: Position,
+    /// Automatic tries already spent on that track.
+    pub attempts: u32,
+    /// When the next try runs, in milliseconds since the epoch.
+    pub next_try_at: i64,
+}
+
+/// Releases with a track still in its retry ladder, sooner first: the app is handling these without the user.
+pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retrying>, StoreError> {
+    let filter = Filter::of(query, &[]);
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.id FROM releases r {} ORDER BY {}",
-        filter.where_clause(),
-        order_by(query.sort)
+        "SELECT r.id, r.artist, r.title, t.position, t.retry_attempts, t.retry_next_try_at
+         FROM releases r JOIN tracks t ON t.release_id = r.id
+         {}
+         ORDER BY t.retry_next_try_at, r.artist COLLATE NOCASE, t.ordinal",
+        match filter.where_clause() {
+            clause if clause.is_empty() => "WHERE t.retry_next_try_at IS NOT NULL".to_owned(),
+            clause => format!("{clause} AND t.retry_next_try_at IS NOT NULL"),
+        }
     ))?;
-    let ids = statement
-        .query_map(filter.params().as_slice(), |row| row.get(0).map(ReleaseId))?
-        .collect::<Result<_, _>>()?;
-    Ok(ids)
+    let rows = statement
+        .query_map(filter.params().as_slice(), |row| {
+            Ok((
+                ReleaseId(row.get(0)?),
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                Position(row.get(3)?),
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|(release, artist, title, track, attempts, next_try_at)| {
+            Ok(Retrying {
+                release,
+                artist,
+                title,
+                track,
+                attempts: from_i64(attempts, "tracks.retry_attempts")?,
+                next_try_at,
+            })
+        })
+        .collect()
 }
 
 /// Releases the auto stages see: the filter's rows (paging aside), with the status and scope `plan` decides on.

@@ -2,7 +2,14 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { render } from "@testing-library/vue";
 import { createMemoryHistory, type RouterHistory } from "vue-router";
 
-import type { EngineStatusDto, LibraryPage, NeedsYouView, ReleaseRow, SettingsDto } from "@/shared/ipc";
+import type {
+  AutoView,
+  EngineStatusDto,
+  LibraryPage,
+  NeedsYouView,
+  ReleaseRow,
+  SettingsDto,
+} from "@/shared/ipc";
 import { TIERS } from "@/shared/quality-tier";
 
 import { mockCommands } from "@/shared/ipc/testing";
@@ -107,12 +114,24 @@ export const needsYouEmpty: NeedsYouView = {
   notFoundYet: 0,
 };
 
+/** The auto stages with nothing waiting: the default for a test that is not about them. */
+export const autoIdle: AutoView = {
+  searchOn: false,
+  transferOn: false,
+  paused: "both_stages_off",
+  schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
+  hunts: 0,
+  downloads: 0,
+};
+
 /** Command mocks for a page inside the shell: onboarded settings and a ready engine unless the test says otherwise. */
 export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
   mockCommands({
     getSettings: () => onboarded,
     getEngineStatus: () => engineReady,
     getNeedsYou: () => needsYouEmpty,
+    getAuto: () => autoIdle,
+    getHandling: () => [],
     ...handlers,
   });
 };

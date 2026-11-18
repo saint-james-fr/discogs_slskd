@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
+import { HANDLING_EMPTY, handlingLine } from "./handling-text";
+import UiButton from "@/shared/ui/UiButton.vue";
 import { commands, type ListRequest } from "@/shared/ipc";
 import { transferLine } from "@/shared/transfer-text";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -11,6 +13,8 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import { releaseStatus } from "@/shared/release-status";
+
+const client = useQueryClient();
 
 const listRequest: ListRequest = {
   scope: null,
@@ -51,6 +55,20 @@ const details = useQuery({
 });
 
 const lines = computed(() => details.data.value ?? []);
+
+/**
+ * Handling (10.3): failures the app is still retrying. Read from its own query, since these releases are not
+ * `transferring` — no transfer is running, one is waiting for its next try.
+ */
+const handling = useQuery({ queryKey: ["handling"] as const, queryFn: () => commands.getHandling() });
+
+const retryOne = useMutation({
+  mutationFn: (releaseId: number) => commands.retryRelease(releaseId),
+  onSuccess: () => {
+    void client.invalidateQueries({ queryKey: ["handling"] });
+    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+  },
+});
 </script>
 
 <template>
@@ -82,6 +100,20 @@ const lines = computed(() => details.data.value ?? []);
         <UiPill tone="accent">{{ releaseStatus.transferring.label }}</UiPill>
       </li>
     </ul>
+    <!-- Handling: what the app is retrying on its own. Separate from active transfers, which are running now. -->
+    <h2 id="handling-title">Handling</h2>
+    <p v-if="(handling.data.value?.length ?? 0) === 0" class="handling-empty">{{ HANDLING_EMPTY }}</p>
+    <ul v-else class="list" aria-labelledby="handling-title">
+      <li v-for="row in handling.data.value" :key="`${String(row.release)}-${row.track}`">
+        <RouterLink :to="{ name: 'release', params: { id: row.release } }">
+          {{ row.artist }} — {{ row.title }}
+        </RouterLink>
+        <span class="detail">{{ row.track }} · {{ handlingLine(row) }}</span>
+        <UiButton size="sm" :busy="retryOne.isPending.value" @click="retryOne.mutate(row.release)">
+          Try now
+        </UiButton>
+      </li>
+    </ul>
   </section>
 </template>
 
@@ -101,6 +133,12 @@ const lines = computed(() => details.data.value ?? []);
 .list li {
   display: grid;
   gap: var(--space-xs);
+}
+
+.handling-empty {
+  margin: 0;
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-3);
 }
 
 .detail {

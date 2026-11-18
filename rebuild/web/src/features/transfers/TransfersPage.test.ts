@@ -45,3 +45,33 @@ it("lists active transfers for releases that are downloading", async () => {
   expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
   vi.useRealTimers();
 });
+
+it("lists what the app is retrying, with the attempt and the next try", async () => {
+  const now = Date.now();
+  mockApp({
+    getHandling: () => [
+      {
+        release: 7,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        track: "A2",
+        attempts: 2,
+        nextTryAt: now + 25 * 60_000,
+      },
+    ],
+  });
+  await renderApp("/transfers");
+
+  const section = await screen.findByRole("list", { name: "Handling" });
+  expect(section.textContent).toContain("Broadcast — Tender Buttons");
+  expect(section.textContent).toContain("A2");
+  expect(section.textContent).toContain("Attempt 2 of 5");
+  expect(screen.getByRole("button", { name: "Try now" })).toBeTruthy();
+});
+
+it("says the handling list is empty rather than leaving a gap", async () => {
+  mockApp({ getHandling: () => [] });
+  await renderApp("/transfers");
+
+  expect(await screen.findByText(/Nothing is being retried/)).toBeTruthy();
+});

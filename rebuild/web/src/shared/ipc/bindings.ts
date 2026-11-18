@@ -28,6 +28,17 @@ export const commands = {
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	/**  Everything that asks for a person. */
 	getNeedsYou: (options?: InvokeOptions) => __TAURI_INVOKE<NeedsYouView>("get_needs_you", undefined, options),
+	/**  The stages, the window, what blocks them, and what a pass would do. */
+	getAuto: (options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("get_auto", undefined, options),
+	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
+	saveSchedule: (schedule: ScheduleDto, options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("save_schedule", { schedule }, options),
+	/**  One pass now, as if the app's own loop had reached its turn. */
+	runAutoPass: (options?: InvokeOptions) => __TAURI_INVOKE<AutoPassDto>("run_auto_pass", undefined, options),
+	/**
+	 *  Releases the app is still handling: a failed track with automatic tries left. Not Needs you: nobody has to
+	 *  decide anything yet (10.3).
+	 */
+	getHandling: (options?: InvokeOptions) => __TAURI_INVOKE<HandlingRow[]>("get_handling", undefined, options),
 	/**  "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1). */
 	retryRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("retry_release", { releaseId }, options),
 	/**  "Retry these": every release under the filter with a track waiting for another try (10.5). */
@@ -64,6 +75,24 @@ export type ActiveTransferDto = {
 	position: string,
 	peer: string,
 	state: TransferStateDto,
+};
+
+/**  A pass the user asked for, and what it did. */
+export type AutoPassDto = {
+	started: number,
+	paused: PausedDto | null,
+};
+
+/**  What the Auto page shows. */
+export type AutoView = {
+	searchOn: boolean,
+	transferOn: boolean,
+	paused: PausedDto | null,
+	schedule: ScheduleDto,
+	/**  What a pass would hunt now. */
+	hunts: number,
+	/**  What a pass would download now. */
+	downloads: number,
 };
 
 export type CandidateDto = {
@@ -127,6 +156,17 @@ export type FoldersDto = {
 
 export type FoundByDto = { kind: "release_search" } | { kind: "track_search"; position: string };
 
+export type HandlingRow = {
+	release: number,
+	artist: string,
+	title: string,
+	track: string,
+	/**  Automatic tries already spent on that track. */
+	attempts: number,
+	/**  When the next try runs, in milliseconds since the Unix epoch. */
+	nextTryAt: number | null,
+};
+
 /**  One lane entry: the release, why it is here, and the track when the reason is about one. */
 export type LaneDto = {
 	/**  `cant_file`, `under_your_floor` or `not_found_yet`. */
@@ -188,6 +228,9 @@ export type Notice = { kind: "release_changed"; release: number } |
 /**  The floor or the tier order changed: every release page's candidates rank differently. */
 { kind: "ranking_changed" } | { kind: "invalidate_all" };
 
+/**  Why automation is not starting anything, as the page names it. */
+export type PausedDto = "both_stages_off" | "disk_full" | "volume_offline";
+
 export type PortCheckDto = {
 	port: number,
 	reachable: boolean,
@@ -238,6 +281,14 @@ export type ReleaseView = {
 	lastSearch: LastSearchDto | null,
 	/**  Downloads still running on Soulseek (story 6.1). */
 	activeTransfers: ActiveTransferDto[],
+};
+
+export type ScheduleDto = {
+	/**  Minutes from local midnight. Equal start and end means the whole day. */
+	startMinute: number,
+	endMinute: number,
+	/**  Monday first. */
+	days: boolean[],
 };
 
 export type ScopeDto = "collection" | "wantlist" | "other";
@@ -331,6 +382,10 @@ export type MockCommandHandlers = {
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
+    getAuto: () => AutoView | Promise<AutoView>,
+    saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
+    runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
+    getHandling: () => HandlingRow[] | Promise<HandlingRow[]>,
     retryRelease: (args: { releaseId: number }) => null | Promise<null>,
     retryMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
@@ -380,6 +435,10 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
+            case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
+            case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
+            case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);
+            case "get_handling": return mockCommandHandler(mockHandlers.getHandling, "get_handling", args);
             case "retry_release": return mockCommandHandler(mockHandlers.retryRelease, "retry_release", args);
             case "retry_matching": return mockCommandHandler(mockHandlers.retryMatching, "retry_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
