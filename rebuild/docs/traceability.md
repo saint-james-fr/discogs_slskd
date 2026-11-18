@@ -59,7 +59,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `gap-scout` | 3 | Scenario | M4 | **covered:** `a_missing_track_is_searched_again_after_its_wait` (background track searches run from the queue at background priority, on the stored wait). |
 | `hedge-downloads` | 10 | Delete | — | Hedging is dropped. |
 | `import` | 13 | Delete | — | CSV import is dropped (P1). |
-| `inbox-counts` | 4 | Store + Invariant | M4 | **covered:** `the_badge_counts_what_the_lanes_list` (counts and the listed lanes come from `domain::lanes`; the badge excludes "Not found yet"). |
+| `inbox-counts` | 4 | Store + Invariant | M4 | **covered:** `the_badge_counts_what_the_lanes_list` (counts and the listed lanes come from `domain::lanes`; the badge excludes "Not found yet"), plus the page tests that read the same view. |
 | `incomplete-album-lane` | 5 | Scenario | M4 | **covered:** `below_floor_needs_you_while_hunting` (a partial album keeps hunting; the lane only asks when a copy under the floor is the only one). |
 | `library-and-transfer-state` | 7 | Golden | M3 | **covered:** `map_slskd_transfer` + `library_path_goldens`. |
 | `library-cleanup` | 32 | Scenario | M5 | Settings tools: find duplicates, retag and rename the library. |
@@ -195,7 +195,7 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 10.3 Retrying failures shown with attempt and next try | `HandlingView` | Vue | M4 | planned (the data is in the view: `Track::retry`) |
 | 10.4 Exhausted retries re-search the release | `exhausted_retries_research` | Scenario | M4 | **covered:** the last try queues one fresh release search and records `RetriesExhausted` on the timeline. |
 | 10.5 Bulk retry | `bulk_retry` | Scenario | M4 | planned |
-| 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup` | Store + Vue | M4 | **partly covered:** store counts `the_badge_counts_what_the_lanes_list`; the page and badge are Vue work (U2 remainder). |
+| 11.1 Needs you lanes with an actionable badge count | `needs_you_counts_match_rollup`, `lists each lane that has something, with its count and what it means`, `shows only the badge count in the header, since that is what asks for a decision` | Store + Vue | M4 | **covered:** one read feeds the page, the rail badge and the lane counts; the badge counts decisions only, and "Not found yet" says it is not counted. |
 | 11.2 Lane actions offered only when valid | eligibility invariant | Invariant | M4 | planned |
 | 12.1 Missing tracks are hunted continuously with backoff (P8) | `partial_then_track_searches_then_complete`, `a_missing_track_is_searched_again_after_its_wait`, `the_wait_survives_a_restart`, `search_now_runs_while_the_track_waits` | Scenario | M4 | **covered:** a release search queues the gaps, a miss waits longer each time on the stored instant (restart included), and the user's Search now skips the wait. |
 | 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting`, `taking_a_below_floor_copy_clears_the_lane`, `a_track_not_found_yet_does_not_ring_the_badge` | Scenario | M4 | **covered:** the lane lists the track while the hunt goes on, taking the copy clears it, and "not found yet" never rings the badge. |

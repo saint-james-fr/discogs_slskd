@@ -3,6 +3,7 @@ import { nextTick } from "vue";
 import { createRouter, type RouterHistory } from "vue-router";
 
 import LibraryList from "@/features/library/LibraryList.vue";
+import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
 import SetupPage from "@/features/onboarding/SetupPage.vue";
 import ReleasePage from "@/features/release/ReleasePage.vue";
 import TransfersPage from "@/features/transfers/TransfersPage.vue";
@@ -33,6 +34,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
             props: (route) => ({ releaseId: Number(route.params.id) }),
           },
           { path: "transfers", name: "transfers", component: TransfersPage },
+          { path: "needs-you", name: "needs-you", component: NeedsYouPage },
         ],
       },
       { path: "/:unknown(.*)*", redirect: { name: "library" } },

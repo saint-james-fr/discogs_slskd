@@ -26,6 +26,8 @@ export const commands = {
 	searchTrackNow: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_track_now", { releaseId, position }, options),
 	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
+	/**  Everything that asks for a person. */
+	getNeedsYou: (options?: InvokeOptions) => __TAURI_INVOKE<NeedsYouView>("get_needs_you", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
 	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
@@ -121,6 +123,13 @@ export type FoldersDto = {
 
 export type FoundByDto = { kind: "release_search" } | { kind: "track_search"; position: string };
 
+/**  One lane entry: the release, why it is here, and the track when the reason is about one. */
+export type LaneDto = {
+	/**  `cant_file`, `under_your_floor` or `not_found_yet`. */
+	lane: string,
+	track: string | null,
+};
+
 export type LastSearchDto = {
 	/**  Milliseconds since the Unix epoch. */
 	at: number | null,
@@ -148,6 +157,24 @@ export type ListRequest = {
 	sort: SortDto,
 	offset: number,
 	limit: number,
+};
+
+export type NeedsYouRow = {
+	release: number,
+	artist: string,
+	title: string,
+	lanes: LaneDto[],
+};
+
+/**  The badge counts and the lanes, from one read of the same entries. */
+export type NeedsYouView = {
+	rows: NeedsYouRow[],
+	/**  Counts toward the sidebar badge: a decision waits. */
+	badge: number,
+	cantFile: number,
+	underYourFloor: number,
+	/**  Information only: listed, but the app keeps hunting. */
+	notFoundYet: number,
 };
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
@@ -299,6 +326,7 @@ export type MockCommandHandlers = {
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
+    getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
     connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
@@ -345,6 +373,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
+            case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
             case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);

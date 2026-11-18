@@ -7,7 +7,7 @@ import type { SeverityDto } from "@/shared/ipc";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
-import { engineStatusQuery } from "./queries";
+import { engineStatusQuery, needsYouQuery } from "./queries";
 
 const route = useRoute();
 const router = useRouter();
@@ -15,13 +15,35 @@ const router = useRouter();
 /** `routes`: every page that belongs to the destination, so the rail stays marked on its detail pages. */
 const destinations = [
   { name: "library", label: "Library", icon: "library", shortcut: "Meta+1", routes: ["library", "release"] },
-  { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+2", routes: ["transfers"] },
+  {
+    name: "needs-you",
+    label: "Needs you",
+    icon: "alert",
+    shortcut: "Meta+2",
+    routes: ["needs-you"],
+  },
+  { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+3", routes: ["transfers"] },
 ] as const;
 
 const isCurrent = (destination: (typeof destinations)[number]) =>
   destination.routes.some((name) => name === route.name);
 
 const engine = useQuery(engineStatusQuery);
+
+/**
+ * The rail's counts. Needs you is the only one: its badge is decisions waiting, so it is worth seeing from every
+ * page. It is read from the same query the page lists, so the two can never disagree. A zero badge is left off
+ * the item entirely rather than shown as "0".
+ */
+const needsYou = useQuery(needsYouQuery);
+
+const countProps = (destination: string) => {
+  if (destination !== "needs-you") {
+    return {};
+  }
+  const count = needsYou.data.value?.badge ?? 0;
+  return count > 0 ? { count, countTone: "accent" as const } : {};
+};
 
 const severity = {
   ok: { label: "Soulseek ready", tone: "ok" },
@@ -76,6 +98,7 @@ onBeforeUnmount(() => {
           :href="href"
           :current="isCurrent(destination)"
           :shortcut="destination.shortcut"
+          v-bind="countProps(destination.name)"
           @click="navigate"
         />
       </RouterLink>

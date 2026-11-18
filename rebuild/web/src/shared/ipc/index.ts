@@ -9,6 +9,7 @@ export type {
   LetterDto,
   LibraryPage,
   ListRequest,
+  NeedsYouView,
   Notice,
   PreferencesDto,
   QualityTierDto,

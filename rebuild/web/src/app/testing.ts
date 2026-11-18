@@ -2,7 +2,7 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { render } from "@testing-library/vue";
 import { createMemoryHistory, type RouterHistory } from "vue-router";
 
-import type { EngineStatusDto, LibraryPage, ReleaseRow, SettingsDto } from "@/shared/ipc";
+import type { EngineStatusDto, LibraryPage, NeedsYouView, ReleaseRow, SettingsDto } from "@/shared/ipc";
 import { TIERS } from "@/shared/quality-tier";
 
 import { mockCommands } from "@/shared/ipc/testing";
@@ -98,7 +98,21 @@ export const engineReady: EngineStatusDto = {
   listenPort: 50300,
 };
 
+/** A Needs you view with nothing waiting: the default, so a test only says what it is about. */
+export const needsYouEmpty: NeedsYouView = {
+  rows: [],
+  badge: 0,
+  cantFile: 0,
+  underYourFloor: 0,
+  notFoundYet: 0,
+};
+
 /** Command mocks for a page inside the shell: onboarded settings and a ready engine unless the test says otherwise. */
 export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
-  mockCommands({ getSettings: () => onboarded, getEngineStatus: () => engineReady, ...handlers });
+  mockCommands({
+    getSettings: () => onboarded,
+    getEngineStatus: () => engineReady,
+    getNeedsYou: () => needsYouEmpty,
+    ...handlers,
+  });
 };

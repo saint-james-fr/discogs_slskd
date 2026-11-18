@@ -19,6 +19,12 @@ export const engineStatusQuery = queryOptions({
   queryFn: () => commands.getEngineStatus(),
 });
 
+/** What asks for a person. Invalidated by every release notice, since a lane comes and goes with release state. */
+export const needsYouQuery = queryOptions({
+  queryKey: ["needs-you"] as const,
+  queryFn: () => commands.getNeedsYou(),
+});
+
 /** Data stays fresh until a backend notice says otherwise: no refetch on focus, no polling. */
 export const createQueryClient = () =>
   new QueryClient({
