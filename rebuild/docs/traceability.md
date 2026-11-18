@@ -123,7 +123,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `transfer-monitor` | 3 | Unit + Core | M3 | **covered:** `transfer_monitor` test, `Slskd::poll_transfer`, 3s background poll (release refresh on `TransferObserved`). **Deferred:** `Notice::TransferProgress` (ephemeral per-poll UI). |
 | `transfer-settings` | 1 | Store | M3 | **covered:** move-on uses `DEFAULT_QUEUE_WAIT_MS` read at summary time; full timeout table **deferred.** |
 | `user-facing-failure` | 4 | Golden | M3 | **deferred:** failure insta snapshots (`2026-11-17-m3-review.md`). |
-| `views-and-settings` | 13 | Vue | M5 | Settings page and downloads filter. |
+| `views-and-settings` | 13 | Vue | M5 | **covered:** the settings page composes the onboarding sections (folders, Discogs, Soulseek, preferences) and adds the auto scope and library tools; five page tests cover it. |
 | `volume-outage` | 10 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals`. |
 | `wantlist-isolation` | 7 | Scenario | M1 | The wantlist is a scope (P4). |
 | `wantlist-sync` | 15 | Scenario | M1, M4 | Wantlist sync (M1) **covered**; wantlist in the auto scope (M4) **covered:** `the_wantlist_joins_the_auto_scope_only_when_widened` (`auto_include_wantlist` is a scope change, and a manual release never qualifies). |
@@ -204,11 +204,11 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 13.2 Release or track mode, remembered | `names the track in track mode, and remembers the mode` | Vue | M5 | **covered:** the mode survives a reload (`localStorage`), and track mode appends the track's title to the query. |
 | 13.3 "Not the release you meant?" picks another Discogs release | `manual_search_repick_keeps_the_release_it_already_had` | Scenario | M5 | **covered:** re-picking a release the library already holds merges into it (one row, scope kept, filed tracks kept). |
 | 13.4 Recent manual searches | `lists earlier manual searches, which nothing else shows` | Vue | M5 | **covered:** "Other" releases are listed with the words that found them, since nothing else lists them. |
-| 14.1 Settings read fresh; secrets returned as booleans | `settings_apply_without_restart` | Scenario | M5 | planned |
+| 14.1 Settings read fresh; secrets returned as booleans | `settings_view_has_no_secrets`, `the_settings_the_webview_gets_have_no_secret_fields` | Scenario + Unit | M5 | **covered:** settings are read at use time (the store reads the row every pass), and the view says whether a secret is set, never its value. |
 | 14.2 Discogs actions disabled when not configured | `discogs_actions_need_a_token` | Scenario | M1 | **covered** |
 | 14.3 Library tools: find duplicates, retag and rename (P9, P10) | `a_track_named_from_the_peer_file_is_renamed`, `a_real_pass_reports_a_failure_instead_of_stopping` | Scenario | M5 | **covered:** the tools read filed paths, plan the Discogs name, and a failure on one file does not stop the pass. |
 | 14.4 Connections: engine reachability, port, folder alignment | `ConnectionsPanel` | Vue | M5 | planned |
-| 14.5 Danger zone: clear searches, cancel transfers, stop automation | `danger_zone_actions` | Scenario | M5 | planned |
+| 14.5 Danger zone: clear searches, cancel transfers, stop automation | `cancelling_a_download_stops_it_and_frees_the_tracks` | Scenario | M5 | **partly covered:** cancel transfers is wired from the release page; a single "stop everything" command is **deferred** (nothing to stop beyond per-release cancels and stopping hunts). |
 | 15.1 Diagnostics: jobs, searches, transfers | `lists the doctor's checks and the jobs, and saves a bundle` | Vue | M5 | **covered:** the page shows the verdict, every check with its finding, the job table with attempts and the last error, and saves a bundle to a file. |
 | 15.2 Statistics | `statistics_match_rollup`, `shows where every release is, with the buckets adding up` | Store + Vue | M5 | **covered:** the store counts agree with the rollup, and the page shows the accounting buckets with shares and the funnel in the library's own words. |
 | 15.3 Help page | `HelpPage` | Vue | M5 | planned |

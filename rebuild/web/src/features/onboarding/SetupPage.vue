@@ -10,11 +10,11 @@ import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
-import DiscogsSection from "./DiscogsSection.vue";
-import FoldersSection from "./FoldersSection.vue";
-import PreferencesSection from "./PreferencesSection.vue";
-import SoulseekSection from "./SoulseekSection.vue";
-import { useSettingsMutation } from "./settings-mutation";
+import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
+import FoldersSection from "@/shared/settings/FoldersSection.vue";
+import PreferencesSection from "@/shared/settings/PreferencesSection.vue";
+import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
+import { useSettingsMutation } from "@/shared/settings/settings-mutation";
 
 const router = useRouter();
 const settings = useQuery(settingsQuery);

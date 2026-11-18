@@ -5,6 +5,7 @@ import { createRouter, type RouterHistory } from "vue-router";
 import AutoPage from "@/features/auto/AutoPage.vue";
 import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage.vue";
 import StatisticsPage from "@/features/diagnostics/StatisticsPage.vue";
+import SettingsPage from "@/features/settings/SettingsPage.vue";
 import LibraryList from "@/features/library/LibraryList.vue";
 import ManualSearchPage from "@/features/manual/ManualSearchPage.vue";
 import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
@@ -43,6 +44,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
           { path: "search", name: "manual-search", component: ManualSearchPage },
           { path: "statistics", name: "statistics", component: StatisticsPage },
           { path: "diagnostics", name: "diagnostics", component: DiagnosticsPage },
+          { path: "settings", name: "settings", component: SettingsPage },
         ],
       },
       { path: "/:unknown(.*)*", redirect: { name: "library" } },

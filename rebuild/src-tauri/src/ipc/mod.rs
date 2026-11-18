@@ -17,6 +17,7 @@ mod needs_you;
 mod palette;
 mod release;
 mod settings;
+mod tools;
 
 /// What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
@@ -76,6 +77,10 @@ pub fn builder() -> Builder<Wry> {
             diagnostics::get_statistics,
             diagnostics::get_diagnostics,
             diagnostics::write_diagnostics,
+            tools::find_duplicates,
+            tools::retag_and_rename,
+            tools::repoint_library_root,
+            settings::save_auto_scope,
             auto::save_schedule,
             auto::run_auto_pass,
             release::get_handling,

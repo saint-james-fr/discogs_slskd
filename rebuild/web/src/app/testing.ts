@@ -44,6 +44,7 @@ export const onboarded: SettingsDto = {
   engine: { kind: "bundled" },
   externalKeySet: false,
   onboardingDone: true,
+  autoScope: null,
   preferences: {
     qualityFloor: null,
     tierOrder: TIER_ORDER,
@@ -63,6 +64,7 @@ export const freshInstall: SettingsDto = {
   engine: { kind: "bundled" },
   externalKeySet: false,
   onboardingDone: false,
+  autoScope: null,
   preferences: {
     qualityFloor: null,
     tierOrder: TIER_ORDER,
@@ -145,6 +147,9 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getNeedsYou: () => needsYouEmpty,
     getAuto: () => autoIdle,
     getHandling: () => [],
+    repointLibraryRoot: () => 0,
+    retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
+    findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {
         inLibrary: 0,

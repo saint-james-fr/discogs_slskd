@@ -33,6 +33,8 @@ pub(super) struct SettingsDto {
     pub external_key_set: bool,
     pub onboarding_done: bool,
     pub preferences: PreferencesDto,
+    /// The auto stages' library filter (story 7.2); `null` is the whole collection.
+    pub auto_scope: Option<AutoScopeDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -182,10 +184,73 @@ pub(super) async fn save_preferences(
     Ok(settings_dto(app.save_preferences(preferences).await?))
 }
 
+/// Saves the auto stages' library filter (story 7.2).
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn save_auto_scope(
+    app: State<'_, App>,
+    scope: AutoScopeDto,
+) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.save_auto_scope(scope.into_scope()).await?))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(super) async fn finish_onboarding(app: State<'_, App>) -> Result<SettingsDto, CommandError> {
     Ok(settings_dto(app.finish_onboarding().await?))
+}
+
+/// The auto stages' library filter, as the page edits it.
+#[derive(Debug, Clone, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AutoScopeDto {
+    pub status: Option<String>,
+    pub genre: Option<String>,
+    pub decade: Option<u16>,
+    pub unknown_decade: bool,
+    pub letter: Option<String>,
+}
+
+impl AutoScopeDto {
+    fn of(scope: &dss_core::settings::auto_scope::AutoScope) -> Self {
+        use dss_core::settings::auto_scope::StatusName;
+        let status = scope.status.map(|status| match status {
+            StatusName::NoTracks => "no_tracks",
+            StatusName::NothingWanted => "nothing_wanted",
+            StatusName::Complete => "complete",
+            StatusName::Transferring => "transferring",
+            StatusName::CandidatesFound => "candidates_found",
+            StatusName::Hunting => "hunting",
+            StatusName::NotHunted => "not_hunted",
+        });
+        Self {
+            status: status.map(str::to_owned),
+            genre: scope.genre.clone(),
+            decade: scope.decade,
+            unknown_decade: scope.unknown_decade,
+            letter: scope.letter.map(|letter| letter.to_string()),
+        }
+    }
+
+    fn into_scope(self) -> dss_core::settings::auto_scope::AutoScope {
+        use dss_core::settings::auto_scope::{AutoScope, StatusName};
+        AutoScope {
+            status: self.status.and_then(|status| match status.as_str() {
+                "no_tracks" => Some(StatusName::NoTracks),
+                "nothing_wanted" => Some(StatusName::NothingWanted),
+                "complete" => Some(StatusName::Complete),
+                "transferring" => Some(StatusName::Transferring),
+                "candidates_found" => Some(StatusName::CandidatesFound),
+                "hunting" => Some(StatusName::Hunting),
+                "not_hunted" => Some(StatusName::NotHunted),
+                _ => None,
+            }),
+            genre: self.genre,
+            decade: self.decade,
+            unknown_decade: self.unknown_decade,
+            letter: self.letter.and_then(|letter| letter.chars().next()),
+        }
+    }
 }
 
 pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
@@ -196,6 +261,8 @@ pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
         soulseek_password_set,
         external_key_set,
     } = view;
+    // Read before any field is moved out of `settings`.
+    let auto_scope = AutoScopeDto::of(&dss_core::settings::auto_scope::read_scope(&settings));
     SettingsDto {
         folders: settings.folders.map(|folders| FoldersDto {
             downloads: folders.downloads.display().to_string(),
@@ -213,6 +280,7 @@ pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
         },
         external_key_set,
         onboarding_done: settings.onboarding_done,
+        auto_scope: Some(auto_scope),
         preferences: PreferencesDto {
             quality_floor: settings.preferences.quality_floor.map(quality_tier_dto),
             tier_order: settings
@@ -284,6 +352,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "autoScope",
                 "discogsConnected",
                 "discogsUsername",
                 "engine",

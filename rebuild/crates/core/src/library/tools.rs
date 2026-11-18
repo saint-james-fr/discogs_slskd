@@ -179,8 +179,43 @@ pub fn rename_all(fs: &dyn LibraryFs, plans: &[(&FiledTrack, Plan)], dry_run: bo
     result
 }
 
+/// Rewrites every filed path from `from` to `to`. The files are assumed already moved; this makes the store agree.
+/// Returns how many rows changed.
+pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
+    let mut statement =
+        conn.prepare("SELECT release_id, filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
+    let rows: Vec<(i64, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut updated = 0_u32;
+    for (release, path) in rows {
+        let Some(new_path) = repointed(Path::new(&path), from, to) else {
+            continue;
+        };
+        conn.execute(
+            "UPDATE tracks SET filed_path = ?1 WHERE release_id = ?2 AND filed_path = ?3",
+            rusqlite::params![new_path.to_string_lossy().into_owned(), release, path],
+        )?;
+        updated = updated.saturating_add(1);
+    }
+    Ok(updated)
+}
+
 /// Every filed path rewritten to sit under `from`'s replacement: what repointing the root does to the store.
 #[must_use]
 pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     path.strip_prefix(from).ok().map(|rest| to.join(rest))
+}
+
+impl crate::App {
+    /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the
+    /// store say so.
+    pub async fn repoint_library_root(&self, from: &Path, to: &Path) -> Result<u32, StoreError> {
+        let from = from.to_path_buf();
+        let to = to.to_path_buf();
+        self.writer()
+            .call(move |conn| rewrite_paths(conn, &from, &to))
+            .await
+            .map_err(StoreError::from)?
+    }
 }

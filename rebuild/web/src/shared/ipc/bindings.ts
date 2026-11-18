@@ -47,6 +47,20 @@ export const commands = {
 	 *  open the folder rather than pasting a wall of text.
 	 */
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
+	/**  Duplicate copies in the library: two files for one track. */
+	findDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DuplicateDto[]>("find_duplicates", undefined, options),
+	/**
+	 *  Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
+	 *  files to move.
+	 */
+	retagAndRename: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RenameReportDto>("retag_and_rename", { apply }, options),
+	/**
+	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
+	 *  user moved the folder); this only makes the store agree.
+	 */
+	repointLibraryRoot: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_library_root", { from, to }, options),
+	/**  Saves the auto stages' library filter (story 7.2). */
+	saveAutoScope: (scope: AutoScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_auto_scope", { scope }, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
 	saveSchedule: (schedule: ScheduleDto, options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("save_schedule", { schedule }, options),
 	/**  One pass now, as if the app's own loop had reached its turn. */
@@ -111,6 +125,15 @@ export type AutoPassDto = {
 	paused: PausedDto | null,
 };
 
+/**  The auto stages' library filter, as the page edits it. */
+export type AutoScopeDto = {
+	status: string | null,
+	genre: string | null,
+	decade: number | null,
+	unknownDecade: boolean,
+	letter: string | null,
+};
+
 /**  What the Auto page shows. */
 export type AutoView = {
 	searchOn: boolean,
@@ -170,6 +193,14 @@ export type DiagnosticsView = {
 	ok: boolean,
 	checks: CheckDto[],
 	jobs: JobRowDto[],
+};
+
+/**  One duplicate group, as the settings page lists it. */
+export type DuplicateDto = {
+	title: string,
+	release: number,
+	/**  How many files hold the track; more than one is the finding. */
+	copies: number,
 };
 
 export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
@@ -367,6 +398,17 @@ export type ReleaseView = {
 	timeline: TimelineRowDto[],
 };
 
+/**  What a retag-and-rename pass would do, or did. */
+export type RenameReportDto = {
+	wouldMove: number,
+	alreadyNamed: number,
+	/**  The files that would move, so the page can show a few before anything happens. */
+	examples: string[],
+	/**  Set once a real pass ran: what actually moved, and what failed. */
+	moved: number,
+	failed: string[],
+};
+
 export type ScheduleDto = {
 	/**  Minutes from local midnight. Equal start and end means the whole day. */
 	startMinute: number,
@@ -396,6 +438,8 @@ export type SettingsDto = {
 	externalKeySet: boolean,
 	onboardingDone: boolean,
 	preferences: PreferencesDto,
+	/**  The auto stages' library filter (story 7.2); `null` is the whole collection. */
+	autoScope: AutoScopeDto | null,
 };
 
 export type SeverityDto = "ok" | "pending" | "fail";
@@ -498,6 +542,10 @@ export type MockCommandHandlers = {
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
     getDiagnostics: () => DiagnosticsView | Promise<DiagnosticsView>,
     writeDiagnostics: () => string | Promise<string>,
+    findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
+    retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
+    repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
+    saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
     getHandling: () => HandlingRow[] | Promise<HandlingRow[]>,
@@ -559,6 +607,10 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);
             case "get_diagnostics": return mockCommandHandler(mockHandlers.getDiagnostics, "get_diagnostics", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
+            case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
+            case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);
+            case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
+            case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);
             case "get_handling": return mockCommandHandler(mockHandlers.getHandling, "get_handling", args);
