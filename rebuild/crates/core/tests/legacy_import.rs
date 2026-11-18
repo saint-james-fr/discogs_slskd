@@ -377,3 +377,62 @@ fn legacy_dump(conn: &rusqlite::Connection) -> Vec<(i64, String, Option<String>)
         .collect::<Result<_, _>>()
         .expect("read")
 }
+
+#[test]
+fn legacy_import_moves_the_env_secrets_into_the_keychain() {
+    let body = "DISCOGS_TOKEN=tok_from_legacy\nSLSKD_API_KEY=key_from_legacy\nSOULSEEK_PASSWORD=pw_from_legacy\n";
+    let mut h = ImportHarness::new();
+
+    let written = h.migrate_secrets(body);
+
+    assert_eq!(written.len(), 3, "all three arrived: {written:?}");
+    assert!(written.contains(&"discogs-token"));
+    assert!(written.contains(&"slskd-api-key"));
+    assert!(written.contains(&"soulseek-password"));
+    // Read back through the port, which is what the app does at use time.
+    assert_eq!(
+        h.secret(dss_core::secrets::SecretKey::DiscogsToken)
+            .as_deref(),
+        Some("tok_from_legacy")
+    );
+    assert_eq!(
+        h.secret(dss_core::secrets::SecretKey::BundledSlskdKey)
+            .as_deref(),
+        Some("key_from_legacy")
+    );
+    assert_eq!(
+        h.secret(dss_core::secrets::SecretKey::SoulseekPassword)
+            .as_deref(),
+        Some("pw_from_legacy")
+    );
+}
+
+#[test]
+fn a_secret_the_rebuild_already_has_is_not_replaced_by_the_old_one() {
+    let mut h = ImportHarness::new();
+    // The user set the rebuild up first; its token must win over the older .env.
+    h.set_secret(dss_core::secrets::SecretKey::DiscogsToken, "newer_token");
+
+    let written = h.migrate_secrets("DISCOGS_TOKEN=older_token\n");
+
+    assert!(written.is_empty(), "nothing was overwritten: {written:?}");
+    assert_eq!(
+        h.secret(dss_core::secrets::SecretKey::DiscogsToken)
+            .as_deref(),
+        Some("newer_token")
+    );
+}
+
+#[test]
+fn an_empty_or_placeholder_secret_is_not_copied() {
+    let mut h = ImportHarness::new();
+
+    let written = h.migrate_secrets("DISCOGS_TOKEN=\nSLSKD_API_KEY=\"\"\nSOULSEEK_PASSWORD=pw\n");
+
+    assert_eq!(
+        written,
+        vec!["soulseek-password"],
+        "only the one with a value: an empty token in the keychain would look configured and fail every call"
+    );
+    assert_eq!(h.secret(dss_core::secrets::SecretKey::DiscogsToken), None);
+}

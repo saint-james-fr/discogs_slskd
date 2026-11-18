@@ -654,3 +654,56 @@ impl crate::App {
             .map_err(StoreError::from)?
     }
 }
+
+/// The secrets the legacy `.env` holds, as this app's keys, ready to be written to the keychain.
+///
+/// A value that is absent, empty or a placeholder is **not** a secret: the old app wrote `""` for "not configured",
+/// and copying that into the keychain would make the app think a token exists and fail every Discogs call instead of
+/// asking for one.
+#[must_use]
+pub fn secrets_from_env(body: &str) -> Vec<(crate::secrets::SecretKey, String)> {
+    parse_env(body)
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let value = value.trim().to_owned();
+            if value.is_empty() {
+                return None;
+            }
+            let target = legacy_secret(&key)?;
+            let secret = match target {
+                "discogs" => crate::secrets::SecretKey::DiscogsToken,
+                // The old app's key for the slskd it ran itself: the same thing as this app's bundled one.
+                "bundled_slskd" => crate::secrets::SecretKey::BundledSlskdKey,
+                "soulseek" => crate::secrets::SecretKey::SoulseekPassword,
+                _ => return None,
+            };
+            Some((secret, value))
+        })
+        .collect()
+}
+
+impl crate::App {
+    /// Moves the old app's secrets into the keychain (M6-U1). Returns the keys written, so the caller can say how
+    /// many arrived without ever naming a value.
+    ///
+    /// Nothing is written for a secret this app already holds: a user who has already set up the rebuild must not have
+    /// their token replaced by an older one from `.env`.
+    pub async fn migrate_secrets(
+        &self,
+        legacy_env: &str,
+    ) -> Result<Vec<&'static str>, crate::secrets::SecretError> {
+        let found = secrets_from_env(legacy_env);
+        self.with_secrets(move |secrets| {
+            let mut written = Vec::new();
+            for (key, value) in found {
+                if secrets.get(key)?.is_some() {
+                    continue;
+                }
+                secrets.set(key, &value)?;
+                written.push(key.name());
+            }
+            Ok(written)
+        })
+        .await
+    }
+}

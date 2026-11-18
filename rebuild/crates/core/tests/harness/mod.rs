@@ -24,6 +24,7 @@ use dss_core::App;
 use dss_core::clock::SystemClock;
 use dss_core::legacy::{Imported, read_legacy};
 use dss_core::release::{ListQuery, ReleaseSummary, list_releases};
+use dss_core::secrets::SecretStore as _;
 use dss_core::store::{Writer, open_in_memory};
 use dss_testkit::MemorySecrets;
 use rusqlite::Connection;
@@ -113,16 +114,19 @@ pub fn insert_library_file(conn: &Connection, discogs: i64, path: &str) {
 pub struct ImportHarness {
     runtime: tokio::runtime::Runtime,
     app: App,
+    /// The same keychain stand-in the app holds, so a test can read what the import wrote.
+    secret_store: Arc<MemorySecrets>,
 }
 
 impl ImportHarness {
     pub fn new() -> Self {
         let (writer, _thread) =
             Writer::spawn(open_in_memory().expect("a store")).expect("a writer");
+        let secret_store = Arc::new(MemorySecrets::default());
         let app = App::new(
             writer,
             Arc::new(SystemClock),
-            Arc::new(MemorySecrets::default()),
+            Arc::clone(&secret_store) as Arc<_>,
         );
         Self {
             runtime: tokio::runtime::Builder::new_current_thread()
@@ -130,6 +134,7 @@ impl ImportHarness {
                 .build()
                 .expect("a runtime"),
             app,
+            secret_store,
         }
     }
 
@@ -153,6 +158,25 @@ impl ImportHarness {
     /// Every release, through the list the Library page uses.
     pub fn rows(&self) -> Vec<ReleaseSummary> {
         self.list_page().rows
+    }
+
+    /// Moves the old `.env` secrets into this store's keychain stand-in.
+    pub fn migrate_secrets(&mut self, body: &str) -> Vec<&'static str> {
+        let app = self.app.clone();
+        let body = body.to_owned();
+        self.runtime
+            .block_on(app.migrate_secrets(&body))
+            .expect("the secrets moved")
+    }
+
+    /// A secret as the app would read it at use time.
+    pub fn secret(&self, key: dss_core::secrets::SecretKey) -> Option<String> {
+        self.secret_store.get(key).expect("a keychain read")
+    }
+
+    /// Puts a secret in place first, for the "already configured" case.
+    pub fn set_secret(&mut self, key: dss_core::secrets::SecretKey, value: &str) {
+        self.secret_store.set(key, value).expect("a keychain write");
     }
 
     /// The whole list page, so a test can tell "no rows" from "no total".
