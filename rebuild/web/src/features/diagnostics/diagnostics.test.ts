@@ -1,0 +1,119 @@
+import { screen, within } from "@testing-library/vue";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+
+import { mockApp, renderApp } from "@/app/testing";
+import type { StatisticsView } from "@/shared/ipc";
+
+const stats = (overrides: Partial<StatisticsView> = {}): StatisticsView => ({
+  accounting: {
+    inLibrary: 998,
+    notHunted: 400,
+    searchedNoMatch: 100,
+    waitingOnYou: 197,
+    working: 0,
+    total: 1695,
+  },
+  funnel: [
+    { status: "complete", count: 998 },
+    { status: "not_hunted", count: 400 },
+  ],
+  byScope: [{ scope: "collection", count: 1695 }],
+  filedTracks: 12_345,
+  failedTransfers: 3,
+  ...overrides,
+});
+
+it("shows where every release is, with the buckets adding up", async () => {
+  mockApp({ getStatistics: (): StatisticsView => stats() });
+  await renderApp("/statistics");
+
+  const buckets = await screen.findByRole("list", { name: "Where every release is" });
+  const rows = within(buckets).getAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringContaining("In library"),
+    expect.stringContaining("Not hunted"),
+    expect.stringContaining("Working"),
+    expect.stringContaining("Searched, no match"),
+    expect.stringContaining("Waiting on you"),
+  ]);
+  // 998 of 1695 is 59%.
+  expect(rows[0]?.textContent).toContain("59%");
+  expect(screen.getByText(/1,695 releases in all/)).toBeTruthy();
+  expect(screen.getByText(/12,345 tracks filed/)).toBeTruthy();
+  expect(screen.getByText(/3 downloads have failed/)).toBeTruthy();
+});
+
+it("names each status in the funnel the way the library does", async () => {
+  mockApp({ getStatistics: (): StatisticsView => stats() });
+  await renderApp("/statistics");
+
+  const funnel = await screen.findByRole("list", { name: "By status" });
+  const rows = within(funnel).getAllByRole("listitem");
+  expect(rows[0]?.textContent).toContain("In library");
+  expect(rows[1]?.textContent).toContain("Not hunted");
+});
+
+it("an empty library has nothing to divide by", async () => {
+  const empty = stats({
+    accounting: {
+      inLibrary: 0,
+      notHunted: 0,
+      searchedNoMatch: 0,
+      waitingOnYou: 0,
+      working: 0,
+      total: 0,
+    },
+  });
+  mockApp({ getStatistics: (): StatisticsView => empty });
+  await renderApp("/statistics");
+
+  const buckets = await screen.findByRole("list", { name: "Where every release is" });
+  expect(within(buckets).getAllByRole("listitem")[0]?.textContent).toContain("0%");
+});
+
+it("lists the doctor's checks and the jobs, and saves a bundle", async () => {
+  const writeDiagnostics = vi.fn(() => "/tmp/data/diagnostics.txt");
+  mockApp({
+    getDiagnostics: () => ({
+      ok: false,
+      checks: [
+        { name: "rollup agrees with tracks", detail: "2 releases disagree", ok: false },
+        { name: "job payloads are readable", detail: "0 jobs failed", ok: true },
+      ],
+      jobs: [{ kind: "release_search", state: "failed", attempts: 5, lastError: "slskd busy" }],
+    }),
+    writeDiagnostics,
+  });
+  await renderApp("/diagnostics");
+
+  // The verdict is visible without reading the list.
+  expect(await screen.findByText("Needs a look")).toBeTruthy();
+  const checks = await screen.findByRole("list", { name: "Checks" });
+  expect(within(checks).getAllByRole("listitem")).toHaveLength(2);
+  expect(checks.textContent).toContain("2 releases disagree");
+
+  const jobs = screen.getByRole("list", { name: "Jobs" });
+  expect(jobs.textContent).toContain("release_search");
+  expect(jobs.textContent).toContain("attempt 5");
+  expect(jobs.textContent).toContain("slskd busy");
+
+  await userEvent.click(screen.getByRole("button", { name: "Save a bundle" }));
+  expect(writeDiagnostics).toHaveBeenCalled();
+  expect(await screen.findByText(/Saved to/)).toBeTruthy();
+});
+
+it("says a healthy store passes every check", async () => {
+  mockApp({
+    getDiagnostics: () => ({
+      ok: true,
+      checks: [{ name: "rollup agrees with tracks", detail: "0 releases disagree", ok: true }],
+      jobs: [],
+    }),
+  });
+  await renderApp("/diagnostics");
+
+  expect(await screen.findByText("Healthy")).toBeTruthy();
+  expect(screen.getByText(/Every check passes/)).toBeTruthy();
+  expect(screen.getByText("Nothing is queued or failed.")).toBeTruthy();
+});

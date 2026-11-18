@@ -38,6 +38,15 @@ export const commands = {
 	paletteHits: (text: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PaletteHitDto[]>("palette_hits", { text, limit }, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
 	getAuto: (options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("get_auto", undefined, options),
+	/**  The counts the Statistics page shows. */
+	getStatistics: (options?: InvokeOptions) => __TAURI_INVOKE<StatisticsView>("get_statistics", undefined, options),
+	/**  Runs the integrity checks and lists the jobs. */
+	getDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticsView>("get_diagnostics", undefined, options),
+	/**
+	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
+	 *  open the folder rather than pasting a wall of text.
+	 */
+	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
 	saveSchedule: (schedule: ScheduleDto, options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("save_schedule", { schedule }, options),
 	/**  One pass now, as if the app's own loop had reached its turn. */
@@ -81,6 +90,15 @@ export const events = {
 };
 
 /* Types */
+export type AccountingDto = {
+	inLibrary: number,
+	notHunted: number,
+	searchedNoMatch: number,
+	waitingOnYou: number,
+	working: number,
+	total: number,
+};
+
 export type ActiveTransferDto = {
 	position: string,
 	peer: string,
@@ -127,6 +145,12 @@ export type CandidateDto = {
 	queueLength: number,
 };
 
+export type CheckDto = {
+	name: string,
+	detail: string,
+	ok: boolean,
+};
+
 export type CommandError = 
 /**  The user can fix it: a field, a missing step, a refused token. */
 { code: "invalid"; message: string } | 
@@ -140,6 +164,13 @@ export type Count<T> = {
 
 /**  `start` names the decade by its first year: 1990 is 1990–1999. */
 export type DecadeDto = { kind: "of"; start: number } | { kind: "unknown" };
+
+/**  The doctor's checks and the job table: what the Diagnostics page reads. */
+export type DiagnosticsView = {
+	ok: boolean,
+	checks: CheckDto[],
+	jobs: JobRowDto[],
+};
 
 export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
 
@@ -168,6 +199,11 @@ export type FoldersDto = {
 
 export type FoundByDto = { kind: "release_search" } | { kind: "track_search"; position: string };
 
+export type FunnelRow = {
+	status: string,
+	count: number,
+};
+
 export type HandlingRow = {
 	release: number,
 	artist: string,
@@ -177,6 +213,13 @@ export type HandlingRow = {
 	attempts: number,
 	/**  When the next try runs, in milliseconds since the Unix epoch. */
 	nextTryAt: number | null,
+};
+
+export type JobRowDto = {
+	kind: string,
+	state: string,
+	attempts: number,
+	lastError: string | null,
 };
 
 /**  One lane entry: the release, why it is here, and the track when the reason is about one. */
@@ -334,6 +377,11 @@ export type ScheduleDto = {
 
 export type ScopeDto = "collection" | "wantlist" | "other";
 
+export type ScopeRow = {
+	scope: string,
+	count: number,
+};
+
 export type SearchActivityDto = "idle" | "queued" | "searching";
 
 export type SettingsDto = {
@@ -356,6 +404,14 @@ export type SortDto = "artist" | "title" | "year" | "added";
 
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
 export type SourceCheckDto = "clean" | "unverified" | "suspect";
+
+export type StatisticsView = {
+	accounting: AccountingDto,
+	funnel: FunnelRow[],
+	byScope: ScopeRow[],
+	filedTracks: number,
+	failedTransfers: number,
+};
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "candidates_found" | "hunting" | "not_hunted";
 
@@ -439,6 +495,9 @@ export type MockCommandHandlers = {
     recentManualSearches: () => RecentManualDto[] | Promise<RecentManualDto[]>,
     paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
+    getStatistics: () => StatisticsView | Promise<StatisticsView>,
+    getDiagnostics: () => DiagnosticsView | Promise<DiagnosticsView>,
+    writeDiagnostics: () => string | Promise<string>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
     getHandling: () => HandlingRow[] | Promise<HandlingRow[]>,
@@ -497,6 +556,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "recent_manual_searches": return mockCommandHandler(mockHandlers.recentManualSearches, "recent_manual_searches", args);
             case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
+            case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);
+            case "get_diagnostics": return mockCommandHandler(mockHandlers.getDiagnostics, "get_diagnostics", args);
+            case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);
             case "get_handling": return mockCommandHandler(mockHandlers.getHandling, "get_handling", args);

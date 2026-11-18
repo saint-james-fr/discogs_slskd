@@ -38,6 +38,8 @@ const destinations = [
     routes: ["auto"],
   },
   { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+4", routes: ["transfers"] },
+  { name: "statistics", label: "Statistics", icon: "activity", shortcut: "Meta+6", routes: ["statistics"] },
+  { name: "diagnostics", label: "Diagnostics", icon: "sliders", shortcut: "Meta+7", routes: ["diagnostics"] },
 ] as const;
 
 const isCurrent = (destination: (typeof destinations)[number]) =>

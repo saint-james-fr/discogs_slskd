@@ -1,7 +1,7 @@
 //! Release persistence and `handle`: the aggregate in and out of `SQLite`, the only write path for release
 //! state, and the per-release rollup for lists.
 
-mod columns;
+pub(crate) mod columns;
 pub(crate) mod compact;
 mod handle;
 pub(crate) mod list;

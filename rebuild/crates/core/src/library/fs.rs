@@ -85,6 +85,20 @@ pub type SharedLibraryFs = Arc<dyn LibraryFs>;
 /// Placeholder bytes when slskd left nothing in incomplete (fakes and early wiring).
 pub(super) const PLACEHOLDER_AUDIO: &[u8] = b"darksoulseek-placeholder-audio";
 
+/// Writes a text file the app owns outside the library (the diagnostics bundle). Here rather than at the call site
+/// because the app keeps every file write in `core::library`, and the shell is not allowed to write files.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "core::library is where the app's file writes live; this one writes a file the app owns"
+)]
+pub fn write_text_file(path: &Path, text: &str) -> Result<(), LibraryError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, text)?;
+    Ok(())
+}
+
 pub fn base_name(remote_path: &str) -> &str {
     remote_path
         .rsplit(['\\', '/'])

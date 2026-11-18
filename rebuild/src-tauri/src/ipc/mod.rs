@@ -9,6 +9,7 @@ use tauri::Wry;
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 mod auto;
+mod diagnostics;
 mod engine;
 mod library;
 mod manual;
@@ -72,6 +73,9 @@ pub fn builder() -> Builder<Wry> {
             manual::recent_manual_searches,
             palette::palette_hits,
             auto::get_auto,
+            diagnostics::get_statistics,
+            diagnostics::get_diagnostics,
+            diagnostics::write_diagnostics,
             auto::save_schedule,
             auto::run_auto_pass,
             release::get_handling,

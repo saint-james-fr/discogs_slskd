@@ -45,7 +45,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `disk-guard-downloads` | 7 | Scenario | M3 | **covered:** `full_disk_holds_transfers`, `VolumeSpace` + gate on transfer jobs. |
 | `disk-guard` | 20 | Golden | M3 | **covered:** `disk_guard_goldens`, settings `DiskSpace` (default 50 GB). |
 | `disk-space-cache` | 7 | Delete | — | Free space is read through the filesystem port when a decision needs it; there is no cache to test. |
-| `doctor` | 18 | Scenario | M5 | Integrity check and diagnostics bundle. |
+| `doctor` | 18 | Scenario | M5 | **covered:** `a_healthy_store_reports_ok`, `a_rollup_that_disagrees_with_its_tracks_is_caught`, `a_hunt_with_nothing_missing_is_caught`, `diagnostics_bundle_contents`. |
 | `download-no-duplicates` | 5 | Invariant + Scenario | M3 | **covered:** `duplicate_gate_on_retry`, `refiling_same_track_leaves_one_library_file`, `full_album_filed`. |
 | `downloads` | 21 | Scenario | M3 | **covered:** `full_album_filed`, `mix_from_two_candidates`; second-source after complete **deferred.** |
 | `electron-restart` | 3 | Delete | — | Electron is gone; the Tauri lifecycle is the `JoinSet` + cancellation design (KTD4b). |
@@ -72,7 +72,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `listen-port-probe` | 2 | Golden | M2 | Onboarding port check. **Covered:** `port_check` (IPv4, open, closed with the public address, failed checks). |
 | `live-events` | 10 | Scenario | M0 | Replaced by the harness invariant: exactly one `ReleaseChanged` per committed change. **Covered** by every `World` scenario. |
 | `live-socket` | 5 | Scenario + Vue | M0, M1 | Replaced by Tauri events. Refresh on notice is **covered** (`LibraryList.test.ts`); the lagged-receiver path (`InvalidateAll`) gets a test in M1. |
-| `log-excerpt` | 3 | Golden | M5 | Log tail in the diagnostics bundle. |
+| `log-excerpt` | 3 | Golden | M5 | **covered:** `log_excerpt`, `the_log_tail_is_bounded`; the app now writes `<data dir>/darksoulseek.log` for it to read. |
 | `log-trim` | 4 | Delete | — | Log rotation belongs to the tracing appender. |
 | `maintenance` | 2 | Delete | — | The manual "recover" endpoint has no counterpart: expired leases re-run jobs. Diagnostics shows the job table (M5). |
 | `manual-search-page` | 21 | Vue | M5 | **covered:** `ManualSearchPage` tests (search, keep, track mode remembered, connected-state note, earlier searches) plus `manual-mode` tests. |
@@ -108,11 +108,11 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses **covered:** `a_search_past_its_deadline_is_stopped_and_its_answers_kept`; the 15 s idle window is `SearchTuning::default`. Environment and wizard cases dropped: config is settings and keychain. Transfer enqueue/poll **covered:** `enqueue_and_poll_a_download_batch`; cancel **deferred** (M3 review). |
 | `slskd-env` | 7 | Golden | M2 | Sidecar environment and refused folders. **Covered:** `engine::spec::tests`. An empty credential never reaches slskd: the plan stays `NotSetUp(Account)` (`the_bundled_slskd_waits_for_folders_and_an_account`). Electron flags and the parent environment are dropped (slskd is started by the app, not Electron). |
 | `slskd-host-data-dir` | 2 | Golden | M2 | Sidecar data directory per platform. **Covered:** `onboarding_soulseek_account` (slskd keeps its data in `<app data>/slskd`); the per-platform app data dir is Tauri's (`windows-portability`, M6). |
-| `slskd-log` | 1 | Golden | M5 | slskd log excerpt in the diagnostics bundle. |
+| `slskd-log` | 1 | Golden | M5 | **covered:** `diagnostics_bundle_contents` asserts the slskd log section, and `a_bundle_without_log_files_says_so_rather_than_failing` covers the missing case. |
 | `slskd-migration` | 9 | Scenario | M6 | slskd runtime data carried over by the legacy import. |
 | `slskd-runtime` | 2 | Golden | M2 | Reading the Soulseek link state. **Covered:** `slskd_http::signing_in_is_read_from_the_link_flags`, `engine::state::tests::disconnecting_is_not_signing_in`. |
-| `statistics-accounting` | 4 | Store | M5 | Statistics counts agree with the rollup. |
-| `statistics` | 2 | Store | M5 | Statistics snapshot. |
+| `statistics-accounting` | 4 | Store | M5 | **covered:** `every_release_lands_in_exactly_one_accounting_bucket`, `the_accounting_survives_a_library_with_every_status` (all seven statuses, buckets summing to the total). |
+| `statistics` | 2 | Store | M5 | **covered:** `statistics_match_rollup`, `an_empty_library_has_no_releases_and_no_buckets` (funnel lists every status at zero). |
 | `switch-candidate` | 21 | Scenario + Golden | M3 | **covered:** stall/offline/refusal scenarios; golden mapping data **deferred** (M3 review). |
 | `telemetry-store` | 8 | Store | M3 | **covered:** `transfers` aggregate + `release_store` round trip; download telemetry table **deferred** (not in rebuild). |
 | `track-alignment` | 3 | Golden | M2 | Files mapped onto tracklist positions (P5). Mapping **covered:** `search_goldens::coverage_*`; row kinds **covered:** Vue "shows the catalog entry and the tracklist with each track's state". |
@@ -209,10 +209,10 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 14.3 Library tools: find duplicates, retag and rename (P9, P10) | `retag_and_rename_library` | Scenario | M5 | planned |
 | 14.4 Connections: engine reachability, port, folder alignment | `ConnectionsPanel` | Vue | M5 | planned |
 | 14.5 Danger zone: clear searches, cancel transfers, stop automation | `danger_zone_actions` | Scenario | M5 | planned |
-| 15.1 Diagnostics: jobs, searches, transfers | `DiagnosticsPage` | Vue | M5 | planned |
-| 15.2 Statistics | `statistics_match_rollup` | Store + Vue | M5 | planned |
+| 15.1 Diagnostics: jobs, searches, transfers | `lists the doctor's checks and the jobs, and saves a bundle` | Vue | M5 | **covered:** the page shows the verdict, every check with its finding, the job table with attempts and the last error, and saves a bundle to a file. |
+| 15.2 Statistics | `statistics_match_rollup`, `shows where every release is, with the buckets adding up` | Store + Vue | M5 | **covered:** the store counts agree with the rollup, and the page shows the accounting buckets with shares and the funnel in the library's own words. |
 | 15.3 Help page | `HelpPage` | Vue | M5 | planned |
-| 15.4 Doctor: integrity check and diagnostics bundle | `diagnostics_bundle_contents` | Scenario | M5 | planned |
+| 15.4 Doctor: integrity check and diagnostics bundle | `diagnostics_bundle_contents`, `a_rollup_that_disagrees_with_its_tracks_is_caught` | Scenario | M5 | **covered:** five checks catch a store that disagrees with itself, and the bundle carries health, counts, jobs and both log tails. |
 | 15.5 Low disk space blocks automation and transfers | `full_disk_holds_transfers` | Scenario | M3 | **covered** |
 | 16.1 Every committed change announces itself once, after commit | harness invariant in every `World` scenario | Scenario | M0 | **covered** |
 | 16.2 A missed notice refreshes everything | `a missed notice refreshes everything on screen, settings included` | Vue | M1 | **covered** |

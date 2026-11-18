@@ -4,6 +4,7 @@ mod app;
 pub mod auto_hunt;
 pub mod clock;
 pub mod collection;
+pub mod doctor;
 pub mod engine;
 mod executor;
 pub mod jobs;
@@ -17,6 +18,7 @@ pub mod search;
 pub mod secrets;
 pub mod settings;
 pub mod slskd;
+pub mod stats;
 pub mod store;
 #[cfg(feature = "testing")]
 pub mod testing;

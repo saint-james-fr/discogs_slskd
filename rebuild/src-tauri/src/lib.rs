@@ -13,7 +13,7 @@ use adapters as mode;
 #[cfg(feature = "scratch")]
 use scratch as mode;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
@@ -51,20 +51,18 @@ struct Lifecycle {
 }
 
 pub fn run() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
-
+    // The data directory is resolved before tracing, so the app can also write its log to a file the diagnostics
+    // bundle reads. `setup` gets the same path, already created.
     let ipc = ipc::builder();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(ipc.invoke_handler())
         .setup(move |tauri_app| {
+            let data_dir = prepare_data_dir(tauri_app.handle())?;
+            init_tracing(&data_dir);
             ipc.mount_events(tauri_app);
-            start(tauri_app.handle())?;
+            start(tauri_app.handle(), data_dir.clone())?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -78,15 +76,42 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Startup order: data dir → migrations → writer → reads → background tasks (notices, engine, runner). On exit
-/// every task is cancelled and awaited, so the bundled slskd gets its graceful stop.
-fn start(handle: &AppHandle) -> anyhow::Result<()> {
+/// One log file the diagnostics bundle can read. `never` rotates it, so the tail is a plain read of one path.
+const LOG_FILE: &str = "darksoulseek.log";
+
+/// The data directory, created and resolved. `setup` calls this so tracing has somewhere to write.
+fn prepare_data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
     let data_dir = mode::data_dir(handle)?;
     std::fs::create_dir_all(&data_dir)
         .with_context(|| format!("creating {}", data_dir.display()))?;
-    let data_dir = data_dir
+    data_dir
         .canonicalize()
-        .with_context(|| format!("resolving {}", data_dir.display()))?;
+        .with_context(|| format!("resolving {}", data_dir.display()))
+}
+
+/// Logs to stdout and to `<data dir>/darksoulseek.log`. A log file that cannot be opened is not fatal: the app runs
+/// with stdout only, and the diagnostics bundle says the file is missing.
+fn init_tracing(data_dir: &Path) {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data_dir.join(LOG_FILE))
+    {
+        Ok(file) => {
+            let file = Mutex::new(file);
+            tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_writer(file)
+                .init();
+        }
+        Err(_) => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
+/// Startup order: migrations → writer → reads → background tasks (notices, engine, runner). On exit every task is
+/// cancelled and awaited, so the bundled slskd gets its graceful stop.
+fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let db_path = data_dir.join("app.db");
     info!(db = %db_path.display(), "opening store");
 
@@ -120,18 +145,20 @@ fn start(handle: &AppHandle) -> anyhow::Result<()> {
             cancel.clone(),
         ));
         let engine_monitor = Arc::clone(&engine);
+        // The tasks take an owned copy: the closure outlives this function's borrow of the data directory.
+        let tasks_data_dir = data_dir.clone();
         tasks.spawn(mode::run(
             app.clone(),
             task_handle,
             engine,
-            data_dir.clone(),
+            tasks_data_dir.clone(),
             cancel.clone(),
         ));
         tasks.spawn(run_jobs(
             app.clone(),
             discogs,
             executor,
-            data_dir,
+            tasks_data_dir,
             cancel.clone(),
         ));
         tasks.spawn(run_transfer_monitor(app, engine_monitor, cancel.clone()));

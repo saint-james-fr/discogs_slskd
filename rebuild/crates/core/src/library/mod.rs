@@ -13,7 +13,10 @@ pub use disk_guard::{
     DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,
 };
 pub use filing::file_into_library_for_transfer;
-pub use fs::{LibraryError, LibraryFs, SharedLibraryFs, StdLibraryFs, base_name, staging_path};
+pub use fs::{
+    LibraryError, LibraryFs, SharedLibraryFs, StdLibraryFs, base_name, staging_path,
+    write_text_file,
+};
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
     unique_file_name,

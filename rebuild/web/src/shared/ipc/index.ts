@@ -22,6 +22,7 @@ export type {
   ReleaseRow,
   ReleaseView,
   ScopeDto,
+  StatisticsView,
   SeverityDto,
   SettingsDto,
   SortDto,
