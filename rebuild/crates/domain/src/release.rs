@@ -117,7 +117,11 @@ impl TrackHunt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrackOutcome {
     Missing,
-    Filed { file: FileId },
+    /// In the library. `path` is where it actually is, which the library tools read; it is absolute.
+    Filed {
+        file: FileId,
+        path: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

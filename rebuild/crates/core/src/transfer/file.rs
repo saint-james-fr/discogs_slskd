@@ -82,6 +82,7 @@ pub async fn run_file_track(
         .parent()
         .map(|path| path.to_string_lossy().into_owned())
         .ok_or_else(|| JobError::permanent("file path has no parent"))?;
+    let library_path = target.to_string_lossy().into_owned();
 
     let file: FileId = app.read(next_file_id).await.map_err(store_to_job)?;
     app.handle(
@@ -91,6 +92,7 @@ pub async fn run_file_track(
             position,
             file,
             album_folder,
+            path: library_path,
         },
         job.origin,
     )

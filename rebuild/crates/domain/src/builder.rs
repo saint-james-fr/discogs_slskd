@@ -89,7 +89,10 @@ impl ReleaseBuilder {
 
     pub fn filed(mut self, position: &str, file: FileId) -> Self {
         self.with_track(position, |track| {
-            track.outcome = TrackOutcome::Filed { file }
+            track.outcome = TrackOutcome::Filed {
+                file,
+                path: format!("/library/Album/{position}.flac"),
+            };
         });
         self
     }

@@ -55,6 +55,8 @@ pub enum Input {
         position: Position,
         file: FileId,
         album_folder: String,
+        /// The library file itself, so the library tools can find it later.
+        path: String,
     },
 }
 

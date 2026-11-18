@@ -448,20 +448,22 @@ fn upsert_track(
         .duration
         .map(|duration| to_i64(duration.as_millis(), "tracks.duration_ms"))
         .transpose()?;
-    let (outcome, file) = match &track.outcome {
-        TrackOutcome::Missing => ("missing", None),
-        TrackOutcome::Filed { file } => ("filed", Some(file.0)),
+    let (outcome, file, path) = match &track.outcome {
+        TrackOutcome::Missing => ("missing", None, None),
+        TrackOutcome::Filed { file, path } => ("filed", Some(file.0), Some(path.as_str())),
     };
     conn.execute(
         "INSERT INTO tracks (release_id, position, ordinal, title, duration_ms, wanted, outcome, filed_file_id,
-             query_memory, hunt_misses, hunt_next_try_at, retry_attempts, retry_next_try_at)
+             query_memory, hunt_misses, hunt_next_try_at, retry_attempts, retry_next_try_at, filed_path)
          VALUES (:release_id, :position, :ordinal, :title, :duration_ms, :wanted, :outcome, :filed_file_id,
-             :query_memory, :hunt_misses, :hunt_next_try_at, :retry_attempts, :retry_next_try_at)
+             :query_memory, :hunt_misses, :hunt_next_try_at, :retry_attempts, :retry_next_try_at,
+             :filed_path)
          ON CONFLICT (release_id, position) DO UPDATE SET ordinal = excluded.ordinal, title = excluded.title,
              duration_ms = excluded.duration_ms, wanted = excluded.wanted, outcome = excluded.outcome,
              filed_file_id = excluded.filed_file_id, query_memory = excluded.query_memory,
              hunt_misses = excluded.hunt_misses, hunt_next_try_at = excluded.hunt_next_try_at,
-             retry_attempts = excluded.retry_attempts, retry_next_try_at = excluded.retry_next_try_at",
+             retry_attempts = excluded.retry_attempts, retry_next_try_at = excluded.retry_next_try_at,
+             filed_path = excluded.filed_path",
         named_params! {
             ":release_id": release.0,
             ":position": track.position.0,
@@ -476,6 +478,7 @@ fn upsert_track(
             ":hunt_next_try_at": track.hunt.map(|hunt| hunt.next_try_at.0),
             ":retry_attempts": track.retry.map_or(0, |retry| retry.attempts),
             ":retry_next_try_at": track.retry.and_then(|retry| retry.next_try_at).map(|at| at.0),
+            ":filed_path": path,
         },
     )?;
     Ok(())
@@ -520,7 +523,7 @@ fn upsert_transfer(
 fn load_tracks(conn: &Connection, release: ReleaseId) -> Result<Vec<Track>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory, hunt_misses,
-             hunt_next_try_at, retry_attempts, retry_next_try_at
+             hunt_next_try_at, retry_attempts, retry_next_try_at, filed_path
          FROM tracks WHERE release_id = ?1 ORDER BY ordinal",
     )?;
     let mut rows = statement.query([release.0])?;
@@ -537,6 +540,7 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
         "missing" => TrackOutcome::Missing,
         "filed" => TrackOutcome::Filed {
             file: FileId(row.get(5)?),
+            path: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
         },
         other => {
             return Err(StoreError::Corrupt {

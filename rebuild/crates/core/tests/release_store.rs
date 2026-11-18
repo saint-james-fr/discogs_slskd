@@ -65,7 +65,10 @@ fn timestamp() -> impl Strategy<Value = Timestamp> {
 fn outcome() -> impl Strategy<Value = TrackOutcome> {
     prop_oneof![
         Just(TrackOutcome::Missing),
-        (1..1_000_i64).prop_map(|file| TrackOutcome::Filed { file: FileId(file) }),
+        (1..1_000_i64).prop_map(|file| TrackOutcome::Filed {
+            file: FileId(file),
+            path: format!("/library/Album/{file}.flac"),
+        }),
     ]
 }
 

@@ -463,6 +463,7 @@ pub(crate) fn track_filed(
     position: &Position,
     file: FileId,
     album_folder: &str,
+    path: &str,
 ) -> Result<Decision, Rejected> {
     let Some(transfer_index) = release
         .transfers
@@ -482,7 +483,10 @@ pub(crate) fn track_filed(
     next.transfers.remove(transfer_index);
     for track in &mut next.tracks {
         if track.position == *position {
-            track.outcome = TrackOutcome::Filed { file };
+            track.outcome = TrackOutcome::Filed {
+                file,
+                path: path.to_owned(),
+            };
             // A filed track is not searched any more, so it stops waiting too (P8).
             track.hunt = None;
             break;
@@ -830,6 +834,7 @@ pub(crate) mod tests {
                 position: Position("1".into()),
                 file: FileId(42),
                 album_folder: "/music/library/Artist - Album".into(),
+                path: "/music/library/Artist - Album/Track 1.flac".into(),
             },
             &ctx(),
         )

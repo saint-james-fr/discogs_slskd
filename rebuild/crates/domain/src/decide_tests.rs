@@ -144,6 +144,7 @@ fn every_input_variant_has_a_table_test() {
             position: "1".into(),
             file: FileId(1),
             album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Track 1.flac".into(),
         },
     ];
     for input in &inputs {
@@ -218,7 +219,10 @@ fn re_picking_a_release_keeps_what_is_already_filed() {
     .release;
     let mut owned = fetched_first;
     owned.scope = Scope::Collection;
-    owned.tracks[0].outcome = TrackOutcome::Filed { file: FileId(1) };
+    owned.tracks[0].outcome = TrackOutcome::Filed {
+        file: FileId(1),
+        path: "/library/Album/A1.flac".into(),
+    };
 
     let repicked = decide(
         &owned,

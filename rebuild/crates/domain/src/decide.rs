@@ -38,7 +38,8 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
             position,
             file,
             album_folder,
-        } => track_filed(release, &transfer, &position, file, &album_folder),
+            path,
+        } => track_filed(release, &transfer, &position, file, &album_folder, &path),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));
