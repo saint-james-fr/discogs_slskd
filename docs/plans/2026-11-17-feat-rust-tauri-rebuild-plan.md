@@ -714,6 +714,14 @@ polish), live transfer speed (M6, with the size telemetry), and per-source cance
 polish). "A stop everything that also pauses the engine" is **not** deferred — it is a deliberate split, because
 stopping the engine ends the connection peers dial, which is a different intent from stopping the app's work.
 
+**Two M5 parity gaps found by comparing each page against its draft, both deferred to M6 as units in their own right**
+(recorded in the review, and qualified on their traceability rows rather than claimed as covered):
+
+| Gap | What the draft wants | Why it is not a UI fix |
+|-----|----------------------|------------------------|
+| Search asks Discogs, not Soulseek (draft 08, M5-U1) | Typed words go to Soulseek; Discogs only names what comes back; the ranked candidates show before any release exists. | Needs a new domain input for a typed query not tied to a release, plus a candidate view that exists before a release row does. |
+| Diagnostics is the doctor, not the live activity page (draft 09) | A live account — batches by wave, the searches running now, what happened, cancel per batch. | The job queue can feed it, but the read model and the per-batch cancel do not exist yet; it lands with the transfer telemetry. |
+
 ---
 
 ## Risks
