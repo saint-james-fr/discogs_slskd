@@ -28,6 +28,12 @@ export const commands = {
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	/**  Everything that asks for a person. */
 	getNeedsYou: (options?: InvokeOptions) => __TAURI_INVOKE<NeedsYouView>("get_needs_you", undefined, options),
+	/**  Releases Discogs matches for these words, best first. */
+	searchDiscogs: (query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MatchDto[]>("search_discogs", { query, limit }, options),
+	/**  Keeps the picked release as an "Other" release and opens it. Returns its id. */
+	keepManualRelease: (discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("keep_manual_release", { discogsRelease }, options),
+	/**  The other-releases the user has searched for, newest first: the page's "earlier searches". */
+	recentManualSearches: (options?: InvokeOptions) => __TAURI_INVOKE<RecentManualDto[]>("recent_manual_searches", undefined, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
 	getAuto: (options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("get_auto", undefined, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
@@ -205,6 +211,19 @@ export type ListRequest = {
 	limit: number,
 };
 
+/**  One Discogs search hit, as the manual search page lists it. */
+export type MatchDto = {
+	/**  Discogs release ids are small enough for u32 (Specta refuses i64 in DTOs). */
+	discogs: number,
+	artist: string,
+	title: string,
+	year: number | null,
+	label: string | null,
+	format: string | null,
+	catalogNumber: string | null,
+	thumbUrl: string | null,
+};
+
 export type NeedsYouRow = {
 	release: number,
 	artist: string,
@@ -250,6 +269,15 @@ export type PreferencesDto = {
 };
 
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
+
+/**  A release outside the collection, so nothing else lists it: what an earlier manual search found. */
+export type RecentManualDto = {
+	release: number,
+	artist: string,
+	title: string,
+	/**  The words that found it, so the row reads as a search rather than a release. */
+	query: string | null,
+};
 
 export type ReleaseRow = {
 	id: number,
@@ -386,6 +414,9 @@ export type MockCommandHandlers = {
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
+    searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
+    keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
+    recentManualSearches: () => RecentManualDto[] | Promise<RecentManualDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
@@ -439,6 +470,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
+            case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
+            case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
+            case "recent_manual_searches": return mockCommandHandler(mockHandlers.recentManualSearches, "recent_manual_searches", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);

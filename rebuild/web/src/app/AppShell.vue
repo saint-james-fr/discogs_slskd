@@ -23,6 +23,13 @@ const destinations = [
     routes: ["needs-you"],
   },
   {
+    name: "manual-search",
+    label: "Search",
+    icon: "search",
+    shortcut: "Meta+5",
+    routes: ["manual-search"],
+  },
+  {
     name: "auto",
     label: "Auto",
     icon: "clock",

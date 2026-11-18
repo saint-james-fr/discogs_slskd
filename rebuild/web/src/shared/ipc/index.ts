@@ -8,6 +8,7 @@ export type {
   FoldersDto,
   LetterDto,
   LibraryPage,
+  MatchDto,
   ListRequest,
   AutoView,
   HandlingRow,

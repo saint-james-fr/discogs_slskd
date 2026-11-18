@@ -75,7 +75,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `log-excerpt` | 3 | Golden | M5 | Log tail in the diagnostics bundle. |
 | `log-trim` | 4 | Delete | — | Log rotation belongs to the tracing appender. |
 | `maintenance` | 2 | Delete | — | The manual "recover" endpoint has no counterpart: expired leases re-run jobs. Diagnostics shows the job table (M5). |
-| `manual-search-page` | 21 | Vue | M5 | Manual search page (P6). |
+| `manual-search-page` | 21 | Vue | M5 | **covered:** `ManualSearchPage` tests (search, keep, track mode remembered, connected-state note, earlier searches) plus `manual-mode` tests. |
 | `manual-search` | 5 | Scenario | M5 | **covered:** `manual_search_creates_other_release`, `a_manual_release_is_never_fed_by_the_auto_stages`, `manual_search_repick_keeps_the_release_it_already_had`. |
 | `migrations-runner` | 4 | Store | M0, M6 | Schema migrations: **covered** (`release_store.rs`, schema snapshot). The version-gated install ledger moves to the legacy import (M6). |
 | `mix-download` | 4 | Scenario | M3 | **covered:** `mix_from_two_candidates`. |
@@ -99,7 +99,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `retry-escalation-api` | 6 | Scenario | M4 | **covered:** `retry_escalation_api` ("Try now" on one release), `bulk_retry` (the filter's releases and only those), both through the IPC-level commands. |
 | `retry-escalation-pipeline` | 6 | Scenario | M4 | **covered:** `retry_escalation_pipeline` (the budget runs out, the release is searched again, and history records `RetriesExhausted`). |
 | `search-failure-presentation` | 4 | Golden | M2 | User-facing text for search failures. Rebuild searches do not fail; they wait for the engine. **Covered:** Vue "says why a queued search is waiting". |
-| `search-mode` | 3 | Vue | M5 | Release or track mode in manual search. |
+| `search-mode` | 3 | Vue | M5 | **covered:** `manual-mode` tests (default release mode, remembered track mode, unusable stored value ignored, query composition) and the page's mode test. |
 | `search-retry-shorter-query` | 2 | Golden | M2 | Query ladder; the remembered query (S8) comes first. Ladder **covered:** `search_goldens::{ladder_*, remembered_query_*}`; stopping at the first answer **covered:** `remembered_query_comes_first`. |
 | `search-scoring` | 40 | Golden | M2 | Audio classification, candidate building, match scoring. Classification, folders, matching and queries **covered:** `search_goldens`; ranking **covered:** `rank_goldens` (tier order, floor, tie-breaks, partial copies) and `hunting.rs` (one folder per peer, the cap). |
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
@@ -201,9 +201,9 @@ per-item brainstorms. The Soulseek onboarding rows (1.3, 1.7, 1.8) moved to M2 w
 | 12.2 Below-floor only: Needs you while hunting continues (P8) | `below_floor_needs_you_while_hunting`, `taking_a_below_floor_copy_clears_the_lane`, `a_track_not_found_yet_does_not_ring_the_badge` | Scenario | M4 | **covered:** the lane lists the track while the hunt goes on, taking the copy clears it, and "not found yet" never rings the badge. |
 | 12.3 Per-track progress visible on the release page | `says what a missing track's hunt and retry are doing, and offers Search now` | Vue | M4 | **covered:** the row shows searched-N/waiting and retry-N-of-5/next-try, "gave up" when the budget is spent, and offers Search now on a waiting track. |
 | 13.1 Free-text manual search creates an "Other" release (P6) | `manual_search_creates_other_release` | Scenario | M5 | **covered:** typed words find the release on Discogs, and the pick becomes an "Other" release with every track wanted and no auto involvement. |
-| 13.2 Release or track mode, remembered | `search_mode_remembered` | Vue | M5 | planned |
+| 13.2 Release or track mode, remembered | `names the track in track mode, and remembers the mode` | Vue | M5 | **covered:** the mode survives a reload (`localStorage`), and track mode appends the track's title to the query. |
 | 13.3 "Not the release you meant?" picks another Discogs release | `manual_search_repick_keeps_the_release_it_already_had` | Scenario | M5 | **covered:** re-picking a release the library already holds merges into it (one row, scope kept, filed tracks kept). |
-| 13.4 Recent manual searches | `recent_manual_searches` | Vue | M5 | planned |
+| 13.4 Recent manual searches | `lists earlier manual searches, which nothing else shows` | Vue | M5 | **covered:** "Other" releases are listed with the words that found them, since nothing else lists them. |
 | 14.1 Settings read fresh; secrets returned as booleans | `settings_apply_without_restart` | Scenario | M5 | planned |
 | 14.2 Discogs actions disabled when not configured | `discogs_actions_need_a_token` | Scenario | M1 | **covered** |
 | 14.3 Library tools: find duplicates, retag and rename (P9, P10) | `retag_and_rename_library` | Scenario | M5 | planned |

@@ -4,6 +4,7 @@ import { createRouter, type RouterHistory } from "vue-router";
 
 import AutoPage from "@/features/auto/AutoPage.vue";
 import LibraryList from "@/features/library/LibraryList.vue";
+import ManualSearchPage from "@/features/manual/ManualSearchPage.vue";
 import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
 import SetupPage from "@/features/onboarding/SetupPage.vue";
 import ReleasePage from "@/features/release/ReleasePage.vue";
@@ -37,6 +38,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
           { path: "transfers", name: "transfers", component: TransfersPage },
           { path: "needs-you", name: "needs-you", component: NeedsYouPage },
           { path: "auto", name: "auto", component: AutoPage },
+          { path: "search", name: "manual-search", component: ManualSearchPage },
         ],
       },
       { path: "/:unknown(.*)*", redirect: { name: "library" } },
