@@ -286,6 +286,38 @@ impl World {
         User { world: self }
     }
 
+    /// A manual search as the user types it: what Discogs matches, through the app's own command path.
+    pub fn search_discogs(&mut self, query: &str) -> Vec<domain::DiscogsMatch> {
+        let found = self
+            .runtime
+            .block_on(self.app.search_discogs(&*self.discogs, query, 10))
+            .expect("manual search");
+        self.timeline.record(
+            self.clock.now(),
+            "user",
+            format!("searched Discogs for {query:?}"),
+        );
+        found
+    }
+
+    /// Picks a Discogs release from the manual search results: it becomes an "Other" release.
+    pub fn keep_manual_release(&mut self, discogs: domain::DiscogsId) -> ReleaseId {
+        let before = self.history_rows();
+        let id = self
+            .runtime
+            .block_on(self.app.keep_manual_release(&*self.discogs, discogs))
+            .expect("keeping a manual release");
+        self.timeline.record(
+            self.clock.now(),
+            "user",
+            format!("kept Discogs release {} as release {}", discogs.0, id.0),
+        );
+        let committed = self.history_rows() > before;
+        self.check_notices(id, committed);
+        self.run_until_idle();
+        id
+    }
+
     /// Sends one input through `handle` and checks that it announced exactly what it committed.
     pub fn handle(
         &mut self,

@@ -139,3 +139,29 @@ pub(super) struct TracklistEntry {
     #[serde(default, deserialize_with = "null_as_default")]
     pub(super) sub_tracks: Vec<TracklistEntry>,
 }
+
+/// One row of `GET /database/search`. The title arrives as `"Artist - Title"`, and the year is text.
+#[derive(Debug, Deserialize)]
+pub(super) struct SearchResults {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) results: Option<Vec<SearchResult>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct SearchResult {
+    pub(super) id: i64,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) title: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) year: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) label: Vec<String>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) format: Vec<String>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) catno: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) thumb: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) cover_image: String,
+}

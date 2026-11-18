@@ -42,6 +42,25 @@ pub(super) fn insert_empty_release(conn: &Connection) -> Result<Release, StoreEr
     Ok(Release::empty(ReleaseId(id)))
 }
 
+/// The id of the release linked to a Discogs release, if this library has it.
+pub(crate) fn release_id_for_discogs(
+    conn: &Connection,
+    discogs: DiscogsId,
+) -> Result<Option<ReleaseId>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM releases WHERE discogs_id = ?1",
+            [discogs.0],
+            |row| row.get(0).map(ReleaseId),
+        )
+        .optional()?)
+}
+
+/// Creates a row holding `Release::empty`, for a release about to be kept from manual search (P6).
+pub(crate) fn create_empty_release(conn: &Connection) -> Result<ReleaseId, StoreError> {
+    Ok(insert_empty_release(conn)?.id)
+}
+
 /// One in-flight transfer across releases, for the transfer monitor poll wave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTransferRow {

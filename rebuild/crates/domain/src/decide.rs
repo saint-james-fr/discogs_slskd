@@ -22,6 +22,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::StopHunt => Ok(stop_hunt(release)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
+        Input::ManualRelease(fetched) => manual_release(release, &fetched),
         Input::RetriesExhausted { position } => retries_exhausted(release, &position),
         Input::DownloadBest => download_best(release, ctx),
         Input::DownloadBestAnyway => download_best_anyway(release, ctx),
@@ -262,6 +263,70 @@ fn set_track_wanted(
     })
 }
 
+/// Manual search picked a release (P6): it becomes an "Other" release with every track wanted and fetched. Listing
+/// it through `list` first means a release the library already holds is recognised rather than duplicated, which is
+/// how "Not the release you meant?" can also re-pick an existing one (story 13.3).
+fn manual_release(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Rejected> {
+    // A brand-new release arrives as `Release::empty`, which is the scope `Other`. Anything else is a re-pick: it
+    // keeps the scope it already had (an owned release stays owned).
+    let mut next = release.clone();
+    if release.discogs.is_none() && release.tracks.is_empty() {
+        next.scope = Scope::Other;
+    }
+
+    check_tracklist(fetched)?;
+    let mut added = Vec::new();
+    let mut tracks = Vec::with_capacity(fetched.tracks.len());
+    for incoming in &fetched.tracks {
+        if let Some(existing) = next.track(&incoming.position) {
+            tracks.push(Track {
+                title: incoming.title.clone(),
+                duration: incoming.duration,
+                ..existing.clone()
+            });
+        } else {
+            added.push(incoming.position.clone());
+            tracks.push(Track {
+                position: incoming.position.clone(),
+                title: incoming.title.clone(),
+                duration: incoming.duration,
+                wanted: true,
+                outcome: TrackOutcome::Missing,
+                query_memory: None,
+                hunt: None,
+                retry: None,
+            });
+        }
+    }
+
+    let mut history = Vec::new();
+    let catalog_changed = next.catalog != fetched.catalog;
+    next.discogs = Some(fetched.discogs);
+    next.catalog.clone_from(&fetched.catalog);
+    next.tracklist_fetched = true;
+    next.tracks = tracks;
+    if !added.is_empty() || !release.tracklist_fetched {
+        history.push(History::TracklistFetched {
+            added,
+            removed: Vec::new(),
+        });
+    }
+    if catalog_changed {
+        history.push(History::CatalogChanged);
+    }
+    // The scope line belongs in the timeline: a manual release says how it arrived.
+    if next.scope != release.scope {
+        history.push(History::Listed { scope: next.scope });
+    }
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history,
+    })
+}
+
 fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
     if release.is_hunting() {
         return Ok(Decision::unchanged(release));
@@ -369,6 +434,7 @@ mod tests {
                 crate::hunting::tests::release_search_keeps_clean_sources_and_searches_uncovered_tracks
             }
             Input::SearchTrackNow { .. } => crate::hunting::tests::search_now_skips_the_wait,
+            Input::ManualRelease(_) => manual_search_creates_an_other_release_with_every_track_wanted,
             Input::RetriesExhausted { .. } => crate::hunting::tests::exhausted_retries_search_again,
             Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
             Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
@@ -403,6 +469,7 @@ mod tests {
             Input::SearchTrackNow {
                 position: "1".into(),
             },
+            Input::ManualRelease(Box::new(fetched(&["A1"]))),
             Input::RetriesExhausted {
                 position: "1".into(),
             },
@@ -432,6 +499,96 @@ mod tests {
         for input in &inputs {
             table_test_for(input)();
         }
+    }
+
+    #[test]
+    fn manual_search_creates_an_other_release_with_every_track_wanted() {
+        let d = decide(
+            &Release::empty(ReleaseId(1)),
+            Input::ManualRelease(Box::new(fetched(&["A1", "A2"]))),
+            &now_ctx(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            d.release.scope,
+            Scope::Other,
+            "a manual release is neither collection nor wantlist"
+        );
+        assert_eq!(d.release.discogs, Some(DiscogsId(42)));
+        assert!(d.release.tracklist_fetched);
+        assert_eq!(d.release.tracks.len(), 2, "every track arrives, wanted");
+        assert!(
+            d.release.tracks.iter().all(|track| track.wanted),
+            "a manual release is wanted in full until the user unticks"
+        );
+        assert!(
+            d.jobs.is_empty(),
+            "the tracklist came with the pick, so nothing to fetch"
+        );
+        // The release arrives with its tracklist, so the timeline records the tracks and the catalog; it was never
+        // listed (it starts as `Other`), which is why there is no `Listed` line here.
+        assert_eq!(
+            d.history,
+            [
+                History::TracklistFetched {
+                    added: vec!["A1".into(), "A2".into()],
+                    removed: Vec::new()
+                },
+                History::CatalogChanged
+            ]
+        );
+    }
+
+    #[test]
+    fn a_manual_release_never_becomes_automatic() {
+        let manual = decide(
+            &Release::empty(ReleaseId(1)),
+            Input::ManualRelease(Box::new(fetched(&["A1"]))),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+
+        assert_eq!(manual.scope, Scope::Other);
+        assert!(
+            !matches!(manual.scope, Scope::Collection | Scope::Wantlist),
+            "an Other release is outside every automatic scope"
+        );
+    }
+
+    #[test]
+    fn re_picking_a_release_keeps_what_is_already_filed() {
+        let fetched_first = decide(
+            &Release::empty(ReleaseId(1)),
+            fetch_input(&["A1", "A2"]),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+        let mut owned = fetched_first;
+        owned.scope = Scope::Collection;
+        owned.tracks[0].outcome = TrackOutcome::Filed { file: FileId(1) };
+
+        let repicked = decide(
+            &owned,
+            Input::ManualRelease(Box::new(fetched(&["A1", "A2", "A3"]))),
+            &now_ctx(),
+        )
+        .unwrap()
+        .release;
+
+        assert_eq!(
+            repicked.scope,
+            Scope::Collection,
+            "an owned release stays owned when it is picked again"
+        );
+        assert!(
+            repicked.tracks[0].outcome.is_filed(),
+            "re-picking never unfiles a track"
+        );
+        assert_eq!(repicked.tracks.len(), 3, "the new pressing's third track");
+        assert!(repicked.tracks[2].wanted);
     }
 
     #[test]

@@ -8,7 +8,7 @@ mod sync;
 use std::fmt;
 use std::time::Duration;
 
-use domain::{DiscogsId, FetchedRelease, ListedRelease};
+use domain::{DiscogsId, DiscogsMatch, FetchedRelease, ListedRelease};
 
 pub use self::http::HttpDiscogs;
 pub(crate) use self::sync::{Fetches, SyncRun};
@@ -38,6 +38,14 @@ pub trait Discogs: Send + Sync + 'static {
         token: &DiscogsToken,
         id: DiscogsId,
     ) -> impl Future<Output = Result<FetchedRelease, DiscogsError>> + Send;
+
+    /// Releases matching typed words, for manual search (P6). Discogs ranks these; the app keeps that order.
+    fn search(
+        &self,
+        token: &DiscogsToken,
+        query: &str,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<DiscogsMatch>, DiscogsError>> + Send;
 }
 
 /// A Discogs personal access token. Its `Debug` never shows the value.

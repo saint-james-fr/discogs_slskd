@@ -5,13 +5,15 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use domain::{
-    Catalog, DiscogsId, FetchedRelease, FetchedTrack, ListedRelease, Position, Scope, Timestamp,
+    Catalog, DiscogsId, DiscogsMatch, FetchedRelease, FetchedTrack, ListedRelease, Position, Scope,
+    Timestamp,
 };
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::payload::{
-    ArtistRef, BasicInformation, FormatRef, Image, LabelRef, ListItem, Release, TracklistEntry,
+    ArtistRef, BasicInformation, FormatRef, Image, LabelRef, ListItem, Release, SearchResult,
+    TracklistEntry,
 };
 
 pub(super) fn listed(item: ListItem, scope: Scope) -> ListedRelease {
@@ -235,6 +237,28 @@ fn duration(text: &str) -> Option<Duration> {
     (2..=3)
         .contains(&parts)
         .then(|| Duration::from_secs(seconds))
+}
+
+/// A search row as the manual search page shows it. Discogs sends `"Artist - Title"`, so a spaced dash splits it;
+/// a title with no dash is kept whole and the artist stays empty rather than being invented.
+pub(super) fn search_match(row: SearchResult) -> DiscogsMatch {
+    let (artist, title) = row
+        .title
+        .split_once(" - ")
+        .map_or(("", row.title.as_str()), |(artist, title)| {
+            (artist.trim(), title.trim())
+        });
+    DiscogsMatch {
+        discogs: DiscogsId(row.id),
+        artist: artist.to_owned(),
+        title: title.to_owned(),
+        year: row.year.trim().parse().ok(),
+        label: joined(row.label),
+        format: joined(row.format),
+        catalog_number: Some(row.catno).filter(|number| !number.trim().is_empty()),
+        thumb_url: Some(row.thumb).filter(|url| !url.is_empty()),
+        cover_url: Some(row.cover_image).filter(|url| !url.is_empty()),
+    }
 }
 
 #[cfg(test)]

@@ -29,7 +29,8 @@ pub use decide::decide;
 pub use decision::{Context, Decision, History, JobPayload, Rejected};
 pub use hunting::MAX_SOURCES;
 pub use input::{
-    FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick, SearchTarget,
+    DiscogsMatch, FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick,
+    SearchTarget,
 };
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};

@@ -1,7 +1,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use domain::{DiscogsId, FetchedRelease, JobPayload, ListedRelease, Scope, Timestamp};
+use domain::{
+    DiscogsId, DiscogsMatch, FetchedRelease, JobPayload, ListedRelease, Scope, Timestamp,
+};
 use dss_core::collection::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page};
 use dss_core::jobs::{ClaimedJob, JobError, JobExecutor};
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
@@ -30,6 +32,9 @@ struct FakeDiscogsState {
     collection: Vec<ListedRelease>,
     wantlist: Vec<ListedRelease>,
     releases: HashMap<DiscogsId, FetchedRelease>,
+    /// What a scripted query finds, keyed by the words it matches (`starts_with`, case-insensitive). Lets a test
+    /// say "this search finds these" without needing a release row for each.
+    searches: Vec<(String, Vec<DiscogsMatch>)>,
     failures: VecDeque<DiscogsError>,
     failures_on: HashMap<String, DiscogsError>,
     requests: Vec<String>,
@@ -45,6 +50,7 @@ impl Default for FakeDiscogs {
                 collection: Vec::new(),
                 wantlist: Vec::new(),
                 releases: HashMap::new(),
+                searches: Vec::new(),
                 failures: VecDeque::new(),
                 failures_on: HashMap::new(),
                 requests: Vec::new(),
@@ -195,6 +201,49 @@ impl Discogs for FakeDiscogs {
             .get(&id)
             .cloned()
             .ok_or_else(|| DiscogsError::NotFound(format!("release {}", id.0)))
+    }
+
+    /// Matches on its searchable text and returns them in Discogs' order (best first). A test can script what a
+    /// query finds; with nothing scripted it matches the release's `Artist - Title` by prefix, like Discogs tends to.
+    async fn search(
+        &self,
+        token: &DiscogsToken,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<DiscogsMatch>, DiscogsError> {
+        let state = self.begin(token, format!("search {query:?}"))?;
+        let wanted = query.trim().to_lowercase();
+        let mut matches: Vec<DiscogsMatch> = state
+            .searches
+            .iter()
+            .filter(|(needle, _)| wanted.starts_with(&needle.to_lowercase()))
+            .flat_map(|(_, found)| found.clone())
+            .collect();
+        matches.extend(
+            state
+                .releases
+                .values()
+                .filter(|release| {
+                    // Discogs matches words, not the whole phrase: every typed word has to appear in
+                    // "Artist - Title", which is how a partial title still finds the release.
+                    let line = format!("{} - {}", release.catalog.artist, release.catalog.title)
+                        .to_lowercase();
+                    wanted.split_whitespace().all(|word| line.contains(word))
+                })
+                .map(|release| DiscogsMatch {
+                    discogs: release.discogs,
+                    artist: release.catalog.artist.clone(),
+                    title: release.catalog.title.clone(),
+                    year: release.catalog.year,
+                    label: release.catalog.label.clone(),
+                    format: release.catalog.format.clone(),
+                    catalog_number: release.catalog.catalog_number.clone(),
+                    thumb_url: release.catalog.thumb_url.clone(),
+                    cover_url: release.catalog.cover_url.clone(),
+                }),
+        );
+        matches.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        Ok(matches)
     }
 }
 

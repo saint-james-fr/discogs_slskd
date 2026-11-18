@@ -22,6 +22,9 @@ pub enum Input {
     SearchTrackNow {
         position: Position,
     },
+    /// Manual search picked a Discogs release the library does not hold (P6, story 13.1): it becomes an "Other"
+    /// release with every track wanted. The auto stages never feed an "Other" release.
+    ManualRelease(Box<FetchedRelease>),
     /// Every automatic download retry for one track is spent: search the release again, above the floor (10.4).
     RetriesExhausted {
         position: Position,
@@ -100,4 +103,19 @@ pub struct FetchedTrack {
     pub position: Position,
     pub title: String,
     pub duration: Option<Duration>,
+}
+
+/// One hit from a Discogs text search: enough to show a list and pick the right pressing (P6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscogsMatch {
+    pub discogs: DiscogsId,
+    /// `"Artist - Title"` as Discogs sends it, split so the UI can show it on two lines.
+    pub artist: String,
+    pub title: String,
+    pub year: Option<u16>,
+    pub label: Option<String>,
+    pub format: Option<String>,
+    pub catalog_number: Option<String>,
+    pub thumb_url: Option<String>,
+    pub cover_url: Option<String>,
 }

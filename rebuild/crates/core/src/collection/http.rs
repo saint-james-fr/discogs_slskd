@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{DiscogsId, FetchedRelease, ListedRelease, Scope, Timestamp};
+use domain::{DiscogsId, DiscogsMatch, FetchedRelease, ListedRelease, Scope, Timestamp};
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 use serde_json::Value;
 use tracing::warn;
 
-use super::payload::{CollectionPage, Identity, ListItem, Release, WantsPage};
+use super::payload::{CollectionPage, Identity, ListItem, Release, SearchResults, WantsPage};
 use super::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page, parse};
 use crate::clock::Clock;
 
@@ -216,5 +216,30 @@ impl Discogs for HttpDiscogs {
         let url = self.url(&["releases", &id.0.to_string()], &[])?;
         let release: Release = self.get(token, url, &format!("release {}", id.0)).await?;
         Ok(parse::fetched(release))
+    }
+
+    async fn search(
+        &self,
+        token: &DiscogsToken,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<DiscogsMatch>, DiscogsError> {
+        let url = self.url(
+            &["database", "search"],
+            &[
+                ("q", query),
+                ("type", "release"),
+                ("per_page", &limit.to_string()),
+            ],
+        )?;
+        let found: SearchResults = self
+            .get(token, url, &format!("search for {query:?}"))
+            .await?;
+        Ok(found
+            .results
+            .unwrap_or_default()
+            .into_iter()
+            .map(parse::search_match)
+            .collect())
     }
 }

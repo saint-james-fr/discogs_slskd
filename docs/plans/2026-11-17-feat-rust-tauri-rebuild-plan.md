@@ -594,6 +594,104 @@ peer, and a closed window blocking the Discogs sync. Deferred with reasons: S7 r
 check and ffmpeg verdict (both need the ffmpeg probe), the production MME tag writer, cancel/switch from the UI,
 and the Auto scope's editable filter.
 
+### Carried work: where every M4 deferral goes
+
+Nothing deferred is dropped. Each item below has a named home, so a milestone's exit criteria include it:
+
+| Deferred from M4 | Home | Why there |
+|------------------|------|-----------|
+| Cancel / switch source from the UI | **M5-U5** | It is a release-page action and an IPC command; M5 already builds the settings and diagnostics surfaces that list jobs and transfers, so one pass covers the actions and the lists that explain them. |
+| The auto scope's editable filter | **M5-U6** | The library filter vocabulary exists; the editor belongs with the settings work, not with the automation rules. |
+| S7 peer reputation | **M6-U2** | It needs a peer-signal table shaped by real transfer telemetry; the legacy import (M6) is the moment real peer data first exists, so ranking by reputation can be validated against it. |
+| Post-download S2 size check | **M6-U3**, with the ffmpeg verdict | Both read the downloaded file's real duration; one ffmpeg probe serves both, so they land together. |
+| ffmpeg transcode verdict | **M6-U3** | Same dependency as the line above. |
+| MME tag writer | **M6-U4** | It writes into the user's real library; the packaged smoke test and the cut-over give it a target that can be validated on both platforms. |
+| Second source after a completed album | **Dropped** | S3 was dropped in the 2026-11-17 review, not deferred. Re-listing it would contradict that decision. |
+
+---
+
+## Implementation Units — M5 (Search UX, history, settings)
+
+Decided when M5 started (2026-11-18). Authority: the milestone table (above), the P6 and P7 brainstorms, S6 in the
+small-items brainstorm, and `rebuild/docs/traceability.md`. Same gate as M3 and M4: no unit starts without its
+scenario or Vue test names on the traceability row, and the test is written first.
+
+Inherited from M4:
+
+- **The release page already shows per-track state** (12.3); manual search adds a way to *create* a release, not a
+  new way to read one.
+- **`next_action` is the single source of the actions the UI offers**, and the eligibility invariant proves `decide`
+  accepts them. A new action (cancel, retry) joins that function and the invariant, not a component's `v-if`.
+- **Settings are read at use time**; M5 adds the page that writes them, not a cache in the UI.
+
+### M5-U1. Manual search creates an "Other" release (P6, stories 13.1, 13.2)
+
+- Domain: `Input::ManualRelease` (a typed query with a Discogs release id, or a bare release with tracks the user
+  supplies), scope `Other`. A manual release never enters the auto scope.
+- Core: `manual_search` runs a search through the existing search job path and returns candidates; picking one
+  creates the "Other" release and hunts it.
+- Vue: the manual search page — release or track mode, remembered between visits, with recent queries.
+- **Done when:** `manual_search_creates_other_release`, `search_mode_remembered`, `recent_manual_searches` pass and a
+  manual release is never fed by the auto stages.
+
+### M5-U2. "Not the release you meant?" (story 13.3)
+
+- Core: re-pick returns the Discogs search results for the typed words; choosing another release replaces the
+  "Other" release's catalog and tracklist through `decide`, keeping filed tracks.
+- **Done when:** `manual_search_repick` passes, including that filed tracks survive the swap.
+
+### M5-U3. ⌘K palette (P7)
+
+- Store: one query over releases and tracks, ranked (exact prefix first), paged.
+- Vue: the palette opens on ⌘K anywhere, finds releases and tracks, and hunts from a result.
+- **Done when:** `palette_finds_tracks` (store) and the `Palette` Vue tests (open, filter, keyboard selection, hunt)
+  pass.
+
+### M5-U4. Release timeline with compaction (S6)
+
+- Domain: `History` is already written per change; this unit adds the compaction rule (full detail for 90 days, then
+  one summary line per attempt) as a pure function, and a `compact_history` job.
+- Vue: the release page's timeline section, newest first, with the compacted form for old entries.
+- **Done when:** `timeline_records_attempts` and `timeline_compaction` pass.
+
+### M5-U5. Full settings, plus the danger zone (stories 14.1, 14.4, 14.5, and M4's cancel/switch)
+
+- Vue: the settings page — folders, Discogs, Soulseek/engine, preferences, disk guard, auto-retry, schedule, and the
+  connections panel (engine reachability, port, folder alignment).
+- Core: the danger zone actions (clear searches, cancel transfers, stop automation) and **cancel/switch source**,
+  the M4 deferral: `CancelTransfers` gains a command, and `next_action` offers it while a transfer is active. The
+  eligibility invariant covers the new action.
+- **Done when:** `settings_apply_without_restart`, `ConnectionsPanel`, `danger_zone_actions` and the cancel/switch
+  scenario pass.
+
+### M5-U6. Settings tools: duplicates, retag and rename (14.3, P9/P10, and M4's Auto filter)
+
+- Core: find duplicate copies (the P9 gate read as a report), retag and rename the library from Discogs data, and
+  repoint the library root. Each is a job, so a long pass shows progress and survives a restart.
+- Vue: the tools inside settings, with a dry run before anything moves a file.
+- Also here: **the Auto scope's editable filter** (the M4 deferral) — the same filter vocabulary the library uses,
+  saved as settings, read by `auto_query`.
+- **Done when:** `library-cleanup`, `repoint-library-root` and `retag_and_rename_library` pass, and the Auto page's
+  filter narrows what a pass starts.
+
+### M5-U7. Statistics and diagnostics (stories 15.1–15.4)
+
+- Store: statistics counts derived from the rollup (one query, agreeing with `Rollup::of`).
+- Core: the doctor's integrity checks and the diagnostics bundle (jobs, searches, transfers, log tail, slskd log
+  excerpt), written to a file the user can attach to a report.
+- Vue: the diagnostics page and the help page.
+- **Done when:** `statistics_match_rollup`, `DiagnosticsPage`, `diagnostics_bundle_contents`, `log-excerpt` and
+  `slskd-log` pass.
+
+### M5-U8. Menu actions (story 2.3)
+
+- Tauri: the app menu (engine start/stop, quit, open folders) wired to the same commands the UI uses.
+- **Done when:** `menu_actions` passes.
+
+**M5 exit:** `just check` green; every M5 row in `rebuild/docs/traceability.md` **covered** or deferred with a
+reason in `rebuild/docs/2026-11-18-m5-review.md`; the review lists what was deferred and where it went; UI checked
+against the Electron screens per `.cursor/rules/rebuild-ui-parity.mdc`.
+
 ---
 
 ## Risks
