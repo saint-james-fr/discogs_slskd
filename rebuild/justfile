@@ -64,6 +64,16 @@ release-symbols:
     scripts/check-release-symbols.sh
     cargo deny check advisories
 
+# Build the desktop app bundle for this machine. Needs `fetch-slskd` first: the sidecar is a resource, and a resource
+# path that does not exist fails the bundle rather than shipping an app with no engine.
+dist: fetch-slskd
+    cd web && pnpm -s build
+    web/node_modules/.bin/tauri build --bundles app
+
+# Packaged smoke: boot the built app against a scratch store, touching no real data.
+verify-packaged-boot app="target/release/bundle/macos/darksoulseek.app":
+    npx tsx scripts/verify-packaged-boot.ts {{ app }}
+
 # Download the pinned slskd for a target into dist/slskd-<target>/ (checksum-verified).
 fetch-slskd target="darwin-arm64":
     scripts/fetch-slskd.sh {{ target }}

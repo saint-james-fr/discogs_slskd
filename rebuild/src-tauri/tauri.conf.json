@@ -24,7 +24,21 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../dist/slskd-darwin-arm64": "slskd"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
   }
 }

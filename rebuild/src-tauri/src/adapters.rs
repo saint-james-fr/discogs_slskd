@@ -21,7 +21,16 @@ pub(crate) type AppDiscogs = HttpDiscogs;
 pub(crate) type AppEngine = EngineSlskd<HttpSlskd>;
 pub(crate) type AppConnect = HttpConnect;
 
+/// The data directory. `DSS_DATA_DIR` overrides it so the packaged smoke can boot an app against a scratch store
+/// without reading or writing the user's real library; nothing else sets it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "startup is the one place the environment is read, and this is where the data directory is resolved"
+)]
 pub(crate) fn data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("DSS_DATA_DIR").filter(|dir| !dir.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
     handle
         .path()
         .app_data_dir()

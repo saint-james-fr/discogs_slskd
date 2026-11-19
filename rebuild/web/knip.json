@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "project": ["src/**/*.{ts,vue}"],
-  "ignore": ["src/shared/ipc/bindings.ts"]
+  "ignore": ["src/shared/ipc/bindings.ts"],
+  "ignoreDependencies": ["@tauri-apps/cli"]
 }
