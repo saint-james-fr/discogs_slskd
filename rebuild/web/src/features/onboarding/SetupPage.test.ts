@@ -445,3 +445,99 @@ it("moves a format up the order candidates rank by", async () => {
     });
   });
 });
+
+it("offers today's library only when it is actually on this Mac", async () => {
+  mockApp({ getSettings: () => freshInstall });
+  await renderApp("/setup");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Set up darksoulseek" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Import my library" })).toBeNull();
+});
+
+it("says what the import would bring over, and how much it did", async () => {
+  mockApp({
+    getSettings: () => freshInstall,
+    getLegacyStatus: () => ({ found: true, releases: 1204, files: 9310, hasEnv: true }),
+    importLegacy: () => ({
+      releases: 1204,
+      skipped: 0,
+      guessedTracks: 9102,
+      unreadableFiles: 8,
+      settings: ["folders.library"],
+      secrets: ["discogs-token"],
+      folders: 2,
+      envFound: true,
+    }),
+  });
+  await renderApp("/setup");
+
+  expect(await screen.findByText(/1204 releases and 9310 files/)).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
+
+  expect(await screen.findByText(/Brought over 1204 releases/)).toBeTruthy();
+  // The button does not invite a second press, though a second import would only add what is new.
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Imported" });
+  expect(button.disabled).toBe(true);
+});
+
+it("asks for nothing when the old app supplied everything", async () => {
+  // The import fills the folders and both accounts: settings say so once it has run.
+  let settings = freshInstall;
+  mockApp({
+    getSettings: () => settings,
+    getLegacyStatus: () => ({ found: true, releases: 2830, files: 8681, hasEnv: true }),
+    importLegacy: () => {
+      settings = { ...onboarded, onboardingDone: false };
+      return {
+        releases: 2830,
+        skipped: 0,
+        guessedTracks: 8566,
+        unreadableFiles: 0,
+        settings: [],
+        secrets: ["discogs-token", "slskd-api-key", "soulseek-password"],
+        folders: 3,
+        envFound: true,
+      };
+    },
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
+
+  // One button, then the finish. No folder pickers, no token box, no account fields.
+  expect(await screen.findByRole("button", { name: "Finish setup" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Save folders" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save account" })).toBeNull();
+  expect(screen.queryByLabelText("Personal access token")).toBeNull();
+});
+
+it("names what the old app had no value for, so the user sets only that", async () => {
+  // Folders came across; the accounts did not.
+  let settings = freshInstall;
+  mockApp({
+    getSettings: () => settings,
+    getLegacyStatus: () => ({ found: true, releases: 2830, files: 8681, hasEnv: true }),
+    importLegacy: () => {
+      settings = {
+        ...freshInstall,
+        folders,
+        onboardingDone: false,
+      };
+      return {
+        releases: 2830,
+        skipped: 0,
+        guessedTracks: 8566,
+        unreadableFiles: 0,
+        settings: [],
+        secrets: [],
+        folders: 3,
+        envFound: true,
+      };
+    },
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
+
+  expect(await screen.findByText(/no Discogs connection, Soulseek account/)).toBeTruthy();
+});
