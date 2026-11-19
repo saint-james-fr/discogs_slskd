@@ -2,7 +2,17 @@
 # The slskd contract suite against the pinned slskd in Docker, logged out (no Soulseek account): the same cases
 # the fast suite runs against FakeSlskd. Nightly (.github/workflows/slskd-contract.yml) and in `just verify-release`,
 # not in `just check`.
+#
+# GUARDED. It pulls and runs a Docker image, so it is not something a stray recipe should start. Set
+# DSS_ALLOW_NETWORK_TESTS=1 to run it deliberately; without that it refuses, which is the point — there was a window
+# where the user had asked for no network tests at all and a gate could otherwise have started one.
 set -euo pipefail
+
+if [[ "${DSS_ALLOW_NETWORK_TESTS:-}" != "1" ]]; then
+  echo "refused: this suite runs Docker and talks to an slskd." >&2
+  echo "         set DSS_ALLOW_NETWORK_TESTS=1 to run it on purpose." >&2
+  exit 3
+fi
 
 # One pin for the sidecar and the contract suite.
 version=$(sed -n 's/^version="\(.*\)"$/\1/p' "$(dirname "$0")/fetch-slskd.sh")

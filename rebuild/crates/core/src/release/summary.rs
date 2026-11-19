@@ -63,6 +63,8 @@ pub struct ReleaseDetail {
 /// One row on the release or transfers page while a download is active.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveTransfer {
+    /// The transfer's own id, which is what the telemetry table is keyed by (row 6.1's speed).
+    pub id: domain::TransferId,
     pub track: Position,
     pub peer: PeerName,
     pub state: TransferState,
@@ -186,6 +188,7 @@ fn active_transfer(transfer: &Transfer) -> ActiveTransfer {
         | TransferState::Failed(_) => None,
     };
     ActiveTransfer {
+        id: transfer.id.clone(),
         track: transfer.track.clone(),
         peer: transfer.peer.clone(),
         state: transfer.state.clone(),

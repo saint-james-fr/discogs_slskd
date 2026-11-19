@@ -294,6 +294,7 @@ it("queues download best from the release page", async () => {
         position: "A2",
         peer: "vinyl-keeper",
         state: { kind: "requested" },
+        bytesPerSecond: null,
       },
     ],
   };

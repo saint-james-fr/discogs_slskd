@@ -126,6 +126,9 @@ pub(super) struct ActiveTransferDto {
     pub position: String,
     pub peer: String,
     pub state: TransferStateDto,
+    /// Row 6.1: bytes per second over the newest interval, `null` until a second sample exists. A transfer that has
+    /// stalled reports `null` rather than a stale speed.
+    pub bytes_per_second: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -170,7 +173,26 @@ pub(super) async fn get_release(
     release_id: u32,
 ) -> Result<Option<ReleaseView>, CommandError> {
     let id = ReleaseId(i64::from(release_id));
-    let Some(detail) = app.read(move |conn| release::get_release(conn, id)).await? else {
+    // The speeds come from the same read as the release, so the page's numbers and its rows cannot disagree.
+    let Some((detail, speeds)) = app
+        .read(move |conn| {
+            let Some(detail) = release::get_release(conn, id)? else {
+                return Ok(None);
+            };
+            let speeds: Vec<(String, Option<dss_core::transfer::speed::Speed>)> = detail
+                .active_transfers
+                .iter()
+                .map(|transfer| {
+                    (
+                        transfer.id.0.clone(),
+                        dss_core::transfer::speed::speed_of(conn, &transfer.id.0),
+                    )
+                })
+                .collect();
+            Ok::<_, dss_core::store::StoreError>(Some((detail, speeds)))
+        })
+        .await?
+    else {
         return Ok(None);
     };
     // The timeline is built here rather than in the store: it is the domain's rule applied to the stored entries.
@@ -209,7 +231,13 @@ pub(super) async fn get_release(
         active_transfers: detail
             .active_transfers
             .iter()
-            .map(active_transfer_dto)
+            .map(|transfer| {
+                let speed = speeds
+                    .iter()
+                    .find(|(id, _)| id == &transfer.id.0)
+                    .and_then(|(_, speed)| *speed);
+                active_transfer_dto(transfer, speed)
+            })
             .collect(),
         timeline,
     }))
@@ -435,10 +463,15 @@ fn last_search_dto(search: LastSearch) -> LastSearchDto {
     clippy::cast_precision_loss,
     reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
 )]
-fn active_transfer_dto(transfer: &ActiveTransfer) -> ActiveTransferDto {
+fn active_transfer_dto(
+    transfer: &ActiveTransfer,
+    speed: Option<dss_core::transfer::speed::Speed>,
+) -> ActiveTransferDto {
     ActiveTransferDto {
         position: transfer.track.0.clone(),
         peer: transfer.peer.0.clone(),
+        bytes_per_second: speed
+            .map(|speed| u32::try_from(speed.bytes_per_second).unwrap_or(u32::MAX)),
         state: match &transfer.state {
             TransferState::Requested => TransferStateDto::Requested,
             TransferState::QueuedAtPeer { since } => {

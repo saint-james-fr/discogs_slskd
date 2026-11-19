@@ -31,10 +31,24 @@ export const movesOnCountdown = (movesOnAtMs: number, nowMs = Date.now()): strin
   return `moves on in ${String(seconds)}s`;
 };
 
+/** "1.2 MB/s", or nothing when there is no rate yet. */
+const speedLabel = (bytesPerSecond: number | null | undefined): string | undefined => {
+  if (bytesPerSecond === null || bytesPerSecond === undefined || bytesPerSecond <= 0) {
+    return undefined;
+  }
+  const megabyte = 1_000_000;
+  if (bytesPerSecond >= megabyte) {
+    return `${(bytesPerSecond / megabyte).toFixed(1)} MB/s`;
+  }
+  return `${String(Math.round(bytesPerSecond / 1_000))} kB/s`;
+};
+
 export const transferLine = (transfer: ActiveTransferDto, nowMs = Date.now()): string => {
   const base = `${transfer.position} from ${transfer.peer} — ${transferStateLabel(transfer.state)}`;
+  // Row 6.1: the speed while bytes are moving, and nothing when the transfer has no rate yet.
+  const speed = speedLabel(transfer.bytesPerSecond);
   if (transfer.state.kind === "queued_at_peer" && transfer.state.moves_on_at !== null) {
     return `${base} (${movesOnCountdown(transfer.state.moves_on_at, nowMs)})`;
   }
-  return base;
+  return speed === undefined ? base : `${base} · ${speed}`;
 };

@@ -12,6 +12,7 @@ const queuedTransfer: ActiveTransferDto = {
     queued_since: 1_700_000_000_000,
     moves_on_at: 1_700_000_300_000,
   },
+  bytesPerSecond: null,
 };
 
 const releaseView = (id: number): ReleaseView => ({

@@ -31,12 +31,23 @@ import {
   SORTS,
   STATUSES,
 } from "./library-url";
+import { readDensity, storeDensity, type Density } from "./density";
 import { rowAction, rowMeta, rowState } from "./row-text";
 
 const route = useRoute();
 const router = useRouter();
 
 const filters = computed(() => parseLibraryQuery(route.query));
+
+/** Row 4.5: a display preference, remembered on this machine rather than stored. */
+const density = ref<Density>(readDensity(typeof localStorage === "undefined" ? undefined : localStorage));
+const densityOptions: Segment<Density>[] = [
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
+];
+const setDensity = () => {
+  storeDensity(typeof localStorage === "undefined" ? undefined : localStorage, density.value);
+};
 
 watchEffect(() => {
   if (route.name === "library") {
@@ -384,6 +395,13 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
         <UiSelect v-model="letter" label="First letter" hide-label size="sm" :options="letterOptions" />
         <template #end>
           <UiSelect v-model="sort" label="Sort by" hide-label size="sm" :options="sortOptions" />
+          <!-- Row 4.5: how much of the list fits, without changing what the rows say. -->
+          <UiSegmentedControl
+            v-model="density"
+            label="Row density"
+            :options="densityOptions"
+            @update:model-value="setDensity"
+          />
         </template>
       </UiToolbar>
       <UiEmptyState
@@ -401,7 +419,7 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
           <span class="state">State</span>
           <span class="act" />
         </div>
-        <ul class="rows" aria-labelledby="library-title">
+        <ul class="rows" :data-density="density" aria-labelledby="library-title">
           <li v-for="release in page.rows" :key="release.id">
             <RouterLink class="row" :to="{ name: 'release', params: { id: release.id } }">
               <span class="cover">
@@ -562,5 +580,21 @@ const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(fil
 .bulk-confirm-actions {
   grid-auto-flow: column;
   justify-content: end;
+}
+
+/* Row 4.5: the compact density shortens the row and drops the second line. The row grammar — cover, release, state,
+   action — is unchanged, which is the point: density is not a different list. */
+.rows[data-density="compact"] .row {
+  min-height: var(--size-row-compact);
+  padding-block: 0;
+}
+
+.rows[data-density="compact"] .cover {
+  width: var(--size-row-compact);
+  height: var(--size-row-compact);
+}
+
+.rows[data-density="compact"] .rec-meta {
+  display: none;
 }
 </style>

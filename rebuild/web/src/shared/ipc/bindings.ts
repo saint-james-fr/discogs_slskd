@@ -152,6 +152,11 @@ export type ActiveTransferDto = {
 	position: string,
 	peer: string,
 	state: TransferStateDto,
+	/**
+	 *  Row 6.1: bytes per second over the newest interval, `null` until a second sample exists. A transfer that has
+	 *  stalled reports `null` rather than a stale speed.
+	 */
+	bytesPerSecond: number | null,
 };
 
 export type ActivityDto = {

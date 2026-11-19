@@ -378,3 +378,28 @@ it("offers no bulk hunt when the status filter shows releases already hunted", a
   const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Nothing to hunt here" });
   expect(button.disabled).toBe(true);
 });
+
+it("toggles the list density and remembers it", async () => {
+  mockApp({ listReleases: () => page([row({ id: 1 })]) });
+  await renderApp("/library");
+
+  const list = () => document.querySelector<HTMLElement>("ul.rows");
+  await waitFor(() => {
+    expect(list()?.getAttribute("data-density")).toBe("comfortable");
+  });
+
+  await userEvent.click(screen.getByRole("radio", { name: "Compact" }));
+
+  // The rows read less: same grammar, less height.
+  expect(list()?.getAttribute("data-density")).toBe("compact");
+  expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+
+  // And it survives a reload, which is what "remembers it" means.
+  const again = await renderApp("/library");
+  await waitFor(() => {
+    expect(
+      again.router.currentRoute.value.name === "library" &&
+        document.querySelector<HTMLElement>("ul.rows")?.getAttribute("data-density"),
+    ).toBe("compact");
+  });
+});

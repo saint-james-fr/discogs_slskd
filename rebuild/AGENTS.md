@@ -63,3 +63,7 @@ Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
 - Do not send secrets (slskd API key, Discogs token, Soulseek password) to the webview; they live in the keychain.
 - Do not bind anything beyond 127.0.0.1. The debug HTTP bridge exists only in debug builds.
 - Do not commit `.env`, `data/`, or CSV files.
+- **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:
+  the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,
+  because `verify-release` would otherwise start a Docker slskd as a side effect of a release gate. The user lifts and
+  re-imposes this; when in doubt, do not.

@@ -29,6 +29,8 @@ CREATE INDEX releases_by_title ON releases (title COLLATE NOCASE, artist COLLATE
 
 CREATE INDEX releases_by_year ON releases (year IS NULL, year DESC, artist COLLATE NOCASE, id);
 
+CREATE INDEX transfer_samples_by_transfer ON transfer_samples (transfer_id, at);
+
 CREATE INDEX transfers_by_release ON transfers (release_id, ordinal);
 
 CREATE UNIQUE INDEX transfers_one_active_per_track ON transfers (release_id, position)
@@ -185,6 +187,12 @@ CREATE TABLE tracks (
     query_memory  TEXT CHECK (json_valid(query_memory)), hunt_misses INTEGER NOT NULL DEFAULT 0 CHECK (hunt_misses >= 0), hunt_next_try_at INTEGER, retry_attempts INTEGER NOT NULL DEFAULT 0 CHECK (retry_attempts >= 0), retry_next_try_at INTEGER, filed_path TEXT,
     PRIMARY KEY (release_id, position),
     CHECK ((outcome = 'filed') = (filed_file_id IS NOT NULL))
+) STRICT;
+
+CREATE TABLE transfer_samples (
+    transfer_id TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    bytes       INTEGER NOT NULL CHECK (bytes >= 0)
 ) STRICT;
 
 CREATE TABLE transfers (

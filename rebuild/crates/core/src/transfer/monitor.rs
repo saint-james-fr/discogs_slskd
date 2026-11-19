@@ -25,6 +25,19 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
     if actives.is_empty() {
         return Ok(0);
     }
+    // Row 6.1's speed: the byte counts the transfers already carry are sampled here, so the page can measure a rate
+    // from two observations instead of keeping a clock of its own.
+    let samples: Vec<(String, u64)> = actives
+        .iter()
+        .filter_map(|row| match row.state {
+            TransferState::InProgress { bytes } => Some((row.id.0.clone(), bytes)),
+            // Listed so a new state has to say whether it carries bytes worth sampling.
+            TransferState::Requested
+            | TransferState::QueuedAtPeer { .. }
+            | TransferState::Completed
+            | TransferState::Failed(_) => None,
+        })
+        .collect();
     let wait_ms = app
         .read(read_settings)
         .await?
@@ -87,6 +100,18 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             Ok(()) => updates += 1,
             Err(error) => warn!(%error, transfer = %transfer.0, "transfer observation rejected"),
         }
+    }
+    if !samples.is_empty() {
+        let at = now;
+        app.writer()
+            .call(move |conn| {
+                for (transfer, bytes) in &samples {
+                    if let Err(error) = crate::transfer::speed::sample(conn, transfer, at, *bytes) {
+                        warn!(%error, transfer, "could not record a transfer sample");
+                    }
+                }
+            })
+            .await?;
     }
     Ok(updates)
 }
