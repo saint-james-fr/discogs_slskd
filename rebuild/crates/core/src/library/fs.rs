@@ -17,6 +17,9 @@ pub enum LibraryError {
     UnknownRelease(domain::ReleaseId),
     #[error("track {0:?} not found on release")]
     UnknownTrack(domain::Position),
+    /// Row S2's download half: the bytes that arrived contradict the quality they claim, so the file is not filed.
+    #[error("the downloaded file is too small for the length it claims")]
+    SizeCheckFailed,
 }
 
 /// Minimal surface for filing: existence, listing, mkdir, write, and rename with cross-volume copy.

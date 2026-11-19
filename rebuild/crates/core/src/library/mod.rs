@@ -5,6 +5,7 @@ mod filing;
 mod fs;
 pub(crate) mod guard;
 mod path;
+mod probe;
 mod space;
 mod tags;
 mod tags_writer;
@@ -23,6 +24,7 @@ pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
     unique_file_name,
 };
+pub use probe::{AudioTruth, read_audio};
 pub use space::{
     GB_BYTES, SharedVolumeSpace, StdVolumeSpace, UnknownVolumeSpace, VolumeBytes, VolumeSpace,
     default_volume_space,

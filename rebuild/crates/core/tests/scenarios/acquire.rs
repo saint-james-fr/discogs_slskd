@@ -287,3 +287,65 @@ fn refusal_from_sharers_only_peer() {
         Some("flac-gatekeeper")
     );
 }
+
+/// S2's download half: a `SizeCheckFailed` transfer is a failover, not a retry.
+///
+/// The check itself is proven where a real file exists (`library_size_check`): the fake library keeps bytes in memory,
+/// so the probe — which reads a file header — cannot run against it. What this proves is the *consequence*, which is
+/// what row S2 promises: the same `FailureReason` slskd's own verdict produces moves the track to the next source and
+/// takes the peer out of the list, so the app never retries the same wrong bytes.
+#[test]
+fn truncated_file_fails_over() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("aaa-truncated").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd()
+        .add_peer(FakePeer::new("zzz-good").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_jobs_only();
+
+    // A transfer that stays in flight, then the size failure filing would report. The fake only defers a download it
+    // already tracks, so register it first (as the cancel scenario does) and run jobs only, so the monitor does not
+    // finish it underneath the test.
+    w.slskd().set_deferred_transfers(true);
+    w.slskd().set_transfer_polls_to_complete(50);
+    w.slskd().register_deferred(
+        &domain::TransferId("1:1".into()),
+        &domain::PeerName("aaa-truncated".into()),
+        "",
+    );
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_jobs_only();
+    assert!(
+        !w.view(id).active_transfers.is_empty(),
+        "a transfer is in flight: {:?}",
+        w.view(id).active_transfers
+    );
+    w.handle(
+        id,
+        domain::Input::TransferObserved {
+            transfer: domain::TransferId("1:1".into()),
+            state: domain::TransferState::Failed(domain::FailureReason::SizeCheckFailed),
+        },
+        dss_core::jobs::Origin::Background,
+    )
+    .unwrap();
+    w.run_until_idle();
+
+    assert!(
+        w.history(id).iter().any(|entry| matches!(
+            entry,
+            History::FailedOver { position, .. } if position.0 == "1"
+        )),
+        "the track moved to the other peer: {:?}",
+        w.history(id)
+    );
+    assert!(
+        !w.view(id)
+            .candidates
+            .iter()
+            .any(|candidate| candidate.peer.0 == "aaa-truncated"),
+        "and the peer that sent the wrong file is no longer offered"
+    );
+}

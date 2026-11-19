@@ -781,18 +781,32 @@ schema rename would suggest:
 - **Done when:** `a_peer_that_burned_its_queue_ranks_lower`, `reputation_goldens`, and Vue "tones a peer name by its
   record" pass, and rows 9.4 / S7 are covered.
 
-### M6-U3. The ffmpeg probe: post-download S2 and the transcode verdict (two M3 deferrals)
+### M6-U3. The probe: post-download S2 (and what became of the "ffmpeg verdict")
 
-One probe serves both, which is why they land together.
+**Corrected while building it (2026-11-19).** The unit was planned as an ffprobe sidecar serving two deferrals. Reading
+the app being replaced before writing it showed the second half did not exist to port:
 
-- Core: a `Ffmpeg` port (like `Slskd`) that asks ffprobe for a file's real duration and codec. The bundled binary's
-  path comes from the same per-target sidecar directory packaging uses (M6-U6), so the app never needs ffmpeg on PATH.
-- S2 at filing: a downloaded file whose real duration contradicts its claimed quality is failed before it is filed,
-  with `FailureReason::SizeCheck` — the same rule the search already applies, now enforced on the bytes that arrived.
-- Verdict: a suspect lossless file is probed for its true codec; a FLAC that decodes to a lossy source is flagged, and
-  the optional transcode check can be turned on in settings.
-- **Done when:** `a_file_that_lies_about_its_length_is_not_filed`, `a_transcoded_flac_is_flagged`,
-  `the_probe_is_optional_and_off_by_default` pass, and rows S2 (download-time) and 8.5 are covered.
+- **Row 8.5 was misnamed.** `src/search/transcode-check.ts` is 102 lines of size-versus-claim arithmetic with **no
+  process spawn** — `grep ffmpeg` finds nothing. The verdict table it defines (`ok`/`contradicted`/`inferred`/
+  `unchecked`, and `clean`/`unverified`/`suspect` per source) is what `check.rs` already ports and `rank_sources`
+  already sorts on. The "ffmpeg verdict" phrasing came from the M3 review, not from the code. Row 8.5 is therefore
+  **covered by goldens that already existed**, and the row now says so instead of promising a decode that never
+  happened. A real spectral transcode detector is a different feature nobody asked for.
+- **No ffprobe either.** Duration, bitrate, sample rate and bit depth live in every container's header, and `lofty` —
+  already a dependency for the tag writer — parses all of them. Spawning a binary per file would add a packaged
+  sidecar, a failure mode and latency to read 42 bytes of FLAC. The old app also read headers rather than shelling out
+  (`durationOf` in `cleanup.ts`).
+
+What the unit delivers:
+
+- `library::probe::read_audio` — the real numbers from the container, or `None` when it cannot be read (unchecked,
+  never clean).
+- **S2 at filing**: before a staged file joins the library, its real duration is compared with the track's Discogs
+  length. A clear mismatch is refused with `LibraryError::SizeCheckFailed` and the library is left untouched; a file
+  within 25 % of its length still files, because refusing a good rip costs more than accepting a doubtful one.
+- **Done when:** `a_real_flac_reports_its_own_numbers`, `a_file_whose_length_contradicts_its_track_is_not_filed`,
+  `a_file_close_to_its_discogs_length_is_filed`, `a_track_with_no_discogs_length_is_not_checked_and_still_files`,
+  `a_short_track_is_not_checked_because_its_header_says_little` pass, and rows S2 and 8.5 are covered.
 
 ### M6-U4. The production tag writer (M3 deferral)
 

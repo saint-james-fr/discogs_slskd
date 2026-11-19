@@ -5,7 +5,9 @@ use domain::{FileId, Input, JobPayload};
 use crate::App;
 use crate::jobs::{ClaimedJob, JobError};
 use crate::library::guard::guard_disk;
-use crate::library::{LibraryFs, TagWriter, VolumeSpace, file_into_library_for_transfer};
+use crate::library::{
+    LibraryError, LibraryFs, TagWriter, VolumeSpace, file_into_library_for_transfer,
+};
 use crate::release::store::{claimed_library_folders, load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
@@ -64,7 +66,10 @@ pub async fn run_file_track(
 
     guard_disk(disk_space, Some(&folders), volume_space)?;
 
-    let target = file_into_library_for_transfer(
+    // S2: a file whose bytes contradict the track is not filed. The transfer is failed with `SizeCheckFailed`, which
+    // `decide` turns into a failover to the next source — the same outcome slskd's own verdict on a bad file produces,
+    // so the peer is marked and the release moves on rather than retrying the same wrong bytes.
+    let filed = file_into_library_for_transfer(
         library,
         tagger,
         &folders,
@@ -75,8 +80,24 @@ pub async fn run_file_track(
         &remote_path,
         false,
         &claimed,
-    )
-    .map_err(|error| JobError::retry(STORE_RETRY, error))?;
+    );
+    let target = match filed {
+        Ok(target) => target,
+        Err(LibraryError::SizeCheckFailed) => {
+            app.handle(
+                release_id,
+                Input::TransferObserved {
+                    transfer: transfer_id,
+                    state: domain::TransferState::Failed(domain::FailureReason::SizeCheckFailed),
+                },
+                job.origin,
+            )
+            .await?;
+            // The decision failed the track over; this job is done either way.
+            return Ok(());
+        }
+        Err(other) => return Err(JobError::retry(STORE_RETRY, other)),
+    };
 
     let album_folder = target
         .parent()

@@ -13,6 +13,12 @@ use super::path::{library_track_file_name, pick_album_folder};
 use super::tags::{TagWriter, patch_for_track};
 use super::target::target_for_track;
 
+/// A track shorter than this has too little audio for its header to mean much.
+const MIN_CHECKED_SECS: u64 = 30;
+/// How far a real length may sit from the track's Discogs length before the file is refused. Generous on purpose:
+/// rips of the same track vary slightly, and only a clear mismatch is evidence of the wrong file.
+const LENGTH_TOLERANCE_PERCENT: u64 = 25;
+
 fn ensure_staging(
     library: &dyn LibraryFs,
     folders: &Folders,
@@ -78,6 +84,13 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
     if !library.exists(&target) {
         let staging = staging_path(folders.incomplete.as_path(), transfer, remote_path);
         ensure_staging(library, folders, remote_path, &staging)?;
+        // Row S2, the download half: before the file joins the library, the bytes that arrived are checked against the
+        // length they claim. At search time the peer's own duration was the only evidence; now there is a real file.
+        // A file that contradicts itself is refused here rather than filed and flagged, because a bad file in the
+        // library is worse than a track that has to be fetched again.
+        if contradicts_itself(&staging, track.duration) {
+            return Err(LibraryError::SizeCheckFailed);
+        }
         library
             .rename(&staging, &target)
             .map_err(LibraryError::Io)?;
@@ -87,4 +100,25 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
     tagger.apply(&target, &patch).map_err(LibraryError::Io)?;
 
     Ok(target)
+}
+
+/// Whether a file's real length contradicts the track it is meant to be.
+///
+/// Deliberately narrow: only a *clear* contradiction counts, because refusing a good download is worse than accepting a
+/// doubtful one. A file with no readable header is unchecked, and a track whose Discogs duration is absent has nothing to
+/// compare against.
+fn contradicts_itself(staging: &std::path::Path, expected: Option<std::time::Duration>) -> bool {
+    let Some(expected) = expected.filter(|expected| expected.as_secs() >= MIN_CHECKED_SECS) else {
+        return false;
+    };
+    let Some(truth) = super::probe::read_audio(staging) else {
+        return false;
+    };
+    let Some(actual) = truth.duration_secs else {
+        return false;
+    };
+    // A file that is wildly shorter or longer than the track it should be is not that track.
+    let expected = expected.as_secs();
+    let actual = u64::from(actual);
+    actual.abs_diff(expected) * 100 > expected * LENGTH_TOLERANCE_PERCENT
 }
