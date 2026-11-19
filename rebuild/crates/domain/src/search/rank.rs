@@ -162,6 +162,10 @@ pub fn rank_sources<'a>(
             rules.tier_order.rank(ranked.tier),
             ranked.verdict.check,
             ranked.partial,
+            // S7: a peer that burned its queue ranks below one with a clean record — but only *after* everything that
+            // says the source is better. Reputation is a tie-break, not an override: a burned FLAC still beats a clean
+            // MP3, and a burned peer holding the whole album still beats a clean peer holding one track.
+            peers.reputation_tier(&ranked.source.peer),
             Reverse(ranked.source.match_score),
             Reverse(ranked.source.upload_speed),
             !ranked.source.free_slot,

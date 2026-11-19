@@ -65,6 +65,11 @@ CREATE TABLE peer_offline_skips (
     window_ms  INTEGER NOT NULL CHECK (window_ms > 0)
 ) STRICT;
 
+CREATE TABLE peer_queue_expiries (
+    peer  TEXT PRIMARY KEY,
+    burns INTEGER NOT NULL CHECK (burns >= 0)
+) STRICT;
+
 CREATE TABLE release_genres (
     genre      TEXT NOT NULL,
     release_id INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,

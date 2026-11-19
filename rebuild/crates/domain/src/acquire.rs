@@ -306,8 +306,9 @@ fn peer_signals_for_failure(
                 .now
                 .plus(Duration::from_millis(ctx.non_sharer_memory_ms)),
         }],
+        // S7: the peer let the queue wait run out. Remembered so it ranks lower next time (row 9.2's ladder feeds it).
+        FailureReason::QueueTimeout => vec![PeerSignal::QueueExpired { peer: peer.clone() }],
         FailureReason::PeerRefused
-        | FailureReason::QueueTimeout
         | FailureReason::Stalled
         | FailureReason::TransferLost
         | FailureReason::SizeCheckFailed

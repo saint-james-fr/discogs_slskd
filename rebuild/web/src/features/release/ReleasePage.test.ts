@@ -74,6 +74,7 @@ const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
   freeSlot: true,
   uploadSpeed: 2_500_000,
   queueLength: 0,
+  queueBurns: 0,
   ...overrides,
 });
 
@@ -571,4 +572,23 @@ it("says why a pick that is already in the library was not kept here", async () 
 
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toBe("That release is already in your library (release 3).");
+});
+
+it("tones a peer name by its record, and says nothing for a clean one", async () => {
+  const burned: ReleaseView = {
+    ...view,
+    candidates: [
+      candidate({ peer: "burner", files: 3, covers: [true, true, true], queueBurns: 2 }),
+      candidate({ peer: "clean", files: 3, covers: [true, true, true], queueBurns: 0 }),
+    ],
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => burned });
+  await renderApp("/release/7");
+
+  const table = await screen.findByRole("table", { name: "Candidates" });
+  // The record is both a tone and a reason, so "second" reads as history rather than as a bug.
+  expect(within(table).getByText("burner").className).toContain("burned-peer");
+  expect(within(table).getByText(/queue expired 2/)).toBeTruthy();
+  expect(within(table).getByText("clean").className).not.toContain("burned-peer");
+  expect(within(table).queryByText(/queue expired/, { selector: ".burn-note" })).toBeTruthy();
 });

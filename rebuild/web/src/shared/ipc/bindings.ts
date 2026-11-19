@@ -201,6 +201,8 @@ export type CandidateDto = {
 	/**  Well short of the fullest folder of the same tier. */
 	partial: boolean,
 	freeSlot: boolean,
+	/**  S7: queues this peer let expire, so the page can tone its name and say why it is offered after a clean peer. */
+	queueBurns: number,
 	/**  Bytes per second, as the peer reports it (saturates at 4 GB/s). */
 	uploadSpeed: number,
 	queueLength: number,

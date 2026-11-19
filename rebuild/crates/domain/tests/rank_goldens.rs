@@ -681,3 +681,107 @@ fn comparison_columns_skip_a_repeat_of_an_earlier_folder() {
         .collect();
     assert_eq!(picked, ["flac-a", "mp3", "wav"]);
 }
+
+/// The order with peer memory applied, which is what `decide` passes in production.
+fn order_with(release: &Release, peers: &domain::PeerFilters) -> Vec<String> {
+    rank_sources(release, RankRules::DEFAULT, peers)
+        .iter()
+        .map(|ranked| ranked.source.peer.0.clone())
+        .collect()
+}
+
+/// S7: a peer that let a queue expire is offered after one that did not, at the same tier and coverage. This is the
+/// point of remembering the burn at all — the user should not wait twice for the same peer.
+#[test]
+fn a_peer_that_burned_its_queue_ranks_lower() {
+    // Two identical FLAC folders. "aaa-reliable" sorts first by name, so a clean record and no record agree; the
+    // burn has to move it, which is what proves reputation is what did it.
+    let r = release(
+        3,
+        &[
+            seed("aaa-reliable", QualityTier::Flac, 3),
+            seed("queue_burner", QualityTier::Flac, 3),
+        ],
+    );
+    assert_eq!(
+        default_order(&r),
+        ["aaa-reliable", "queue_burner"],
+        "no history: name order"
+    );
+
+    let mut peers = domain::PeerFilters::default();
+    peers.queue_burns.insert("aaa-reliable".into(), 1);
+
+    assert_eq!(
+        order_with(&r, &peers),
+        ["queue_burner", "aaa-reliable"],
+        "one burn puts the peer behind a clean one, ahead of the name order"
+    );
+}
+
+#[test]
+fn reputation_goldens() {
+    // Each case: how many burns, and where the burning peer lands against a clean one.
+    let cases: [(u32, &[&str]); 4] = [
+        (0, &["burner", "clean"]),
+        (1, &["clean", "burner"]),
+        (2, &["clean", "burner"]),
+        // Only three tiers, so a long record cannot sink a peer further than the worst tier.
+        (9, &["clean", "burner"]),
+    ];
+    for (burns, expected) in cases {
+        let r = release(
+            3,
+            &[
+                seed("burner", QualityTier::Flac, 3),
+                seed("clean", QualityTier::Flac, 3),
+            ],
+        );
+        let mut peers = domain::PeerFilters::default();
+        if burns > 0 {
+            peers.queue_burns.insert("burner".into(), burns);
+        }
+        assert_eq!(order_with(&r, &peers), expected, "{burns} burns");
+    }
+}
+
+#[test]
+fn a_burn_never_outranks_a_better_tier_or_more_coverage() {
+    // Reputation is a tie-break, not an override: a clean MP3 must not beat a burned FLAC.
+    let r = release(
+        3,
+        &[
+            seed("clean_mp3", QualityTier::Mp3High, 3),
+            seed("burned_flac", QualityTier::Flac, 3),
+        ],
+    );
+    let mut peers = domain::PeerFilters::default();
+    peers.queue_burns.insert("burned_flac".into(), 3);
+
+    assert_eq!(
+        order_with(&r, &peers),
+        ["burned_flac", "clean_mp3"],
+        "tier still comes first"
+    );
+
+    // And a burned peer holding the whole album still beats a clean peer holding one track.
+    let r = release(
+        4,
+        &[
+            seed("clean_partial", QualityTier::Flac, 1),
+            seed("burned_full", QualityTier::Flac, 4),
+        ],
+    );
+    assert_eq!(
+        order_with(&r, &peers_marking("burned_full", 3)),
+        ["burned_full", "clean_partial"],
+        "coverage still comes first"
+    );
+}
+
+/// Peer memory with one peer marked as having burned `burns` queues.
+fn peers_marking(peer: &'static str, burns: u32) -> domain::PeerFilters {
+    let mut peers = domain::PeerFilters::default();
+    peers.queue_burns.insert(peer.into(), burns);
+    peers
+}

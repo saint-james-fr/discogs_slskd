@@ -87,6 +87,9 @@ pub struct Candidate {
     pub free_slot: bool,
     pub upload_speed: u64,
     pub queue_length: u32,
+    /// S7: queues this peer has let expire. Non-zero means it is offered after a clean peer at the same tier, and the
+    /// page tones its name so the user knows why it is second.
+    pub queue_burns: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,7 +144,10 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     } else {
         Vec::new()
     };
-    let candidates = ranked.iter().map(candidate).collect();
+    let candidates = ranked
+        .iter()
+        .map(|ranked| candidate(ranked, &peers))
+        .collect();
     let active_transfers = release
         .transfers
         .iter()
@@ -187,7 +193,7 @@ fn active_transfer(transfer: &Transfer) -> ActiveTransfer {
     }
 }
 
-fn candidate(ranked: &RankedSource<'_>) -> Candidate {
+fn candidate(ranked: &RankedSource<'_>, peers: &domain::PeerFilters) -> Candidate {
     let source = ranked.source;
     Candidate {
         peer: source.peer.clone(),
@@ -203,6 +209,7 @@ fn candidate(ranked: &RankedSource<'_>) -> Candidate {
         free_slot: source.free_slot,
         upload_speed: source.upload_speed,
         queue_length: source.queue_length,
+        queue_burns: peers.queue_burns.get(&source.peer).copied().unwrap_or(0),
     }
 }
 

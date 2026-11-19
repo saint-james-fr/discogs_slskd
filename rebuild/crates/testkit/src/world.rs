@@ -20,6 +20,7 @@ use dss_core::transfer::tick as transfer_monitor_tick;
 use dss_core::volumes::{FakeVolumes, SharedVolumes};
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
+use rusqlite::OptionalExtension as _;
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
 
@@ -629,6 +630,30 @@ impl World {
             self.timeline.render()
         );
         result
+    }
+
+    /// The peers holding sources, in the order the release page offers them (S7 shows as that order moving).
+    pub fn candidate_peers(&self, release: ReleaseId) -> Vec<String> {
+        self.view(release)
+            .candidates
+            .into_iter()
+            .map(|candidate| candidate.peer.0)
+            .collect()
+    }
+
+    /// How many queues this peer has let expire, as the app remembers it.
+    pub fn peer_burns(&self, peer: &str) -> u32 {
+        let peer = peer.to_owned();
+        self.read(move |conn| {
+            let burns: Option<i64> = conn
+                .query_row(
+                    "SELECT burns FROM peer_queue_expiries WHERE peer = ?1",
+                    [peer],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(u32::try_from(burns.unwrap_or(0)).unwrap_or(u32::MAX))
+        })
     }
 
     pub fn view(&self, release: ReleaseId) -> ReleaseDetail {

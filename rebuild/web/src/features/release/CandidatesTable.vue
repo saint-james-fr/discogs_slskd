@@ -24,7 +24,16 @@ defineProps<{ candidates: readonly CandidateDto[]; trackCount: number }>();
     <tbody>
       <tr v-for="(candidate, index) in candidates" :key="`${candidate.peer}\n${candidate.directory}`">
         <td>{{ index + 1 }}</td>
-        <td :title="candidate.directory">{{ candidate.peer }}</td>
+        <td :title="candidate.directory">
+          <!-- S7: a peer that let queues expire is toned, so its lower rank reads as a record rather than a mystery. -->
+          <span :class="{ 'burned-peer': candidate.queueBurns > 0 }">{{ candidate.peer }}</span>
+          <span
+            v-if="candidate.queueBurns > 0"
+            class="burn-note"
+            :title="`Let ${String(candidate.queueBurns)} ${candidate.queueBurns === 1 ? 'queue' : 'queues'} time out`"
+            >· queue expired {{ candidate.queueBurns }}×</span
+          >
+        </td>
         <td>{{ tierLabel[candidate.tier] }}</td>
         <td>{{ holds(candidate, trackCount) }}</td>
         <td>
@@ -44,6 +53,17 @@ defineProps<{ candidates: readonly CandidateDto[]; trackCount: number }>();
 </template>
 
 <style scoped>
+/* A peer with a record is quiet-warn, not red: it is still a candidate, just not the first one. */
+.burned-peer {
+  color: var(--color-warn);
+}
+
+.burn-note {
+  margin-inline-start: var(--space-xs);
+  font-size: var(--font-size-caption);
+  color: var(--color-fg-3);
+}
+
 .notes {
   display: flex;
   flex-wrap: wrap;

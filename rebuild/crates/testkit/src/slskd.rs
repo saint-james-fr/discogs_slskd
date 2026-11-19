@@ -179,6 +179,7 @@ struct FakeSlskdState {
     stalled_peers: HashSet<PeerName>,
     offline_peers: HashSet<PeerName>,
     non_sharer_peers: HashSet<PeerName>,
+    queue_timeout_peers: HashSet<PeerName>,
     /// When false, downloads complete on the request job alone, as most scenarios expect.
     deferred_transfers: bool,
     transfer_polls_to_complete: u32,
@@ -237,6 +238,7 @@ impl Default for FakeSlskd {
                 stalled_peers: HashSet::new(),
                 offline_peers: HashSet::new(),
                 non_sharer_peers: HashSet::new(),
+                queue_timeout_peers: HashSet::new(),
                 deferred_transfers: false,
                 transfer_polls_to_complete: 2,
                 downloads: HashMap::new(),
@@ -324,6 +326,13 @@ impl FakeSlskd {
     /// Downloads from this peer answer as if the peer were offline (R5: skip, not source rejection).
     pub fn offline_downloads_from(&self, peer: &str) {
         self.state().offline_peers.insert(PeerName::from(peer));
+    }
+
+    /// Downloads from this peer time out in its queue, as when the user waited past the limit (S7, row 9.2).
+    pub fn time_out_downloads_from(&self, peer: &str) {
+        self.state()
+            .queue_timeout_peers
+            .insert(PeerName::from(peer));
     }
 
     /// Downloads from this peer refuse non-sharers (S4b).
@@ -559,6 +568,9 @@ impl Slskd for FakeSlskd {
         }
         if state.non_sharer_peers.contains(peer) {
             return Ok(TransferState::Failed(FailureReason::PeerRefusedNonSharer));
+        }
+        if state.queue_timeout_peers.contains(peer) {
+            return Ok(TransferState::Failed(FailureReason::QueueTimeout));
         }
         if state.deferred_transfers {
             if let Some(download) = state.downloads.get_mut(transfer) {

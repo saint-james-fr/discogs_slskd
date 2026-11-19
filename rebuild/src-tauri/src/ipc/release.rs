@@ -97,6 +97,8 @@ pub(super) struct CandidateDto {
     /// Well short of the fullest folder of the same tier.
     pub partial: bool,
     pub free_slot: bool,
+    /// S7: queues this peer let expire, so the page can tone its name and say why it is offered after a clean peer.
+    pub queue_burns: u32,
     /// Bytes per second, as the peer reports it (saturates at 4 GB/s).
     pub upload_speed: u32,
     pub queue_length: u32,
@@ -407,6 +409,7 @@ fn candidate_dto(candidate: &Candidate) -> CandidateDto {
         },
         flagged_files: candidate.flagged_files,
         files: candidate.files,
+        queue_burns: candidate.queue_burns,
         covers: candidate.covers.clone(),
         below_floor: candidate.below_floor,
         partial: candidate.partial,
