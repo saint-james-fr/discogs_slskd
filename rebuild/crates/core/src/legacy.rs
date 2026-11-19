@@ -57,6 +57,9 @@ pub struct LegacyRelease {
     pub status: String,
     /// The files this app moved into a library folder, in the order the table returns them.
     pub files: Vec<String>,
+    /// Discogs' image for the release, as the old app saved it. Without these the library has no covers to show.
+    pub cover_url: Option<String>,
+    pub thumb_url: Option<String>,
 }
 
 /// One track read off a file path.
@@ -72,7 +75,7 @@ pub struct GuessedTrack {
 pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT release_id, artist, title, catalog_number, label, format, released_year, date_added,
-                in_collection, wantlist_added_at, status
+                in_collection, wantlist_added_at, status, cover_url, thumb_url
          FROM releases ORDER BY release_id",
     )?;
     let rows = statement
@@ -97,6 +100,8 @@ pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> 
                     .as_deref()
                     .and_then(parse_time),
                 status: row.get(10)?,
+                cover_url: row.get(11)?,
+                thumb_url: row.get(12)?,
                 files: Vec::new(),
             })
         })?
@@ -141,8 +146,8 @@ pub fn legacy_catalog(release: &LegacyRelease) -> Catalog {
         catalog_number: (!release.catalog_number.is_empty())
             .then(|| release.catalog_number.clone()),
         format: release.format.clone(),
-        cover_url: None,
-        thumb_url: None,
+        cover_url: release.cover_url.clone(),
+        thumb_url: release.thumb_url.clone(),
     }
 }
 
@@ -645,6 +650,8 @@ mod tests {
             wanted_at: wanted_at.and_then(parse_time),
             status: DOWNLOADED.into(),
             files: Vec::new(),
+            cover_url: None,
+            thumb_url: None,
         }
     }
 }

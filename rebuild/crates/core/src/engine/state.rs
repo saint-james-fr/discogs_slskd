@@ -24,6 +24,10 @@ pub enum EngineState {
     KeyRejected,
     /// slskd allows one instance per login session, and another one holds it.
     AnotherSlskdRunning,
+    /// The listen port is taken, so slskd cannot accept peers. Usually the previous app's slskd still running.
+    PortTaken {
+        port: u16,
+    },
     FoldersRefused {
         lines: Vec<String>,
     },
@@ -123,6 +127,13 @@ impl EngineState {
                 "Another slskd is already running on this computer, maybe the previous darksoulseek. Quit \
                  it, or connect to it as your own slskd in Settings."
                     .to_owned(),
+            ),
+            Self::PortTaken { port } => (
+                Severity::Fail,
+                format!(
+                    "Port {port} is already in use, so Soulseek cannot accept connections. Another slskd \
+                     (usually the previous darksoulseek) is holding it: quit that app, then try again."
+                ),
             ),
             Self::FoldersRefused { lines } => (
                 Severity::Fail,
@@ -229,6 +240,7 @@ mod tests {
             EngineState::Unreachable { reason: "x".into() },
             EngineState::KeyRejected,
             EngineState::AnotherSlskdRunning,
+            EngineState::PortTaken { port: 50300 },
             EngineState::FoldersRefused { lines: Vec::new() },
             EngineState::Crashed {
                 reason: "x".into(),

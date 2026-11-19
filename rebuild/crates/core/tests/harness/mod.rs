@@ -106,6 +106,15 @@ pub fn insert_legacy_release(
     .expect("a legacy release");
 }
 
+/// Sets the images the old app saved for a release, so a test can check they are carried over.
+pub fn set_legacy_covers(conn: &Connection, discogs: i64, cover: &str, thumb: &str) {
+    conn.execute(
+        "UPDATE releases SET cover_url = ?1, thumb_url = ?2 WHERE release_id = ?3",
+        rusqlite::params![cover, thumb, discogs],
+    )
+    .expect("legacy covers");
+}
+
 pub fn insert_library_file(conn: &Connection, discogs: i64, path: &str) {
     conn.execute(
         "INSERT INTO library_files (path, release_id) VALUES (?1, ?2)",

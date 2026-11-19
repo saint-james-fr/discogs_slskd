@@ -57,6 +57,7 @@ pub enum SidecarStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidecarProblem {
     AlreadyRunning,
+    PortTaken,
     FoldersRefused(Vec<String>),
     Stopped(String),
 }
@@ -66,6 +67,7 @@ impl From<SidecarError> for SidecarProblem {
     fn from(error: SidecarError) -> Self {
         match error {
             SidecarError::AlreadyRunning => Self::AlreadyRunning,
+            SidecarError::PortTaken => Self::PortTaken,
             SidecarError::ExitedEarly { ref output, .. } => {
                 let lines = refused_folders(output);
                 if lines.is_empty() {
@@ -85,6 +87,7 @@ impl From<&SidecarStatus> for EngineState {
             SidecarStatus::Starting | SidecarStatus::Up => Self::Starting,
             SidecarStatus::Down { problem, retry_in } => match problem {
                 SidecarProblem::AlreadyRunning => Self::AnotherSlskdRunning,
+                SidecarProblem::PortTaken => Self::PortTaken { port: LISTEN_PORT },
                 SidecarProblem::FoldersRefused(lines) => Self::FoldersRefused {
                     lines: lines.clone(),
                 },

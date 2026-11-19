@@ -9,7 +9,9 @@
 mod harness;
 
 use dss_core::legacy::status;
-use harness::{ImportHarness, LegacyDb, insert_legacy_release, insert_library_file};
+use harness::{
+    ImportHarness, LegacyDb, insert_legacy_release, insert_library_file, set_legacy_covers,
+};
 
 fn a_legacy_database() -> LegacyDb {
     let legacy = LegacyDb::new();
@@ -365,4 +367,25 @@ fn a_second_call_is_harmless() {
         "the one already here was left alone"
     );
     assert_eq!(h.rows().len(), 1, "still one release, not two");
+}
+
+#[test]
+fn the_covers_come_across_so_the_library_is_not_a_wall_of_placeholders() {
+    let legacy = a_legacy_database();
+    set_legacy_covers(
+        &legacy.write(),
+        1001,
+        "https://i.discogs.com/cover.jpeg",
+        "https://i.discogs.com/thumb.jpeg",
+    );
+
+    let mut h = ImportHarness::new();
+    h.import_from(&legacy);
+
+    let row = &h.rows()[0];
+    assert_eq!(
+        row.thumb_url.as_deref(),
+        Some("https://i.discogs.com/thumb.jpeg"),
+        "the old app had an image for this release; dropping it loses 2815 covers"
+    );
 }

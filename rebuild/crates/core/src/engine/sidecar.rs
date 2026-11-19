@@ -61,6 +61,9 @@ pub enum SidecarError {
     /// slskd allows one instance per login session: the user's own slskd, or today's app's, blocks this one.
     #[error("another slskd is already running on this Mac")]
     AlreadyRunning,
+    /// The listen port was already bound, so slskd could not accept peers and exited.
+    #[error("port {} is already in use", crate::engine::LISTEN_PORT)]
+    PortTaken,
     #[error("slskd did not answer within {} s", START_TIMEOUT.as_secs())]
     NotAnswering,
 }
@@ -120,6 +123,9 @@ impl Sidecar {
                 let output = output_tail(&spec.app_dir.join(LOG_FILE));
                 if output.contains(ANOTHER_INSTANCE) {
                     return Err(SidecarError::AlreadyRunning);
+                }
+                if output.contains("ListenException") {
+                    return Err(SidecarError::PortTaken);
                 }
                 return Err(SidecarError::ExitedEarly { status, output });
             }
@@ -240,13 +246,33 @@ fn signal_group(group: u32, signal: &str) {
 }
 
 /// slskd explains a refused configuration on its output, then exits with status 0.
+///
+/// The banner is shown to the user, so the tail is filtered: a .NET stack trace ("at Microsoft.Extensions…") says
+/// nothing they can act on and buries the one line that does. The exception line is preferred when there is one,
+/// since that is slskd's own statement of what went wrong.
 fn output_tail(log: &Path) -> String {
     let text = std::fs::read_to_string(log).unwrap_or_default();
-    let lines: Vec<&str> = text
+    let interesting: Vec<&str> = text
         .lines()
-        .filter(|line| !line.trim().is_empty())
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter(|line| !is_stack_frame(line))
         .collect();
-    lines[lines.len().saturating_sub(OUTPUT_TAIL_LINES)..].join("\n")
+    // The exception line explains more than the generic "Hosting failed to start" above it.
+    if let Some(exception) = interesting
+        .iter()
+        .rev()
+        .find(|line| line.contains("Exception"))
+    {
+        return (*exception).to_owned();
+    }
+    let tail = &interesting[interesting.len().saturating_sub(OUTPUT_TAIL_LINES)..];
+    tail.join("\n")
+}
+
+/// A frame of a .NET stack trace: `at Namespace.Type.Method(...) in …:line 12`.
+fn is_stack_frame(line: &str) -> bool {
+    line.starts_with("at ") || line.contains(":line ")
 }
 
 fn write_pid_file(path: &Path, group: u32) -> io::Result<()> {
@@ -263,5 +289,53 @@ fn remove_pid_file(path: &Path) {
         && error.kind() != io::ErrorKind::NotFound
     {
         tracing::warn!(%error, "could not remove the slskd pid file");
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test writes a fake slskd log, which is the input this function reads"
+)]
+mod tests {
+    use super::*;
+
+    /// The real output of a start that lost the listen port: slskd's own line, then a .NET stack trace.
+    const PORT_CLASH: &str = "\
+[2026-11-20T00:11:17.342 ERR] Hosting failed to start
+Soulseek.ListenException: Failed to start listening on 0.0.0.0:50300; the IP and/or port may be in use or are otherwise unavailable
+   at slskd.Application.Microsoft.Extensions.Hosting.IHostedService.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.Internal.Host.<StartAsync>b__14_1(IHostedService service, CancellationToken token)
+   at Microsoft.Extensions.Hosting.Internal.Host.StartAsync(CancellationToken cancellationToken)
+   at slskd.Program.Main(String[] args)";
+
+    #[test]
+    fn the_banner_says_what_went_wrong_and_keeps_the_stack_trace_out_of_it() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let log = dir.path().join("slskd.log");
+        std::fs::write(&log, PORT_CLASH).expect("the log");
+
+        let tail = output_tail(&log);
+
+        assert!(
+            tail.contains("port may be in use"),
+            "the line the user can act on: {tail}"
+        );
+        assert!(
+            !tail.contains("at Microsoft."),
+            "a .NET stack trace is noise in a banner: {tail}"
+        );
+        assert!(!tail.contains('\n'), "one explanation, not a wall: {tail}");
+    }
+
+    #[test]
+    fn a_log_with_no_exception_still_reports_its_last_lines() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let log = dir.path().join("slskd.log");
+        std::fs::write(&log, "starting\nconfig refused: bad api key\n").expect("the log");
+
+        let tail = output_tail(&log);
+
+        assert!(tail.contains("bad api key"), "{tail}");
     }
 }
