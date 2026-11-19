@@ -68,13 +68,19 @@ const info = computed(() => (current.value ? lanes[current.value] : null));
 
 /** Only a library with nothing in it at all is "nothing needs you"; an empty lane says what empty means here. */
 const libraryIsEmpty = computed(() => view.value !== undefined && view.value.rows.length === 0);
+
+/** What this page lists, which is the only number the header should say. */
+const laneCount = computed(() => (view.value && current.value ? countForLane(view.value, current.value) : 0));
 </script>
 
 <template>
   <section class="needs-you" aria-labelledby="needs-you-title" :aria-busy="needsYou.isPending.value">
     <UiPageHeader :title="info?.label ?? 'Needs you'" title-id="needs-you-title">
-      <template v-if="view && view.badge > 0" #status>
-        {{ view.badge }} {{ view.badge === 1 ? "decision" : "decisions" }}
+      <!-- The lane's own count, not the global badge: on "Under your floor 1" a header saying "2 decisions" would be
+           counting a lane the reader is not looking at. The badge belongs to the rail. -->
+      <template v-if="laneCount > 0" #status>
+        {{ laneCount }} {{ laneCount === 1 ? "release" : "releases" }}
+        <span v-if="info && !info.badge"> · not counted in the badge</span>
       </template>
     </UiPageHeader>
     <UiSkeleton v-if="needsYou.isPending.value" shape="row" :lines="3" />
