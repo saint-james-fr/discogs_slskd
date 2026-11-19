@@ -12,6 +12,10 @@
     unreachable_pub,
     reason = "the harness is a test module; its items are public to the test binary, not to a crate"
 )]
+#![expect(
+    dead_code,
+    reason = "each test binary includes the whole harness but uses only the part it is about"
+)]
 //!
 //! The legacy database is a file, not `:memory:`, because the import runs on the store's writer thread and opens
 //! it there — which is exactly what the migration does in the app. A shared in-memory handle would be a test-only
@@ -22,7 +26,7 @@ use std::sync::Arc;
 
 use dss_core::App;
 use dss_core::clock::SystemClock;
-use dss_core::legacy::{Imported, read_legacy};
+use dss_core::legacy::{ImportOutcome, Imported, read_legacy};
 use dss_core::release::{ListQuery, ReleaseSummary, list_releases};
 use dss_core::secrets::SecretStore as _;
 use dss_core::store::{Writer, open_in_memory};
@@ -155,6 +159,22 @@ impl ImportHarness {
             .expect("the import succeeded")
     }
 
+    /// The whole `import_from`: releases, the `.env`'s secrets, then the account.
+    pub fn import_from(&mut self, legacy: &LegacyDb) -> ImportOutcome {
+        let path = legacy.path().to_path_buf();
+        self.runtime
+            .block_on(self.app.import_from(&path))
+            .expect("the import succeeded")
+    }
+
+    /// Only the account half, for the tests that are about what it adopts.
+    pub fn import_account(&mut self, legacy: &LegacyDb) {
+        let path = legacy.path().to_path_buf();
+        self.runtime
+            .block_on(self.app.adopt_legacy_account(&path))
+            .expect("the account was adopted");
+    }
+
     /// Every release, through the list the Library page uses.
     pub fn rows(&self) -> Vec<ReleaseSummary> {
         self.list_page().rows
@@ -172,6 +192,20 @@ impl ImportHarness {
     /// A secret as the app would read it at use time.
     pub fn secret(&self, key: dss_core::secrets::SecretKey) -> Option<String> {
         self.secret_store.get(key).expect("a keychain read")
+    }
+
+    /// Puts a settings row in place first, for the "already configured here" cases.
+    pub fn set_folder(&mut self, key: &str, value: &str) {
+        let key = key.to_owned();
+        let value = value.to_owned();
+        self.query(move |conn| {
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)",
+                rusqlite::params![key, value],
+            )?;
+            Ok(())
+        })
+        .expect("a settings write");
     }
 
     /// Puts a secret in place first, for the "already configured" case.

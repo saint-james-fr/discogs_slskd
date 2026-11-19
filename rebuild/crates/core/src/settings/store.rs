@@ -302,7 +302,7 @@ pub(super) fn discogs_change(username: Option<&str>) -> [Change; 3] {
     ]
 }
 
-pub(super) fn soulseek_username_change(username: &str) -> Change {
+pub(crate) fn soulseek_username_change(username: &str) -> Change {
     (SOULSEEK_USERNAME, Some(username.to_owned()))
 }
 
@@ -317,7 +317,7 @@ pub(super) fn engine_changes(mode: &EngineMode) -> Vec<Change> {
     }
 }
 
-pub(super) fn onboarding_done_change() -> Change {
+pub(crate) fn onboarding_done_change() -> Change {
     (ONBOARDING_DONE, Some(flag(true)))
 }
 

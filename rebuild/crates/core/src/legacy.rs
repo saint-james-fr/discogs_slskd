@@ -16,7 +16,9 @@ use std::path::Path;
 
 use domain::{Catalog, DiscogsId, Position, ReleaseId, Scope, Timestamp};
 use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
 
+use crate::settings::{Change, onboarding_done_change, soulseek_username_change};
 use crate::store::StoreError;
 
 /// What an import did, so the caller can tell the user rather than guessing.
@@ -243,6 +245,9 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 ///
 /// A key not listed here is read as `None` rather than ignored silently: the import reports which keys it took, so a
 /// setting the user had is never quietly dropped.
+///
+/// **Booleans are translated, never copied.** The old app wrote `"on"`/`"off"` for its switches; this app reads strictly
+/// `"1"`/`"0"`, so copying the raw text turns every settings read into a failure that takes the whole app down with it.
 #[must_use]
 pub fn setting_value(key: &str, value: &str) -> Option<(&'static str, String)> {
     match key {
@@ -251,10 +256,20 @@ pub fn setting_value(key: &str, value: &str) -> Option<(&'static str, String)> {
         }
         "tier_order" => Some(("preferences.tier_order", value.to_owned())),
         "library_dir" => Some(("folders.library", value.to_owned())),
-        "disk_guard_enabled" => Some(("disk_guard.enabled", value.to_owned())),
+        "disk_guard_enabled" => Some(("disk_guard.enabled", legacy_flag(value)?)),
         "min_free_disk_gb" => Some(("disk_guard.min_free_gb", value.to_owned())),
-        "auto_hunt_enabled" => Some(("preferences.auto_search", value.to_owned())),
+        "auto_hunt_enabled" => Some(("preferences.auto_search", legacy_flag(value)?)),
         "discogs_username" => Some(("discogs.username", value.to_owned())),
+        _ => None,
+    }
+}
+
+/// The old app's spelling of a switch as this app's (`"on"` → `"1"`, `"off"` → `"0"`). Anything else is not a boolean
+/// this app can store, so the key is left out rather than written as a value the reader will refuse.
+fn legacy_flag(value: &str) -> Option<String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Some("1".to_owned()),
+        "off" | "false" | "0" | "no" => Some("0".to_owned()),
         _ => None,
     }
 }
@@ -331,15 +346,111 @@ pub fn legacy_env_path(legacy_db: &Path) -> std::path::PathBuf {
     legacy_db.with_file_name(".env")
 }
 
+/// Reads the old account and writes it into this store. Split from `read_legacy_account` so a test can prove the
+/// account half alone, without importing releases first.
+impl crate::App {
+    pub async fn adopt_legacy_account(&self, legacy: &Path) -> Result<(), StoreError> {
+        let account = LegacyAccount {
+            soulseek_username: read_legacy_account(legacy)?,
+        };
+        self.writer()
+            .call(move |conn| adopt_account(conn, &account))
+            .await
+            .map_err(StoreError::from)??;
+        Ok(())
+    }
+}
+
+/// The Soulseek login the old app's `.env` holds (`SLSKD_SLSK_USERNAME`). It is not in the settings table: the old
+/// app kept the account it gave its slskd in `.env`, which is why reading the table found nothing.
+fn soulseek_username_from_env(body: &str) -> Option<String> {
+    parse_env(body)
+        .into_iter()
+        .find(|(key, _)| key == "SLSKD_SLSK_USERNAME")
+        .map(|(_, value)| value.trim().to_owned())
+        .filter(|username| !username.is_empty())
+}
+
+/// The Soulseek login the old app's settings hold, read from the `settings` table (`soulseek_username`). Read-only,
+/// like everything else here: a database that cannot be opened yields `None` rather than failing the import, which
+/// already happened by then.
+fn read_legacy_account(legacy_db: &Path) -> Result<Option<String>, StoreError> {
+    let source = crate::store::open_read_only(legacy_db)?;
+    Ok(source
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'soulseek_username'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .filter(|username| !username.trim().is_empty()))
+}
+
 /// The secrets the old `.env` holds that this app keeps in the keychain, by this app's names.
+///
+/// The Soulseek login is `SLSKD_SLSK_USERNAME` / `SLSKD_SLSK_PASSWORD` — the account the old app gave the slskd it
+/// started — not the `SOULSEEK_*` spelling. Reading the wrong name finds nothing and reports "no secrets", which is
+/// how the import first came back empty.
 #[must_use]
 pub fn legacy_secret(key: &str) -> Option<&'static str> {
     match key {
         "DISCOGS_TOKEN" => Some("discogs"),
         "SLSKD_API_KEY" => Some("bundled_slskd"),
-        "SOULSEEK_PASSWORD" => Some("soulseek"),
+        "SLSKD_SLSK_PASSWORD" => Some("soulseek"),
         _ => None,
     }
+}
+
+/// The settings-table row the old app kept its Discogs token in.
+///
+/// The Electron app never used the keychain: the setup wizard wrote the token into `settings` as `discogs_token`, and
+/// that is the only place it lives. Reading the table is ordinary SQL, so it needs no keychain prompt — which is why
+/// the token can come across on its own while a keychain read would hang for a dev binary.
+const LEGACY_DISCOGS_TOKEN: &str = "discogs_token";
+
+/// The Discogs token from the old settings table, if it has one that is not blank.
+fn read_legacy_discogs_token(legacy_db: &Path) -> Result<Option<String>, StoreError> {
+    let source = crate::store::open_read_only(legacy_db)?;
+    Ok(source
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [LEGACY_DISCOGS_TOKEN],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(|token| token.trim().to_owned())
+        .filter(|token| !token.is_empty()))
+}
+
+/// The folder paths the old `.env` holds, by this app's settings keys.
+///
+/// Two of the three live **only** here: the old app keeps downloads and the incomplete area in `.env`
+/// (`SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`), and only the library has a `settings` row. Reading the
+/// table alone therefore migrates one folder of three, which leaves setup looking empty while the import says it
+/// worked.
+#[must_use]
+pub fn legacy_folder(key: &str) -> Option<&'static str> {
+    match key {
+        "SLSKD_DOWNLOADS_HOST_DIR" => Some("folders.downloads"),
+        "SLSKD_INCOMPLETE_HOST_DIR" => Some("folders.incomplete"),
+        "LIBRARY_DIR" => Some("folders.library"),
+        _ => None,
+    }
+}
+
+/// The folder rows an `.env` body yields. A blank value is a folder that was never set, so it is left alone rather
+/// than written as an empty path.
+pub fn folders_from_env(body: &str) -> Vec<(&'static str, String)> {
+    parse_env(body)
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let value = value.trim().to_owned();
+            if value.is_empty() {
+                return None;
+            }
+            legacy_folder(&key).map(|target| (target, value))
+        })
+        .collect()
 }
 
 /// Reads `KEY=value` pairs from a `.env` body. Comments, blanks and quoted values are handled; nothing else is
@@ -538,10 +649,62 @@ mod tests {
     }
 }
 
-/// What the caller asks for: where the old database is, and whether to take its settings too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ImportRequest<'a> {
-    pub legacy_db: &'a Path,
+/// Whether the old app's database is there, and what it holds, so the UI can offer the import without guessing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyStatus {
+    pub found: bool,
+    pub releases: u32,
+    pub files: u32,
+    /// Whether the old `.env` sits beside it, i.e. whether there are secrets to move.
+    pub has_env: bool,
+}
+
+/// Counts the old app's releases and files. Returns `found: false` rather than an error when there is no database:
+/// "today's app was never here" is an ordinary answer, not a failure.
+pub fn status(legacy_db: &Path) -> Result<LegacyStatus, StoreError> {
+    if !legacy_db.is_file() {
+        return Ok(LegacyStatus {
+            found: false,
+            releases: 0,
+            files: 0,
+            has_env: false,
+        });
+    }
+    let conn = crate::store::open_read_only(legacy_db)?;
+    let count = |sql: &str| -> Result<u32, StoreError> {
+        let found: i64 = conn.query_row(sql, [], |row| row.get(0))?;
+        Ok(u32::try_from(found).unwrap_or(u32::MAX))
+    };
+    Ok(LegacyStatus {
+        found: true,
+        releases: count("SELECT count(*) FROM releases")?,
+        files: count("SELECT count(*) FROM library_files")?,
+        has_env: legacy_env_path(legacy_db).is_file(),
+    })
+}
+
+/// What the old app knows that is not in a table, and that the rebuild needs to keep so the import lands the user
+/// where they left off rather than in onboarding with no account.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LegacyAccount {
+    /// The bundled slskd's login; `None` when the old app never had one.
+    pub soulseek_username: Option<String>,
+}
+
+/// Writes the account the import carries over, after the releases and settings are in. Onboarding is marked done
+/// only when there is a username to be done *with*: the password arrived through the keychain (`migrate_secrets`), but
+/// a username is what the app would otherwise ask for again.
+pub fn adopt_account(conn: &mut Connection, account: &LegacyAccount) -> Result<(), StoreError> {
+    let Some(username) = account
+        .soulseek_username
+        .as_deref()
+        .filter(|u| !u.is_empty())
+    else {
+        return Ok(());
+    };
+    let changes: Vec<Change> = vec![soulseek_username_change(username), onboarding_done_change()];
+    crate::settings::write_changes(conn, &changes)
 }
 
 /// Runs the import against an open legacy database and this app's writer.
@@ -652,6 +815,97 @@ impl crate::App {
             })
             .await
             .map_err(StoreError::from)?
+    }
+
+    /// The import the UI offers, in one call: the releases and settings, the old `.env`'s secrets into the keychain,
+    /// then the account, so the app opens on the collection it migrated rather than on onboarding. Every step is
+    /// idempotent, so pressing it twice is safe; the source database is only ever read.
+    pub async fn import_from(&self, legacy: &Path) -> Result<ImportOutcome, StoreError> {
+        let imported = self.import_legacy(legacy).await?;
+        // Read once: the old `.env` holds the two folder paths the `settings` table does not, and the secrets.
+        let env_body = std::fs::read_to_string(legacy_env_path(legacy)).ok();
+        let folders = env_body
+            .as_deref()
+            .map(folders_from_env)
+            .unwrap_or_default();
+        let secrets = match env_body.as_deref() {
+            Some(body) => {
+                self.migrate_secrets(body)
+                    .await
+                    .map_err(|error| StoreError::Corrupt {
+                        column: "legacy .env",
+                        value: format!("the secrets could not be written: {error}"),
+                    })?
+            }
+            // No `.env` is not a failure: the old app may have been configured through the UI only.
+            None => Vec::new(),
+        };
+        // The Discogs token never lived in `.env` when it was set through the wizard: the old app wrote it into its
+        // own settings table. Reading that is plain SQL, so it needs no keychain and cannot block.
+        let table_token = read_legacy_discogs_token(legacy)?;
+        let secrets = match table_token {
+            Some(token) => self.adopt_discogs_token(token, secrets).await?,
+            None => secrets,
+        };
+        let account = LegacyAccount {
+            soulseek_username: env_body.as_deref().and_then(soulseek_username_from_env),
+        };
+        let folders_written = folders.len();
+        self.writer()
+            .call(move |conn| {
+                adopt_account(conn, &account)?;
+                // After the account, because `adopt_account` owns the onboarding row.
+                crate::settings::write_folders(conn, &folders)
+            })
+            .await
+            .map_err(StoreError::from)??;
+        Ok(ImportOutcome {
+            imported,
+            secrets,
+            folders: folders_written,
+        })
+    }
+}
+
+/// What `import_from` did, ready to be shown: counts, never a secret's value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportOutcome {
+    pub imported: Imported,
+    /// The keys written, named.
+    pub secrets: Vec<&'static str>,
+    /// How many folder paths the old `.env` supplied.
+    pub folders: usize,
+}
+
+impl crate::App {
+    /// Writes the Discogs token the old settings table held, unless this app already has one: a token the user set
+    /// here must not be replaced by an older one, the same rule the `.env` secrets follow. Adds the key's name to
+    /// `written` so the caller's report stays truthful.
+    async fn adopt_discogs_token(
+        &self,
+        token: String,
+        mut written: Vec<&'static str>,
+    ) -> Result<Vec<&'static str>, StoreError> {
+        let wrote = self
+            .with_secrets(move |secrets| {
+                if secrets
+                    .get(crate::secrets::SecretKey::DiscogsToken)?
+                    .is_some()
+                {
+                    return Ok(false);
+                }
+                secrets.set(crate::secrets::SecretKey::DiscogsToken, &token)?;
+                Ok(true)
+            })
+            .await
+            .map_err(|error| StoreError::Corrupt {
+                column: "legacy settings.discogs_token",
+                value: format!("the token could not be written: {error}"),
+            })?;
+        if wrote {
+            written.push(crate::secrets::SecretKey::DiscogsToken.name());
+        }
+        Ok(written)
     }
 }
 

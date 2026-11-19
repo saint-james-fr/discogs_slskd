@@ -10,15 +10,45 @@ use std::path::PathBuf;
 use domain::search::TierOrder;
 use domain::{JobPayload, QualityTier, Schedule};
 
-use self::store::{
-    Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
-    schedule_change,
+pub(crate) use self::store::{
+    Change, onboarding_done_change, read_ranking, read_schedule, read_settings,
+    soulseek_username_change,
 };
-pub(crate) use self::store::{read_ranking, read_schedule, read_settings};
+use self::store::{FollowUp, discogs_change, folder_changes, preference_changes, schedule_change};
 
 /// The saved automation window, for the testkit and the settings page.
 pub fn stored_schedule(conn: &rusqlite::Connection) -> Result<Schedule, StoreError> {
     read_schedule(conn)
+}
+
+/// Writes settings rows outside a command's own save (the legacy import adopts the old account through this).
+pub(crate) fn write_changes(
+    conn: &mut rusqlite::Connection,
+    changes: &[Change],
+) -> Result<(), StoreError> {
+    store::write(conn, changes, None).map(drop)
+}
+
+/// The folder paths the legacy import read from the old `.env`, written only where this app has none: a folder the
+/// user already set here must not be replaced by an older one, the same rule the secrets follow.
+pub(crate) fn write_folders(
+    conn: &mut rusqlite::Connection,
+    folders: &[(&'static str, String)],
+) -> Result<(), StoreError> {
+    if folders.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    {
+        let mut statement = tx.prepare_cached(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO NOTHING",
+        )?;
+        for (key, value) in folders {
+            statement.execute((key, value))?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// The current settings, for a caller outside core that needs them per command (the app's auto page).

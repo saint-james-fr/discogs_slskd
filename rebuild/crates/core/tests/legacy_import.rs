@@ -380,7 +380,7 @@ fn legacy_dump(conn: &rusqlite::Connection) -> Vec<(i64, String, Option<String>)
 
 #[test]
 fn legacy_import_moves_the_env_secrets_into_the_keychain() {
-    let body = "DISCOGS_TOKEN=tok_from_legacy\nSLSKD_API_KEY=key_from_legacy\nSOULSEEK_PASSWORD=pw_from_legacy\n";
+    let body = "DISCOGS_TOKEN=tok_from_legacy\nSLSKD_API_KEY=key_from_legacy\nSLSKD_SLSK_PASSWORD=pw_from_legacy\n";
     let mut h = ImportHarness::new();
 
     let written = h.migrate_secrets(body);
@@ -427,7 +427,7 @@ fn a_secret_the_rebuild_already_has_is_not_replaced_by_the_old_one() {
 fn an_empty_or_placeholder_secret_is_not_copied() {
     let mut h = ImportHarness::new();
 
-    let written = h.migrate_secrets("DISCOGS_TOKEN=\nSLSKD_API_KEY=\"\"\nSOULSEEK_PASSWORD=pw\n");
+    let written = h.migrate_secrets("DISCOGS_TOKEN=\nSLSKD_API_KEY=\"\"\nSLSKD_SLSK_PASSWORD=pw\n");
 
     assert_eq!(
         written,

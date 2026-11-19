@@ -13,6 +13,14 @@ pub enum SecretKey {
 }
 
 impl SecretKey {
+    /// Every key, for the moves that copy or check all of them at once.
+    pub const ALL: [Self; 4] = [
+        Self::DiscogsToken,
+        Self::SoulseekPassword,
+        Self::BundledSlskdKey,
+        Self::ExternalSlskdKey,
+    ];
+
     /// The keychain entry name.
     pub const fn name(self) -> &'static str {
         match self {
