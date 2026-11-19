@@ -2,6 +2,10 @@
 
 #[cfg(not(feature = "scratch"))]
 mod adapters;
+/// Dev-only file store for secrets. Only the real app has one: scratch runs on fakes and must never touch the
+/// keychain or a secrets file.
+#[cfg(not(feature = "scratch"))]
+mod file_secrets;
 pub mod ipc;
 #[cfg(not(feature = "scratch"))]
 mod keychain;

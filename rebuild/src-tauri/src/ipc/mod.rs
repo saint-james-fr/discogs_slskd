@@ -11,6 +11,7 @@ use tauri_specta::{Builder, Event, collect_commands, collect_events};
 mod auto;
 mod diagnostics;
 mod engine;
+mod legacy;
 mod library;
 mod maintenance;
 mod manual;
@@ -116,6 +117,8 @@ pub fn builder() -> Builder<Wry> {
             engine::use_external_engine,
             engine::use_bundled_engine,
             engine::check_listen_port,
+            legacy::get_legacy_status,
+            legacy::import_legacy,
         ])
         .events(collect_events![Notice])
         .disable_serde_phases()

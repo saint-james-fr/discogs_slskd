@@ -19,7 +19,7 @@ path = "src/bin/export_bindings.rs"
 
 [features]
 # Isolated instance: its own data dir under rebuild/data/scratch, seeded releases, no real ports.
-scratch = ["dep:dss-testkit", "dep:serde_json"]
+scratch = ["dep:dss-testkit"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -31,7 +31,7 @@ dss-core.workspace = true
 dss-testkit = { workspace = true, optional = true }
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 serde.workspace = true
-serde_json = { workspace = true, optional = true }
+serde_json.workspace = true
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 specta-typescript = "0.0.15"
 tauri = { version = "2.12", features = [] }
@@ -44,7 +44,7 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
-serde_json.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

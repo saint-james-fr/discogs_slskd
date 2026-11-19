@@ -138,6 +138,16 @@ export const commands = {
 	useBundledEngine: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("use_bundled_engine", undefined, options),
 	/**  Asks from outside whether peers can reach the Soulseek port (1.7). */
 	checkListenPort: (options?: InvokeOptions) => __TAURI_INVOKE<PortCheckDto>("check_listen_port", undefined, options),
+	/**
+	 *  Whether there is anything to import, and how much, so the page can offer the button only when it would do
+	 *  something. Reading a database that is not there is not an error.
+	 */
+	getLegacyStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LegacyStatusDto>("get_legacy_status", undefined, options),
+	/**
+	 *  Imports today's app: releases, settings, the `.env`'s secrets to the keychain, and the account, so the app opens
+	 *  on the migrated collection instead of on onboarding.
+	 */
+	importLegacy: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedDto>("import_legacy", undefined, options),
 };
 
 /** Events */
@@ -331,6 +341,21 @@ export type HandlingRow = {
 	nextTryAt: number | null,
 };
 
+/**  What the import did, in numbers rather than a "done" the page cannot show. */
+export type ImportedDto = {
+	releases: number,
+	skipped: number,
+	guessedTracks: number,
+	unreadableFiles: number,
+	settings: string[],
+	/**  Named, never valued: which secrets reached the keychain. */
+	secrets: string[],
+	/**  How many folder paths the old `.env` supplied. */
+	folders: number,
+	/**  Whether the old `.env` was found at all. False with no secrets is the one answer worth acting on. */
+	envFound: boolean,
+};
+
 export type JobRowDto = {
 	kind: string,
 	state: string,
@@ -354,6 +379,14 @@ export type LastSearchDto = {
 	query: string,
 	/**  Sources kept after the size check. */
 	found: number,
+};
+
+/**  What there is to bring over, as the page shows it. */
+export type LegacyStatusDto = {
+	found: boolean,
+	releases: number,
+	files: number,
+	hasEnv: boolean,
 };
 
 /**  First character of the artist: one letter A–Z, or anything else. */
@@ -743,6 +776,8 @@ export type MockCommandHandlers = {
     useExternalEngine: (args: { url: string; apiKey: string }) => SettingsDto | Promise<SettingsDto>,
     useBundledEngine: () => SettingsDto | Promise<SettingsDto>,
     checkListenPort: () => PortCheckDto | Promise<PortCheckDto>,
+    getLegacyStatus: () => LegacyStatusDto | Promise<LegacyStatusDto>,
+    importLegacy: () => ImportedDto | Promise<ImportedDto>,
 };
 
 /**
@@ -819,6 +854,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "use_external_engine": return mockCommandHandler(mockHandlers.useExternalEngine, "use_external_engine", args);
             case "use_bundled_engine": return mockCommandHandler(mockHandlers.useBundledEngine, "use_bundled_engine", args);
             case "check_listen_port": return mockCommandHandler(mockHandlers.checkListenPort, "check_listen_port", args);
+            case "get_legacy_status": return mockCommandHandler(mockHandlers.getLegacyStatus, "get_legacy_status", args);
+            case "import_legacy": return mockCommandHandler(mockHandlers.importLegacy, "import_legacy", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });
