@@ -20,7 +20,7 @@ just scratch        # isolated app with fakes and its own data dir (from M0-U7)
                     # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
 ```
 
-Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
+Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 
 `target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
 `opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.

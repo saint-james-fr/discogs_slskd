@@ -12,7 +12,7 @@ check-changed:
 fix:
     cargo fmt --all
     cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged --quiet -- -D warnings || true
-    cd web && pnpm -s fix
+    cd web && yarn -s fix
 
 # Drop target/ (debug deps + incremental). Rebuilds on the next check.
 clean:
@@ -21,24 +21,22 @@ clean:
 # Run tests matching a filter (Rust and web).
 test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
-    cd web && pnpm -s vitest run --passWithNoTests {{ filter }}
+    cd web && yarn -s vitest run --passWithNoTests {{ filter }}
 
 # Run one World scenario and print its release timeline.
 scenario name:
     cargo nextest run -p dss-core --no-tests=fail --success-output immediate {{ name }}
 
+# The app in dev: Tauri starts Vite (`beforeDevCommand`), waits for it, builds and launches the window, and stops
+# Vite on exit. This is the one command. Against the real data dir and .env.
+dev:
+    web/node_modules/.bin/tauri dev
+
 # Isolated app instance: fakes, seeded store in data/scratch, never the live app's data.
 # `just scratch manual` leaves onboarding to you (Discogs token: fake-discogs-token); start from `rm -rf data/scratch`.
 # Any Soulseek account works. Peers and the engine are steered on http://127.0.0.1:5279 (GET / lists the routes).
 scratch onboarding="auto":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export DSS_SCRATCH_ONBOARDING={{ onboarding }}
-    (cd web && pnpm -s dev) &
-    vite=$!
-    trap 'kill $vite 2>/dev/null' EXIT
-    until curl -sf http://127.0.0.1:5273 >/dev/null; do sleep 0.2; done
-    cargo run -p darksoulseek --features scratch
+    DSS_SCRATCH_ONBOARDING={{ onboarding }} web/node_modules/.bin/tauri dev --features scratch
 
 # Regenerate the TypeScript IPC bindings from src-tauri/src/ipc/.
 bindings:
@@ -69,9 +67,9 @@ release-symbols:
     cargo deny check advisories
 
 # Build the desktop app bundle for this machine. Needs `fetch-slskd` first: the sidecar is a resource, and a resource
-# path that does not exist fails the bundle rather than shipping an app with no engine.
+# path that does not exist fails the bundle rather than shipping an app with no engine. The web build runs as part of
+# `tauri build` (`beforeBuildCommand`).
 dist: fetch-slskd
-    cd web && pnpm -s build
     web/node_modules/.bin/tauri build --bundles app
 
 # Packaged smoke: boot the built app against a scratch store, touching no real data.

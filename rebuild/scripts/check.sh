@@ -37,7 +37,7 @@ step() {
   fi
 }
 
-web_run() { (cd web && pnpm -s "$@"); }
+web_run() { (cd web && yarn -s "$@"); }
 
 bindings_fresh() {
   local fresh status=0

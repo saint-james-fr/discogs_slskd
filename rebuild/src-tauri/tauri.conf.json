@@ -5,6 +5,8 @@
   "identifier": "com.darksoulseek.rebuild",
   "build": {
     "devUrl": "http://127.0.0.1:5273",
+    "beforeDevCommand": "yarn -s dev",
+    "beforeBuildCommand": "yarn -s build",
     "frontendDist": "../web/dist"
   },
   "app": {
