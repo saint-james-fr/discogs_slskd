@@ -200,6 +200,18 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       failedTransfers: 0,
     }),
     getDiagnostics: () => ({ ok: true, checks: [], jobs: [] }),
+    getLive: () => ({
+      activity: {
+        searching: 0,
+        waiting: 0,
+        downloading: 0,
+        queuedAtPeer: 0,
+        stoppedLastHour: 0,
+        peersSkipped: 0,
+      },
+      slots: [],
+      entries: [],
+    }),
     cancelTransfers: () => null,
     searchDiscogs: () => [],
     lookupSoulseek: () => ({ query: "", suggestions: [], hidden: 0 }),

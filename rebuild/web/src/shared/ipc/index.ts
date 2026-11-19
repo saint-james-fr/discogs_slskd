@@ -6,6 +6,7 @@ export type {
   CommandError,
   ConnectionDto,
   EngineStatusDto,
+  EntryDto,
   DecadeDto,
   FoldersDto,
   LetterDto,

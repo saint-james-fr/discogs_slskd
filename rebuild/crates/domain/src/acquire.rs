@@ -369,8 +369,12 @@ pub(crate) fn transfer_observed(
             });
             history.push(History::DownloadQueued { peer: to_peer });
         } else {
-            // No other source left: the track waits for its next automatic try (10.2), and once the budget is
-            // spent the release is searched again (10.4).
+            // No other source left: record the failure before it waits, so the timeline says what happened. A failure
+            // with nowhere to go used to leave no trace at all.
+            history.push(History::TransferFailed {
+                position: position.clone(),
+                peer: peer.clone(),
+            });
             next.transfers.push(Transfer {
                 id: transfer_id.clone(),
                 track: position.clone(),

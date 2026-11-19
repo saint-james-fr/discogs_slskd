@@ -9,6 +9,8 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
+import LiveActivity from "./LiveActivity.vue";
+
 const diagnostics = useQuery({
   queryKey: ["diagnostics"] as const,
   queryFn: () => commands.getDiagnostics(),
@@ -53,7 +55,10 @@ const saveError = computed(() => {
       title="Could not read the store"
       body="That is itself worth reporting: restart the app and save a bundle."
     />
-    <template v-else-if="view">
+    <!-- The live half first: what the app is doing is the question this page exists to answer. -->
+    <LiveActivity />
+
+    <template v-if="view">
       <h2 id="checks-title">Checks</h2>
       <ul class="checks" aria-labelledby="checks-title">
         <li v-for="check in view.checks" :key="check.name" :data-ok="check.ok ? 'true' : undefined">

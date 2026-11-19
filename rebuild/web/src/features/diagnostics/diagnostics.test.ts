@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -116,4 +116,60 @@ it("says a healthy store passes every check", async () => {
   expect(await screen.findByText("Healthy")).toBeTruthy();
   expect(screen.getByText(/Every check passes/)).toBeTruthy();
   expect(screen.getByText("Nothing is queued or failed.")).toBeTruthy();
+});
+
+it("shows what the app is doing right now, then what it has been doing", async () => {
+  mockApp({
+    getLive: () => ({
+      activity: {
+        searching: 1,
+        waiting: 12,
+        downloading: 2,
+        queuedAtPeer: 3,
+        stoppedLastHour: 0,
+        peersSkipped: 1,
+      },
+      slots: [{ release: 7, artist: "Broadcast", title: "Tender Buttons", track: null }],
+      entries: [
+        {
+          at: "1709296496000",
+          release: 7,
+          artist: "Broadcast",
+          title: "Tender Buttons",
+          area: "download",
+          level: "warn",
+          text: "Track 1 moved from a to b",
+        },
+      ],
+    }),
+  });
+  await renderApp("/diagnostics");
+
+  const live = await screen.findByRole("region", { name: "Right now" });
+  // The counters arrive with the query, so wait for the line rather than reading the first render.
+  await waitFor(() => {
+    expect(live.textContent).toContain("1 searching");
+  });
+  expect(live.textContent).toContain("12 waiting for a slot");
+  expect(live.textContent).not.toContain("0 stopped in the last hour");
+
+  // The search slot names the release it is searching. Scoped to the slot list, since the same release also appears
+  // in the feed below.
+  const slots = within(live).getByRole("list", { name: "Searching now" });
+  expect(slots.textContent).toContain("Broadcast — Tender Buttons");
+
+  // And the feed shows the event with its level and area.
+  const feed = within(live).getByRole("list", { name: "What happened" });
+  const row = within(feed).getAllByRole("listitem")[0];
+  expect(row?.textContent).toContain("Track 1 moved from a to b");
+  expect(row?.textContent).toContain("warn");
+  expect(row?.textContent).toContain("download");
+});
+
+it("says nothing is running rather than showing zeroes", async () => {
+  mockApp();
+  await renderApp("/diagnostics");
+
+  const live = await screen.findByRole("region", { name: "Right now" });
+  expect(within(live).getByText("Nothing is running.")).toBeTruthy();
 });

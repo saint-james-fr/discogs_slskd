@@ -6,6 +6,7 @@ pub mod clock;
 pub mod collection;
 pub mod connections;
 pub mod danger;
+pub mod diagnostics;
 pub mod doctor;
 pub mod engine;
 mod executor;

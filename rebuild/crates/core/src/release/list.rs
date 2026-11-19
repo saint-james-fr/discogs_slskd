@@ -346,6 +346,7 @@ fn search_query(entry: &str) -> Option<String> {
         | History::TrackFiled { .. }
         | History::SearchForced { .. }
         | History::RetriesExhausted { .. }
+        | History::TransferFailed { .. }
         | History::TransfersCancelled
         | History::Compacted { .. } => None,
     }

@@ -85,6 +85,7 @@ pub fn builder() -> Builder<Wry> {
             auto::get_auto,
             diagnostics::get_statistics,
             diagnostics::get_diagnostics,
+            diagnostics::get_live,
             diagnostics::write_diagnostics,
             tools::find_duplicates,
             tools::retag_and_rename,

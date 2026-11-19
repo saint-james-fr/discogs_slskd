@@ -59,6 +59,11 @@ export const commands = {
 	/**  Runs the integrity checks and lists the jobs. */
 	getDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticsView>("get_diagnostics", undefined, options),
 	/**
+	 *  What the app is doing right now and what it has been doing. `areas` and `level` filter the feed; an empty `areas`
+	 *  means every area.
+	 */
+	getLive: (areas: string[], level: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LiveView>("get_live", { areas, level, limit }, options),
+	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
 	 */
@@ -147,6 +152,15 @@ export type ActiveTransferDto = {
 	position: string,
 	peer: string,
 	state: TransferStateDto,
+};
+
+export type ActivityDto = {
+	searching: number,
+	waiting: number,
+	downloading: number,
+	queuedAtPeer: number,
+	stoppedLastHour: number,
+	peersSkipped: number,
 };
 
 /**
@@ -260,6 +274,17 @@ export type EngineStatusDto = {
 	listenPort: number,
 };
 
+export type EntryDto = {
+	/**  Milliseconds since the epoch, as a string: a `f64` would lose exactness and Specta refuses `i64`. */
+	at: string,
+	release: number,
+	artist: string,
+	title: string,
+	area: string,
+	level: string,
+	text: string,
+};
+
 /**  Counts per value, each under every filter but its own. */
 export type FacetsDto = {
 	scopes: Count<ScopeDto>[],
@@ -336,6 +361,13 @@ export type ListRequest = {
 	sort: SortDto,
 	offset: number,
 	limit: number,
+};
+
+/**  The live view (M6-U5): the counters, the searches running now, and what happened. */
+export type LiveView = {
+	activity: ActivityDto,
+	slots: SearchSlotDto[],
+	entries: EntryDto[],
 };
 
 /**  What a typed search found on Soulseek. */
@@ -505,6 +537,14 @@ export type ScopeRow = {
 
 export type SearchActivityDto = "idle" | "queued" | "searching";
 
+export type SearchSlotDto = {
+	release: number,
+	artist: string,
+	title: string,
+	/**  The track a track search is for; `null` for a release search. */
+	track: string | null,
+};
+
 export type SettingsDto = {
 	folders: FoldersDto | null,
 	discogsUsername: string | null,
@@ -650,6 +690,7 @@ export type MockCommandHandlers = {
     getAuto: () => AutoView | Promise<AutoView>,
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
     getDiagnostics: () => DiagnosticsView | Promise<DiagnosticsView>,
+    getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
     writeDiagnostics: () => string | Promise<string>,
     findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
     retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
@@ -724,6 +765,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);
             case "get_diagnostics": return mockCommandHandler(mockHandlers.getDiagnostics, "get_diagnostics", args);
+            case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
             case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);

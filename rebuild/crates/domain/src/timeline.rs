@@ -29,7 +29,9 @@ impl AttemptKind {
             History::Searched { .. }
             | History::SearchForced { .. }
             | History::RetriesExhausted { .. } => Self::Search,
-            History::DownloadQueued { .. } | History::FailedOver { .. } => Self::Download,
+            History::DownloadQueued { .. }
+            | History::FailedOver { .. }
+            | History::TransferFailed { .. } => Self::Download,
             History::TrackFiled { .. } => Self::File,
             // A summary is not an attempt; it stands for attempts already compacted.
             History::Listed { .. }
@@ -141,6 +143,9 @@ fn line_of(entry: &History) -> String {
         History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
         History::DownloadQueued { peer } => format!("queued from {}", peer.0),
         History::FailedOver { position, to, .. } => format!("{position:?} failed over to {}", to.0),
+        History::TransferFailed { position, peer } => {
+            format!("{position:?} failed at {}, nothing left to try", peer.0)
+        }
         History::TrackFiled { position } => format!("filed {position:?}"),
         History::TransfersCancelled => "downloads cancelled".to_owned(),
         History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),

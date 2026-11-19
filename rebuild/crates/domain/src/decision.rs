@@ -136,6 +136,12 @@ pub enum History {
     },
     /// The user cancelled the release's downloads (story 6.2).
     TransfersCancelled,
+    /// A transfer failed and no other source could take the track over (S2, 9.3). Without this line a failure with
+    /// nothing to fail over to left no record at all, so Diagnostics showed a track that had simply stopped.
+    TransferFailed {
+        position: Position,
+        peer: crate::values::PeerName,
+    },
     /// S6: a run of older attempts, standing in for itself in the timeline after compaction. `attempts` is how many
     /// entries it replaced, and `line` is the latest one's own words.
     Compacted {

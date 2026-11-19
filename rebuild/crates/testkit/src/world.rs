@@ -547,6 +547,40 @@ impl World {
         self.clock.now()
     }
 
+    /// How many *search* jobs are in this state, which is what the Diagnostics counters summarise.
+    pub fn search_jobs(&self, state: &str) -> u32 {
+        let state = state.to_owned();
+        self.read(move |conn| {
+            let count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM jobs WHERE state = ?1 AND slot_group = 'search'",
+                [state],
+                |row| row.get(0),
+            )?;
+            Ok(u32::try_from(count).unwrap_or(u32::MAX))
+        })
+    }
+
+    /// The live Diagnostics counters, as the page reads them.
+    pub fn activity(&self) -> dss_core::diagnostics::Activity {
+        let now = self.clock.now();
+        self.read(move |conn| dss_core::diagnostics::activity(conn, now))
+    }
+
+    /// The searches running right now, as the page names them.
+    pub fn search_slots(&self) -> Vec<dss_core::diagnostics::SearchSlot> {
+        self.read(dss_core::diagnostics::search_slots)
+    }
+
+    /// What happened, newest first, under the page's filters.
+    pub fn entries(
+        &self,
+        areas: &[dss_core::diagnostics::Area],
+        min_level: Option<dss_core::diagnostics::Level>,
+    ) -> Vec<dss_core::diagnostics::Entry> {
+        let areas = areas.to_vec();
+        self.read(move |conn| dss_core::diagnostics::entries(conn, &areas, min_level, 200))
+    }
+
     /// Queued jobs, by state, as the diagnostics page counts them.
     pub fn job_count(&self, state: &str) -> u32 {
         let state = state.to_owned();

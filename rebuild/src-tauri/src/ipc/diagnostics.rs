@@ -180,3 +180,132 @@ const fn scope_name(scope: domain::Scope) -> &'static str {
         domain::Scope::Other => "other",
     }
 }
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ActivityDto {
+    pub searching: u32,
+    pub waiting: u32,
+    pub downloading: u32,
+    pub queued_at_peer: u32,
+    pub stopped_last_hour: u32,
+    pub peers_skipped: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SearchSlotDto {
+    pub release: u32,
+    pub artist: String,
+    pub title: String,
+    /// The track a track search is for; `null` for a release search.
+    pub track: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EntryDto {
+    /// Milliseconds since the epoch, as a string: a `f64` would lose exactness and Specta refuses `i64`.
+    pub at: String,
+    pub release: u32,
+    pub artist: String,
+    pub title: String,
+    pub area: String,
+    pub level: String,
+    pub text: String,
+}
+
+/// The live view (M6-U5): the counters, the searches running now, and what happened.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LiveView {
+    pub activity: ActivityDto,
+    pub slots: Vec<SearchSlotDto>,
+    pub entries: Vec<EntryDto>,
+}
+
+/// What the app is doing right now and what it has been doing. `areas` and `level` filter the feed; an empty `areas`
+/// means every area.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_live(
+    app: State<'_, App>,
+    areas: Vec<String>,
+    level: Option<String>,
+    limit: Option<u32>,
+) -> Result<LiveView, CommandError> {
+    let now = app.clock().now();
+    let wanted: Vec<dss_core::diagnostics::Area> = areas
+        .iter()
+        .filter_map(|area| match area.as_str() {
+            "search" => Some(dss_core::diagnostics::Area::Search),
+            "download" => Some(dss_core::diagnostics::Area::Download),
+            "library" => Some(dss_core::diagnostics::Area::Library),
+            "collection" => Some(dss_core::diagnostics::Area::Collection),
+            _ => None,
+        })
+        .collect();
+    let min_level = match level.as_deref() {
+        Some("warn") => Some(dss_core::diagnostics::Level::Warn),
+        Some("error") => Some(dss_core::diagnostics::Level::Error),
+        _ => None,
+    };
+    let limit = limit.unwrap_or(100);
+    let (activity, slots, entries) = app
+        .read(move |conn| {
+            Ok((
+                dss_core::diagnostics::activity(conn, now)?,
+                dss_core::diagnostics::search_slots(conn)?,
+                dss_core::diagnostics::entries(conn, &wanted, min_level, limit)?,
+            ))
+        })
+        .await?;
+    Ok(LiveView {
+        activity: ActivityDto {
+            searching: activity.searching,
+            waiting: activity.waiting,
+            downloading: activity.downloading,
+            queued_at_peer: activity.queued_at_peer,
+            stopped_last_hour: activity.stopped_last_hour,
+            peers_skipped: activity.peers_skipped,
+        },
+        slots: slots
+            .into_iter()
+            .map(|slot| SearchSlotDto {
+                release: u32::try_from(slot.release.0).unwrap_or(u32::MAX),
+                artist: slot.artist,
+                title: slot.title,
+                track: slot.track,
+            })
+            .collect(),
+        entries: entries
+            .into_iter()
+            .map(|entry| EntryDto {
+                at: entry.at.0.to_string(),
+                release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
+                artist: entry.artist,
+                title: entry.title,
+                area: area_name(entry.area).to_owned(),
+                level: level_name(entry.level).to_owned(),
+                text: entry.text,
+            })
+            .collect(),
+    })
+}
+
+const fn area_name(area: dss_core::diagnostics::Area) -> &'static str {
+    match area {
+        dss_core::diagnostics::Area::Search => "search",
+        dss_core::diagnostics::Area::Download => "download",
+        dss_core::diagnostics::Area::Library => "library",
+        dss_core::diagnostics::Area::Collection => "collection",
+    }
+}
+
+const fn level_name(level: dss_core::diagnostics::Level) -> &'static str {
+    match level {
+        dss_core::diagnostics::Level::Info => "info",
+        dss_core::diagnostics::Level::Warn => "warn",
+        dss_core::diagnostics::Level::Error => "error",
+    }
+}
