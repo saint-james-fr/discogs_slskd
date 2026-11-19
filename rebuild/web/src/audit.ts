@@ -60,7 +60,20 @@ const seededRows = (): ReleaseRow[] =>
     }),
   );
 
-const seededPage = () => page(seededRows(), seededRows().length);
+/**
+ * The list as the app answers it: the same rows filtered by the scope the request asks for, so a page fixed to the
+ * wantlist shows the wantlist rather than the whole library. Without this the harness would render every page with
+ * the same twelve rows and the screenshots would be lies about what the page does.
+ */
+const seededList = (request: { scope: string | null; status: string | null }) => {
+  const all = seededRows();
+  const inScope = all.filter((each) => request.scope === null || each.scope === request.scope);
+  const rows = inScope.filter((each) => request.status === null || each.status === request.status);
+  // Facets count under every filter but their own: the scope facet ignores the scope, every other facet respects it.
+  // Getting this right matters — the wantlist page's strip reads its statuses from here.
+  const own = page(inScope, inScope.length).facets;
+  return { ...page(rows, rows.length), facets: { ...own, scopes: page(all, all.length).facets.scopes } };
+};
 
 const track = (position: string, title: string, overrides: Partial<TrackRow> = {}): TrackRow => ({
   position,
@@ -168,13 +181,19 @@ mockCommands({
         lanes: [{ lane: "under_your_floor", track: "A1" }],
       },
       {
+        release: 3,
+        artist: "Broadcast",
+        title: "The Noise Made by People",
+        lanes: [{ lane: "contested", track: null }],
+      },
+      {
         release: 2,
         artist: "Broadcast",
         title: "Tender Buttons",
         lanes: [{ lane: "not_found_yet", track: "B2" }],
       },
     ],
-    badge: 1,
+    badge: 2,
     cantFile: 0,
     contested: 1,
     incompleteAlbum: 0,
@@ -215,7 +234,7 @@ mockCommands({
   repointLibraryRoot: () => 0,
   retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
   findDuplicates: () => [],
-  listReleases: () => seededPage(),
+  listReleases: ({ request }) => seededList(request),
   getRelease: ({ releaseId }) => releaseView(releaseId),
   getStatistics: () => ({
     accounting: {

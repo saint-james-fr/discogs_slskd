@@ -97,7 +97,7 @@ const clock = (at: string) => {
 
 <template>
   <section class="live" aria-labelledby="live-title">
-    <h2 id="live-title">Right now</h2>
+    <h3 id="live-title">Right now</h3>
     <p v-if="live.isError.value" role="alert">{{ errorMessage(live.error.value) }}</p>
     <p v-else-if="summary.length === 0" class="note">Nothing is running.</p>
     <p v-else class="summary">
@@ -108,7 +108,7 @@ const clock = (at: string) => {
     </p>
 
     <template v-if="(view?.slots.length ?? 0) > 0">
-      <h3 id="slots-title">Searching now</h3>
+      <h4 id="slots-title">Searching now</h4>
       <ul class="slots" aria-labelledby="slots-title">
         <li v-for="slot in view?.slots" :key="`${String(slot.release)}-${slot.track ?? 'release'}`">
           <span class="slot-number">Slot</span>
@@ -118,7 +118,7 @@ const clock = (at: string) => {
       </ul>
     </template>
 
-    <h3 id="happened-title">What happened</h3>
+    <h4 id="happened-title">What happened</h4>
     <div class="filters">
       <UiButton
         v-for="option in areaOptions"

@@ -126,6 +126,9 @@
   /* A dialog floating over the page, and the dimming behind it (the ⌘K palette). */
   --shadow-overlay: 0 12px 40px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 52%));
   --color-scrim: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 46%));
+
+  /* Layers, low to high: the window foot sits over page content but under the ⌘K palette. */
+  --z-dock: 10;
   --z-overlay: 50;
 
   /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */

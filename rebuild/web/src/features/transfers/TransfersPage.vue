@@ -8,7 +8,6 @@ import { commands, type ActiveTransferDto, type ListRequest } from "@/shared/ipc
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import { transferLine } from "@/shared/transfer-text";
 
@@ -118,9 +117,6 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
           >
           <span class="rec-meta">{{ transferLine(line.transfer) }}</span>
         </RouterLink>
-        <UiPill :tone="line.transfer.state.kind === 'in_progress' ? 'accent' : 'info'">
-          {{ tabText[narrowestTab(line.transfer.state)] }}
-        </UiPill>
         <span class="act"><UiButton size="sm" variant="plain">Open</UiButton></span>
       </li>
     </ul>
@@ -174,7 +170,7 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
 
 .list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 5rem;
+  grid-template-columns: minmax(0, 1fr) 5rem;
   align-items: center;
   gap: var(--space-md);
   min-height: var(--size-row);

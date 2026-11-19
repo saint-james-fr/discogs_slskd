@@ -12,6 +12,7 @@ import UiNavItem from "@/shared/ui/UiNavItem.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
 import { engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
+import TransferDock from "./TransferDock.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -177,6 +178,7 @@ onBeforeUnmount(() => {
     <main class="content" tabindex="-1">
       <RouterView />
     </main>
+    <TransferDock />
     <CommandPalette :open="paletteOpen" @close="paletteOpen = false" />
   </div>
 </template>
