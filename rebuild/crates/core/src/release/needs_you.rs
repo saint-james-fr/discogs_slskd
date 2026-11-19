@@ -20,9 +20,16 @@ pub struct NeedsYouEntry {
 }
 
 /// The badge: how many decisions wait. "Not found yet" is left out, as the domain says.
+///
+/// One field per lane, in the order the rail lists them, so the rail's seven sub-destinations and the page's seven
+/// tables come from the same read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NeedsYouCounts {
     pub cant_file: u32,
+    pub contested: u32,
+    pub incomplete_album: u32,
+    pub out_of_retries: u32,
+    pub search_stopped: u32,
     pub under_your_floor: u32,
     pub not_found_yet: u32,
     pub badge: u32,
@@ -48,7 +55,14 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
             continue;
         };
         let ranked = rank_sources(&release, ranking, &peers);
-        let release_lanes = lanes(&release, &ranked);
+        // A search that could not run leaves a failed job, and that is the only record that says so: the release's
+        // `last_search` says nothing about a search that never finished.
+        let search_failed = conn
+            .prepare_cached(
+                "SELECT 1 FROM jobs WHERE release_id = ?1 AND slot_group = 'search' AND state = 'failed' LIMIT 1",
+            )?
+            .exists([id.0])?;
+        let release_lanes = lanes(&release, &ranked, search_failed);
         if release_lanes.is_empty() {
             continue;
         }
@@ -73,6 +87,10 @@ pub fn counts(entries: &[NeedsYouEntry]) -> NeedsYouCounts {
     };
     NeedsYouCounts {
         cant_file: of(Lane::CantFile),
+        contested: of(Lane::Contested),
+        incomplete_album: of(Lane::IncompleteAlbum),
+        out_of_retries: of(Lane::OutOfRetries),
+        search_stopped: of(Lane::SearchStopped),
         under_your_floor: of(Lane::UnderYourFloor),
         not_found_yet: of(Lane::NotFoundYet),
         badge: badge_count(&all),

@@ -1,86 +1,98 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
+import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
+import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
 import type { SeverityDto } from "@/shared/ipc";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
+import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
-import { engineStatusQuery, needsYouQuery } from "./queries";
+import { engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 
 const route = useRoute();
 const router = useRouter();
 
-type Destination = {
-  name: string;
-  label: string;
-  icon: IconName;
-  /** In `aria-keyshortcuts` notation; `null` for a page with no shortcut, as Help has none in the app this replaces. */
-  shortcut: string | null;
-  /** Every page that belongs to the destination, so the rail stays marked on its detail pages. */
-  routes: readonly string[];
-};
-
-/** `routes`: every page that belongs to the destination, so the rail stays marked on its detail pages. */
-const destinations: readonly Destination[] = [
-  { name: "library", label: "Library", icon: "library", shortcut: "Meta+1", routes: ["library", "release"] },
-  {
-    name: "needs-you",
-    label: "Needs you",
-    icon: "alert",
-    shortcut: "Meta+2",
-    routes: ["needs-you"],
-  },
-  {
-    name: "manual-search",
-    label: "Search",
-    icon: "search",
-    shortcut: "Meta+5",
-    routes: ["manual-search"],
-  },
-  {
-    name: "auto",
-    label: "Auto",
-    icon: "clock",
-    shortcut: "Meta+3",
-    routes: ["auto"],
-  },
-  { name: "transfers", label: "Transfers", icon: "download", shortcut: "Meta+4", routes: ["transfers"] },
-  { name: "statistics", label: "Statistics", icon: "activity", shortcut: "Meta+6", routes: ["statistics"] },
-  { name: "diagnostics", label: "Diagnostics", icon: "sliders", shortcut: "Meta+7", routes: ["diagnostics"] },
-  // Before Settings, as in the app this replaces: someone looking for help reads down and finds it there.
-  { name: "help", label: "Help", icon: "help", shortcut: null, routes: ["help"] },
-  { name: "settings", label: "Settings", icon: "sliders", shortcut: "Meta+8", routes: ["settings"] },
-];
-
-const isCurrent = (destination: (typeof destinations)[number]) =>
-  destination.routes.some((name) => name === route.name);
-
-const engine = useQuery(engineStatusQuery);
+type FootLink = { name: string; label: string; icon: IconName; shortcut: string | null };
 
 /**
- * The rail's counts. Needs you is the only one: its badge is decisions waiting, so it is worth seeing from every
- * page. It is read from the same query the page lists, so the two can never disagree. A zero badge is left off
- * the item entirely rather than shown as "0".
+ * About the app, not a place you work: Statistics, Help and Settings sit at the rail's foot, as in the reference app.
+ * `name` is the route name, so the item stays marked on its own page.
  */
-const needsYou = useQuery(needsYouQuery);
+const FOOT: readonly FootLink[] = [
+  { name: "statistics", label: "Statistics", icon: "chart", shortcut: "Meta+6" },
+  { name: "help", label: "Help", icon: "help", shortcut: null },
+  { name: "settings", label: "Settings", icon: "sliders", shortcut: "Meta+8" },
+];
 
-const countProps = (destination: string) => {
-  if (destination !== "needs-you") {
-    return {};
+/**
+ * Every ⌘-digit page, in the order the reference app numbers them. The leaves in the branches are links without a
+ * printed shortcut, so this table is the one place the numbers live; it reaches the same addresses the rail does.
+ */
+const SHORTCUTS: readonly { shortcut: string; to: RouteLocationRaw }[] = [
+  { shortcut: "Meta+1", to: { name: "library" } },
+  { shortcut: "Meta+2", to: { name: "needs-you" } },
+  { shortcut: "Meta+3", to: { name: "auto" } },
+  { shortcut: "Meta+4", to: { name: "transfers" } },
+  { shortcut: "Meta+5", to: { name: "manual-search" } },
+  { shortcut: "Meta+6", to: { name: "statistics" } },
+  { shortcut: "Meta+8", to: { name: "settings" } },
+];
+
+const railCounts = useQuery(railCountsQuery);
+const needsYouData = useQuery(needsYouQuery);
+const handling = useQuery(handlingQuery);
+
+/**
+ * The rail, grouped the way the reference app groups it: three branches you work in, then the ones about the app.
+ * The grouping is the point — it is what makes Wantlist a destination rather than a filter on Collection, and what
+ * puts the three hunt stages together instead of in a list of nine equal links.
+ *
+ * Each leaf keeps its own count: "Collection 170 · Wantlist 4" says two lists, where one group total says neither.
+ */
+const library = computed((): NavLeaf[] => {
+  const scopes = railCounts.data.value?.facets.scopes ?? [];
+  const countOf = (scope: string) => scopes.find((facet) => facet.value === scope)?.count ?? 0;
+  return [
+    {
+      label: "Collection",
+      to: { name: "library", query: { scope: "collection" } },
+      count: countOf("collection"),
+    },
+    { label: "Wantlist", to: { name: "wantlist" }, count: countOf("wantlist") },
+  ];
+});
+
+const hunt = computed((): NavLeaf[] => [
+  { label: "Search", to: { name: "manual-search" } },
+  { label: "Transfers", to: { name: "transfers" } },
+  { label: "Handling", to: { name: "handling" }, count: handling.data.value?.length ?? 0 },
+  { label: "Auto", to: { name: "auto" } },
+]);
+
+/** One leaf per lane, each its own address, each with the count that lane's own page lists. */
+const needsYou = computed((): NavLeaf[] => {
+  const view = needsYouData.data.value;
+  if (!view) {
+    return [];
   }
-  const count = needsYou.data.value?.badge ?? 0;
-  return count > 0 ? { count, countTone: "accent" as const } : {};
-};
+  return LANE_ORDER.map((lane) => ({
+    label: laneText[lane].label,
+    to: { name: "needs-you", params: { lane } },
+    count: countForLane(view, lane),
+  }));
+});
 
 const severity = {
   ok: { label: "Soulseek ready", tone: "ok" },
   pending: { label: "Soulseek connecting", tone: "info" },
   fail: { label: "Soulseek needs you", tone: "bad" },
 } as const satisfies Record<SeverityDto, { label: string; tone: PillTone }>;
+
+const engine = useQuery(engineStatusQuery);
 
 /** Searches wait while the engine is not ready; the rail always says why. */
 const engineLine = computed(() => {
@@ -106,13 +118,12 @@ const onKeydown = (event: KeyboardEvent) => {
   if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.repeat) {
     return;
   }
-  // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&". Matched
-  // against each destination's own shortcut, so a page without one (Help) costs nothing and the order is free.
+  // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&".
   const digit = event.code.replace("Digit", "");
-  const destination = destinations.find((entry) => entry.shortcut === `Meta+${digit}`);
+  const destination = SHORTCUTS.find((entry) => entry.shortcut === `Meta+${digit}`);
   if (destination) {
     event.preventDefault();
-    void router.push({ name: destination.name });
+    void router.push(destination.to);
   }
 };
 
@@ -127,23 +138,37 @@ onBeforeUnmount(() => {
 <template>
   <div class="shell">
     <nav class="rail" aria-label="Main" data-tauri-drag-region>
-      <RouterLink
-        v-for="destination in destinations"
-        :key="destination.name"
-        v-slot="{ href, navigate }"
-        :to="{ name: destination.name }"
-        custom
-      >
-        <UiNavItem
-          :label="destination.label"
-          :icon="destination.icon"
-          :href="href"
-          :current="isCurrent(destination)"
-          :shortcut="destination.shortcut"
-          v-bind="countProps(destination.name)"
-          @click="navigate"
-        />
-      </RouterLink>
+      <UiNavBranch
+        label="Library"
+        icon="library"
+        :leaves="library"
+        :current="route.name === 'library' || route.name === 'wantlist' || route.name === 'release'"
+      />
+      <UiNavBranch
+        label="Hunt"
+        icon="download"
+        :leaves="hunt"
+        :current="['manual-search', 'transfers', 'handling', 'auto'].includes(String(route.name))"
+      />
+      <UiNavBranch label="Needs you" icon="alert" :leaves="needsYou" :current="route.name === 'needs-you'" />
+      <div class="foot">
+        <RouterLink
+          v-for="link in FOOT"
+          :key="link.name"
+          v-slot="{ href, navigate }"
+          :to="{ name: link.name }"
+          custom
+        >
+          <UiNavItem
+            :label="link.label"
+            :icon="link.icon"
+            :href="href"
+            :current="route.name === link.name"
+            :shortcut="link.shortcut"
+            @click="navigate"
+          />
+        </RouterLink>
+      </div>
       <div v-if="engineLine" class="engine" role="status" aria-label="Soulseek status">
         <UiPill :tone="engineLine.tone">{{ engineLine.label }}</UiPill>
         <p v-if="engineLine.detail">{{ engineLine.detail }}</p>
@@ -170,17 +195,26 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  gap: var(--space-2xs);
+  gap: var(--space-md);
   padding: var(--size-drag-zone) var(--space-md) var(--space-md);
   border-inline-end: var(--border-hairline) solid var(--color-line);
   background-color: var(--color-chrome);
+  overflow-y: auto;
+}
+
+.foot {
+  display: grid;
+  gap: var(--space-2xs);
+  margin-block-start: auto;
+  padding-block-start: var(--space-md);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
 .engine {
   display: grid;
   justify-items: start;
   gap: var(--space-xs);
-  margin-block-start: auto;
+  padding-block-start: var(--space-sm);
 }
 
 .content {

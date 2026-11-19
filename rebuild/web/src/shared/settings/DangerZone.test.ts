@@ -6,7 +6,7 @@ import { mockApp, nothingRunning, renderApp, stopped } from "@/app/testing";
 
 it("offers nothing to stop when nothing is running", async () => {
   mockApp({ getRunning: () => nothingRunning });
-  await renderApp("/settings");
+  await renderApp("/settings?section=danger");
 
   const zone = await screen.findByRole("region", { name: "Danger zone" });
   const clear = await within(zone).findByRole("button", { name: "Clear search queue" });
@@ -24,7 +24,7 @@ it("asks before clearing the hunts, and says what it stopped", async () => {
     getRunning: () => ({ ...nothingRunning, hunts: 3 }),
     clearSearchQueue,
   });
-  await renderApp("/settings");
+  await renderApp("/settings?section=danger");
 
   await userEvent.click(await screen.findByRole("button", { name: "Clear search queue" }));
   expect(clearSearchQueue).not.toHaveBeenCalled();
@@ -47,7 +47,7 @@ it("cancels the downloads and says how many stopped", async () => {
     getRunning: () => ({ ...nothingRunning, transfers: 2 }),
     cancelAllDownloads,
   });
-  await renderApp("/settings");
+  await renderApp("/settings?section=danger");
 
   await userEvent.click(await screen.findByRole("button", { name: "Cancel all downloads" }));
   await userEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
@@ -70,7 +70,7 @@ it("turns the stages off, and takes the downloads only when the box is ticked", 
     }),
     stopAllAutomation,
   });
-  await renderApp("/settings");
+  await renderApp("/settings?section=danger");
 
   await userEvent.click(await screen.findByRole("checkbox", { name: "Also cancel active downloads" }));
   await userEvent.click(screen.getByRole("button", { name: "Stop all automation" }));
@@ -88,7 +88,7 @@ it("says so when a stop did not finish", async () => {
     getRunning: () => ({ ...nothingRunning, hunts: 1 }),
     clearSearchQueue: () => stopped({ hunts: 0, failures: ["release 4: database is locked"] }),
   });
-  await renderApp("/settings");
+  await renderApp("/settings?section=danger");
 
   await userEvent.click(await screen.findByRole("button", { name: "Clear search queue" }));
   await userEvent.click(screen.getByRole("button", { name: "Yes, clear" }));

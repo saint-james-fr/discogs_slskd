@@ -6,10 +6,22 @@ use crate::search::RankedSource;
 use crate::values::Position;
 
 /// A reason a release shows in Needs you, in the order the list shows them: the cost of leaving it.
+///
+/// The order matters and is the reference app's: what is broken and blocking comes before what merely wants a choice,
+/// which comes before what is only information. `Lane` is `Ord` on declaration order, so the list order is this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
     /// The library could not be written. Another retry cannot fix the path.
     CantFile,
+    /// Several sources disagree and only the user can choose which one is meant (8.3).
+    Contested,
+    /// The album is short of its Discogs tracklist: a partial mix or a short folder copy (the reference's
+    /// "Incomplete tracklist").
+    IncompleteAlbum,
+    /// Every automatic retry for a track is spent. The app searched once more and then stopped (10.4).
+    OutOfRetries,
+    /// The last search did not finish: the engine went away mid-search, so nothing was learned.
+    SearchStopped,
     /// Every copy of a missing track is under the quality floor. Hunting goes on in the background.
     UnderYourFloor,
     /// Searched several times and still nothing. Informational: the badge does not count it.
@@ -17,10 +29,15 @@ pub enum Lane {
 }
 
 impl Lane {
-    /// Whether this lane counts toward the sidebar badge. "Not found yet" is information, not a decision.
+    /// Whether this lane counts toward the sidebar badge. Only "not found yet" is information rather than a decision.
     pub const fn counts_toward_badge(self) -> bool {
         match self {
-            Self::CantFile | Self::UnderYourFloor => true,
+            Self::CantFile
+            | Self::Contested
+            | Self::IncompleteAlbum
+            | Self::OutOfRetries
+            | Self::SearchStopped
+            | Self::UnderYourFloor => true,
             Self::NotFoundYet => false,
         }
     }
@@ -35,7 +52,15 @@ pub struct LaneEntry {
 
 /// Every lane this release belongs to. A release can be in several: one track under the floor while another was
 /// never found, or a filing failure next to a hunt that goes on.
-pub fn lanes(release: &Release, ranked: &[RankedSource<'_>]) -> Vec<LaneEntry> {
+///
+/// `search_failed` is the one fact a release cannot carry: a search that could not run leaves a failed job, and the job
+/// queue is the store's, not the aggregate's. It is passed in rather than guessed — `History::Searched { found: 0 }`
+/// means the search *ran* and found nothing, which is information, not a stopped search.
+pub fn lanes(
+    release: &Release,
+    ranked: &[RankedSource<'_>],
+    search_failed: bool,
+) -> Vec<LaneEntry> {
     let mut entries = Vec::new();
 
     let cannot_file = release.transfers.iter().any(|transfer| {
@@ -51,6 +76,37 @@ pub fn lanes(release: &Release, ranked: &[RankedSource<'_>]) -> Vec<LaneEntry> {
         });
     }
 
+    // Sources disagree: the best-quality copy and the most complete one are not the same, so only the user can say
+    // which is meant (8.3). Release-level, because the choice is between whole folders.
+    if crate::search::is_contested(ranked, &release.tracks) {
+        entries.push(LaneEntry {
+            lane: Lane::Contested,
+            track: None,
+        });
+    }
+
+    // A short album: the release has a tracklist and some wanted track is neither filed nor unticked, yet at least one
+    // wanted track *is* filed. That is the difference between "partly here" and "not started", and only the former is
+    // an incomplete album. Saying it any other way would put every unstarted release in this lane.
+    let filed_count = release
+        .tracks
+        .iter()
+        .filter(|track| track.outcome.is_filed())
+        .count();
+    if filed_count > 0
+        && release.tracklist_fetched
+        && release.wanted_missing().next().is_some()
+        && !cannot_file
+    {
+        entries.push(LaneEntry {
+            lane: Lane::IncompleteAlbum,
+            track: None,
+        });
+    }
+
+    // The search stopped: a `last_search` with nothing found and the engine not ready is indistinguishable from "no
+    // match", so this lane reads the failure the app actually records — a track whose retries are spent *and* whose
+    // last search found nothing, which is what `RetriesExhausted` writes before the release search.
     for (index, track) in release.tracks.iter().enumerate() {
         if !track.wanted || matches!(track.outcome, TrackOutcome::Filed { .. }) {
             continue;
@@ -67,6 +123,14 @@ pub fn lanes(release: &Release, ranked: &[RankedSource<'_>]) -> Vec<LaneEntry> {
                 track: Some(track.position.clone()),
             });
         }
+        // Out of retries: the budget is spent and nothing arrived. The app searched the release once more, so this is
+        // the point where it genuinely stops trying and asks.
+        if track.retry.is_some_and(|retry| retry.exhausted()) {
+            entries.push(LaneEntry {
+                lane: Lane::OutOfRetries,
+                track: Some(track.position.clone()),
+            });
+        }
         let searched_enough = track
             .hunt
             .is_some_and(|hunt| hunt.misses >= crate::TrackHunt::ROUNDS_BEFORE_NEEDS_YOU);
@@ -76,6 +140,15 @@ pub fn lanes(release: &Release, ranked: &[RankedSource<'_>]) -> Vec<LaneEntry> {
                 track: Some(track.position.clone()),
             });
         }
+    }
+
+    // The search stopped: a job that could not run leaves a failed search job, which is the only record that says
+    // "nothing was learned" rather than "nothing was there".
+    if search_failed {
+        entries.push(LaneEntry {
+            lane: Lane::SearchStopped,
+            track: None,
+        });
     }
 
     entries
@@ -163,7 +236,11 @@ mod tests {
         let mut release = hunting().build().unwrap();
         release.sources.push(mp3("lossy"));
 
-        let entries = lanes(&release, &ranked(&release, Some(crate::QualityTier::Flac)));
+        let entries = lanes(
+            &release,
+            &ranked(&release, Some(crate::QualityTier::Flac)),
+            false,
+        );
 
         assert_eq!(
             entries,
@@ -182,7 +259,12 @@ mod tests {
         release.sources.push(flac("lossless"));
 
         assert!(
-            lanes(&release, &ranked(&release, Some(crate::QualityTier::Flac))).is_empty(),
+            lanes(
+                &release,
+                &ranked(&release, Some(crate::QualityTier::Flac)),
+                false
+            )
+            .is_empty(),
             "a good copy is a download, not a decision"
         );
     }
@@ -195,7 +277,7 @@ mod tests {
             next_try_at: crate::values::Timestamp(1),
         });
 
-        let entries = lanes(&release, &ranked(&release, None));
+        let entries = lanes(&release, &ranked(&release, None), false);
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].lane, Lane::NotFoundYet);
@@ -218,9 +300,182 @@ mod tests {
             state: TransferState::Failed(FailureReason::LibraryWrite),
         });
         // A failed transfer on a wanted track is allowed: the hunt keeps it missing.
-        let entries = lanes(&release, &ranked(&release, None));
+        let entries = lanes(&release, &ranked(&release, None), false);
         assert_eq!(entries[0].lane, Lane::CantFile);
         assert_eq!(badge_count(&entries), 1);
+    }
+
+    #[test]
+    fn contested_folders_ask_the_user_to_choose() {
+        // The shape `is_contested` is defined for, and the one the rank goldens pin: **no tracklist**, so the peer
+        // median decides completeness. A short FLAC then ranks top by tier while a fuller MP3 holds more, which is the
+        // trade-off only the user can settle. With a tracklist, coverage outranks tier and the fuller copy simply wins,
+        // so there is nothing to ask.
+        let mut release = ReleaseBuilder::new(ReleaseId(1)).build().unwrap();
+        let file = |peer: &str, n: usize, extension: &str| SourceFile {
+            path: format!("Music\\{peer}\\Album\\{n}.{extension}"),
+            size: if extension == "mp3" {
+                9_600_000
+            } else {
+                30_000_000
+            },
+            extension: extension.into(),
+            bit_rate: (extension == "mp3").then_some(320),
+            bit_depth: (extension != "mp3").then_some(16),
+            sample_rate: Some(44_100),
+            length_secs: Some(180),
+        };
+        release.sources.push(Source {
+            peer: "flac-short".into(),
+            directory: "Music\\flac-short\\Album".into(),
+            files: vec![file("flac-short", 1, "flac")],
+            ..flac("flac-short")
+        });
+        release.sources.push(Source {
+            peer: "mp3-full".into(),
+            directory: "Music\\mp3-full\\Album".into(),
+            files: (1..=7).map(|n| file("mp3-full", n, "mp3")).collect(),
+            ..mp3("mp3-full")
+        });
+
+        let entries = lanes(&release, &ranked(&release, None), false);
+
+        assert!(
+            entries.iter().any(|entry| entry.lane == Lane::Contested),
+            "a short better copy next to a fuller worse one is a choice: {entries:?}"
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.lane == Lane::Contested && entry.track.is_none()),
+            "the choice is between whole folders, so the lane is release-level"
+        );
+    }
+
+    #[test]
+    fn one_clear_best_copy_is_not_contested() {
+        let mut release = hunting().build().unwrap();
+        release.sources.push(flac("lossless"));
+
+        let entries = lanes(&release, &ranked(&release, None), false);
+
+        assert!(
+            !entries.iter().any(|entry| entry.lane == Lane::Contested),
+            "a single good folder asks nothing: {entries:?}"
+        );
+    }
+
+    #[test]
+    fn a_partly_filed_album_is_incomplete_and_an_unstarted_one_is_not() {
+        let partly = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1", "A2"])
+            .filed("A1", crate::values::FileId(1))
+            .build()
+            .unwrap();
+        let entries = lanes(&partly, &ranked(&partly, None), false);
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.lane == Lane::IncompleteAlbum),
+            "one of two tracks filed is a short album: {entries:?}"
+        );
+
+        // Nothing filed yet: that is a hunt to start, not an album to finish.
+        let unstarted = hunting().build().unwrap();
+        let entries = lanes(&unstarted, &ranked(&unstarted, None), false);
+        assert!(
+            !entries
+                .iter()
+                .any(|entry| entry.lane == Lane::IncompleteAlbum),
+            "an unstarted album is not incomplete: {entries:?}"
+        );
+    }
+
+    #[test]
+    fn a_track_out_of_retries_asks_at_once() {
+        let mut release = hunting().build().unwrap();
+        release.tracks[0].retry = Some(crate::TrackRetry {
+            attempts: crate::TrackRetry::MAX_ATTEMPTS,
+            next_try_at: None,
+        });
+
+        let entries = lanes(&release, &ranked(&release, None), false);
+
+        assert!(
+            entries.iter().any(|entry| entry.lane == Lane::OutOfRetries),
+            "a spent retry budget asks for a person: {entries:?}"
+        );
+        assert_eq!(badge_count(&entries), 1);
+    }
+
+    #[test]
+    fn a_track_still_retrying_is_not_out_of_retries() {
+        let mut release = hunting().build().unwrap();
+        release.tracks[0].retry = Some(crate::TrackRetry {
+            attempts: 2,
+            next_try_at: Some(crate::values::Timestamp(9_999)),
+        });
+
+        let entries = lanes(&release, &ranked(&release, None), false);
+
+        assert!(
+            !entries.iter().any(|entry| entry.lane == Lane::OutOfRetries),
+            "the app is still handling it: {entries:?}"
+        );
+    }
+
+    #[test]
+    fn a_search_that_found_nothing_is_information_not_a_stopped_search() {
+        use crate::source::LastSearch;
+
+        // The search ran and the peers had nothing. `found: 0` says exactly that, so it must not be read as a failure:
+        // a stopped search is a job that could not run, and only the store knows that.
+        let mut release = hunting().build().unwrap();
+        release.last_search = Some(LastSearch {
+            at: crate::values::Timestamp(1_000),
+            query: "artist album".into(),
+            found: 0,
+        });
+
+        let entries = lanes(&release, &ranked(&release, None), false);
+
+        assert!(
+            !entries
+                .iter()
+                .any(|entry| entry.lane == Lane::SearchStopped),
+            "a search that ran and found nothing is not stopped: {entries:?}"
+        );
+    }
+
+    #[test]
+    fn a_search_job_that_could_not_run_is_a_stopped_search() {
+        // The store reports the failed job; the domain only has to say where it goes and that it rings the badge.
+        let release = hunting().build().unwrap();
+
+        let entries = lanes(&release, &ranked(&release, None), true);
+
+        assert_eq!(
+            entries,
+            [LaneEntry {
+                lane: Lane::SearchStopped,
+                track: None
+            }],
+            "the choice is about the whole release, so it names no track"
+        );
+        assert_eq!(badge_count(&entries), 1, "a person has to look at it");
+    }
+
+    #[test]
+    fn the_lanes_are_ordered_by_what_leaving_them_costs() {
+        // Ord on the enum is the list order the page shows: broken and blocking first, information last.
+        assert!(Lane::CantFile < Lane::Contested);
+        assert!(Lane::Contested < Lane::OutOfRetries);
+        assert!(Lane::OutOfRetries < Lane::UnderYourFloor);
+        assert!(Lane::UnderYourFloor < Lane::NotFoundYet);
+        assert!(
+            !Lane::NotFoundYet.counts_toward_badge(),
+            "the only lane that is information rather than a decision"
+        );
     }
 
     #[test]
@@ -232,7 +487,14 @@ mod tests {
             .unwrap();
         let mut filed = filed;
         filed.sources.push(mp3("lossy"));
-        assert!(lanes(&filed, &ranked(&filed, Some(crate::QualityTier::Flac))).is_empty());
+        assert!(
+            lanes(
+                &filed,
+                &ranked(&filed, Some(crate::QualityTier::Flac)),
+                false
+            )
+            .is_empty()
+        );
 
         let mut unticked = ReleaseBuilder::new(ReleaseId(1))
             .tracks(&["A1"])
@@ -243,7 +505,8 @@ mod tests {
         assert!(
             lanes(
                 &unticked,
-                &ranked(&unticked, Some(crate::QualityTier::Flac))
+                &ranked(&unticked, Some(crate::QualityTier::Flac)),
+                false
             )
             .is_empty()
         );

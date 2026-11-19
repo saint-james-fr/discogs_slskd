@@ -107,6 +107,7 @@ const facetCounts = (rows: ReleaseRow[], total: number) => {
     scopes: countBy((row) => row.scope),
     statuses: countBy((row) => row.status),
     genres: [{ value: "Electronic", count: total }],
+    styles: [{ value: "IDM", count: total }],
     decades: [{ value: { kind: "of" as const, start: 2000 }, count: total }],
   };
 };
@@ -129,6 +130,10 @@ export const needsYouEmpty: NeedsYouView = {
   rows: [],
   badge: 0,
   cantFile: 0,
+  contested: 0,
+  incompleteAlbum: 0,
+  outOfRetries: 0,
+  searchStopped: 0,
   underYourFloor: 0,
   notFoundYet: 0,
 };

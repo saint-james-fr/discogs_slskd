@@ -53,6 +53,14 @@ bindings_fresh() {
 }
 
 if $rust; then
+  # Soft guard: full DWARF + opt-level-2 deps once ballooned target/debug past 80G.
+  if [[ -d target ]]; then
+    target_kb="$(du -sk target 2>/dev/null | awk '{print $1}')"
+    if [[ "${target_kb:-0}" -gt $((15 * 1024 * 1024)) ]]; then
+      target_gb=$((target_kb / 1024 / 1024))
+      echo "⚠ target/ is ${target_gb}G (budget 15G). Run \`just clean\` — next check rebuilds."
+    fi
+  fi
   step "rustfmt" cargo fmt --all --check
   step "clippy" cargo clippy --workspace --all-targets --all-features --message-format short --quiet -- -D warnings
   # --all-features turns scratch on, which compiles out the real adapters (keychain, HttpDiscogs wiring).

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
@@ -10,7 +10,7 @@ const view = (overrides: Partial<NeedsYouView> = {}): NeedsYouView => ({
   ...overrides,
 });
 
-it("lists each lane that has something, with its count and what it means", async () => {
+it("gives each lane its own address, its own title and its own count", async () => {
   mockApp({
     getNeedsYou: () =>
       view({
@@ -36,29 +36,29 @@ it("lists each lane that has something, with its count and what it means", async
         notFoundYet: 1,
       }),
   });
-  await renderApp("/needs-you");
+  const { router } = await renderApp("/needs-you");
 
-  const tabs = await screen.findAllByRole("tab");
-  const text = (tab: HTMLElement, selector: string) => {
-    const cell = tab.querySelector(selector);
-    return cell === null ? "" : cell.textContent.trim();
-  };
-  expect(tabs.map((tab) => [text(tab, ".pill"), text(tab, ".lane-count")])).toEqual([
-    ["Under your floor", "2"],
-    ["Not found yet", "1"],
+  // The first lane with work in it is where a bare `/needs-you` lands, and the address says so.
+  await waitFor(() => {
+    expect(router.currentRoute.value.params.lane).toBe("under_your_floor");
+  });
+  expect(await screen.findByRole("heading", { name: "Under your floor" })).toBeTruthy();
+
+  const lanes = within(screen.getByRole("navigation", { name: "Lanes" })).getAllByRole("link");
+  expect(lanes.map((lane) => lane.textContent.replace(/\s+/g, ""))).toEqual([
+    "Underyourfloor2",
+    "Searched,nomatch1",
   ]);
+  expect(lanes[0]?.getAttribute("aria-current")).toBe("page");
 
-  // The first lane with something is open, and it says what it means and which tracks.
-  const open = screen.getByRole("tab", { selected: true });
-  expect(open.textContent).toContain("Under your floor");
-  expect(screen.getByText(/Hunting goes on in the background/)).toBeTruthy();
+  // The lane's list names the tracks that put the release there.
   const rows = within(screen.getByRole("list", { name: "Under your floor" })).getAllByRole("listitem");
   expect(rows).toHaveLength(1);
   expect(rows[0]?.textContent).toContain("Broadcast — Tender Buttons");
   expect(rows[0]?.textContent).toContain("2 tracks: A2, B1");
 });
 
-it("switches lanes, and says when a lane does not ring the badge", async () => {
+it("opens a named lane straight from the address, and says when it does not ring the badge", async () => {
   mockApp({
     getNeedsYou: () =>
       view({
@@ -81,16 +81,25 @@ it("switches lanes, and says when a lane does not ring the badge", async () => {
         notFoundYet: 1,
       }),
   });
-  await renderApp("/needs-you");
+  const { router } = await renderApp("/needs-you/not_found_yet");
 
-  await userEvent.click(await screen.findByRole("tab", { name: /Not found yet/ }));
+  // A linked lane is the point: the palette, Help and a bookmark all point at one.
+  await waitFor(() => {
+    expect(router.currentRoute.value.params.lane).toBe("not_found_yet");
+  });
+  expect(await screen.findByRole("heading", { name: "Searched, no match" })).toBeTruthy();
+  // The lane's own explanation, plus the note that this one does not ring the badge.
+  const why = await screen.findByText(/keeps trying, less and less often/);
+  expect(why.textContent).toContain("Not counted in the badge.");
 
-  expect(screen.getByText(/keeps trying, less and less often/)).toBeTruthy();
-  expect(screen.getByText("Not counted in the badge.")).toBeTruthy();
-  expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Not found yet");
+  // The rail has a leaf for the same lane; this clicks the page's own tab.
+  const tabs = within(screen.getByRole("navigation", { name: "Lanes" }));
+  await userEvent.click(tabs.getByRole("link", { name: /Under your floor/ }));
+  expect(router.currentRoute.value.params.lane).toBe("under_your_floor");
+  expect(await screen.findByRole("heading", { name: "Under your floor" })).toBeTruthy();
 });
 
-it("shows only the badge count in the header, since that is what asks for a decision", async () => {
+it("gives an empty lane the lane's own words rather than a generic line", async () => {
   mockApp({
     getNeedsYou: () =>
       view({
@@ -104,13 +113,13 @@ it("shows only the badge count in the header, since that is what asks for a deci
         ],
         badge: 1,
         cantFile: 1,
-        notFoundYet: 4,
       }),
   });
-  await renderApp("/needs-you");
+  await renderApp("/needs-you/contested");
 
-  await screen.findByText("1 decision");
-  expect(screen.getByRole("tab", { name: /Can't file/ })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Sources disagree" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Nothing to compare" })).toBeTruthy();
+  expect(screen.getByText(/No release is waiting on you to choose between two sources/)).toBeTruthy();
 });
 
 it("says so when nothing needs a person", async () => {
@@ -118,5 +127,5 @@ it("says so when nothing needs a person", async () => {
   await renderApp("/needs-you");
 
   expect(await screen.findByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
-  expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  expect(screen.queryByRole("navigation", { name: "Lanes" })).toBeNull();
 });

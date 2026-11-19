@@ -81,6 +81,9 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
 
+  /* Small caps labels (the rail's branch heads, a settings divider) need a touch of tracking to stay legible. */
+  --tracking-caps: 0.02em;
+
   /* Spacing: a 4px grid with the 2px and 6px steps macOS controls use. */
   --space-2xs: 2px;
   --space-xs: 4px;

@@ -72,6 +72,8 @@ impl AutoScope {
             include_wantlist: preferences.auto_include_wantlist,
             status: self.status.map(StatusName::status),
             genre: self.genre.clone(),
+            // The auto scope is deliberately the library's coarse vocabulary: automation picks genres, not styles.
+            style: None,
             decade: if self.unknown_decade {
                 Some(Decade::Unknown)
             } else {

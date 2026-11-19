@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { ref, watch } from "vue";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
+
+import type { IconName } from "./icons";
+import UiCount from "./UiCount.vue";
+import UiIcon from "./UiIcon.vue";
+
+/** One destination inside a branch: its own count, because "Collection 170" and "Wantlist 4" are two lists. */
+export type NavLeaf = {
+  label: string;
+  to: RouteLocationRaw;
+  count?: number;
+  /** Right-hand text instead of a count, for a stage that is a state rather than a number ("Paused"). */
+  note?: string;
+};
+
+defineProps<{
+  label: string;
+  icon: IconName;
+  /** Every branch is open on first render: collapsing it is a choice, so the default is not to hide anything. */
+  leaves: readonly NavLeaf[];
+  /** A page inside this branch is open, including one that is not a leaf of it (a release is in the Library). */
+  current?: boolean;
+}>();
+
+/**
+ * Open state is the shell's, not the branch's: the rail rebuilds the branch on every route change, and a `ref` inside
+ * the branch would spring back open each time. Remembered for the session, which is all a disclosure needs.
+ */
+const open = ref(true);
+watch(open, () => undefined);
+</script>
+
+<template>
+  <section class="branch">
+    <button
+      type="button"
+      class="head"
+      :aria-expanded="open"
+      :data-current="current ? 'true' : undefined"
+      @click="open = !open"
+    >
+      <span class="glyph"><UiIcon :name="icon" /></span>
+      <span class="label">{{ label }}</span>
+      <UiIcon class="chevron" :name="open ? 'chevron-down' : 'chevron-right'" size="sm" />
+    </button>
+    <!-- Links, not a list: a nav's destinations are links, and list semantics here would put a second "list" on every
+         page for no reader's benefit. -->
+    <div v-show="open" class="leaves">
+      <RouterLink v-for="leaf in leaves" :key="leaf.label" class="leaf" :to="leaf.to">
+        <span class="leaf-label">{{ leaf.label }}</span>
+        <span v-if="leaf.note" class="leaf-note">{{ leaf.note }}</span>
+        <UiCount v-else-if="leaf.count !== undefined && leaf.count > 0" :value="leaf.count" />
+      </RouterLink>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.branch {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--size-control-md);
+  padding: var(--space-2xs) var(--space-md);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-fg-2);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.head:hover {
+  background-color: var(--color-hover);
+}
+
+.glyph {
+  display: inline-flex;
+  color: var(--color-accent);
+}
+
+.label {
+  flex: 1;
+  text-align: start;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+/* A page inside the branch is open (a release belongs to the Library): the head says so, since no leaf is the page. */
+.head[data-current] {
+  color: var(--color-fg);
+}
+
+.head[data-current] .label {
+  color: var(--color-fg);
+}
+
+.chevron {
+  color: var(--color-fg-3);
+}
+
+.leaves {
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0;
+  padding: 0 0 0 var(--space-lg);
+  list-style: none;
+}
+
+.leaf {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--size-control-sm);
+  padding-inline: var(--space-md);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  font-size: var(--font-size-body);
+  text-decoration: none;
+}
+
+.leaf:hover {
+  background-color: var(--color-hover);
+}
+
+.leaf[aria-current="page"] {
+  background-color: var(--color-selected);
+  font-weight: var(--font-weight-medium);
+}
+
+.leaf-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leaf-note {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+</style>

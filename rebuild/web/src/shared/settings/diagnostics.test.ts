@@ -85,7 +85,7 @@ it("lists the doctor's checks and the jobs, and saves a bundle", async () => {
     }),
     writeDiagnostics,
   });
-  await renderApp("/diagnostics");
+  await renderApp("/settings?section=diagnostics");
 
   // The verdict is visible without reading the list.
   expect(await screen.findByText("Needs a look")).toBeTruthy();
@@ -111,7 +111,7 @@ it("says a healthy store passes every check", async () => {
       jobs: [],
     }),
   });
-  await renderApp("/diagnostics");
+  await renderApp("/settings?section=diagnostics");
 
   expect(await screen.findByText("Healthy")).toBeTruthy();
   expect(screen.getByText(/Every check passes/)).toBeTruthy();
@@ -143,7 +143,7 @@ it("shows what the app is doing right now, then what it has been doing", async (
       ],
     }),
   });
-  await renderApp("/diagnostics");
+  await renderApp("/settings?section=diagnostics");
 
   const live = await screen.findByRole("region", { name: "Right now" });
   // The counters arrive with the query, so wait for the line rather than reading the first render.
@@ -168,7 +168,7 @@ it("shows what the app is doing right now, then what it has been doing", async (
 
 it("says nothing is running rather than showing zeroes", async () => {
   mockApp();
-  await renderApp("/diagnostics");
+  await renderApp("/settings?section=diagnostics");
 
   const live = await screen.findByRole("region", { name: "Right now" });
   expect(within(live).getByText("Nothing is running.")).toBeTruthy();

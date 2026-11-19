@@ -74,6 +74,7 @@ pub fn builder() -> Builder<Wry> {
             release::download_tracks,
             release::search_track_now,
             release::hunt_matching,
+            release::hunt_selected,
             needs_you::get_needs_you,
             manual::search_discogs,
             manual::keep_manual_release,

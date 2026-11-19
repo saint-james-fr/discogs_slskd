@@ -7,6 +7,7 @@ import { releaseStatus } from "@/shared/release-status";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiSummaryStrip, { type SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
 
 const stats = useQuery({
   queryKey: ["statistics"] as const,
@@ -48,6 +49,23 @@ const share = (value: number) => {
   const total = view.value?.accounting.total ?? 0;
   return total === 0 ? "0%" : `${String(Math.round((value / total) * 100))}%`;
 };
+
+/**
+ * The reference's hero row: four big numbers that answer "how is the collection doing" before any list. This app has
+ * the same numbers as the accounting buckets below; the strip is the glance, the list is the exact reading.
+ */
+const hero = computed((): SummaryCell[] => {
+  const accounting = view.value?.accounting;
+  if (!accounting) {
+    return [];
+  }
+  return [
+    { label: "In library", value: accounting.inLibrary, icon: "album", tone: "ok" },
+    { label: "Never hunted", value: accounting.notHunted, icon: "search", tone: "warn" },
+    { label: "Waiting on you", value: accounting.waitingOnYou, icon: "alert", tone: "bad" },
+    { label: "Working now", value: accounting.working, icon: "activity", tone: "accent" },
+  ];
+});
 </script>
 
 <template>
@@ -64,6 +82,8 @@ const share = (value: number) => {
       body="The app's store did not answer."
     />
     <template v-else-if="view">
+      <!-- The glance first: four numbers that answer "how is the collection doing" before any list. -->
+      <UiSummaryStrip :cells="hero" />
       <h2 id="accounting-title">Where every release is</h2>
       <ul class="buckets" aria-labelledby="accounting-title">
         <li v-for="bucket in buckets" :key="bucket.label" :data-tone="bucket.tone">

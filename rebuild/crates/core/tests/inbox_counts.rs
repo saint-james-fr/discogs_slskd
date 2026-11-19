@@ -106,6 +106,59 @@ fn the_badge_counts_what_the_lanes_list() {
     assert_eq!(entries.len(), 2, "the complete release asks for nothing");
 }
 
+/// The store, not the domain, decides whether a search "failed": it is the job row that says so, and a search that
+/// ran and found nothing must not be mistaken for one that could not run.
+#[test]
+fn a_failed_search_job_puts_the_release_in_search_stopped() {
+    let never_found = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .hunting(Timestamp(0))
+        .build()
+        .unwrap();
+
+    let conn = store(vec![never_found]);
+    // A search job that gave up, as `queue::finish` leaves it when every attempt failed.
+    conn.execute(
+        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, state, run_after,
+                           attempts, max_attempts, last_error)
+         VALUES ('release_search', 1, '{}', 'user', 0, 'search', 'failed', 0, 3, 3, 'engine unreachable')",
+        [],
+    )
+    .unwrap();
+
+    let entries = needs_you(&conn).unwrap();
+    let lanes: Vec<Lane> = entries[0].lanes.iter().map(|entry| entry.lane).collect();
+    assert!(
+        lanes.contains(&Lane::SearchStopped),
+        "a failed search job is a stopped search: {lanes:?}"
+    );
+    assert_eq!(needs_you_counts(&entries).search_stopped, 1);
+}
+
+#[test]
+fn a_search_that_ran_and_found_nothing_is_not_search_stopped() {
+    let mut never_found = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .hunting(Timestamp(0))
+        .build()
+        .unwrap();
+    // Listed under "searched, no match" — the informational lane — with no failed job behind it.
+    never_found.tracks[0].hunt = Some(TrackHunt {
+        misses: TrackHunt::ROUNDS_BEFORE_NEEDS_YOU,
+        next_try_at: Timestamp(1),
+    });
+
+    let conn = store(vec![never_found]);
+    let entries = needs_you(&conn).unwrap();
+    let lanes: Vec<Lane> = entries[0].lanes.iter().map(|entry| entry.lane).collect();
+    assert_eq!(
+        lanes,
+        [Lane::NotFoundYet],
+        "nothing failed, so nothing is stopped"
+    );
+    assert_eq!(needs_you_counts(&entries).search_stopped, 0);
+}
+
 #[test]
 fn a_release_with_nothing_missing_is_not_listed() {
     let complete = ReleaseBuilder::new(ReleaseId(1))

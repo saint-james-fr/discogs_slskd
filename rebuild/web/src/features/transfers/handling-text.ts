@@ -25,5 +25,5 @@ export const nextTryLine = (at: number, now: number = Date.now()) => {
   return `next try in ${String(Math.round(hours / 24))} days`;
 };
 
-/** What the section says when it is empty, which is the normal state. */
+/** What the page says when it is empty, which is the normal state. */
 export const HANDLING_EMPTY = "Nothing is being retried. A failed download waits here between attempts.";

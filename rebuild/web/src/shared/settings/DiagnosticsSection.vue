@@ -5,7 +5,6 @@ import { computed } from "vue";
 import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
-import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
@@ -34,17 +33,19 @@ const saveError = computed(() => {
 </script>
 
 <template>
-  <section class="diagnostics" aria-labelledby="diagnostics-title" :aria-busy="diagnostics.isPending.value">
-    <UiPageHeader title="Diagnostics" title-id="diagnostics-title">
-      <template v-if="view" #status>
-        <UiPill :tone="view.ok ? 'ok' : 'bad'">{{ view.ok ? "Healthy" : "Needs a look" }}</UiPill>
-      </template>
-      <template #actions>
-        <UiButton icon="download" :busy="save.isPending.value" @click="save.mutate()">
-          Save a bundle
-        </UiButton>
-      </template>
-    </UiPageHeader>
+  <section
+    class="section diagnostics"
+    aria-labelledby="diagnostics-title"
+    :aria-busy="diagnostics.isPending.value"
+  >
+    <h2 id="diagnostics-title">Diagnostics</h2>
+    <p class="note">What every layer reports, and a bundle you can attach to a report.</p>
+    <div class="head-actions">
+      <UiPill v-if="view" :tone="view.ok ? 'ok' : 'bad'">{{ view.ok ? "Healthy" : "Needs a look" }}</UiPill>
+      <UiButton icon="download" size="sm" :busy="save.isPending.value" @click="save.mutate()">
+        Save a bundle
+      </UiButton>
+    </div>
     <p v-if="saveLine" role="status">{{ saveLine }}</p>
     <p v-if="saveError" role="alert">{{ saveError }}</p>
     <UiSkeleton v-if="diagnostics.isPending.value" shape="text" :lines="4" />
@@ -59,7 +60,7 @@ const saveError = computed(() => {
     <LiveActivity />
 
     <template v-if="view">
-      <h2 id="checks-title">Checks</h2>
+      <h3 id="checks-title">Checks</h3>
       <ul class="checks" aria-labelledby="checks-title">
         <li v-for="check in view.checks" :key="check.name" :data-ok="check.ok ? 'true' : undefined">
           <UiPill :tone="check.ok ? 'ok' : 'bad'">{{ check.ok ? "OK" : "Attention" }}</UiPill>
@@ -71,7 +72,7 @@ const saveError = computed(() => {
         Every check passes, so the pages can trust what the store says.
       </p>
 
-      <h2 id="jobs-title">Jobs</h2>
+      <h3 id="jobs-title">Jobs</h3>
       <p v-if="view.jobs.length === 0" class="note">Nothing is queued or failed.</p>
       <ul v-else class="jobs" aria-labelledby="jobs-title">
         <li v-for="(job, index) in view.jobs" :key="`${job.kind}-${String(index)}`">
@@ -93,6 +94,13 @@ const saveError = computed(() => {
   display: grid;
   gap: var(--space-md);
   align-content: start;
+}
+
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
 }
 
 .checks,

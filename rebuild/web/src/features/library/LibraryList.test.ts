@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -18,7 +18,7 @@ const rows = () => {
     title: cellText(item, ".rec-title"),
     // The state cell is a pill plus an optional detail line; read them apart so "Hunting" and "Search queued"
     // can't run together into one unreadable string.
-    pill: cellText(item, ".state .pill"),
+    pill: cellText(item, ".state .state-line"),
     detail: cellText(item, ".state .state-detail"),
     action: cellText(item, ".act button"),
   }));
@@ -28,7 +28,7 @@ it("lists releases with their status", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   await renderApp("/library");
 
-  expect(await screen.findByText(/Tender Buttons/)).toBeTruthy();
+  expect(await screen.findByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
   expect(rows()).toEqual([
     {
       title: "Broadcast — Tender Buttons",
@@ -103,10 +103,17 @@ it("offers one action per row that matches its status", async () => {
   });
   await renderApp("/library");
 
-  await screen.findByText(/Haha Sound/);
+  await screen.findByRole("link", { name: /Haha Sound/ });
   expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download best", ""]);
 
-  await userEvent.click(screen.getByRole("button", { name: "Hunt" }));
+  // Scoped to the rows: the rail's own branch heads are buttons too, and "Hunt" is one of them.
+  const rowActions = () => within(screen.getByRole("list", { name: "Library" })).getAllByRole("button");
+  const hunt = rowActions().find((button) => button.textContent.trim() === "Hunt");
+  expect(hunt).toBeTruthy();
+  if (!hunt) {
+    return;
+  }
+  await userEvent.click(hunt);
   expect(huntRelease).toHaveBeenCalledWith({ releaseId: 1 });
 
   await userEvent.click(screen.getByRole("button", { name: "Download best" }));
@@ -131,6 +138,7 @@ it("offers facet counts and asks for what the user picks", async () => {
             { value: "Jazz", count: 2 },
             { value: "Rock", count: 1 },
           ],
+          styles: [{ value: "Bop", count: 2 }],
           decades: [{ value: { kind: "unknown" }, count: 3 }],
         },
       };
@@ -159,7 +167,8 @@ it("keeps the filters in the address, so Back undoes the last one", async () => 
   mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   const { router } = await renderApp("/library?status=hunting");
 
-  expect((await screen.findByRole<HTMLSelectElement>("combobox", { name: "Status" })).value).toBe("hunting");
+  // Status is a tab row, not a dropdown: the chosen one is pressed.
+  expect((await screen.findByRole("button", { name: /Hunting/ })).getAttribute("aria-pressed")).toBe("true");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Genre" }), "Electronic (1)");
   await waitFor(() => {
     expect(router.currentRoute.value.query).toEqual({ status: "hunting", genre: "Electronic" });
@@ -291,7 +300,7 @@ it("won't bulk hunt from stale facet counts while a new filter is loading", asyn
 
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (6)");
 
-  const hunt = await screen.findByRole<HTMLButtonElement>("button", { name: "Hunt 99 not hunted" });
+  const hunt = await screen.findByRole<HTMLButtonElement>("button", { name: "Hunt all matching · 99" });
   await waitFor(() => {
     expect(hunt.disabled).toBe(true);
   });
@@ -323,7 +332,7 @@ it("shows when a release's search waits or runs", async () => {
   });
   await renderApp("/library");
 
-  await screen.findByText(/Haha Sound/);
+  await screen.findByRole("link", { name: /Haha Sound/ });
   expect(rows().map((release) => [release.pill, release.detail])).toEqual([
     ["Hunting", "Search queued"],
     ["Hunting", "Searching Soulseek…"],
@@ -353,7 +362,7 @@ it("hunts every not-hunted release under the filters at once", async () => {
   });
   await renderApp("/library?genre=Jazz&page=2");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Hunt 4 not hunted" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt all matching · 4" }));
 
   expect((await screen.findByText("Started 4 hunts.")).getAttribute("role")).toBe("status");
   expect(requests).toHaveLength(1);
@@ -375,7 +384,7 @@ it("offers no bulk hunt when the status filter shows releases already hunted", a
   });
   await renderApp("/library?status=hunting");
 
-  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Nothing to hunt here" });
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Hunt all matching · 0" });
   expect(button.disabled).toBe(true);
 });
 

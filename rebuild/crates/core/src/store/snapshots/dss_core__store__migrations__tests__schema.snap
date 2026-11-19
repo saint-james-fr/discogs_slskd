@@ -19,6 +19,8 @@ CREATE INDEX release_genres_by_release ON release_genres (release_id);
 
 CREATE INDEX release_history_by_release ON release_history (release_id, at);
 
+CREATE INDEX release_styles_by_release ON release_styles (release_id);
+
 CREATE INDEX releases_by_added ON releases (added_at IS NULL, added_at DESC, artist COLLATE NOCASE, id);
 
 CREATE INDEX releases_by_artist ON releases (artist COLLATE NOCASE, title COLLATE NOCASE, id);
@@ -84,6 +86,12 @@ CREATE TABLE release_history (
     at         INTEGER NOT NULL,
     entry      TEXT NOT NULL
 ) STRICT;
+
+CREATE TABLE release_styles (
+    style      TEXT NOT NULL,
+    release_id INTEGER NOT NULL REFERENCES releases (id) ON DELETE CASCADE,
+    PRIMARY KEY (style, release_id)
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE releases (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,

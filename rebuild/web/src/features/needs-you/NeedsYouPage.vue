@@ -1,61 +1,78 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { computed, watch } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 
 import { needsYouQuery } from "@/app/queries";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
-import { lanes, type LaneName, presentLanes, rowsForLane, trackLine } from "./lane-text";
+import {
+  countForLane,
+  defaultLane,
+  isLaneName,
+  lanes,
+  type LaneName,
+  presentLanes,
+  rowsForLane,
+  trackLine,
+} from "./lane-text";
 
+const props = defineProps<{
+  /** The lane the address names; `undefined` for `/needs-you`, which lands on the first lane with work in it. */
+  lane?: string;
+}>();
+
+const router = useRouter();
 const needsYou = useQuery(needsYouQuery);
 const view = computed(() => needsYou.data.value);
 
-/** The open tab. Kept out of the address: this is a page you clear, not one you link to a lane of. */
-const chosen = ref<LaneName | null>(null);
-
-const tabs = computed(() => (view.value ? presentLanes(view.value) : []));
-
-/** The open lane, or the first one that has anything in it. */
+/**
+ * One lane per address, as the reference app has it: a lane is a list you work through and come back to, so it needs
+ * a URL the palette, Help and a bookmark can all point at. An address naming no lane (`/needs-you`, or a lane that
+ * does not exist) is replaced by the first lane that has anything in it.
+ */
 const current = computed((): LaneName | null => {
-  const available = tabs.value;
-  if (available.length === 0) {
-    return null;
+  const named = props.lane;
+  if (named !== undefined && isLaneName(named)) {
+    return named;
   }
-  const first = available[0];
-  if (chosen.value !== null && available.includes(chosen.value)) {
-    return chosen.value;
-  }
-  return first ?? null;
+  return view.value ? defaultLane(view.value) : null;
 });
 
-const countFor = (lane: LaneName) => {
-  const current = view.value;
-  if (!current) {
-    return 0;
-  }
-  switch (lane) {
-    case "cant_file":
-      return current.cantFile;
-    case "under_your_floor":
-      return current.underYourFloor;
-    case "not_found_yet":
-      return current.notFoundYet;
-  }
-};
+watch(
+  [current, () => props.lane],
+  ([lane]) => {
+    if (lane === null) {
+      return;
+    }
+    if (lane !== props.lane) {
+      void router.replace({ name: "needs-you", params: { lane } });
+    }
+  },
+  { immediate: true },
+);
+
+/** The lanes offered as links: every lane that has something, plus the one being read so its own empty state shows. */
+const tabs = computed((): LaneName[] => {
+  const present = view.value ? presentLanes(view.value) : [];
+  const lane = current.value;
+  return lane !== null && !present.includes(lane) ? [...present, lane] : present;
+});
 
 const rows = computed(() => (view.value && current.value ? rowsForLane(view.value, current.value) : []));
 
-const empty = computed(() => view.value !== undefined && view.value.rows.length === 0);
+const info = computed(() => (current.value ? lanes[current.value] : null));
+
+/** Only a library with nothing in it at all is "nothing needs you"; an empty lane says what empty means here. */
+const libraryIsEmpty = computed(() => view.value !== undefined && view.value.rows.length === 0);
 </script>
 
 <template>
   <section class="needs-you" aria-labelledby="needs-you-title" :aria-busy="needsYou.isPending.value">
-    <UiPageHeader title="Needs you" title-id="needs-you-title">
+    <UiPageHeader :title="info?.label ?? 'Needs you'" title-id="needs-you-title">
       <template v-if="view && view.badge > 0" #status>
         {{ view.badge }} {{ view.badge === 1 ? "decision" : "decisions" }}
       </template>
@@ -69,49 +86,45 @@ const empty = computed(() => view.value !== undefined && view.value.rows.length 
       body="The app's store did not answer. Restart the app; if it happens again, the log says why."
     />
     <UiEmptyState
-      v-else-if="empty"
+      v-else-if="libraryIsEmpty"
       icon="check"
       title="Nothing needs you"
       body="Failures the app can retry stay in the library; only decisions land here."
     />
-    <template v-else-if="view">
-      <!-- One tab per lane that has something, each saying what it means before listing rows. -->
-      <div class="lane-tabs" role="tablist" aria-label="Lanes">
-        <button
-          v-for="lane in tabs"
-          :key="lane"
-          type="button"
-          role="tab"
+    <template v-else-if="view && current && info">
+      <!-- One link per lane that has something. Each is its own address, so Back, a bookmark and the palette all work. -->
+      <nav class="lane-tabs" aria-label="Lanes">
+        <RouterLink
+          v-for="tab in tabs"
+          :key="tab"
           class="lane-tab"
-          :aria-selected="current === lane"
-          :data-selected="current === lane ? 'true' : undefined"
-          @click="chosen = lane"
+          :to="{ name: 'needs-you', params: { lane: tab } }"
+          :aria-current="current === tab ? 'page' : undefined"
         >
-          <UiPill :tone="lanes[lane].tone">{{ lanes[lane].label }}</UiPill>
-          <span class="lane-count">{{ countFor(lane) }}</span>
-        </button>
-      </div>
-      <template v-if="current">
-        <p class="lane-why">
-          {{ lanes[current].why }}
-          <span v-if="!lanes[current].badge" class="lane-quiet">Not counted in the badge.</span>
-        </p>
-        <ul class="lane-rows" :aria-label="lanes[current].label">
-          <li v-for="row in rows" :key="`${row.release}-${row.tracks.join('-')}`">
-            <RouterLink class="row" :to="{ name: 'release', params: { id: row.release } }">
-              <span class="rec">
-                <span class="rec-title"
-                  ><strong>{{ row.artist }}</strong> — {{ row.title }}</span
-                >
-                <span v-if="trackLine(row)" class="rec-meta">{{ trackLine(row) }}</span>
-              </span>
-              <span class="act">
-                <UiButton size="sm" variant="plain">Open</UiButton>
-              </span>
-            </RouterLink>
-          </li>
-        </ul>
-      </template>
+          <span class="lane-label">{{ lanes[tab].label }}</span>
+          <span class="lane-count">{{ countForLane(view, tab) }}</span>
+        </RouterLink>
+      </nav>
+      <p class="lane-why">
+        {{ info.why }}
+        <span v-if="!info.badge" class="lane-quiet">Not counted in the badge.</span>
+      </p>
+      <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
+      <ul v-else class="lane-rows" :aria-label="info.label">
+        <li v-for="row in rows" :key="`${String(row.release)}-${row.tracks.join('-')}`">
+          <RouterLink class="row" :to="{ name: 'release', params: { id: row.release } }">
+            <span class="rec">
+              <span class="rec-title"
+                ><strong>{{ row.artist }}</strong> — {{ row.title }}</span
+              >
+              <span v-if="trackLine(row)" class="rec-meta">{{ trackLine(row) }}</span>
+            </span>
+            <span class="act">
+              <UiButton size="sm" variant="plain">Open</UiButton>
+            </span>
+          </RouterLink>
+        </li>
+      </ul>
     </template>
   </section>
 </template>
@@ -125,7 +138,7 @@ const empty = computed(() => view.value !== undefined && view.value.rows.length 
 .lane-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
 }
 
 .lane-tab {
@@ -133,15 +146,19 @@ const empty = computed(() => view.value !== undefined && view.value.rows.length 
   align-items: center;
   gap: var(--space-xs);
   padding: var(--space-2xs) var(--space-sm);
-  border: 0;
   border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+  color: var(--color-fg-2);
+  text-decoration: none;
 }
 
-.lane-tab[data-selected] {
+.lane-tab:hover {
   background: var(--color-hover);
+}
+
+.lane-tab[aria-current="page"] {
+  background: var(--color-selected);
+  color: var(--color-fg);
+  font-weight: var(--font-weight-medium);
 }
 
 .lane-count {

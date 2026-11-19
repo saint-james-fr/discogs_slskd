@@ -313,7 +313,9 @@ const huntLine = computed(() => {
     :aria-busy="release.isPending.value"
   >
     <div class="back">
-      <UiButton variant="plain" size="sm" icon="chevron-left" @click="backToLibrary">Library</UiButton>
+      <UiButton variant="plain" size="sm" icon="chevron-left" @click="backToLibrary"
+        >Back to Library</UiButton
+      >
     </div>
     <UiSkeleton v-if="release.isPending.value" shape="text" :lines="6" />
     <UiEmptyState

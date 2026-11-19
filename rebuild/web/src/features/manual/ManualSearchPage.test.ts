@@ -40,7 +40,7 @@ it("asks Soulseek with the typed words and keeps the pick", async () => {
     listReleases: () => ({
       rows: [],
       total: 0,
-      facets: { scopes: [], statuses: [], genres: [], decades: [] },
+      facets: { scopes: [], statuses: [], genres: [], styles: [], decades: [] },
     }),
   });
   await renderApp("/search");

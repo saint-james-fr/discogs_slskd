@@ -26,6 +26,13 @@ export const commands = {
 	searchTrackNow: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_track_now", { releaseId, position }, options),
 	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
+	/**
+	 *  "Hunt these": the releases the user ticked in the list. Returns how many hunts started.
+	 * 
+	 *  A selected set is not a filter: the user picked rows, so the same command must work when the filter has changed or
+	 *  the rows are scattered across pages. Each id is decided on its own state, so one already hunted is skipped.
+	 */
+	huntSelected: (releaseIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_selected", { releaseIds }, options),
 	/**  Everything that asks for a person. */
 	getNeedsYou: (options?: InvokeOptions) => __TAURI_INVOKE<NeedsYouView>("get_needs_you", undefined, options),
 	/**  Releases Discogs matches for these words, best first. */
@@ -295,6 +302,8 @@ export type FacetsDto = {
 	scopes: Count<ScopeDto>[],
 	statuses: Count<StatusDto>[],
 	genres: Count<string>[],
+	/**  The finer Discogs axis, most common first: what the chip row in the reference app filters by. */
+	styles: Count<string>[],
 	decades: Count<DecadeDto>[],
 };
 
@@ -331,7 +340,10 @@ export type JobRowDto = {
 
 /**  One lane entry: the release, why it is here, and the track when the reason is about one. */
 export type LaneDto = {
-	/**  `cant_file`, `under_your_floor` or `not_found_yet`. */
+	/**
+	 *  One of the seven lane names: `cant_file`, `contested`, `incomplete_album`, `out_of_retries`,
+	 *  `search_stopped`, `under_your_floor`, `not_found_yet`.
+	 */
 	lane: string,
 	track: string | null,
 };
@@ -360,6 +372,7 @@ export type ListRequest = {
 	scope: ScopeDto | null,
 	status: StatusDto | null,
 	genre: string | null,
+	style: string | null,
 	decade: DecadeDto | null,
 	letter: LetterDto | null,
 	text: string | null,
@@ -404,12 +417,16 @@ export type NeedsYouRow = {
 	lanes: LaneDto[],
 };
 
-/**  The badge counts and the lanes, from one read of the same entries. */
+/**  The badge counts and the lanes, from one read of the same entries. One count per lane, and the badge. */
 export type NeedsYouView = {
 	rows: NeedsYouRow[],
 	/**  Counts toward the sidebar badge: a decision waits. */
 	badge: number,
 	cantFile: number,
+	contested: number,
+	incompleteAlbum: number,
+	outOfRetries: number,
+	searchStopped: number,
 	underYourFloor: number,
 	/**  Information only: listed, but the app keeps hunting. */
 	notFoundYet: number,
@@ -568,7 +585,7 @@ export type SettingsDto = {
 
 export type SeverityDto = "ok" | "pending" | "fail";
 
-export type SortDto = "artist" | "title" | "year" | "added";
+export type SortDto = "artist" | "title" | "year" | "added" | "searched";
 
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
 export type SourceCheckDto = "clean" | "unverified" | "suspect";
@@ -684,6 +701,7 @@ export type MockCommandHandlers = {
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
+    huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
     keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
@@ -759,6 +777,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
+            case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
             case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);

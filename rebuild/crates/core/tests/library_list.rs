@@ -20,31 +20,53 @@ fn catalog(artist: &str, title: &str, year: Option<u16>, genres: &[&str]) -> Cat
     }
 }
 
+/// The same, with Discogs styles: the finer axis the library filters by.
+fn styled(
+    artist: &str,
+    title: &str,
+    year: Option<u16>,
+    genres: &[&str],
+    styles: &[&str],
+) -> Catalog {
+    Catalog {
+        styles: styles.iter().map(|style| (*style).to_owned()).collect(),
+        ..catalog(artist, title, year, genres)
+    }
+}
+
 fn library() -> Connection {
     let releases: Vec<Release> = vec![
         ReleaseBuilder::new(ReleaseId(1))
-            .catalog(catalog(
+            .catalog(styled(
                 "Broadcast",
                 "Tender Buttons",
                 Some(2005),
                 &["Electronic"],
+                &["IDM"],
             ))
             .added_at(Timestamp(3))
             .tracks(&["1", "2"])
             .build(),
         ReleaseBuilder::new(ReleaseId(2))
-            .catalog(catalog(
+            .catalog(styled(
                 "Stereolab",
                 "Dots and Loops",
                 Some(1997),
                 &["Electronic", "Rock"],
+                &["Post Rock", "IDM"],
             ))
             .added_at(Timestamp(1))
             .tracks(&["A1"])
             .filed("A1", FileId(1))
             .build(),
         ReleaseBuilder::new(ReleaseId(3))
-            .catalog(catalog("Pram", "Helium", Some(1995), &["Rock"]))
+            .catalog(styled(
+                "Pram",
+                "Helium",
+                Some(1995),
+                &["Rock"],
+                &["Post Rock"],
+            ))
             .scope(Scope::Wantlist)
             .added_at(Timestamp(2))
             .tracks(&["1"])
@@ -347,6 +369,71 @@ fn status_and_decade_facets_each_ignore_only_their_own_filter() {
     );
     assert_eq!(page.facets.scopes, []);
     assert_eq!(page.facets.genres, Vec::<(String, u32)>::new());
+}
+
+#[test]
+fn the_style_facet_is_the_finer_axis_and_ignores_only_the_style_filter() {
+    let conn = library();
+    // "IDM" is on two releases, "Post Rock" on two: the counts are releases, most common first.
+    let whole = list_releases(&conn, &query()).unwrap();
+    assert_eq!(
+        whole.facets.styles,
+        [("IDM".to_owned(), 2), ("Post Rock".to_owned(), 2)],
+        "the style facet lists both, alphabetically when tied"
+    );
+
+    let filtered = list_releases(
+        &conn,
+        &ListQuery {
+            style: Some("IDM".into()),
+            ..query()
+        },
+    )
+    .unwrap();
+    assert_eq!(filtered.total, 2, "Tender Buttons and Dots and Loops");
+    assert_eq!(
+        filtered.facets.styles,
+        [("IDM".to_owned(), 2), ("Post Rock".to_owned(), 2)],
+        "the style facet ignores the style filter, so other styles stay clickable"
+    );
+    assert_eq!(
+        filtered.facets.genres,
+        [("Electronic".to_owned(), 2), ("Rock".to_owned(), 1)],
+        "the genre facet is narrowed by the style, which is what the counts mean"
+    );
+}
+
+#[test]
+fn sorting_by_last_searched_puts_the_never_searched_last() {
+    let conn = library();
+    // Two releases searched, one of them more recently than the other; the rest never.
+    conn.execute(
+        "UPDATE releases SET last_search_at = 300, last_search_query = 'a', last_search_found = 0 WHERE id = 2",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE releases SET last_search_at = 900, last_search_query = 'b', last_search_found = 3 WHERE id = 4",
+        [],
+    )
+    .unwrap();
+
+    let sorted = titles(
+        &conn,
+        &ListQuery {
+            sort: SortKey::Searched,
+            ..query()
+        },
+    );
+    assert_eq!(
+        &sorted[..2],
+        ["Myth Takes", "Dots and Loops"],
+        "most recently searched first"
+    );
+    assert!(
+        !sorted[2..].contains(&"Myth Takes".to_owned()),
+        "then the ones never searched, in artist order"
+    );
 }
 
 #[test]

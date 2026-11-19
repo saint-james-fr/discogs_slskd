@@ -396,6 +396,23 @@ pub(super) async fn hunt_matching(
     Ok(app.hunt_matching(list_query(request)?).await?)
 }
 
+/// "Hunt these": the releases the user ticked in the list. Returns how many hunts started.
+///
+/// A selected set is not a filter: the user picked rows, so the same command must work when the filter has changed or
+/// the rows are scattered across pages. Each id is decided on its own state, so one already hunted is skipped.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn hunt_selected(
+    app: State<'_, App>,
+    release_ids: Vec<u32>,
+) -> Result<u32, CommandError> {
+    let ids = release_ids
+        .into_iter()
+        .map(|id| ReleaseId(i64::from(id)))
+        .collect();
+    Ok(app.hunt_ids(ids).await?)
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"

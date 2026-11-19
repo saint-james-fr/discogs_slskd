@@ -64,6 +64,7 @@ pub(super) enum SortDto {
     Title,
     Year,
     Added,
+    Searched,
 }
 
 /// `start` names the decade by its first year: 1990 is 1990–1999.
@@ -88,6 +89,7 @@ pub(super) struct ListRequest {
     pub scope: Option<ScopeDto>,
     pub status: Option<StatusDto>,
     pub genre: Option<String>,
+    pub style: Option<String>,
     pub decade: Option<DecadeDto>,
     pub letter: Option<LetterDto>,
     pub text: Option<String>,
@@ -111,6 +113,8 @@ pub(super) struct FacetsDto {
     pub scopes: Vec<Count<ScopeDto>>,
     pub statuses: Vec<Count<StatusDto>>,
     pub genres: Vec<Count<String>>,
+    /// The finer Discogs axis, most common first: what the chip row in the reference app filters by.
+    pub styles: Vec<Count<String>>,
     pub decades: Vec<Count<DecadeDto>>,
 }
 
@@ -162,6 +166,7 @@ pub(super) fn list_query(request: ListRequest) -> Result<ListQuery, CommandError
         include_wantlist: false,
         status: request.status.map(status_from_dto),
         genre: request.genre,
+        style: request.style,
         decade,
         letter,
         text: request.text,
@@ -170,6 +175,7 @@ pub(super) fn list_query(request: ListRequest) -> Result<ListQuery, CommandError
             SortDto::Title => SortKey::Title,
             SortDto::Year => SortKey::Year,
             SortDto::Added => SortKey::Added,
+            SortDto::Searched => SortKey::Searched,
         },
         offset: request.offset,
         limit: request.limit,
@@ -181,6 +187,7 @@ fn library_page(page: ListPage) -> Result<LibraryPage, CommandError> {
         scopes,
         statuses,
         genres,
+        styles,
         decades,
     } = page.facets;
     Ok(LibraryPage {
@@ -194,6 +201,7 @@ fn library_page(page: ListPage) -> Result<LibraryPage, CommandError> {
             scopes: counts(scopes, scope_dto),
             statuses: counts(statuses, status_dto),
             genres: counts(genres, |genre| genre),
+            styles: counts(styles, |style| style),
             decades: counts(decades, |decade| match decade {
                 Decade::Of(start) => DecadeDto::Of { start },
                 Decade::Unknown => DecadeDto::Unknown,
@@ -285,6 +293,7 @@ mod tests {
             scope: None,
             status: None,
             genre: None,
+            style: None,
             decade,
             letter: None,
             text: None,

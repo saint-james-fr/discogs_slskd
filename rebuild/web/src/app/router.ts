@@ -3,15 +3,16 @@ import { nextTick } from "vue";
 import { createRouter, type RouterHistory } from "vue-router";
 
 import AutoPage from "@/features/auto/AutoPage.vue";
-import DiagnosticsPage from "@/features/diagnostics/DiagnosticsPage.vue";
 import StatisticsPage from "@/features/diagnostics/StatisticsPage.vue";
 import HelpPage from "@/features/help/HelpPage.vue";
 import SettingsPage from "@/features/settings/SettingsPage.vue";
 import LibraryList from "@/features/library/LibraryList.vue";
+import WantlistPage from "@/features/library/WantlistPage.vue";
 import ManualSearchPage from "@/features/manual/ManualSearchPage.vue";
 import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
 import SetupPage from "@/features/onboarding/SetupPage.vue";
 import ReleasePage from "@/features/release/ReleasePage.vue";
+import HandlingPage from "@/features/transfers/HandlingPage.vue";
 import TransfersPage from "@/features/transfers/TransfersPage.vue";
 
 import AppShell from "./AppShell.vue";
@@ -33,6 +34,9 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
         children: [
           { path: "", redirect: { name: "library" } },
           { path: "library", name: "library", component: LibraryList },
+          // The wantlist is its own page and its own URL, not a filter on the Collection: the same list in a
+          // different scope, so Back, forward and a bookmark all treat it as a destination.
+          { path: "wantlist", name: "wantlist", component: WantlistPage },
           {
             path: "release/:id(\\d+)",
             name: "release",
@@ -40,11 +44,19 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
             props: (route) => ({ releaseId: Number(route.params.id) }),
           },
           { path: "transfers", name: "transfers", component: TransfersPage },
-          { path: "needs-you", name: "needs-you", component: NeedsYouPage },
+          { path: "handling", name: "handling", component: HandlingPage },
+          // One lane per address, as the reference app has it: `/needs-you` lands on the first lane with work in it.
+          {
+            path: "needs-you/:lane?",
+            name: "needs-you",
+            component: NeedsYouPage,
+            props: (route) => ({ lane: route.params.lane }),
+          },
           { path: "auto", name: "auto", component: AutoPage },
           { path: "search", name: "manual-search", component: ManualSearchPage },
           { path: "statistics", name: "statistics", component: StatisticsPage },
-          { path: "diagnostics", name: "diagnostics", component: DiagnosticsPage },
+          // Diagnostics is a Settings section, as in the draft; the old address still lands somewhere useful.
+          { path: "diagnostics", redirect: { name: "settings", query: { section: "diagnostics" } } },
           { path: "help", name: "help", component: HelpPage },
           { path: "settings", name: "settings", component: SettingsPage },
         ],

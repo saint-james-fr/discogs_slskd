@@ -17,7 +17,7 @@ it("reads the library before changing anything", async () => {
   const findDuplicates = vi.fn(() => [{ title: "Paper Girl", release: 1, copies: 2 }]);
   const retagAndRename = vi.fn(() => renameReport());
   mockApp({ getSettings: () => onboarded, findDuplicates, retagAndRename });
-  await renderApp("/settings");
+  await renderApp("/settings?section=tools");
 
   // Nothing runs until asked: the page is a set of actions, not a pass.
   expect(findDuplicates).not.toHaveBeenCalled();
@@ -32,7 +32,7 @@ it("reads the library before changing anything", async () => {
 it("offers a dry run before renaming, and says what it would do", async () => {
   const retagAndRename = vi.fn(() => renameReport());
   mockApp({ getSettings: () => onboarded, retagAndRename });
-  await renderApp("/settings");
+  await renderApp("/settings?section=tools");
 
   await userEvent.click(await screen.findByRole("button", { name: "Dry run" }));
 
@@ -48,7 +48,7 @@ it("offers a dry run before renaming, and says what it would do", async () => {
 it("renames only when the user asks for it", async () => {
   const retagAndRename = vi.fn(() => renameReport({ moved: 3 }));
   mockApp({ getSettings: () => onboarded, retagAndRename });
-  await renderApp("/settings");
+  await renderApp("/settings?section=tools");
 
   await userEvent.click(await screen.findByRole("button", { name: /Rename/ }));
 
@@ -62,7 +62,7 @@ it("renames only when the user asks for it", async () => {
 it("repaints the store after the user moved the library folder", async () => {
   const repointLibraryRoot = vi.fn(() => 42);
   mockApp({ getSettings: () => onboarded, repointLibraryRoot });
-  await renderApp("/settings");
+  await renderApp("/settings?section=tools");
 
   await userEvent.type(await screen.findByRole("textbox", { name: "Old root" }), "/old/lib");
   await userEvent.type(screen.getByRole("textbox", { name: "New root" }), "/new/lib");
@@ -78,7 +78,7 @@ it("repaints the store after the user moved the library folder", async () => {
 it("edits the auto scope on a copy, and saves only when asked", async () => {
   const saveAutoScope = vi.fn(() => onboarded);
   mockApp({ getSettings: () => onboarded, saveAutoScope });
-  await renderApp("/settings");
+  await renderApp("/settings?section=scope");
 
   expect(await screen.findByText("Every release in the collection.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Edit the filter" }));
@@ -92,38 +92,62 @@ it("edits the auto scope on a copy, and saves only when asked", async () => {
   });
 });
 
-it("orders its sections the way the Electron page does, connections first", async () => {
+it("offers one section at a time from a vertical subnav, with Advanced marked off", async () => {
   mockApp({ getSettings: () => onboarded });
   await renderApp("/settings");
 
-  const page = await screen.findByRole("region", { name: "Settings" });
-  // Connections reads its table once, so wait for it before reading the page's headings.
-  await within(page).findByRole("region", { name: "Connections" });
-  const headings = within(page)
-    .getAllByRole("heading", { level: 2 })
-    .map((heading) => heading.textContent.trim());
+  const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+  const items = within(nav).getAllByRole("button");
 
   // The draft's order (docs/research/drafts/07-settings.html): what the app is connected to, the collection, how hard
-  // it tries, what counts as good, then where files go. The danger zone closes the page.
-  const order = ["Connections", "Discogs", "Soulseek", "Hunting rules", "Quality"];
-  const positions = order.map((title) => headings.indexOf(title));
-  expect(
-    positions.every((at) => at >= 0),
-    `missing a section: ${headings.join(", ")}`,
-  ).toBe(true);
-  expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  expect(headings.at(-1)).toBe("Danger zone");
+  // it tries, what counts as good, where files go, then the two that can break things under `Advanced`.
+  expect(items.map((item) => item.textContent.trim())).toEqual([
+    "Connections",
+    "Discogs",
+    "Soulseek",
+    "Hunting rules",
+    "Quality",
+    "Folders",
+    "Auto scope",
+    "Library tools",
+    "Diagnostics",
+    "Danger zone",
+  ]);
+  expect(within(nav).getByText("Advanced")).toBeTruthy();
+  expect(items[0]?.getAttribute("aria-current")).toBe("page");
+
+  // One section visible, not a stack: the whole point compared with the reference's wrapped tab rows.
+  const settings = screen.getByRole("region", { name: "Settings" });
+  await within(settings).findByRole("region", { name: "Connections" });
+  expect(within(settings).getAllByRole("heading", { level: 2 })).toHaveLength(1);
+
+  const qualityTab = within(nav).getByRole("button", { name: "Quality" });
+  await userEvent.click(qualityTab);
+  expect(await screen.findByRole("region", { name: "Quality" })).toBeTruthy();
+  expect(within(settings).queryByRole("region", { name: "Connections" })).toBeNull();
+});
+
+it("puts Diagnostics inside settings rather than in the rail", async () => {
+  mockApp({ getSettings: () => onboarded });
+  const { router } = await renderApp("/settings?section=diagnostics");
+
+  // The address the old rail link used still lands on the section, so a bookmark is not a dead end.
+  expect(await screen.findByRole("region", { name: "Diagnostics" })).toBeTruthy();
+  const nav = screen.getByRole("navigation", { name: "Settings sections" });
+  expect(within(nav).getByRole("button", { name: "Diagnostics" }).getAttribute("aria-current")).toBe("page");
+  expect(router.currentRoute.value.name).toBe("settings");
 });
 
 it("keeps quality apart from the automation switches", async () => {
   mockApp({ getSettings: () => onboarded });
-  await renderApp("/settings");
+  const { router } = await renderApp("/settings?section=quality");
 
   const quality = await screen.findByRole("region", { name: "Quality" });
   expect(within(quality).getByRole("combobox", { name: "Lowest quality to download" })).toBeTruthy();
   // A stage switch is a hunting rule, not a quality setting: the two sections the draft keeps apart stay apart.
   expect(within(quality).queryByRole("switch")).toBeNull();
 
-  const hunting = screen.getByRole("region", { name: "Hunting rules" });
+  await router.push("/settings?section=hunting");
+  const hunting = await screen.findByRole("region", { name: "Hunting rules" });
   expect(within(hunting).getByRole("switch", { name: /Search for wanted releases/ })).toBeTruthy();
 });

@@ -14,6 +14,10 @@ fix:
     cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged --quiet -- -D warnings || true
     cd web && pnpm -s fix
 
+# Drop target/ (debug deps + incremental). Rebuilds on the next check.
+clean:
+    cargo clean
+
 # Run tests matching a filter (Rust and web).
 test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}

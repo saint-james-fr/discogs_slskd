@@ -13,6 +13,7 @@ Design docs (read before a non-trivial change): `../docs/brainstorms/2026-11-17-
 just check          # the commit gate: fmt, clippy -D warnings, nextest, boundaries, deny, machete, vue-tsc, lint, vitest, sizes
 just check-changed  # same, limited to the Rust or web side you touched (the Cursor stop hook runs this)
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
+just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # one test or a group, Rust and web
 just scenario <n>   # one World scenario with its release timeline
 just scratch        # isolated app with fakes and its own data dir (from M0-U7)
@@ -20,6 +21,9 @@ just scratch        # isolated app with fakes and its own data dir (from M0-U7)
 ```
 
 Node 26 (`nvm use 26`), pnpm in `web/`. Rust is pinned by `rust-toolchain.toml`.
+
+`target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
+`opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.
 
 ## Invariants
 

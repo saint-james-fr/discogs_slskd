@@ -9,6 +9,8 @@ export type LibraryFilters = {
   scope: ScopeDto | null;
   status: StatusDto | null;
   genre: string | null;
+  /** The finer Discogs axis ("House", "IDM"), which is the facet a collector filters by. */
+  style: string | null;
   decade: DecadeDto | null;
   letter: LetterDto | null;
   text: string;
@@ -27,12 +29,13 @@ export const STATUSES = [
   "nothing_wanted",
   "no_tracks",
 ] as const satisfies readonly StatusDto[];
-export const SORTS = ["artist", "title", "year", "added"] as const satisfies readonly SortDto[];
+export const SORTS = ["artist", "title", "year", "added", "searched"] as const satisfies readonly SortDto[];
 
 export const DEFAULT_FILTERS: LibraryFilters = {
   scope: null,
   status: null,
   genre: null,
+  style: null,
   decade: null,
   letter: null,
   text: "",
@@ -74,6 +77,7 @@ export const parseLibraryQuery = (query: LocationQuery): LibraryFilters => {
     scope: oneOf(SCOPES, single(query.scope)),
     status: oneOf(STATUSES, single(query.status)),
     genre: single(query.genre) || null,
+    style: single(query.style) || null,
     decade: parseDecade(single(query.decade)),
     letter: parseLetter(single(query.letter)),
     text: single(query.q) ?? "",
@@ -87,6 +91,7 @@ export const libraryQuery = (filters: LibraryFilters): LocationQueryRaw => {
   if (filters.scope) query.scope = filters.scope;
   if (filters.status) query.status = filters.status;
   if (filters.genre) query.genre = filters.genre;
+  if (filters.style) query.style = filters.style;
   if (filters.decade) query.decade = decadeParam(filters.decade);
   if (filters.letter) query.letter = letterParam(filters.letter);
   if (filters.text) query.q = filters.text;
@@ -99,6 +104,7 @@ export const listRequest = (filters: LibraryFilters): ListRequest => ({
   scope: filters.scope,
   status: filters.status,
   genre: filters.genre,
+  style: filters.style,
   decade: filters.decade,
   letter: filters.letter,
   text: filters.text.trim() || null,
@@ -111,6 +117,7 @@ export const isFiltered = (filters: LibraryFilters) =>
   filters.scope !== null ||
   filters.status !== null ||
   filters.genre !== null ||
+  filters.style !== null ||
   filters.decade !== null ||
   filters.letter !== null ||
   filters.text.trim() !== "";

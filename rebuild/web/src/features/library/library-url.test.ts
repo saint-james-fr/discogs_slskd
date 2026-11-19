@@ -6,6 +6,7 @@ import {
   libraryQuery,
   listRequest,
   parseLibraryQuery,
+  SORTS,
 } from "./library-url";
 
 it("round-trips every filter through the address", () => {
@@ -13,6 +14,7 @@ it("round-trips every filter through the address", () => {
     scope: "wantlist",
     status: "hunting",
     genre: "Funk / Soul",
+    style: "Soul",
     decade: { kind: "of", start: 1990 },
     letter: { kind: "alpha", letter: "B" },
     text: "tender buttons",
@@ -57,4 +59,10 @@ it("turns the page number into an offset and blank text into no search", () => {
   expect(request.offset).toBe(100);
   expect(request.limit).toBe(100);
   expect(request.text).toBeNull();
+});
+
+it("offers the two reference sort keys the store already has columns for", () => {
+  // "Last searched" is how you find what the app gave up on; "added" is the Discogs date, not the filing date.
+  expect(SORTS).toContain("added");
+  expect(SORTS).toContain("searched");
 });

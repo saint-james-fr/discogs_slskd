@@ -20,6 +20,8 @@ pub struct ListQuery {
     pub include_wantlist: bool,
     pub status: Option<ReleaseStatus>,
     pub genre: Option<String>,
+    /// The finer Discogs axis: "House", "IDM". A release can carry several.
+    pub style: Option<String>,
     pub decade: Option<Decade>,
     pub letter: Option<Letter>,
     /// Words matched as prefixes against artist and title, accents ignored.
@@ -38,6 +40,8 @@ pub enum SortKey {
     Year,
     /// Most recently added to Discogs first.
     Added,
+    /// Most recently searched first, never-searched last: how you find what the app gave up on.
+    Searched,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,6 +84,8 @@ pub struct Facets {
     pub statuses: Vec<(ReleaseStatus, u32)>,
     /// Most common first.
     pub genres: Vec<(String, u32)>,
+    /// Most common first, beside the genres: the axis a collector filters by.
+    pub styles: Vec<(String, u32)>,
     /// Oldest first, unknown last.
     pub decades: Vec<(Decade, u32)>,
 }
@@ -89,6 +95,7 @@ enum Dimension {
     Scope,
     Status,
     Genre,
+    Style,
     Decade,
 }
 
@@ -129,6 +136,7 @@ pub fn list_releases(conn: &Connection, query: &ListQuery) -> Result<ListPage, S
                 cell.status
             }),
             genres: genres(conn, query)?,
+            styles: styles(conn, query)?,
             decades: decades.into_iter().collect(),
         },
     })
@@ -418,14 +426,31 @@ fn tally<K: Copy + PartialEq>(
 }
 
 fn genres(conn: &Connection, query: &ListQuery) -> Result<Vec<(String, u32)>, StoreError> {
-    let filter = Filter::of(query, &[Dimension::Genre]);
+    facet_values(conn, query, "release_genres", "genre", Dimension::Genre)
+}
+
+fn styles(conn: &Connection, query: &ListQuery) -> Result<Vec<(String, u32)>, StoreError> {
+    facet_values(conn, query, "release_styles", "style", Dimension::Style)
+}
+
+/// Counts per value of a many-to-many facet table, under every filter but its own, most common first. Both tables are
+/// shaped the same way, so the SQL is written once: the table and column names are literals from the two callers.
+fn facet_values(
+    conn: &Connection,
+    query: &ListQuery,
+    table: &'static str,
+    column: &'static str,
+    dimension: Dimension,
+) -> Result<Vec<(String, u32)>, StoreError> {
+    let filter = Filter::of(query, &[dimension]);
     let sql = if filter.clauses.is_empty() {
-        "SELECT genre, count(*) FROM release_genres GROUP BY genre ORDER BY count(*) DESC, genre"
-            .to_owned()
+        format!(
+            "SELECT {column}, count(*) FROM {table} GROUP BY {column} ORDER BY count(*) DESC, {column}"
+        )
     } else {
         format!(
-            "SELECT g.genre, count(*) FROM release_genres g JOIN releases r ON r.id = g.release_id {}
-             GROUP BY g.genre ORDER BY count(*) DESC, g.genre",
+            "SELECT f.{column}, count(*) FROM {table} f JOIN releases r ON r.id = f.release_id {}
+             GROUP BY f.{column} ORDER BY count(*) DESC, f.{column}",
             filter.where_clause()
         )
     };
@@ -444,6 +469,9 @@ const fn order_by(sort: SortKey) -> &'static str {
         SortKey::Title => "r.title COLLATE NOCASE, r.artist COLLATE NOCASE, r.id",
         SortKey::Year => "r.year IS NULL, r.year DESC, r.artist COLLATE NOCASE, r.id",
         SortKey::Added => "r.added_at IS NULL, r.added_at DESC, r.artist COLLATE NOCASE, r.id",
+        SortKey::Searched => {
+            "r.last_search_at IS NULL, r.last_search_at DESC, r.artist COLLATE NOCASE, r.id"
+        }
     }
 }
 
@@ -489,6 +517,12 @@ impl Filter {
             filter.add(
                 "r.id IN (SELECT release_id FROM release_genres WHERE genre = ?)",
                 [Param::Text(genre.clone())],
+            );
+        }
+        if let Some(style) = query.style.as_ref().filter(|_| keep(Dimension::Style)) {
+            filter.add(
+                "r.id IN (SELECT release_id FROM release_styles WHERE style = ?)",
+                [Param::Text(style.clone())],
             );
         }
         match query.decade.filter(|_| keep(Dimension::Decade)) {

@@ -1,0 +1,311 @@
+/**
+ * Browser harness for the UI audit: renders any page of the rebuild with seeded data, no Tauri.
+ *
+ * `mockCommands` installs handlers through Tauri's `mockIPC`, which only needs `window.__TAURI_INTERNALS__` — plain
+ * JS, so the real components, routes and query layer all run unchanged in a browser. That is the point: what this
+ * renders is what the app renders, not an approximation of it.
+ *
+ * Dev-only. It is a separate HTML entry (`audit.html`) that the bundler never includes in the app, because nothing in
+ * `main.ts` imports it.
+ *
+ * Usage: http://127.0.0.1:5274/audit.html#/library, /settings, /release/7, /transfers, ...
+ */
+import { VueQueryPlugin } from "@tanstack/vue-query";
+import { createApp } from "vue";
+import { createWebHashHistory } from "vue-router";
+
+import App from "@/app/App.vue";
+import { bridgeNotices } from "@/app/notices";
+import { createQueryClient } from "@/app/queries";
+import { createAppRouter } from "@/app/router";
+import { onboarded, page, row } from "@/app/testing";
+import type { ReleaseRow, ReleaseView, TrackRow } from "@/shared/ipc";
+import { mockCommands } from "@/shared/ipc/testing";
+import "./shared/ui/tokens.css";
+import "./shared/ui/base.css";
+
+/**
+ * A collection with enough shape to judge a screen by: several artists and years, three statuses, a wantlist row, and
+ * an "Other" release, so every facet has something in it and the list fills a window.
+ */
+const artists = [
+  ["2000 Black", "Make It Hard", 2015],
+  ["Broadcast", "Tender Buttons", 2005],
+  ["Broadcast", "The Noise Made by People", 2000],
+  ["Burial", "Untrue", 2007],
+  ["Theo Parrish", "Ugly Edits Vol. 3", 2011],
+  ["Larry Heard", "Sceneries Not Songs", 1992],
+  ["Moodymann", "Silentintroduction", 1997],
+  ["Nuyorican Soul", "Nuyorican Soul", 1997],
+  ["Stereolab", "Dots and Loops", 1997],
+  ["Stereolab", "Emperor Tomato Ketchup", 1996],
+  ["Kerri Chandler", "Bigga Mix", 1994],
+  ["Innerzone Orchestra", "Programmed", 1999],
+];
+
+const statuses = ["not_hunted", "hunting", "candidates_found", "transferring", "complete"] as const;
+
+const seededRows = (): ReleaseRow[] =>
+  artists.map(([artist, title, year], index) =>
+    row({
+      id: index + 1,
+      artist: String(artist),
+      title: String(title),
+      year: Number(year),
+      scope: index === 9 ? "wantlist" : index === 11 ? "other" : "collection",
+      status: statuses[index % statuses.length] ?? "not_hunted",
+      hunting: index % statuses.length === 1,
+      wanted: 3 + (index % 9),
+      filed: index % statuses.length === 4 ? 3 + (index % 9) : 0,
+    }),
+  );
+
+const seededPage = () => page(seededRows(), seededRows().length);
+
+const track = (position: string, title: string, overrides: Partial<TrackRow> = {}): TrackRow => ({
+  position,
+  title,
+  durationSeconds: 200,
+  wanted: true,
+  filed: false,
+  huntMisses: null,
+  nextSearchAt: null,
+  retryAttempts: null,
+  nextRetryAt: null,
+  ...overrides,
+});
+
+/** One release with a mixed tracklist, so the release page shows every per-track state at once. */
+const releaseView = (id: number): ReleaseView => {
+  const found = seededRows().find((each) => each.id === id) ?? seededRows()[0];
+  return {
+    release: found ?? row(),
+    genres: ["Electronic", "House"],
+    styles: ["Deep House", "Techno"],
+    label: "Warp Records",
+    catalogNumber: "WARP 123",
+    format: 'Vinyl, 12", EP',
+    coverUrl: null,
+    discogsUrl: "https://www.discogs.com/release/1001",
+    tracks: [
+      track("A1", "Paper Girl", { filed: true }),
+      track("A2", "Microscopic"),
+      track("B1", "Black Cat", { wanted: false }),
+      track("B2", "Where Youth and Laughter Go", { retryAttempts: 2, nextRetryAt: 1_700_000_900_000 }),
+    ],
+    candidates: [
+      {
+        peer: "vinyl-keeper",
+        directory: "Music\\Broadcast\\Tender Buttons",
+        foundBy: { kind: "release_search" },
+        tier: "flac",
+        check: "clean",
+        flaggedFiles: 0,
+        files: 4,
+        covers: [true, true, true, true],
+        belowFloor: false,
+        partial: false,
+        freeSlot: true,
+        uploadSpeed: 320_000,
+        queueLength: 0,
+        queueBurns: 0,
+      },
+      {
+        peer: "mp3-sharer",
+        directory: "Music\\Broadcast\\Tender Buttons [mp3]",
+        foundBy: { kind: "release_search" },
+        tier: "mp3_320",
+        check: "unverified",
+        flaggedFiles: 1,
+        files: 4,
+        covers: [true, true, false, true],
+        belowFloor: true,
+        partial: false,
+        freeSlot: false,
+        uploadSpeed: 90_000,
+        queueLength: 12,
+        queueBurns: 1,
+      },
+    ],
+    contested: true,
+    comparison: [0, 1],
+    lastSearch: { at: 1_700_000_000_000, query: "broadcast tender buttons", found: 2 },
+    activeTransfers: [
+      {
+        position: "A2",
+        peer: "vinyl-keeper",
+        state: { kind: "in_progress", bytes: 12_000_000 },
+        bytesPerSecond: 2_400_000,
+      },
+    ],
+    timeline: [
+      { kind: "entry", at: 1_700_000_000_000, what: "hunt_started", line: "hunting" },
+      {
+        kind: "entry",
+        at: 1_699_999_000_000,
+        what: "searched",
+        line: 'searched "broadcast tender buttons", 2 found',
+      },
+      { kind: "compacted", at: 1_699_000_000_000, attempts: 4, line: "4 earlier searches" },
+    ],
+  };
+};
+
+mockCommands({
+  getSettings: () => onboarded,
+  getEngineStatus: () => ({
+    ready: true,
+    severity: "ok",
+    detail: "Soulseek is connected and signed in.",
+    listenPort: 50300,
+  }),
+  getNeedsYou: () => ({
+    rows: [
+      {
+        release: 1,
+        artist: "2000 Black",
+        title: "Make It Hard",
+        lanes: [{ lane: "under_your_floor", track: "A1" }],
+      },
+      {
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        lanes: [{ lane: "not_found_yet", track: "B2" }],
+      },
+    ],
+    badge: 1,
+    cantFile: 0,
+    contested: 1,
+    incompleteAlbum: 0,
+    outOfRetries: 0,
+    searchStopped: 0,
+    underYourFloor: 1,
+    notFoundYet: 1,
+  }),
+  getAuto: () => ({
+    searchOn: true,
+    transferOn: false,
+    includeWantlist: false,
+    paused: null,
+    schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
+    hunts: 12,
+    downloads: 4,
+  }),
+  getHandling: () => [
+    {
+      release: 2,
+      artist: "Broadcast",
+      title: "Tender Buttons",
+      track: "B2",
+      attempts: 2,
+      nextTryAt: 1_700_000_900_000,
+    },
+  ],
+  getConnections: () => [
+    { name: "Soulseek engine", link: "ok", detail: "Soulseek is connected and signed in." },
+    { name: "Inbound port", link: "fail", detail: "Connection refused (port 50300)." },
+    { name: "Folders", link: "ok", detail: "Downloads, incomplete and library all readable." },
+  ],
+  getRunning: () => ({ hunts: 2, transfers: 1, autoSearch: true, autoTransfer: false }),
+  getAppInfo: () => ({ version: "0.1.0" }),
+  clearSearchQueue: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
+  cancelAllDownloads: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
+  stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),
+  repointLibraryRoot: () => 0,
+  retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
+  findDuplicates: () => [],
+  listReleases: () => seededPage(),
+  getRelease: ({ releaseId }) => releaseView(releaseId),
+  getStatistics: () => ({
+    accounting: {
+      inLibrary: 998,
+      notHunted: 400,
+      searchedNoMatch: 100,
+      waitingOnYou: 197,
+      working: 0,
+      total: 1695,
+    },
+    funnel: [
+      { status: "complete", count: 998 },
+      { status: "not_hunted", count: 400 },
+      { status: "hunting", count: 100 },
+    ],
+    byScope: [
+      { scope: "collection", count: 1500 },
+      { scope: "wantlist", count: 180 },
+      { scope: "other", count: 15 },
+    ],
+    filedTracks: 12_408,
+    failedTransfers: 4,
+  }),
+  getDiagnostics: () => ({
+    ok: false,
+    checks: [
+      { name: "rollup agrees with tracks", detail: "0 releases disagree", ok: true },
+      { name: "every filed track has a file", detail: "2 filed tracks without a file id", ok: false },
+    ],
+    jobs: [
+      { kind: "release_search", state: "failed", attempts: 5, lastError: "slskd refused" },
+      { kind: "track_search", state: "running", attempts: 1, lastError: null },
+    ],
+  }),
+  getLive: () => ({
+    activity: {
+      searching: 2,
+      waiting: 111,
+      downloading: 3,
+      queuedAtPeer: 9,
+      stoppedLastHour: 3,
+      peersSkipped: 11,
+    },
+    slots: [
+      { release: 2, artist: "Broadcast", title: "Tender Buttons", track: null },
+      { release: 5, artist: "Theo Parrish", title: "Ugly Edits Vol. 3", track: "A2" },
+    ],
+    entries: [
+      {
+        at: "1700000000000",
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        area: "search",
+        level: "info",
+        text: 'Searched the release for "broadcast tender buttons": 2 found',
+      },
+      {
+        at: "1699999000000",
+        release: 5,
+        artist: "Theo Parrish",
+        title: "Ugly Edits Vol. 3",
+        area: "download",
+        level: "warn",
+        text: "Track A2 moved from peer-a to peer-b",
+      },
+    ],
+  }),
+  searchDiscogs: () => [],
+  lookupSoulseek: () => ({ query: "", suggestions: [], hidden: 0 }),
+  pickSuggestion: () => 1,
+  recentManualSearches: () => [
+    { release: 12, artist: "Innerzone Orchestra", title: "Programmed", query: "innerzone programmed" },
+  ],
+  paletteHits: () => [],
+  saveAutoScope: () => onboarded,
+  savePreferences: () => onboarded,
+  saveSchedule: () => ({
+    searchOn: true,
+    transferOn: false,
+    includeWantlist: false,
+    paused: null,
+    schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
+    hunts: 12,
+    downloads: 4,
+  }),
+  cancelTransfers: () => null,
+});
+
+const queryClient = createQueryClient();
+const router = createAppRouter(queryClient, createWebHashHistory());
+await bridgeNotices(queryClient, router);
+createApp(App).use(VueQueryPlugin, { queryClient }).use(router).mount("#app");

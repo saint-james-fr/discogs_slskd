@@ -12,7 +12,8 @@ use super::CommandError;
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LaneDto {
-    /// `cant_file`, `under_your_floor` or `not_found_yet`.
+    /// One of the seven lane names: `cant_file`, `contested`, `incomplete_album`, `out_of_retries`,
+    /// `search_stopped`, `under_your_floor`, `not_found_yet`.
     pub lane: &'static str,
     pub track: Option<String>,
 }
@@ -26,7 +27,7 @@ pub(super) struct NeedsYouRow {
     pub lanes: Vec<LaneDto>,
 }
 
-/// The badge counts and the lanes, from one read of the same entries.
+/// The badge counts and the lanes, from one read of the same entries. One count per lane, and the badge.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NeedsYouView {
@@ -34,6 +35,10 @@ pub(super) struct NeedsYouView {
     /// Counts toward the sidebar badge: a decision waits.
     pub badge: u32,
     pub cant_file: u32,
+    pub contested: u32,
+    pub incomplete_album: u32,
+    pub out_of_retries: u32,
+    pub search_stopped: u32,
     pub under_your_floor: u32,
     /// Information only: listed, but the app keeps hunting.
     pub not_found_yet: u32,
@@ -61,6 +66,10 @@ impl NeedsYouRow {
 const fn lane_name(lane: domain::Lane) -> &'static str {
     match lane {
         domain::Lane::CantFile => "cant_file",
+        domain::Lane::Contested => "contested",
+        domain::Lane::IncompleteAlbum => "incomplete_album",
+        domain::Lane::OutOfRetries => "out_of_retries",
+        domain::Lane::SearchStopped => "search_stopped",
         domain::Lane::UnderYourFloor => "under_your_floor",
         domain::Lane::NotFoundYet => "not_found_yet",
     }
@@ -76,6 +85,10 @@ pub(super) async fn get_needs_you(app: State<'_, App>) -> Result<NeedsYouView, C
         rows: entries.into_iter().map(NeedsYouRow::of).collect(),
         badge: counted.badge,
         cant_file: counted.cant_file,
+        contested: counted.contested,
+        incomplete_album: counted.incomplete_album,
+        out_of_retries: counted.out_of_retries,
+        search_stopped: counted.search_stopped,
         under_your_floor: counted.under_your_floor,
         not_found_yet: counted.not_found_yet,
     })

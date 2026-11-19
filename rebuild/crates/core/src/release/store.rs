@@ -229,6 +229,9 @@ fn save_header(
     if before.is_none_or(|old| old.catalog.genres != after.catalog.genres) {
         write_genres(conn, after)?;
     }
+    if before.is_none_or(|old| old.catalog.styles != after.catalog.styles) {
+        write_styles(conn, after)?;
+    }
     Ok(())
 }
 
@@ -240,6 +243,19 @@ fn write_genres(conn: &Connection, release: &Release) -> Result<(), StoreError> 
     )?;
     for genre in &release.catalog.genres {
         insert.execute((genre, release.id.0))?;
+    }
+    Ok(())
+}
+
+/// The same mirror for styles, which is the facet a collector actually filters by.
+fn write_styles(conn: &Connection, release: &Release) -> Result<(), StoreError> {
+    conn.prepare_cached("DELETE FROM release_styles WHERE release_id = ?1")?
+        .execute([release.id.0])?;
+    let mut insert = conn.prepare_cached(
+        "INSERT OR IGNORE INTO release_styles (style, release_id) VALUES (?1, ?2)",
+    )?;
+    for style in &release.catalog.styles {
+        insert.execute((style, release.id.0))?;
     }
     Ok(())
 }

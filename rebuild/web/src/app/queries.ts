@@ -1,7 +1,6 @@
 import { QueryClient, queryOptions } from "@tanstack/vue-query";
 
 import { commands, type ListRequest } from "@/shared/ipc";
-
 export const releaseKeys = {
   lists: () => ["releases", "list"] as const,
   list: (request: ListRequest) => ["releases", "list", request] as const,
@@ -23,6 +22,35 @@ export const engineStatusQuery = queryOptions({
 export const needsYouQuery = queryOptions({
   queryKey: ["needs-you"] as const,
   queryFn: () => commands.getNeedsYou(),
+});
+
+/** The failures the app is retrying on its own (10.3). Its own query: those releases are not transferring. */
+export const handlingQuery = queryOptions({
+  queryKey: ["handling"] as const,
+  queryFn: () => commands.getHandling(),
+});
+
+/**
+ * The rail's library counts, and nothing else: one read with no filters and no rows (`limit: 0`), so the facets answer
+ * "how many in the collection, how many on the wantlist" without a second command. Same key shape as a list, so a
+ * release notice refreshes it with the list it sits beside.
+ */
+const RAIL_COUNTS_REQUEST: ListRequest = {
+  scope: null,
+  status: null,
+  genre: null,
+  style: null,
+  decade: null,
+  letter: null,
+  text: null,
+  sort: "artist",
+  offset: 0,
+  limit: 0,
+};
+
+export const railCountsQuery = queryOptions({
+  queryKey: releaseKeys.list(RAIL_COUNTS_REQUEST),
+  queryFn: () => commands.listReleases(RAIL_COUNTS_REQUEST),
 });
 
 /** The auto stages: switches, window, what blocks them, and what a pass would do. */

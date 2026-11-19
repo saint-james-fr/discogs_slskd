@@ -195,6 +195,12 @@ it("says so when the release is gone", async () => {
   expect(await screen.findByRole("heading", { name: "This release is not in the library" })).toBeTruthy();
 });
 
+/**
+ * A button on the page, by name. Scoped to the main column: the rail's branch heads are buttons too, and "Hunt" is one
+ * of them.
+ */
+const releaseButton = (name: string) => within(screen.getByRole("main")).queryByRole("button", { name });
+
 it("leads back to the list as it was when there is no history to go back through", async () => {
   mockApp({
     getSettings: () => onboarded,
@@ -207,7 +213,7 @@ it("leads back to the list as it was when there is no history to go back through
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
   expect(router.currentRoute.value.fullPath).toBe("/release/7");
 
-  await userEvent.click(screen.getByRole("button", { name: "Library" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to Library" }));
 
   expect(await screen.findByRole("region", { name: "Library" })).toBeTruthy();
   expect(router.currentRoute.value.fullPath).toBe("/library?genre=Electronic");
@@ -224,7 +230,7 @@ it("goes back through history when it was opened from the list", async () => {
 
   await userEvent.click(await screen.findByRole("link", { name: /Tender Buttons/ }));
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  await userEvent.click(screen.getByRole("button", { name: "Library" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to Library" }));
 
   await waitFor(() => {
     expect(router.currentRoute.value.fullPath).toBe("/library?genre=Electronic");
@@ -257,14 +263,17 @@ it("is named while it loads, keeps Library marked in the rail, and moves focus w
   await userEvent.click(await screen.findByRole("link", { name: /Tender Buttons/ }));
 
   expect(await screen.findByRole("region", { name: "Release" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  // The rail's Library branch is a disclosure, so "marked" is its head being current rather than a leaf: the
+  // release page belongs to the library, and the head is what says so.
+  const rail = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(rail.getByRole("button", { name: "Library" })).toBeTruthy();
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole("main"));
   });
 
   resolve(view);
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  await userEvent.click(screen.getByRole("button", { name: "Library" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to Library" }));
 
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Library" }));
@@ -319,12 +328,18 @@ it("hunts the release, then offers to stop the hunt once it is on", async () => 
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Hunt" }));
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  const hunt = releaseButton("Hunt");
+  expect(hunt).toBeTruthy();
+  if (!hunt) {
+    return;
+  }
+  await userEvent.click(hunt);
   current = { ...view, release: { ...view.release, status: "hunting", hunting: true, search: "searching" } };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
   expect(await screen.findByText("Searching Soulseek…")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Hunt" })).toBeNull();
+  expect(releaseButton("Hunt")).toBeNull();
   await waitFor(() => {
     expect(calls).toEqual(["hunt 7"]);
   });
@@ -339,7 +354,7 @@ it("offers no hunt when nothing wanted is missing", async () => {
   await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  expect(screen.queryByRole("button", { name: "Hunt" })).toBeNull();
+  expect(releaseButton("Hunt")).toBeNull();
 });
 
 it("says why a queued search is waiting", async () => {

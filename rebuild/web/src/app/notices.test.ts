@@ -73,7 +73,9 @@ it("a ranking notice asks for the open release page again, not the list", async 
   });
   const { queryClient, router } = await renderApp("/library");
   await screen.findByRole("link", { name: /Tender Buttons/ });
-  expect(listReads).toBe(1);
+  // The rail reads its own counts through the same list command, so the page is not the only reader: what this test
+  // pins is that a ranking notice causes no *new* list read, not that exactly one ever happened.
+  const listReadsAfterLoad = listReads;
 
   await router.push("/release/7");
   await screen.findByRole("heading", { name: "This release is not in the library" });
@@ -89,6 +91,7 @@ it("a ranking notice asks for the open release page again, not the list", async 
     expect(releaseReads).toBeGreaterThanOrEqual(2);
   });
   expect(queryClient.getQueryState(listKey)?.isInvalidated).not.toBe(true);
+  expect(listReads).toBe(listReadsAfterLoad);
 });
 
 it("release notices invalidate the library list once per tick, not once per release", async () => {

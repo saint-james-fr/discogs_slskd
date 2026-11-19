@@ -78,8 +78,8 @@ const sections: readonly Section[] = [
   {
     title: "Auto-retrying",
     icon: "refresh",
-    to: { name: "transfers" },
-    link: "Transfers",
+    to: { name: "handling" },
+    link: "Handling",
     body: [
       "Downloads do not always finish on the first try. A failed track waits 30 minutes, then twice that, up to a day and five tries, all counted from the moment it failed, so quitting the app does not reset them.",
       "The Handling section lists each waiting track with its attempt and its next try, and offers Try now. When every try is spent the release is searched again, above your floor, before the app asks for help.",
@@ -160,7 +160,10 @@ const diagnostics = useQuery({
           <RouterLink class="link" :to="{ name: 'needs-you' }">Open Needs you</RouterLink>
         </p>
         <div class="actions">
-          <UiButton icon="activity" @click="$router.push({ name: 'diagnostics' })">
+          <UiButton
+            icon="activity"
+            @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
+          >
             Run diagnostics
           </UiButton>
         </div>
