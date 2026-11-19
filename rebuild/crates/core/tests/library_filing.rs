@@ -176,11 +176,12 @@ fn filing_writes_tags_and_clash_suffix_on_disk() {
         &HashSet::new(),
     )
     .unwrap();
+    // Derived from the same catalog the release carries, so this cannot drift from what filing computes.
     let expected_patch = patch_for_track(
         "Broadcast",
         "Tender Buttons",
-        &["Electronic".into()],
-        Some(2005),
+        &release.catalog,
+        "1",
         "Paper Girl",
     );
     assert!(

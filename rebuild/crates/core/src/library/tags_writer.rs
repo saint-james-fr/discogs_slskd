@@ -1,0 +1,248 @@
+//! The production tag writer (M6-U4, P10): rewrite a filed file's tags from Discogs data.
+//!
+//! One crate — `lofty` — covers every container the app files: FLAC and OGG Vorbis comments, MP3 and AIFF ID3, MP4/M4A
+//! atoms, and WAV's RIFF INFO. Writing those by hand would be a week of byte-poking per format with no way to be sure
+//! Rekordbox agrees; `lofty` is the crate everyone uses for it, and one dependency beats four half-correct writers.
+//!
+//! Two rules from P10 shape this:
+//!
+//! - **Overwrite, do not fill.** Peer tags are unreliable and Discogs is the source of truth, so a field the patch
+//!   knows replaces whatever was there.
+//! - **A format that cannot carry a field skips it.** WAV carries no "album artist" in RIFF INFO; that is a limit of
+//!   the container, not a reason to fail the filing, which would lose a track that is already downloaded.
+//!
+//! Cover art is written by `library::cover` (it already works and is a separate concern), so this writer leaves any
+//! embedded picture alone rather than clearing it: `lofty` replaces only the fields it is given.
+
+use std::io::Error;
+use std::path::Path;
+
+use lofty::config::WriteOptions;
+use lofty::file::{AudioFile, TaggedFileExt as _};
+use lofty::prelude::ItemKey;
+use lofty::probe::Probe;
+use lofty::tag::{Accessor, Tag};
+
+use super::tags::{TagPatch, TagWriter};
+
+/// Rewrites the file's tags from the patch. A file whose format `lofty` cannot open is an error, because filing it
+/// untagged would leave a track that no library can identify.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FileTagWriter;
+
+impl TagWriter for FileTagWriter {
+    fn apply(&self, path: &Path, patch: &TagPatch) -> Result<(), Error> {
+        let mut tagged = Probe::open(path)
+            .map_err(Error::other)?
+            .read()
+            .map_err(Error::other)?;
+        // No tag yet: one of the file's own kind, so FLAC gets Vorbis comments and MP3 gets ID3.
+        if tagged.primary_tag().is_none() {
+            let kind = tagged.primary_tag_type();
+            tagged.insert_tag(Tag::new(kind));
+        }
+        if let Some(tag) = tagged.primary_tag_mut() {
+            write_fields(tag, patch);
+        }
+        tagged
+            .save_to_path(path, WriteOptions::default())
+            .map_err(Error::other)
+    }
+}
+
+/// The patch's fields, in the container's own vocabulary. `set_*` replaces, which is P10's policy.
+fn write_fields(tag: &mut Tag, patch: &TagPatch) {
+    if let Some(title) = &patch.title {
+        tag.set_title(title.clone());
+    }
+    if let Some(artist) = &patch.artist {
+        tag.set_artist(artist.clone());
+    }
+    if let Some(album) = &patch.album {
+        tag.set_album(album.clone());
+    }
+    // Album artist, year and the rest are item keys rather than accessors: `Tag`'s `Accessor` impl covers artist,
+    // title, album, genre and comment only.
+    if let Some(album_artist) = &patch.album_artist {
+        tag.insert_text(ItemKey::AlbumArtist, album_artist.clone());
+    }
+    if let Some(genre) = &patch.genre {
+        tag.set_genre(genre.clone());
+    }
+    if let Some(year) = patch.year {
+        tag.insert_text(ItemKey::Year, year.to_string());
+    }
+    // The position is text: "A1" is a vinyl side, not a number, so it goes in the track-number item as written and the
+    // numeric track field only when it really is a number.
+    if let Some(position) = &patch.track_number {
+        tag.insert_text(ItemKey::TrackNumber, position.clone());
+        if let Ok(number) = position.parse::<u32>() {
+            tag.set_track(number);
+        }
+    }
+    if let Some(styles) = &patch.styles {
+        // Styles have no standard field; `Grouping` is what Rekordbox and Music show without inventing one.
+        tag.insert_text(ItemKey::ContentGroup, styles.clone());
+    }
+    if let Some(label) = &patch.label {
+        tag.insert_text(ItemKey::Label, label.clone());
+    }
+    if let Some(catalog) = &patch.catalog_number {
+        tag.insert_text(ItemKey::CatalogNumber, catalog.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "the test writes a real file through std::fs, which is what it is testing"
+    )]
+
+    use std::fs;
+
+    use super::*;
+
+    fn patch() -> TagPatch {
+        TagPatch {
+            title: Some("Paper Girl".into()),
+            artist: Some("Broadcast".into()),
+            album: Some("Tender Buttons".into()),
+            album_artist: Some("Broadcast".into()),
+            track_number: Some("A1".into()),
+            genre: Some("Electronic".into()),
+            styles: Some("Synth-pop".into()),
+            year: Some(2005),
+            label: Some("Warp Records".into()),
+            catalog_number: Some("WARP123".into()),
+        }
+    }
+
+    /// A real one-second FLAC carrying the peer's tags (generated with ffmpeg, committed as a fixture so the test needs
+    /// no binary at run time). Its `title`/`artist` are deliberately wrong, which is what P10's overwrite has to fix.
+    const PEER_FLAC: &[u8] = include_bytes!("../../tests/fixtures/tags/peer.flac");
+
+    fn peer_flac(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("Paper Girl.flac");
+        fs::write(&path, PEER_FLAC).expect("the fixture");
+        path
+    }
+
+    fn read_tag(path: &Path) -> Tag {
+        let file = Probe::open(path).expect("open").read().expect("read");
+        file.primary_tag().cloned().expect("a tag")
+    }
+
+    #[test]
+    fn tags_written_from_discogs_data_read_back() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        FileTagWriter.apply(&path, &patch()).expect("the write");
+
+        let tag = read_tag(&path);
+        assert_eq!(tag.title().as_deref(), Some("Paper Girl"));
+        assert_eq!(
+            tag.artist().as_deref(),
+            Some("Broadcast"),
+            "the peer's artist is replaced"
+        );
+        assert_eq!(tag.album().as_deref(), Some("Tender Buttons"));
+        assert_eq!(tag.get_string(ItemKey::AlbumArtist), Some("Broadcast"));
+        assert_eq!(tag.get_string(ItemKey::Year), Some("2005"));
+        assert_eq!(tag.genre().as_deref(), Some("Electronic"));
+        // The vinyl position is kept as text; the numeric field stays empty because "A1" is not a number.
+        let position = tag
+            .get_string(ItemKey::TrackNumber)
+            .unwrap_or_default()
+            .to_owned();
+        assert_eq!(position, "A1");
+        assert_eq!(tag.track(), None, "a side is not a track number");
+    }
+
+    #[test]
+    fn a_numeric_position_also_fills_the_numeric_field() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        let mut patch = patch();
+        patch.track_number = Some("3".into());
+        FileTagWriter.apply(&path, &patch).expect("the write");
+
+        let tag = read_tag(&path);
+        assert_eq!(tag.track(), Some(3));
+        assert_eq!(tag.get_string(ItemKey::TrackNumber), Some("3"));
+    }
+
+    #[test]
+    fn the_label_styles_and_catalog_number_are_written() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        FileTagWriter.apply(&path, &patch()).expect("the write");
+
+        let tag = read_tag(&path);
+        assert_eq!(tag.get_string(ItemKey::Label), Some("Warp Records"));
+        assert_eq!(tag.get_string(ItemKey::CatalogNumber), Some("WARP123"));
+        assert_eq!(
+            tag.get_string(ItemKey::ContentGroup),
+            Some("Synth-pop"),
+            "styles go in the grouping field, which libraries show and which is not a standard field"
+        );
+    }
+
+    #[test]
+    fn a_field_the_patch_does_not_know_is_left_alone() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+        // A comment the peer added, which is not in the patch.
+        {
+            let mut file = Probe::open(&path).expect("open").read().expect("read");
+            file.primary_tag_mut()
+                .expect("a tag")
+                .insert_text(ItemKey::Comment, "ripped by someone".to_owned());
+            file.save_to_path(&path, WriteOptions::default())
+                .expect("the comment");
+        }
+
+        FileTagWriter.apply(&path, &patch()).expect("the write");
+
+        let tag = read_tag(&path);
+        assert_eq!(
+            tag.get_string(ItemKey::Comment),
+            Some("ripped by someone"),
+            "P10 replaces the fields Discogs knows, not everything the peer wrote"
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_audio_is_an_error_rather_than_a_silent_skip() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("notes.flac");
+        fs::write(&path, b"this is not audio").expect("the fixture");
+
+        let failure = FileTagWriter.apply(&path, &patch());
+
+        assert!(
+            failure.is_err(),
+            "a file the writer cannot read must fail, so filing reports it instead of leaving it untagged"
+        );
+    }
+
+    #[test]
+    fn an_empty_patch_writes_nothing_and_keeps_the_file_readable() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        FileTagWriter
+            .apply(&path, &TagPatch::default())
+            .expect("the write");
+
+        let tag = read_tag(&path);
+        assert_eq!(
+            tag.title().as_deref(),
+            Some("peer title"),
+            "nothing was asked to change"
+        );
+    }
+}

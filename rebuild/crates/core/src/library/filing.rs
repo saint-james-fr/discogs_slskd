@@ -83,16 +83,8 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
             .map_err(LibraryError::Io)?;
     }
 
-    let patch = patch_for_track(
-        artist,
-        title,
-        &release.catalog.genres,
-        release.catalog.year,
-        &track.title,
-    );
-    tagger
-        .fill_empty(&target, &patch)
-        .map_err(LibraryError::Io)?;
+    let patch = patch_for_track(artist, title, &release.catalog, &position.0, &track.title);
+    tagger.apply(&target, &patch).map_err(LibraryError::Io)?;
 
     Ok(target)
 }

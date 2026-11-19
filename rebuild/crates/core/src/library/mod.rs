@@ -7,6 +7,7 @@ pub(crate) mod guard;
 mod path;
 mod space;
 mod tags;
+mod tags_writer;
 mod target;
 pub mod tools;
 
@@ -29,4 +30,5 @@ pub use space::{
 pub use tags::{
     NoopTagWriter, SharedTagWriter, TagPatch, TagWriter, genre_label, is_tag_empty, patch_for_track,
 };
+pub use tags_writer::FileTagWriter;
 pub use target::{cleaned_remote_base, target_for_track};

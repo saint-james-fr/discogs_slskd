@@ -7,7 +7,7 @@ use crate::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, SyncRun};
 use crate::jobs::{ClaimedJob, JobError, JobExecutor};
 use crate::library::{
-    NoopTagWriter, SharedLibraryFs, SharedTagWriter, SharedVolumeSpace, StdLibraryFs,
+    FileTagWriter, SharedLibraryFs, SharedTagWriter, SharedVolumeSpace, StdLibraryFs,
     default_volume_space,
 };
 use crate::release::HandleError;
@@ -58,7 +58,7 @@ impl<D: Discogs, S: Slskd> Executor<D, S> {
             volumes,
             library,
             default_volume_space(),
-            Arc::new(NoopTagWriter),
+            Arc::new(FileTagWriter),
         )
     }
 

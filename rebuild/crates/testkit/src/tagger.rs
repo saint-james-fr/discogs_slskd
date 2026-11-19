@@ -24,7 +24,7 @@ impl FakeTagger {
 }
 
 impl TagWriter for FakeTagger {
-    fn fill_empty(&self, path: &Path, patch: &TagPatch) -> Result<(), std::io::Error> {
+    fn apply(&self, path: &Path, patch: &TagPatch) -> Result<(), std::io::Error> {
         self.applied
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
