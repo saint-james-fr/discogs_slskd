@@ -201,6 +201,30 @@ it("says so when the release is gone", async () => {
  */
 const releaseButton = (name: string) => within(screen.getByRole("main")).queryByRole("button", { name });
 
+it("shows the cover art, and a placeholder when Discogs has none", async () => {
+  // No art: the header still reserves the box, so nothing shifts and nothing reads as a broken image.
+  mockApp({ getRelease: () => view });
+  const plain = await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  const header =
+    plain.router.currentRoute.value.name === "release" ? document.querySelector(".page-header") : null;
+  expect(header?.querySelector(".placeholder")).toBeTruthy();
+  expect(header?.querySelector("img")).toBeNull();
+});
+
+it("draws the release's own cover in the header when there is one", async () => {
+  const withArt = { ...view, coverUrl: "https://img.discogs.com/cover.jpg" };
+  mockApp({ getRelease: () => withArt });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  const header = document.querySelector(".page-header");
+  const image = header?.querySelector("img");
+  expect(image?.getAttribute("src")).toBe("https://img.discogs.com/cover.jpg");
+  expect(image?.getAttribute("alt")).toBe("Cover of Tender Buttons");
+});
+
 it("leads back to the list as it was when there is no history to go back through", async () => {
   mockApp({
     getSettings: () => onboarded,

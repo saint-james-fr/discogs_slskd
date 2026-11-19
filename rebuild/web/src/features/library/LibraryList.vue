@@ -9,6 +9,7 @@ import { releaseStatus } from "@/shared/release-status";
 import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
@@ -377,11 +378,6 @@ const huntResult = computed(() => {
     : `Started ${String(started)} ${started === 1 ? "hunt" : "hunts"}.`;
 });
 
-/** A release whose cover art 404s keeps its slot instead of showing a broken image. */
-const hideBrokenThumb = (event: Event) => {
-  const image = event.target as HTMLImageElement;
-  image.style.visibility = "hidden";
-};
 /** The row's one action, sent as the command for its status. */
 const acting = ref<number | null>(null);
 
@@ -609,15 +605,7 @@ const emptyBody = computed(() =>
               />
             </span>
             <RouterLink class="row" :to="{ name: 'release', params: { id: release.id } }">
-              <span class="cover">
-                <img
-                  v-if="release.thumbUrl"
-                  :src="release.thumbUrl"
-                  alt=""
-                  loading="lazy"
-                  @error="hideBrokenThumb"
-                />
-              </span>
+              <UiCover :url="release.thumbUrl" />
               <span class="rec">
                 <span class="rec-title"
                   ><strong>{{ release.artist }}</strong> — {{ release.title }}</span
@@ -663,8 +651,17 @@ const emptyBody = computed(() =>
 
 <style scoped>
 .library {
+  /* The art column's width, shared by the head and the rows so the two grids cannot drift. */
+  --cover-size: var(--size-row);
+
   display: grid;
   gap: var(--space-lg);
+}
+
+/* Compact shortens the rows and the art together: a 52px square in a 36px row would make the row 52px tall, which is
+   the density change undone by its own image. */
+.library:has(.rows[data-density="compact"]) {
+  --cover-size: var(--size-row-compact);
 }
 
 .search {
@@ -736,7 +733,10 @@ const emptyBody = computed(() =>
 .rows-head,
 .row {
   display: grid;
-  grid-template-columns: 2rem var(--size-row) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
+
+  /* One variable for the art column and the art itself: density changes both or neither, which is the difference
+     between "less tall" and "a different list". */
+  grid-template-columns: 2rem var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
   align-items: center;
   gap: var(--space-md);
 }
@@ -763,7 +763,7 @@ const emptyBody = computed(() =>
 }
 
 .row {
-  grid-template-columns: var(--size-row) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
+  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
   min-height: var(--size-row);
   padding-block: var(--space-xs);
   color: inherit;
@@ -772,22 +772,6 @@ const emptyBody = computed(() =>
 
 .row:hover {
   background: var(--color-hover);
-}
-
-.cover {
-  display: block;
-  width: var(--size-row);
-  height: var(--size-row);
-  border-radius: var(--radius-sm);
-  background: var(--color-panel-2);
-}
-
-.cover img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
 }
 
 .rec {
@@ -862,14 +846,10 @@ const emptyBody = computed(() =>
 
 /* Row 4.5: the compact density shortens the row and drops the second line. The row grammar — cover, release, state,
    action — is unchanged, which is the point: density is not a different list. */
+
 .rows[data-density="compact"] .row {
   min-height: var(--size-row-compact);
   padding-block: 0;
-}
-
-.rows[data-density="compact"] .cover {
-  width: var(--size-row-compact);
-  height: var(--size-row-compact);
 }
 
 .rows[data-density="compact"] .rec-meta {

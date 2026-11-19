@@ -7,6 +7,7 @@ import { lastLibraryQuery } from "@/app/last-library-query";
 import { engineStatusQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage, openInBrowser, type MatchDto, type TrackRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiCover from "@/shared/ui/UiCover.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
@@ -333,6 +334,13 @@ const huntLine = computed(() => {
     />
     <template v-else>
       <UiPageHeader :title="view.release.title" title-id="release-title">
+        <template #leading>
+          <UiCover
+            :url="view.coverUrl ?? view.release.thumbUrl"
+            size="lg"
+            :alt="`Cover of ${view.release.title}`"
+          />
+        </template>
         <template #status>
           <UiPill :tone="releaseStatus[view.release.status].tone">
             {{ releaseStatus[view.release.status].label }}

@@ -7,6 +7,8 @@ defineProps<{
 }>();
 
 defineSlots<{
+  /** Leading art or glyph, before the title: the release page's cover. */
+  leading?: () => unknown;
   /** Next to the title: what the page is doing right now. */
   status?: () => unknown;
   actions?: () => unknown;
@@ -15,6 +17,7 @@ defineSlots<{
 
 <template>
   <header class="page-header" data-tauri-drag-region>
+    <div v-if="$slots.leading" class="leading" data-tauri-drag-region><slot name="leading" /></div>
     <h1 :id="titleId" tabindex="-1" data-tauri-drag-region>{{ title }}</h1>
     <div v-if="$slots.status" class="status" data-tauri-drag-region><slot name="status" /></div>
     <div v-if="$slots.actions" class="actions"><slot name="actions" /></div>
@@ -27,6 +30,12 @@ defineSlots<{
   align-items: center;
   gap: var(--space-lg);
   min-height: var(--size-drag-zone);
+}
+
+.leading {
+  display: flex;
+  flex: none;
+  align-items: center;
 }
 
 .status {
