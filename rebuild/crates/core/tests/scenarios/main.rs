@@ -16,6 +16,7 @@ mod lookup;
 mod manual_search;
 mod needs_you;
 mod onboarding;
+mod queue_limit;
 mod reputation;
 mod restart;
 mod retry;

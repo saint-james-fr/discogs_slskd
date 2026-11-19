@@ -1,13 +1,19 @@
 //! Invariants checked over random sequences of inputs, from random reachable states.
 
+#![expect(
+    clippy::expect_used,
+    reason = "a fixture that cannot be built has nothing to assert"
+)]
+
 use std::time::Duration;
 
 use std::collections::HashSet;
 
 use domain::{
-    Catalog, Context, DiscogsId, FetchedRelease, FetchedTrack, FileId, FinishedSearch, FoundBy,
-    Input, JobPayload, ListedRelease, MAX_SOURCES, Position, Release, ReleaseBuilder, ReleaseId,
-    Scope, SearchTarget, Source, SourceFile, Timestamp, TrackOutcome, TransferState, decide,
+    Catalog, Context, DiscogsId, FailureReason, FetchedRelease, FetchedTrack, FileId,
+    FinishedSearch, FoundBy, Input, JobPayload, ListedRelease, MAX_SOURCES, Position, Release,
+    ReleaseBuilder, ReleaseId, Scope, SearchTarget, Source, SourceFile, Timestamp, TrackOutcome,
+    TransferState, decide,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -34,7 +40,7 @@ fn transfer_state(seed: u8, filed: bool) -> TransferState {
         },
         (2, false) => TransferState::InProgress { bytes: 1 },
         (3, _) | (_, true) => TransferState::Completed,
-        _ => TransferState::Failed(domain::FailureReason::Stalled),
+        _ => TransferState::Failed(FailureReason::Stalled),
     }
 }
 
@@ -446,4 +452,107 @@ proptest! {
             release = decision.release;
         }
     }
+}
+
+/// Row 9.3: a release fails only when no source remains for any wanted track, and never while one does.
+///
+/// The claim is about a *claim*, so it is checked where the app makes one: after a transfer fails and the track cannot
+/// be handed to another source, the release must not look finished — it waits for its retry, which is what keeps
+/// "failed" meaning "there is nothing left to try". A release that reported itself done while a usable source sat unused
+/// would be the bug this row exists to rule out.
+///
+/// The release is built with between one and three peers sharing the album, so there is always something to try at the
+/// start; a release with no sources could not exercise a failover at all.
+#[test]
+fn a_release_fails_only_when_no_source_remains() {
+    let cases = 32;
+    for peer_count in 1..=3_u32 {
+        for track_count in 1..=4_usize {
+            for _ in 0..cases {
+                let mut release = release_with_peers(track_count, peer_count);
+                let ctx = Context::default();
+                for _ in 0..6 {
+                    let Some(transfer) = release
+                        .transfers
+                        .first()
+                        .map(|transfer| transfer.id.clone())
+                    else {
+                        break;
+                    };
+                    let Ok(decision) = decide(
+                        &release,
+                        Input::TransferObserved {
+                            transfer,
+                            state: TransferState::Failed(FailureReason::TransferLost),
+                        },
+                        &ctx,
+                    ) else {
+                        continue;
+                    };
+                    release = decision.release;
+
+                    if release.wanted_missing().next().is_none() {
+                        break;
+                    }
+                    let waiting = release.tracks.iter().any(|track| track.retry.is_some());
+                    let in_flight = !release.transfers.is_empty();
+                    let searching = decision.jobs.iter().any(|job| {
+                        matches!(
+                            job,
+                            JobPayload::ReleaseSearch { .. } | JobPayload::TrackSearch { .. }
+                        )
+                    });
+                    assert!(
+                        waiting || in_flight || searching,
+                        "{track_count} tracks over {peer_count} peers left nothing to try"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A release whose `peers` peers each share every track, so a failure always has somewhere else to go at first.
+fn release_with_peers(tracks: usize, peers: u32) -> Release {
+    let positions: Vec<String> = (1..=tracks).map(|n| n.to_string()).collect();
+    let names: Vec<&str> = positions.iter().map(String::as_str).collect();
+    let mut release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&names)
+        .hunting(Timestamp(0))
+        .build()
+        .expect("a built release");
+    release.sources = (0..peers)
+        .map(|peer| {
+            let name = format!("peer-{peer}");
+            Source {
+                peer: domain::PeerName(name.clone()),
+                directory: format!("Music\\{name}\\Album"),
+                files: (0..tracks)
+                    .map(|n| SourceFile {
+                        path: format!("Music\\{name}\\Album\\{:02} Track.flac", n + 1),
+                        size: 30_000_000,
+                        extension: "flac".into(),
+                        bit_rate: None,
+                        bit_depth: Some(16),
+                        sample_rate: Some(44_100),
+                        length_secs: Some(240),
+                    })
+                    .collect(),
+                free_slot: true,
+                upload_speed: 1_000,
+                queue_length: 0,
+                match_score: 1000,
+                found_by: FoundBy::ReleaseSearch,
+                rejected_at: None,
+            }
+        })
+        .collect();
+    // One transfer in flight, so there is something to fail.
+    release.transfers.push(domain::Transfer {
+        id: "1:1".into(),
+        track: Position(positions[0].clone()),
+        peer: domain::PeerName("peer-0".into()),
+        state: TransferState::Requested,
+    });
+    release
 }

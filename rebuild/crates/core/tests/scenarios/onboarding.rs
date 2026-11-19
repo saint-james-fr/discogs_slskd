@@ -139,6 +139,7 @@ fn preferences_are_read_back_as_saved() {
     let mut w = World::fresh_install();
     let preferences = Preferences {
         quality_floor: Some(QualityTier::Mp3High),
+        queue_wait_minutes: 5,
         tier_order: TierOrder::new([
             QualityTier::Flac,
             QualityTier::Wav,

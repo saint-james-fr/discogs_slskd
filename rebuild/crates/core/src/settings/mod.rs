@@ -96,9 +96,12 @@ impl Folders {
 }
 
 /// Defaults are what a first install wants: no floor, the usual tier order, nothing automatic.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Preferences {
     pub quality_floor: Option<QualityTier>,
+    /// Row 9.2: how long a transfer may wait in a peer's queue before the track moves to the next source. Today's
+    /// `transfer_queue_wait_minutes`, defaulting to what the countdown always assumed.
+    pub queue_wait_minutes: u32,
     /// Best first: how candidates of different tiers rank, and what "at or above the floor" means.
     pub tier_order: TierOrder,
     pub auto_search: bool,
@@ -106,6 +109,21 @@ pub struct Preferences {
     /// The auto scope covers the wantlist too. A scope change rather than a filter: it widens which releases the
     /// stages see, and the stored filter never carries it (story 7.2, today's `includeWantlist`).
     pub auto_include_wantlist: bool,
+}
+
+impl Default for Preferences {
+    /// Must agree with what the store reads for a database that has never saved preferences: a queue wait of zero
+    /// would mean "give up immediately", which is not what a first install wants and not what the countdown shows.
+    fn default() -> Self {
+        Self {
+            quality_floor: None,
+            queue_wait_minutes: 5,
+            tier_order: TierOrder::DEFAULT,
+            auto_search: false,
+            auto_transfer: false,
+            auto_include_wantlist: false,
+        }
+    }
 }
 
 /// What the UI may know: settings, and whether each secret is set. Never a secret's value.

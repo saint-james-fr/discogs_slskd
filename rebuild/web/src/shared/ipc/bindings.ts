@@ -416,6 +416,8 @@ export type PreferencesDto = {
 	autoTransfer: boolean,
 	/**  The auto scope covers the wantlist too (a scope change, not a filter). */
 	autoIncludeWantlist: boolean,
+	/**  Row 9.2: how long a transfer may wait in a peer's queue before the track moves on. */
+	queueWaitMinutes: number,
 };
 
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";

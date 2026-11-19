@@ -169,6 +169,7 @@ it("starts with the automatic stages off and saves a change at once", async () =
         autoSearch: false,
         autoTransfer: false,
         autoIncludeWantlist: false,
+        queueWaitMinutes: 5,
       },
     });
   });
@@ -233,6 +234,7 @@ it("keeps two quick preference changes, each saved on top of the one before", as
     autoSearch: true,
     autoTransfer: true,
     autoIncludeWantlist: false,
+    queueWaitMinutes: 5,
   });
   await waitFor(() => {
     expect(search.checked && transfer.checked).toBe(true);

@@ -62,6 +62,8 @@ pub(super) struct PreferencesDto {
     pub auto_transfer: bool,
     /// The auto scope covers the wantlist too (a scope change, not a filter).
     pub auto_include_wantlist: bool,
+    /// Row 9.2: how long a transfer may wait in a peer's queue before the track moves on.
+    pub queue_wait_minutes: u32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -176,6 +178,8 @@ pub(super) async fn save_preferences(
         })?;
     let preferences = Preferences {
         quality_floor: preferences.quality_floor.map(quality_tier),
+        // Carried through rather than defaulted: a save from the page must not silently reset a limit the user set.
+        queue_wait_minutes: preferences.queue_wait_minutes,
         tier_order,
         auto_search: preferences.auto_search,
         auto_transfer: preferences.auto_transfer,
@@ -292,6 +296,7 @@ pub(super) fn settings_dto(view: SettingsView) -> SettingsDto {
             auto_search: settings.preferences.auto_search,
             auto_include_wantlist: settings.preferences.auto_include_wantlist,
             auto_transfer: settings.preferences.auto_transfer,
+            queue_wait_minutes: settings.preferences.queue_wait_minutes,
         },
     }
 }

@@ -25,6 +25,8 @@ const AUTO_INCLUDE_WANTLIST: &str = "preferences.auto_include_wantlist";
 const AUTO_SCOPE: &str = "preferences.auto_scope";
 const DISK_GUARD_ENABLED: &str = "disk_guard.enabled";
 const MIN_FREE_GB: &str = "disk_guard.min_free_gb";
+/// Row 9.2: how long a transfer may sit in a peer's queue before the track moves on.
+const QUEUE_WAIT_MINUTES: &str = "transfers.queue_wait_minutes";
 /// S11: `start_minute,end_minute,mon,wed,…` — a subset of weekdays that are switched on.
 const SCHEDULE: &str = "schedule.window";
 const SOULSEEK_USERNAME: &str = "soulseek.username";
@@ -123,6 +125,17 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
             });
         }
     };
+    // Row 9.2's limit, in minutes. Today's app had `transfer_queue_wait_minutes`; this is the same setting, and the
+    // default is what the countdown has always shown.
+    let queue_wait_minutes = text(QUEUE_WAIT_MINUTES)
+        .map(|value| {
+            value.parse::<u32>().map_err(|_| StoreError::Corrupt {
+                column: QUEUE_WAIT_MINUTES,
+                value,
+            })
+        })
+        .transpose()?
+        .unwrap_or(5);
     let min_free_gb = text(MIN_FREE_GB)
         .map(|value| {
             value.parse::<u32>().map_err(|_| StoreError::Corrupt {
@@ -144,6 +157,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
         onboarding_done: flag(ONBOARDING_DONE)?,
         auto_scope: text(AUTO_SCOPE),
         preferences: Preferences {
+            queue_wait_minutes,
             quality_floor: text(QUALITY_FLOOR)
                 .map(|tier| tier_from_sql(&tier))
                 .transpose()?,
@@ -312,8 +326,12 @@ pub(super) fn schedule_change(schedule: Schedule) -> Change {
     (SCHEDULE, schedule_to_sql(schedule))
 }
 
-pub(super) fn preference_changes(preferences: Preferences) -> [Change; 5] {
+pub(super) fn preference_changes(preferences: Preferences) -> [Change; 6] {
     [
+        (
+            QUEUE_WAIT_MINUTES,
+            Some(preferences.queue_wait_minutes.to_string()),
+        ),
         (
             QUALITY_FLOOR,
             preferences

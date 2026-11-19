@@ -54,6 +54,7 @@ export const onboarded: SettingsDto = {
     autoSearch: false,
     autoTransfer: false,
     autoIncludeWantlist: false,
+    queueWaitMinutes: 5,
   },
 };
 
@@ -74,6 +75,7 @@ export const freshInstall: SettingsDto = {
     autoSearch: false,
     autoTransfer: false,
     autoIncludeWantlist: false,
+    queueWaitMinutes: 5,
   },
 };
 
