@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import type { IconName } from "./icons";
-import { shortcutGlyphs } from "./shortcut";
 import UiCount, { type CountTone } from "./UiCount.vue";
 import UiIcon from "./UiIcon.vue";
-import UiKbd from "./UiKbd.vue";
 
 /** A rail destination. With Vue Router, wrap it in `<RouterLink custom v-slot="{ href, navigate, isActive }">`. */
 defineProps<{
@@ -13,18 +11,11 @@ defineProps<{
   current?: boolean;
   count?: number;
   countTone?: CountTone;
-  /** In `aria-keyshortcuts` notation (`Meta+1`); shown as macOS glyphs (`⌘1`). `null` for a page with no shortcut. */
-  shortcut?: string | null;
 }>();
 </script>
 
 <template>
-  <a
-    class="nav-item"
-    :href="href"
-    :aria-current="current ? 'page' : undefined"
-    :aria-keyshortcuts="shortcut ?? undefined"
-  >
+  <a class="nav-item" :href="href" :aria-current="current ? 'page' : undefined">
     <span class="glyph"><UiIcon :name="icon" /></span>
     <span class="label">{{ label }}</span>
     <UiCount
@@ -32,7 +23,6 @@ defineProps<{
       :value="count"
       :tone="countTone ?? (current ? 'accent' : 'neutral')"
     />
-    <UiKbd v-if="shortcut" :keys="shortcutGlyphs(shortcut)" aria-hidden="true" />
   </a>
 </template>
 

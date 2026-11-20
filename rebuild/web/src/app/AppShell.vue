@@ -9,6 +9,7 @@ import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
+import UiNotice from "@/shared/ui/UiNotice.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
 import { engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
@@ -17,21 +18,21 @@ import TransferDock from "./TransferDock.vue";
 const route = useRoute();
 const router = useRouter();
 
-type FootLink = { name: string; label: string; icon: IconName; shortcut: string | null };
+type FootLink = { name: string; label: string; icon: IconName };
 
 /**
  * About the app, not a place you work: Statistics, Help and Settings sit at the rail's foot, as in the reference app.
  * `name` is the route name, so the item stays marked on its own page.
  */
 const FOOT: readonly FootLink[] = [
-  { name: "statistics", label: "Statistics", icon: "chart", shortcut: "Meta+6" },
-  { name: "help", label: "Help", icon: "help", shortcut: null },
-  { name: "settings", label: "Settings", icon: "sliders", shortcut: "Meta+8" },
+  { name: "statistics", label: "Statistics", icon: "chart" },
+  { name: "help", label: "Help", icon: "help" },
+  { name: "settings", label: "Settings", icon: "sliders" },
 ];
 
 /**
- * Every ⌘-digit page, in the order the reference app numbers them. The leaves in the branches are links without a
- * printed shortcut, so this table is the one place the numbers live; it reaches the same addresses the rail does.
+ * Every ⌘-digit page, in the order the reference app numbers them. The rail prints no shortcuts; this table is the
+ * one place the numbers live, and it reaches the same addresses the rail does.
  */
 const SHORTCUTS: readonly { shortcut: string; to: RouteLocationRaw }[] = [
   { shortcut: "Meta+1", to: { name: "library" } },
@@ -60,10 +61,12 @@ const library = computed((): NavLeaf[] => {
   return [
     {
       label: "Collection",
-      to: { name: "library", query: { scope: "collection" } },
+      to: { name: "library" },
       count: countOf("collection"),
     },
     { label: "Wantlist", to: { name: "wantlist" }, count: countOf("wantlist") },
+    // Discogs releases filed under neither list: a destination of its own, like the wantlist.
+    { label: "Other", to: { name: "other" }, count: countOf("other") },
   ];
 });
 
@@ -95,15 +98,14 @@ const severity = {
 
 const engine = useQuery(engineStatusQuery);
 
-/** Searches wait while the engine is not ready; the rail always says why. */
+/** Searches wait while the engine is not ready. The rail carries the pill; the reason is a banner on the page,
+ * because a paragraph wedged into the sidebar is too narrow to read. */
 const engineLine = computed(() => {
   if (engine.isError.value) {
     return { ...severity.fail, detail: "The app could not read the Soulseek status." };
   }
   const status = engine.data.value;
-  return (
-    status && { ...severity[status.severity], detail: status.severity === "ok" ? undefined : status.detail }
-  );
+  return status && { ...severity[status.severity], detail: status.detail };
 });
 
 /** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
@@ -143,7 +145,12 @@ onBeforeUnmount(() => {
         label="Library"
         icon="library"
         :leaves="library"
-        :current="route.name === 'library' || route.name === 'wantlist' || route.name === 'release'"
+        :current="
+          route.name === 'library' ||
+          route.name === 'wantlist' ||
+          route.name === 'other' ||
+          route.name === 'release'
+        "
       />
       <UiNavBranch
         label="Hunt"
@@ -165,17 +172,27 @@ onBeforeUnmount(() => {
             :icon="link.icon"
             :href="href"
             :current="route.name === link.name"
-            :shortcut="link.shortcut"
             @click="navigate"
           />
         </RouterLink>
       </div>
       <div v-if="engineLine" class="engine" role="status" aria-label="Soulseek status">
         <UiPill :tone="engineLine.tone">{{ engineLine.label }}</UiPill>
-        <p v-if="engineLine.detail">{{ engineLine.detail }}</p>
       </div>
     </nav>
     <main class="content" tabindex="-1">
+      <UiNotice
+        v-if="engineLine?.detail && engineLine.tone !== 'ok'"
+        :tone="engineLine.tone"
+        :title="engineLine.label"
+      >
+        <template #actions>
+          <RouterLink :to="{ name: 'settings', query: { section: 'connections' } }" class="fix"
+            >Open Settings</RouterLink
+          >
+        </template>
+        {{ engineLine.detail }}
+      </UiNotice>
       <RouterView />
     </main>
     <TransferDock />
@@ -220,6 +237,9 @@ onBeforeUnmount(() => {
 }
 
 .content {
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
   min-width: 0;
   outline: none;
   padding: 0 var(--space-2xl) var(--space-2xl);

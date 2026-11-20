@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 import UiNavItem from "./UiNavItem.vue";
 
-it("links a destination, marks the current page and announces its shortcut", () => {
+it("links a destination and marks the current page", () => {
   render(UiNavItem, {
     props: {
       label: "Library",
@@ -11,16 +11,13 @@ it("links a destination, marks the current page and announces its shortcut", () 
       href: "/library",
       current: true,
       count: 12,
-      shortcut: "Meta+1",
     },
   });
 
   const link = screen.getByRole("link", { name: /Library/ });
   expect(link.getAttribute("href")).toBe("/library");
   expect(link.getAttribute("aria-current")).toBe("page");
-  expect(link.getAttribute("aria-keyshortcuts")).toBe("Meta+1");
   expect(screen.getByText("12").dataset.tone).toBe("accent");
-  expect(screen.getByText("⌘1").getAttribute("aria-hidden")).toBe("true");
 });
 
 it("leaves other destinations unmarked, with a neutral count and no shortcut", () => {
