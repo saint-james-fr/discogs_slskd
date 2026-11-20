@@ -114,7 +114,15 @@ const done = () => {
           </UiButton>
         </div>
         <template v-if="imported.data.value">
-          <p>
+          <!-- What is already here is the news when nothing new was needed: "0 releases" alone reads like a failure. -->
+          <p v-if="imported.data.value.releases === 0 && imported.data.value.skipped > 0">
+            Your library was already here: {{ imported.data.value.skipped }} releases, nothing new to add.
+            <template v-if="imported.data.value.folders > 0 || imported.data.value.secrets.length > 0">
+              Filled in {{ imported.data.value.folders }} folder paths and
+              {{ imported.data.value.secrets.length }} accounts.
+            </template>
+          </p>
+          <p v-else>
             Brought over {{ imported.data.value.releases }} releases,
             {{ imported.data.value.guessedTracks }} tracks read from file names,
             {{ imported.data.value.folders }} folder paths and

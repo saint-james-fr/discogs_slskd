@@ -541,3 +541,30 @@ it("names what the old app had no value for, so the user sets only that", async 
 
   expect(await screen.findByText(/no Discogs connection, Soulseek account/)).toBeTruthy();
 });
+
+it("says the library is already here rather than reading as a failed import", async () => {
+  let settings = freshInstall;
+  mockApp({
+    getSettings: () => settings,
+    getLegacyStatus: () => ({ found: true, releases: 2830, files: 8658, hasEnv: true }),
+    importLegacy: () => {
+      settings = { ...onboarded, onboardingDone: false };
+      return {
+        releases: 0,
+        skipped: 2830,
+        guessedTracks: 0,
+        unreadableFiles: 0,
+        settings: [],
+        secrets: ["discogs-token", "slskd-api-key", "soulseek-password"],
+        folders: 3,
+        envFound: true,
+      };
+    },
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
+
+  expect(await screen.findByText(/Your library was already here: 2830 releases/)).toBeTruthy();
+  expect(screen.queryByText(/Brought over 0 releases/)).toBeNull();
+});
