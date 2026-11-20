@@ -29,10 +29,11 @@ scenario name:
 
 # What the job queue is doing: counts per kind and state, then the most recent failures with their reason.
 # Reads the store read-only, so a running app keeps writing. Run it in a shell loop to watch.
-#   just jobs                      # the scratch store
-#   just jobs "../../data/app.db"  # the legacy store an import reads
+# The path is quoted inside the recipe, so a space in it is fine; use $HOME, which expands inside quotes.
+#   just jobs                                        # the scratch store
+#   just jobs "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"
 jobs db="data/scratch/app.db":
-    cargo run -q -p dss-core --example job_watch -- {{ db }}
+    cargo run -q -p dss-core --example job_watch -- "{{ db }}"
 
 # The app in dev: Tauri starts Vite (`beforeDevCommand`), waits for it, builds and launches the window, and stops
 # Vite on exit. This is the one command. Against the real data dir and .env.
