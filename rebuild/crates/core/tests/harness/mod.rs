@@ -241,6 +241,34 @@ impl ImportHarness {
             .tracks
     }
 
+    /// What the import queued for its tracklist fetches: the Discogs id each queued job will ask about.
+    pub fn queued_fetches(&self) -> Vec<i64> {
+        self.query(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT r.discogs_id FROM jobs j JOIN releases r ON r.id = j.release_id
+                 WHERE j.kind = 'fetch_release' ORDER BY r.discogs_id",
+            )?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, Option<i64>>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows.into_iter().flatten().collect())
+        })
+        .expect("the job queue is readable")
+    }
+
+    /// Applies a fetched release the way the fetch job does (`Input::ReleaseFetched` through `App::handle`), so a
+    /// test can see what Discogs' real tracklist does to the tracks the import guessed.
+    pub fn fetch_tracklist(&mut self, fetched: domain::FetchedRelease) {
+        let id = self.rows()[0].id;
+        self.runtime
+            .block_on(self.app.handle(
+                id,
+                domain::Input::ReleaseFetched(Box::new(fetched)),
+                dss_core::jobs::Origin::Background,
+            ))
+            .expect("the fetch was applied");
+    }
+
     /// The settings the store holds, as raw key/value.
     pub fn settings(&self) -> std::collections::BTreeMap<String, String> {
         self.query(|conn| {

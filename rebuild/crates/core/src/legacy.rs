@@ -829,6 +829,17 @@ impl crate::App {
     /// idempotent, so pressing it twice is safe; the source database is only ever read.
     pub async fn import_from(&self, legacy: &Path) -> Result<ImportOutcome, StoreError> {
         let imported = self.import_legacy(legacy).await?;
+        // The imported tracks were guessed from file names, and the import has to claim that is the tracklist to
+        // satisfy the domain invariant, so the launch-time `Fetches::Missing` pass never revisits them. Ask for every
+        // tracklist once, so Discogs' real titles replace the guesses. `decide::fetch` keeps each filed track's
+        // outcome and path, so nothing on disk moves. Idempotent: a second import re-queues harmlessly.
+        if imported.releases > 0 {
+            self.queue_fetches(
+                crate::collection::Fetches::All,
+                crate::jobs::Origin::Background,
+            )
+            .await?;
+        }
         // Read once: the old `.env` holds the two folder paths the `settings` table does not, and the secrets.
         let env_body = std::fs::read_to_string(legacy_env_path(legacy)).ok();
         let folders = env_body

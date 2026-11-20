@@ -138,6 +138,75 @@ fn legacy_import_derives_tracks_from_library_paths() {
     assert_eq!(tracks[2].title, "Black Cat");
 }
 
+// The import has no tracks table to read, so it derives the tracklist from file names and then has to claim that
+// list came from Discogs (`tracks` without `tracklist_fetched` is an invariant violation). Without an explicit
+// refetch the launch-time `Fetches::Missing` pass skips every imported release, and the guessed names stay forever.
+#[test]
+fn the_import_asks_for_every_tracklist_because_the_titles_are_guesses() {
+    let legacy = LegacyDb::new();
+    insert_legacy_release(
+        &legacy.write(),
+        1001,
+        "Broadcast",
+        "Tender Buttons",
+        1,
+        None,
+        "downloaded",
+    );
+    insert_library_file(
+        &legacy.write(),
+        1001,
+        "/lib/Broadcast - Tender Buttons/01 Paper Girl.flac",
+    );
+    insert_library_file(
+        &legacy.write(),
+        1001,
+        "/lib/Broadcast - Tender Buttons/02 - Microscopic.flac",
+    );
+
+    let mut h = ImportHarness::new();
+    h.import_from(&legacy);
+
+    assert_eq!(
+        h.queued_fetches(),
+        vec![1001],
+        "the imported release is queued for its real tracklist"
+    );
+}
+
+#[test]
+fn an_import_that_skipped_everything_queues_no_refetch() {
+    let legacy = LegacyDb::new();
+    insert_legacy_release(
+        &legacy.write(),
+        1001,
+        "Broadcast",
+        "Tender Buttons",
+        1,
+        None,
+        "downloaded",
+    );
+    insert_library_file(
+        &legacy.write(),
+        1001,
+        "/lib/Broadcast - Tender Buttons/01 Paper Girl.flac",
+    );
+
+    let mut h = ImportHarness::new();
+    h.import_from(&legacy);
+    let first = h.queued_fetches();
+    assert_eq!(first, vec![1001]);
+
+    // A second import adds nothing, so it must not queue another round of the whole collection.
+    let outcome = h.import_from(&legacy);
+    assert_eq!(outcome.imported.releases, 0);
+    assert_eq!(
+        h.queued_fetches(),
+        first,
+        "an import that brought nothing new re-queues nothing"
+    );
+}
+
 #[test]
 fn a_file_the_old_app_filed_keeps_its_path() {
     let legacy = LegacyDb::new();
