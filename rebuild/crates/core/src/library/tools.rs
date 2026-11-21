@@ -449,6 +449,9 @@ fn lossy_of_lossless(
                 LOSSLESS.contains(&kept_ext.as_str()) && keep_rank(&kept.path) < candidate_rank
             }
         })
+        // Duration alone is not evidence: two different tracks on one album can run the same length, and deleting on
+        // that basis destroys audio. The names must agree first; duration only confirms.
+        .filter(|kept| same_track_name(candidate, &kept.path))
         .filter_map(|kept| duration(&kept.path).map(|secs| (secs.abs_diff(candidate_secs), kept)))
         .filter(|(gap, _)| *gap <= SAME_LENGTH_CROSS_FORMAT_SECS)
         .min_by_key(|(gap, kept)| (*gap, keep_rank(&kept.path)));
@@ -466,6 +469,75 @@ fn lossy_of_lossless(
         kept: kept.path.clone(),
         why,
     }]
+}
+
+/// Whether two file names name the same track, ignoring the container's decorations.
+///
+/// This is the gate that stops a duration coincidence from deleting audio: two different songs on an album routinely
+/// run the same length, and on this library 21 of 124 duration-only pairs were different tracks. The comparison drops
+/// the extension, a leading track number, a peer's site tag, and a copy marker, then requires the remaining words to
+/// agree; a performer credit some peers repeat in the name is tolerated because it is a prefix of the same title.
+pub fn same_track_name(left: &Path, right: &Path) -> bool {
+    let a = track_words(left);
+    let b = track_words(right);
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    // One name may carry a performer credit the other leaves out, and the credit can sit between the number and the
+    // title ("06 - george & glen miller - easing" beside "1-06 Easing"). So a shared trailing run of words is the
+    // same track. The run must be at least two words, and a lone shared word only counts when it is the whole short
+    // name and long enough not to be an article.
+    let (short, long) = if a.len() <= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let overlap = short
+        .iter()
+        .rev()
+        .zip(long.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    overlap >= 2 || (short.len() == 1 && overlap == 1 && short[0].len() >= 4)
+}
+
+/// The comparable words of a file stem: no extension, no leading track number, no copy marker, no site tag.
+fn track_words(path: &Path) -> Vec<String> {
+    let name = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let cleaned = clean_file_name(&name);
+    // Position prefixes come in several shapes (`01`, `1-06`, `1 01 -`, `A1`), so leading numbers and separators are
+    // stripped repeatedly rather than once: `1-06 Easing` and `06 Easing` must compare equal.
+    let mut title = cleaned.as_str();
+    loop {
+        let next = title
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .trim_start_matches([' ', '-', '.', '_']);
+        if next.len() == title.len() {
+            break;
+        }
+        title = next;
+    }
+    title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        // A peer appends a download hash to its names (`...-hold that groove-5586de32`); it is not a word of the
+        // title, and it sits last, which is exactly where the trailing compare looks.
+        .filter(|word| !is_hash_token(word))
+        .collect()
+}
+
+/// A long run of letters and digits with no meaning as a title word: a download id, not a name.
+fn is_hash_token(word: &str) -> bool {
+    word.len() >= 8
+        && word.chars().any(|c| c.is_ascii_digit())
+        && word.chars().any(|c| c.is_ascii_alphabetic())
 }
 
 fn duration(path: &Path) -> Option<u32> {

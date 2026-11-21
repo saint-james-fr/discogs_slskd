@@ -1,6 +1,22 @@
 # slskd allows one instance per login session (a named mutex in its Program.cs), so real-binary tests take turns.
 [test-groups]
 real-slskd = { max-threads = 1 }
+# Each test starts its own mock server, so this binary opens and accepts 14 loopback listeners at once. Under
+# full-suite parallelism a busy machine starves those connects for long enough to read as `Unreachable`. Every
+# wiremock binary belongs here: `discogs_http` and `port_check` are the same shape and failed the same way.
+loopback-http = { max-threads = 4 }
+
+[[profile.default.overrides]]
+filter = "binary(slskd_http)"
+test-group = "loopback-http"
+
+[[profile.default.overrides]]
+filter = "binary(discogs_http)"
+test-group = "loopback-http"
+
+[[profile.default.overrides]]
+filter = "binary(port_check)"
+test-group = "loopback-http"
 
 [[profile.default.overrides]]
 filter = "binary(engine_sidecar)"

@@ -13,7 +13,7 @@ use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
     CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, album_folder, apply_all,
-    duplicates, filed_tracks, plan_for, rename_all, repointed, scan_folder,
+    duplicates, filed_tracks, plan_for, rename_all, repointed, same_track_name, scan_folder,
 };
 use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
@@ -509,9 +509,9 @@ fn a_file_whose_header_cannot_be_read_is_never_a_candidate() {
 }
 
 #[test]
-fn a_file_of_the_same_length_as_an_unrelated_track_is_a_candidate_by_duration_alone() {
-    // Why the pass reports rather than deletes on its own authority: duration cannot tell two 3-second tracks apart.
-    // A candidate is a claim, and the report is what a person reads before it becomes a deletion.
+fn a_same_length_file_with_a_different_name_is_not_a_candidate() {
+    // This started as a test of "duration is the whole signal". It is not: a length coincidence destroyed audio on
+    // the live library, so the names must agree first and the length only confirms.
     let dir = std::env::temp_dir().join(format!("dss-scan-ambiguous-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     audio(&dir, "01 - Paper Girl.flac", 3);
@@ -526,9 +526,9 @@ fn a_file_of_the_same_length_as_an_unrelated_track_is_a_candidate_by_duration_al
     let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
 
     assert_eq!(
-        scan.candidates.len(),
-        1,
-        "a matching length is the whole signal, which is why the report exists"
+        scan.candidates,
+        [],
+        "a different name is a different track, whatever its length"
     );
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -654,4 +654,76 @@ fn a_deleted_duplicate_row_points_at_the_file_that_survived() {
     assert_eq!(changed, 1);
     let tracks = filed_tracks(&conn).unwrap();
     assert_eq!(tracks[0].path, kept, "the row follows the surviving file");
+}
+
+/// The name gate. Duration alone said yes to all of these; every one is a different track, and deleting on that
+/// signal destroys audio. These are real pairs the dry run produced on the live library.
+#[test]
+fn two_different_tracks_of_the_same_length_are_never_a_pair() {
+    let same_length = [
+        ("10 Big T.mp3", "06 - Jade 4U - Rock It To The Bone.flac"),
+        ("06 Big Brother.mp3", "10 I Am a Woman.flac"),
+        ("10 I Am A Woman.mp3", "06 Big Brother.flac"),
+        (
+            "10. Whitey On The Moon.mp3",
+            "04 No Knock (without Intro).aiff",
+        ),
+        ("06-Uptown Downtown.mp3", "04 - A Lotta Colada.flac"),
+        (
+            "Why Don't You.aiff",
+            "Cleo Sol - Rose in the Dark - 05 - Rose in the Dark.flac",
+        ),
+    ];
+    for (gone, kept) in same_length {
+        assert!(
+            !same_track_name(Path::new(gone), Path::new(kept)),
+            "{gone} is not {kept}"
+        );
+    }
+}
+
+#[test]
+fn the_same_track_under_two_decorations_is_one_track() {
+    let pairs = [
+        // Numbering that differs by a separator or a prefix.
+        ("01 - Give Some More.flac", "01 Give Some More.aif"),
+        ("01 Give Some More.aif", "1 01 - Give Some More.flac"),
+        // A performer credit the other name leaves out.
+        ("1-06 Easing.flac", "06 - george & glen miller - easing.mp3"),
+        // A peer's site tag in the name.
+        (
+            "01-jimmy bennett x the family--hold that groove-5586de32.flac",
+            "01 - Hold That Groove.mp3",
+        ),
+    ];
+    for (a, b) in pairs {
+        assert!(
+            same_track_name(Path::new(a), Path::new(b)),
+            "{a} should pair with {b}"
+        );
+    }
+}
+
+#[test]
+fn a_duration_match_alone_no_longer_pairs_two_different_tracks() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-names-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    // Same length, different songs: the fixture that used to produce a deletion.
+    audio(&dir, "10 - I Am a Woman.flac", 5);
+    audio(&dir, "06 Big Brother.mp3", 5);
+
+    let kept = track(
+        1,
+        1,
+        dir.join("10 - I Am a Woman.flac").to_str().unwrap(),
+        "I Am a Woman",
+    );
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(
+        scan.candidates,
+        [],
+        "the names disagree, so the length is a coincidence and nothing is deleted"
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }
