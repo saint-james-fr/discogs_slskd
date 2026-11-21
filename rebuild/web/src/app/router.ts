@@ -7,6 +7,7 @@ import StatisticsPage from "@/features/diagnostics/StatisticsPage.vue";
 import HelpPage from "@/features/help/HelpPage.vue";
 import SettingsPage from "@/features/settings/SettingsPage.vue";
 import LibraryList from "@/features/library/LibraryList.vue";
+import OtherPage from "@/features/library/OtherPage.vue";
 import WantlistPage from "@/features/library/WantlistPage.vue";
 import ManualSearchPage from "@/features/manual/ManualSearchPage.vue";
 import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
@@ -33,10 +34,11 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
         component: AppShell,
         children: [
           { path: "", redirect: { name: "library" } },
-          { path: "library", name: "library", component: LibraryList },
-          // The wantlist is its own page and its own URL, not a filter on the Collection: the same list in a
-          // different scope, so Back, forward and a bookmark all treat it as a destination.
+          // Each list is its own page and its own URL, never a filter on another: the same list in a different
+          // scope, so Back, forward and a bookmark all treat it as a destination.
+          { path: "library", name: "library", component: LibraryList, props: { fixedScope: "collection" } },
           { path: "wantlist", name: "wantlist", component: WantlistPage },
+          { path: "other", name: "other", component: OtherPage },
           {
             path: "release/:id(\\d+)",
             name: "release",

@@ -10,6 +10,37 @@ const view = (overrides: Partial<NeedsYouView> = {}): NeedsYouView => ({
   ...overrides,
 });
 
+it("keeps the filter line to one row, and says so below it when nothing matches", async () => {
+  mockApp({
+    getNeedsYou: () =>
+      view({
+        rows: [
+          {
+            release: 1,
+            artist: "Broadcast",
+            title: "Tender Buttons",
+            thumbUrl: null,
+            lanes: [{ lane: "under_your_floor", track: "A2" }],
+          },
+        ],
+        badge: 1,
+        underYourFloor: 1,
+      }),
+  });
+  await renderApp("/needs-you?lane=under_your_floor");
+  await screen.findByRole("heading", { name: "Under your floor" });
+
+  // A filter matching nothing must not squeeze its empty state into the filter line beside the field.
+  await userEvent.type(screen.getByRole("searchbox", { name: "Filter by artist or title" }), "buscme");
+
+  const filters = screen.getByRole("group", { name: "Needs you filters" });
+  expect(within(filters).queryByText("Nothing matches")).toBeNull();
+  expect(await screen.findByText("Nothing matches")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+  expect(await screen.findByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
+});
+
 it("gives each lane its own address, its own title and its own count", async () => {
   mockApp({
     getNeedsYou: () =>
@@ -19,6 +50,7 @@ it("gives each lane its own address, its own title and its own count", async () 
             release: 1,
             artist: "Broadcast",
             title: "Tender Buttons",
+            thumbUrl: null,
             lanes: [
               { lane: "under_your_floor", track: "A2" },
               { lane: "under_your_floor", track: "B1" },
@@ -28,6 +60,7 @@ it("gives each lane its own address, its own title and its own count", async () 
             release: 2,
             artist: "Stereolab",
             title: "Dots and Loops",
+            thumbUrl: null,
             lanes: [{ lane: "not_found_yet", track: "A1" }],
           },
         ],
@@ -46,7 +79,7 @@ it("gives each lane its own address, its own title and its own count", async () 
 
   const lanes = within(screen.getByRole("navigation", { name: "Lanes" })).getAllByRole("link");
   expect(lanes.map((lane) => lane.textContent.replace(/\s+/g, ""))).toEqual([
-    "Underyourfloor2",
+    "Underyourfloor1",
     "Searched,nomatch1",
   ]);
   expect(lanes[0]?.getAttribute("aria-current")).toBe("page");
@@ -67,12 +100,14 @@ it("opens a named lane straight from the address, and says when it does not ring
             release: 1,
             artist: "Broadcast",
             title: "Tender Buttons",
+            thumbUrl: null,
             lanes: [{ lane: "under_your_floor", track: "A2" }],
           },
           {
             release: 2,
             artist: "Stereolab",
             title: "Dots and Loops",
+            thumbUrl: null,
             lanes: [{ lane: "not_found_yet", track: "A1" }],
           },
         ],
@@ -108,6 +143,7 @@ it("gives an empty lane the lane's own words rather than a generic line", async 
             release: 1,
             artist: "Broadcast",
             title: "Tender Buttons",
+            thumbUrl: null,
             lanes: [{ lane: "cant_file", track: null }],
           },
         ],
@@ -120,6 +156,35 @@ it("gives an empty lane the lane's own words rather than a generic line", async 
   expect(await screen.findByRole("heading", { name: "Sources disagree" })).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "Nothing to compare" })).toBeTruthy();
   expect(screen.getByText(/No release is waiting on you to choose between two sources/)).toBeTruthy();
+});
+
+it("lists a release in the tab that counts it", async () => {
+  // The reported bug: "Incomplete tracklist 1" in the tab row, nothing under it. That lane's entry names no track
+  // (the reason is the whole album), so the lane must still list the release rather than drop it.
+  mockApp({
+    getNeedsYou: () =>
+      view({
+        rows: [
+          {
+            release: 1,
+            artist: "Broadcast",
+            title: "Tender Buttons",
+            thumbUrl: null,
+            lanes: [{ lane: "incomplete_album", track: null }],
+          },
+        ],
+        badge: 1,
+        incompleteAlbum: 1,
+      }),
+  });
+  await renderApp("/needs-you/incomplete_album");
+
+  // Wait for the loaded page: the heading is up while the lane read is still pending, the tabs only after it lands.
+  const tabs = within(await screen.findByRole("navigation", { name: "Lanes" })).getAllByRole("link");
+  expect(tabs.map((tab) => tab.textContent.replace(/\s+/g, ""))).toEqual(["Incompletetracklist1"]);
+  const rows = within(screen.getByRole("list", { name: "Incomplete tracklist" })).getAllByRole("listitem");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.textContent).toContain("Broadcast — Tender Buttons");
 });
 
 it("says so when nothing needs a person", async () => {

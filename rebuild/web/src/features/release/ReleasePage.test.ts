@@ -239,7 +239,7 @@ it("leads back to the list as it was when there is no history to go back through
 
   await userEvent.click(screen.getByRole("button", { name: "Back to Library" }));
 
-  expect(await screen.findByRole("region", { name: "Library" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Collection" })).toBeTruthy();
   expect(router.currentRoute.value.fullPath).toBe("/library?genre=Electronic");
 });
 
@@ -300,7 +300,7 @@ it("is named while it loads, keeps Library marked in the rail, and moves focus w
   await userEvent.click(screen.getByRole("button", { name: "Back to Library" }));
 
   await waitFor(() => {
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Library" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Collection" }));
   });
 });
 

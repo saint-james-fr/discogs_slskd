@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
 import { commands } from "@/shared/ipc";
-import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiReleaseRow from "@/shared/ui/UiReleaseRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 import { HANDLING_EMPTY, handlingLine } from "./handling-text";
@@ -54,13 +53,15 @@ const retryOne = useMutation({
     />
     <ul v-else class="list">
       <li v-for="row in rows" :key="`${String(row.release)}-${row.track}`">
-        <RouterLink class="rec" :to="{ name: 'release', params: { id: row.release } }">
-          <span class="rec-title">{{ row.artist }} — {{ row.title }}</span>
-          <span class="rec-meta">{{ row.track }} · {{ handlingLine(row) }}</span>
-        </RouterLink>
-        <UiButton size="sm" :disabled="retryOne.isPending.value" @click="retryOne.mutate(row.release)"
-          >Try now</UiButton
-        >
+        <UiReleaseRow
+          :to="{ name: 'release', params: { id: row.release } }"
+          :thumb-url="row.thumbUrl"
+          :artist="row.artist"
+          :title="row.title"
+          :meta="`${row.track} · ${handlingLine(row)}`"
+          action="Try now"
+          @action="retryOne.mutate(row.release)"
+        />
       </li>
     </ul>
     <p v-if="retryOne.error.value" role="alert">The retry could not be started.</p>

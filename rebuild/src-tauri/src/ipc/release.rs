@@ -320,6 +320,8 @@ pub(super) struct HandlingRow {
     pub release: u32,
     pub artist: String,
     pub title: String,
+    /// Discogs' thumbnail, so a Handling row draws the same art as every other release row.
+    pub thumb_url: Option<String>,
     pub track: String,
     /// Automatic tries already spent on that track.
     pub attempts: u32,
@@ -359,6 +361,7 @@ pub(super) async fn get_handling(app: State<'_, App>) -> Result<Vec<HandlingRow>
             release: u32::try_from(row.release.0).unwrap_or(u32::MAX),
             artist: row.artist,
             title: row.title,
+            thumb_url: row.thumb_url,
             track: row.track.0,
             attempts: row.attempts,
             next_try_at: row.next_try_at as f64,

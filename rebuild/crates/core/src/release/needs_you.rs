@@ -16,6 +16,9 @@ pub struct NeedsYouEntry {
     pub release: ReleaseId,
     pub artist: String,
     pub title: String,
+    /// Discogs' thumbnail, so a lane row reads like every other release row. The release is already loaded, so
+    /// this costs a clone rather than a second read.
+    pub thumb_url: Option<String>,
     pub lanes: Vec<LaneEntry>,
 }
 
@@ -70,6 +73,7 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
             release: id,
             artist: release.catalog.artist.clone(),
             title: release.catalog.title.clone(),
+            thumb_url: release.catalog.thumb_url.clone(),
             lanes: release_lanes,
         });
     }

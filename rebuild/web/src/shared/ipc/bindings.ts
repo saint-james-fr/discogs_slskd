@@ -283,6 +283,11 @@ export type DuplicateDto = {
 	release: number,
 	/**  How many files hold the track; more than one is the finding. */
 	copies: number,
+	/**
+	 *  Paired only because their names carry the same title with a performer credit and their lengths agree, rather
+	 *  than because the library key is literally the same. The page says so, because it is the weaker claim.
+	 */
+	creditedVariant: boolean,
 };
 
 export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
@@ -334,6 +339,8 @@ export type HandlingRow = {
 	release: number,
 	artist: string,
 	title: string,
+	/**  Discogs' thumbnail, so a Handling row draws the same art as every other release row. */
+	thumbUrl: string | null,
 	track: string,
 	/**  Automatic tries already spent on that track. */
 	attempts: number,
@@ -447,6 +454,8 @@ export type NeedsYouRow = {
 	release: number,
 	artist: string,
 	title: string,
+	/**  Discogs' thumbnail, so a lane row draws the same cover as the library's rows. */
+	thumbUrl: string | null,
 	lanes: LaneDto[],
 };
 

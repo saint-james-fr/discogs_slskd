@@ -17,7 +17,9 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import { canSearch, readStoredMode, type SearchMode, searchWords, storeMode } from "./manual-mode";
@@ -49,6 +51,35 @@ const search = useMutation({
   onSuccess: (lookup) => {
     found.value = lookup;
   },
+});
+
+/**
+ * The answers arrive ranked by completeness and the quality order; the order line says that, and offers the two ways
+ * a collector re-reads the same answers without searching again.
+ */
+type ResultOrder = "best" | "peer" | "tier";
+
+const ORDER_OPTIONS = [
+  { value: "best", label: "Best match" },
+  { value: "peer", label: "Peer" },
+  { value: "tier", label: "Format" },
+] as const satisfies readonly SelectOption<ResultOrder>[];
+
+const order = ref<ResultOrder>("best");
+
+const suggestions = computed(() => {
+  const found = search.data.value;
+  if (!found) {
+    return [];
+  }
+  const ranked = [...found.suggestions];
+  if (order.value === "peer") {
+    return ranked.sort((a, b) => a.peer.localeCompare(b.peer));
+  }
+  if (order.value === "tier") {
+    return ranked.sort((a, b) => a.tier.localeCompare(b.tier));
+  }
+  return ranked;
 });
 
 const searchError = computed(() => {
@@ -118,11 +149,19 @@ onMounted(() => {
       />
       <UiTextField
         v-model="typed"
+        class="words"
         label="Artist and title"
         size="sm"
         placeholder="Broadcast Tender Buttons"
       />
-      <UiTextField v-if="mode === 'track'" v-model="track" label="Track" size="sm" placeholder="Paper Girl" />
+      <UiTextField
+        v-if="mode === 'track'"
+        v-model="track"
+        class="track"
+        label="Track"
+        size="sm"
+        placeholder="Paper Girl"
+      />
       <UiButton
         type="submit"
         size="sm"
@@ -150,15 +189,22 @@ onMounted(() => {
         {{ found.suggestions.length === 1 ? "answer" : "answers" }} for “{{ found.query }}”
         <template v-if="found.hidden > 0"> · {{ found.hidden }} hidden by the size check </template>
       </p>
+      <UiSortControl
+        v-model="order"
+        label="Sort by"
+        :options="ORDER_OPTIONS"
+        :count="suggestions.length"
+        count-word="answers"
+      />
       <UiEmptyState
-        v-if="found.suggestions.length === 0"
+        v-if="suggestions.length === 0"
         icon="search"
         title="Nothing found"
         body="Try fewer words, or the artist's name on its own."
       />
       <ul v-else class="results" aria-label="Soulseek results">
         <li
-          v-for="suggestion in found.suggestions"
+          v-for="suggestion in suggestions"
           :key="`${suggestion.peer}-${suggestion.directory}-${String(suggestion.rank)}`"
         >
           <span class="rank">#{{ suggestion.rank }}</span>
@@ -209,11 +255,28 @@ onMounted(() => {
   align-content: start;
 }
 
+/* One row, like every other filter line: mode, words, track, search. Narrowing scrolls rather than stacking. */
 .form {
   display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-md);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-sm);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.form > * {
+  flex: 0 0 auto;
+}
+
+/* The words take the line's spare width, so the Search button ends at the right edge instead of stopping short in
+   the middle of the page. */
+.words {
+  flex: 1 1 240px;
+}
+
+.track {
+  flex: 1 1 160px;
 }
 
 .note {

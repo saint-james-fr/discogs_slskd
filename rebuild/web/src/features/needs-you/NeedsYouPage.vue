@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, watch } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { computed, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 
 import { needsYouQuery } from "@/app/queries";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiReleaseRow from "@/shared/ui/UiReleaseRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import UiSortControl from "@/shared/ui/UiSortControl.vue";
+import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import type { SelectOption } from "@/shared/ui/UiSelect.vue";
+import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import {
   countForLane,
@@ -31,8 +37,8 @@ const view = computed(() => needsYou.data.value);
 
 /**
  * One lane per address, as the reference app has it: a lane is a list you work through and come back to, so it needs
- * a URL the palette, Help and a bookmark can all point at. An address naming no lane (`/needs-you`, or a lane that
- * does not exist) is replaced by the first lane that has anything in it.
+ * a URL the palette, Help and a bookmark can all point at. A named lane stays the page's lane even when it is empty —
+ * its own empty state is what the address is for. An address naming no lane lands on the first lane with a row.
  */
 const current = computed((): LaneName | null => {
   const named = props.lane;
@@ -45,26 +51,62 @@ const current = computed((): LaneName | null => {
 watch(
   [current, () => props.lane],
   ([lane]) => {
-    if (lane === null) {
+    if (lane === null || lane === props.lane) {
       return;
     }
-    if (lane !== props.lane) {
-      void router.replace({ name: "needs-you", params: { lane } });
-    }
+    void router.replace({ name: "needs-you", params: { lane } });
   },
   { immediate: true },
 );
 
-/** The lanes offered as links: every lane that has something, plus the one being read so its own empty state shows. */
-const tabs = computed((): LaneName[] => {
-  const present = view.value ? presentLanes(view.value) : [];
-  const lane = current.value;
-  return lane !== null && !present.includes(lane) ? [...present, lane] : present;
+/** The lanes offered as links: every lane that has a row to show. A lane with a counter but no row is no tab. */
+const tabItems = computed((): TabItem[] => {
+  const data = view.value;
+  if (!data) {
+    return [];
+  }
+  return presentLanes(data).map((name) => ({
+    key: name,
+    label: lanes[name].label,
+    to: { name: "needs-you", params: { lane: name } },
+    count: countForLane(data, name),
+  }));
 });
 
 const rows = computed(() => (view.value && current.value ? rowsForLane(view.value, current.value) : []));
 
 const info = computed(() => (current.value ? lanes[current.value] : null));
+
+/** Filtering and ordering are view state, not addresses: a lane already has its own, and these change per visit. */
+type Order = "default" | "artist" | "title";
+
+const filter = ref("");
+const order = ref<Order>("default");
+
+const ORDER_OPTIONS = [
+  { value: "default", label: "Most urgent first" },
+  { value: "artist", label: "Artist" },
+  { value: "title", label: "Title" },
+] as const satisfies readonly SelectOption<Order>[];
+
+/** What the lane lists, narrowed by the filter and re-ordered without moving the lane's own urgency order. */
+const shown = computed(() => {
+  const needle = filter.value.trim().toLowerCase();
+  const matches =
+    needle === ""
+      ? rows.value
+      : rows.value.filter(
+          (row) => row.artist.toLowerCase().includes(needle) || row.title.toLowerCase().includes(needle),
+        );
+  // "default" is the lane's order, which is its own priority: only the explicit sorts change it.
+  if (order.value === "artist") {
+    return [...matches].sort((a, b) => a.artist.localeCompare(b.artist));
+  }
+  if (order.value === "title") {
+    return [...matches].sort((a, b) => a.title.localeCompare(b.title));
+  }
+  return matches;
+});
 
 /** Only a library with nothing in it at all is "nothing needs you"; an empty lane says what empty means here. */
 const libraryIsEmpty = computed(() => view.value !== undefined && view.value.rows.length === 0);
@@ -99,36 +141,58 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
     />
     <template v-else-if="view && current && info">
       <!-- One link per lane that has something. Each is its own address, so Back, a bookmark and the palette all work. -->
-      <nav class="lane-tabs" aria-label="Lanes">
-        <RouterLink
-          v-for="tab in tabs"
-          :key="tab"
-          class="lane-tab"
-          :to="{ name: 'needs-you', params: { lane: tab } }"
-          :aria-current="current === tab ? 'page' : undefined"
-        >
-          <span class="lane-label">{{ lanes[tab].label }}</span>
-          <span class="lane-count">{{ countForLane(view, tab) }}</span>
-        </RouterLink>
-      </nav>
+      <UiTabRow :tabs="tabItems" :current="current" label="Lanes" />
+
+      <!-- The same two lines as the collection, in the same order: what the list holds, then how it is ordered. -->
+      <UiFilterRow label="Needs you filters">
+        <UiTextField
+          v-model="filter"
+          class="search"
+          label="Filter by artist or title"
+          hide-label
+          type="search"
+          size="sm"
+          placeholder="Filter"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+      </UiFilterRow>
+
+      <UiSortControl
+        v-model="order"
+        class="order"
+        label="Sort by"
+        :options="ORDER_OPTIONS"
+        :count="shown.length"
+        count-word="releases"
+      />
+
       <p class="lane-why">
         {{ info.why }}
         <span v-if="!info.badge" class="lane-quiet">Not counted in the badge.</span>
       </p>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
+      <!-- A filter that matches nothing is not an empty lane: say which, and offer the way back. -->
+      <UiEmptyState
+        v-else-if="shown.length === 0"
+        icon="search"
+        title="Nothing matches"
+        body="No release in this lane has that name."
+      >
+        <UiButton size="sm" @click="filter = ''">Clear filter</UiButton>
+      </UiEmptyState>
       <ul v-else class="lane-rows" :aria-label="info.label">
-        <li v-for="row in rows" :key="`${String(row.release)}-${row.tracks.join('-')}`">
-          <RouterLink class="row" :to="{ name: 'release', params: { id: row.release } }">
-            <span class="rec">
-              <span class="rec-title"
-                ><strong>{{ row.artist }}</strong> — {{ row.title }}</span
-              >
-              <span v-if="trackLine(row)" class="rec-meta">{{ trackLine(row) }}</span>
-            </span>
-            <span class="act">
-              <UiButton size="sm" variant="plain">Open</UiButton>
-            </span>
-          </RouterLink>
+        <li v-for="row in shown" :key="`${String(row.release)}-${row.tracks.join('-')}`">
+          <UiReleaseRow
+            :to="{ name: 'release', params: { id: row.release } }"
+            :thumb-url="row.thumbUrl"
+            :artist="row.artist"
+            :title="row.title"
+            :meta="trackLine(row)"
+            action="Open"
+            action-plain
+          />
         </li>
       </ul>
     </template>
@@ -141,38 +205,6 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
   gap: var(--space-lg);
 }
 
-.lane-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.lane-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  color: var(--color-fg-2);
-  text-decoration: none;
-}
-
-.lane-tab:hover {
-  background: var(--color-hover);
-}
-
-.lane-tab[aria-current="page"] {
-  background: var(--color-selected);
-  color: var(--color-fg);
-  font-weight: var(--font-weight-medium);
-}
-
-.lane-count {
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
-  font-variant-numeric: tabular-nums;
-}
-
 .lane-why {
   margin: 0;
   font-size: var(--font-size-callout);
@@ -183,6 +215,12 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
   color: var(--color-fg-3);
 }
 
+/* The search takes the line's spare width, so the filter row is one row at every window size. Uncapped, or the
+   chips stop short of the right edge while the order line below reaches it. */
+.search {
+  flex: 1 1 240px;
+}
+
 .lane-rows {
   margin: 0;
   padding: 0;
@@ -191,43 +229,5 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
 
 .lane-rows li + li {
   border-block-start: 1px solid var(--color-line);
-}
-
-.row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 6rem;
-  align-items: center;
-  gap: var(--space-md);
-  min-height: var(--size-row);
-  padding-block: var(--space-xs);
-  color: inherit;
-  text-decoration: none;
-}
-
-.row:hover {
-  background: var(--color-hover);
-}
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.rec-title,
-.rec-meta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rec-meta {
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
-}
-
-.act {
-  display: flex;
-  justify-content: flex-end;
 }
 </style>

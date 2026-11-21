@@ -204,6 +204,8 @@ pub struct Retrying {
     pub release: ReleaseId,
     pub artist: String,
     pub title: String,
+    /// Discogs' thumbnail, so a Handling row draws the same art as every other release row.
+    pub thumb_url: Option<String>,
     pub track: Position,
     /// Automatic tries already spent on that track.
     pub attempts: u32,
@@ -215,7 +217,7 @@ pub struct Retrying {
 pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retrying>, StoreError> {
     let filter = Filter::of(query, &[]);
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.id, r.artist, r.title, t.position, t.retry_attempts, t.retry_next_try_at
+        "SELECT r.id, r.artist, r.title, r.thumb_url, t.position, t.retry_attempts, t.retry_next_try_at
          FROM releases r JOIN tracks t ON t.release_id = r.id
          {}
          ORDER BY t.retry_next_try_at, r.artist COLLATE NOCASE, t.ordinal",
@@ -230,23 +232,27 @@ pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retry
                 ReleaseId(row.get(0)?),
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
-                Position(row.get(3)?),
-                row.get::<_, i64>(4)?,
+                row.get::<_, Option<String>>(3)?,
+                Position(row.get(4)?),
                 row.get::<_, i64>(5)?,
+                row.get::<_, i64>(6)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     rows.into_iter()
-        .map(|(release, artist, title, track, attempts, next_try_at)| {
-            Ok(Retrying {
-                release,
-                artist,
-                title,
-                track,
-                attempts: from_i64(attempts, "tracks.retry_attempts")?,
-                next_try_at,
-            })
-        })
+        .map(
+            |(release, artist, title, thumb_url, track, attempts, next_try_at)| {
+                Ok(Retrying {
+                    release,
+                    artist,
+                    title,
+                    thumb_url,
+                    track,
+                    attempts: from_i64(attempts, "tracks.retry_attempts")?,
+                    next_try_at,
+                })
+            },
+        )
         .collect()
 }
 

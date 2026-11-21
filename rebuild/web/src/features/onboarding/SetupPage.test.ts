@@ -49,7 +49,7 @@ it("keeps the library closed until setup is finished, then opens it", async () =
 
   await userEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
 
-  expect(await screen.findByRole("heading", { level: 1, name: "Library" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Collection" })).toBeTruthy();
   await router.push("/setup");
   expect(router.currentRoute.value.name).toBe("library");
 });

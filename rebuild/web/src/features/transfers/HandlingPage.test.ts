@@ -11,6 +11,7 @@ it("lists what the app is retrying, with the attempt and the next try", async ()
         release: 7,
         artist: "Broadcast",
         title: "Tender Buttons",
+        thumbUrl: null,
         track: "A2",
         attempts: 2,
         nextTryAt: now + 25 * 60_000,

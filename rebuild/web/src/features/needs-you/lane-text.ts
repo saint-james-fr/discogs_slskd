@@ -93,32 +93,37 @@ export const lanes: Record<LaneName, LaneInfo> = {
 export const isLaneName = (value: string): value is LaneName =>
   (LANE_ORDER as readonly string[]).includes(value);
 
-/** The lanes a view actually has, in the order the page offers them. */
+/**
+ * The lanes a view actually has, in the order the page offers them. Read from the rows, not the per-lane counters:
+ * a counter can say 1 while no row is there to open (a lane entry naming no track it can list), and a tab that
+ * offers a list with nothing behind it is worse than one that does not exist.
+ */
 export const presentLanes = (view: NeedsYouView): LaneName[] =>
-  LANE_ORDER.filter((lane) => countForLane(view, lane) > 0);
+  LANE_ORDER.filter((lane) => rowsForLane(view, lane).length > 0);
 
-/** One lane's count, from the same read the rows come from, so a tab and its list can never disagree. */
-export const countForLane = (view: NeedsYouView, lane: LaneName): number => {
-  switch (lane) {
-    case "cant_file":
-      return view.cantFile;
-    case "contested":
-      return view.contested;
-    case "incomplete_album":
-      return view.incompleteAlbum;
-    case "out_of_retries":
-      return view.outOfRetries;
-    case "search_stopped":
-      return view.searchStopped;
-    case "under_your_floor":
-      return view.underYourFloor;
-    case "not_found_yet":
-      return view.notFoundYet;
-  }
-};
+/** One lane's count, from the rows it lists, so a tab and its list can never disagree. */
+export const countForLane = (view: NeedsYouView, lane: LaneName): number => rowsForLane(view, lane).length;
 
 /** A row as one lane's page shows it: the release, and the tracks that put it in this lane. */
-export type LaneRow = { release: number; artist: string; title: string; tracks: string[] };
+export type LaneRow = {
+  release: number;
+  artist: string;
+  title: string;
+  /** Carried through so the lane draws the same row as the library: art, then the record. */
+  thumbUrl: string | null;
+  tracks: string[];
+};
+
+/**
+ * The lanes whose reason is about the release or the whole album, so their entries name no track. Every other lane
+ * is about named tracks, and an entry with no track there would list a row with nothing to say.
+ */
+const TRACKLESS_LANES: ReadonlySet<LaneName> = new Set([
+  "cant_file",
+  "contested",
+  "incomplete_album",
+  "search_stopped",
+]);
 
 export const rowsForLane = (view: NeedsYouView, lane: LaneName): LaneRow[] =>
   view.rows.flatMap((row) => {
@@ -126,11 +131,12 @@ export const rowsForLane = (view: NeedsYouView, lane: LaneName): LaneRow[] =>
       .filter((entry) => entry.lane === lane)
       .map((entry) => entry.track)
       .filter((track): track is string => track !== null);
-    // A lane about the release itself ("could not file", "sources disagree") names no track; one about tracks
-    // needs at least one, so a release is listed once per lane rather than once per entry.
+    // A lane that names a track needs one to list, so a release is listed once per lane rather than once per entry.
+    // A lane about the release or the album ("could not file", "sources disagree", "incomplete tracklist") names no
+    // track, so it is listed on its own: an entry the page could not show was a count with nothing behind it.
     const inLane = row.lanes.some((entry) => entry.lane === lane);
-    return inLane && (tracks.length > 0 || lane === "cant_file" || lane === "contested")
-      ? [{ release: row.release, artist: row.artist, title: row.title, tracks }]
+    return inLane && (tracks.length > 0 || TRACKLESS_LANES.has(lane))
+      ? [{ release: row.release, artist: row.artist, title: row.title, thumbUrl: row.thumbUrl, tracks }]
       : [];
   });
 
@@ -143,5 +149,8 @@ export const trackLine = (row: LaneRow) => {
   return `${String(count)} ${count === 1 ? "track" : "tracks"}: ${row.tracks.join(", ")}`;
 };
 
-/** The lane a visitor lands on when they open Needs you without naming one: the first that has anything. */
+/**
+ * The lane a visitor lands on when they open Needs you without naming one: the first that has a row to show. No lane
+ * has one when the library is empty, and then it does not matter which lane the address holds.
+ */
 export const defaultLane = (view: NeedsYouView): LaneName => presentLanes(view)[0] ?? "contested";

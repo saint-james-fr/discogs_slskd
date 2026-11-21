@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
@@ -9,6 +9,9 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import UiSortControl from "@/shared/ui/UiSortControl.vue";
+import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import { transferLine } from "@/shared/transfer-text";
 
 import {
@@ -77,6 +80,28 @@ const shown = computed(() =>
     : lines.value.filter((line) => narrowestTab(line.transfer.state) === activeTab.value),
 );
 
+/**
+ * Transfers have no facets to narrow by — a file is in one state — so the order line carries their one ordering:
+ * the app's own, which is the order it is handling them. Said rather than offered, so the line reads the same as
+ * the collection's without pretending there is a choice.
+ */
+type TransferOrder = "default";
+
+const ORDER_OPTIONS = [
+  { value: "default", label: "App order" },
+] as const satisfies readonly SelectOption<TransferOrder>[];
+const order = ref<TransferOrder>("default");
+
+/** The states as the shared tab row: each its own address, each with its file count. */
+const tabItems = computed((): TabItem[] =>
+  TAB_ORDER.map((tab) => ({
+    key: tab,
+    label: tabText[tab],
+    to: { name: "transfers", query: tab === "active" ? {} : { tab } },
+    count: counts.value[tab],
+  })),
+);
+
 const empty = computed(() => tabEmpty[activeTab.value]);
 const loading = computed(() => page.isPending.value || (rows.value.length > 0 && details.isPending.value));
 </script>
@@ -88,18 +113,14 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
         {{ lines.length }} {{ lines.length === 1 ? "file" : "files" }}
       </template>
     </UiPageHeader>
-    <nav class="tabs" aria-label="Transfer state">
-      <RouterLink
-        v-for="tab in TAB_ORDER"
-        :key="tab"
-        class="tab"
-        :to="{ name: 'transfers', query: tab === 'active' ? {} : { tab } }"
-        :aria-current="activeTab === tab ? 'page' : undefined"
-      >
-        <span>{{ tabText[tab] }}</span>
-        <span class="tab-count">{{ counts[tab] }}</span>
-      </RouterLink>
-    </nav>
+    <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
+    <UiSortControl
+      v-model="order"
+      label="Sort by"
+      :options="ORDER_OPTIONS"
+      :count="shown.length"
+      count-word="files"
+    />
     <UiSkeleton v-if="loading" shape="text" :lines="4" />
     <UiEmptyState
       v-else-if="page.isError.value"
@@ -127,38 +148,6 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
 .transfers {
   display: grid;
   gap: var(--space-lg);
-}
-
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  color: var(--color-fg-2);
-  text-decoration: none;
-}
-
-.tab:hover {
-  background: var(--color-hover);
-}
-
-.tab[aria-current="page"] {
-  background: var(--color-selected);
-  color: var(--color-fg);
-  font-weight: var(--font-weight-medium);
-}
-
-.tab-count {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-  font-variant-numeric: tabular-nums;
 }
 
 .list {

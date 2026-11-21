@@ -1,7 +1,9 @@
 <script setup lang="ts" generic="T extends string">
 import { useId } from "vue";
 
+import type { IconName } from "./icons";
 import { useSplitAttrs } from "./split-attrs";
+import UiIcon from "./UiIcon.vue";
 import UiVisuallyHidden from "./UiVisuallyHidden.vue";
 
 export type SelectOption<V extends string> = {
@@ -9,11 +11,13 @@ export type SelectOption<V extends string> = {
   label: string;
 };
 
-const { size = "md" } = defineProps<{
+const { size = "md", icon } = defineProps<{
   options: readonly SelectOption<T>[];
   label: string;
   /** Keeps the label for screen readers only, for a select whose first option already says what it is. */
   hideLabel?: boolean;
+  /** A glyph on the closed control, for a select whose purpose is "sort" rather than "narrow" (sort). */
+  icon?: IconName;
   size?: "sm" | "md";
 }>();
 
@@ -31,9 +35,20 @@ const id = useId();
       <UiVisuallyHidden v-if="hideLabel">{{ label }}</UiVisuallyHidden>
       <template v-else>{{ label }}</template>
     </label>
-    <select v-bind="control" :id="id" v-model="model" class="select">
-      <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
-    </select>
+    <div class="control">
+      <UiIcon v-if="icon" class="leading" :name="icon" size="sm" />
+      <select
+        v-bind="control"
+        :id="id"
+        v-model="model"
+        class="select"
+        :data-icon="icon !== undefined ? 'true' : undefined"
+      >
+        <option v-for="option in options" :key="option.value" :value="option.value">
+          {{ option.label }}
+        </option>
+      </select>
+    </div>
   </div>
 </template>
 
@@ -52,6 +67,20 @@ const id = useId();
   display: contents;
 }
 
+.control {
+  position: relative;
+  display: grid;
+}
+
+.leading {
+  position: absolute;
+  inset-inline-start: var(--space-md);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--color-fg-3);
+  pointer-events: none;
+}
+
 .select {
   min-height: var(--size-control-md);
   padding-block: 0;
@@ -61,6 +90,10 @@ const id = useId();
   background-color: var(--color-panel);
   box-shadow: var(--shadow-sm);
   color: var(--color-fg);
+}
+
+.select[data-icon] {
+  padding-inline-start: calc(var(--space-md) + var(--size-icon-sm) + var(--space-sm));
 }
 
 .select:focus-visible {

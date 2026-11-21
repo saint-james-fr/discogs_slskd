@@ -19,7 +19,8 @@ export type LibraryFilters = {
   page: number;
 };
 
-export const SCOPES = ["collection", "wantlist", "other"] as const satisfies readonly ScopeDto[];
+/** Still parsed from the address: an old `/library?scope=wantlist` link lands on the scope it asked for. */
+const SCOPES = ["collection", "wantlist", "other"] as const satisfies readonly ScopeDto[];
 export const STATUSES = [
   "not_hunted",
   "hunting",

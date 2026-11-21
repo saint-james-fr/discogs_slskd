@@ -8,6 +8,7 @@ const row = (overrides: Partial<HandlingRow> = {}): HandlingRow => ({
   release: 1,
   artist: "Broadcast",
   title: "Tender Buttons",
+  thumbUrl: null,
   track: "A2",
   attempts: 2,
   nextTryAt: 0,

@@ -32,7 +32,7 @@ it("shows the Soulseek status in the rail and follows its changes", async () => 
 
   const line = await screen.findByRole("status", { name: "Soulseek status" });
   await waitFor(() => {
-    expect(line.textContent).toBe("Soulseek connectingStarting Soulseek…");
+    expect(line.textContent).toBe("Soulseek connecting");
   });
 
   status = engineReady;
@@ -41,6 +41,27 @@ it("shows the Soulseek status in the rail and follows its changes", async () => 
   await waitFor(() => {
     expect(screen.getByRole("status", { name: "Soulseek status" }).textContent).toBe("Soulseek ready");
   });
+});
+
+it("says why the engine stopped above the page, not inside the rail", async () => {
+  mockApp({
+    listReleases: () => page([row()]),
+    getEngineStatus: () => ({
+      ready: false,
+      severity: "fail",
+      detail: "Port 50300 is already in use, so Soulseek cannot accept connections.",
+      listenPort: 50300,
+    }),
+  });
+  await renderApp("/library");
+
+  const notice = await screen.findByRole("alert");
+  expect(notice.textContent).toContain("Soulseek needs you");
+  expect(notice.textContent).toContain("Port 50300 is already in use");
+  expect(screen.getByRole("link", { name: "Open Settings" })).toBeTruthy();
+  expect(screen.getByRole("status", { name: "Soulseek status" }).textContent).toBe("Soulseek needs you");
+
+  await screen.findByRole("heading", { name: "Collection" });
 });
 
 it("says when the Soulseek status can't be read", async () => {
@@ -52,7 +73,7 @@ it("says when the Soulseek status can't be read", async () => {
   });
   await renderApp("/library");
 
-  expect((await screen.findByRole("status", { name: "Soulseek status" })).textContent).toBe(
-    "Soulseek needs youThe app could not read the Soulseek status.",
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "The app could not read the Soulseek status.",
   );
 });

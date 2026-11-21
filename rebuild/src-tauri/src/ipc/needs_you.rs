@@ -24,6 +24,8 @@ pub(super) struct NeedsYouRow {
     pub release: u32,
     pub artist: String,
     pub title: String,
+    /// Discogs' thumbnail, so a lane row draws the same cover as the library's rows.
+    pub thumb_url: Option<String>,
     pub lanes: Vec<LaneDto>,
 }
 
@@ -50,6 +52,7 @@ impl NeedsYouRow {
             release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
             artist: entry.artist,
             title: entry.title,
+            thumb_url: entry.thumb_url,
             lanes: entry
                 .lanes
                 .into_iter()

@@ -13,7 +13,7 @@ const cellText = (item: Element, selector: string) => {
 };
 
 const rows = () => {
-  const list = screen.getByRole("list", { name: "Library" });
+  const list = screen.getByRole("list", { name: "Collection" });
   return Array.from(list.querySelectorAll("li")).map((item) => ({
     title: cellText(item, ".rec-title"),
     // The state cell is a pill plus an optional detail line; read them apart so "Hunting" and "Search queued"
@@ -43,7 +43,7 @@ it("is a named region that reads as busy while the list loads", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => new Promise<never>(() => undefined) });
   await renderApp("/library");
 
-  const region = await screen.findByRole("region", { name: "Library" });
+  const region = await screen.findByRole("region", { name: "Collection" });
   expect(region.getAttribute("aria-busy")).toBe("true");
   expect(screen.queryByRole("table")).toBeNull();
 });
@@ -58,15 +58,15 @@ it("alerts when the store does not answer", async () => {
   await renderApp("/library");
 
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toContain("Could not load the library");
-  expect(screen.getByRole("region", { name: "Library" }).getAttribute("aria-busy")).toBe("false");
+  expect(alert.textContent).toContain("Could not load the collection");
+  expect(screen.getByRole("region", { name: "Collection" }).getAttribute("aria-busy")).toBe("false");
 });
 
 it("says so when there are no releases yet, without filters to pick", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([]) });
   await renderApp("/library");
 
-  expect(await screen.findByRole("heading", { name: "No releases yet" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Your collection is empty" })).toBeTruthy();
   expect(screen.queryByRole("group", { name: "Library filters" })).toBeNull();
 });
 
@@ -107,7 +107,7 @@ it("offers one action per row that matches its status", async () => {
   expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download best", ""]);
 
   // Scoped to the rows: the rail's own branch heads are buttons too, and "Hunt" is one of them.
-  const rowActions = () => within(screen.getByRole("list", { name: "Library" })).getAllByRole("button");
+  const rowActions = () => within(screen.getByRole("list", { name: "Collection" })).getAllByRole("button");
   const hunt = rowActions().find((button) => button.textContent.trim() === "Hunt");
   expect(hunt).toBeTruthy();
   if (!hunt) {
@@ -146,29 +146,39 @@ it("offers facet counts and asks for what the user picks", async () => {
   });
   await renderApp("/library");
 
-  await userEvent.click(await screen.findByRole("radio", { name: /Wantlist/ }));
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Genre" }), "Jazz (2)");
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Jazz (2)");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Decade" }), "Unknown year (3)");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "Newest year");
 
   await waitFor(() => {
     expect(requests.at(-1)).toMatchObject({
-      scope: "wantlist",
+      scope: "collection",
       genre: "Jazz",
       decade: { kind: "unknown" },
       sort: "year",
       offset: 0,
     });
   });
-  expect(screen.getByRole("radio", { name: /All/ }).textContent).toContain("3");
+  // The tabs are links to the same list in another state, so Back undoes a status like it undoes a genre.
+  expect(screen.getByRole("link", { name: /^All/ }).textContent).toContain("3");
+});
+
+/** The scope is the page, so the list carries no scope switch: the rail is where you go to another list. */
+it("is the Collection alone, with no scope filter", async () => {
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  await renderApp("/library");
+
+  expect(await screen.findByRole("heading", { name: "Collection" })).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: /Wantlist/ })).toBeNull();
+  expect(screen.queryByRole("radio", { name: /Other/ })).toBeNull();
 });
 
 it("keeps the filters in the address, so Back undoes the last one", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
   const { router } = await renderApp("/library?status=hunting");
 
-  // Status is a tab row, not a dropdown: the chosen one is pressed.
-  expect((await screen.findByRole("button", { name: /Hunting/ })).getAttribute("aria-pressed")).toBe("true");
+  // Status is a tab row, not a dropdown: the chosen one is the current page.
+  expect((await screen.findByRole("link", { name: /Hunting/ })).getAttribute("aria-current")).toBe("page");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Genre" }), "Electronic (1)");
   await waitFor(() => {
     expect(router.currentRoute.value.query).toEqual({ status: "hunting", genre: "Electronic" });
@@ -259,14 +269,23 @@ it("leaves search terms as typed: no autocorrect, capitals or spellcheck", async
   expect(search.getAttribute("spellcheck")).toBe("false");
 });
 
-it("keeps the chosen scope visible when nothing matches", async () => {
-  mockApp({ getSettings: () => onboarded, listReleases: () => page([]) });
-  await renderApp("/library?scope=wantlist&q=nothing");
+/** `/other` is the third list on its own page, the same list in its own scope. */
+it("lists Other at its own address, scoped by the page rather than an address filter", async () => {
+  const requests: ListRequest[] = [];
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => {
+      requests.push(request);
+      return page([row()]);
+    },
+  });
+  await renderApp("/other");
 
-  const wantlist = await screen.findByRole("radio", { name: /Wantlist/ });
-  expect(wantlist.getAttribute("aria-checked")).toBe("true");
-  expect(screen.getByRole("radio", { name: /Collection/ })).toBeTruthy();
-  expect(screen.queryByRole("radio", { name: /Other/ })).toBeNull();
+  expect(await screen.findByRole("heading", { name: "Other" })).toBeTruthy();
+  // The page's own scope, sent with the list request: the rail and lane queries ask other things of the same command.
+  await waitFor(() => {
+    expect(requests.some((request) => request.scope === "other")).toBe(true);
+  });
 });
 
 it("adds one history entry per search, not one per key", async () => {
@@ -316,7 +335,7 @@ it("reads as busy while a new filter loads over the previous rows", async () => 
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (1)");
 
   await waitFor(() => {
-    expect(screen.getByRole("region", { name: "Library" }).getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("region", { name: "Collection" }).getAttribute("aria-busy")).toBe("true");
   });
   expect(screen.getByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
 });

@@ -11,13 +11,14 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSummaryStrip, { type SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
-import UiTextField from "@/shared/ui/UiTextField.vue";
-import UiToolbar from "@/shared/ui/UiToolbar.vue";
+import UiSortControl from "@/shared/ui/UiSortControl.vue";
+import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
 import { readDensity, storeDensity, type Density } from "./density";
 import {
@@ -30,15 +31,15 @@ import {
   listRequest,
   PAGE_SIZE,
   parseLibraryQuery,
-  SCOPES,
   SORTS,
   STATUSES,
 } from "./library-url";
 import { rowAction, rowMeta, rowState } from "./row-text";
+import SearchSplit from "./SearchSplit.vue";
 
 const props = defineProps<{
-  /** The scope this page is: `wantlist` is its own destination, not a filter the Collection page offers. */
-  fixedScope?: ScopeDto;
+  /** The scope this page is. Each is its own destination, never a filter on one list: `library` is the Collection. */
+  fixedScope: ScopeDto;
 }>();
 
 const route = useRoute();
@@ -46,7 +47,7 @@ const router = useRouter();
 
 const filters = computed(() => {
   const read = parseLibraryQuery(route.query);
-  return props.fixedScope === undefined ? read : { ...read, scope: props.fixedScope };
+  return { ...read, scope: props.fixedScope };
 });
 
 /** Row 4.5: a display preference, remembered on this machine rather than stored. */
@@ -73,18 +74,25 @@ const releases = useQuery({
 
 const page = computed(() => releases.data.value);
 
+/**
+ * The address, with the page's own scope left out: `collection` is what `/library` already means, and writing it
+ * would put the page in every filter change and every Back.
+ */
+const address = (change: Partial<LibraryFilters>) =>
+  libraryQuery({ ...filters.value, scope: null, ...change });
+
 // A page past the end (releases removed, or an old link) moves to the last page that has rows.
 watch(page, (current) => {
   if (current && !releases.isPlaceholderData.value && current.rows.length === 0 && filters.value.page > 1) {
     const last = Math.max(1, Math.ceil(current.total / PAGE_SIZE));
-    void router.replace({ query: libraryQuery({ ...filters.value, page: last }) });
+    void router.replace({ query: address({ page: last }) });
   }
 });
 
 /** Filters push a history entry so Back undoes them. Typing pushes one entry when a search starts and replaces it
  * after, so Back returns to the list before the search rather than replaying each key. */
 const update = (change: Partial<LibraryFilters>, history: "push" | "replace" = "push") => {
-  const query = libraryQuery({ ...filters.value, page: 1, ...change });
+  const query = address({ page: 1, ...change });
   void (history === "push" ? router.push({ query }) : router.replace({ query }));
 };
 
@@ -115,43 +123,23 @@ watch(text, (value) => {
   }
 });
 
-const scopeLabels = {
-  collection: "Collection",
-  wantlist: "Wantlist",
-  other: "Other",
-} as const satisfies Record<ScopeDto, string>;
-
-/** The scope switch is the Collection page's alone: the Wantlist page is already one, and never widens. */
-const scopeOptions = computed((): Segment<ScopeDto | "all">[] => {
-  const counts = new Map(page.value?.facets.scopes.map((facet) => [facet.value, facet.count]));
-  const all = [...counts.values()].reduce((sum, count) => sum + count, 0);
+/** Status tabs: the axis a collector thinks in, with the count each tab would show. Never a dropdown. */
+const statusTabItems = computed((): TabItem[] => {
+  const status = filters.value.status;
   return [
-    { value: "all", label: "All", count: all },
-    ...SCOPES.filter((value) => value !== "other" || counts.has(value) || filters.value.scope === value).map(
-      (value) => ({ value, label: scopeLabels[value], count: counts.get(value) ?? 0 }),
-    ),
+    { key: "", label: "All", to: { query: address({ status: null }) }, count: page.value?.total ?? 0 },
+    ...STATUSES.map((value) => ({
+      key: value,
+      label: releaseStatus[value].label,
+      to: { query: address({ status: value }) },
+      count: page.value?.facets.statuses.find((facet) => facet.value === value)?.count ?? 0,
+      // A status with nothing under the other filters keeps its place, disabled, rather than vanishing.
+      disabled:
+        (page.value?.facets.statuses.find((facet) => facet.value === value)?.count ?? 0) === 0 &&
+        status !== value,
+    })),
   ];
 });
-
-const scope = computed({
-  get: () => filters.value.scope ?? "all",
-  set: (value: ScopeDto | "all") => {
-    update({ scope: value === "all" ? null : value });
-  },
-});
-
-/** Status tabs: the axis a collector thinks in, with the count each tab would show. Never a dropdown. */
-const statusTabs = computed(() =>
-  STATUSES.map((value) => ({
-    value,
-    label: releaseStatus[value].label,
-    count: page.value?.facets.statuses.find((facet) => facet.value === value)?.count ?? 0,
-  })),
-);
-
-const pickStatus = (value: string) => {
-  update({ status: STATUSES.find((candidate) => candidate === value) ?? null });
-};
 
 /** Facets only list values with releases; the chosen value stays listed (at 0) so the chip can be un-picked. */
 const withCurrent = <T,>(
@@ -252,7 +240,7 @@ const range = computed(() => {
 });
 
 const goToPage = (number: number) => {
-  void router.push({ query: libraryQuery({ ...filters.value, page: number }) });
+  void router.push({ query: address({ page: number }) });
 };
 
 const clearFilters = () => {
@@ -274,7 +262,7 @@ const summary = computed((): SummaryCell[] => {
     { label: "Never hunted", value: of("not_hunted"), icon: "search", tone: "warn" },
   ];
   // On the Collection, how many are wanted is worth a cell of its own and is a link to that list.
-  if (props.fixedScope === undefined && filters.value.scope !== "wantlist" && wantlist > 0) {
+  if (props.fixedScope === "collection" && wantlist > 0) {
     cells.push({ label: "On your wantlist", value: wantlist, icon: "bookmark", to: { name: "wantlist" } });
   }
   return cells;
@@ -414,13 +402,12 @@ const act = (release: Row) => {
 
 const title = computed(() => {
   switch (props.fixedScope) {
+    case "collection":
+      return "Collection";
     case "wantlist":
       return "Wantlist";
     case "other":
       return "Other";
-    case "collection":
-    case undefined:
-      return "Library";
     default: {
       const unhandled: never = props.fixedScope;
       return unhandled;
@@ -428,15 +415,37 @@ const title = computed(() => {
   }
 });
 
-const libraryIsEmpty = computed(() => page.value?.total === 0 && !isFiltered(filters.value));
-const emptyTitle = computed(() =>
-  props.fixedScope === "wantlist" ? "Your wantlist is empty" : "No releases yet",
+const libraryIsEmpty = computed(
+  () => page.value?.total === 0 && !isFiltered({ ...filters.value, scope: null }),
 );
-const emptyBody = computed(() =>
-  props.fixedScope === "wantlist"
-    ? "Records you want on Discogs sync here with your collection. Add some there, then run a Discogs sync."
-    : "Releases from your Discogs collection and wantlist appear here.",
-);
+const emptyTitle = computed(() => {
+  switch (props.fixedScope) {
+    case "collection":
+      return "Your collection is empty";
+    case "wantlist":
+      return "Your wantlist is empty";
+    case "other":
+      return "Nothing in Other";
+    default: {
+      const unhandled: never = props.fixedScope;
+      return unhandled;
+    }
+  }
+});
+const emptyBody = computed(() => {
+  switch (props.fixedScope) {
+    case "collection":
+      return "Releases in your Discogs collection sync here. Add some there, then run a Discogs sync.";
+    case "wantlist":
+      return "Records you want on Discogs sync here with your collection. Add some there, then run a Discogs sync.";
+    case "other":
+      return "Discogs releases that are neither in your collection nor on your wantlist appear here.";
+    default: {
+      const unhandled: never = props.fixedScope;
+      return unhandled;
+    }
+  }
+});
 </script>
 
 <template>
@@ -468,65 +477,41 @@ const emptyBody = computed(() =>
     />
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
-      <nav class="status-tabs" aria-label="Status">
-        <button
-          type="button"
-          class="status-tab"
-          :aria-pressed="filters.status === null"
-          @click="pickStatus('')"
-        >
-          All <span class="count">{{ page.total }}</span>
-        </button>
-        <button
-          v-for="tab in statusTabs"
-          :key="tab.value"
-          type="button"
-          class="status-tab"
-          :aria-pressed="filters.status === tab.value"
-          :disabled="tab.count === 0 && filters.status !== tab.value"
-          @click="pickStatus(tab.value)"
-        >
-          {{ tab.label }} <span class="count">{{ tab.count }}</span>
-        </button>
-      </nav>
+      <UiTabRow :tabs="statusTabItems" :current="filters.status" label="Status" />
 
-      <UiToolbar label="Library filters">
-        <UiTextField
-          v-model="text"
+      <UiFilterRow label="Collection filters">
+        <SearchSplit
+          v-model:letter="letter"
+          v-model:text="text"
           class="search"
-          label="Search artists and titles"
-          hide-label
-          type="search"
-          size="sm"
-          placeholder="Search"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck="false"
-        />
-        <UiSegmentedControl
-          v-if="fixedScope === undefined"
-          v-model="scope"
-          label="Scope"
-          :options="scopeOptions"
+          letter-label="First letter"
+          :letter-options="letterOptions"
         />
         <UiSelect v-model="genre" label="Genre" hide-label size="sm" :options="genreOptions" />
         <UiSelect v-model="style" label="Style" hide-label size="sm" :options="styleOptions" />
         <UiSelect v-model="decade" label="Decade" hide-label size="sm" :options="decadeOptions" />
-        <UiSelect v-model="letter" label="First letter" hide-label size="sm" :options="letterOptions" />
         <UiButton v-if="isFiltered(filters) && page.total > 0" size="sm" @click="clearFilters"
           >Clear filters</UiButton
         >
-        <template #end>
-          <UiSelect v-model="sort" label="Sort by" hide-label size="sm" :options="sortOptions" />
-          <!-- Row 4.5: how much of the list fits, without changing what the rows say. -->
-          <UiSegmentedControl
-            v-model="density"
-            label="Row density"
-            :options="densityOptions"
-            @update:model-value="setDensity"
-          />
-        </template>
-      </UiToolbar>
+      </UiFilterRow>
+
+      <!-- Order and density get their own line: a reader can tell a reorder from a filter without guessing. -->
+      <UiSortControl
+        v-model="sort"
+        class="order"
+        label="Sort by"
+        :options="sortOptions"
+        :count="page.total"
+        count-word="releases"
+      >
+        <!-- Row 4.5: how much of the list fits, without changing what the rows say. -->
+        <UiSegmentedControl
+          v-model="density"
+          label="Row density"
+          :options="densityOptions"
+          @update:model-value="setDensity"
+        />
+      </UiSortControl>
 
       <UiEmptyState
         v-if="page.total === 0"
@@ -605,7 +590,7 @@ const emptyBody = computed(() =>
               />
             </span>
             <RouterLink class="row" :to="{ name: 'release', params: { id: release.id } }">
-              <UiCover :url="release.thumbUrl" />
+              <UiCover :url="release.thumbUrl" :size="density === 'compact' ? 'sm' : 'md'" />
               <span class="rec">
                 <span class="rec-title"
                   ><strong>{{ release.artist }}</strong> — {{ release.title }}</span
@@ -664,50 +649,11 @@ const emptyBody = computed(() =>
   --cover-size: var(--size-row-compact);
 }
 
+/* The search and the A–Z jump are one control taking the line's spare width, so the filters stay on the same row.
+   The cap is what left the line short of the container's right edge: the search grows until the chips end where the
+   order line ends. */
 .search {
-  width: 220px;
-}
-
-.status-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.status-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-2xs) var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-fg-2);
-  font: inherit;
-  cursor: pointer;
-}
-
-/* A disabled tab is a status with nothing to show: it keeps its place so the row does not shift as counts change.
-   Declared before the interactive state, the order stylelint's descending-specificity rule wants. */
-.status-tab:disabled {
-  color: var(--color-fg-3);
-  cursor: default;
-}
-
-.status-tab:hover:not(:disabled) {
-  background-color: var(--color-hover);
-}
-
-.status-tab[aria-pressed="true"] {
-  background-color: var(--color-selected);
-  color: var(--color-fg);
-  font-weight: var(--font-weight-medium);
-}
-
-.count {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-  font-variant-numeric: tabular-nums;
+  flex: 1 1 220px;
 }
 
 .bulk {
@@ -845,11 +791,13 @@ const emptyBody = computed(() =>
 }
 
 /* Row 4.5: the compact density shortens the row and drops the second line. The row grammar — cover, release, state,
-   action — is unchanged, which is the point: density is not a different list. */
-
+   action — is unchanged, which is the point: density is not a different list. The art goes through `--cover-size`,
+   already set on `.library`, so it shrinks with the row rather than overflowing into the next one. */
 .rows[data-density="compact"] .row {
+  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
   min-height: var(--size-row-compact);
   padding-block: 0;
+  gap: var(--space-sm);
 }
 
 .rows[data-density="compact"] .rec-meta {
