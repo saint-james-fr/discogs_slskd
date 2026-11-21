@@ -318,6 +318,11 @@ export type EnrichReportDto = {
 	deletions: number,
 	/**  Where the markdown report landed; the page offers to open it. */
 	reportPath: string,
+	/**
+	 *  Where the append-only rename log lives. Every path the pass moved is a row in it, so an app holding the old
+	 *  path (Rekordbox) can be reconciled afterwards.
+	 */
+	renameLogPath: string,
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,

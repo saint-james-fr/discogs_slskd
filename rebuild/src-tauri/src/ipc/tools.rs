@@ -124,6 +124,9 @@ pub(super) struct EnrichReportDto {
     pub deletions: u32,
     /// Where the markdown report landed; the page offers to open it.
     pub report_path: String,
+    /// Where the append-only rename log lives. Every path the pass moved is a row in it, so an app holding the old
+    /// path (Rekordbox) can be reconciled afterwards.
+    pub rename_log_path: String,
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
@@ -137,6 +140,14 @@ fn report_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
         message: error.to_string(),
     })?;
     Ok(data_dir.join("library-cleanup-report.md"))
+}
+
+/// Where the rename log lives: beside the report, and append-only across runs.
+fn rename_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
+    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
+        message: error.to_string(),
+    })?;
+    Ok(data_dir.join(dss_core::library::rename_log::FILE))
 }
 
 /// Runs the tag-and-cleanup pass over the real library.
@@ -194,6 +205,7 @@ pub(super) async fn enrich_library(
         )
         .unwrap_or(u32::MAX),
         report_path: out.to_string_lossy().into_owned(),
+        rename_log_path: rename_log_path(&handle)?.to_string_lossy().into_owned(),
         tagged: 0,
         deleted: 0,
         moved: 0,
@@ -215,32 +227,46 @@ pub(super) async fn enrich_library(
         .flat_map(|release| release.candidates.clone())
         .collect();
 
-    let (applied, moved) = tokio::task::spawn_blocking(move || {
+    let (applied, _planned_moves) = tokio::task::spawn_blocking(move || {
         let plans: Vec<(&FiledTrack, Plan)> = tracks
             .iter()
             .map(|track| (track, plan_for(track, &album_folder(track))))
             .collect();
         let applied = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &candidates, &listed);
-        let moved: Vec<(PathBuf, PathBuf)> = plans
-            .iter()
-            .filter_map(|(track, plan)| match plan {
-                Plan::Move { target } => Some((track.path.clone(), target.clone())),
-                Plan::Leave => None,
-            })
-            .collect();
-        (applied, moved)
+        let planned: u32 = u32::try_from(
+            plans
+                .iter()
+                .filter(|(_, plan)| matches!(plan, Plan::Move { .. }))
+                .count(),
+        )
+        .unwrap_or(u32::MAX);
+        (applied, planned)
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the pass stopped: {error}"),
     })?;
 
-    // A file whose move succeeded is now at its target; anything still at the old path did not move.
-    let moved: Vec<(PathBuf, PathBuf)> = moved
-        .into_iter()
-        .filter(|(from, _)| !from.exists())
+    // The log records the moves that really happened, which is what another app needs to follow a path.
+    let log_path = rename_log_path(&handle)?;
+    let now = app.clock().now().0;
+    let rows: Vec<dss_core::library::rename_log::RenameRow> = applied
+        .renamed
+        .iter()
+        .map(|(from, to)| dss_core::library::rename_log::RenameRow {
+            at: 0,
+            from: from.clone(),
+            to: to.clone(),
+        })
         .collect();
-    // One writer call, after the files have settled, so a row never points at a file that is gone.
+    dss_core::library::rename_log::append(&log_path, &rows, now).map_err(|error| {
+        CommandError::Internal {
+            message: format!("writing {}: {error}", log_path.display()),
+        }
+    })?;
+
+    // One writer call, after the files have settled, so a row never points at a file that is gone. The renames are
+    // the ones that really happened, not the planned set.
     let deleted: Vec<_> = planned
         .releases
         .iter()
@@ -248,11 +274,15 @@ pub(super) async fn enrich_library(
         .filter(|candidate| !candidate.path.exists())
         .cloned()
         .collect();
-    app.settle_library_rows(moved, deleted, applied.tagged_files.clone())
-        .await
-        .map_err(|error| CommandError::Internal {
-            message: error.to_string(),
-        })?;
+    app.settle_library_rows(
+        applied.renamed.clone(),
+        deleted,
+        applied.tagged_files.clone(),
+    )
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: error.to_string(),
+    })?;
 
     dto.tagged = applied.tagged;
     dto.deleted = applied.deleted;

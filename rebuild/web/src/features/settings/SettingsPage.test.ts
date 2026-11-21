@@ -161,6 +161,7 @@ it("writes a report before anything is retagged or deleted", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
+    renameLogPath: "/data/library-renames.tsv",
     tagged: 0,
     deleted: 0,
     moved: 0,
@@ -186,6 +187,7 @@ it("says what it actually did once the pass runs", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
+    renameLogPath: "/data/library-renames.tsv",
     tagged: 9,
     deleted: 4,
     moved: 0,
@@ -199,6 +201,6 @@ it("says what it actually did once the pass runs", async () => {
   expect(enrichLibrary).toHaveBeenCalledWith({ apply: true });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
-    expect(within(page).getByText(/Retagged 9, deleted 4, 0 failed/)).toBeTruthy();
+    expect(within(page).getByText(/Retagged 9, renamed 0, deleted 4, 0 failed/)).toBeTruthy();
   });
 });

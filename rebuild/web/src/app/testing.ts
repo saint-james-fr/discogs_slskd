@@ -195,6 +195,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       tagChanges: 0,
       deletions: 0,
       reportPath: "/tmp/library-cleanup-report.md",
+      renameLogPath: "/tmp/library-renames.tsv",
       tagged: 0,
       deleted: 0,
       moved: 0,

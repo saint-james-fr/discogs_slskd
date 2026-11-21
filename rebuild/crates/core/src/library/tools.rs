@@ -660,6 +660,9 @@ pub struct Applied {
     pub moved: u32,
     /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
     pub tagged_files: Vec<(PathBuf, i64)>,
+    /// `(from, to)` for each rename that actually happened, so the log records what moved rather than what was
+    /// planned. A failed rename never appears here.
+    pub renamed: Vec<(PathBuf, PathBuf)>,
     /// Failures, so one file does not stop the rest. A file that failed is still there.
     pub failed: Vec<String>,
 }
@@ -726,7 +729,11 @@ pub fn apply_all<S: std::hash::BuildHasher>(
             continue;
         };
         match fs.rename(&track.path, target) {
-            Ok(()) => applied.moved = applied.moved.saturating_add(1),
+            Ok(()) => {
+                applied.moved = applied.moved.saturating_add(1);
+                // Record the pair only once the move succeeded: the log's job is to say where a file really went.
+                applied.renamed.push((track.path.clone(), target.clone()));
+            }
             Err(error) => applied
                 .failed
                 .push(format!("move {}: {error}", track.path.display())),

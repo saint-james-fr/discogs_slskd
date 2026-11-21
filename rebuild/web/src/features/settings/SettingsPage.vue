@@ -113,8 +113,8 @@ const enrichLine = computed(() => {
   if (result === undefined) {
     return undefined;
   }
-  if (result.tagged > 0 || result.deleted > 0) {
-    return `Retagged ${String(result.tagged)}, deleted ${String(result.deleted)}, ${String(result.failed.length)} failed.`;
+  if (result.tagged > 0 || result.deleted > 0 || result.moved > 0) {
+    return `Retagged ${String(result.tagged)}, renamed ${String(result.moved)}, deleted ${String(result.deleted)}, ${String(result.failed.length)} failed.`;
   }
   return `${String(result.releases)} releases, ${String(result.tagChanges)} tag changes, ${String(result.deletions)} files to delete.`;
 });
@@ -304,12 +304,15 @@ const repointLine = computed(() => {
 
           <h3 id="enrich-title">Tags and duplicate copies</h3>
           <p class="note">
-            Writes the Discogs album, artist, style, label and catalog number into each file, and removes a
-            lossy copy whose track the folder also holds losslessly. The dry run writes a report; nothing is
-            deleted until you have read it.
+            Writes the Discogs album, artist, style, label and catalog number into each file, removes a copy
+            whose track the folder also holds in a better format, and renames a file to its Discogs title. The
+            dry run writes a report; nothing is deleted or moved until you have read it.
           </p>
           <p v-if="enrichLine" role="status">{{ enrichLine }}</p>
           <p v-if="enrich.data.value" class="muted">{{ enrich.data.value.reportPath }}</p>
+          <p v-if="enrich.data.value" class="muted">
+            Renames are logged to {{ enrich.data.value.renameLogPath }} so other apps can be updated.
+          </p>
           <div class="actions">
             <UiButton size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(false)">
               Write the report
