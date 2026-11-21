@@ -118,8 +118,17 @@ fn joined(values: impl IntoIterator<Item = String>) -> Option<String> {
     (!kept.is_empty()).then(|| kept.join(", "))
 }
 
+/// The labels, with Discogs' numeric disambiguators removed the way `artist_line` removes them from artists.
+///
+/// Discogs writes `"Archive (2)"` for the second label of that name; the number is not part of the label and reads as
+/// noise in a file tag. `clean_list` then drops the duplicate that removal can create — Discogs lists the same label
+/// once per catalogue number, so a release with two catnos on one label arrives as two `LabelRef`s.
 fn label_line(labels: &[LabelRef]) -> Option<String> {
-    joined(labels.iter().map(|label| label.name.clone()))
+    joined(
+        labels
+            .iter()
+            .map(|label| without_disambiguation(label.name.trim()).to_owned()),
+    )
 }
 
 /// Discogs writes `"none"` for a release without a catalog number.
@@ -353,6 +362,51 @@ mod tests {
             .map(|track| track.position.0.as_str())
             .collect();
         assert_eq!(positions, ["A", "A#2", "A#3"]);
+    }
+
+    #[test]
+    fn a_label_loses_its_discogs_disambiguator() {
+        let label = |name: &str| LabelRef {
+            name: name.into(),
+            catno: "X".into(),
+        };
+
+        assert_eq!(
+            label_line(&[label("Archive (2)")]).as_deref(),
+            Some("Archive")
+        );
+        assert_eq!(
+            label_line(&[label("Black Market Records (4)"), label("Big Life")]).as_deref(),
+            Some("Black Market Records, Big Life")
+        );
+    }
+
+    #[test]
+    fn one_label_listed_once_per_catalogue_number_is_written_once() {
+        // Discogs sends the same label twice when a release has two catalogue numbers on it.
+        let label = |catno: &str| LabelRef {
+            name: "The Rocket Record Company".into(),
+            catno: catno.into(),
+        };
+
+        assert_eq!(
+            label_line(&[label("5C 062-99 506"), label("5C 062-99506")]).as_deref(),
+            Some("The Rocket Record Company")
+        );
+    }
+
+    #[test]
+    fn a_parenthetical_that_is_part_of_the_name_is_kept() {
+        let label = |name: &str| LabelRef {
+            name: name.into(),
+            catno: "X".into(),
+        };
+
+        assert_eq!(
+            label_line(&[label("Jazzanova Compost Records (JCR)")]).as_deref(),
+            Some("Jazzanova Compost Records (JCR)"),
+            "only a numeric disambiguator is removed"
+        );
     }
 
     #[test]
