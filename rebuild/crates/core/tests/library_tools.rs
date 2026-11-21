@@ -363,7 +363,7 @@ fn a_lossy_copy_beside_its_lossless_track_is_a_candidate() {
 }
 
 #[test]
-fn a_lossless_copy_beside_a_lossless_track_is_not_a_candidate() {
+fn an_aif_beside_its_flac_is_a_candidate() {
     let dir = std::env::temp_dir().join(format!("dss-scan-aif-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     audio(&dir, "01 - Give Some More.flac", 5);
@@ -377,12 +377,46 @@ fn a_lossless_copy_beside_a_lossless_track_is_not_a_candidate() {
     );
     let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
 
-    assert_eq!(scan.candidates, [], "a lossless copy is not redundant");
     assert_eq!(
-        scan.untracked.len(),
+        scan.candidates.len(),
         1,
-        "but it is still reported as untracked"
+        "an AIF beside its FLAC is redundant"
     );
+    assert_eq!(scan.candidates[0].why, CopyReason::WorseLossless);
+    assert!(scan.candidates[0].path.ends_with("01 Give Some More.aif"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_flac_never_deletes_another_flac_of_the_same_length() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-flac2-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - One.flac", 5);
+    audio(&dir, "01 One (2).flac", 5);
+
+    let kept = track(1, 1, dir.join("01 - One.flac").to_str().unwrap(), "One");
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(
+        scan.candidates,
+        [],
+        "an equally-ranked lossless copy is left alone: the folder may hold a genuine second copy"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_wav_is_redundant_beside_its_flac() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-wav-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - One.flac", 5);
+    audio(&dir, "01 One.wav", 5);
+
+    let kept = track(1, 1, dir.join("01 - One.flac").to_str().unwrap(), "One");
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(scan.candidates.len(), 1);
+    assert_eq!(scan.candidates[0].why, CopyReason::WorseLossless);
     std::fs::remove_dir_all(&dir).ok();
 }
 

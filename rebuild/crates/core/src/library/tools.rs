@@ -299,6 +299,22 @@ fn stem_of(track: &FiledTrack) -> String {
 const LOSSLESS: &[&str] = &["flac", "wav", "aiff", "aif", "ape", "wv"];
 const LOSSY: &[&str] = &["mp3", "m4a", "ogg", "opus"];
 
+/// Which lossless copy to keep when a folder holds more than one, best first.
+///
+/// The legacy order (`cleanup.ts`), which was tuned on this library: FLAC is the same samples in half the space, so
+/// an AIFF or WAV beside it is redundant. Formats absent from this list rank last, so a lossy file never outranks a
+/// lossless one.
+const KEEP_FORMAT_ORDER: &[&str] = &[".flac", ".ape", ".wv", ".aiff", ".aif", ".wav"];
+
+/// Lower is better. An unknown extension ranks after every known one.
+fn keep_rank(path: &Path) -> usize {
+    let extension = format!(".{}", extension(path));
+    KEEP_FORMAT_ORDER
+        .iter()
+        .position(|known| *known == extension)
+        .unwrap_or(KEEP_FORMAT_ORDER.len())
+}
+
 /// A different rip of one performance, not two recordings. The legacy value: a WAV and a FLAC of the same take
 /// differ by the encoder's padding; two takes differ by seconds to minutes.
 const SAME_LENGTH_CROSS_FORMAT_SECS: u32 = 2;
@@ -308,6 +324,8 @@ const SAME_LENGTH_CROSS_FORMAT_SECS: u32 = 2;
 pub enum CopyReason {
     /// A lossy file whose track the folder also holds losslessly.
     LossyCopy,
+    /// A lower-ranked lossless copy of a track the folder holds in a better format (`KEEP_FORMAT_ORDER`).
+    WorseLossless,
 }
 
 impl CopyReason {
@@ -316,6 +334,7 @@ impl CopyReason {
     pub const fn label(self) -> &'static str {
         match self {
             CopyReason::LossyCopy => "lossy copy of a lossless track",
+            CopyReason::WorseLossless => "lossless copy in a lower-ranked format",
         }
     }
 }
@@ -409,23 +428,44 @@ fn lossy_of_lossless(
         return Vec::new();
     };
     let candidate_ext = extension(candidate);
-    if !LOSSY.contains(&candidate_ext.as_str()) {
+    let is_lossy = LOSSY.contains(&candidate_ext.as_str());
+    let is_lossless = LOSSLESS.contains(&candidate_ext.as_str());
+    if !is_lossy && !is_lossless {
         return Vec::new();
     }
-    known
+    let candidate_rank = keep_rank(candidate);
+
+    // The best copy of this same recording the folder holds in a *known* track, with its duration gap.
+    let best = known
         .iter()
-        .filter(|kept| LOSSLESS.contains(&extension(&kept.path).as_str()))
+        .filter(|kept| {
+            let kept_ext = extension(&kept.path);
+            // A copy may only ever beat something better than itself. A lossy file is beaten by any lossless one; a
+            // lossless file only by a strictly better-ranked lossless one, which is what stops two FLACs from
+            // deleting each other.
+            if is_lossy {
+                LOSSLESS.contains(&kept_ext.as_str())
+            } else {
+                LOSSLESS.contains(&kept_ext.as_str()) && keep_rank(&kept.path) < candidate_rank
+            }
+        })
         .filter_map(|kept| duration(&kept.path).map(|secs| (secs.abs_diff(candidate_secs), kept)))
         .filter(|(gap, _)| *gap <= SAME_LENGTH_CROSS_FORMAT_SECS)
-        .min_by_key(|(gap, _)| *gap)
-        .map(|(_, kept)| {
-            vec![CopyCandidate {
-                path: candidate.to_path_buf(),
-                kept: kept.path.clone(),
-                why: CopyReason::LossyCopy,
-            }]
-        })
-        .unwrap_or_default()
+        .min_by_key(|(gap, kept)| (*gap, keep_rank(&kept.path)));
+
+    let Some((_, kept)) = best else {
+        return Vec::new();
+    };
+    let why = if is_lossy {
+        CopyReason::LossyCopy
+    } else {
+        CopyReason::WorseLossless
+    };
+    vec![CopyCandidate {
+        path: candidate.to_path_buf(),
+        kept: kept.path.clone(),
+        why,
+    }]
 }
 
 fn duration(path: &Path) -> Option<u32> {
