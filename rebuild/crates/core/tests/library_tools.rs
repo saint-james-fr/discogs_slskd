@@ -12,8 +12,8 @@ use domain::FileId;
 use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
-    Duplicates, FiledTrack, Plan, album_folder, duplicates, filed_tracks, plan_for, rename_all,
-    repointed,
+    CopyReason, Duplicates, FiledTrack, Plan, album_folder, duplicates, filed_tracks, plan_for,
+    rename_all, repointed, scan_folder,
 };
 use dss_core::library::{LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
@@ -29,6 +29,9 @@ fn track(release: i64, file: i64, path: &str, title: &str) -> FiledTrack {
         title: title.into(),
         year: Some(2005),
         genres: vec!["Electronic".into()],
+        styles: vec!["Synth-pop".into()],
+        label: Some("Warp Records".into()),
+        catalog_number: Some("WARP123".into()),
     }
 }
 
@@ -70,6 +73,7 @@ fn two_files_for_one_track_are_a_duplicate() {
             title: "Paper Girl".into(),
             release: ReleaseId(1),
             files: vec![FileId(1), FileId(2)],
+            credited_variant: false,
         }]
     );
 }
@@ -204,7 +208,7 @@ fn filed_tracks_come_with_their_release_metadata() {
 #[test]
 fn a_renamed_file_uses_the_library_ports_rename() {
     // The port is what moves a file, so a fake can prove the source is gone and the target exists.
-    let dir = std::env::temp_dir().join(format!("dss-tools-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("dss-tools-rename-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let from = dir.join("from.flac");
     std::fs::write(&from, b"audio").unwrap();
@@ -214,5 +218,277 @@ fn a_renamed_file_uses_the_library_ports_rename() {
 
     assert!(!from.exists(), "the old name is gone");
     assert!(to.exists(), "the new name is there");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The 24-Carat Black folder: one album under two naming conventions, the second repeating the performer with a
+/// "The" the release artist does not carry. The release says "24 Carat Black", the vinyl rip's files say "The
+/// 24-Carat Black", so `library_stem` cannot strip the credit and the two spellings get different keys — which is
+/// exactly what the credited-name pass is for.
+fn two_rips(root: &Path) -> Vec<FiledTrack> {
+    let durations = [
+        (
+            "01. Synopsis One In The Ghetto God Save The World.flac",
+            519.0_f64,
+        ),
+        (
+            "1. The 24-Carat Black - Synopsis One In The Ghetto God Save The World.flac",
+            516.8,
+        ),
+        ("02. Poverty's Paradise.flac", 762.9),
+        ("03. Brown-Baggin'.flac", 406.7),
+        ("08. 24-Carat Black (Theme).flac", 435.0),
+    ];
+    std::fs::create_dir_all(root).unwrap();
+    durations
+        .iter()
+        .enumerate()
+        .map(|(index, (name, wanted))| {
+            let path = root.join(name);
+            // A real FLAC at the length the pair needs: the check reads the header, not a field.
+            let status = std::process::Command::new("ffmpeg")
+                .args(["-v", "quiet", "-y", "-f", "lavfi", "-i"])
+                .arg(format!("sine=frequency=440:duration={wanted}"))
+                .arg("-c:a")
+                .arg("flac")
+                .arg(&path)
+                .status()
+                .expect("ffmpeg writes the fixture");
+            assert!(status.success(), "generated {name}");
+            FiledTrack {
+                release: ReleaseId(7),
+                file: FileId(i64::try_from(index).unwrap()),
+                path,
+                artist: "24 Carat Black".into(),
+                album: "Ghetto: Misfortune's Wealth".into(),
+                title: name.to_string(),
+                year: Some(1973),
+                genres: Vec::new(),
+                styles: Vec::new(),
+                label: None,
+                catalog_number: None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn two_naming_conventions_for_one_album_are_a_credited_duplicate() {
+    let dir = std::env::temp_dir().join(format!("dss-tools-rips-{}", std::process::id()));
+    let tracks = two_rips(&dir);
+
+    let found = duplicates(&tracks);
+
+    assert_eq!(
+        found,
+        [Duplicates {
+            title: "01. Synopsis One In The Ghetto God Save The World.flac".into(),
+            release: ReleaseId(7),
+            // The plainer name comes first: it is the one worth keeping.
+            files: vec![FileId(0), FileId(1)],
+            credited_variant: true,
+        }]
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+#[test]
+fn a_credited_name_whose_length_disagrees_is_a_different_recording() {
+    let dir = std::env::temp_dir().join(format!("dss-tools-takes-{}", std::process::id()));
+    let mut tracks = two_rips(&dir);
+    // The vinyl rip of the same title at three minutes instead of the digital five: two recordings, not a copy.
+    let shorter =
+        dir.join("1. The 24-Carat Black - Synopsis One In The Ghetto God Save The World.flac");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "quiet", "-y", "-f", "lavfi", "-i"])
+        .arg("sine=frequency=440:duration=180")
+        .args(["-c:a", "flac", "-f", "flac", "-y"])
+        .arg(&shorter)
+        .status()
+        .expect("ffmpeg rewrites the fixture");
+    assert!(status.success());
+    tracks[1].path = shorter;
+
+    assert_eq!(duplicates(&tracks), [], "different lengths are two takes");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Writes a real audio file of `secs` seconds under `root`, so the scan reads a header rather than a field.
+fn audio(root: &Path, name: &str, secs: u32) -> PathBuf {
+    std::fs::create_dir_all(root).unwrap();
+    let path = root.join(name);
+    let codec = match name.rsplit('.').next().unwrap_or_default() {
+        "mp3" => "libmp3lame",
+        "aif" | "aiff" => "pcm_s16be",
+        _ => "flac",
+    };
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "quiet", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("sine=frequency=440:duration={secs}"))
+        .args(["-c:a", codec])
+        .arg(&path)
+        .status()
+        .expect("ffmpeg writes the fixture");
+    assert!(status.success(), "generated {name}");
+    path
+}
+
+/// `Release 1426`: six FLAC tracks the database knows, beside a lossy rip of the same takes it has no row for.
+#[test]
+fn a_lossy_copy_beside_its_lossless_track_is_a_candidate() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-lossy-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - Give Some More.flac", 5);
+    audio(&dir, "01 Give Some More.mp3", 5);
+
+    let kept = track(
+        1426,
+        1,
+        dir.join("01 - Give Some More.flac").to_str().unwrap(),
+        "Give Some More",
+    );
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(scan.candidates.len(), 1);
+    assert_eq!(scan.candidates[0].why, CopyReason::LossyCopy);
+    assert!(scan.candidates[0].path.ends_with("01 Give Some More.mp3"));
+    assert_eq!(scan.candidates[0].kept, kept.path);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_lossless_copy_beside_a_lossless_track_is_not_a_candidate() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-aif-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - Give Some More.flac", 5);
+    audio(&dir, "01 Give Some More.aif", 5);
+
+    let kept = track(
+        1426,
+        1,
+        dir.join("01 - Give Some More.flac").to_str().unwrap(),
+        "Give Some More",
+    );
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(scan.candidates, [], "a lossless copy is not redundant");
+    assert_eq!(
+        scan.untracked.len(),
+        1,
+        "but it is still reported as untracked"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn two_lossy_files_of_one_track_delete_neither() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-lossy2-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - Paper Girl.flac", 5);
+    audio(&dir, "01 Paper Girl.mp3", 5);
+    audio(&dir, "01 Paper Girl (2).mp3", 5);
+
+    let kept = track(
+        1,
+        1,
+        dir.join("01 - Paper Girl.flac").to_str().unwrap(),
+        "Paper Girl",
+    );
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(
+        scan.candidates.len(),
+        2,
+        "both MP3s are lossy copies of the FLAC"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_folder_with_many_untracked_files_is_reported_and_still_yields_candidates() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-extra-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    // Six indexed tracks, as release 1426 has …
+    let mut known = Vec::new();
+    for index in 1..=6 {
+        let path = audio(&dir, &format!("{index:02} - Track {index}.flac"), 3);
+        known.push(track(
+            1426,
+            index,
+            path.to_str().unwrap(),
+            &format!("Track {index}"),
+        ));
+    }
+    // … and thirteen files the index does not know, which crosses the report threshold.
+    for index in 1..=6 {
+        audio(&dir, &format!("{index:02} Track {index}.mp3"), 3);
+    }
+    for index in 1..=7 {
+        audio(&dir, &format!("{index:02} Other {index}.mp3"), 11);
+    }
+    let refs: Vec<&FiledTrack> = known.iter().collect();
+
+    let scan = scan_folder(&StdLibraryFs, &dir, &refs);
+
+    let extra = scan
+        .extra_copies
+        .expect("thirteen untracked files cross the threshold");
+    assert_eq!(extra.indexed, 6);
+    assert_eq!(extra.untracked, 13);
+    assert_eq!(
+        scan.candidates.len(),
+        6,
+        "the report does not suppress the lossy copies it can still recognise"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_file_whose_header_cannot_be_read_is_never_a_candidate() {
+    let dir = std::env::temp_dir().join(format!("dss-scan-broken-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - Paper Girl.flac", 5);
+    // A truncated download: the name pairs, the bytes are not audio.
+    std::fs::write(dir.join("01 Paper Girl.mp3"), b"not audio").unwrap();
+
+    let kept = track(
+        1,
+        1,
+        dir.join("01 - Paper Girl.flac").to_str().unwrap(),
+        "Paper Girl",
+    );
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(
+        scan.candidates,
+        [],
+        "R12: a duration that cannot be read is not evidence of a duplicate"
+    );
+    assert_eq!(scan.untracked.len(), 1, "it is still listed as untracked");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_file_of_the_same_length_as_an_unrelated_track_is_a_candidate_by_duration_alone() {
+    // Why the pass reports rather than deletes on its own authority: duration cannot tell two 3-second tracks apart.
+    // A candidate is a claim, and the report is what a person reads before it becomes a deletion.
+    let dir = std::env::temp_dir().join(format!("dss-scan-ambiguous-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    audio(&dir, "01 - Paper Girl.flac", 3);
+    audio(&dir, "07 Something Else.mp3", 3);
+
+    let kept = track(
+        1,
+        1,
+        dir.join("01 - Paper Girl.flac").to_str().unwrap(),
+        "Paper Girl",
+    );
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+
+    assert_eq!(
+        scan.candidates.len(),
+        1,
+        "a matching length is the whole signal, which is why the report exists"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }

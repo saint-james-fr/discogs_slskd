@@ -95,6 +95,15 @@ impl LibraryFs for FakeLibraryFs {
         files.insert(to.to_path_buf(), data);
         Ok(())
     }
+
+    fn remove_file(&self, path: &Path) -> Result<(), io::Error> {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(path)
+            .map(|_| ())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "file missing"))
+    }
 }
 
 impl VolumeSpace for FakeLibraryFs {

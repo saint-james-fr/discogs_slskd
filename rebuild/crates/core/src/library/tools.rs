@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use domain::search::library_stem;
+use domain::search::{is_credited_variant, library_stem};
 use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
 
-use crate::library::{LibraryFs, clean_file_name, library_track_file_name};
+use crate::library::{LibraryFs, clean_file_name, library_track_file_name, read_audio};
 use crate::store::StoreError;
 
 /// One filed track, as the tools see it: where it is and what Discogs says it should be called.
@@ -23,12 +23,17 @@ pub struct FiledTrack {
     pub title: String,
     pub year: Option<u16>,
     pub genres: Vec<String>,
+    /// Discogs styles, which `STYLE` receives and `GENRE` takes its one value from.
+    pub styles: Vec<String>,
+    pub label: Option<String>,
+    pub catalog_number: Option<String>,
 }
 
 /// Every filed track with a known path, so a tool can work from one query.
 pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT t.release_id, t.filed_file_id, t.filed_path, t.title, r.artist, r.title, r.year, r.genres
+        "SELECT t.release_id, t.filed_file_id, t.filed_path, t.title, r.artist, r.title, r.year, r.genres,
+                r.styles, r.label, r.catalog_number
          FROM tracks t JOIN releases r ON r.id = t.release_id
          WHERE t.outcome = 'filed' AND t.filed_file_id IS NOT NULL AND t.filed_path IS NOT NULL
          ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, t.ordinal",
@@ -46,6 +51,9 @@ pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
                     .ok()
                     .filter(|year| *year > 0),
                 genres: serde_json::from_str(&row.get::<_, String>(7)?).unwrap_or_default(),
+                styles: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or_default(),
+                label: row.get(9)?,
+                catalog_number: row.get(10)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -114,21 +122,40 @@ pub struct Duplicates {
     pub title: String,
     pub release: ReleaseId,
     pub files: Vec<FileId>,
+    /// A credited variant is the weaker claim: two spellings of one title, paired only because their lengths agree.
+    /// A plain copy is the same key twice, which the filing gate already calls one track.
+    pub credited_variant: bool,
 }
 
-/// Files a release holds twice for one track. `library_stem` is the key, so a position difference or a "(2)" copy
-/// counter does not hide a duplicate — the same rule the filing gate uses.
+/// Files a release holds twice for one track, in two passes over the same folder.
+///
+/// One: `library_stem` is the key, so a position difference or a "(2)" copy counter does not hide a duplicate — the
+/// same rule the filing gate uses.
+///
+/// Two: a folder can hold the same album twice under two naming conventions, one of which repeats the performing
+/// artist in the file name ("1. The 24-Carat Black - Synopsis One…" beside "01. Synopsis One…"). The release artist
+/// cannot strip that credit, so the two keys differ by exactly it and pass one never pairs them; today's
+/// `cleanup.ts` handles that with `isCreditedVariant`, and its rule (a short credit prefix on the same tail) is
+/// ported here. Names alone are too weak to act on, so a credited pair is only reported when the folder can prove
+/// the two hold the same audio: both lengths readable and agreeing within [`SAME_PERFORMANCE_SECS`].
+///
+/// Nothing here deletes. A duplicate is a claim about which file to keep, and that call is the reader's.
 #[must_use]
 pub fn duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
+    let mut groups = exact_duplicates(tracks);
+    groups.extend(credited_duplicates(tracks, &groups));
+    groups
+}
+
+/// A different rip of one performance, not two recordings: several seconds apart at most, where two takes of a
+/// track differ by far more. The 0.5 s tolerance the same-name pass uses is for copies of *one* file.
+const SAME_PERFORMANCE_SECS: f64 = 5.0;
+
+fn exact_duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
     let mut by_key: BTreeMap<(ReleaseId, String), Vec<FileId>> = BTreeMap::new();
     let mut titles: BTreeMap<(ReleaseId, String), String> = BTreeMap::new();
     for track in tracks {
-        let name = track
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let key = library_stem(&name, Some(&track.artist));
+        let key = stem_of(track);
         by_key
             .entry((track.release, key.clone()))
             .or_default()
@@ -144,7 +171,236 @@ pub fn duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
             title: titles.get(&key).cloned().unwrap_or_default(),
             release: key.0,
             files,
+            credited_variant: false,
         })
+        .collect()
+}
+
+/// The second pass: one file per (release, stem) that pass one left alone, paired with another by credited title.
+fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Duplicates> {
+    let paired: std::collections::HashSet<FileId> = taken
+        .iter()
+        .flat_map(|group| group.files.iter().copied())
+        .collect();
+    let loose: Vec<(&FiledTrack, String)> = tracks
+        .iter()
+        .filter(|track| !paired.contains(&track.file))
+        .map(|track| (track, stem_of(track)))
+        .collect();
+
+    let mut used = std::collections::HashSet::new();
+    let mut groups = Vec::new();
+    for (track, key) in &loose {
+        if used.contains(&track.file) {
+            continue;
+        }
+        let Some((other, other_key)) = loose.iter().find(|(other, other_key)| {
+            other.release == track.release
+                && other.file != track.file
+                && !used.contains(&other.file)
+                && is_credited_variant(other_key, key)
+                && same_performance(track, other)
+        }) else {
+            continue;
+        };
+        used.insert(track.file);
+        used.insert(other.file);
+        // The plainer name is the one to keep, so it comes first, and it names the group.
+        let (kept, extra) = if key.len() <= other_key.len() {
+            (track, other)
+        } else {
+            (other, track)
+        };
+        groups.push(Duplicates {
+            title: kept.title.clone(),
+            release: track.release,
+            files: vec![kept.file, extra.file],
+            credited_variant: true,
+        });
+    }
+    groups
+}
+
+/// Both files must have a readable length and agree within [`SAME_PERFORMANCE_SECS`]; an unreadable header proves
+/// nothing, so it never pairs.
+fn same_performance(left: &FiledTrack, right: &FiledTrack) -> bool {
+    let secs = |track: &FiledTrack| {
+        read_audio(&track.path)
+            .and_then(|truth| truth.duration_secs)
+            .map(f64::from)
+    };
+    match (secs(left), secs(right)) {
+        (Some(left), Some(right)) => (left - right).abs() <= SAME_PERFORMANCE_SECS,
+        _ => false,
+    }
+}
+
+fn stem_of(track: &FiledTrack) -> String {
+    track
+        .path
+        .file_name()
+        .map(|name| library_stem(&name.to_string_lossy(), Some(&track.artist)))
+        .unwrap_or_default()
+}
+
+/// Formats that keep every sample, and ones that throw samples away. A lossy copy of a track the folder also holds
+/// losslessly adds nothing but disk; the reverse is not true.
+const LOSSLESS: &[&str] = &["flac", "wav", "aiff", "aif", "ape", "wv"];
+const LOSSY: &[&str] = &["mp3", "m4a", "ogg", "opus"];
+
+/// A different rip of one performance, not two recordings. The legacy value: a WAV and a FLAC of the same take
+/// differ by the encoder's padding; two takes differ by seconds to minutes.
+const SAME_LENGTH_CROSS_FORMAT_SECS: u32 = 2;
+
+/// Why a file is a deletion candidate. Reported per file so a deletion can be justified afterwards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyReason {
+    /// A lossy file whose track the folder also holds losslessly.
+    LossyCopy,
+}
+
+impl CopyReason {
+    /// The word the report uses.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            CopyReason::LossyCopy => "lossy copy of a lossless track",
+        }
+    }
+}
+
+/// One file the pass would delete, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyCandidate {
+    pub path: PathBuf,
+    /// The file worth keeping.
+    pub kept: PathBuf,
+    pub why: CopyReason,
+}
+
+/// A folder holding noticeably more files than the release's index knows about: the signature of the whole album
+/// sitting there twice under two naming conventions. Reported, never acted on by name — the names do not pair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtraCopyFolder {
+    pub folder: PathBuf,
+    pub indexed: usize,
+    pub on_disk: usize,
+    pub untracked: usize,
+}
+
+/// What one release folder's scan found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderScan {
+    pub candidates: Vec<CopyCandidate>,
+    /// Files on disk with no `tracks` row. The import never recorded files it did not move itself.
+    pub untracked: Vec<PathBuf>,
+    /// Set when the folder holds materially more files than the index knows.
+    pub extra_copies: Option<ExtraCopyFolder>,
+}
+
+/// Classifies one release folder against the tracks the database knows.
+///
+/// The database is the starting point, not the whole picture: the legacy import only recorded files it moved itself,
+/// so a rip that was already in the folder has no row and `duplicates` (which reads rows) cannot see it. This lists
+/// the folder instead, and pairs what it finds by the extent and duration rules the legacy app tuned on this library.
+///
+/// Nothing is deleted here. A candidate is a claim, and both the report and the user stand between it and a deletion.
+#[must_use]
+pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> FolderScan {
+    let Ok(names) = fs.file_names_in(folder) else {
+        return FolderScan::default();
+    };
+    let mut scan = FolderScan::default();
+
+    let indexed: std::collections::HashSet<&str> =
+        known.iter().map(|track| track_name(&track.path)).collect();
+    for name in &names {
+        if indexed.contains(name.as_str()) {
+            continue;
+        }
+        let path = folder.join(name);
+        scan.untracked.push(path.clone());
+        scan.candidates.extend(lossy_of_lossless(fs, &path, known));
+    }
+
+    if !indexed.is_empty() {
+        let threshold = std::cmp::max(3, indexed.len().div_ceil(2));
+        if scan.untracked.len() >= threshold {
+            scan.extra_copies = Some(ExtraCopyFolder {
+                folder: folder.to_path_buf(),
+                indexed: indexed.len(),
+                on_disk: names.len(),
+                untracked: scan.untracked.len(),
+            });
+        }
+    }
+    scan
+}
+
+fn track_name(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+}
+
+/// Whether `candidate` is a lossy file holding a track the folder also holds losslessly.
+///
+/// The extension pair alone is not enough: a peer can ship an MP3 of something else under a similar name. Both files
+/// must have a readable duration that agree within [`SAME_LENGTH_CROSS_FORMAT_SECS`], which is the deliberate
+/// difference from the legacy `verdictFor` (it trusts the extension pair before reading a duration).
+fn lossy_of_lossless(
+    fs: &dyn LibraryFs,
+    candidate: &Path,
+    known: &[&FiledTrack],
+) -> Vec<CopyCandidate> {
+    let _ = fs;
+    let Some(candidate_secs) = duration(candidate) else {
+        return Vec::new();
+    };
+    let candidate_ext = extension(candidate);
+    if !LOSSY.contains(&candidate_ext.as_str()) {
+        return Vec::new();
+    }
+    known
+        .iter()
+        .filter(|kept| LOSSLESS.contains(&extension(&kept.path).as_str()))
+        .filter_map(|kept| duration(&kept.path).map(|secs| (secs.abs_diff(candidate_secs), kept)))
+        .filter(|(gap, _)| *gap <= SAME_LENGTH_CROSS_FORMAT_SECS)
+        .min_by_key(|(gap, _)| *gap)
+        .map(|(_, kept)| {
+            vec![CopyCandidate {
+                path: candidate.to_path_buf(),
+                kept: kept.path.clone(),
+                why: CopyReason::LossyCopy,
+            }]
+        })
+        .unwrap_or_default()
+}
+
+fn duration(path: &Path) -> Option<u32> {
+    read_audio(path).and_then(|truth| truth.duration_secs)
+}
+
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// Every release folder in `tracks`, scanned once each.
+#[must_use]
+pub fn scan_releases(fs: &dyn LibraryFs, tracks: &[FiledTrack]) -> Vec<FolderScan> {
+    let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
+    for track in tracks {
+        by_folder
+            .entry(album_folder(track))
+            .or_default()
+            .push(track);
+    }
+    by_folder
+        .into_iter()
+        .map(|(folder, known)| scan_folder(fs, &folder, &known))
         .collect()
 }
 

@@ -22,13 +22,16 @@ pub enum LibraryError {
     SizeCheckFailed,
 }
 
-/// Minimal surface for filing: existence, listing, mkdir, write, and rename with cross-volume copy.
+/// Minimal surface for filing: existence, listing, mkdir, write, rename with cross-volume copy, and removal for the
+/// cleanup pass.
 pub trait LibraryFs: Send + Sync + Debug {
     fn exists(&self, path: &Path) -> bool;
     fn file_names_in(&self, folder: &Path) -> Result<Vec<String>, io::Error>;
     fn create_dir_all(&self, folder: &Path) -> Result<(), io::Error>;
     fn write_bytes(&self, path: &Path, data: &[u8]) -> Result<(), io::Error>;
     fn rename(&self, from: &Path, to: &Path) -> Result<(), io::Error>;
+    /// Deletes one file. The cleanup pass is the only caller; it never deletes without a report that listed the file.
+    fn remove_file(&self, path: &Path) -> Result<(), io::Error>;
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -80,6 +83,10 @@ impl LibraryFs for StdLibraryFs {
             }
             Err(error) => Err(error),
         }
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<(), io::Error> {
+        std::fs::remove_file(path)
     }
 }
 
