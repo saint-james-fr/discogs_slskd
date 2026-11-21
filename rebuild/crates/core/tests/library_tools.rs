@@ -727,3 +727,157 @@ fn a_duration_match_alone_no_longer_pairs_two_different_tracks() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// The titles the import wrote from file names. Every one of these is a real row on this library.
+#[test]
+fn a_title_that_is_really_a_filename_is_recognised() {
+    let cases = [
+        ("black - 01 make it hard", "2000 Black", "Make It Hard"),
+        (
+            "CD01 01. Landslide - Hear My People",
+            "Various",
+            "Out Patients 2",
+        ),
+        (
+            "Nubian Mindz - Urban Beats (Original)",
+            "Nubian Mindz",
+            "Urban Beats",
+        ),
+        (
+            "IG Culture - Likwid Biskit Presents Anthology- then & now - 03 03 Complete Worries",
+            "Likwid Biskit",
+            "Complete Worries / Senõr Yesterday (Sick To My Stomach)",
+        ),
+        ("Seiji - Silver Blossom", "Seiji", "Into The Now"),
+    ];
+    for (title, artist, album) in cases {
+        assert!(
+            dss_core::library::track_title::title_looks_like_a_filename(title, artist, album),
+            "{title:?} should be recognised as a filename"
+        );
+    }
+}
+
+/// Titles that legitimately contain a hyphen or a number. Overwriting one of these would be worse than leaving a bad
+/// title in place, so the rule has to leave them alone.
+#[test]
+fn a_real_title_is_not_mistaken_for_a_filename() {
+    let cases = [
+        ("Make It Hard", "2000 Black", "Make It Hard"),
+        ("Stay - Go", "Someone", "Album"),
+        ("Part 1 - Part 2", "Someone", "Album"),
+        ("Urban Beats (Original)", "Nubian Mindz", "Urban Beats"),
+        ("Give Some More", "Solution", "Fully Interlocking"),
+        ("1999", "Someone", "Album"),
+        ("Song For My Lady", "McCoy Tyner", "Song For My Lady"),
+        ("Do What Makes You Feel Good", "Someone", "Album"),
+    ];
+    for (title, artist, album) in cases {
+        assert!(
+            !dss_core::library::track_title::title_looks_like_a_filename(title, artist, album),
+            "{title:?} is a real title and must be left alone"
+        );
+    }
+}
+
+#[test]
+fn a_polluted_title_is_repaired_by_stripping_the_filename_prefix() {
+    let conn = open_in_memory().unwrap();
+    conn.execute(
+        "INSERT INTO releases (id, artist, title, genres, styles, scope, tracklist_fetched, hunt, track_count,
+             wanted_count, filed_count, wanted_missing_count, active_transfer_count, source_count, status)
+         VALUES (1, 'Nubian Mindz', 'Urban Beats', '[]', '[]', 'collection', 1, 'not_hunted', 2, 2, 0, 2, 0, 0, 'hunting')",
+        [],
+    )
+    .unwrap();
+    for (position, title) in [
+        ("A1", "Urban Beats (Original)"),
+        ("A2", "Nubian Mindz - Urban Beats (Remix)"),
+    ] {
+        conn.execute(
+            "INSERT INTO tracks (release_id, position, ordinal, title, wanted, outcome)
+             VALUES (1, ?1, 0, ?2, 1, 'missing')",
+            rusqlite::params![position, title],
+        )
+        .unwrap();
+    }
+
+    let repair = dss_core::library::track_title::repair_polluted_titles(&conn).unwrap();
+
+    assert_eq!(repair.repaired, 1, "the polluted one was rewritten");
+    let a2: String = conn
+        .query_row(
+            "SELECT title FROM tracks WHERE release_id = 1 AND position = 'A2'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(a2, "Urban Beats (Remix)", "the prefix is gone");
+    let a1: String = conn
+        .query_row(
+            "SELECT title FROM tracks WHERE release_id = 1 AND position = 'A1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(a1, "Urban Beats (Original)", "the clean title is untouched");
+}
+
+#[test]
+fn a_repeated_position_is_collapsed_rather_than_left() {
+    let conn = open_in_memory().unwrap();
+    conn.execute(
+        "INSERT INTO releases (id, artist, title, genres, styles, scope, tracklist_fetched, hunt, track_count,
+             wanted_count, filed_count, wanted_missing_count, active_transfer_count, source_count, status)
+         VALUES (1, 'Someone', 'An Album', '[]', '[]', 'collection', 1, 'not_hunted', 1, 1, 0, 1, 0, 0, 'hunting')",
+        [],
+    )
+    .unwrap();
+    // A numbered folder and a numbered file produced the number twice; the words after it are the real title.
+    conn.execute(
+        "INSERT INTO tracks (release_id, position, ordinal, title, wanted, outcome)
+         VALUES (1, 'A1', 0, '03 03 Complete Worries', 1, 'missing')",
+        [],
+    )
+    .unwrap();
+
+    let repair = dss_core::library::track_title::repair_polluted_titles(&conn).unwrap();
+
+    assert_eq!(repair.repaired, 1);
+    let title: String = conn
+        .query_row("SELECT title FROM tracks WHERE release_id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(title, "Complete Worries", "the doubled number is gone");
+}
+
+#[test]
+fn a_title_no_rule_can_repair_is_counted_not_invented() {
+    let conn = open_in_memory().unwrap();
+    conn.execute(
+        "INSERT INTO releases (id, artist, title, genres, styles, scope, tracklist_fetched, hunt, track_count,
+             wanted_count, filed_count, wanted_missing_count, active_transfer_count, source_count, status)
+         VALUES (1, 'Someone', 'An Album', '[]', '[]', 'collection', 1, 'not_hunted', 1, 1, 0, 1, 0, 0, 'hunting')",
+        [],
+    )
+    .unwrap();
+    // Looks like a filename by its extension, but nothing in it can be stripped safely.
+    conn.execute(
+        "INSERT INTO tracks (release_id, position, ordinal, title, wanted, outcome)
+         VALUES (1, 'A1', 0, 'Track 05.mp3', 1, 'missing')",
+        [],
+    )
+    .unwrap();
+
+    let repair = dss_core::library::track_title::repair_polluted_titles(&conn).unwrap();
+
+    assert_eq!(repair.repaired, 0, "nothing was guessed at");
+    assert_eq!(repair.needs_fetch, 1, "the release is reported instead");
+    let title: String = conn
+        .query_row("SELECT title FROM tracks WHERE release_id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(title, "Track 05.mp3", "the bad title is left as it was");
+}

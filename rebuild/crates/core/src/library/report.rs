@@ -148,17 +148,14 @@ impl RunReport {
                 let _ = writeln!(out, "### Rename\n");
                 out.push_str("| File | Becomes |\n|---|---|\n");
                 for rename in &release.renames {
-                    let from = rename
-                        .from
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let to = rename
-                        .to
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let _ = writeln!(out, "| {} | {} |", escape(&from), escape(&to));
+                    // The whole path, not the basename: a rename that drops part of the name (`2000black - 01 …` to
+                    // `black - 01 …`) is only visible when both sides are read in full.
+                    let _ = writeln!(
+                        out,
+                        "| {} | {} |",
+                        escape(&rename.from.to_string_lossy()),
+                        escape(&rename.to.to_string_lossy())
+                    );
                 }
                 out.push('\n');
             }

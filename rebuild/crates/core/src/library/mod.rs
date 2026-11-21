@@ -13,6 +13,7 @@ mod tags;
 mod tags_writer;
 mod target;
 pub mod tools;
+pub mod track_title;
 
 pub use disk_guard::{
     DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,
