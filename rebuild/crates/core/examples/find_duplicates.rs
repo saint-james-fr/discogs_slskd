@@ -67,6 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             styles: Vec::new(),
             label: None,
             catalog_number: None,
+            tagged_size: None,
+            tagged_at: None,
         });
     }
 

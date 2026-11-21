@@ -93,16 +93,34 @@ pub fn patch_for_track(
 ) -> TagPatch {
     TagPatch {
         title: Some(track_title.to_owned()),
-        artist: Some(artist.to_owned()),
+        // The artist can carry a number the same way a label can: `Solution (4)`.
+        artist: Some(without_disambiguation(artist).to_owned()),
         album: Some(album.to_owned()),
-        album_artist: Some(artist.to_owned()),
+        album_artist: Some(without_disambiguation(artist).to_owned()),
         track_number: Some(position.to_owned()),
         genre: primary_genre(catalog),
-        styles: catalog.styles.clone(),
+        styles: catalog
+            .styles
+            .iter()
+            .map(|style| without_disambiguation(style).to_owned())
+            .collect(),
         year: catalog.year,
-        label: catalog.label.clone(),
+        label: catalog.label.as_deref().map(clean_label_line),
         catalog_number: catalog.catalog_number.clone(),
     }
+}
+
+/// A label line is one or more labels joined with `", "`, so each segment is cleaned on its own and a duplicate the
+/// cleaning creates is dropped: `"Rush Hour (4), Rush Hour (4)"` is one label.
+fn clean_label_line(line: &str) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for part in line.split(", ") {
+        let cleaned = without_disambiguation(part);
+        if !cleaned.is_empty() && !seen.contains(&cleaned) {
+            seen.push(cleaned);
+        }
+    }
+    seen.join(", ")
 }
 
 /// The one value `GENRE` receives: the first style Discogs lists, or the first genre when the release has no styles
@@ -115,6 +133,26 @@ fn primary_genre(catalog: &domain::Catalog) -> Option<String> {
         .map(|value| value.trim())
         .find(|value| !value.is_empty())
         .map(str::to_owned)
+}
+
+/// Discogs numbers the labels and artists that share a name (`"Rush Hour (4)"`). The number is not part of the name,
+/// and it reads as noise in a file tag.
+///
+/// The parse path strips it on the way in, but rows catalogued before it did keep theirs, and a release fetched
+/// later carries whatever the server said. Cleaning here means a row's shape cannot reach a file.
+#[must_use]
+pub(super) fn without_disambiguation(name: &str) -> &str {
+    let trimmed = name.trim();
+    let Some(open) = trimmed.rfind(" (") else {
+        return trimmed;
+    };
+    let suffix = &trimmed[open + 2..];
+    match suffix.strip_suffix(')') {
+        Some(number) if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => {
+            trimmed[..open].trim_end()
+        }
+        Some(_) | None => trimmed,
+    }
 }
 
 #[cfg(test)]
@@ -173,5 +211,49 @@ mod tests {
         let patch = patch_for_track("X", "Y", &catalog(&["Jazz"], &["  ", "Fusion"]), "A1", "Z");
 
         assert_eq!(patch.genre.as_deref(), Some("Fusion"));
+    }
+
+    #[test]
+    fn a_label_disambiguator_never_reaches_the_file() {
+        let mut catalog = catalog(&["Jazz"], &["Fusion"]);
+        catalog.label = Some("Rush Hour (4)".into());
+
+        let patch = patch_for_track("2000 Black", "Make It Hard", &catalog, "A1", "Make It Hard");
+
+        assert_eq!(patch.label.as_deref(), Some("Rush Hour"));
+    }
+
+    #[test]
+    fn a_label_line_is_cleaned_segment_by_segment() {
+        let mut catalog = catalog(&["Jazz"], &["Fusion"]);
+        catalog.label = Some("Rush Hour (4), Rush Hour (4), Big Life".into());
+
+        let patch = patch_for_track("X", "Y", &catalog, "A1", "Z");
+
+        assert_eq!(patch.label.as_deref(), Some("Rush Hour, Big Life"));
+    }
+
+    #[test]
+    fn an_artist_disambiguator_never_reaches_the_file() {
+        let patch = patch_for_track(
+            "Solution (4)",
+            "Fully Interlocking",
+            &catalog(&[], &[]),
+            "A1",
+            "Z",
+        );
+
+        assert_eq!(patch.artist.as_deref(), Some("Solution"));
+        assert_eq!(patch.album_artist.as_deref(), Some("Solution"));
+    }
+
+    #[test]
+    fn a_parenthetical_that_is_part_of_the_name_survives() {
+        assert_eq!(
+            without_disambiguation("Jazzanova Compost Records (JCR)"),
+            "Jazzanova Compost Records (JCR)"
+        );
+        assert_eq!(without_disambiguation("Sun (Ra)"), "Sun (Ra)");
+        assert_eq!(without_disambiguation("Rush Hour (4)"), "Rush Hour");
     }
 }

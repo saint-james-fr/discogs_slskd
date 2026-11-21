@@ -248,7 +248,7 @@ pub(super) async fn enrich_library(
         .filter(|candidate| !candidate.path.exists())
         .cloned()
         .collect();
-    app.settle_library_rows(moved, deleted)
+    app.settle_library_rows(moved, deleted, applied.tagged_files.clone())
         .await
         .map_err(|error| CommandError::Internal {
             message: error.to_string(),

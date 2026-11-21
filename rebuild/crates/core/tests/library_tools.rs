@@ -33,6 +33,8 @@ fn track(release: i64, file: i64, path: &str, title: &str) -> FiledTrack {
         styles: vec!["Synth-pop".into()],
         label: Some("Warp Records".into()),
         catalog_number: Some("WARP123".into()),
+        tagged_size: None,
+        tagged_at: None,
     }
 }
 
@@ -269,6 +271,8 @@ fn two_rips(root: &Path) -> Vec<FiledTrack> {
                 styles: Vec::new(),
                 label: None,
                 catalog_number: None,
+                tagged_size: None,
+                tagged_at: None,
             }
         })
         .collect()
@@ -611,7 +615,7 @@ fn a_deleted_duplicate_row_points_at_the_file_that_survived() {
         kept: kept.clone(),
         why: CopyReason::LossyCopy,
     }];
-    let changed = dss_core::library::tools::settle_rows(&conn, &[], &deleted).unwrap();
+    let changed = dss_core::library::tools::settle_rows(&conn, &[], &deleted, &[], 0).unwrap();
 
     assert_eq!(changed, 1);
     let tracks = filed_tracks(&conn).unwrap();

@@ -32,7 +32,7 @@ pub struct ReleaseReport {
     pub candidates: Vec<CopyCandidate>,
     pub extra_copies: Option<ExtraCopyFolder>,
     /// Tracks the database calls missing while their folder holds files that do not match a filed one.
-    pub missing_on_disk: Vec<String>,
+    pub missing_on_disk: Vec<MissingButPresent>,
 }
 
 /// Everything one dry run found.
@@ -137,10 +137,12 @@ impl RunReport {
             if !release.missing_on_disk.is_empty() {
                 let _ = writeln!(
                     out,
-                    "### Tracks the database calls missing\n\nThe folder holds files for these, so the release is \
-                     probably complete: {}.\n",
-                    release.missing_on_disk.join(", ")
+                    "### Tracks the database calls missing, whose files are on disk\n"
                 );
+                for entry in &release.missing_on_disk {
+                    let _ = writeln!(out, "- {} — `{}`", entry.title, escape(&entry.file));
+                }
+                out.push('\n');
             }
         }
         out
@@ -178,8 +180,12 @@ pub fn tag_change(path: PathBuf, current: &TagSnapshot, patch: &TagPatch) -> Opt
         current.catalog_number.as_deref(),
         patch.catalog_number.as_ref(),
     );
-    let want_styles = patch.styles.join("; ");
-    consider("STYLE", current.styles.as_deref(), Some(&want_styles));
+    // An empty style list is not a change: a release with no styles writes none, and a file without a `STYLE` field
+    // already says exactly that.
+    if !patch.styles.is_empty() {
+        let want_styles = patch.styles.join("; ");
+        consider("STYLE", current.styles.as_deref(), Some(&want_styles));
+    }
 
     (!fields.is_empty()).then_some(TagChange { path, fields })
 }
@@ -207,7 +213,15 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
     use lofty::prelude::{Accessor, ItemKey};
     use lofty::probe::Probe;
 
-    let tagged = Probe::open(path).ok()?.read().ok()?;
+    let tagged = Probe::open(path)
+        .ok()?
+        .options(
+            // Cover art is the expensive part: a FLAC's picture block can be megabytes, and seeking past it on a
+            // network share is what made this read take seconds per file. The report compares six text fields.
+            lofty::config::ParseOptions::new().read_cover_art(false),
+        )
+        .read()
+        .ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
     let styles = {
         let values: Vec<&str> = tag.get_strings(ItemKey::ContentGroup).collect();
@@ -224,23 +238,123 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
     })
 }
 
-/// The snapshot the builder reads: an unreadable file reports no known fields, so it never claims a change it cannot
-/// verify. The apply pass still tries the write and reports a real failure.
-fn snapshot_or_empty(path: &Path) -> TagSnapshot {
-    tag_snapshot(path).unwrap_or_default()
+/// A track the database calls missing, with the file in its folder that looks like it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingButPresent {
+    pub title: String,
+    /// The file whose name starts with the track's position (`01`, `A1`).
+    pub file: String,
 }
 
-/// Builds the run report from the real filesystem: tags read from each file, folders scanned by [`FolderScan`].
+/// Finds the missing tracks whose files the folder actually holds.
+///
+/// A release with missing tracks is not evidence of anything: most are simply not downloaded. This pairs a missing
+/// track with a file whose name starts with the same number as the track's position, which is the rule the legacy
+/// import used to match files to a tracklist. Nothing matched means nothing reported, so the report never claims a
+/// release is complete without a file to show for it.
 #[must_use]
-pub fn build_report_from_disk<S: std::hash::BuildHasher>(
+pub fn missing_but_present(
+    tracks: &[(String, String)],
+    on_disk: &[String],
+) -> Vec<MissingButPresent> {
+    let mut found = Vec::new();
+    for (position, title) in tracks {
+        let Some(number) = leading_number(position).filter(|n| *n > 0) else {
+            continue;
+        };
+        let matched = on_disk.iter().find(|name| {
+            name.rsplit(['\\', '/'])
+                .next()
+                .and_then(|base| base.split([' ', '-', '.']).next())
+                .and_then(leading_number)
+                == Some(number)
+        });
+        if let Some(file) = matched {
+            found.push(MissingButPresent {
+                title: title.clone(),
+                file: file.clone(),
+            });
+        }
+    }
+    found
+}
+
+/// The digits a name starts with. `"A2"` and `"02 - Second"` both give 2.
+fn leading_number(text: &str) -> Option<u32> {
+    text.trim()
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+/// How many files the pass reads at once.
+///
+/// Each read is a `stat` plus a header open on a network share, where one can cost 70 ms. Reading them one at a time
+/// walked 8,519 files in ten minutes; unbounded fan-out is worse rather than better on the same share (the Node app
+/// measured 4 of 120 probes blocked at 120 parallel stats against 0 for a small fixed limit), so the bound is small.
+pub const READ_CONCURRENCY: usize = 32;
+
+/// Builds the run report from the real filesystem, reading the files concurrently.
+///
+/// [`build_run_report`] is the serial form; this is what the app calls, because the library is usually a network
+/// share and one file read costs tens of milliseconds. The scan stays serial: one `readdir` per folder is cheap
+/// beside a per-file open, and it keeps the folder order stable for the report.
+#[must_use]
+pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
     fs: &dyn super::LibraryFs,
     tracks: &[FiledTrack],
-    missing_by_release: &HashMap<ReleaseId, Vec<String>, S>,
+    missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
 ) -> RunReport {
+    use std::sync::Mutex;
+
+    let snapshots: Vec<Mutex<Option<TagSnapshot>>> =
+        tracks.iter().map(|_| Mutex::new(None)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+
+    std::thread::scope(|scope| {
+        let workers = READ_CONCURRENCY.min(tracks.len().max(1));
+        for _ in 0..workers {
+            let next = &next;
+            let snapshots = &snapshots;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(track) = tracks.get(index) else {
+                        break;
+                    };
+                    // `build_run_report` skips a tagged, unchanged file itself; reading it here would defeat that.
+                    if track.already_tagged() {
+                        continue;
+                    }
+                    let read = tag_snapshot(&track.path);
+                    *snapshots[index]
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = read;
+                }
+            });
+        }
+    });
+    let snapshots: Vec<TagSnapshot> = snapshots
+        .into_iter()
+        .map(|slot| {
+            slot.into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut by_path: HashMap<PathBuf, TagSnapshot> = HashMap::with_capacity(tracks.len());
+    for (track, snapshot) in tracks.iter().zip(snapshots) {
+        by_path.insert(track.path.clone(), snapshot);
+    }
+
     build_run_report(
         tracks,
-        snapshot_or_empty,
+        |path| by_path.get(path).cloned().unwrap_or_default(),
         |folder, known| super::tools::scan_folder(fs, folder, known),
+        |folder| fs.file_names_in(folder).unwrap_or_default(),
         missing_by_release,
     )
 }
@@ -254,7 +368,8 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
     tracks: &[FiledTrack],
     read_tags: impl Fn(&Path) -> TagSnapshot,
     scan: impl Fn(&Path, &[&FiledTrack]) -> FolderScan,
-    missing_by_release: &HashMap<ReleaseId, Vec<String>, S>,
+    list_folder: impl Fn(&Path) -> Vec<String>,
+    missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
 ) -> RunReport {
     let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
     for track in tracks {
@@ -274,7 +389,13 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
         let scan = scan(&folder, &known);
         let mut changes = Vec::new();
         for track in &known {
-            let current = read_tags(&track.path);
+            // A file this app tagged and nothing has changed since needs no read: its tags are what the patch would
+            // write, so comparing them finds nothing. This is what keeps a second run cheap on a network share.
+            let current = if track.already_tagged() {
+                track.expected_snapshot()
+            } else {
+                read_tags(&track.path)
+            };
             let patch = patch_for_track(
                 &track.artist,
                 &track.album,
@@ -289,10 +410,17 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
 
         // One entry per release, under the folder it lives in. A folder is one release's by construction.
         let release = known.first().map(|track| track.release);
-        let missing = release
+        let declared = release
             .and_then(|id| missing_by_release.get(&id))
             .cloned()
             .unwrap_or_default();
+        // Only the ones the folder actually holds a file for. A missing track whose file is absent is just not
+        // downloaded, and claiming otherwise would be the report inventing a problem.
+        let missing = if declared.is_empty() {
+            Vec::new()
+        } else {
+            missing_but_present(&declared, &list_folder(&folder))
+        };
         if changes.is_empty() && scan.candidates.is_empty() && missing.is_empty() {
             continue;
         }
@@ -305,7 +433,6 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
             missing_on_disk: missing,
         });
     }
-
     report.releases.sort_by(|a, b| {
         a.artist
             .to_lowercase()
@@ -317,6 +444,11 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "the skip test writes a real file, because reading its size is what is under test"
+    )]
+
     use super::*;
     use crate::library::tools::{CopyReason, ExtraCopyFolder};
 
@@ -446,7 +578,10 @@ mod tests {
             releases: vec![ReleaseReport {
                 artist: "George Duke".into(),
                 title: "A Brazilian Love Affair".into(),
-                missing_on_disk: vec!["One | Two".into()],
+                missing_on_disk: vec![MissingButPresent {
+                    title: "One | Two".into(),
+                    file: "01 One.flac".into(),
+                }],
                 ..ReleaseReport::default()
             }],
             ..RunReport::default()
@@ -455,6 +590,78 @@ mod tests {
         let md = report.to_markdown();
 
         assert!(md.contains("One | Two"), "prose reads naturally: {md}");
+    }
+
+    #[test]
+    fn a_file_this_app_tagged_is_not_read_again() {
+        let dir = std::env::temp_dir().join(format!("dss-tagged-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&dir));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("01 One.flac");
+        std::fs::write(&path, b"some bytes").unwrap();
+        let size = i64::try_from(std::fs::metadata(&path).unwrap().len()).unwrap();
+
+        let mut track = FiledTrack {
+            release: ReleaseId(1),
+            file: domain::FileId(1),
+            path: path.clone(),
+            artist: "A".into(),
+            album: "B".into(),
+            title: "One".into(),
+            position: "A1".into(),
+            year: None,
+            genres: Vec::new(),
+            styles: Vec::new(),
+            label: None,
+            catalog_number: None,
+            tagged_size: Some(size),
+            tagged_at: Some(1),
+        };
+
+        // Already tagged and unchanged, so the pass must not read it. The reader panics if it is called: passing
+        // proves the skip.
+        assert!(track.already_tagged(), "unchanged since the write");
+        let report = build_run_report(
+            std::slice::from_ref(&track),
+            |_| panic!("a tagged, unchanged file must not be read"),
+            |_, _| FolderScan::default(),
+            |_| Vec::new(),
+            &HashMap::new(),
+        );
+        assert!(
+            report.releases.is_empty(),
+            "nothing was read, so nothing changed"
+        );
+
+        // A different size means another tool touched it, so it is read again.
+        track.tagged_size = Some(size - 1);
+        assert!(!track.already_tagged(), "a size change defeats the skip");
+        drop(std::fs::remove_dir_all(&dir));
+    }
+
+    #[test]
+    fn a_file_never_tagged_by_this_app_is_read() {
+        let track = FiledTrack {
+            release: ReleaseId(1),
+            file: domain::FileId(1),
+            path: PathBuf::from("/lib/A - B/01 One.flac"),
+            artist: "A".into(),
+            album: "B".into(),
+            title: "One".into(),
+            position: "A1".into(),
+            year: None,
+            genres: Vec::new(),
+            styles: Vec::new(),
+            label: None,
+            catalog_number: None,
+            tagged_size: None,
+            tagged_at: None,
+        };
+
+        assert!(
+            !track.already_tagged(),
+            "no marker means the tags are unknown"
+        );
     }
 
     #[test]
@@ -472,6 +679,8 @@ mod tests {
             styles: vec!["Fusion".into()],
             label: Some("Label".into()),
             catalog_number: Some("CAT1".into()),
+            tagged_size: None,
+            tagged_at: None,
         };
         // Every field the file already says.
         let already = TagSnapshot {
@@ -488,6 +697,7 @@ mod tests {
             &[clean],
             |_| already.clone(),
             |_, _| FolderScan::default(),
+            |_| Vec::new(),
             &HashMap::new(),
         );
 
@@ -500,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn a_release_whose_tracks_are_missing_appears_even_with_no_tag_change() {
+    fn a_missing_track_appears_only_when_its_file_is_on_disk() {
         let track = FiledTrack {
             release: ReleaseId(7),
             file: domain::FileId(1),
@@ -514,20 +724,36 @@ mod tests {
             styles: Vec::new(),
             label: None,
             catalog_number: None,
+            tagged_size: None,
+            tagged_at: None,
         };
-        let already = TagSnapshot::default();
         let mut missing = HashMap::new();
-        missing.insert(ReleaseId(7), vec!["Two".to_owned()]);
+        missing.insert(
+            ReleaseId(7),
+            vec![
+                ("A2".to_owned(), "Two".to_owned()),
+                ("A3".to_owned(), "Three".to_owned()),
+            ],
+        );
 
+        // Only track 2 has a file; track 3 is simply not downloaded.
         let report = build_run_report(
             &[track],
-            |_| already.clone(),
+            |_| TagSnapshot::default(),
             |_, _| FolderScan::default(),
+            |_| vec!["01 One.flac".to_owned(), "02 Two.flac".to_owned()],
             &missing,
         );
 
         assert_eq!(report.releases.len(), 1);
-        assert_eq!(report.releases[0].missing_on_disk, ["Two"]);
+        assert_eq!(
+            report.releases[0].missing_on_disk,
+            [MissingButPresent {
+                title: "Two".into(),
+                file: "02 Two.flac".into(),
+            }],
+            "a missing track with no file is not reported"
+        );
     }
 
     #[test]
@@ -542,7 +768,10 @@ mod tests {
                     on_disk: 23,
                     untracked: 22,
                 }),
-                missing_on_disk: vec!["Summer Breezin'".into()],
+                missing_on_disk: vec![MissingButPresent {
+                    title: "Summer Breezin'".into(),
+                    file: "02 Summer Breezin'.flac".into(),
+                }],
                 ..ReleaseReport::default()
             }],
             ..RunReport::default()

@@ -29,13 +29,59 @@ pub struct FiledTrack {
     pub styles: Vec<String>,
     pub label: Option<String>,
     pub catalog_number: Option<String>,
+    /// The size this app left the file at when it last wrote its tags, and when. `None` means never tagged by this
+    /// app, so the file's tags are unknown and it is read.
+    pub tagged_size: Option<i64>,
+    pub tagged_at: Option<i64>,
+}
+
+impl FiledTrack {
+    /// Whether this app wrote the file's tags and nothing has changed the file since.
+    ///
+    /// A size change is the signal: tagging rewrites bytes but not length, so a different length means another tool
+    /// touched the file and its tags must be read again. An unreadable size falls back to reading, never to assuming.
+    #[must_use]
+    pub fn already_tagged(&self) -> bool {
+        let Some(recorded) = self.tagged_size else {
+            return false;
+        };
+        if self.tagged_at.is_none() {
+            return false;
+        }
+        std::fs::metadata(&self.path)
+            .is_ok_and(|meta| i64::try_from(meta.len()).ok() == Some(recorded))
+    }
+
+    /// What the file says, per this app's own last write.
+    ///
+    /// Only valid when [`Self::already_tagged`] holds. The values come from the same patch the pass would write, so a
+    /// release whose Discogs data has not changed since compares equal and reports nothing.
+    #[must_use]
+    pub fn expected_snapshot(&self) -> super::report::TagSnapshot {
+        let patch = super::tags::patch_for_track(
+            &self.artist,
+            &self.album,
+            &catalog_of(self),
+            &self.position,
+            &self.title,
+        );
+        super::report::TagSnapshot {
+            album: patch.album.clone(),
+            artist: patch.artist.clone(),
+            album_artist: patch.album_artist.clone(),
+            genre: patch.genre.clone(),
+            label: patch.label.clone(),
+            catalog_number: patch.catalog_number.clone(),
+            styles: (!patch.styles.is_empty()).then(|| patch.styles.join("; ")),
+        }
+    }
 }
 
 /// Every filed track with a known path, so a tool can work from one query.
 pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT t.release_id, t.filed_file_id, t.filed_path, t.title, r.artist, r.title, r.year, r.genres,
-                r.styles, r.label, r.catalog_number, t.position
+                r.styles, r.label, r.catalog_number, t.position, t.tagged_size, t.tagged_at
          FROM tracks t JOIN releases r ON r.id = t.release_id
          WHERE t.outcome = 'filed' AND t.filed_file_id IS NOT NULL AND t.filed_path IS NOT NULL
          ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, t.ordinal",
@@ -57,6 +103,8 @@ pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
                 label: row.get(9)?,
                 catalog_number: row.get(10)?,
                 position: row.get(11)?,
+                tagged_size: row.get(12)?,
+                tagged_at: row.get(13)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -466,24 +514,28 @@ pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     path.strip_prefix(from).ok().map(|rest| to.join(rest))
 }
 
-/// The tracks each release still calls `missing`, by release, so the report can say which releases look complete
-/// while the database disagrees. A track the user does not want is not a gap, so only wanted ones are listed.
+/// The tracks each release still calls `missing`, as `(position, title)`, so the report can check whether the folder
+/// actually holds a file for them. A track the user does not want is not a gap, so only wanted ones are listed.
 pub fn missing_tracks_by_release(
     conn: &Connection,
-) -> Result<std::collections::HashMap<ReleaseId, Vec<String>>, StoreError> {
+) -> Result<std::collections::HashMap<ReleaseId, Vec<(String, String)>>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT release_id, title FROM tracks
+        "SELECT release_id, position, title FROM tracks
          WHERE outcome = 'missing' AND wanted = 1
          ORDER BY release_id, ordinal",
     )?;
     let rows = statement.query_map([], |row| {
-        Ok((ReleaseId(row.get::<_, i64>(0)?), row.get::<_, String>(1)?))
+        Ok((
+            ReleaseId(row.get::<_, i64>(0)?),
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
     })?;
-    let mut map: std::collections::HashMap<ReleaseId, Vec<String>> =
+    let mut map: std::collections::HashMap<ReleaseId, Vec<(String, String)>> =
         std::collections::HashMap::new();
     for row in rows {
-        let (release, title) = row?;
-        map.entry(release).or_default().push(title);
+        let (release, position, title) = row?;
+        map.entry(release).or_default().push((position, title));
     }
     Ok(map)
 }
@@ -494,6 +546,8 @@ pub struct Applied {
     pub tagged: u32,
     pub deleted: u32,
     pub moved: u32,
+    /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
+    pub tagged_files: Vec<(PathBuf, i64)>,
     /// Failures, so one file does not stop the rest. A file that failed is still there.
     pub failed: Vec<String>,
 }
@@ -524,7 +578,15 @@ pub fn apply_all<S: std::hash::BuildHasher>(
             &track.title,
         );
         match tagger.apply(&track.path, &patch) {
-            Ok(()) => applied.tagged = applied.tagged.saturating_add(1),
+            Ok(()) => {
+                applied.tagged = applied.tagged.saturating_add(1);
+                // Record what the write left, so a later pass can skip reading this file until its size changes.
+                if let Ok(size) = std::fs::metadata(&track.path).map(|meta| meta.len()) {
+                    applied
+                        .tagged_files
+                        .push((track.path.clone(), i64::try_from(size).unwrap_or(i64::MAX)));
+                }
+            }
             Err(error) => applied
                 .failed
                 .push(format!("tag {}: {error}", track.path.display())),
@@ -568,8 +630,17 @@ pub fn settle_rows(
     conn: &Connection,
     moved: &[(PathBuf, PathBuf)],
     deleted: &[CopyCandidate],
+    tagged: &[(PathBuf, i64)],
+    now: i64,
 ) -> Result<u32, StoreError> {
     let mut changed = 0_u32;
+    for (path, size) in tagged {
+        let rows = conn.execute(
+            "UPDATE tracks SET tagged_at = ?1, tagged_size = ?2 WHERE filed_path = ?3",
+            rusqlite::params![now, size, path.to_string_lossy().into_owned()],
+        )?;
+        changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
+    }
     for (from, to) in moved {
         let rows = conn.execute(
             "UPDATE tracks SET filed_path = ?1 WHERE filed_path = ?2",
@@ -614,9 +685,11 @@ impl crate::App {
         &self,
         moved: Vec<(PathBuf, PathBuf)>,
         deleted: Vec<CopyCandidate>,
+        tagged: Vec<(PathBuf, i64)>,
     ) -> Result<u32, StoreError> {
+        let now = self.clock().now().0;
         self.writer()
-            .call(move |conn| settle_rows(conn, &moved, &deleted))
+            .call(move |conn| settle_rows(conn, &moved, &deleted, &tagged, now))
             .await
             .map_err(StoreError::from)?
     }
