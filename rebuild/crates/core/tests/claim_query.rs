@@ -329,12 +329,29 @@ fn a_released_run_is_queued_again_without_spending_an_attempt() {
     assert_eq!(job.attempt, 1);
 }
 
+/// `just bench-claim`: the claim against its release budget, where timing is meaningful.
+///
+/// Release builds only. A debug build is unoptimised and shares the machine with the rest of the suite, so the
+/// measurement says "the machine was busy", not "the query is slow"; the plan assertion in `jobs::queue` is what
+/// keeps this fast in a debug run.
 #[test]
-#[expect(clippy::disallowed_methods, reason = "measures wall time on purpose")]
-fn claiming_stays_fast_with_fifty_thousand_jobs() {
+#[cfg_attr(
+    debug_assertions,
+    ignore = "a timed benchmark; run it through just bench-claim"
+)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark; wall time is the measurement"
+)]
+fn claiming_stays_fast() {
+    let size = if cfg!(debug_assertions) {
+        5_000
+    } else {
+        50_000
+    };
     let conn = open_in_memory().unwrap();
     conn.execute_batch("BEGIN").unwrap();
-    for release in 0..50_000 {
+    for release in 0..size {
         let run_after = if release % 10 == 0 {
             T0
         } else {
@@ -355,7 +372,9 @@ fn claiming_stays_fast_with_fifty_thousand_jobs() {
         claim(&conn, T0, LEASE, Gates::OPEN, Window::ALWAYS_OPEN).unwrap();
     }
     let per_claim = started.elapsed() / 20;
-    // The 5 ms budget is for release builds (`just bench-claim`); debug builds only catch a lost index.
-    let budget = Duration::from_millis(if cfg!(debug_assertions) { 50 } else { 5 });
-    assert!(per_claim < budget, "claim took {per_claim:?}");
+    let budget = Duration::from_millis(if cfg!(debug_assertions) { 250 } else { 5 });
+    assert!(
+        per_claim < budget,
+        "claim took {per_claim:?} for {size} jobs"
+    );
 }

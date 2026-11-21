@@ -380,11 +380,20 @@ fn next_due(
     now: Timestamp,
     window: Window,
 ) -> Result<Option<Timestamp>, StoreError> {
+    // The jobs branches walk `jobs_claimable` in order and stop at the first row, never an aggregate: `min(run_after)`
+    // cannot use the `run_after` prefix of the index, so it reads every queued job to find the row the ordered scan
+    // finds first (1.4 ms against 0.03 ms with 50k queued jobs). Each arm is a subquery because `ORDER BY … LIMIT`
+    // cannot attach to a `UNION ALL` arm directly. The track branches keep `min`, because no index orders `tracks` by
+    // their schedule and `ORDER BY … LIMIT 1` would sort the table instead.
     let due: Option<i64> = conn.query_row(
         "SELECT min(at) FROM (
-             SELECT min(run_after) AS at FROM jobs WHERE state = 'queued' AND run_after > :now
+             SELECT at FROM (
+                 SELECT run_after AS at FROM jobs WHERE state = 'queued' AND run_after > :now
+                     ORDER BY priority, run_after, id LIMIT 1)
              UNION ALL
-             SELECT min(lease_until) AS at FROM jobs WHERE state = 'running'
+             SELECT at FROM (
+                 SELECT lease_until AS at FROM jobs WHERE state = 'running'
+                     ORDER BY lease_until LIMIT 1)
              UNION ALL
              SELECT min(t.hunt_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
                  WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
@@ -413,4 +422,45 @@ fn user_work_waiting(conn: &Connection, now: Timestamp) -> Result<bool, StoreErr
         |row| row.get(0),
     )?;
     Ok(count > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::named_params;
+
+    use super::CLAIM;
+    use crate::store::open_in_memory;
+
+    /// The claim must be a seek on `jobs_claimable` and not a scan. Timed in a test, this either fails on a busy
+    /// machine or passes on one with a lost index; read from the query plan, it says the same thing every run.
+    #[test]
+    fn claim_is_a_seek_on_the_claimable_index() {
+        let conn = open_in_memory().unwrap();
+        let sql = format!("EXPLAIN QUERY PLAN {}", &*CLAIM);
+        let mut statement = conn.prepare(&sql).unwrap();
+        let plan = statement
+            .query_map(
+                named_params! {
+                    ":now": i64::MIN,
+                    ":lease_until": i64::MIN,
+                    ":window_open": 0,
+                    ":engine_ready": 0,
+                },
+                |row| row.get::<_, String>(3),
+            )
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+
+        assert!(
+            plan.contains("jobs_claimable"),
+            "the claim walks the claimable index; a plan without it is a scan of every job:\n{plan}"
+        );
+        // The regression this guards: `ORDER BY` cannot be served from the scan, so SQLite sorts the whole queue.
+        assert!(
+            !plan.contains("TEMP B-TREE"),
+            "the claim orders from the index rather than sorting the queue:\n{plan}"
+        );
+    }
 }

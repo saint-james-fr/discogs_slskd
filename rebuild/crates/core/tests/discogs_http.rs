@@ -206,11 +206,25 @@ async fn statuses_map_to_errors_the_runner_can_act_on() {
             DiscogsError::RateLimited(Duration::from_mins(1)),
         ),
     ];
+    // One server for every case: a `MockServer` per case costs a fresh cold connect each time, and on a loaded
+    // machine that is seconds apiece — enough to turn this assertion into a timeout.
+    let (server, discogs) = answering_unmounted().await;
     for (response, expected) in cases {
-        let (_server, discogs) = answering(response).await;
+        server.reset().await;
+        Mock::given(method("GET"))
+            .respond_with(response)
+            .mount(&server)
+            .await;
         let error = discogs.release(&token(), DiscogsId(1)).await.unwrap_err();
         assert_eq!(error, expected);
     }
+}
+
+/// A server with no mock yet, and a client pointed at it, so a loop can reply differently per case.
+async fn answering_unmounted() -> (MockServer, HttpDiscogs) {
+    let server = MockServer::start().await;
+    let (discogs, _clock) = discogs(&server, Duration::ZERO);
+    (server, discogs)
 }
 
 #[tokio::test]

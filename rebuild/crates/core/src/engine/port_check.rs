@@ -7,7 +7,10 @@ use std::time::Duration;
 use reqwest::{Client, Url};
 use serde::Deserialize;
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+/// ifconfig.co answers in milliseconds; this is patience for a starved machine, not for the service. It must stay
+/// comfortably above a cold request (the first one in a process costs seconds of DNS and TLS setup on a busy
+/// laptop), or a healthy mock server times out and the test asserts on the "no answer" branch instead of its own.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const IFCONFIG: &str = "https://ifconfig.co/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,8 +65,9 @@ impl PortProbe {
 
     /// `base` answers `GET {base}port/{port}` with ifconfig.co's JSON.
     pub fn new(base: Url) -> Result<Self, PortProbeError> {
-        // Fails only if a provider is already installed, which is just as good.
-        drop(rustls::crypto::ring::default_provider().install_default());
+        // The process-start install (`core::crypto`), called here so a client built before it is never left
+        // without a provider — that reads as `Unreachable` on every request.
+        crate::crypto::install_crypto_provider();
         #[expect(
             clippy::disallowed_methods,
             reason = "the port check asks one echo service about the listen port"
