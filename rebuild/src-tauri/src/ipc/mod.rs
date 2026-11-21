@@ -91,6 +91,7 @@ pub fn builder() -> Builder<Wry> {
             diagnostics::write_diagnostics,
             tools::find_duplicates,
             tools::retag_and_rename,
+            tools::enrich_library,
             tools::repoint_library_root,
             settings::save_auto_scope,
             auto::save_schedule,

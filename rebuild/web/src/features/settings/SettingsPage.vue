@@ -104,6 +104,21 @@ const repoint = useMutation({
   mutationFn: ({ from, to }: { from: string; to: string }) => commands.repointLibraryRoot(from, to),
 });
 
+const enrich = useMutation({
+  mutationFn: (apply: boolean) => commands.enrichLibrary(apply),
+});
+
+const enrichLine = computed(() => {
+  const result = enrich.data.value;
+  if (result === undefined) {
+    return undefined;
+  }
+  if (result.tagged > 0 || result.deleted > 0) {
+    return `Retagged ${String(result.tagged)}, deleted ${String(result.deleted)}, ${String(result.failed.length)} failed.`;
+  }
+  return `${String(result.releases)} releases, ${String(result.tagChanges)} tag changes, ${String(result.deletions)} files to delete.`;
+});
+
 const repointFrom = ref("");
 const repointTo = ref("");
 
@@ -111,6 +126,7 @@ const error = computed(() => {
   for (const failure of [
     saveScope.error.value,
     rename.error.value,
+    enrich.error.value,
     repoint.error.value,
     duplicates.error.value,
   ]) {
@@ -257,7 +273,10 @@ const repointLine = computed(() => {
           <ul v-else-if="duplicates.data.value" class="findings" aria-labelledby="duplicates-title">
             <li v-for="group in duplicates.data.value" :key="`${String(group.release)}-${group.title}`">
               <span>{{ group.title }}</span>
-              <span class="muted">{{ group.copies }} copies</span>
+              <span class="muted">
+                {{ group.copies }} copies
+                <template v-if="group.creditedVariant"> · paired by name and length</template>
+              </span>
             </li>
           </ul>
           <div>
@@ -280,6 +299,23 @@ const repointLine = computed(() => {
             </UiButton>
             <UiButton variant="primary" size="sm" :busy="rename.isPending.value" @click="rename.mutate(true)"
               >Rename {{ String(rename.data.value?.wouldMove ?? 0) }} files</UiButton
+            >
+          </div>
+
+          <h3 id="enrich-title">Tags and duplicate copies</h3>
+          <p class="note">
+            Writes the Discogs album, artist, style, label and catalog number into each file, and removes a
+            lossy copy whose track the folder also holds losslessly. The dry run writes a report; nothing is
+            deleted until you have read it.
+          </p>
+          <p v-if="enrichLine" role="status">{{ enrichLine }}</p>
+          <p v-if="enrich.data.value" class="muted">{{ enrich.data.value.reportPath }}</p>
+          <div class="actions">
+            <UiButton size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(false)">
+              Write the report
+            </UiButton>
+            <UiButton variant="primary" size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(true)"
+              >Retag and clean up</UiButton
             >
           </div>
 

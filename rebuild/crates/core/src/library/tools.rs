@@ -466,6 +466,28 @@ pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     path.strip_prefix(from).ok().map(|rest| to.join(rest))
 }
 
+/// The tracks each release still calls `missing`, by release, so the report can say which releases look complete
+/// while the database disagrees. A track the user does not want is not a gap, so only wanted ones are listed.
+pub fn missing_tracks_by_release(
+    conn: &Connection,
+) -> Result<std::collections::HashMap<ReleaseId, Vec<String>>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT release_id, title FROM tracks
+         WHERE outcome = 'missing' AND wanted = 1
+         ORDER BY release_id, ordinal",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((ReleaseId(row.get::<_, i64>(0)?), row.get::<_, String>(1)?))
+    })?;
+    let mut map: std::collections::HashMap<ReleaseId, Vec<String>> =
+        std::collections::HashMap::new();
+    for row in rows {
+        let (release, title) = row?;
+        map.entry(release).or_default().push(title);
+    }
+    Ok(map)
+}
+
 /// What an apply pass did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Applied {
@@ -586,8 +608,23 @@ pub fn catalog_of(track: &FiledTrack) -> domain::Catalog {
 }
 
 impl crate::App {
+    /// Brings the store in line with files an apply pass moved and deleted (KTD11). One writer call, after the files
+    /// have settled, so no row points at a file that is gone.
+    pub async fn settle_library_rows(
+        &self,
+        moved: Vec<(PathBuf, PathBuf)>,
+        deleted: Vec<CopyCandidate>,
+    ) -> Result<u32, StoreError> {
+        self.writer()
+            .call(move |conn| settle_rows(conn, &moved, &deleted))
+            .await
+            .map_err(StoreError::from)?
+    }
+
     /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the
     /// store say so.
+    ///
+    /// One writer call after the filesystem work, like `settle_library_rows`: the store is the last thing to change.
     pub async fn repoint_library_root(&self, from: &Path, to: &Path) -> Result<u32, StoreError> {
         let from = from.to_path_buf();
         let to = to.to_path_buf();

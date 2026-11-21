@@ -1,15 +1,16 @@
 //! Library tools over IPC (14.3): what duplicates exist, what a retag-and-rename pass would do, and running it.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use dss_core::App;
-use dss_core::library::StdLibraryFs;
 use dss_core::library::tools::{
-    FiledTrack, Plan, album_folder, duplicates, filed_tracks, plan_for, rename_all,
+    FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, rename_all,
 };
+use dss_core::library::{FileTagWriter, StdLibraryFs};
 use serde::Serialize;
 use specta::Type;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use super::CommandError;
 
@@ -21,6 +22,9 @@ pub(super) struct DuplicateDto {
     pub release: u32,
     /// How many files hold the track; more than one is the finding.
     pub copies: u32,
+    /// Paired only because their names carry the same title with a performer credit and their lengths agree, rather
+    /// than because the library key is literally the same. The page says so, because it is the weaker claim.
+    pub credited_variant: bool,
 }
 
 /// What a retag-and-rename pass would do, or did.
@@ -49,6 +53,7 @@ pub(super) async fn find_duplicates(
             title: group.title,
             release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
             copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
+            credited_variant: group.credited_variant,
         })
         .collect())
 }
@@ -107,4 +112,151 @@ pub(super) async fn repoint_library_root(
     let from = PathBuf::from(from);
     let to = PathBuf::from(to);
     Ok(app.repoint_library_root(&from, &to).await?)
+}
+
+/// What a dry run or an apply did, so the page can say it without opening the report.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnrichReportDto {
+    /// Releases with something to report.
+    pub releases: u32,
+    pub tag_changes: u32,
+    pub deletions: u32,
+    /// Where the markdown report landed; the page offers to open it.
+    pub report_path: String,
+    /// Set once a real pass ran.
+    pub tagged: u32,
+    pub deleted: u32,
+    pub moved: u32,
+    pub failed: Vec<String>,
+}
+
+/// Where the dry-run report lives: beside the app's other output, not in the music tree and not in the repo.
+fn report_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
+    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
+        message: error.to_string(),
+    })?;
+    Ok(data_dir.join("library-cleanup-report.md"))
+}
+
+/// Runs the tag-and-cleanup pass over the real library.
+///
+/// `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
+/// deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
+/// formality. The file work runs off the command thread: the library is an SMB share and the pass touches thousands
+/// of files.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn enrich_library(
+    app: State<'_, App>,
+    handle: AppHandle,
+    apply: bool,
+) -> Result<EnrichReportDto, CommandError> {
+    let out = report_path(&handle)?;
+    let tracks = app.read(filed_tracks).await?;
+    let missing = app
+        .read(dss_core::library::tools::missing_tracks_by_release)
+        .await?;
+
+    // The dry run's work — reading every file's tags and listing every folder — is blocking I/O.
+    let planned = tokio::task::spawn_blocking({
+        let tracks = tracks.clone();
+        move || dss_core::library::report::build_report_from_disk(&StdLibraryFs, &tracks, &missing)
+    })
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: format!("the library scan stopped: {error}"),
+    })?;
+
+    let markdown = planned.to_markdown();
+    tokio::fs::write(&out, &markdown)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("writing {}: {error}", out.display()),
+        })?;
+
+    let mut dto = EnrichReportDto {
+        releases: u32::try_from(planned.releases.len()).unwrap_or(u32::MAX),
+        tag_changes: u32::try_from(
+            planned
+                .releases
+                .iter()
+                .map(|r| r.changes.len())
+                .sum::<usize>(),
+        )
+        .unwrap_or(u32::MAX),
+        deletions: u32::try_from(
+            planned
+                .releases
+                .iter()
+                .map(|r| r.candidates.len())
+                .sum::<usize>(),
+        )
+        .unwrap_or(u32::MAX),
+        report_path: out.to_string_lossy().into_owned(),
+        tagged: 0,
+        deleted: 0,
+        moved: 0,
+        failed: Vec::new(),
+    };
+    if !apply {
+        return Ok(dto);
+    }
+
+    // The report on disk is the authority for what may be deleted. A file it does not name is refused in `apply_all`.
+    let listed: HashSet<PathBuf> = planned
+        .releases
+        .iter()
+        .flat_map(|release| release.candidates.iter().map(|c| c.path.clone()))
+        .collect();
+    let candidates: Vec<_> = planned
+        .releases
+        .iter()
+        .flat_map(|release| release.candidates.clone())
+        .collect();
+
+    let (applied, moved) = tokio::task::spawn_blocking(move || {
+        let plans: Vec<(&FiledTrack, Plan)> = tracks
+            .iter()
+            .map(|track| (track, plan_for(track, &album_folder(track))))
+            .collect();
+        let applied = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &candidates, &listed);
+        let moved: Vec<(PathBuf, PathBuf)> = plans
+            .iter()
+            .filter_map(|(track, plan)| match plan {
+                Plan::Move { target } => Some((track.path.clone(), target.clone())),
+                Plan::Leave => None,
+            })
+            .collect();
+        (applied, moved)
+    })
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: format!("the pass stopped: {error}"),
+    })?;
+
+    // A file whose move succeeded is now at its target; anything still at the old path did not move.
+    let moved: Vec<(PathBuf, PathBuf)> = moved
+        .into_iter()
+        .filter(|(from, _)| !from.exists())
+        .collect();
+    // One writer call, after the files have settled, so a row never points at a file that is gone.
+    let deleted: Vec<_> = planned
+        .releases
+        .iter()
+        .flat_map(|release| release.candidates.iter())
+        .filter(|candidate| !candidate.path.exists())
+        .cloned()
+        .collect();
+    app.settle_library_rows(moved, deleted)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?;
+
+    dto.tagged = applied.tagged;
+    dto.deleted = applied.deleted;
+    dto.moved = applied.moved;
+    dto.failed = applied.failed;
+    Ok(dto)
 }

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
+import type { DuplicateDto } from "@/shared/ipc";
 
 const renameReport = (overrides: Record<string, unknown> = {}) => ({
   wouldMove: 3,
@@ -14,7 +15,9 @@ const renameReport = (overrides: Record<string, unknown> = {}) => ({
 });
 
 it("reads the library before changing anything", async () => {
-  const findDuplicates = vi.fn(() => [{ title: "Paper Girl", release: 1, copies: 2 }]);
+  const findDuplicates = vi.fn((): DuplicateDto[] => [
+    { title: "Paper Girl", release: 1, copies: 2, creditedVariant: false },
+  ]);
   const retagAndRename = vi.fn(() => renameReport());
   mockApp({ getSettings: () => onboarded, findDuplicates, retagAndRename });
   await renderApp("/settings?section=tools");
@@ -150,4 +153,52 @@ it("keeps quality apart from the automation switches", async () => {
   await router.push("/settings?section=hunting");
   const hunting = await screen.findByRole("region", { name: "Hunting rules" });
   expect(within(hunting).getByRole("switch", { name: /Search for wanted releases/ })).toBeTruthy();
+});
+
+it("writes a report before anything is retagged or deleted", async () => {
+  const enrichLibrary = vi.fn(() => ({
+    releases: 2,
+    tagChanges: 9,
+    deletions: 4,
+    reportPath: "/data/library-cleanup-report.md",
+    tagged: 0,
+    deleted: 0,
+    moved: 0,
+    failed: [],
+  }));
+  mockApp({ getSettings: () => onboarded, enrichLibrary });
+  await renderApp("/settings?section=tools");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+
+  expect(enrichLibrary).toHaveBeenCalledWith({ apply: false });
+  const page = screen.getByRole("region", { name: "Settings" });
+  await waitFor(() => {
+    expect(within(page).getByText(/2 releases, 9 tag changes, 4 files to delete/)).toBeTruthy();
+  });
+  // The path is shown so the user knows what to open.
+  expect(screen.getByText("/data/library-cleanup-report.md")).toBeTruthy();
+});
+
+it("says what it actually did once the pass runs", async () => {
+  const enrichLibrary = vi.fn(() => ({
+    releases: 2,
+    tagChanges: 9,
+    deletions: 4,
+    reportPath: "/data/library-cleanup-report.md",
+    tagged: 9,
+    deleted: 4,
+    moved: 0,
+    failed: [],
+  }));
+  mockApp({ getSettings: () => onboarded, enrichLibrary });
+  await renderApp("/settings?section=tools");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Retag and clean up" }));
+
+  expect(enrichLibrary).toHaveBeenCalledWith({ apply: true });
+  const page = screen.getByRole("region", { name: "Settings" });
+  await waitFor(() => {
+    expect(within(page).getByText(/Retagged 9, deleted 4, 0 failed/)).toBeTruthy();
+  });
 });

@@ -190,6 +190,16 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
     retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
+    enrichLibrary: () => ({
+      releases: 0,
+      tagChanges: 0,
+      deletions: 0,
+      reportPath: "/tmp/library-cleanup-report.md",
+      tagged: 0,
+      deleted: 0,
+      moved: 0,
+      failed: [],
+    }),
     findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {

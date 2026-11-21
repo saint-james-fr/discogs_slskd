@@ -83,6 +83,15 @@ export const commands = {
 	 */
 	retagAndRename: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RenameReportDto>("retag_and_rename", { apply }, options),
 	/**
+	 *  Runs the tag-and-cleanup pass over the real library.
+	 * 
+	 *  `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
+	 *  deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
+	 *  formality. The file work runs off the command thread: the library is an SMB share and the pass touches thousands
+	 *  of files.
+	 */
+	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
+	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
 	 */
@@ -299,6 +308,21 @@ export type EngineStatusDto = {
 	detail: string,
 	/**  The Soulseek port peers connect to, which the user forwards on their router. */
 	listenPort: number,
+};
+
+/**  What a dry run or an apply did, so the page can say it without opening the report. */
+export type EnrichReportDto = {
+	/**  Releases with something to report. */
+	releases: number,
+	tagChanges: number,
+	deletions: number,
+	/**  Where the markdown report landed; the page offers to open it. */
+	reportPath: string,
+	/**  Set once a real pass ran. */
+	tagged: number,
+	deleted: number,
+	moved: number,
+	failed: string[],
 };
 
 export type EntryDto = {
@@ -759,6 +783,7 @@ export type MockCommandHandlers = {
     writeDiagnostics: () => string | Promise<string>,
     findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
     retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
+    enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
@@ -837,6 +862,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
             case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);
+            case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
