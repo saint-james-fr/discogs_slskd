@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use domain::ReleaseId;
 
 use super::tags::{TagPatch, patch_for_track};
-use super::tools::{CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, album_folder};
+use super::tools::{
+    CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, album_folder, catalog_of,
+};
 
 /// One file's tag change, as the report shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,6 +196,55 @@ pub struct TagSnapshot {
     pub styles: Option<String>,
 }
 
+/// Reads the fields the report compares, from the file itself.
+///
+/// Styles are joined the way the patch joins them (`"; "`), so a file carrying three `STYLE` values and a patch with
+/// the same three compare equal and a second run reports no change. `None` when the file cannot be read, which the
+/// caller treats as "cannot say", never as "empty".
+#[must_use]
+pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
+    use lofty::file::TaggedFileExt as _;
+    use lofty::prelude::{Accessor, ItemKey};
+    use lofty::probe::Probe;
+
+    let tagged = Probe::open(path).ok()?.read().ok()?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+    let styles = {
+        let values: Vec<&str> = tag.get_strings(ItemKey::ContentGroup).collect();
+        (!values.is_empty()).then(|| values.join("; "))
+    };
+    Some(TagSnapshot {
+        album: tag.album().map(|v| v.to_string()),
+        artist: tag.artist().map(|v| v.to_string()),
+        album_artist: tag.get_string(ItemKey::AlbumArtist).map(str::to_owned),
+        genre: tag.genre().map(|v| v.to_string()),
+        label: tag.get_string(ItemKey::Label).map(str::to_owned),
+        catalog_number: tag.get_string(ItemKey::CatalogNumber).map(str::to_owned),
+        styles,
+    })
+}
+
+/// The snapshot the builder reads: an unreadable file reports no known fields, so it never claims a change it cannot
+/// verify. The apply pass still tries the write and reports a real failure.
+fn snapshot_or_empty(path: &Path) -> TagSnapshot {
+    tag_snapshot(path).unwrap_or_default()
+}
+
+/// Builds the run report from the real filesystem: tags read from each file, folders scanned by [`FolderScan`].
+#[must_use]
+pub fn build_report_from_disk<S: std::hash::BuildHasher>(
+    fs: &dyn super::LibraryFs,
+    tracks: &[FiledTrack],
+    missing_by_release: &HashMap<ReleaseId, Vec<String>, S>,
+) -> RunReport {
+    build_run_report(
+        tracks,
+        snapshot_or_empty,
+        |folder, known| super::tools::scan_folder(fs, folder, known),
+        missing_by_release,
+    )
+}
+
 /// Builds the run report from what the database knows and what the folders hold.
 ///
 /// `read_tags` is the file read (testable without touching a real library); `scan` is the folder classifier. Only
@@ -262,20 +313,6 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
             .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
     report
-}
-
-/// The release's catalog, rebuilt from the row so `patch_for_track` stays the one place a patch is described.
-fn catalog_of(track: &FiledTrack) -> domain::Catalog {
-    domain::Catalog {
-        artist: track.artist.clone(),
-        title: track.album.clone(),
-        year: track.year,
-        genres: track.genres.clone(),
-        styles: track.styles.clone(),
-        label: track.label.clone(),
-        catalog_number: track.catalog_number.clone(),
-        ..domain::Catalog::default()
-    }
 }
 
 #[cfg(test)]

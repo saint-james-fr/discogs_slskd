@@ -466,6 +466,125 @@ pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     path.strip_prefix(from).ok().map(|rest| to.join(rest))
 }
 
+/// What an apply pass did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Applied {
+    pub tagged: u32,
+    pub deleted: u32,
+    pub moved: u32,
+    /// Failures, so one file does not stop the rest. A file that failed is still there.
+    pub failed: Vec<String>,
+}
+
+/// Runs the report through the filesystem: tag, then delete, then rename.
+///
+/// The order matters. Deleting before renaming keeps a surviving file whose name loses its ` (2)` marker from landing
+/// on a candidate's name. Tagging first means a moved file is already correct.
+///
+/// `listed` is the set of paths the dry run reported for deletion. It is the authority: a candidate the report did
+/// not name is refused here even if the scan still finds it, so a folder that changed between the two runs cannot
+/// cause a silent deletion. The caller reads that set from the report file (R11).
+pub fn apply_all<S: std::hash::BuildHasher>(
+    fs: &dyn LibraryFs,
+    tagger: &dyn crate::library::TagWriter,
+    plans: &[(&FiledTrack, Plan)],
+    candidates: &[CopyCandidate],
+    listed: &std::collections::HashSet<PathBuf, S>,
+) -> Applied {
+    let mut applied = Applied::default();
+
+    for (track, _) in plans {
+        let patch = crate::library::patch_for_track(
+            &track.artist,
+            &track.album,
+            &catalog_of(track),
+            &track.position,
+            &track.title,
+        );
+        match tagger.apply(&track.path, &patch) {
+            Ok(()) => applied.tagged = applied.tagged.saturating_add(1),
+            Err(error) => applied
+                .failed
+                .push(format!("tag {}: {error}", track.path.display())),
+        }
+    }
+
+    for candidate in candidates {
+        if !listed.contains(&candidate.path) {
+            applied.failed.push(format!(
+                "refused to delete {}: the report does not list it",
+                candidate.path.display()
+            ));
+            continue;
+        }
+        match fs.remove_file(&candidate.path) {
+            Ok(()) => applied.deleted = applied.deleted.saturating_add(1),
+            Err(error) => applied
+                .failed
+                .push(format!("delete {}: {error}", candidate.path.display())),
+        }
+    }
+
+    for (track, plan) in plans {
+        let Plan::Move { target } = plan else {
+            continue;
+        };
+        match fs.rename(&track.path, target) {
+            Ok(()) => applied.moved = applied.moved.saturating_add(1),
+            Err(error) => applied
+                .failed
+                .push(format!("move {}: {error}", track.path.display())),
+        }
+    }
+    applied
+}
+
+/// Brings `tracks` rows back in line with the files after an apply pass: a moved track points at its new path, and a
+/// deleted duplicate's row points at the file that survived it. A row whose `filed_path` no longer resolves is left
+/// for the caller to report; nothing is invented.
+pub fn settle_rows(
+    conn: &Connection,
+    moved: &[(PathBuf, PathBuf)],
+    deleted: &[CopyCandidate],
+) -> Result<u32, StoreError> {
+    let mut changed = 0_u32;
+    for (from, to) in moved {
+        let rows = conn.execute(
+            "UPDATE tracks SET filed_path = ?1 WHERE filed_path = ?2",
+            rusqlite::params![
+                to.to_string_lossy().into_owned(),
+                from.to_string_lossy().into_owned()
+            ],
+        )?;
+        changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
+    }
+    for candidate in deleted {
+        let rows = conn.execute(
+            "UPDATE tracks SET filed_path = ?1 WHERE filed_path = ?2",
+            rusqlite::params![
+                candidate.kept.to_string_lossy().into_owned(),
+                candidate.path.to_string_lossy().into_owned()
+            ],
+        )?;
+        changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
+    }
+    Ok(changed)
+}
+
+/// The release catalog a `FiledTrack` row already carries, so the patch stays described in one place.
+pub fn catalog_of(track: &FiledTrack) -> domain::Catalog {
+    domain::Catalog {
+        artist: track.artist.clone(),
+        title: track.album.clone(),
+        year: track.year,
+        genres: track.genres.clone(),
+        styles: track.styles.clone(),
+        label: track.label.clone(),
+        catalog_number: track.catalog_number.clone(),
+        ..domain::Catalog::default()
+    }
+}
+
 impl crate::App {
     /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the
     /// store say so.

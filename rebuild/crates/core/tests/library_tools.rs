@@ -12,10 +12,10 @@ use domain::FileId;
 use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
-    CopyReason, Duplicates, FiledTrack, Plan, album_folder, duplicates, filed_tracks, plan_for,
-    rename_all, repointed, scan_folder,
+    CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, album_folder, apply_all,
+    duplicates, filed_tracks, plan_for, rename_all, repointed, scan_folder,
 };
-use dss_core::library::{LibraryFs, StdLibraryFs};
+use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
 use dss_core::testing::save_release;
 
@@ -493,4 +493,127 @@ fn a_file_of_the_same_length_as_an_unrelated_track_is_a_candidate_by_duration_al
         "a matching length is the whole signal, which is why the report exists"
     );
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `apply_all` writes tags, deletes only what the report listed, then moves.
+fn apply_fixture() -> (PathBuf, FiledTrack, FolderScan) {
+    let dir = std::env::temp_dir().join(format!("dss-apply-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    let lossless = audio(&dir, "01 - Paper Girl.flac", 5);
+    audio(&dir, "01 Paper Girl.mp3", 5);
+    let kept = track(1, 1, lossless.to_str().unwrap(), "Paper Girl");
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    (dir, kept, scan)
+}
+
+#[test]
+fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
+    let (dir, kept, scan) = apply_fixture();
+    assert_eq!(scan.candidates.len(), 1, "the fixture has a candidate");
+    let plans = [(&kept, Plan::Leave)];
+
+    let applied = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &scan.candidates,
+        &std::collections::HashSet::new(),
+    );
+
+    assert_eq!(applied.deleted, 0, "nothing was deleted");
+    assert!(
+        applied
+            .failed
+            .iter()
+            .any(|f| f.contains("the report does not list it")),
+        "{:?}",
+        applied.failed
+    );
+    assert!(scan.candidates[0].path.exists(), "the file is still there");
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn apply_deletes_exactly_the_listed_candidate() {
+    let (dir, kept, scan) = apply_fixture();
+    let listed: std::collections::HashSet<PathBuf> =
+        scan.candidates.iter().map(|c| c.path.clone()).collect();
+    let plans = [(&kept, Plan::Leave)];
+
+    let applied = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &scan.candidates,
+        &listed,
+    );
+
+    assert_eq!(applied.deleted, 1);
+    assert!(!scan.candidates[0].path.exists(), "the duplicate is gone");
+    assert!(kept.path.exists(), "the track it kept is untouched");
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn apply_writes_the_tags_before_it_anything_else() {
+    let (dir, kept, scan) = apply_fixture();
+    let mut rich = kept.clone();
+    rich.styles = vec!["Fusion".into(), "Jazz-Funk".into()];
+    rich.label = Some("The Rocket Record Company".into());
+    let plans = [(&rich, Plan::Leave)];
+
+    let applied = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &scan.candidates,
+        &std::collections::HashSet::new(),
+    );
+
+    assert_eq!(
+        applied.tagged, 1,
+        "the track was retagged: {:?}",
+        applied.failed
+    );
+    // Read the file back and confirm the fields landed, not just that the call returned.
+    let current = dss_core::library::report::tag_snapshot(&rich.path).expect("a readable tag");
+    assert_eq!(current.label.as_deref(), Some("The Rocket Record Company"));
+    assert_eq!(current.album.as_deref(), Some("Tender Buttons"));
+    assert!(
+        dss_core::library::read_audio(&rich.path).is_some(),
+        "still audio"
+    );
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn a_deleted_duplicate_row_points_at_the_file_that_survived() {
+    let conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1"])
+        .track_title("A1", "Paper Girl")
+        .filed("A1", FileId(1))
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+
+    let kept = PathBuf::from("/lib/01 - Paper Girl.flac");
+    let gone = PathBuf::from("/lib/01 Paper Girl.mp3");
+    // Point the row at the copy that is about to be deleted, which is the case that needs settling.
+    conn.execute(
+        "UPDATE tracks SET filed_path = ?1 WHERE filed_path IS NOT NULL",
+        [gone.to_string_lossy().into_owned()],
+    )
+    .unwrap();
+
+    let deleted = [CopyCandidate {
+        path: gone.clone(),
+        kept: kept.clone(),
+        why: CopyReason::LossyCopy,
+    }];
+    let changed = dss_core::library::tools::settle_rows(&conn, &[], &deleted).unwrap();
+
+    assert_eq!(changed, 1);
+    let tracks = filed_tracks(&conn).unwrap();
+    assert_eq!(tracks[0].path, kept, "the row follows the surviving file");
 }
