@@ -162,6 +162,7 @@ pub(super) async fn enrich_library(
     app: State<'_, App>,
     handle: AppHandle,
     apply: bool,
+    rename: bool,
 ) -> Result<EnrichReportDto, CommandError> {
     let out = report_path(&handle)?;
     let tracks = app.read(filed_tracks).await?;
@@ -232,7 +233,18 @@ pub(super) async fn enrich_library(
             .iter()
             .map(|track| (track, plan_for(track, &album_folder(track))))
             .collect();
-        let applied = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &candidates, &listed);
+        let applied = apply_all(
+            &StdLibraryFs,
+            &FileTagWriter,
+            &plans,
+            &candidates,
+            &listed,
+            if rename {
+                dss_core::library::tools::Renaming::Yes
+            } else {
+                dss_core::library::tools::Renaming::Never
+            },
+        );
         let planned: u32 = u32::try_from(
             plans
                 .iter()

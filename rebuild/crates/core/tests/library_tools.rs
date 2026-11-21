@@ -12,8 +12,9 @@ use domain::FileId;
 use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
-    CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, album_folder, apply_all,
-    duplicates, filed_tracks, plan_for, rename_all, repointed, same_track_name, scan_folder,
+    CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, Renaming, album_folder,
+    apply_all, duplicates, filed_tracks, plan_for, rename_all, repointed, same_track_name,
+    scan_folder,
 };
 use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
@@ -556,6 +557,7 @@ fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
+        Renaming::Never,
     );
 
     assert_eq!(applied.deleted, 0, "nothing was deleted");
@@ -584,6 +586,7 @@ fn apply_deletes_exactly_the_listed_candidate() {
         &plans,
         &scan.candidates,
         &listed,
+        Renaming::Never,
     );
 
     assert_eq!(applied.deleted, 1);
@@ -606,6 +609,7 @@ fn apply_writes_the_tags_before_it_anything_else() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
+        Renaming::Never,
     );
 
     assert_eq!(
@@ -880,4 +884,73 @@ fn a_title_no_rule_can_repair_is_counted_not_invented() {
         })
         .unwrap();
     assert_eq!(title, "Track 05.mp3", "the bad title is left as it was");
+}
+
+/// The whole point of `Renaming::Never`: a tagging pass must not move a file, because every other app holding the
+/// old path stops resolving it.
+#[test]
+fn a_pass_that_does_not_rename_leaves_every_path_exactly_as_it_was() {
+    let dir = std::env::temp_dir().join(format!("dss-norename-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A name the filing rules would rewrite, so the planner wants to move it.
+    let messy = audio(&dir, "01 - Broadcast - Paper Girl (2005).flac", 3);
+    let before = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name())
+        .collect::<Vec<_>>();
+
+    let track = track(1, 1, messy.to_str().unwrap(), "Paper Girl");
+    let plan = plan_for(&track, &dir);
+    assert!(
+        matches!(plan, Plan::Move { .. }),
+        "the fixture is one the planner wants to rename"
+    );
+    let plans = [(&track, plan)];
+
+    let applied = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &[],
+        &std::collections::HashSet::new(),
+        Renaming::Never,
+    );
+
+    assert_eq!(applied.moved, 0, "nothing moved");
+    assert!(applied.renamed.is_empty(), "and nothing was logged");
+    assert!(messy.exists(), "the file is still at its old path");
+    let after = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name())
+        .collect::<Vec<_>>();
+    assert_eq!(before, after, "the folder listing is unchanged");
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn a_pass_that_does_rename_records_where_the_file_went() {
+    let dir = std::env::temp_dir().join(format!("dss-yesrename-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    let messy = audio(&dir, "01 - Broadcast - Paper Girl (2005).flac", 3);
+
+    let track = track(1, 1, messy.to_str().unwrap(), "Paper Girl");
+    let plans = [(&track, plan_for(&track, &dir))];
+
+    let applied = apply_all(
+        &StdLibraryFs,
+        &FileTagWriter,
+        &plans,
+        &[],
+        &std::collections::HashSet::new(),
+        Renaming::Yes,
+    );
+
+    assert_eq!(applied.moved, 1);
+    assert_eq!(applied.renamed.len(), 1, "the move is recorded for the log");
+    assert!(!messy.exists(), "the old path is gone");
+    drop(std::fs::remove_dir_all(&dir));
 }

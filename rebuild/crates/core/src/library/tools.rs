@@ -667,20 +667,34 @@ pub struct Applied {
     pub failed: Vec<String>,
 }
 
-/// Runs the report through the filesystem: tag, then delete, then rename.
+/// What an apply pass does with file names.
+///
+/// Renaming is the one change that moves a path, so every other app holding the old one stops resolving it. With
+/// titles that an import wrote from file names, a rename can also write junk into a name. It is therefore a separate,
+/// deliberate choice rather than something a tagging pass does on the way past.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Renaming {
+    /// Write tags and delete copies; leave every path exactly as it is.
+    Never,
+    /// Also rename each file to its Discogs title.
+    Yes,
+}
+
+/// Runs the report through the filesystem: tag, then delete, then rename if asked to.
 ///
 /// The order matters. Deleting before renaming keeps a surviving file whose name loses its ` (2)` marker from landing
 /// on a candidate's name. Tagging first means a moved file is already correct.
 ///
 /// `listed` is the set of paths the dry run reported for deletion. It is the authority: a candidate the report did
 /// not name is refused here even if the scan still finds it, so a folder that changed between the two runs cannot
-/// cause a silent deletion. The caller reads that set from the report file (R11).
+/// cause a silent deletion.
 pub fn apply_all<S: std::hash::BuildHasher>(
     fs: &dyn LibraryFs,
     tagger: &dyn crate::library::TagWriter,
     plans: &[(&FiledTrack, Plan)],
     candidates: &[CopyCandidate],
     listed: &std::collections::HashSet<PathBuf, S>,
+    renaming: Renaming,
 ) -> Applied {
     let mut applied = Applied::default();
 
@@ -724,19 +738,21 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         }
     }
 
-    for (track, plan) in plans {
-        let Plan::Move { target } = plan else {
-            continue;
-        };
-        match fs.rename(&track.path, target) {
-            Ok(()) => {
-                applied.moved = applied.moved.saturating_add(1);
-                // Record the pair only once the move succeeded: the log's job is to say where a file really went.
-                applied.renamed.push((track.path.clone(), target.clone()));
+    if renaming == Renaming::Yes {
+        for (track, plan) in plans {
+            let Plan::Move { target } = plan else {
+                continue;
+            };
+            match fs.rename(&track.path, target) {
+                Ok(()) => {
+                    applied.moved = applied.moved.saturating_add(1);
+                    // Record the pair only once the move succeeded: the log's job is to say where a file really went.
+                    applied.renamed.push((track.path.clone(), target.clone()));
+                }
+                Err(error) => applied
+                    .failed
+                    .push(format!("move {}: {error}", track.path.display())),
             }
-            Err(error) => applied
-                .failed
-                .push(format!("move {}: {error}", track.path.display())),
         }
     }
     applied

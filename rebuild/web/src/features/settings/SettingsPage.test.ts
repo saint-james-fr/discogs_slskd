@@ -172,7 +172,7 @@ it("writes a report before anything is retagged or deleted", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
 
-  expect(enrichLibrary).toHaveBeenCalledWith({ apply: false });
+  expect(enrichLibrary).toHaveBeenCalledWith({ apply: false, rename: false });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
     expect(within(page).getByText(/2 releases, 9 tag changes, 4 files to delete/)).toBeTruthy();
@@ -198,9 +198,34 @@ it("says what it actually did once the pass runs", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Retag and clean up" }));
 
-  expect(enrichLibrary).toHaveBeenCalledWith({ apply: true });
+  expect(enrichLibrary).toHaveBeenCalledWith({ apply: true, rename: false });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
     expect(within(page).getByText(/Retagged 9, renamed 0, deleted 4, 0 failed/)).toBeTruthy();
   });
+});
+
+it("does not rename unless the box is ticked, because a rename moves a path", async () => {
+  const enrichLibrary = vi.fn(() => ({
+    releases: 1,
+    tagChanges: 3,
+    deletions: 0,
+    reportPath: "/data/r.md",
+    renameLogPath: "/data/r.tsv",
+    tagged: 3,
+    deleted: 0,
+    moved: 0,
+    failed: [],
+  }));
+  mockApp({ getSettings: () => onboarded, enrichLibrary });
+  await renderApp("/settings?section=tools");
+
+  // Default: off.
+  await userEvent.click(await screen.findByRole("button", { name: "Retag and clean up" }));
+  expect(enrichLibrary).toHaveBeenLastCalledWith({ apply: true, rename: false });
+
+  // Ticked: on.
+  await userEvent.click(screen.getByRole("checkbox", { name: "Also rename files to their Discogs title" }));
+  await userEvent.click(screen.getByRole("button", { name: "Retag and clean up" }));
+  expect(enrichLibrary).toHaveBeenLastCalledWith({ apply: true, rename: true });
 });

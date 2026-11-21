@@ -90,7 +90,7 @@ export const commands = {
 	 *  formality. The file work runs off the command thread: the library is an SMB share and the pass touches thousands
 	 *  of files.
 	 */
-	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
+	enrichLibrary: (apply: boolean, rename: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply, rename }, options),
 	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
@@ -788,7 +788,7 @@ export type MockCommandHandlers = {
     writeDiagnostics: () => string | Promise<string>,
     findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
     retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
-    enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
+    enrichLibrary: (args: { apply: boolean; rename: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,

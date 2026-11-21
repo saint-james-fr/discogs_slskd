@@ -105,8 +105,12 @@ const repoint = useMutation({
 });
 
 const enrich = useMutation({
-  mutationFn: (apply: boolean) => commands.enrichLibrary(apply),
+  mutationFn: ({ apply, rename }: { apply: boolean; rename: boolean }) =>
+    commands.enrichLibrary(apply, rename),
 });
+
+/// Off by default: a rename moves a path, and every other app holding the old one stops resolving it.
+const renameFiles = ref(false);
 
 const enrichLine = computed(() => {
   const result = enrich.data.value;
@@ -304,23 +308,40 @@ const repointLine = computed(() => {
 
           <h3 id="enrich-title">Tags and duplicate copies</h3>
           <p class="note">
-            Writes the Discogs album, artist, style, label and catalog number into each file, removes a copy
-            whose track the folder also holds in a better format, and renames a file to its Discogs title. The
-            dry run writes a report; nothing is deleted or moved until you have read it.
+            Writes the Discogs album, artist, style, label and catalog number into each file, and removes a
+            copy whose track the folder also holds in a better format. The dry run writes a report; nothing is
+            deleted until you have read it.
           </p>
           <p v-if="enrichLine" role="status">{{ enrichLine }}</p>
           <p v-if="enrich.data.value" class="muted">{{ enrich.data.value.reportPath }}</p>
-          <p v-if="enrich.data.value" class="muted">
+          <p v-if="enrich.data.value && renameFiles" class="muted">
             Renames are logged to {{ enrich.data.value.renameLogPath }} so other apps can be updated.
           </p>
           <div class="actions">
-            <UiButton size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(false)">
+            <UiButton
+              size="sm"
+              :busy="enrich.isPending.value"
+              @click="enrich.mutate({ apply: false, rename: renameFiles })"
+            >
               Write the report
             </UiButton>
-            <UiButton variant="primary" size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(true)"
+            <UiButton
+              variant="primary"
+              size="sm"
+              :busy="enrich.isPending.value"
+              @click="enrich.mutate({ apply: true, rename: renameFiles })"
               >Retag and clean up</UiButton
             >
           </div>
+          <p class="note">
+            <UiCheckbox
+              :model-value="renameFiles"
+              label="Also rename files to their Discogs title"
+              @update:model-value="(on) => (renameFiles = on === true)"
+            />
+            A rename moves the file, so any playlist, cue sheet or DJ library holding the old path stops
+            resolving it. Off by default.
+          </p>
 
           <h3 id="repoint-title">Repoint the library root</h3>
           <p class="note">
