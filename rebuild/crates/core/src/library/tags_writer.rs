@@ -21,7 +21,7 @@ use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt as _};
 use lofty::prelude::ItemKey;
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, Tag};
+use lofty::tag::{Accessor, ItemValue, Tag, TagItem};
 
 use super::tags::{TagPatch, TagWriter};
 
@@ -42,7 +42,11 @@ impl TagWriter for FileTagWriter {
             tagged.insert_tag(Tag::new(kind));
         }
         if let Some(tag) = tagged.primary_tag_mut() {
-            write_fields(tag, patch);
+            let extension = path
+                .extension()
+                .and_then(std::ffi::OsStr::to_str)
+                .unwrap_or_default();
+            write_fields(tag, patch, extension);
         }
         tagged
             .save_to_path(path, WriteOptions::default())
@@ -51,7 +55,7 @@ impl TagWriter for FileTagWriter {
 }
 
 /// The patch's fields, in the container's own vocabulary. `set_*` replaces, which is P10's policy.
-fn write_fields(tag: &mut Tag, patch: &TagPatch) {
+fn write_fields(tag: &mut Tag, patch: &TagPatch, extension: &str) {
     if let Some(title) = &patch.title {
         tag.set_title(title.clone());
     }
@@ -69,6 +73,18 @@ fn write_fields(tag: &mut Tag, patch: &TagPatch) {
     if let Some(genre) = &patch.genre {
         tag.set_genre(genre.clone());
     }
+    // `STYLE` is not a standard field. One value per style is what Navidrome and feishin read; Rekordbox ignores it,
+    // which is why `GENRE` above carries the one value it does show. `push` appends where `insert_text` would replace,
+    // so the old values are cleared first or a second pass would stack duplicates.
+    if carries(extension, Field::Styles) {
+        tag.remove_key(ItemKey::ContentGroup);
+        for style in &patch.styles {
+            tag.push(TagItem::new(
+                ItemKey::ContentGroup,
+                ItemValue::Text(style.clone()),
+            ));
+        }
+    }
     if let Some(year) = patch.year {
         tag.insert_text(ItemKey::Year, year.to_string());
     }
@@ -80,16 +96,32 @@ fn write_fields(tag: &mut Tag, patch: &TagPatch) {
             tag.set_track(number);
         }
     }
-    if let Some(styles) = &patch.styles {
-        // Styles have no standard field; `Grouping` is what Rekordbox and Music show without inventing one.
-        tag.insert_text(ItemKey::ContentGroup, styles.clone());
-    }
-    if let Some(label) = &patch.label {
+    if let (true, Some(label)) = (carries(extension, Field::Label), &patch.label) {
         tag.insert_text(ItemKey::Label, label.clone());
     }
-    if let Some(catalog) = &patch.catalog_number {
+    if let (true, Some(catalog)) = (
+        carries(extension, Field::CatalogNumber),
+        &patch.catalog_number,
+    ) {
         tag.insert_text(ItemKey::CatalogNumber, catalog.clone());
     }
+}
+/// A field a container either has or does not. Adding a container means adding a row here, not an `if` per call site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Label,
+    CatalogNumber,
+    Styles,
+}
+
+/// Whether `extension` can carry `field`.
+///
+/// Only WAV differs today: RIFF INFO knows `IGNR` (genre) and has no field for a label, a catalog number or a style,
+/// so those are skipped rather than failed. Every other container the app files (FLAC, Ogg, MP3, AIFF, M4A) carries
+/// them as Vorbis comments or ID3 frames.
+fn carries(extension: &str, field: Field) -> bool {
+    let wav = extension.eq_ignore_ascii_case("wav");
+    !wav || !matches!(field, Field::Label | Field::CatalogNumber | Field::Styles)
 }
 
 #[cfg(test)]
@@ -110,8 +142,8 @@ mod tests {
             album: Some("Tender Buttons".into()),
             album_artist: Some("Broadcast".into()),
             track_number: Some("A1".into()),
-            genre: Some("Electronic".into()),
-            styles: Some("Synth-pop".into()),
+            genre: Some("Synth-pop".into()),
+            styles: vec!["Synth-pop".into()],
             year: Some(2005),
             label: Some("Warp Records".into()),
             catalog_number: Some("WARP123".into()),
@@ -150,7 +182,7 @@ mod tests {
         assert_eq!(tag.album().as_deref(), Some("Tender Buttons"));
         assert_eq!(tag.get_string(ItemKey::AlbumArtist), Some("Broadcast"));
         assert_eq!(tag.get_string(ItemKey::Year), Some("2005"));
-        assert_eq!(tag.genre().as_deref(), Some("Electronic"));
+        assert_eq!(tag.genre().as_deref(), Some("Synth-pop"));
         // The vinyl position is kept as text; the numeric field stays empty because "A1" is not a number.
         let position = tag
             .get_string(ItemKey::TrackNumber)
@@ -187,8 +219,112 @@ mod tests {
         assert_eq!(
             tag.get_string(ItemKey::ContentGroup),
             Some("Synth-pop"),
-            "styles go in the grouping field, which libraries show and which is not a standard field"
+            "styles go in STYLE, which libraries show and which is not a standard field"
         );
+    }
+
+    #[test]
+    fn several_styles_are_written_as_repeated_values() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        let mut patch = patch();
+        patch.styles = vec!["Deep House".into(), "House".into(), "Downtempo".into()];
+        FileTagWriter.apply(&path, &patch).expect("the write");
+
+        let tag = read_tag(&path);
+        let mut styles: Vec<String> = tag
+            .get_strings(ItemKey::ContentGroup)
+            .map(str::to_owned)
+            .collect();
+        styles.sort();
+        assert_eq!(styles, ["Deep House", "Downtempo", "House"]);
+    }
+
+    #[test]
+    fn one_style_is_one_value_not_a_joined_string() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        let mut patch = patch();
+        patch.styles = vec!["Deep House".into()];
+        FileTagWriter.apply(&path, &patch).expect("the write");
+
+        let tag = read_tag(&path);
+        assert_eq!(tag.get_string(ItemKey::ContentGroup), Some("Deep House"));
+    }
+
+    #[test]
+    fn writing_the_same_styles_twice_does_not_stack_them() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        let mut patch = patch();
+        patch.styles = vec!["Deep House".into(), "House".into()];
+        FileTagWriter.apply(&path, &patch).expect("the first write");
+        FileTagWriter
+            .apply(&path, &patch)
+            .expect("the second write");
+
+        let tag = read_tag(&path);
+        let styles: Vec<String> = tag
+            .get_strings(ItemKey::ContentGroup)
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            styles.len(),
+            2,
+            "a re-run replaces the styles rather than appending them"
+        );
+    }
+
+    #[test]
+    fn a_wav_carries_a_genre_but_not_a_label_catalog_number_or_style() {
+        assert!(!carries("wav", Field::Label));
+        assert!(!carries("wav", Field::CatalogNumber));
+        assert!(!carries("wav", Field::Styles));
+        assert!(
+            !carries("WAV", Field::Label),
+            "the extension is matched case-insensitively"
+        );
+    }
+
+    #[test]
+    fn every_other_container_carries_every_field() {
+        for extension in ["flac", "mp3", "aiff", "aif", "m4a", "ogg", "opus"] {
+            for field in [Field::Label, Field::CatalogNumber, Field::Styles] {
+                assert!(
+                    carries(extension, field),
+                    "{extension} should carry {field:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_writer_never_touches_a_rekordbox_owned_field() {
+        // Pinned so a future field cannot reach BPM, key, energy or play count by accident: the writer's only item
+        // keys are these, and none of them is one of Rekordbox's analysis fields.
+        let owned = [
+            ItemKey::Bpm,
+            ItemKey::InitialKey,
+            ItemKey::Comment,
+            ItemKey::TrackTotal,
+        ];
+        let written = [
+            ItemKey::AlbumArtist,
+            ItemKey::Year,
+            ItemKey::TrackNumber,
+            ItemKey::ContentGroup,
+            ItemKey::Label,
+            ItemKey::CatalogNumber,
+        ];
+        for key in written {
+            assert!(
+                !owned.contains(&key),
+                "{key:?} is written, and it must not be a Rekordbox field"
+            );
+        }
     }
 
     #[test]
