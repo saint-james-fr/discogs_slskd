@@ -21,6 +21,8 @@ pub struct FiledTrack {
     pub artist: String,
     pub album: String,
     pub title: String,
+    /// The Discogs position ("A1", "3"). The patch writes it as the track number.
+    pub position: String,
     pub year: Option<u16>,
     pub genres: Vec<String>,
     /// Discogs styles, which `STYLE` receives and `GENRE` takes its one value from.
@@ -33,7 +35,7 @@ pub struct FiledTrack {
 pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT t.release_id, t.filed_file_id, t.filed_path, t.title, r.artist, r.title, r.year, r.genres,
-                r.styles, r.label, r.catalog_number
+                r.styles, r.label, r.catalog_number, t.position
          FROM tracks t JOIN releases r ON r.id = t.release_id
          WHERE t.outcome = 'filed' AND t.filed_file_id IS NOT NULL AND t.filed_path IS NOT NULL
          ORDER BY r.artist COLLATE NOCASE, r.title COLLATE NOCASE, t.ordinal",
@@ -54,6 +56,7 @@ pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
                 styles: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or_default(),
                 label: row.get(9)?,
                 catalog_number: row.get(10)?,
+                position: row.get(11)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

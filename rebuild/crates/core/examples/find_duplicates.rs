@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             path,
             artist: artist.clone(),
             album: String::new(),
+            position: String::new(),
             year: None,
             genres: Vec::new(),
             styles: Vec::new(),

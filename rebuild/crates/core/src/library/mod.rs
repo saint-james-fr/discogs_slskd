@@ -6,6 +6,7 @@ mod fs;
 pub(crate) mod guard;
 mod path;
 mod probe;
+pub mod report;
 mod space;
 mod tags;
 mod tags_writer;
