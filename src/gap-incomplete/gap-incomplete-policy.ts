@@ -38,7 +38,7 @@ const tryAutoQueueReady = async (deps: GapIncompletePolicyDeps, releaseId: numbe
     .get(releaseId) as { status: string; artist: string; title: string } | undefined;
   if (row === undefined || BUSY.has(row.status)) return;
 
-  const volume = readVolumeReachability(deps.volumePaths);
+  const volume = await readVolumeReachability(deps.volumePaths);
   if (!volume.ok) return;
 
   const plan = gapQueuePlanOf(deps.db, releaseId);

@@ -72,6 +72,28 @@ const run = (id: string, label: string, probe: () => Omit<DoctorCheck, "id" | "l
   }
 };
 
+// The same wrapper for a probe that has to leave the thread, like a listing on a network share.
+const runAsync = async (
+  id: string,
+  label: string,
+  probe: () => Promise<Omit<DoctorCheck, "id" | "label" | "durationMs">>,
+): Promise<DoctorCheck> => {
+  const started = performance.now();
+  try {
+    const result = await probe();
+    return { id, label, ...result, durationMs: Math.round(performance.now() - started) };
+  } catch (error) {
+    return {
+      id,
+      label,
+      status: "fail",
+      detail: `The check itself failed: ${error instanceof Error ? error.message : String(error)}`,
+      evidence: { threw: true },
+      durationMs: Math.round(performance.now() - started),
+    };
+  }
+};
+
 export type DoctorDeps = {
   db: DatabaseSync;
   config: AppConfig;
@@ -125,8 +147,8 @@ export const buildDoctorReport = async (deps: DoctorDeps): Promise<DoctorReport>
   // --- volumes -------------------------------------------------------------------------------------------------
 
   checks.push(
-    run("volumes", "Folders", () => {
-      const report = readVolumeReachability(deps.volumes, deps.freeSpace);
+    await runAsync("volumes", "Folders", async () => {
+      const report = await readVolumeReachability(deps.volumes, deps.freeSpace);
       const unreadable = report.paths.filter((entry) => !entry.reachable).map((entry) => entry.label);
       return {
         status: report.ok ? "ok" : "fail",
@@ -361,8 +383,8 @@ export const buildDoctorReport = async (deps: DoctorDeps): Promise<DoctorReport>
     });
   } else {
     checks.push(
-      run("auto.scope", "Auto mode", () => {
-        const snapshot = autoHunt.snapshot();
+      await runAsync("auto.scope", "Auto mode", async () => {
+        const snapshot = await autoHunt.snapshot();
         const { needSearch, searching, transferring } = snapshot.counts;
         // These are the relationships that are actually invariant. Comparing needSearch to scopeTotal would report a
         // false failure: they count different things (filter scope vs the not_searched slice).

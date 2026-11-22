@@ -12,6 +12,7 @@ import type { TrackAlignmentRow } from "../../../src/releases/track-alignment.ts
 import {
   dismissIncompleteAlbum,
   fetchReleaseDetail,
+  fetchTracklist,
   openReleaseFolder,
   optInIncompleteAlbum,
   queueDownload,
@@ -59,6 +60,8 @@ const props = defineProps<{
   fullPage?: boolean;
   /** Incomplete tracklist lane: land on the Missing track filter when gaps exist. */
   focusGaps?: boolean;
+  /** A Discogs token is configured, so a release with no stored tracklist can ask for one on open. */
+  canFetchTracklist?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -234,6 +237,23 @@ const searchSummary = computed(() => {
   return `Last hunted ${when} · ${answers} from Soulseek`;
 });
 
+// Discogs stores the tracklist on the release row, so a release never opened stays NULL and the panel has no
+// tracklist to show. Ask for it once on open, then re-read: the fetch emits a release change, but that arrives
+// after the first paint, and this release is the one the reader is looking at.
+let askedForTracklist = -1;
+const askForTracklist = async (next: ReleaseDetail): Promise<void> => {
+  if (props.canFetchTracklist !== true) return;
+  if (askedForTracklist === props.releaseId) return;
+  if ((next.trackSpine?.rows.length ?? 0) > 0) return;
+  askedForTracklist = props.releaseId;
+  try {
+    await fetchTracklist(props.releaseId);
+    await loadDetail();
+  } catch {
+    // The panel still works without a tracklist; the resolution dialog offers the retry.
+  }
+};
+
 const loadDetail = async (): Promise<void> => {
   try {
     const next = await fetchReleaseDetail(props.releaseId);
@@ -245,6 +265,7 @@ const loadDetail = async (): Promise<void> => {
     if (previous !== undefined && previous !== next.release.status) {
       emit("changed");
     }
+    if (previous === undefined) await askForTracklist(next);
   } catch (error) {
     loadError.value = errorMessageFor(error);
   }

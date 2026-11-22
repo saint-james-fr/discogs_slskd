@@ -24,7 +24,13 @@ import { DiscogsError } from "./discogs/client.ts";
 import { enrichReleases } from "./discogs/enrich-releases.ts";
 import { syncCollection } from "./discogs/sync-collection.ts";
 import { removeWant, WANTLIST_TRACKLIST_BATCH } from "./discogs/sync-wantlist.ts";
-import { resolveTracklist, fetchTracklistsInBackground } from "./discogs/tracklist-cache.ts";
+import {
+  backfillRunningNow,
+  fetchTracklistsInBackground,
+  releasesWithoutTracklist,
+  resolveTracklist,
+  TRACKLIST_BACKFILL_BATCH,
+} from "./discogs/tracklist-cache.ts";
 import type { BulkWorkRunner } from "./bulk/bulk-work-runner.ts";
 import { releaseIdsInInboxLane } from "./releases/inbox-lanes.ts";
 import { applyIncompleteGapPolicy } from "./gap-incomplete/gap-incomplete-policy.ts";
@@ -1306,7 +1312,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
   let diskSpaceCache: { at: number; value: DiskSpaceReport } | null = null;
   let diskSpaceInFlight: Promise<DiskSpaceReport> | null = null;
 
-  const buildDiskSpaceReport = (read: FreeSpaceReader, deep: boolean): DiskSpaceReport => {
+  const buildDiskSpaceReport = async (read: FreeSpaceReader, deep: boolean): Promise<DiskSpaceReport> => {
     const runtime = runtimeConfig();
     const dirs = {
       downloadsDir: runtime.downloadsDir,
@@ -1317,7 +1323,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     // `deep` is the Settings screen: it probes readability for real, because that is where a user looks when a
     // folder misbehaves. A page load only needs the verdict, and the download poll already keeps that current
     // through its `paths` event, so it never pays a readdir of each volume.
-    const paths = readVolumeReachability(dirs, read, {
+    const paths = await readVolumeReachability(dirs, read, {
       probeReadable: deep,
       honourInjectedReader: options.freeSpace !== undefined,
     });
@@ -1332,10 +1338,10 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
 
   const readDiskSpaceReport = async (deep: boolean): Promise<DiskSpaceReport> => {
     // A test or embedder owns the reader; ask it on every read so a simulated change is seen immediately.
-    if (options.freeSpace !== undefined) return buildDiskSpaceReport(options.freeSpace, deep);
+    if (options.freeSpace !== undefined) return await buildDiskSpaceReport(options.freeSpace, deep);
     const runtime = runtimeConfig();
     const answers = await statfsFreeSpaceAsync([runtime.downloadsDir, runtime.libraryDir, runtime.incompleteDir]);
-    return buildDiskSpaceReport(readerFrom(answers), deep);
+    return await buildDiskSpaceReport(readerFrom(answers), deep);
   };
 
   app.get("/api/disk-space", async (request) => {
@@ -1369,7 +1375,7 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     const runtime = runtimeConfig();
     if (apply) {
       try {
-        requireReachableVolumes(
+        await requireReachableVolumes(
           {
             downloadsDir: runtime.downloadsDir,
             libraryDir: runtime.libraryDir,
@@ -2003,9 +2009,9 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
     return resolution;
   });
 
-  // Fetches the release tracklist from Discogs, once per release, and stores it. A second call reads the
-  // stored copy, so the modal is not charged a request each time it opens.
-  app.post("/api/releases/:id/tracklist", async (request, reply) => {
+// Fetches the tracklist of a release the browser is about to open, so the panel has it on the first paint instead of
+// after a reload. Stored copies cost nothing; a release Discogs has no tracklist for stores "[]" and is not asked twice.
+app.post("/api/releases/:id/tracklist", async (request, reply) => {
     const client = options.discogsClient ?? null;
     if (client === null) {
       return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
@@ -2069,6 +2075,24 @@ export const buildApp = (db: DatabaseSync, options: BuildAppOptions): FastifyIns
       }
       throw error;
     }
+  });
+
+  // Fetches the tracklist of every release that never got one, in the background, capped per run so a shelf of
+  // thousands does not spend an hour of Discogs requests in one click. Each arrival emits its own release change,
+  // so rows correct themselves without a reload. A second call picks up where the first stopped.
+  app.post("/api/discogs/tracklists", async (_request, reply) => {
+    const client = options.discogsClient ?? null;
+    if (client === null) {
+      return reply.code(503).send({ error: API_ERROR.discogsNotConfigured });
+    }
+    const missing = releasesWithoutTracklist(db);
+    if (missing.length === 0) return { started: 0, remaining: 0, alreadyRunning: false };
+    const batch = missing.slice(0, TRACKLIST_BACKFILL_BATCH);
+    const busy = backfillRunningNow();
+    if (!busy) fetchTracklistsInBackground(db, client, batch);
+    // `remaining` is what is still unasked, which only shrinks as the running batch commits. A second click while
+    // one runs starts nothing: two streams against Discogs' minute budget trip 429 and stall both.
+    return { started: busy ? 0 : batch.length, remaining: missing.length, alreadyRunning: busy };
   });
 
   // Takes a record off the wantlist, locally. Discogs is not written to, so the next sync restores the flag until

@@ -17,11 +17,11 @@ import { readVolumeReachability, requireReachableVolumes } from "../src/download
 import { DownloadError } from "../src/downloads/queue-downloads.ts";
 
 describe("volume reachability", () => {
-  it("treats a missing library child as reachable when the parent volume is up", () => {
+  it("treats a missing library child as reachable when the parent volume is up", async () => {
     const root = mkdtempSync(join(tmpdir(), "vol-reach-"));
     const read: FreeSpaceReader = (dir) =>
       dir.startsWith(root) ? { freeBytes: 1_000, totalBytes: 10_000 } : null;
-    const report = readVolumeReachability(
+    const report = await readVolumeReachability(
       { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
       read,
     );
@@ -34,13 +34,13 @@ describe("volume reachability", () => {
   // The case that must NOT pause downloads. EPERM means this process may not look, which proves nothing about the
   // share: the GUI app, Finder, or any process with different TCC/POSIX rights can be writing to it happily. There
   // is real evidence for this — a terminal and an agent both got EPERM on a folder another process was using.
-  it("does not call a permission denial an outage", () => {
+  it("does not call a permission denial an outage", async () => {
     const root = mkdtempSync(join(tmpdir(), "vol-probe-denied-"));
     const read: FreeSpaceReader = () => ({ freeBytes: 1_000, totalBytes: 10_000 });
-    const report = readVolumeReachability(
+    const report = await readVolumeReachability(
       { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
       read,
-      { probeReadable: true, list: () => ({ ok: false, failure: "denied" }) },
+      { probeReadable: true, list: async () => ({ ok: false, failure: "denied" }) },
     );
     // Reachable: the denial is kept as a diagnostic, never as a reason to pause or remount.
     expect(report.ok).toBe(true);
@@ -50,15 +50,15 @@ describe("volume reachability", () => {
   });
 
   // The case that IS an outage: the folder is gone or the share answered with an I/O failure.
-  it("reports a path unreadable when listing fails for any reason other than permission", () => {
+  it("reports a path unreadable when listing fails for any reason other than permission", async () => {
     const root = mkdtempSync(join(tmpdir(), "vol-probe-"));
     // statfs fails too, as it does for a share that is really gone: nothing can rescue the library through its
     // parent, so both paths are outages.
     const read: FreeSpaceReader = () => null;
-    const report = readVolumeReachability(
+    const report = await readVolumeReachability(
       { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
       read,
-      { probeReadable: true, list: () => ({ ok: false, failure: "unreadable" }) },
+      { probeReadable: true, list: async () => ({ ok: false, failure: "unreadable" }) },
     );
     expect(report.ok).toBe(false);
     expect(report.paths.map((p) => p.reachable)).toEqual([false, false]);
@@ -68,15 +68,15 @@ describe("volume reachability", () => {
 
   // The library folder has not been created yet on a volume that is up: not an outage, and the rule the app has
   // always had, now expressed through the probe as well.
-  it("treats a missing library folder on a live volume as reachable", () => {
+  it("treats a missing library folder on a live volume as reachable", async () => {
     const root = mkdtempSync(join(tmpdir(), "vol-lib-missing-"));
     const read: FreeSpaceReader = () => ({ freeBytes: 1_000, totalBytes: 10_000 });
-    const report = readVolumeReachability(
+    const report = await readVolumeReachability(
       { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
       read,
       {
         probeReadable: true,
-        list: (path) => (path.endsWith("library") ? { ok: false, failure: "unreadable" } : { ok: true }),
+        list: async (path) => (path.endsWith("library") ? { ok: false, failure: "unreadable" as const } : { ok: true as const }),
       },
     );
     expect(report.ok).toBe(true);
@@ -84,11 +84,11 @@ describe("volume reachability", () => {
   });
 
   // The same probe, on a volume that really is listable: the folder exists and is readable.
-  it("reports a path reachable when stat and listing both succeed", () => {
+  it("reports a path reachable when stat and listing both succeed", async () => {
     const root = mkdtempSync(join(tmpdir(), "vol-probe-ok-"));
     mkdirSync(join(root, "downloads"), { recursive: true });
     const read: FreeSpaceReader = (dir) => ({ freeBytes: 1_000, totalBytes: 10_000 });
-    const report = readVolumeReachability(
+    const report = await readVolumeReachability(
       { downloadsDir: join(root, "downloads"), libraryDir: join(root, "library"), incompleteDir: "" },
       read,
       { probeReadable: true },
@@ -127,11 +127,11 @@ describe("volume reachability", () => {
     db.close();
   });
 
-  it("blocks queues when the downloads folder cannot be read", () => {
+  it("blocks queues when the downloads folder cannot be read", async () => {
     const read: FreeSpaceReader = () => null;
-    expect(() =>
+    await expect(
       requireReachableVolumes({ downloadsDir: "/Volumes/missing/dl", libraryDir: "/Volumes/missing/lib" }, read),
-    ).toThrow(DownloadError);
+    ).rejects.toThrow(DownloadError);
   });
 });
 
@@ -207,7 +207,7 @@ describe("reconcile while paths offline", () => {
     );
   });
 
-  it("waits out the grace period before failing a completed row whose file is briefly invisible", () => {
+  it("waits out the grace period before failing a completed row whose file is briefly invisible", async () => {
     db.prepare(
       "INSERT INTO downloads (id, release_id, candidate_file_id, state, staging_dir, updated_at) VALUES (1, 1, 10, 'completed', 'release-1/missing', '2026-01-01')",
     ).run();
@@ -229,7 +229,7 @@ describe("reconcile while paths offline", () => {
     expect(state()).toBe(DOWNLOAD_STATE.failed);
   });
 
-  it("restores phantom disk failures after remount when staging exists again", () => {
+  it("restores phantom disk failures after remount when staging exists again", async () => {
     const batch = "release-1/batch";
     db.prepare(
       "INSERT INTO downloads (id, release_id, candidate_file_id, state, staging_dir, error_message, updated_at) VALUES (1, 1, 10, 'failed', ?, 'Downloaded file not found on disk. Retry.', '2026-01-01')",

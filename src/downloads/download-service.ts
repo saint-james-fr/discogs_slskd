@@ -8,7 +8,7 @@ import { reconcileCompletedCopies } from "./reconcile-completed.ts";
 import { settleRelease } from "./settle-release.ts";
 import { cancelDownloads, type CancelResult } from "./cancel-downloads.ts";
 import type { DownloadDeps } from "./deps.ts";
-import { diskSpaceMessage, readDiskSpace, requireFreeSpace, type DiskSpaceReport } from "./disk-guard.ts";
+import { defaultPathExists, diskSpaceMessage, readDiskSpace, requireFreeSpace, type DiskSpaceReport } from "./disk-guard.ts";
 import { healVolumeOutage } from "./heal-volume-outage.ts";
 import {
   readVolumeReachability,
@@ -52,7 +52,7 @@ export type DownloadService = {
   cancel: (releaseId: number) => Promise<CancelResult>;
   pollOnce: () => Promise<void>;
   // Call once on startup, before polling. Returns how many downloads were marked failed.
-  recover: () => number;
+  recover: () => Promise<number>;
   // Remaining offline skip time for each of these peers that is skipped now.
   skippedPeers: (usernames: string[]) => Promise<Map<string, number>>;
   // Both guarded volumes, with how much room is left right now. Read on demand, never cached.
@@ -77,10 +77,10 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     libraryDir: deps.libraryDir,
     incompleteDir: deps.incompleteDir,
   });
-  const guard = (): void => {
+  const guard = async (): Promise<void> => {
     // Not probed: the queue path runs per release, and a readdir per release on a slow share costs more than the
     // stat it replaces. The poll tick probes instead, and its finding blocks this guard through pathsBlocking.
-    requireReachableVolumes(volumePaths(), deps.freeSpace);
+    await requireReachableVolumes(volumePaths(), deps.freeSpace);
     requireFreeSpace(deps.db, dirs, deps.freeSpace);
   };
   // One line per outage, not one per poll: auto-retry runs every few seconds and would otherwise repeat it.
@@ -104,13 +104,13 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     if (isLibraryMoveFailure(deps, releaseId)) {
       if (freshBudget) resetAutoRetryAttempts(deps.db, releaseId);
       reconcileCompletedCopies(deps, releaseId);
-      settleRelease(deps, releaseId);
+      await settleRelease(deps, releaseId);
       return { ...summarize(deps, releaseId), heldForSkippedPeers: 0 };
     }
     await adoptFailedDownloads(deps, releaseId);
     if (freshBudget) resetAutoRetryAttempts(deps.db, releaseId);
     // A retry writes the same bytes back to the same volume, so it is gated exactly like a first queue.
-    guard();
+    await guard();
     await failOverRelease(deps, releaseId);
     let heldForSkippedPeers = 0;
     if (requireReleaseStatus(deps, releaseId).status === RELEASE_STATUS.failed) {
@@ -123,7 +123,7 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     skippedPeers: (usernames) => skippedPeersAmong(deps.clock, usernames),
     // A source that fails at once (offline, refused by slskd) hands its files to the next source right away.
     queue: async (releaseId, input) => {
-      guard();
+      await guard();
       clearDiskFull();
       await queueCandidate(deps, releaseId, input);
       // After the call, so a rejected queue leaves the budget of an exhausted release alone.
@@ -133,7 +133,7 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     },
     // Pressed by the user, so the release gets a fresh budget of automatic attempts.
     mix: async (releaseId, picks, options = {}) => {
-      guard();
+      await guard();
       clearDiskFull();
       await queueMix(deps, releaseId, picks, options);
       resetAutoRetryAttempts(deps.db, releaseId);
@@ -141,7 +141,7 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       return summarize(deps, releaseId);
     },
     queueGap: async (releaseId, request) => {
-      guard();
+      await guard();
       clearDiskFull();
       await queueGapTracks(deps, releaseId, request);
       resetAutoRetryAttempts(deps.db, releaseId);
@@ -152,13 +152,16 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
     cancel: (releaseId) => cancelDownloads(deps, releaseId),
     // The link is checked first, so a return from an outage clears the skips before the downloads are polled.
     pollOnce: async () => {
-      const reachability = readVolumeReachability(volumePaths(), deps.freeSpace, {
+      const reachability = await readVolumeReachability(volumePaths(), deps.freeSpace, {
         probeReadable: true,
         // A test or a caller that injected a reader owns the reachability answer; probing the real disk would
         // overrule the outage it is simulating.
         honourInjectedReader: deps.freeSpace !== undefined,
       });
       const pathsOffline = !reachability.ok;
+      // Tell the shared existence cache whether the volume is answering. While it is not, a cold path answers from
+      // the last known value instead of parking the event loop inside stat on a wedged share.
+      defaultPathExists.markWedged?.(pathsOffline);
 
       if (pathsOffline) {
         if (!pathsOfflineLogged) {
@@ -184,7 +187,7 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
         pathsWereOffline = false;
         pathsOfflineLogged = false;
         emitChange({ kind: "paths", reachable: true, message: null });
-        healVolumeOutage(deps);
+        await healVolumeOutage(deps);
       }
 
       await linkMonitor.check();
@@ -205,10 +208,10 @@ export const createDownloadService = (deps: DownloadDeps, hooks: DownloadService
       }
     },
     diskSpace: () => readDiskSpace(deps.db, dirs, deps.freeSpace),
-    recover: () => {
+    recover: async () => {
       const interrupted = markInterruptedDownloads(deps);
-      if (readVolumeReachability(volumePaths(), deps.freeSpace).ok) {
-        healVolumeOutage(deps);
+      if ((await readVolumeReachability(volumePaths(), deps.freeSpace)).ok) {
+        await healVolumeOutage(deps);
       }
       return interrupted;
     },

@@ -811,6 +811,12 @@ export type DiscogsEnrichSummary = { pages: number; updated: number; unchanged: 
 
 export const enrichFromDiscogs = (): Promise<DiscogsEnrichSummary> => postJson("/api/discogs/enrich");
 
+// Asks the server to fetch the tracklist of the next batch of releases that never had one. Started, not awaited:
+// each arrival pushes its own release change, so the shelf fills in while the user stays where they are.
+export type TracklistBackfillSummary = { started: number; remaining: number; alreadyRunning: boolean };
+
+export const fetchMissingTracklists = (): Promise<TracklistBackfillSummary> => postJson("/api/discogs/tracklists");
+
 // Adds releases Discogs has and the database does not, and refreshes the collection fields of the ones it does.
 export type DiscogsSyncSummary = {
   requests: number;

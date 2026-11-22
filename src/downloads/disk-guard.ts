@@ -1,4 +1,5 @@
 import { existsSync, statfsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 
 import { loadDiskSpaceSettings } from "../settings/disk-space-settings.ts";
@@ -87,29 +88,95 @@ const EXISTS_TTL_MS = 5_000;
 // Bound on how many paths are remembered, so a large library cannot grow this without limit. Oldest go first.
 const EXISTS_CACHE_LIMIT = 5_000;
 
-export type PathExists = (path: string) => boolean;
+export type PathExists = ((path: string) => boolean) & {
+  // Told by the poll when the volume has proved unreadable, so cold reads stop statting a dead share.
+  markWedged?: (value: boolean) => void;
+};
 
 // Cached existence check, for the hot paths: settlement, the release panel's spine, hedge cleanup. It answers the
 // same question `existsSync` does, but repeats in the same few seconds reuse the first answer instead of paying
 // another stat on a possibly dead share. A miss is cached too: a wedged volume must not be re-probed per file.
+//
+// Two rules keep this off the event loop's critical path on a network volume:
+//  - A known path is answered from the cache until its TTL, and the re-check happens off-thread (refresh below), so
+//    the steady state never stats inline.
+//  - A path never seen before is read inline once, because answering "missing" for a file that is there is worse
+//    than one bounded stat. After a share has proved unreadable, `markVolumeWedged` stops even that: further cold
+//    reads answer from the last known value instead of parking the loop again (see volume-reachability.ts).
+// How many existence probes may be in flight at once. The sync version was serial by construction; an unbounded
+// async version queued hundreds of stats on one page load and made a slow share slower than before (measured: 4 of
+// 120 health probes blocked, against 0 of 120 for the serial original). Four keeps the share as busy as one request
+// would, without stalling the thread. Anything that fans out over a network volume needs a bound like this one.
+const EXISTS_CONCURRENCY = 4;
+
 const createCachedExists = (ttlMs = EXISTS_TTL_MS, limit = EXISTS_CACHE_LIMIT): PathExists => {
   const cache = new Map<string, { at: number; exists: boolean }>();
-  return (path) => {
-    const now = Date.now();
-    const hit = cache.get(path);
-    if (hit !== undefined && now - hit.at < ttlMs) return hit.exists;
-    const exists = existsSync(path);
-    // Re-insert so the Map's insertion order keeps the most recently asked first in line to survive eviction.
+  const queued = new Map<string, () => void>();
+  let active = 0;
+  let wedged = false;
+  const remember = (path: string, exists: boolean): void => {
     cache.delete(path);
-    cache.set(path, { at: now, exists });
+    cache.set(path, { at: Date.now(), exists });
     if (cache.size > limit) {
       for (const oldest of cache.keys()) {
         if (cache.size <= limit) break;
         cache.delete(oldest);
       }
     }
+  };
+  // Runs at most EXISTS_CONCURRENCY probes at a time, in the order they were asked. A probe that fails leaves the
+  // old answer in place rather than declaring a wedged share's files gone.
+  const pump = (): void => {
+    while (active < EXISTS_CONCURRENCY) {
+      const next = queued.entries().next();
+      if (next.done === true) return;
+      const [path, done] = next.value;
+      queued.delete(path);
+      active += 1;
+      void statAsync(path)
+        .then((exists) => {
+          if (exists !== null) remember(path, exists);
+        })
+        .finally(() => {
+          active -= 1;
+          done();
+          pump();
+        });
+    }
+  };
+  const refresh = (path: string): void => {
+    if (queued.has(path)) return;
+    queued.set(path, () => undefined);
+    pump();
+  };
+  const reader = (path: string): boolean => {
+    const hit = cache.get(path);
+    if (hit !== undefined && Date.now() - hit.at < ttlMs) return hit.exists;
+    if (hit !== undefined || wedged) {
+      refresh(path);
+      return hit?.exists ?? false;
+    }
+    // First sight of this path on a volume we have not declared dead: one inline answer, so a freshly filed
+    // release does not flash as missing. This is the only synchronous stat left.
+    const exists = existsSync(path);
+    remember(path, exists);
     return exists;
   };
+  reader.markWedged = (value: boolean): void => {
+    wedged = value;
+  };
+  return reader;
+};
+
+// Non-blocking existence probe. Null is "could not tell" (permissions, a vanished share, any fs error), which must
+// not be recorded as a missing file.
+const statAsync = async (path: string): Promise<boolean | null> => {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    return (error as { code?: string }).code === "ENOENT" ? false : null;
+  }
 };
 
 // The process-wide cached check. A test that needs a deterministic answer passes its own function to the few

@@ -14,7 +14,7 @@ import { writeSetting } from "../src/settings/store.ts";
 const now = "2026-01-01T00:00:00.000Z";
 
 describe("gap scout scheduler", () => {
-  it("does not start a hunt when the search queue is at the low watermark", () => {
+  it("does not start a hunt when the search queue is at the low watermark", async () => {
     const db = new DatabaseSync(":memory:");
     createSchema(db);
     writeSetting(db, "gap_scout_enabled", "on");
@@ -42,7 +42,7 @@ describe("gap scout scheduler", () => {
     expect(startManual).not.toHaveBeenCalled();
   });
 
-  it("starts an album scout hunt when idle and nothing completed yet", () => {
+  it("starts an album scout hunt when idle and nothing completed yet", async () => {
     const db = new DatabaseSync(":memory:");
     createSchema(db);
     writeSetting(db, "gap_scout_enabled", "on");
@@ -66,7 +66,7 @@ describe("gap scout scheduler", () => {
     expect(startManual).toHaveBeenCalledWith(1, "Scout Album", expect.anything());
   });
 
-  it("snapshot reports hunting when a backlog release is searching", () => {
+  it("snapshot reports hunting when a backlog release is searching", async () => {
     const root = mkdtempSync(join(tmpdir(), "gap-scout-snap-"));
     const volumePaths = {
       downloadsDir: join(root, "dl"),
@@ -90,7 +90,7 @@ describe("gap scout scheduler", () => {
       now,
     );
 
-    const snap = gapScoutSnapshot(db, volumePaths);
+    const snap = await gapScoutSnapshot(db, volumePaths);
     expect(snap.activity).toBe("hunting");
     expect(snap.huntingReleaseId).toBe(1);
     expect(snap.activityLabel).toBe("Scout — Album");

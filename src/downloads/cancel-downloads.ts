@@ -62,7 +62,7 @@ export const cancelDownloads = async (deps: DownloadDeps, releaseId: number): Pr
 
   const remaining = countRows(deps, "SELECT COUNT(*) AS n FROM downloads WHERE release_id = ?", releaseId);
   if (remaining > 0) {
-    settleRelease(deps, releaseId);
+    await settleRelease(deps, releaseId);
   } else {
     // Nothing left to download. Back to the candidates, or to downloaded when the library still has an earlier album.
     const inLibrary = countRows(deps, "SELECT COUNT(*) AS n FROM library_files WHERE release_id = ?", releaseId);

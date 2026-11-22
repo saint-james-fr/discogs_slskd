@@ -82,6 +82,16 @@ Dependencies flow one way: `web` may import **types** from `src`, never runtime 
 - Settings live in the `settings` table (`key`/`value` TEXT), read fresh at use time — see `src/settings/*.ts`. Read the row every time rather than capturing it at boot, so a change applies without a restart. Follow `match-settings.ts` as the template.
 - `.env` holds what the engine and the server need at process start. Everything else can move to `settings`. `src/config.ts` is the single reader of `process.env`.
 
+## The library can be a network share
+
+`LIBRARY_DIR` and the slskd folders are often an SMB mount, where one `stat` or `readdir` costs 20 ms on a good minute and a full second on a bad one. Anything that touches those paths on a request path or a poll tick must:
+
+- **Leave the thread.** `node:fs/promises`, not `readdirSync`/`existsSync`/`statSync`. A synchronous call parks the event loop, and every HTTP request waits with it. A `sample` during a stall showed 81% of samples inside `fs::ExistsSync`.
+- **Bound its concurrency.** This is the part that bites. Making a fan-out async is not enough and can be *worse*: the sync version was serial by accident, so converting it to unbounded `Promise.all` queued hundreds of stats and made a slow share slower than before (4 of 120 health probes blocked, against 0 of 120 for the serial original). Use a small fixed limit — see `EXISTS_CONCURRENCY` in `src/downloads/disk-guard.ts`.
+- **Take a cached answer** where a few seconds of staleness is harmless — `defaultPathExists` remembers both hits and misses, and `missingFileShouldFail` gives a volume 2 minutes before a row is called lost.
+
+When you make a function async, grep every caller. Nine call sites in this codebase silently dropped the promise after `settleRelease` and `removeIfEmpty` changed shape, including a `guard()` that let a queue run on a full disk. `tsc` does not flag a floating promise.
+
 ## Testing
 
 - 15 test files read `tests/fixtures/collection.csv`, a trimmed Discogs export. Assert on **properties** of that file (counts derived from parsing it), not on literal row counts — hardcoded numbers break the moment the fixture is trimmed.

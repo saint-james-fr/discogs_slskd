@@ -82,7 +82,7 @@ const setStatus = (
 
 // Sets a release's status from its file rows. A release is downloaded only when every file is
 // completed and moved into the library. Any failed file leaves it failed until it is retried.
-export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
+export const settleRelease = async (deps: DownloadDeps, releaseId: number): Promise<void> => {
   const counts = countStates(deps, releaseId);
   const attemptsUsed = (
     deps.db.prepare("SELECT auto_retry_count FROM releases WHERE release_id = ?").get(releaseId) as
@@ -131,7 +131,7 @@ export const settleRelease = (deps: DownloadDeps, releaseId: number): void => {
 
   try {
     reconcileCompletedCopies(deps, releaseId);
-    const result = finalizeRelease(deps, releaseId);
+    const result = await finalizeRelease(deps, releaseId);
     // The files are in the library, so the attempts spent on getting them here are done with. Before setStatus,
     // so its single change event covers both writes.
     resetAutoRetryAttempts(deps.db, releaseId);

@@ -130,7 +130,6 @@ export const releaseTrackSpineOf = (
       break;
     }
   }
-
   const incompleteActive = incompleteAlbumReleaseIds(db).includes(releaseId);
   const dismissed = meta?.incomplete_album_dismissed_at !== null;
   const wantedExplicit = parseWantedPositions(meta?.partial_mix_wanted_positions ?? null);

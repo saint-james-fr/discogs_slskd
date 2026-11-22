@@ -2,19 +2,29 @@ import { normalizeForMatch } from "../import/normalize.ts";
 import type { DiscogsRelease } from "./client.ts";
 
 // A track as the resolution modal shows it: the release's own numbering, and the title for matching.
-// Headings and index entries are sections of the sleeve notes, not tracks, and are left out.
+// Headings are sections of the sleeve notes and are left out. An index entry is not: Discogs nests the real
+// tracks underneath it (a "Suite" or a mixtape's continuous mix), so dropping it loses whole tracklists.
 export type TracklistEntry = {
   position: string;
   title: string;
 };
 
-const TRACK_ENTRY = "track";
+// Any Discogs line that names a track. Everything Discogs currently emits is one of these; a type it adds later
+// is kept too, because a wrong extra row beats a release with no tracklist at all.
+const isHeading = (type: string): boolean => type === "heading";
 
 export const tracklistOf = (release: DiscogsRelease): TracklistEntry[] =>
   release.tracklist
-    .filter((entry) => entry.type_ === TRACK_ENTRY)
-    .map((entry) => ({ position: entry.position.trim(), title: entry.title.trim() }))
-    .filter((entry) => entry.title !== "");
+    .filter((entry) => !isHeading(entry.type_))
+    .flatMap((entry): TracklistEntry[] => {
+      const title = entry.title.trim();
+      // The index row itself is the umbrella when Discogs nested the tracks under it; otherwise it is the track.
+      const nested = (entry.sub_tracks ?? [])
+        .map((sub) => ({ position: sub.position.trim() || entry.position.trim(), title: sub.title.trim() }))
+        .filter((sub) => sub.title !== "");
+      if (nested.length > 0) return nested;
+      return title === "" ? [] : [{ position: entry.position.trim(), title }];
+    });
 
 // Trailing parentheticals on Discogs titles: reissue notes peers often drop, mix names peers often keep.
 const DISCOGS_TRAILING_NOTE = /\s*[([][^)\]]*[)\]]\s*$/;

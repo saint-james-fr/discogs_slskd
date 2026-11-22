@@ -12,6 +12,8 @@ import { importCollection } from "../src/import/upsert-releases.ts";
 import { parseCollectionCsv } from "../src/import/parse-collection-csv.ts";
 import type { ListReleasesResult } from "../src/releases/list-releases.ts";
 import type { ReleaseDetail } from "../src/releases/release-detail.ts";
+import type { Resolution } from "../src/search/resolution.ts";
+import { createFakeDiscogsClient } from "./helpers/fake-discogs.ts";
 
 const FIXTURE_PATH = new URL("./fixtures/collection.csv", import.meta.url);
 const fixtureText = readFileSync(FIXTURE_PATH, "utf8");
@@ -213,6 +215,42 @@ describe("releases API", () => {
 
   it("rejects an unknown status filter", async () => {    const response = await app.inject({ method: "GET", url: "/api/releases?status=nope" });
     expect(response.statusCode).toBe(400);
+  });
+
+  // The panel and the resolution dialog both go through this route to fill a release that has no stored tracklist.
+  it("fetches a release's tracklist once and stores its index entries, not just its plain tracks", async () => {
+    const releaseId = 1690915;
+    const client = createFakeDiscogsClient({
+      tracklists: new Map([
+        [
+          releaseId,
+          [
+            { type_: "heading", position: "", title: "Side A", duration: "" },
+            { type_: "track", position: "A1", title: "One", duration: "" },
+            { type_: "index", position: "", title: "Suite", duration: "", sub_tracks: [{ position: "A2", title: "Part Two" }] },
+          ],
+        ],
+      ]),
+    });
+    const withDiscogs = buildApp(db, { config: { ...config, discogs: { username: "u", token: "t" } }, telemetry: createMemoryTelemetry(), discogsClient: client });
+    await withDiscogs.ready();
+
+    const first = await withDiscogs.inject({ method: "POST", url: `/api/releases/${releaseId}/tracklist` });
+    expect(first.statusCode).toBe(200);
+    expect(first.json<Resolution>().tracklist).toEqual([
+      { position: "A1", title: "One" },
+      { position: "A2", title: "Part Two" },
+    ]);
+
+    // Stored now, so a second open does not spend another Discogs request.
+    await withDiscogs.inject({ method: "POST", url: `/api/releases/${releaseId}/tracklist` });
+    expect(client.fetchReleaseCalls).toEqual([releaseId]);
+    await withDiscogs.close();
+  });
+
+  it("answers 503 for a tracklist when no Discogs token is configured", async () => {
+    const response = await app.inject({ method: "POST", url: "/api/releases/1690915/tracklist" });
+    expect(response.statusCode).toBe(503);
   });
 
   it("rejects out-of-range paging", async () => {

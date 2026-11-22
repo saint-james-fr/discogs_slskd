@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { defaultFreeSpace, type FreeSpaceReader } from "./disk-guard.ts";
@@ -40,7 +40,10 @@ const canStat = (read: FreeSpaceReader, path: string): boolean => read(path) !==
 // statfs answers "is the filesystem registered", not "can this process read it". An SMB share whose session
 // dropped still stats fine while every readdir returns EPERM: the app showed 423 GB free and a healthy status
 // bar while every folder read failed. So a path only counts as reachable when it can actually be listed.
-export type FolderLister = (path: string) => ListResult;
+//
+// Asynchronous on purpose: this runs on the poll tick and on Settings, against a share that may have gone slow, and
+// a synchronous readdir there parks the event loop for as long as the share takes to answer.
+export type FolderLister = (path: string) => Promise<ListResult>;
 
 // Why a listing failed, because the two cases need opposite handling:
 //  - "denied" is EPERM/EACCES. It means *this process* may not look, which says nothing about the share: a
@@ -55,9 +58,9 @@ export type ListResult = { ok: true } | { ok: false; failure: ListFailure };
 const listErrorCode = (error: unknown): string =>
   typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
 
-const realListerDetailed: (path: string) => ListResult = (path) => {
+const realListerDetailed: FolderLister = async (path) => {
   try {
-    readdirSync(path);
+    await readdir(path);
     return { ok: true };
   } catch (error) {
     const code = listErrorCode(error);
@@ -65,18 +68,16 @@ const realListerDetailed: (path: string) => ListResult = (path) => {
   }
 };
 
-const realLister: FolderLister = realListerDetailed;
-
 // The library folder is created on the first finished album, so a missing one is normal and says nothing about the
 // volume. Its parent is what has to be readable. A denial on either is still only a denial.
-const resolvePath = (
+const resolvePath = async (
   read: FreeSpaceReader,
   id: VolumePathId,
   path: string,
   list: FolderLister,
-): ListResult => {
+): Promise<ListResult> => {
   if (path === "") return { ok: true };
-  const direct = list(path);
+  const direct = await list(path);
   if (direct.ok) return direct;
   if (id !== "library") return direct;
   const parent = dirname(path);
@@ -98,7 +99,7 @@ export type ReachabilityOptions = {
   honourInjectedReader?: boolean;
 };
 
-const statLister = (read: FreeSpaceReader): FolderLister => (path) =>
+const statLister = (read: FreeSpaceReader): FolderLister => async (path) =>
   canStat(read, path) ? { ok: true } : { ok: false, failure: "unreadable" };
 
 // The decision, in one place so the rule is auditable:
@@ -109,11 +110,11 @@ const statLister = (read: FreeSpaceReader): FolderLister => (path) =>
 //  - any other failure              → unreadable, a real outage.
 const reachableFrom = (result: ListResult): boolean => result.ok || result.failure === "denied";
 
-export const readVolumeReachability = (
+export const readVolumeReachability = async (
   dirs: VolumePaths,
   read: FreeSpaceReader = defaultFreeSpace,
   options: ReachabilityOptions = {},
-): VolumeReachabilityReport => {
+): Promise<VolumeReachabilityReport> => {
   // Three answers, in order: an explicit lister, then the real filesystem when the caller asked for the probe,
   // then the injected reader. The probe is skipped when the caller drove reachability through its own reader, so
   // a test that says "the volume is down" is not overruled by a readdir of a directory that still exists.
@@ -124,7 +125,7 @@ export const readVolumeReachability = (
   for (const spec of PATH_SPECS) {
     const path = (dirs[spec.key] ?? "").trim();
     if (spec.id === "incomplete" && path === "") continue;
-    const result = resolvePath(read, spec.id, path, list);
+    const result = await resolvePath(read, spec.id, path, list);
     if (!result.ok && result.failure === "denied" && path !== "") {
       // Kept for the diagnostics screen. Deliberately not an outage.
       denials.push({ id: spec.id, path, failure: "denied" });
@@ -155,12 +156,12 @@ export const volumeOutageMessage = (report: VolumeReachabilityReport): string =>
   );
 };
 
-export const requireReachableVolumes = (
+export const requireReachableVolumes = async (
   dirs: VolumePaths,
   read?: FreeSpaceReader,
   options: ReachabilityOptions = {},
-): void => {
-  const report = readVolumeReachability(dirs, read, options);
+): Promise<void> => {
+  const report = await readVolumeReachability(dirs, read, options);
   if (report.ok) return;
   throw new DownloadError(volumeOutageMessage(report), 503);
 };

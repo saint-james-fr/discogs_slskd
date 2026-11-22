@@ -28,7 +28,7 @@ const config: AppConfig = {
 // The orchestrator's shape, read straight from the settings the route writes. The route only needs it to answer
 // with a snapshot, so the engines behind it stay out of this test.
 const fakeOrchestrator = (db: DatabaseSync): AutoHuntOrchestrator => ({
-  snapshot: () => ({
+  snapshot: async () => ({
     ...loadAutoHuntSettings(db),
     counts: { needSearch: 0, searching: 0, needDownload: 0, transferring: 0, diskBlocking: false, pathsBlocking: false },
     scopeTotal: 0,

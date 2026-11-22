@@ -35,6 +35,7 @@ import {
   fetchSettings,
   fetchDiskSpace,
   enrichFromDiscogs,
+  fetchMissingTracklists,
   patchGapScout,
   saveSettings,
   syncFromDiscogs,
@@ -217,9 +218,9 @@ const runImport = async (): Promise<void> => {
 // Discogs: enrichment fills metadata on rows that exist, sync adds rows that do not.
 const discogsNotice = ref<string | null>(null);
 const discogsError = ref<string | null>(null);
-const discogsJob = ref<"enrich" | "sync" | "sync-full" | null>(null);
+const discogsJob = ref<"enrich" | "sync" | "sync-full" | "tracklists" | null>(null);
 
-const runDiscogs = async (job: "enrich" | "sync" | "sync-full"): Promise<void> => {
+const runDiscogs = async (job: "enrich" | "sync" | "sync-full" | "tracklists"): Promise<void> => {
   if (discogsJob.value !== null) return;
   discogsJob.value = job;
   discogsError.value = null;
@@ -228,6 +229,13 @@ const runDiscogs = async (job: "enrich" | "sync" | "sync-full"): Promise<void> =
     if (job === "enrich") {
       const summary = await enrichFromDiscogs();
       discogsNotice.value = `${summary.updated} updated, ${summary.unchanged} already current, over ${summary.pages} page(s).`;
+    } else if (job === "tracklists") {
+      const summary = await fetchMissingTracklists();
+      discogsNotice.value = summary.alreadyRunning
+        ? `Still fetching — ${summary.remaining} left to ask for.`
+        : summary.started === 0
+          ? "Every release already has a tracklist."
+          : `Fetching ${summary.started} in the background, ${summary.remaining} left. Click again when this batch ends.`;
     } else {
       const summary = await syncFromDiscogs(job === "sync-full");
       // The wantlist is part of the same sync, so it is reported in the same line rather than as a second run the
@@ -862,6 +870,13 @@ onUnmounted(stopCoversPoll);
               {{ discogsJob === "enrich" ? "Filling in…" : "Fill in missing details" }}
             </button>
             <p>Fills in genres, styles and cover art. Adds and removes nothing.</p>
+          </div>
+          <div class="action-row">
+            <button type="button" :disabled="discogsJob !== null" @click="runDiscogs('tracklists')">
+              <AppIcon name="music" />
+              {{ discogsJob === "tracklists" ? "Fetching…" : "Fetch missing tracklists" }}
+            </button>
+            <p>Gets the tracklist of releases that never had one. Runs in the background; click again for the next batch.</p>
           </div>
           <p class="muted">Your downloads and hunting progress are never touched.</p>
         </template>

@@ -207,22 +207,22 @@ describe("auto hunt", () => {
     await app.close();
   });
 
-  it("reports phase off, running, then done as the scope empties", () => {
-    expect(orchestrator.snapshot().phase).toBe("off");
+  it("reports phase off, running, then done as the scope empties", async () => {
+    expect((await orchestrator.snapshot()).phase).toBe("off");
     saveAutoHuntSettings(db, { enabled: true, filter: {} });
-    expect(orchestrator.snapshot().phase).toBe("running");
+    expect((await orchestrator.snapshot()).phase).toBe("running");
     saveAutoHuntSettings(db, { enabled: true, filter: { q: "no-such-release-zzz" } });
-    const done = orchestrator.snapshot();
+    const done = await orchestrator.snapshot();
     expect(done.counts.needSearch).toBe(0);
     expect(done.phase).toBe("done");
   });
 
-  it("stays running while a scoped transfer is still in flight", () => {
+  it("stays running while a scoped transfer is still in flight", async () => {
     saveAutoHuntSettings(db, { enabled: true, filter: {} });
     db.prepare("UPDATE releases SET status = 'downloaded'").run();
-    expect(orchestrator.snapshot().phase).toBe("done");
+    expect((await orchestrator.snapshot()).phase).toBe("done");
     db.prepare("UPDATE releases SET status = 'queued' WHERE release_id = (SELECT MIN(release_id) FROM releases)").run();
-    const inFlight = orchestrator.snapshot();
+    const inFlight = await orchestrator.snapshot();
     expect(inFlight.counts.transferring).toBe(1);
     expect(inFlight.phase).toBe("running");
   });

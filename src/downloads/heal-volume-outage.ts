@@ -46,7 +46,7 @@ export const restoreFalseDiskFailures = (deps: DownloadDeps): number[] => {
   return [...touched];
 };
 
-export const healVolumeOutage = (deps: DownloadDeps): void => {
+export const healVolumeOutage = async (deps: DownloadDeps): Promise<void> => {
   const fromRows = restoreFalseDiskFailures(deps);
   const releaseIds = new Set(fromRows);
 
@@ -64,7 +64,7 @@ export const healVolumeOutage = (deps: DownloadDeps): void => {
   for (const { release_id } of inFlight) releaseIds.add(release_id);
 
   for (const releaseId of releaseIds) {
-    reconcileCompletedCopies(deps, releaseId);
-    settleRelease(deps, releaseId);
+    await reconcileCompletedCopies(deps, releaseId);
+    await settleRelease(deps, releaseId);
   }
 };

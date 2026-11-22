@@ -105,6 +105,8 @@ export type DiscogsRelease = {
     position: string;
     title: string;
     duration: string;
+    // Present on an "index" entry that groups real tracks (a suite, a continuous mix).
+    sub_tracks?: { position: string; title: string; duration?: string }[];
   }[];
   // The master most releases belong to: one record, every pressing of it. Absent on a release filed outside one.
   master_id?: number;

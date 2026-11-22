@@ -12,7 +12,7 @@ import { readVolumeReachability } from "../src/downloads/volume-reachability.ts"
 // statfs can block the event loop for hundreds of milliseconds, so the point of the cache is not CPU: it is that
 // a burst of callers in the same few seconds produces one filesystem call, not one each.
 describe("free space caching", () => {
-  it("answers repeated reads for the same path from one call", () => {
+  it("answers repeated reads for the same path from one call", async () => {
     let calls = 0;
     const counting: FreeSpaceReader = () => {
       calls += 1;
@@ -25,7 +25,7 @@ describe("free space caching", () => {
     expect(calls).toBe(1);
   });
 
-  it("caches per path, so two volumes are not confused with each other", () => {
+  it("caches per path, so two volumes are not confused with each other", async () => {
     let calls = 0;
     const counting: FreeSpaceReader = (dir) => {
       calls += 1;
@@ -37,7 +37,7 @@ describe("free space caching", () => {
     expect(calls).toBe(2);
   });
 
-  it("caches a failure too, so a dead volume is not re-probed by every caller in the window", () => {
+  it("caches a failure too, so a dead volume is not re-probed by every caller in the window", async () => {
     let calls = 0;
     const failing: FreeSpaceReader = () => {
       calls += 1;
@@ -50,7 +50,7 @@ describe("free space caching", () => {
   });
 
   // A zero TTL is the "always ask" configuration, which is what a one-shot check wants.
-  it("re-probes once the window has passed", () => {
+  it("re-probes once the window has passed", async () => {
     let calls = 0;
     const counting: FreeSpaceReader = () => {
       calls += 1;
@@ -79,7 +79,7 @@ describe("disk space with a cached reader", () => {
   });
 
   // A reader that blocks (or fails) must not be retried once per caller: the report reuses the answer it just got.
-  it("reports the same numbers for both volumes from one probe each", () => {
+  it("reports the same numbers for both volumes from one probe each", async () => {
     let calls = 0;
     const read: FreeSpaceReader = () => {
       calls += 1;
@@ -91,7 +91,7 @@ describe("disk space with a cached reader", () => {
     expect(calls).toBe(2);
   });
 
-  it("treats an unreadable volume as unknown rather than empty", () => {
+  it("treats an unreadable volume as unknown rather than empty", async () => {
     const read: FreeSpaceReader = () => null;
     const report = readDiskSpace(db, { downloadsDir: join(root, "d"), libraryDir: join(root, "l") }, read);
     expect(report.volumes.every((volume) => volume.freeBytes === null)).toBe(true);
@@ -100,9 +100,9 @@ describe("disk space with a cached reader", () => {
     expect(report.tightest).toBeNull();
   });
 
-  it("reports both paths unreachable when the reader cannot answer", () => {
+  it("reports both paths unreachable when the reader cannot answer", async () => {
     const read: FreeSpaceReader = () => null;
-    const report = readVolumeReachability(
+    const report = await readVolumeReachability(
       { downloadsDir: join(root, "d"), libraryDir: join(root, "l"), incompleteDir: "" },
       read,
     );

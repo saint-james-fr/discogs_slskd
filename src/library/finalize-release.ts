@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
+import { readdir, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { DownloadDeps } from "../downloads/deps.ts";
@@ -80,12 +81,14 @@ const mayIgnoreFsError = (error: unknown): boolean =>
   "code" in error &&
   (error.code === "EPERM" || error.code === "EACCES" || error.code === "EBUSY");
 
-export const removeIfEmpty = (path: string): void => {
+export const removeIfEmpty = async (path: string): Promise<void> => {
   try {
-    if (existsSync(path) && readdirSync(path).length === 0) {
-      rmdirSync(path);
+    if ((await readdir(path)).length === 0) {
+      await rmdir(path);
     }
   } catch (error) {
+    // A folder that is already gone is the outcome the caller wanted, not a failure.
+    if ((error as { code?: string }).code === "ENOENT") return;
     if (mayIgnoreFsError(error)) return;
     throw error;
   }
@@ -103,8 +106,8 @@ const claimedFolders = (db: DownloadDeps["db"], exceptReleaseId: number): Set<st
 
 // Moves every completed file of a release into its library folder. Files already moved by an
 // earlier attempt are skipped, so a failed move can be retried. The caller sets the release status.
-export const finalizeRelease = (deps: DownloadDeps, releaseId: number): FinalizeResult => {
-  const reachability = readVolumeReachability(
+export const finalizeRelease = async (deps: DownloadDeps, releaseId: number): Promise<FinalizeResult> => {
+  const reachability = await readVolumeReachability(
     {
       downloadsDir: deps.downloadsDir,
       libraryDir: deps.libraryDir,
@@ -237,8 +240,8 @@ export const finalizeRelease = (deps: DownloadDeps, releaseId: number): Finalize
   const stagingDirs = new Set(rows.map((row) => row.staging_dir).filter((dir): dir is string => dir !== null));
   for (const stagingDir of stagingDirs) {
     const staging = join(deps.downloadsDir, stagingDir);
-    removeIfEmpty(staging);
-    removeIfEmpty(dirname(staging));
+    await removeIfEmpty(staging);
+    await removeIfEmpty(dirname(staging));
   }
 
   // The batch this flag described is filed.

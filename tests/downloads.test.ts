@@ -260,7 +260,7 @@ describe("downloads from a candidate", () => {
       "INSERT INTO downloads (release_id, candidate_file_id, state, updated_at) VALUES (?, ?, 'queued', '2026-10-20T00:00:00.000Z')",
     ).run(release.releaseId, file?.id ?? 0);
 
-    expect(service.recover()).toBe(1);
+    expect(await service.recover()).toBe(1);
     await service.pollOnce();
     expect(releaseStatus(release.releaseId).status).toBe("failed");
 

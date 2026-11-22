@@ -155,7 +155,7 @@ export const finishEscalationAfterSearch = async (
   const missingRows = missingFailedRows(deps.db, releaseId);
   if (missingRows.length === 0) {
     markEscalationFinished(deps.db, releaseId);
-    settleRelease(deps, releaseId);
+    await settleRelease(deps, releaseId);
     return;
   }
 

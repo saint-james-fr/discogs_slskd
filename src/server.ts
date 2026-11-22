@@ -273,6 +273,7 @@ setImmediate(() => {
       finishStartup();
       emitChange({ kind: "collection" });
       setImmediate(() => {
+        void (async () => {
         try {
           recoverInterruptedWork(db);
           recoverInterruptedBulkWork(db);
@@ -288,7 +289,7 @@ setImmediate(() => {
           void sweepIncompleteGapAutoQueue(gapIncompletePolicyDeps());
           if (batchRunner) reSearchLowQualityDaily(db, batchRunner);
           if (downloadService) {
-            const interrupted = downloadService.recover();
+            const interrupted = await downloadService.recover();
             if (interrupted > 0) {
               console.log(`Marked ${interrupted} interrupted download(s) as failed. They can be retried.`);
             }
@@ -309,6 +310,7 @@ setImmediate(() => {
         } catch (error: unknown) {
           reportError(db, { scope: "system", message: "Deferred work resume failed", error });
         }
+        })();
       });
     } catch (error: unknown) {
       reportError(db, { scope: "system", message: "Deferred startup failed", error });

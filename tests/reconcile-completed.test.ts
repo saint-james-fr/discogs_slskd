@@ -15,7 +15,7 @@ import { settleRelease } from "../src/downloads/settle-release.ts";
 import { looseTrackKeyOf } from "../src/search/track-key.ts";
 
 describe("looseTrackKeyOf", () => {
-  it("treats different track-number styles as the same track", () => {
+  it("treats different track-number styles as the same track", async () => {
     const artist = "Henry Franklin";
     expect(looseTrackKeyOf("folder/01-01 Blue Lights.flac", artist)).toBe(
       looseTrackKeyOf("folder/01 - Blue Lights.flac", artist),
@@ -82,7 +82,7 @@ describe("reconcileCompletedCopies", () => {
     writeFileSync(join(folder, remoteName.split("/").pop() ?? remoteName), "audio");
   };
 
-  it("supersedes a phantom copy when another completed row still has the file on disk", () => {
+  it("supersedes a phantom copy when another completed row still has the file on disk", async () => {
     const goodBatch = "release-1/good";
     const ghostBatch = "release-1/ghost";
     stageFile(goodBatch, "01-01 Blue Lights.flac");
@@ -92,20 +92,20 @@ describe("reconcileCompletedCopies", () => {
     insertDownload(3, 20, ghostBatch, DOWNLOAD_STATE.completed);
     insertDownload(4, 21, ghostBatch, DOWNLOAD_STATE.completed);
 
-    const changed = reconcileCompletedCopies(deps(), 1);
+    const changed = await reconcileCompletedCopies(deps(), 1);
     expect(changed).toBeGreaterThan(0);
     expect((db.prepare("SELECT state FROM downloads WHERE id = 3").get() as { state: string }).state).toBe(
       DOWNLOAD_STATE.superseded,
     );
     db.prepare("UPDATE releases SET status = ?, failure_reason = NULL WHERE release_id = 1").run(RELEASE_STATUS.failed);
-    settleRelease(deps(), 1);
+    await settleRelease(deps(), 1);
     expect((db.prepare("SELECT status FROM releases WHERE release_id = 1").get() as { status: string }).status).toBe(
       RELEASE_STATUS.downloaded,
     );
     expect(existsSync(join(libraryDir, "Henry Franklin - The Skipper At Home", "01-01 Blue Lights.flac"))).toBe(true);
   });
 
-  it("settles when tracks are already filed under library_files but local_path is stale", () => {
+  it("settles when tracks are already filed under library_files but local_path is stale", async () => {
     const album = join(libraryDir, "Henry Franklin - The Skipper At Home");
     mkdirSync(album, { recursive: true });
     const filed = join(album, "01-01 Blue Lights.flac");
@@ -119,7 +119,7 @@ describe("reconcileCompletedCopies", () => {
       "library_move",
     );
 
-    settleRelease(deps(), 1);
+    await settleRelease(deps(), 1);
 
     expect((db.prepare("SELECT status FROM releases WHERE release_id = 1").get() as { status: string }).status).toBe(
       RELEASE_STATUS.downloaded,
@@ -129,18 +129,18 @@ describe("reconcileCompletedCopies", () => {
     );
   });
 
-  it("marks missing files as failed once the grace period has passed", () => {
+  it("marks missing files as failed once the grace period has passed", async () => {
     insertDownload(1, 10, "release-1/missing", DOWNLOAD_STATE.completed);
     const start = Date.now();
     // A network volume can report a file as absent for up to MISSING_FILE_GRACE_MS after slskd says it finished.
     setMissingFileClockForTests(() => start);
-    expect(reconcileCompletedCopies(deps(), 1)).toBe(0);
+    expect(await reconcileCompletedCopies(deps(), 1)).toBe(0);
     expect(
       (db.prepare("SELECT state FROM downloads WHERE id = 1").get() as { state: string }).state,
     ).toBe(DOWNLOAD_STATE.completed);
 
     setMissingFileClockForTests(() => start + 200_000);
-    reconcileCompletedCopies(deps(), 1);
+    await reconcileCompletedCopies(deps(), 1);
     const row = db.prepare("SELECT state, error_message FROM downloads WHERE id = 1").get() as {
       state: string;
       error_message: string;
@@ -149,7 +149,7 @@ describe("reconcileCompletedCopies", () => {
     expect(row.error_message).toContain("not found on disk");
   });
 
-  it("treats a library_files basename as ready without requiring the path to exist on disk", () => {
+  it("treats a library_files basename as ready without requiring the path to exist on disk", async () => {
     insertDownload(1, 10, "release-1/gone", DOWNLOAD_STATE.completed);
     db.prepare("INSERT INTO library_files (path, release_id) VALUES (?, 1)").run(
       "/Volumes/offline/library/Album/01-01 Blue Lights.flac",
@@ -164,7 +164,7 @@ describe("reconcileCompletedCopies", () => {
     ).toBe(true);
   });
 
-  it("skips already-downloaded releases in the poll-time cover pass", () => {
+  it("skips already-downloaded releases in the poll-time cover pass", async () => {
     const goodBatch = "release-1/good";
     const ghostBatch = "release-1/ghost";
     stageFile(goodBatch, "01-01 Blue Lights.flac");

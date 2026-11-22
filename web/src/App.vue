@@ -2572,6 +2572,7 @@ const leaveSetup = async (): Promise<void> => {
     <ReleasePanel
       v-else-if="reviewReleaseId !== null"
       :release-id="reviewReleaseId"
+      :can-fetch-tracklist="discogsConfigured"
       full-page
       @close="closeReview"
       @changed="refreshAll()"

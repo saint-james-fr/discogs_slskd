@@ -42,12 +42,14 @@ export type AutoHuntCounts = {
 export type AutoHuntPhase = "off" | "running" | "paused" | "done";
 
 export type AutoHuntOrchestrator = {
-  snapshot: () => AutoHuntSettings & {
-    counts: AutoHuntCounts;
-    scopeTotal: number;
-    pausedReason: string | null;
-    phase: AutoHuntPhase;
-  };
+  snapshot: () => Promise<
+    AutoHuntSettings & {
+      counts: AutoHuntCounts;
+      scopeTotal: number;
+      pausedReason: string | null;
+      phase: AutoHuntPhase;
+    }
+  >;
   onBoot: () => void;
   onEnabledTurnedOn: () => void;
   onEnabledTurnedOff: () => FlushSearchQueueResult;
@@ -97,8 +99,8 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     return report;
   };
 
-  const volumeHealth = () => {
-    const volumeReport = readVolumeReachability(volumePaths(), deps.freeSpace);
+  const volumeHealth = async () => {
+    const volumeReport = await readVolumeReachability(volumePaths(), deps.freeSpace);
     const diskReport = diskReportCached();
     const guard = loadDiskSpaceSettings(deps.db);
     const pathsBlocking = !volumeReport.ok;
@@ -106,8 +108,8 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     return { volumeReport, pathsBlocking, diskBlocking };
   };
 
-  const isInfrastructureBlocking = (): boolean => {
-    const { pathsBlocking, diskBlocking } = volumeHealth();
+  const isInfrastructureBlocking = async (): Promise<boolean> => {
+    const { pathsBlocking, diskBlocking } = await volumeHealth();
     return pathsBlocking || diskBlocking;
   };
 
@@ -123,10 +125,10 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
         .get(RELEASE_STATUS.search_queued, RELEASE_STATUS.searching) as { n: number }
     ).n;
 
-  const runTopUp = (): void => {
+  const runTopUp = async (): Promise<void> => {
     if (topUpBusy) return;
     const current = settings();
-    if (!current.enabled || isInfrastructureBlocking()) return;
+    if (!current.enabled || (await isInfrastructureBlocking())) return;
     const runner = deps.getRunner();
     if (runner === null) return;
     const waiting = waitingReleases();
@@ -149,10 +151,10 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
     }
   };
 
-  const sweepDownloads = (): void => {
+  const sweepDownloads = async (): Promise<void> => {
     if (sweepBusy) return;
     const current = settings();
-    if (!current.enabled || isInfrastructureBlocking()) return;
+    if (!current.enabled || (await isInfrastructureBlocking())) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
     const ids = selectIdsForDownloadStatuses(deps.db, scopeFilter(current), MAX_BATCH_CHUNK);
@@ -188,8 +190,8 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       });
   };
 
-  const tryDownloadOne = (releaseId: number): void => {
-    if (!settings().enabled || isInfrastructureBlocking()) return;
+  const tryDownloadOne = async (releaseId: number): Promise<void> => {
+    if (!settings().enabled || (await isInfrastructureBlocking())) return;
     const downloads = deps.getDownloads();
     if (downloads === null) return;
     void queueBestCandidates(deps.db, downloads, [releaseId])
@@ -211,11 +213,11 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
   };
 
   return {
-    snapshot: () => {
+    snapshot: async () => {
       const current = settings();
       const { where, params } = selectionWhere(scopeFilter(current));
       const scopeTotal = (deps.db.prepare(`SELECT COUNT(*) AS n FROM releases ${where}`).get(...params) as { n: number }).n;
-      const { volumeReport, pathsBlocking, diskBlocking } = volumeHealth();
+      const { volumeReport, pathsBlocking, diskBlocking } = await volumeHealth();
       const pausedReason =
         !current.enabled
           ? null
@@ -292,8 +294,8 @@ export const createAutoHuntOrchestrator = (deps: AutoHuntDeps): AutoHuntOrchestr
       sweepDownloads();
     },
 
-    onDownloadPollTick: () => {
-      const blocking = isInfrastructureBlocking();
+    onDownloadPollTick: async () => {
+      const blocking = await isInfrastructureBlocking();
       if (infrastructureWasBlocking && !blocking) {
         sweepDownloads();
         runTopUp();

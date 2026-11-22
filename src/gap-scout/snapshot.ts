@@ -21,7 +21,7 @@ export type GapScoutSnapshot = GapScoutSettings & {
   activityLabel: string | null;
 };
 
-export const gapScoutSnapshot = (db: DatabaseSync, volumePaths: VolumePaths): GapScoutSnapshot => {
+export const gapScoutSnapshot = async (db: DatabaseSync, volumePaths: VolumePaths): Promise<GapScoutSnapshot> => {
   const settings = loadGapScoutSettings(db);
   const backlog = incompleteAlbumReleaseIds(db);
   let fullyReadyCount = 0;
@@ -29,7 +29,7 @@ export const gapScoutSnapshot = (db: DatabaseSync, volumePaths: VolumePaths): Ga
     const readiness = gapReadinessOf(db, releaseId);
     if (readiness?.fullyReady === true) fullyReadyCount += 1;
   }
-  const volume = readVolumeReachability(volumePaths);
+  const volume = await readVolumeReachability(volumePaths);
   const pausedReason = !volume.ok
     ? volumeOutageMessage(volume)
     : canStartBackgroundSearch(db)

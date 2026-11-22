@@ -1,4 +1,4 @@
-import { readdirSync, unlinkSync } from "node:fs";
+import { readdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -36,15 +36,17 @@ const markSuperseded = (deps: DownloadDeps, downloadId: number, releaseId: numbe
 //
 // The root check is cached: a supersede happens on a poll tick, and statting a wedged share per supersede is the
 // same class of stall as the poll's own. The walk itself is unavoidable (the remote path's subfolders are only
-// known to slskd), but it stops at the first match rather than visiting the whole tree.
-const removePartial = (incompleteDir: string | undefined, username: string, fileName: string): void => {
+// known to slskd), but it stops at the first match rather than visiting the whole tree. Asynchronous because a
+// recursive walk of a network share is seconds of blocking when the share is slow, and the poll runs on the same
+// thread as every HTTP request.
+const removePartial = async (incompleteDir: string | undefined, username: string, fileName: string): Promise<void> => {
   if (incompleteDir === undefined || incompleteDir === "") return;
   if (username === "" || username === "." || username === ".." || /[\\/]/.test(username)) return;
   const root = join(incompleteDir, username);
   if (!defaultPathExists(root)) return;
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (entry.isFile() && entry.name === fileName) {
-      unlinkSync(join(entry.parentPath, entry.name));
+      await unlink(join(entry.parentPath, entry.name));
       return;
     }
   }
@@ -100,7 +102,7 @@ const cancelLoser = async (
     if (!(error instanceof SlskdError && error.status === 404)) return;
   }
   try {
-    removePartial(deps.incompleteDir, loser.username, loser.fileName);
+    await removePartial(deps.incompleteDir, loser.username, loser.fileName);
   } catch {
     // The partial stays on disk. The row is still superseded: the file is not part of the library.
   }
@@ -188,7 +190,7 @@ export const coverFailedRows = (deps: DownloadDeps): void => {
 };
 
 // Superseded copies that are still on disk are removed here, on every poll, until the removal succeeds.
-export const removeSupersededFiles = (deps: DownloadDeps): void => {
+export const removeSupersededFiles = async (deps: DownloadDeps): Promise<void> => {
   const rows = deps.db
     .prepare(
       `SELECT d.staging_dir, cf.remote_filename
@@ -201,9 +203,9 @@ export const removeSupersededFiles = (deps: DownloadDeps): void => {
     const file = join(staging, baseNameOf(row.remote_filename));
     if (!defaultPathExists(file)) continue;
     try {
-      unlinkSync(file);
-      removeIfEmpty(staging);
-      removeIfEmpty(dirname(staging));
+      await unlink(file);
+      await removeIfEmpty(staging);
+      await removeIfEmpty(dirname(staging));
     } catch {
       // Retried on the next poll.
     }

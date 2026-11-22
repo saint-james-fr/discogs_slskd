@@ -162,17 +162,50 @@ describe("coverTracklist", () => {
     expect(covered.map((track) => track.covered)).toEqual([true, true]);
   });
 
-  it("drops headings and index entries, which are sections rather than tracks", () => {
+  it("drops headings, which are section titles rather than tracks", () => {
     expect(
       tracklistOf({
         id: 1,
         tracklist: [
           { type_: "heading", position: "", title: "Side A", duration: "" },
           { type_: "track", position: "A1", title: "One", duration: "3:00" },
-          { type_: "index", position: "", title: "Suite", duration: "" },
         ],
       }),
     ).toEqual([{ position: "A1", title: "One" }]);
+  });
+
+  it("keeps an index entry's nested tracks, so a suite is not a lost tracklist", () => {
+    expect(
+      tracklistOf({
+        id: 1,
+        tracklist: [
+          {
+            type_: "index",
+            position: "",
+            title: "Suite",
+            duration: "",
+            sub_tracks: [
+              { position: "1", title: "Part One" },
+              { position: "2", title: "Part Two" },
+            ],
+          },
+          { type_: "track", position: "B1", title: "Last", duration: "" },
+        ],
+      }),
+    ).toEqual([
+      { position: "1", title: "Part One" },
+      { position: "2", title: "Part Two" },
+      { position: "B1", title: "Last" },
+    ]);
+  });
+
+  it("keeps an index entry that has no nested tracks as a track of its own", () => {
+    expect(
+      tracklistOf({
+        id: 1,
+        tracklist: [{ type_: "index", position: "1", title: "Continuous Mix", duration: "1:02:00" }],
+      }),
+    ).toEqual([{ position: "1", title: "Continuous Mix" }]);
   });
 });
 

@@ -231,14 +231,14 @@ export const pollDownloads = async (deps: DownloadDeps, options: PollDownloadsOp
   await expireStaleTransfers(deps);
   if (!pathsOffline) {
     await resolveHedgePairs(deps);
-    removeSupersededFiles(deps);
+    await removeSupersededFiles(deps);
     coverFailedRows(deps);
     const healedReleases = coverCompletedRows(deps);
     for (const releaseId of healedReleases) {
       const row = deps.db.prepare("SELECT status FROM releases WHERE release_id = ?").get(releaseId) as
         | { status: string }
         | undefined;
-      if (row?.status === "failed") settleRelease(deps, releaseId);
+      if (row?.status === "failed") await settleRelease(deps, releaseId);
     }
     await startHedges(deps);
   }
@@ -249,7 +249,7 @@ export const pollDownloads = async (deps: DownloadDeps, options: PollDownloadsOp
     .prepare("SELECT release_id FROM releases WHERE status IN ('queued', 'downloading')")
     .all() as { release_id: number }[];
   for (const release of inProgress) {
-    settleRelease(deps, release.release_id);
+    await settleRelease(deps, release.release_id);
     await failOverRelease(deps, release.release_id);
     // A release that just finished gets its cover inside the audio files. Not awaited: ffmpeg copies each file,
     // and art is a nicety rather than a reason to hold up the poll.

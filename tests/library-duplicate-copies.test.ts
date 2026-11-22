@@ -37,7 +37,7 @@ const insertCandidate = (db: DatabaseSync, candidateId: number, releaseId: numbe
 };
 
 describe("libraryStemOf", () => {
-  it("reads a copy marker, a number style and a mix note as the same track", () => {
+  it("reads a copy marker, a number style and a mix note as the same track", async () => {
     const base = libraryStemOf("01 - Free Will.flac", ARTIST);
     expect(libraryStemOf("01 - Free Will (3).flac", ARTIST)).toBe(base);
     expect(libraryStemOf("1-01 - Free Will.flac", ARTIST)).toBe(base);
@@ -47,7 +47,7 @@ describe("libraryStemOf", () => {
     expect(looseTrackKeyOf("1-01 Listen.mp3", "Leon Lowman")).toBe("listen");
   });
 
-  it("strips the copy marker before the note, so a named take still pairs with its copy", () => {
+  it("strips the copy marker before the note, so a named take still pairs with its copy", async () => {
     // The real pair that survived a cleanup: the marker sits after the note, so it has to come off first and the
     // note after, or "alt take 1" never equals "alt take".
     const plain = libraryStemOf("13 - Free Will (Alt Take 1).flac", ARTIST);
@@ -115,70 +115,70 @@ describe("finalizeRelease does not add a second copy of a track", () => {
 
   const trackNames = (): string[] => readdirSync(join(libraryDir, `${ARTIST} - ${ALBUM}`)).sort();
 
-  it("files a track once when the same download is retried three times", () => {
+  it("files a track once when the same download is retried three times", async () => {
     stage("a", "01 - Free Will.flac");
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, reused: 0, covered: 0 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, reused: 0, covered: 0 });
     // Each later attempt is its own completed download of the same file: the first finalize cleared the row.
     stage("b", "01 - Free Will.flac");
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
     stage("c", "01 - Free Will.flac");
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
 
     expect(trackNames()).toEqual(["01 - Free Will.flac"]);
   });
 
-  it("keeps one file when a later attempt files it under another name", () => {
+  it("keeps one file when a later attempt files it under another name", async () => {
     stage("a", "01 - Free Will.flac");
-    finalizeRelease(deps(), 1);
+    await finalizeRelease(deps(), 1);
     // Another peer names the same track differently, and even carries a copy marker of its own.
     stage("b", "01 Free Will (2).flac");
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
 
     expect(trackNames()).toEqual(["01 - Free Will.flac"]);
     // The staged copy is gone, not left behind in the downloads folder.
     expect(existsSync(join(downloadsDir, "release-1", "b", "01 Free Will (2).flac"))).toBe(false);
   });
 
-  it("writes one file for two rows of the same track in one finalize", () => {
+  it("writes one file for two rows of the same track in one finalize", async () => {
     // A hedge and a failover can both be completed for one track.
     stage("a", "01 - Free Will.flac");
     stage("b", "01 - Free Will (2).flac");
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, covered: 1 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, covered: 1 });
 
     expect(trackNames()).toEqual(["01 - Free Will.flac"]);
   });
 
-  it("keeps a second format of the same track", () => {
+  it("keeps a second format of the same track", async () => {
     stage("a", "01 - Free Will.flac", BYTES);
-    finalizeRelease(deps(), 1);
+    await finalizeRelease(deps(), 1);
 
     // Same track in another format: a different track key, so the user keeps both formats.
     stage("c", "01 - Free Will.mp3", BYTES * 3);
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 1 });
 
     expect(trackNames()).toEqual(["01 - Free Will.flac", "01 - Free Will.mp3"]);
   });
 
-  it("reuses the file for the same name even when the bytes differ, because tagging changes the bytes", () => {
+  it("reuses the file for the same name even when the bytes differ, because tagging changes the bytes", async () => {
     stage("a", "01 - Free Will.flac", BYTES);
-    finalizeRelease(deps(), 1);
+    await finalizeRelease(deps(), 1);
 
     // This app rewrites files after download (tags, embedded cover), so a re-download's declared size no longer
     // matches what is on disk. Treating that as "a different track" is what produced the " (2)" copies.
     stage("b", "01 - Free Will.flac", BYTES * 2);
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 0, reused: 1 });
 
     expect(trackNames()).toEqual(["01 - Free Will.flac"]);
   });
 
-  it("files a second source beside the first copy without overwriting it", () => {
+  it("files a second source beside the first copy without overwriting it", async () => {
     stage("a", "01 - Free Will.flac", BYTES);
-    finalizeRelease(deps(), 1);
+    await finalizeRelease(deps(), 1);
 
     // The user asked for another source of a release already in the library: its copies get numbered names.
     stage("b", "01 - Free Will.flac", BYTES * 2);
     db.prepare("UPDATE releases SET adding_second_source = 1 WHERE release_id = 1").run();
-    expect(finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, reused: 0, covered: 0 });
+    expect(await finalizeRelease(deps(), 1)).toMatchObject({ moved: 1, reused: 0, covered: 0 });
 
     // The numbered name is new, so it is moved into, not mistaken for a copy of the plain one.
     expect(trackNames()).toEqual(["01 - Free Will (2).flac", "01 - Free Will.flac"]);
@@ -228,11 +228,11 @@ describe("reconcileCompletedCopies sees a filed track under another name", () =>
     ).run(id, 900 + id, `release-1/${id}`);
   };
 
-  it("supersedes a copy whose file name differs from the one already filed", () => {
+  it("supersedes a copy whose file name differs from the one already filed", async () => {
     completedRow(1, "dir/a/01 - Free Will.flac", 1000);
     completedRow(2, "dir/b/01 Free Will (2).flac", 1000);
 
-    const changed = reconcileCompletedCopies(deps(), 1);
+    const changed = await reconcileCompletedCopies(deps(), 1);
 
     expect(changed).toBeGreaterThan(0);
     expect((db.prepare("SELECT state FROM downloads WHERE id = 2").get() as { state: string }).state).toBe("superseded");

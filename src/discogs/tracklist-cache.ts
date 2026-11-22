@@ -58,26 +58,52 @@ export const resolveTracklist = async (
 // reads from stacking the same release behind itself. Errors are swallowed per release, so one bad id cannot stop
 // the rest and no read path throws.
 const fetching = new Set<number>();
+// One backfill at a time. The guard above is per release, so a second click used to start a second walk over a
+// different slice: two concurrent streams against one 60-requests-a-minute budget, which trips 429 and stalls both.
+let backfillRunning = false;
+
+export const backfillRunningNow = (): boolean => backfillRunning;
 
 export const fetchTracklistsInBackground = (db: DatabaseSync, client: DiscogsClient, releaseIds: number[]): void => {
+  if (backfillRunning) return;
   const wanted = releaseIds.filter((releaseId) => !fetching.has(releaseId));
   if (wanted.length === 0) return;
-  for (const releaseId of wanted) fetching.add(releaseId);
-  const run = async (): Promise<void> => {
-    for (const releaseId of wanted) {
-      try {
-        await resolveTracklist(db, client, releaseId);
-      } catch (error) {
-        reportError(db, {
-          scope: "system",
-          message: `Could not fetch the Discogs tracklist of release ${releaseId}`,
-          error,
-          releaseId,
-        });
-      } finally {
-        fetching.delete(releaseId);
-      }
+  backfillRunning = true;
+  void fetchInOrder(db, client, wanted, fetching).finally(() => {
+    backfillRunning = false;
+  });
+};
+
+// Every release that was never asked. A release opened before this ran has a stored tracklist, so the panel's
+// on-open fetch handles the rest; this covers the shelf nobody clicks into.
+export const TRACKLIST_BACKFILL_BATCH = 200;
+
+export const releasesWithoutTracklist = (db: DatabaseSync): number[] =>
+  (
+    db.prepare("SELECT release_id AS releaseId FROM releases WHERE tracklist IS NULL ORDER BY release_id").all() as {
+      releaseId: number;
+    }[]
+  ).map((row) => row.releaseId);
+
+const fetchInOrder = async (
+  db: DatabaseSync,
+  client: DiscogsClient,
+  releaseIds: readonly number[],
+  inFlight: Set<number>,
+): Promise<void> => {
+  for (const releaseId of releaseIds) {
+    inFlight.add(releaseId);
+    try {
+      await resolveTracklist(db, client, releaseId);
+    } catch (error) {
+      reportError(db, {
+        scope: "system",
+        message: `Could not fetch the Discogs tracklist of release ${releaseId}`,
+        error,
+        releaseId,
+      });
+    } finally {
+      inFlight.delete(releaseId);
     }
-  };
-  void run();
+  }
 };
