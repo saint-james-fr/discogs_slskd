@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relink library — darksoulseek</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f7f7f5;
+        --panel: #ffffff;
+        --ink: #171717;
+        --muted: #6b6b66;
+        --line: #e3e3df;
+        --accent: #2f6f4e;
+        --accent-soft: #e7f2ec;
+        --warn: #8a5a00;
+        --warn-soft: #fbf0d9;
+        --bad: #a13d32;
+        --bad-soft: #f8e6e3;
+        --shadow: 0 1px 2px rgb(0 0 0 / 6%);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131312;
+          --panel: #1c1c1a;
+          --ink: #ecece7;
+          --muted: #a3a39b;
+          --line: #33332f;
+          --accent: #7fc3a1;
+          --accent-soft: #1e3027;
+          --warn: #e0b463;
+          --warn-soft: #33280f;
+          --bad: #e08b80;
+          --bad-soft: #351d1a;
+          --shadow: none;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); }
+      header {
+        position: sticky; top: 0; z-index: 2; background: var(--bg);
+        border-bottom: 1px solid var(--line); padding: 14px 20px 10px;
+      }
+      h1 { margin: 0 0 2px; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+      .sub { color: var(--muted); font-size: 12px; }
+      .sub code { font-size: 11px; }
+      main { max-width: 1180px; margin: 0 auto; padding: 16px 20px 80px; }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 6px; }
+      .filters { display: flex; flex-wrap: wrap; gap: 4px; }
+      button, .filters button {
+        font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 7px; padding: 5px 10px; cursor: pointer; box-shadow: var(--shadow);
+      }
+      button:hover { border-color: var(--muted); }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+      button.danger { color: var(--bad); border-color: var(--bad); }
+      button:disabled { opacity: 0.45; cursor: default; }
+      .filters button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+      .spacer { flex: 1; }
+      .note { color: var(--muted); font-size: 12px; margin: 4px 0 14px; }
+      .banner { margin: 10px 0; padding: 8px 10px; border-radius: 7px; font-size: 13px; white-space: pre-wrap; }
+      .banner.ok { background: var(--accent-soft); color: var(--accent); }
+      .banner.err { background: var(--bad-soft); color: var(--bad); }
+      .banner.warn { background: var(--warn-soft); color: var(--warn); }
+      .release { margin: 18px 0 8px; }
+      .release h2 { font-size: 14px; margin: 0 0 1px; font-weight: 650; }
+      .release .meta { color: var(--muted); font-size: 12px; }
+      .folders { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+      .chip { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; }
+      .row {
+        display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(260px, 1.4fr) auto;
+        gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 9px; padding: 9px 11px; margin: 6px 0; box-shadow: var(--shadow);
+      }
+      .row.skipped { opacity: 0.55; }
+      .row.applied { border-color: var(--accent); }
+      .pos { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+      .track { font-weight: 550; }
+      .old { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      select {
+        width: 100%; font: inherit; font-size: 12px; color: inherit; background: var(--bg);
+        border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px;
+      }
+      .actions { display: flex; gap: 5px; align-items: center; }
+      .actions button { padding: 4px 8px; font-size: 12px; }
+      .badge { font-size: 11px; border-radius: 99px; padding: 2px 7px; white-space: nowrap; }
+      .badge.good { background: var(--accent-soft); color: var(--accent); }
+      .badge.warn { background: var(--warn-soft); color: var(--warn); }
+      .badge.bad { background: var(--bad-soft); color: var(--bad); }
+      .badge.mute { background: var(--line); color: var(--muted); }
+      .empty { color: var(--muted); padding: 30px; text-align: center; }
+      @media (max-width: 760px) {
+        .row { grid-template-columns: 1fr; }
+        .actions { justify-content: flex-end; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Relink library</h1>
+      <div class="sub" id="sub">Loading…</div>
+    </header>
+    <main>
+      <div class="toolbar">
+        <div class="filters" id="filters"></div>
+        <span class="spacer"></span>
+        <button id="accept-suggested" title="Accept every row with a high-confidence proposal">Accept suggested</button>
+        <button id="apply" class="primary" title="Write the accepted paths to the store">Apply accepted</button>
+        <a href="/api/report" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--muted)">read-only report</a>
+      </div>
+      <p class="note">
+        Nothing is written until <strong>Apply</strong>. Every Accept/Skip is saved immediately, so you can close
+        this tab and come back. The old path comes from the backup; the store is only written on Apply.
+      </p>
+      <div id="banner" class="banner" hidden></div>
+      <div id="list"></div>
+    </main>
+    <script>
+      const list = document.getElementById("list");
+      const sub = document.getElementById("sub");
+      const filters = document.getElementById("filters");
+      const banner = document.getElementById("banner");
+      let state = null;
+      let filter = "all";
+
+      const esc = (value) =>
+        String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+      const rel = (path) => {
+        if (!state || !path) return "";
+        const prefix = state.library.endsWith("/") ? state.library : state.library + "/";
+        return path.startsWith(prefix) ? path.slice(prefix.length) : path;
+      };
+      const short = (path, n = 64) => {
+        const value = rel(path);
+        return value.length > n ? "…" + value.slice(-(n - 1)) : value;
+      };
+
+      function showBanner(text, tone = "ok") {
+        banner.textContent = text;
+        banner.className = "banner " + tone;
+        banner.hidden = false;
+      }
+      function hideBanner() { banner.hidden = true; }
+
+      async function request(url, body) {
+        const response = await fetch(url, {
+          method: body === undefined ? "GET" : "POST",
+          headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || response.statusText);
+        return payload;
+      }
+
+      function rowState(row) {
+        if (row.applied) return "applied";
+        if (row.decision?.action === "skip") return "skipped";
+        if (row.decision?.action === "accept") return "accepted";
+        if (row.suggested) return "suggested";
+        if (row.candidates.some((candidate) => candidate.claimed_by && candidate.file_score >= 0.85)) return "claimed";
+        if (row.candidates.length) return "choice";
+        return "none";
+      }
+
+      function visible(row) {
+        const status = rowState(row);
+        if (filter === "all") return true;
+        if (filter === "suggested") return status === "suggested";
+        if (filter === "choice") return status === "choice";
+        if (filter === "claimed") return status === "claimed";
+        if (filter === "none") return status === "none";
+        if (filter === "decided") return status === "accepted" || status === "skipped" || status === "applied";
+        if (filter === "accepted") return status === "accepted";
+        return true;
+      }
+
+      function optionLabel(candidate) {
+        const quality = candidate.lossless ? "lossless" : "lossy";
+        const claimed = candidate.claimed_by
+          ? ` · ALREADY FILED by ${candidate.claimed_by.release_id}/${candidate.claimed_by.position}`
+          : "";
+        return `${candidate.score.toFixed(2)} · ${quality} · ${short(candidate.path, 72)}${claimed}`;
+      }
+
+      function renderFilters(counts) {
+        const choices = [
+          ["all", `All ${counts.total}`],
+          ["suggested", `Suggested ${counts.suggested}`],
+          ["choice", `Needs a choice ${Math.max(0, counts.with_candidates - counts.suggested)}`],
+          ["claimed", `Already filed ${counts.claimed}`],
+          ["none", `No candidate ${counts.no_candidate}`],
+          ["accepted", `Accepted ${counts.accepted}`],
+          ["decided", `Decided ${counts.decided}`],
+        ];
+        filters.innerHTML = choices
+          .map(([key, label]) =>
+            `<button data-filter="${key}" aria-pressed="${filter === key ? "true" : "false"}">${esc(label)}</button>`)
+          .join("");
+        for (const button of filters.querySelectorAll("button")) {
+          button.onclick = () => { filter = button.dataset.filter; render(); };
+        }
+      }
+
+      function renderSelect(row) {
+        const chosen = row.decision?.action === "accept" ? row.decision.path : row.suggested || "";
+        const candidates = [...row.candidates];
+        if (chosen && !candidates.some((candidate) => candidate.path === chosen)) {
+          candidates.unshift({ path: chosen, score: null, lossless: null, label: "manual path" });
+        }
+        const options = candidates
+          .map((candidate) => {
+            const label = candidate.score === null
+              ? `manual · ${short(candidate.path, 72)}`
+              : optionLabel(candidate);
+            const disabled = candidate.claimed_by ? "disabled" : "";
+            return `<option value="${esc(candidate.path)}" ${candidate.path === chosen ? "selected" : ""} ${disabled}>${esc(label)}</option>`;
+          })
+          .join("");
+        return `<select aria-label="file for ${esc(row.title)}">
+          <option value="" ${chosen ? "" : "selected"}>— pick a file —</option>
+          ${options}
+          <option value="__other__">Other path…</option>
+        </select>`;
+      }
+
+      function renderRow(row) {
+        const status = rowState(row);
+        const badge = {
+          applied: '<span class="badge good">applied</span>',
+          accepted: '<span class="badge good">accepted</span>',
+          skipped: '<span class="badge mute">skipped</span>',
+          suggested: '<span class="badge good">suggested</span>',
+          choice: '<span class="badge warn">compare</span>',
+          claimed: '<span class="badge warn">already filed</span>',
+          none: '<span class="badge bad">no candidate</span>',
+        }[status];
+        return `<div class="row ${status}" data-key="${esc(row.key)}">
+          <div>
+            <div class="track"><span class="pos">${esc(row.position)}</span>${esc(row.title)}</div>
+            <div class="old" title="${esc(row.old_path)}">old: ${esc(row.old_name)}</div>
+            ${(() => {
+              const claimed = row.candidates.find((candidate) => candidate.claimed_by && candidate.file_score >= 0.85);
+              return claimed
+                ? `<div class="old">already filed by ${esc(claimed.claimed_by.release_id)} / ${esc(claimed.claimed_by.position)} — duplicate track? do not relink</div>`
+                : "";
+            })()}
+          </div>
+          <div>${renderSelect(row)}</div>
+          <div class="actions">
+            ${badge}
+            <button data-act="accept">Accept</button>
+            <button data-act="skip" ${row.applied ? "disabled" : ""}>Skip</button>
+          </div>
+        </div>`;
+      }
+
+      function render() {
+        if (!state) return;
+        const counts = state.counts;
+        sub.innerHTML = `${counts.total} tracks · ${counts.releases} releases · accepted ${counts.accepted} · skipped ${counts.skipped} · applied ${counts.applied} · already filed ${counts.claimed} · <code>${esc(state.db)}</code>`;
+        document.getElementById("apply").textContent = `Apply accepted (${counts.accepted})`;
+        document.getElementById("apply").disabled = counts.accepted === 0;
+        renderFilters(counts);
+
+        const groups = new Map();
+        for (const row of state.rows) {
+          if (!visible(row)) continue;
+          if (!groups.has(row.release_id)) groups.set(row.release_id, []);
+          groups.get(row.release_id).push(row);
+        }
+        if (groups.size === 0) {
+          list.innerHTML = '<div class="empty">Nothing in this filter.</div>';
+          return;
+        }
+        const parts = [];
+        for (const [, rows] of groups) {
+          const first = rows[0];
+          const folders = (first.folder_candidates || [])
+            .map((folder) => `<span class="chip">${esc(folder.folder)} · ${folder.score.toFixed(2)}</span>`)
+            .join("");
+          parts.push(`<section class="release">
+            <h2>${esc(first.artist)} — ${esc(first.album)}</h2>
+            <div class="meta">release ${first.release_id} · ${rows.length} track${rows.length === 1 ? "" : "s"} · ${first.hunt}</div>
+            <div class="folders">${folders}</div>
+            ${rows.map(renderRow).join("")}
+          </section>`);
+        }
+        list.innerHTML = parts.join("");
+
+        for (const node of list.querySelectorAll(".row")) {
+          const key = node.dataset.key;
+          const row = state.rows.find((item) => item.key === key);
+          if (!row) continue;
+          node.querySelector('[data-act="accept"]').onclick = () => accept(node, row);
+          node.querySelector('[data-act="skip"]').onclick = () => skip(node, row);
+        }
+      }
+
+      async function accept(node, row) {
+        hideBanner();
+        const select = node.querySelector("select");
+        let path = select.value;
+        if (path === "__other__") {
+          path = prompt("Full path of the file to relink:", row.suggested || row.old_path);
+          if (!path) { select.value = row.decision?.path || row.suggested || ""; return; }
+        }
+        if (!path) { showBanner("Pick a file first, or use Skip.", "warn"); return; }
+        try {
+          state = await request("/api/decision", { key: row.key, action: "accept", path });
+          render();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      }
+
+      async function skip(node, row) {
+        hideBanner();
+        try {
+          state = await request("/api/decision", { key: row.key, action: "skip" });
+          render();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      }
+
+      document.getElementById("accept-suggested").onclick = async () => {
+        if (!confirm("Accept every suggested row? You can still skip individual rows afterwards.")) return;
+        try {
+          state = await request("/api/accept-suggested", {});
+          showBanner("Suggestions accepted. Review the accepted rows, then Apply.", "ok");
+          render();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      };
+
+      document.getElementById("apply").onclick = async () => {
+        if (!confirm(`Write ${state.counts.accepted} relink(s) to the store?\n\nThis only updates track paths and the release counters; it does not move files. A backup is taken first.`)) return;
+        try {
+          const result = await request("/api/apply", { confirm: true });
+          showBanner(
+            `Applied ${result.updated} relink(s).` +
+              (result.backup ? `\nBackup: ${result.backup}` : "") +
+              (result.integrity ? `\nintegrity_check: ${result.integrity}` : "") +
+              (result.errors?.length ? `\n${result.errors.length} row(s) refused:\n${result.errors.join("\n")}` : ""),
+            result.errors?.length ? "warn" : "ok",
+          );
+          state = await request("/api/state");
+          render();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      };
+
+      (async () => {
+        try {
+          state = await request("/api/state");
+          render();
+        } catch (error) {
+          sub.textContent = "Could not load the report.";
+          showBanner(String(error.message || error), "err");
+        }
+      })();
+    </script>
+  </body>
+</html>
