@@ -22,6 +22,12 @@ describe("auto page text", () => {
     );
   });
 
+  it("says a window ending at midnight as 24:00, not backwards", () => {
+    expect(windowLine(schedule({ startMinute: 22 * 60, endMinute: 0 }))).toBe(
+      "Automation runs 22:00–24:00, every day.",
+    );
+  });
+
   it("treats equal ends as the whole day", () => {
     expect(windowLine(schedule({ startMinute: 0, endMinute: 0 }))).toBe(
       "Automation runs all day, every day.",

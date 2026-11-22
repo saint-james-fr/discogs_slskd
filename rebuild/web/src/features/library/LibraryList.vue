@@ -255,16 +255,13 @@ const summary = computed((): SummaryCell[] => {
   }
   const of = (status: (typeof STATUSES)[number]) =>
     current.facets.statuses.find((facet) => facet.value === status)?.count ?? 0;
-  const wantlist = current.facets.scopes.find((facet) => facet.value === "wantlist")?.count ?? 0;
   const cells: SummaryCell[] = [
     { label: "Records", value: current.total, icon: "library", tone: "accent" },
-    { label: "In library", value: of("complete"), icon: "album", tone: "ok" },
+    // "In library" is the tab's word for the complete status, which a release keeps while a few tracks are still
+    // missing, so the strip says what it counts instead.
+    { label: "Complete", value: of("complete"), icon: "album", tone: "ok" },
     { label: "Never hunted", value: of("not_hunted"), icon: "search", tone: "warn" },
   ];
-  // On the Collection, how many are wanted is worth a cell of its own and is a link to that list.
-  if (props.fixedScope === "collection" && wantlist > 0) {
-    cells.push({ label: "On your wantlist", value: wantlist, icon: "bookmark", to: { name: "wantlist" } });
-  }
   return cells;
 });
 

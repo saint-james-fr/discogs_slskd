@@ -398,6 +398,7 @@ const huntLine = computed(() => {
             <form class="repick-form" @submit.prevent="searchAlternatives.mutate()">
               <UiTextField
                 v-model="alternativesFor"
+                class="words"
                 label="Artist and title"
                 size="sm"
                 placeholder="Broadcast Work and Non Work"
@@ -613,6 +614,11 @@ const huntLine = computed(() => {
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-sm);
+}
+
+/* The words fill the panel's width, so Search and Cancel sit at its right edge rather than under the search box. */
+.words {
+  flex: 1 1 240px;
 }
 
 .alternatives {

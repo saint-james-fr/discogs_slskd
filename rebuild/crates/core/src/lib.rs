@@ -5,6 +5,7 @@ pub mod auto_hunt;
 pub mod clock;
 pub mod collection;
 pub mod connections;
+pub mod crypto;
 pub mod danger;
 pub mod diagnostics;
 pub mod doctor;

@@ -31,7 +31,7 @@ pub use self::spec::{
     BUNDLED_PORTS, LISTEN_PORT, Ports, SidecarSpec, SoulseekAccount, refused_folders,
 };
 pub use self::state::{EngineState, Missing, Severity, StatusLine};
-pub use self::supervisor::{run_engine, run_plan};
+pub use self::supervisor::{run_engine, run_plan, set_startup_grace};
 #[cfg(unix)]
 use crate::clock::Clock;
 

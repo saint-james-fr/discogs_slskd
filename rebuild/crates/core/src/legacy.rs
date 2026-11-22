@@ -16,10 +16,17 @@ use std::path::Path;
 
 use domain::{Catalog, DiscogsId, Position, ReleaseId, Scope, Timestamp};
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::settings::{Change, onboarding_done_change, soulseek_username_change};
 use crate::store::StoreError;
+
+pub mod env;
+
+pub use env::{
+    folders_from_env, legacy_env_path, legacy_folder, legacy_secret, parse_env,
+    read_legacy_account, read_legacy_discogs_token, secrets_from_env, soulseek_username_from_env,
+};
 
 /// What an import did, so the caller can tell the user rather than guessing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -55,6 +62,9 @@ pub struct LegacyRelease {
     /// Set when the release is on the wantlist; the date Discogs recorded.
     pub wanted_at: Option<Timestamp>,
     pub status: String,
+    /// The real tracklist, when the old app fetched one: positions and titles Discogs owns. Empty when it never did.
+    /// Preferred over the file names, which only say what a file is called, never how many tracks a release has.
+    pub tracklist: Vec<GuessedTrack>,
     /// The files this app moved into a library folder, in the order the table returns them.
     pub files: Vec<String>,
     /// Discogs' image for the release, as the old app saved it. Without these the library has no covers to show.
@@ -62,7 +72,7 @@ pub struct LegacyRelease {
     pub thumb_url: Option<String>,
 }
 
-/// One track read off a file path.
+/// One track, from a file path or from the old app's stored tracklist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuessedTrack {
     pub position: String,
@@ -75,7 +85,7 @@ pub struct GuessedTrack {
 pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT release_id, artist, title, catalog_number, label, format, released_year, date_added,
-                in_collection, wantlist_added_at, status, cover_url, thumb_url
+                in_collection, wantlist_added_at, status, cover_url, thumb_url, tracklist
          FROM releases ORDER BY release_id",
     )?;
     let rows = statement
@@ -102,6 +112,11 @@ pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> 
                 status: row.get(10)?,
                 cover_url: row.get(11)?,
                 thumb_url: row.get(12)?,
+                tracklist: row
+                    .get::<_, Option<String>>(13)?
+                    .as_deref()
+                    .map(tracklist_from_json)
+                    .unwrap_or_default(),
                 files: Vec::new(),
             })
         })?
@@ -117,6 +132,34 @@ pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> 
             Ok(release)
         })
         .collect()
+}
+
+/// The digits a position or file name starts with. `"A2"` and `"02 - Second"` both give 2, which is the only thing a
+/// Discogs position and a `01 - …` file name agree on.
+fn leading_number(text: &str) -> Option<u32> {
+    text.trim_start_matches(|c: char| !c.is_ascii_digit())
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+/// The legacy file that holds a track: catalog positions count per side (`A1`, `A2`, `B1`…), file names count the whole
+/// release (`01`, `02`, `03`…). The track's place in the tracklist is the only thing both agree on, so the file named
+/// `index + 1` is the one. A file whose name has no number is not matched: the import says which tracks it could not
+/// locate.
+fn filed_by_position(release: &LegacyRelease, index: usize) -> Option<&String> {
+    let file_number = |path: &String| -> Option<u32> {
+        let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        leading_number(stem)
+    };
+    let wanted = u32::try_from(index).ok()?.checked_add(1)?;
+    release
+        .files
+        .iter()
+        .find(|path| file_number(path) == Some(wanted))
 }
 
 /// The scope a legacy release belongs to. Owning outranks wanting, as everywhere else in the app.
@@ -307,6 +350,47 @@ pub fn legacy_says_exhausted(release: &LegacyRelease) -> bool {
     matches!(release.status.as_str(), FAILED | NO_GOOD_MATCH)
 }
 
+/// One entry of the old app's stored `tracklist` column, before this app decides what it means.
+#[derive(Deserialize)]
+struct StoredTrack {
+    position: String,
+    title: String,
+}
+
+/// Reads a stored `tracklist` column: `[{"position":"A1","title":"…"}, …]`, as the old app saved Discogs' answer.
+/// Anything unreadable is an empty tracklist rather than an error: the import falls back to the file names.
+#[must_use]
+pub fn tracklist_from_json(stored: &str) -> Vec<GuessedTrack> {
+    let Ok(entries) = serde_json::from_str::<Vec<StoredTrack>>(stored) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            let position = entry.position.trim();
+            let title = entry.title.trim();
+            (!position.is_empty() && !title.is_empty()).then(|| GuessedTrack {
+                position: position.to_owned(),
+                title: title.to_owned(),
+                guessed: false,
+            })
+        })
+        // A tracklist that names a position twice is not a tracklist: keep the first, and the file names take over.
+        .filter(|track| seen.insert(track.position.clone()))
+        .collect()
+}
+
+/// The tracks a legacy release gives this app: Discogs' tracklist when the old app fetched one, else the files.
+#[must_use]
+pub fn tracks_for(release: &LegacyRelease) -> (Vec<GuessedTrack>, u32) {
+    if release.tracklist.is_empty() {
+        tracklist_for(&release.files)
+    } else {
+        (release.tracklist.clone(), 0)
+    }
+}
+
 /// The files that read as tracks, with positions assigned. A file whose name yields nothing is counted, not dropped
 /// silently.
 #[must_use]
@@ -346,144 +430,6 @@ pub fn read_legacy_settings(conn: &Connection) -> Result<Vec<(&'static str, Stri
 }
 
 /// Where the old app kept its `.env`, beside its database.
-#[must_use]
-pub fn legacy_env_path(legacy_db: &Path) -> std::path::PathBuf {
-    legacy_db.with_file_name(".env")
-}
-
-/// Reads the old account and writes it into this store. Split from `read_legacy_account` so a test can prove the
-/// account half alone, without importing releases first.
-impl crate::App {
-    pub async fn adopt_legacy_account(&self, legacy: &Path) -> Result<(), StoreError> {
-        let account = LegacyAccount {
-            soulseek_username: read_legacy_account(legacy)?,
-        };
-        self.writer()
-            .call(move |conn| adopt_account(conn, &account))
-            .await
-            .map_err(StoreError::from)??;
-        Ok(())
-    }
-}
-
-/// The Soulseek login the old app's `.env` holds (`SLSKD_SLSK_USERNAME`). It is not in the settings table: the old
-/// app kept the account it gave its slskd in `.env`, which is why reading the table found nothing.
-fn soulseek_username_from_env(body: &str) -> Option<String> {
-    parse_env(body)
-        .into_iter()
-        .find(|(key, _)| key == "SLSKD_SLSK_USERNAME")
-        .map(|(_, value)| value.trim().to_owned())
-        .filter(|username| !username.is_empty())
-}
-
-/// The Soulseek login the old app's settings hold, read from the `settings` table (`soulseek_username`). Read-only,
-/// like everything else here: a database that cannot be opened yields `None` rather than failing the import, which
-/// already happened by then.
-fn read_legacy_account(legacy_db: &Path) -> Result<Option<String>, StoreError> {
-    let source = crate::store::open_read_only(legacy_db)?;
-    Ok(source
-        .query_row(
-            "SELECT value FROM settings WHERE key = 'soulseek_username'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .filter(|username| !username.trim().is_empty()))
-}
-
-/// The secrets the old `.env` holds that this app keeps in the keychain, by this app's names.
-///
-/// The Soulseek login is `SLSKD_SLSK_USERNAME` / `SLSKD_SLSK_PASSWORD` — the account the old app gave the slskd it
-/// started — not the `SOULSEEK_*` spelling. Reading the wrong name finds nothing and reports "no secrets", which is
-/// how the import first came back empty.
-#[must_use]
-pub fn legacy_secret(key: &str) -> Option<&'static str> {
-    match key {
-        "DISCOGS_TOKEN" => Some("discogs"),
-        "SLSKD_API_KEY" => Some("bundled_slskd"),
-        "SLSKD_SLSK_PASSWORD" => Some("soulseek"),
-        _ => None,
-    }
-}
-
-/// The settings-table row the old app kept its Discogs token in.
-///
-/// The Electron app never used the keychain: the setup wizard wrote the token into `settings` as `discogs_token`, and
-/// that is the only place it lives. Reading the table is ordinary SQL, so it needs no keychain prompt — which is why
-/// the token can come across on its own while a keychain read would hang for a dev binary.
-const LEGACY_DISCOGS_TOKEN: &str = "discogs_token";
-
-/// The Discogs token from the old settings table, if it has one that is not blank.
-fn read_legacy_discogs_token(legacy_db: &Path) -> Result<Option<String>, StoreError> {
-    let source = crate::store::open_read_only(legacy_db)?;
-    Ok(source
-        .query_row(
-            "SELECT value FROM settings WHERE key = ?1",
-            [LEGACY_DISCOGS_TOKEN],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .map(|token| token.trim().to_owned())
-        .filter(|token| !token.is_empty()))
-}
-
-/// The folder paths the old `.env` holds, by this app's settings keys.
-///
-/// Two of the three live **only** here: the old app keeps downloads and the incomplete area in `.env`
-/// (`SLSKD_DOWNLOADS_HOST_DIR`, `SLSKD_INCOMPLETE_HOST_DIR`), and only the library has a `settings` row. Reading the
-/// table alone therefore migrates one folder of three, which leaves setup looking empty while the import says it
-/// worked.
-#[must_use]
-pub fn legacy_folder(key: &str) -> Option<&'static str> {
-    match key {
-        "SLSKD_DOWNLOADS_HOST_DIR" => Some("folders.downloads"),
-        "SLSKD_INCOMPLETE_HOST_DIR" => Some("folders.incomplete"),
-        "LIBRARY_DIR" => Some("folders.library"),
-        _ => None,
-    }
-}
-
-/// The folder rows an `.env` body yields. A blank value is a folder that was never set, so it is left alone rather
-/// than written as an empty path.
-pub fn folders_from_env(body: &str) -> Vec<(&'static str, String)> {
-    parse_env(body)
-        .into_iter()
-        .filter_map(|(key, value)| {
-            let value = value.trim().to_owned();
-            if value.is_empty() {
-                return None;
-            }
-            legacy_folder(&key).map(|target| (target, value))
-        })
-        .collect()
-}
-
-/// Reads `KEY=value` pairs from a `.env` body. Comments, blanks and quoted values are handled; nothing else is
-/// interpreted, because a token is not a shell expression.
-#[must_use]
-pub fn parse_env(body: &str) -> Vec<(String, String)> {
-    body.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                return None;
-            }
-            let (key, value) = line.split_once('=')?;
-            let value = value.trim();
-            let value = value
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-                .or_else(|| {
-                    value
-                        .strip_prefix('\'')
-                        .and_then(|rest| rest.strip_suffix('\''))
-                })
-                .unwrap_or(value);
-            Some((key.trim().to_owned(), value.to_owned()))
-        })
-        .collect()
-}
-
 /// The release id in this store for a Discogs id, if the library already has it.
 pub fn existing(
     release: &LegacyRelease,
@@ -512,149 +458,8 @@ pub fn discogs_id(release: &LegacyRelease) -> DiscogsId {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_numbered_file_becomes_a_track() {
-        let track = track_from_path(
-            "/music/library/Broadcast - Tender Buttons/01 Paper Girl.flac",
-            0,
-        )
-        .expect("a track");
-        assert_eq!(track.position, "1");
-        assert_eq!(track.title, "Paper Girl");
-        assert!(track.guessed);
-    }
-
-    #[test]
-    fn a_separator_after_the_number_is_dropped() {
-        for (path, title) in [
-            ("/x/02 - Microscopic.flac", "Microscopic"),
-            ("/x/3. Black Cat.mp3", "Black Cat"),
-            ("/x/04_Where Youth.flac", "Where Youth"),
-        ] {
-            assert_eq!(
-                track_from_path(path, 0).expect("a track").title,
-                title,
-                "{path}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_dotted_title_keeps_its_dots() {
-        let track = track_from_path("/x/05 Mr. Tambourine Man.flac", 0).expect("a track");
-        assert_eq!(track.title, "Mr. Tambourine Man");
-    }
-
-    #[test]
-    fn an_unnumbered_file_takes_its_place_in_the_folder() {
-        let track = track_from_path("/x/Black Cat.flac", 4).expect("a track");
-        assert_eq!(track.position, "5", "its place in the folder's order");
-        assert_eq!(track.title, "Black Cat");
-        assert!(
-            track.guessed,
-            "and the page can say it was read off the name"
-        );
-    }
-
-    #[test]
-    fn a_bare_number_is_a_title_not_a_position() {
-        let track = track_from_path("/x/1999.flac", 0).expect("a track");
-        assert_eq!(track.position, "1");
-        assert_eq!(track.title, "1999");
-    }
-
-    #[test]
-    fn a_tracklist_never_repeats_a_position() {
-        let files = vec![
-            "/x/01 First.flac".to_owned(),
-            "/x/01 Second.flac".to_owned(),
-            "/x/02 Third.flac".to_owned(),
-        ];
-        let (tracks, unreadable) = tracklist_for(&files);
-        assert_eq!(unreadable, 0);
-        let positions: Vec<&str> = tracks.iter().map(|t| t.position.as_str()).collect();
-        let unique: std::collections::HashSet<&&str> = positions.iter().collect();
-        assert_eq!(
-            positions.len(),
-            unique.len(),
-            "no position twice: {positions:?}"
-        );
-    }
-
-    #[test]
-    fn a_release_in_the_collection_is_a_collection_release() {
-        let release = legacy_release(true, Some("2024-01-01T00:00:00Z"));
-        assert_eq!(legacy_scope(&release), Scope::Collection);
-    }
-
-    #[test]
-    fn a_want_is_the_wantlist_even_when_not_owned() {
-        let release = legacy_release(false, Some("2024-01-01T00:00:00Z"));
-        assert_eq!(legacy_scope(&release), Scope::Wantlist);
-    }
-
-    #[test]
-    fn neither_owned_nor_wanted_is_an_other_release() {
-        assert_eq!(legacy_scope(&legacy_release(false, None)), Scope::Other);
-    }
-
-    #[test]
-    fn times_are_read_the_way_the_old_app_wrote_them() {
-        // 2024-03-01T12:34:56Z
-        let at = parse_time("2024-03-01T12:34:56Z").expect("a time");
-        assert_eq!(at.0, 1_709_296_496_000);
-        assert_eq!(parse_time("not a date"), None);
-        assert_eq!(
-            parse_time(""),
-            None,
-            "a missing date is absent, not an error"
-        );
-    }
-
-    #[test]
-    fn the_env_reader_handles_quotes_and_comments() {
-        let pairs = parse_env(
-            "# a comment\nDISCOGS_TOKEN=abc123\nSOULSEEK_PASSWORD=\"p@ss word\"\n\nEMPTY=\n",
-        );
-        assert_eq!(
-            pairs,
-            vec![
-                ("DISCOGS_TOKEN".to_owned(), "abc123".to_owned()),
-                ("SOULSEEK_PASSWORD".to_owned(), "p@ss word".to_owned()),
-                ("EMPTY".to_owned(), String::new()),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_legacy_tier_has_this_apps_name() {
-        assert_eq!(tier_name("mp3_320"), Some("mp3_high"));
-        assert_eq!(tier_name("flac"), Some("flac"));
-        assert_eq!(tier_name("nonsense"), None);
-    }
-
-    fn legacy_release(in_collection: bool, wanted_at: Option<&str>) -> LegacyRelease {
-        LegacyRelease {
-            discogs: 1,
-            artist: "Broadcast".into(),
-            title: "Tender Buttons".into(),
-            catalog_number: "WARP123".into(),
-            label: None,
-            format: None,
-            year: Some(2005),
-            added_at: None,
-            in_collection,
-            wanted_at: wanted_at.and_then(parse_time),
-            status: DOWNLOADED.into(),
-            files: Vec::new(),
-            cover_url: None,
-            thumb_url: None,
-        }
-    }
-}
+#[path = "legacy/tests.rs"]
+mod tests;
 
 /// Whether the old app's database is there, and what it holds, so the UI can offer the import without guessing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -723,36 +528,40 @@ pub fn import_into(writer: &mut Connection, legacy: &Connection) -> Result<Impor
     let releases = read_legacy(legacy)?;
     let settings = read_legacy_settings(legacy)?;
     let mut imported = Imported::default();
+    let mut seen = std::collections::HashSet::new();
 
     for release in &releases {
+        if !seen.insert(release.discogs) {
+            imported.skipped = imported.skipped.saturating_add(1);
+            continue;
+        }
+        // A release already here is left alone, which is what makes running the import twice safe. Checked before the
+        // transaction opens, so a skipped release writes nothing at all.
         if existing(release, writer)?.is_some() {
             imported.skipped = imported.skipped.saturating_add(1);
             continue;
         }
         let tx = writer.transaction()?;
         let id = crate::release::store::create_empty_release(&tx)?;
-        // The row exists now, so it is the `before` of an update: `save_release` inserts when `before` is `None`, and
-        // inserting twice is a unique-key failure.
-        let empty =
+        let before =
             crate::release::store::load_release(&tx, id)?.ok_or_else(|| StoreError::Corrupt {
                 column: "releases.id",
                 value: format!("a release created in this transaction is gone ({})", id.0),
             })?;
-        let mut built = empty.clone();
-
+        let mut built = before.clone();
         built.discogs = Some(discogs_id(release));
         built.catalog = legacy_catalog(release);
         built.scope = legacy_scope(release);
         built.added_at = release.added_at.or(release.wanted_at);
 
-        let (tracks, unreadable) = tracklist_for(&release.files);
+        let (tracks, unreadable) = tracks_for(release);
         imported.unreadable_files = imported.unreadable_files.saturating_add(unreadable);
-        // The file that produced each track, so a filed track keeps the path it already has on disk.
-        let mut filed_paths = release.files.iter();
+        // The old app moved files into one folder per release, in tracklist order, so the nth file is the nth track.
         built.tracks = tracks
             .iter()
-            .map(|track| {
-                let path = filed_paths.next();
+            .enumerate()
+            .map(|(index, track)| {
+                let path = filed_by_position(release, index);
                 let outcome = path.filter(|_| legacy_says_downloaded(release)).map_or(
                     domain::TrackOutcome::Missing,
                     |path| domain::TrackOutcome::Filed {
@@ -760,7 +569,7 @@ pub fn import_into(writer: &mut Connection, legacy: &Connection) -> Result<Impor
                         path: path.clone(),
                     },
                 );
-                if matches!(outcome, domain::TrackOutcome::Filed { .. }) {
+                if track.guessed {
                     imported.guessed_tracks = imported.guessed_tracks.saturating_add(1);
                 }
                 domain::Track {
@@ -777,13 +586,92 @@ pub fn import_into(writer: &mut Connection, legacy: &Connection) -> Result<Impor
             .collect();
         built.tracklist_fetched = !built.tracks.is_empty();
 
-        crate::release::store::save_release(&tx, Some(&empty), &built)?;
+        crate::release::store::save_release(&tx, Some(&before), &built)?;
         tx.commit()?;
         imported.releases = imported.releases.saturating_add(1);
     }
 
     write_settings(writer, &settings)?;
     imported.settings = settings.iter().map(|(key, _)| *key).collect();
+    Ok(imported)
+}
+
+/// Gives a store the import already filled its Discogs tracklists, for releases whose file names were all it had.
+///
+/// Before the import read the `tracklist` column it invented a release's tracks from its file names, which count the
+/// files rather than the release — 2,032 records but only 322 "in library". The stored tracklists are the same data
+/// the old app had, so this re-runs the release part of the import for releases that are still file names only. A
+/// release with a fetched tracklist is left alone: Discogs' answer outranks both. Nothing on disk moves, and a store
+/// the import already built correctly has nothing to do.
+pub fn replay_tracklists(
+    writer: &mut Connection,
+    legacy: &Connection,
+) -> Result<Imported, StoreError> {
+    let releases = read_legacy(legacy)?;
+    let mut imported = Imported::default();
+    for release in &releases {
+        if release.tracklist.is_empty() {
+            continue;
+        }
+        let Some(id) = existing(release, writer)? else {
+            continue;
+        };
+        let tx = writer.transaction()?;
+        let Some(mut before) = crate::release::store::load_release(&tx, id)? else {
+            continue;
+        };
+        // The repair writes tracks and the rollup. The header row is written from what is stored rather than from
+        // this read, so nothing the app is in the middle of (a transfer, a last search) is rolled back.
+        before.transfers.clear();
+        before.sources.clear();
+        before.last_search = None;
+        before.query_memory = None;
+        // The import marks a guessed tracklist `tracklist_fetched` to satisfy the store's invariant, so that flag does
+        // not mean "real titles", and a guess that happens to have the right number of tracks still carries file
+        // names. Only equal titles say there is nothing left to replay.
+        let already_real = before.tracks.len() == release.tracklist.len()
+            && before
+                .tracks
+                .iter()
+                .zip(&release.tracklist)
+                .all(|(stored, catalog)| stored.title == catalog.title);
+        if already_real {
+            imported.skipped = imported.skipped.saturating_add(1);
+            continue;
+        }
+        let mut built = before.clone();
+        built.catalog = legacy_catalog(release);
+        built.tracks = release
+            .tracklist
+            .iter()
+            .enumerate()
+            .map(|(index, track)| domain::Track {
+                position: position_of(track),
+                title: track.title.clone(),
+                duration: None,
+                wanted: true,
+                outcome: filed_by_position(release, index).map_or(
+                    domain::TrackOutcome::Missing,
+                    |path| domain::TrackOutcome::Filed {
+                        file: domain::FileId(0),
+                        path: path.clone(),
+                    },
+                ),
+                query_memory: None,
+                hunt: None,
+                retry: None,
+            })
+            .collect();
+        // A hunt with nothing missing has no work, which the domain refuses: a release that came out complete goes
+        // back to never hunted, whether the file-name tracklist already made it complete or this tracklist did. One
+        // that still has missing tracks keeps its hunt, so a re-run changes nothing.
+        if domain::Rollup::of(&built).status() == domain::ReleaseStatus::Complete {
+            built.hunt = domain::HuntState::NotHunted;
+        }
+        crate::release::store::save_release(&tx, Some(&before), &built)?;
+        tx.commit()?;
+        imported.releases = imported.releases.saturating_add(1);
+    }
     Ok(imported)
 }
 
@@ -819,6 +707,19 @@ impl crate::App {
             .call(move |conn| {
                 let source = crate::store::open_read_only(&legacy)?;
                 import_into(conn, &source)
+            })
+            .await
+            .map_err(StoreError::from)?
+    }
+
+    /// Repairs a store the import already filled from file names, using the old app's stored tracklists. See
+    /// `replay_tracklists`. Read-only on the legacy database, like the import.
+    pub async fn replay_legacy_tracklists(&self, legacy: &Path) -> Result<Imported, StoreError> {
+        let legacy = legacy.to_path_buf();
+        self.writer()
+            .call(move |conn| {
+                let source = crate::store::open_read_only(&legacy)?;
+                replay_tracklists(conn, &source)
             })
             .await
             .map_err(StoreError::from)?
@@ -925,33 +826,6 @@ impl crate::App {
         }
         Ok(written)
     }
-}
-
-/// The secrets the legacy `.env` holds, as this app's keys, ready to be written to the keychain.
-///
-/// A value that is absent, empty or a placeholder is **not** a secret: the old app wrote `""` for "not configured",
-/// and copying that into the keychain would make the app think a token exists and fail every Discogs call instead of
-/// asking for one.
-#[must_use]
-pub fn secrets_from_env(body: &str) -> Vec<(crate::secrets::SecretKey, String)> {
-    parse_env(body)
-        .into_iter()
-        .filter_map(|(key, value)| {
-            let value = value.trim().to_owned();
-            if value.is_empty() {
-                return None;
-            }
-            let target = legacy_secret(&key)?;
-            let secret = match target {
-                "discogs" => crate::secrets::SecretKey::DiscogsToken,
-                // The old app's key for the slskd it ran itself: the same thing as this app's bundled one.
-                "bundled_slskd" => crate::secrets::SecretKey::BundledSlskdKey,
-                "soulseek" => crate::secrets::SecretKey::SoulseekPassword,
-                _ => return None,
-            };
-            Some((secret, value))
-        })
-        .collect()
 }
 
 impl crate::App {

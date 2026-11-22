@@ -13,9 +13,15 @@ export const settingsQuery = queryOptions({
   queryFn: () => commands.getSettings(),
 });
 
+/**
+ * `engine_changed` is the only push this query gets, and it fires on a *change*. An engine that reached `ready` before
+ * the window's first read would never announce again, and one failed read would stay failed for the session (the
+ * client runs `retry: false`, `staleTime: Infinity`). Asking again on mount is what recovers both.
+ */
 export const engineStatusQuery = queryOptions({
   queryKey: ["engine"] as const,
   queryFn: () => commands.getEngineStatus(),
+  refetchOnMount: "always",
 });
 
 /** What asks for a person. Invalidated by every release notice, since a lane comes and goes with release state. */

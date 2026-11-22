@@ -18,7 +18,8 @@ const {
   url: string | null | undefined;
   /** Empty for a row, where the title beside it already says which release this is. */
   alt?: string;
-  size?: "md" | "lg";
+  /** `sm` is the compact row: the art shrinks with the row instead of overflowing into the one below. */
+  size?: "sm" | "md" | "lg";
 }>();
 
 /** A 404 from Discogs is common enough to be normal: the release simply has no artwork. */
@@ -57,6 +58,11 @@ const usable = () => url != null && url !== "" && !broken.value;
 .cover[data-size="md"] {
   width: var(--size-row);
   height: var(--size-row);
+}
+
+.cover[data-size="sm"] {
+  width: var(--size-row-compact);
+  height: var(--size-row-compact);
 }
 
 .cover[data-size="lg"] {

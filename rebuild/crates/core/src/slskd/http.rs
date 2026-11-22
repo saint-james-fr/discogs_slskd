@@ -26,6 +26,10 @@ use domain::FailureReason;
 
 /// slskd is local and answers quickly; a slow answer means it's stuck.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// The time to *reach* slskd, kept apart from the answer deadline. A busy machine can take seconds to complete a
+/// loopback connect that normally costs microseconds; counting that against `REQUEST_TIMEOUT` reports a healthy
+/// sidecar as unreachable.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const API_KEY: HeaderName = HeaderName::from_static("x-api-key");
 /// slskd's words when a search needs the Soulseek link it doesn't have.
 const NOT_LOGGED_IN: &str = "must be connected and logged in";
@@ -52,8 +56,9 @@ struct TrackedDownload {
 
 impl HttpSlskd {
     pub fn new(base: Url, api_key: &SlskdApiKey) -> Result<Self, SlskdError> {
-        // Fails only if a provider is already installed, which is just as good.
-        drop(rustls::crypto::ring::default_provider().install_default());
+        // The process-start install (`core::crypto`), called here so a client built before it is never left
+        // without a provider — that reads as `Unreachable` on every request.
+        crate::crypto::install_crypto_provider();
         #[expect(
             clippy::disallowed_methods,
             reason = "the slskd adapter owns its HTTP client"
@@ -61,6 +66,7 @@ impl HttpSlskd {
         let client = Client::builder()
             .tls_backend_rustls()
             .no_proxy()
+            .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|error| SlskdError::Unreachable(error.to_string()))?;

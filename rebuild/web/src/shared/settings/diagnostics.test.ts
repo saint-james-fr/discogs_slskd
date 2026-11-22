@@ -50,7 +50,7 @@ it("names each status in the funnel the way the library does", async () => {
 
   const funnel = await screen.findByRole("list", { name: "By status" });
   const rows = within(funnel).getAllByRole("listitem");
-  expect(rows[0]?.textContent).toContain("In library");
+  expect(rows[0]?.textContent).toContain("Complete");
   expect(rows[1]?.textContent).toContain("Not hunted");
 });
 

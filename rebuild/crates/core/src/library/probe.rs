@@ -33,7 +33,13 @@ pub struct AudioTruth {
 /// not audio at all). `None` means the caller cannot check it, which is exactly what it must say rather than guessing.
 #[must_use]
 pub fn read_audio(path: &Path) -> Option<AudioTruth> {
-    let tagged = Probe::open(path).ok()?.read().ok()?;
+    let tagged = Probe::open(path)
+        .ok()?
+        // Artwork is skipped: this reads the duration and bitrate, and a picture block can cost a megabyte read per
+        // file on a network share.
+        .options(lofty::config::ParseOptions::new().read_cover_art(false))
+        .read()
+        .ok()?;
     let properties = tagged.properties();
     let duration = properties.duration();
     let secs = duration.as_secs();

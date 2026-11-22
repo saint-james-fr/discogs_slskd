@@ -48,8 +48,11 @@ it("an engine notice asks for the engine status again", async () => {
     },
   });
   await renderApp("/library");
-  await screen.findByText("Soulseek ready");
-  expect(asked).toBe(1);
+  // The bridge is attached once the app has settled; the settings read is what the router waits on, so it precedes it.
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  await waitFor(() => {
+    expect(asked).toBe(1);
+  });
 
   await events.notice.emit({ kind: "engine_changed" });
 
@@ -97,7 +100,7 @@ it("a ranking notice asks for the open release page again, not the list", async 
 it("release notices invalidate the library list once per tick, not once per release", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
-  await screen.findByText("Soulseek ready");
+  await screen.findByRole("link", { name: /Soulseek/ });
 
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
@@ -116,7 +119,7 @@ it("release notices invalidate the library list once per tick, not once per rele
 it("a menu item opens the page it names, without refetching anything", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { router, queryClient } = await renderApp("/library");
-  await screen.findByText("Soulseek ready");
+  await screen.findByRole("link", { name: /Soulseek/ });
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
 
@@ -132,7 +135,7 @@ it("a menu item opens the page it names, without refetching anything", async () 
 it("a page the menu does not know is ignored rather than guessed", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { router } = await renderApp("/library");
-  await screen.findByText("Soulseek ready");
+  await screen.findByRole("link", { name: /Soulseek/ });
 
   await events.notice.emit({ kind: "show_page", page: "not-a-page" });
 

@@ -25,6 +25,12 @@ export const minutesOf = (value: string) => {
 };
 
 /**
+ * The end of a window: 00:00 *is* the day's end, so it shows as "24:00" — otherwise a 22:00–00:00 window reads
+ * backwards, and the whole day (00:00–00:00) reads as a zero-length one.
+ */
+const clockEnd = (minutes: number) => (minutes === 0 ? "24:00" : clockTime(minutes));
+
+/**
  * The window said in one line. Equal ends mean the whole day, and an end before the start crosses midnight — the
  * two cases the schedule itself distinguishes.
  */
@@ -37,8 +43,9 @@ export const windowLine = (schedule: ScheduleDto) => {
   if (schedule.startMinute === schedule.endMinute) {
     return `Automation runs all day, ${when}.`;
   }
-  const crosses = schedule.endMinute < schedule.startMinute;
-  return `Automation runs ${clockTime(schedule.startMinute)}–${clockTime(schedule.endMinute)}${crosses ? " next day" : ""}, ${when}.`;
+  // 00:00 is the day's end, not the next day's start: a 22:00–00:00 window ends tonight.
+  const crosses = schedule.endMinute !== 0 && schedule.endMinute < schedule.startMinute;
+  return `Automation runs ${clockTime(schedule.startMinute)}–${clockEnd(schedule.endMinute)}${crosses ? " next day" : ""}, ${when}.`;
 };
 
 /** Whether anything is switched on, which is what decides if the page shows "paused" at all. */

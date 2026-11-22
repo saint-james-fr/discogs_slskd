@@ -55,9 +55,10 @@ impl ScheduleDto {
         let days: [bool; 7] = self.days.try_into().map_err(|_| CommandError::Invalid {
             message: "a week has seven days".to_owned(),
         })?;
-        if self.start_minute >= 24 * 60 || self.end_minute >= 24 * 60 {
+        // 24 * 60 is midnight *ending* the day, the other way to say "the whole day" (`Schedule::ALWAYS`).
+        if self.start_minute >= 24 * 60 || self.end_minute > 24 * 60 {
             return Err(CommandError::Invalid {
-                message: "a time of day is between 00:00 and 23:59".to_owned(),
+                message: "a time of day is between 00:00 and 24:00".to_owned(),
             });
         }
         Ok(Schedule::new(self.start_minute, self.end_minute, days))

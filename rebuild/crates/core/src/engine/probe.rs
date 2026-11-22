@@ -16,13 +16,15 @@ pub(super) struct Probe {
 
 impl Probe {
     pub(super) fn new(port: u16, api_key: &str) -> io::Result<Self> {
-        // Fails only if a provider is already installed, which is just as good.
-        drop(rustls::crypto::ring::default_provider().install_default());
+        // The process-start install (`core::crypto`), called here so a client built before it is never left
+        // without a provider — that reads as `Unreachable` on every request.
+        crate::crypto::install_crypto_provider();
         #[expect(
             clippy::disallowed_methods,
             reason = "the engine probes the slskd it started, on loopback"
         )]
         let client = Client::builder()
+            .tls_backend_rustls()
             .no_proxy()
             .timeout(PROBE_TIMEOUT)
             .build()

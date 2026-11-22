@@ -32,26 +32,111 @@ pub struct FileTagWriter;
 
 impl TagWriter for FileTagWriter {
     fn apply(&self, path: &Path, patch: &TagPatch) -> Result<(), Error> {
-        let mut tagged = Probe::open(path)
-            .map_err(Error::other)?
-            .read()
-            .map_err(Error::other)?;
-        // No tag yet: one of the file's own kind, so FLAC gets Vorbis comments and MP3 gets ID3.
-        if tagged.primary_tag().is_none() {
-            let kind = tagged.primary_tag_type();
-            tagged.insert_tag(Tag::new(kind));
-        }
-        if let Some(tag) = tagged.primary_tag_mut() {
-            let extension = path
-                .extension()
-                .and_then(std::ffi::OsStr::to_str)
-                .unwrap_or_default();
-            write_fields(tag, patch, extension);
-        }
-        tagged
-            .save_to_path(path, WriteOptions::default())
-            .map_err(Error::other)
+        write_with_repair(path, patch, repair_container)
     }
+}
+
+/// Writes the patch, and when the container refuses the write, repairs the container and tries once more. Some files
+/// are structurally odd but perfectly decodable — an MP3 with a frame header `lofty` rejects, an AIFF with a stray
+/// chunk — and leaving them untagged forever is the one outcome the library cannot afford.
+fn write_with_repair<F>(path: &Path, patch: &TagPatch, repair: F) -> Result<(), Error>
+where
+    F: FnOnce(&Path) -> Result<(), Error>,
+{
+    match write_once(path, patch) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            repair(path).map_err(|repair_error| {
+                Error::other(format!("{first}; the repair failed too: {repair_error}"))
+            })?;
+            write_once(path, patch)
+        }
+    }
+}
+
+fn write_once(path: &Path, patch: &TagPatch) -> Result<(), Error> {
+    let mut tagged = Probe::open(path)
+        .map_err(Error::other)?
+        .read()
+        .map_err(Error::other)?;
+    // No tag yet: one of the file's own kind, so FLAC gets Vorbis comments and MP3 gets ID3.
+    if tagged.primary_tag().is_none() {
+        let kind = tagged.primary_tag_type();
+        tagged.insert_tag(Tag::new(kind));
+    }
+    if let Some(tag) = tagged.primary_tag_mut() {
+        let extension = path
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .unwrap_or_default();
+        write_fields(tag, patch, extension);
+    }
+    tagged
+        .save_to_path(path, WriteOptions::default())
+        .map_err(Error::other)
+}
+
+/// Copies the audio bit for bit into a clean container of the same kind, then swaps it in atomically. `-c copy` never
+/// re-encodes, so this cannot change what the listener hears; it only rebuilds the container `lofty` could not read.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a container `lofty` cannot read has to be rebuilt by a decoder; that is process I/O by nature and has no path through `LibraryFs`"
+)]
+fn repair_container(path: &Path) -> Result<(), Error> {
+    let extension = path
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("track");
+    let temp = path.with_file_name(format!(".{stem}.repair.{extension}"));
+    let ffmpeg = "ffmpeg";
+
+    // First keep everything, artwork included. A WAV whose cover arrived as a video stream, or an MP3 with a broken
+    // attached picture, refuses that copy; then the audio alone is what has to survive, because a track with no cover
+    // is still a track and a track that cannot be written is not.
+    let mut copied = remux(ffmpeg, path, &temp, false).map_err(Error::other)?;
+    if !copied.success() {
+        drop(std::fs::remove_file(&temp));
+        copied = remux(ffmpeg, path, &temp, true).map_err(Error::other)?;
+    }
+    if !copied.success() {
+        drop(std::fs::remove_file(&temp));
+        return Err(Error::other(format!("{ffmpeg} could not remux the file")));
+    }
+    // The repaired file must read before it replaces the original: a repair that produces another unreadable file
+    // would lose the track entirely.
+    if Probe::open(&temp).and_then(Probe::read).is_err() {
+        drop(std::fs::remove_file(&temp));
+        return Err(Error::other("the remuxed file does not read back"));
+    }
+    std::fs::rename(&temp, path).map_err(Error::other)
+}
+
+/// Runs the copy ffmpeg needs. `audio_only` drops the artwork streams, which is the second attempt when a container
+/// refuses to carry its cover into a new file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the same process I/O as the repair it belongs to"
+)]
+fn remux(
+    ffmpeg: &str,
+    path: &Path,
+    temp: &Path,
+    audio_only: bool,
+) -> std::io::Result<std::process::ExitStatus> {
+    use std::process::Command;
+
+    let mut command = Command::new(ffmpeg);
+    command.args(["-v", "error", "-y", "-i"]).arg(path);
+    if audio_only {
+        command.args(["-map", "0:a", "-c:a", "copy"]);
+    } else {
+        command.args(["-map", "0", "-c", "copy"]);
+    }
+    command.args(["-map_metadata", "0"]).arg(temp).status()
 }
 
 /// The patch's fields, in the container's own vocabulary. `set_*` replaces, which is P10's policy.
@@ -441,6 +526,58 @@ mod tests {
             snapshot.styles.as_deref(),
             Some("Deep House; House"),
             "ID3v2.3 holds one value, so both styles travel joined"
+        );
+    }
+
+    /// A container that refuses the write must be repaired once, then written once more. This is the wiring that
+    /// turned 48 unwritable files into 48 untagged tracks forever.
+    #[test]
+    fn a_failed_write_is_repaired_and_retried_once() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let missing = dir.path().join("not-there.flac");
+        let calls = std::cell::Cell::new(0);
+
+        let result = write_with_repair(&missing, &patch(), |_| {
+            calls.set(calls.get() + 1);
+            Ok(())
+        });
+
+        assert!(result.is_err(), "the file still cannot be written");
+        assert_eq!(calls.get(), 1, "the repair ran exactly once");
+    }
+
+    #[test]
+    fn a_write_that_works_is_never_repaired() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+        let calls = std::cell::Cell::new(0);
+
+        write_with_repair(&path, &patch(), |_| {
+            calls.set(calls.get() + 1);
+            Ok(())
+        })
+        .expect("the write");
+
+        assert_eq!(calls.get(), 0, "nothing to repair");
+    }
+
+    /// The repair is `ffmpeg -c copy`: it must produce a file that reads back, or the original would be replaced by
+    /// something worse.
+    #[test]
+    fn the_repair_swaps_in_a_file_that_still_reads() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = peer_flac(dir.path());
+
+        repair_container(&path).expect("ffmpeg repairs the container");
+
+        let tagged = Probe::open(&path).expect("open").read().expect("read");
+        assert!(
+            tagged.primary_tag().is_some(),
+            "the tags survived the remux"
+        );
+        assert!(
+            fs::metadata(&path).expect("metadata").len() > 0,
+            "the file still has its audio"
         );
     }
 }

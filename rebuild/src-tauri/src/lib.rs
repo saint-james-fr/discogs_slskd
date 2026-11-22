@@ -57,6 +57,8 @@ struct Lifecycle {
 }
 
 pub fn run() -> anyhow::Result<()> {
+    // Before any task can build an HTTP client: see `dss_core::crypto`.
+    dss_core::crypto::install_crypto_provider();
     // The data directory is resolved before tracing, so the app can also write its log to a file the diagnostics
     // bundle reads. `setup` gets the same path, already created.
     let ipc = ipc::builder();

@@ -9,7 +9,7 @@ use std::time::Duration;
 use domain::Timestamp;
 use dss_core::App;
 use dss_core::clock::{Clock, ManualClock};
-use dss_core::engine::{EngineSlskd, EngineState, Host, Missing, run_engine};
+use dss_core::engine::{EngineSlskd, EngineState, Host, Missing, run_engine, set_startup_grace};
 use dss_core::slskd::{Slskd, SlskdError};
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::{Notice, settings::Folders};
@@ -133,6 +133,30 @@ async fn the_engine_waits_for_settings_then_follows_the_external_slskd() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_failing_link_stays_starting_through_the_startup_grace() {
+    set_startup_grace(Duration::from_secs(20));
+    let engine = Running::start();
+    engine.use_external().await;
+    engine.reaches(&EngineState::Ready).await;
+
+    // From a fresh run with slskd still down, the first 20 s read "Starting", then the failure is reported.
+    engine.app.set_engine_paused(true);
+    engine.reaches(&EngineState::Stopped).await;
+    engine.slskd.set_up(false);
+    engine.app.set_engine_paused(false);
+    for _ in 0..3 {
+        engine.clock.advance(LINK_POLL);
+        engine.reaches(&EngineState::Starting).await;
+    }
+    engine
+        .polls_until(&EngineState::Unreachable {
+            reason: "slskd is unreachable: connection refused".to_owned(),
+        })
+        .await;
+    set_startup_grace(Duration::ZERO);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_logged_out_slskd_closes_the_gate_until_it_signs_in_again() {
     let engine = Running::start();
     engine.use_external().await;
@@ -162,6 +186,7 @@ async fn a_refused_key_and_a_vanished_slskd_are_told_apart() {
     engine.slskd.set_up(false);
     engine
         .polls_until(&EngineState::Unreachable {
+            // The first 20 s of the run are the startup grace, so the failure is reported after it.
             reason: "slskd is unreachable: connection refused".to_owned(),
         })
         .await;

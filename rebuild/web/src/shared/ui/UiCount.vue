@@ -10,9 +10,7 @@ const { value, tone = "neutral" } = defineProps<{
   decorative?: boolean;
 }>();
 
-const MAX_SHOWN = 999;
-
-const shown = computed(() => (value > MAX_SHOWN ? `${String(MAX_SHOWN)}+` : String(value)));
+const shown = computed(() => String(value));
 </script>
 
 <template>

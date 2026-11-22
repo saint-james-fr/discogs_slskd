@@ -181,6 +181,7 @@ const error = computed(() => {
       <div v-if="draft" class="window">
         <UiTextField
           :model-value="clockTime(draft.startMinute)"
+          class="clock"
           label="Starts"
           type="time"
           size="sm"
@@ -188,6 +189,7 @@ const error = computed(() => {
         />
         <UiTextField
           :model-value="clockTime(draft.endMinute)"
+          class="clock"
           label="Ends"
           type="time"
           size="sm"
@@ -274,5 +276,10 @@ const error = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-md);
+}
+
+/* The two clock fields share what the day toggles leave, so Save window closes the line at the right edge. */
+.clock {
+  flex: 1 1 8rem;
 }
 </style>

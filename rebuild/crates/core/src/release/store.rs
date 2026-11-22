@@ -677,11 +677,37 @@ fn transfer_state_from_columns(
 }
 
 /// The next library file id: tracks store their filed copy only, and ids are unique across releases.
+///
+/// The imported releases all carry it at 0 — the old app never had a file id — so the maximum alone would hand the
+/// same id to the first download that lands. A store that was imported is seeded from its row count instead.
 pub(crate) fn next_file_id(conn: &Connection) -> Result<FileId, StoreError> {
-    let next: i64 = conn.query_row(
-        "SELECT COALESCE(MAX(filed_file_id), 0) + 1 FROM tracks",
-        [],
-        |row| row.get(0),
-    )?;
+    let max: Option<i64> = conn.query_row("SELECT MAX(filed_file_id) FROM tracks", [], |row| {
+        row.get(0)
+    })?;
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM tracks", [], |row| row.get(0))?;
+    let next = max.map_or(0, |max| max.max(count)) + 1;
     Ok(FileId(next))
+}
+
+#[cfg(test)]
+mod next_file_id_tests {
+    use super::next_file_id;
+    use crate::store::open_in_memory;
+
+    #[test]
+    fn an_imported_store_does_not_hand_out_the_same_id_twice() {
+        let conn = open_in_memory().unwrap();
+        // Every imported track carries id 0: the old app never had a file id. The first download must not take 1.
+        conn.execute_batch(
+            "INSERT INTO releases (id, artist, title, genres, styles, scope, tracklist_fetched, hunt,
+                 track_count, wanted_count, filed_count, wanted_missing_count, active_transfer_count,
+                 source_count, status)
+             VALUES (1, 'Forme', 'Pulse Fiction', '[]', '[]', 'collection', 1, 'not_hunted',
+                 2, 2, 2, 0, 0, 0, 'complete');
+             INSERT INTO tracks (release_id, position, ordinal, title, wanted, outcome, filed_file_id)
+                 VALUES (1, 'A1', 1, 'Pulse', 1, 'filed', 0), (1, 'A2', 2, 'Morfe', 1, 'filed', 0);",
+        )
+        .unwrap();
+        assert_eq!(next_file_id(&conn).unwrap().0, 3);
+    }
 }

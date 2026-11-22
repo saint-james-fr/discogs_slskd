@@ -20,7 +20,7 @@ it("opens the library with ⌘1 by physical key, so it works on AZERTY too, and 
   });
 });
 
-it("shows the Soulseek status in the rail and follows its changes", async () => {
+it("says on the Soulseek page when it is connecting, and drops the count once it connects", async () => {
   let status: EngineStatusDto = {
     ready: false,
     severity: "pending",
@@ -28,22 +28,20 @@ it("shows the Soulseek status in the rail and follows its changes", async () => 
     listenPort: 50300,
   };
   mockApp({ listReleases: () => page([row()]), getEngineStatus: () => status });
-  await renderApp("/library");
+  await renderApp("/soulseek");
 
-  const line = await screen.findByRole("status", { name: "Soulseek status" });
-  await waitFor(() => {
-    expect(line.textContent).toBe("Soulseek connecting");
-  });
+  expect(await screen.findByText("Starting Soulseek…")).toBeTruthy();
 
   status = engineReady;
   await events.notice.emit({ kind: "engine_changed" });
 
   await waitFor(() => {
-    expect(screen.getByRole("status", { name: "Soulseek status" }).textContent).toBe("Soulseek ready");
+    expect(screen.queryByText("Starting Soulseek…")).toBeNull();
   });
+  expect(screen.getByRole("link", { name: /Soulseek/ }).textContent).not.toContain("1");
 });
 
-it("says why the engine stopped above the page, not inside the rail", async () => {
+it("keeps a failed engine on its own page, counted in the rail, not over the list", async () => {
   mockApp({
     listReleases: () => page([row()]),
     getEngineStatus: () => ({
@@ -55,25 +53,28 @@ it("says why the engine stopped above the page, not inside the rail", async () =
   });
   await renderApp("/library");
 
-  const notice = await screen.findByRole("alert");
-  expect(notice.textContent).toContain("Soulseek needs you");
-  expect(notice.textContent).toContain("Port 50300 is already in use");
-  expect(screen.getByRole("link", { name: "Open Settings" })).toBeTruthy();
-  expect(screen.getByRole("status", { name: "Soulseek status" }).textContent).toBe("Soulseek needs you");
-
+  const rail = await screen.findByRole("link", { name: /Soulseek/ });
+  await waitFor(() => {
+    expect(rail.textContent).toContain("1");
+  });
+  // Nothing sits over the page the reader is on: the list is whole and no alert is raised.
   await screen.findByRole("heading", { name: "Collection" });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("says when the Soulseek status can't be read", async () => {
+it("counts a Soulseek status it cannot read, and the page says so", async () => {
   mockApp({
     listReleases: () => page([row()]),
     getEngineStatus: () => {
       throw new Error("store closed");
     },
   });
-  await renderApp("/library");
+  await renderApp("/soulseek");
 
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "The app could not read the Soulseek status.",
-  );
+  expect(
+    await screen.findByRole("heading", { name: "The app could not read the Soulseek status" }),
+  ).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.getByRole("link", { name: /Soulseek/ }).textContent).toContain("1");
+  });
 });

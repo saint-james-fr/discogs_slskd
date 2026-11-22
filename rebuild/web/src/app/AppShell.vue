@@ -4,13 +4,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
-import type { SeverityDto } from "@/shared/ipc";
+import { engineView as viewOfEngine, issueCount } from "./engine-issue";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
-import UiNotice from "@/shared/ui/UiNotice.vue";
-import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
 import { engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
@@ -90,23 +88,11 @@ const needsYou = computed((): NavLeaf[] => {
   }));
 });
 
-const severity = {
-  ok: { label: "Soulseek ready", tone: "ok" },
-  pending: { label: "Soulseek connecting", tone: "info" },
-  fail: { label: "Soulseek needs you", tone: "bad" },
-} as const satisfies Record<SeverityDto, { label: string; tone: PillTone }>;
-
 const engine = useQuery(engineStatusQuery);
 
-/** Searches wait while the engine is not ready. The rail carries the pill; the reason is a banner on the page,
- * because a paragraph wedged into the sidebar is too narrow to read. */
-const engineLine = computed(() => {
-  if (engine.isError.value) {
-    return { ...severity.fail, detail: "The app could not read the Soulseek status." };
-  }
-  const status = engine.data.value;
-  return status && { ...severity[status.severity], detail: status.detail };
-});
+/** Searches wait while the engine is not ready. The rail counts what is unresolved; the reason and its fix are the
+ * Soulseek page, because a paragraph wedged into the sidebar is too narrow and a banner over a list is scrolled past. */
+const engineIssues = computed(() => issueCount(viewOfEngine(engine.data.value, engine.isError.value)));
 
 /** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
 const paletteOpen = ref(false);
@@ -176,23 +162,20 @@ onBeforeUnmount(() => {
           />
         </RouterLink>
       </div>
-      <div v-if="engineLine" class="engine" role="status" aria-label="Soulseek status">
-        <UiPill :tone="engineLine.tone">{{ engineLine.label }}</UiPill>
-      </div>
+      <!-- The engine is a destination, not a status strip: a failure keeps a count here until it is fixed. -->
+      <RouterLink v-slot="{ href, navigate }" :to="{ name: 'soulseek' }" custom>
+        <UiNavItem
+          label="Soulseek"
+          icon="link"
+          :href="href"
+          :current="route.name === 'soulseek'"
+          :count="engineIssues"
+          :count-tone="engineIssues > 0 ? 'accent' : 'neutral'"
+          @click="navigate"
+        />
+      </RouterLink>
     </nav>
     <main class="content" tabindex="-1">
-      <UiNotice
-        v-if="engineLine?.detail && engineLine.tone !== 'ok'"
-        :tone="engineLine.tone"
-        :title="engineLine.label"
-      >
-        <template #actions>
-          <RouterLink :to="{ name: 'settings', query: { section: 'connections' } }" class="fix"
-            >Open Settings</RouterLink
-          >
-        </template>
-        {{ engineLine.detail }}
-      </UiNotice>
       <RouterView />
     </main>
     <TransferDock />
@@ -227,13 +210,6 @@ onBeforeUnmount(() => {
   margin-block-start: auto;
   padding-block-start: var(--space-md);
   border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.engine {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-xs);
-  padding-block-start: var(--space-sm);
 }
 
 .content {

@@ -11,10 +11,10 @@ it("shows the number, neutral by default and read aloud", () => {
   expect(count.hasAttribute("aria-hidden")).toBe(false);
 });
 
-it("caps at 999+", () => {
+it("shows exact numbers, uncapped", () => {
   render(UiCount, { props: { value: 1234, tone: "accent" } });
 
-  expect(screen.getByText("999+").dataset.tone).toBe("accent");
+  expect(screen.getByText("1234").dataset.tone).toBe("accent");
 });
 
 it("hides a decorative count from screen readers", () => {
