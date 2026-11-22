@@ -41,6 +41,7 @@ pub(super) fn fetched(release: Release) -> FetchedRelease {
     let cover = primary_image(&release.images);
     FetchedRelease {
         discogs: DiscogsId(release.id),
+        master_id: release.master_id.map(DiscogsId),
         catalog: Catalog {
             artist: artist_line(&release.artists),
             title: release.title.trim().to_owned(),

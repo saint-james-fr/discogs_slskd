@@ -116,6 +116,9 @@ pub struct ListedRelease {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchedRelease {
     pub discogs: DiscogsId,
+    /// The master this pressing belongs to, when Discogs links one. Pressings of one master share their tracks, so a
+    /// release whose own tracklist is only numbers can borrow its titles from another edition.
+    pub master_id: Option<DiscogsId>,
     pub catalog: Catalog,
     pub tracks: Vec<FetchedTrack>,
 }

@@ -115,6 +115,7 @@ fn listed(scope: Scope, renamed: bool) -> Input {
 fn fetched(positions: impl IntoIterator<Item = String>) -> Input {
     Input::ReleaseFetched(Box::new(FetchedRelease {
         discogs: DiscogsId(42),
+        master_id: None,
         catalog: catalog(false),
         tracks: positions
             .into_iter()

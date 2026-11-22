@@ -1,0 +1,32 @@
+{
+  "pagination": {
+    "page": 1,
+    "pages": 1,
+    "per_page": 25,
+    "items": 3,
+    "urls": {}
+  },
+  "versions": [
+    {
+      "id": 10362,
+      "title": "The Dark Side Of The Moon",
+      "format": "Vinyl, LP, Album, Reissue",
+      "label": "Harvest",
+      "released": "1973"
+    },
+    {
+      "id": 1873013,
+      "title": "The Dark Side Of The Moon",
+      "format": "Vinyl, LP, Album, Reissue, Remastered",
+      "label": "Harvest",
+      "released": "2016"
+    },
+    {
+      "id": 2911293,
+      "title": "The Dark Side Of The Moon",
+      "format": "CD, Album, Reissue",
+      "label": "Harvest",
+      "released": "1994"
+    }
+  ]
+}

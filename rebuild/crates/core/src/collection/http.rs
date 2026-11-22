@@ -15,7 +15,9 @@ use tokio::sync::Mutex;
 use serde_json::Value;
 use tracing::warn;
 
-use super::payload::{CollectionPage, Identity, ListItem, Release, SearchResults, WantsPage};
+use super::payload::{
+    CollectionPage, Identity, ListItem, MasterVersions, Release, SearchResults, WantsPage,
+};
 use super::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page, parse};
 use crate::clock::Clock;
 
@@ -24,7 +26,13 @@ const USER_AGENT: &str = concat!("darksoulseek/", env!("CARGO_PKG_VERSION"));
 /// Discogs allows 60 authenticated requests a minute; a little over a second apart stays under it.
 const PRODUCTION_SPACING: Duration = Duration::from_millis(1_100);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time to reach the API, apart from the answer deadline: a busy machine can spend seconds on a connect that
+/// normally costs microseconds, and that is not the API being unreachable.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const PER_PAGE: &str = "100";
+/// One page of a master's pressings, the same cap the legacy app used. A version entry has no tracklist, so every id
+/// costs a release fetch; the page size bounds what one release can ask Discogs for.
+const MASTER_VERSIONS_PER_PAGE: &str = "25";
 /// When a 429 comes without `Retry-After`: Discogs' budget is per minute.
 const DEFAULT_RATE_LIMIT_WAIT: Duration = Duration::from_mins(1);
 
@@ -48,8 +56,9 @@ impl HttpDiscogs {
 
     /// `base` is where the API lives; contract tests point it at a local server.
     pub fn new(base: Url, clock: Arc<dyn Clock>, spacing: Duration) -> Result<Self, DiscogsError> {
-        // Fails only if a provider is already installed, which is just as good.
-        drop(rustls::crypto::ring::default_provider().install_default());
+        // The process-start install (`core::crypto`), called here so a client built before it is never left
+        // without a provider — that reads as `Unreachable` on every request.
+        crate::crypto::install_crypto_provider();
         #[expect(
             clippy::disallowed_methods,
             reason = "the Discogs adapter owns its HTTP client"
@@ -57,6 +66,7 @@ impl HttpDiscogs {
         let client = Client::builder()
             .tls_backend_rustls()
             .user_agent(USER_AGENT)
+            .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|error| DiscogsError::Unreachable(error.to_string()))?;
@@ -216,6 +226,27 @@ impl Discogs for HttpDiscogs {
         let url = self.url(&["releases", &id.0.to_string()], &[])?;
         let release: Release = self.get(token, url, &format!("release {}", id.0)).await?;
         Ok(parse::fetched(release))
+    }
+
+    async fn master_version_ids(
+        &self,
+        token: &DiscogsToken,
+        master: DiscogsId,
+        exclude: DiscogsId,
+    ) -> Result<Vec<DiscogsId>, DiscogsError> {
+        let url = self.url(
+            &["masters", &master.0.to_string(), "versions"],
+            &[("per_page", MASTER_VERSIONS_PER_PAGE), ("page", "1")],
+        )?;
+        let listed: MasterVersions = self
+            .get(token, url, &format!("master {} versions", master.0))
+            .await?;
+        Ok(listed
+            .versions
+            .into_iter()
+            .map(|version| DiscogsId(version.id))
+            .filter(|id| *id != exclude)
+            .collect())
     }
 
     async fn search(

@@ -36,6 +36,7 @@ fn listed(scope: Scope) -> ListedRelease {
 fn fetched(positions: &[&str]) -> FetchedRelease {
     FetchedRelease {
         discogs: DiscogsId(42),
+        master_id: None,
         catalog: catalog("Album"),
         tracks: positions
             .iter()

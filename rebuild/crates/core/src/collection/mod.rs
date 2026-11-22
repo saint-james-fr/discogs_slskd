@@ -39,6 +39,17 @@ pub trait Discogs: Send + Sync + 'static {
         id: DiscogsId,
     ) -> impl Future<Output = Result<FetchedRelease, DiscogsError>> + Send;
 
+    /// The ids of a master's other pressings, one capped page in Discogs' order.
+    ///
+    /// A version entry carries no tracklist, so this returns ids only: the caller fetches the pressings it wants to
+    /// compare, one at a time, and stops at the first that names the files.
+    fn master_version_ids(
+        &self,
+        token: &DiscogsToken,
+        master: DiscogsId,
+        exclude: DiscogsId,
+    ) -> impl Future<Output = Result<Vec<DiscogsId>, DiscogsError>> + Send;
+
     /// Releases matching typed words, for manual search (P6). Discogs ranks these; the app keeps that order.
     fn search(
         &self,

@@ -286,3 +286,158 @@ fn a_tracklist_that_does_not_name_every_file_is_rejected() {
     let keys: Vec<String> = ["one", "two"].iter().map(|s| (*s).to_owned()).collect();
     assert_eq!(ordered_to_files(&candidate, &keys), None);
 }
+
+/// The pairing this library needs: a file name that repeats the artist, or drops a mix note, still names its title.
+#[test]
+fn a_release_is_paired_with_its_files_by_name() {
+    use dss_core::library::track_title::{align_titles, file_key, file_key_of_title};
+    let names = [
+        "CD01 01. Landslide - Hear My People.flac",
+        "CD01 07. Les Gammas - Fez.flac",
+        "02 - Body and Soul.flac",
+    ];
+    let files: Vec<String> = names.iter().map(|name| file_key(name)).collect();
+    let titles: Vec<String> = ["Hear My People", "Fez", "Body and Soul (Original Mix)"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+
+    assert_eq!(
+        align_titles(&titles, &files),
+        Some(vec![Some(0), Some(1), Some(2)]),
+        "the artist prefix and the mix note do not hide the title"
+    );
+}
+
+/// A record is filed in playing order while Discogs lists the sides one after another.
+#[test]
+fn the_pairing_is_tried_in_both_directions() {
+    use dss_core::library::track_title::{align_titles_either_way, file_key, file_key_of_title};
+    let files: Vec<String> = ["03 - Three.flac", "02 - Two.flac", "01 - One.flac"]
+        .iter()
+        .map(|name| file_key(name))
+        .collect();
+    let titles: Vec<String> = ["One", "Two", "Three"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+
+    assert_eq!(
+        align_titles_either_way(&titles, &files),
+        Some(vec![Some(2), Some(1), Some(0)])
+    );
+}
+
+/// Another edition with the same number of tracks names none of these files, so nothing is borrowed from it.
+#[test]
+fn another_edition_with_other_titles_is_refused() {
+    use dss_core::library::track_title::{align_titles_either_way, file_key, file_key_of_title};
+    let files: Vec<String> = ["01 - One.flac", "02 - Two.flac", "03 - Three.flac"]
+        .iter()
+        .map(|name| file_key(name))
+        .collect();
+    let titles: Vec<String> = ["Alpha", "Beta", "Gamma"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+
+    assert_eq!(align_titles_either_way(&titles, &files), None);
+}
+
+/// A folder missing one track is still recognisable: its three named files pair, the fourth stays alone.
+#[test]
+fn one_unpaired_file_is_tolerated_and_two_are_not() {
+    use dss_core::library::track_title::{align_titles, file_key, file_key_of_title};
+    let files: Vec<String> = [
+        "01 - One.flac",
+        "02 - Two.flac",
+        "03 - Three.flac",
+        "04 - Bonus.flac",
+    ]
+    .iter()
+    .map(|name| file_key(name))
+    .collect();
+    let titles: Vec<String> = ["One", "Two", "Three"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+
+    assert_eq!(
+        align_titles(&titles, &files),
+        Some(vec![Some(0), Some(1), Some(2), None])
+    );
+
+    let smaller: Vec<String> = ["One", "Two"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+    assert_eq!(
+        align_titles(&smaller, &files),
+        None,
+        "two unknown files is another edition"
+    );
+}
+
+/// A title that is a whole word only at the end of a name matches; one that merely shares letters does not.
+#[test]
+fn a_short_title_matches_a_word_not_a_substring() {
+    use dss_core::library::track_title::{align_titles, file_key, file_key_of_title};
+    let files: Vec<String> = ["01 - Stone.flac"]
+        .iter()
+        .map(|name| file_key(name))
+        .collect();
+    let one: Vec<String> = ["One"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+    assert_eq!(align_titles(&one, &files), None);
+
+    let fez: Vec<String> = ["Fez"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+    let fez_file: Vec<String> = ["07 - Les Gammas - Fez.flac"]
+        .iter()
+        .map(|name| file_key(name))
+        .collect();
+    assert_eq!(align_titles(&fez, &fez_file), Some(vec![Some(0)]));
+}
+
+/// A release with only some tracks filed has no sequence to align, but each file it holds can still be named.
+#[test]
+fn a_partial_folder_is_paired_one_file_at_a_time() {
+    use dss_core::library::track_title::{file_key, file_key_of_title, match_titles_by_name};
+    let files: Vec<String> = ["01 Climax V 1.1.flac"]
+        .iter()
+        .map(|name| file_key(name))
+        .collect();
+    let titles: Vec<String> = ["Climax V 1.1", "Radio"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+
+    assert_eq!(
+        match_titles_by_name(&titles, &files),
+        vec![Some(0)],
+        "the one file that is there is named by the one title that fits"
+    );
+}
+
+/// Two files both fitting one title is ambiguous: neither is changed.
+#[test]
+fn two_files_for_one_title_are_left_alone() {
+    use dss_core::library::track_title::{file_key, file_key_of_title, match_titles_by_name};
+    let files: Vec<String> = [
+        "01 - Complete Worries.flac",
+        "02 - Someone - Complete Worries.flac",
+    ]
+    .iter()
+    .map(|name| file_key(name))
+    .collect();
+    let titles: Vec<String> = ["Complete Worries"]
+        .iter()
+        .map(|title| file_key_of_title(title))
+        .collect();
+
+    assert_eq!(match_titles_by_name(&titles, &files), vec![None, None]);
+}

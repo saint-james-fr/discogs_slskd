@@ -203,6 +203,17 @@ impl Discogs for FakeDiscogs {
             .ok_or_else(|| DiscogsError::NotFound(format!("release {}", id.0)))
     }
 
+    /// The fake knows no masters: the legacy repair is exercised against the real API, not in scenarios.
+    async fn master_version_ids(
+        &self,
+        token: &DiscogsToken,
+        master: DiscogsId,
+        _exclude: DiscogsId,
+    ) -> Result<Vec<DiscogsId>, DiscogsError> {
+        drop(self.begin(token, format!("master {} versions", master.0))?);
+        Ok(Vec::new())
+    }
+
     /// Matches on its searchable text and returns them in Discogs' order (best first). A test can script what a
     /// query finds; with nothing scripted it matches the release's `Artist - Title` by prefix, like Discogs tends to.
     async fn search(

@@ -97,6 +97,9 @@ pub(super) struct FormatRef {
 #[derive(Debug, Deserialize)]
 pub(super) struct Release {
     pub(super) id: i64,
+    /// The master link Discogs gives a pressing, absent on a release no master groups.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) master_id: Option<i64>,
     pub(super) title: String,
     #[serde(default, deserialize_with = "null_as_default")]
     pub(super) year: i64,
@@ -138,6 +141,19 @@ pub(super) struct TracklistEntry {
     pub(super) duration: String,
     #[serde(default, deserialize_with = "null_as_default")]
     pub(super) sub_tracks: Vec<TracklistEntry>,
+}
+
+/// `GET /masters/{id}/versions`: the pressings of one record. A version entry carries no tracklist, only its id is
+/// read here; the caller fetches the pressings it needs one at a time and stops at the first that names the files.
+#[derive(Debug, Deserialize)]
+pub(super) struct MasterVersions {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub(super) versions: Vec<MasterVersion>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct MasterVersion {
+    pub(super) id: i64,
 }
 
 /// One row of `GET /database/search`. The title arrives as `"Artist - Title"`, and the year is text.

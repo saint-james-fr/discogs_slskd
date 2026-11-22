@@ -184,8 +184,52 @@ async fn a_release_comes_with_its_tracklist() {
         .unwrap();
 
     assert_eq!(release.discogs, DiscogsId(1_873_013));
+    assert_eq!(release.master_id, Some(DiscogsId(10_362)));
     assert_eq!(release.catalog.title, "The Dark Side Of The Moon");
     assert_eq!(release.tracks.len(), 10);
+}
+
+/// A master's versions page names the pressings without their tracklists; the caller fetches the ones it needs, and
+/// the release it already has is not handed back to it.
+#[tokio::test]
+async fn a_master_lists_its_other_pressings() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/masters/10362/versions"))
+        .and(query_param("per_page", "25"))
+        .and(query_param("page", "1"))
+        .respond_with(json("master_versions.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (discogs, _clock) = discogs(&server, Duration::ZERO);
+
+    let ids = discogs
+        .master_version_ids(&token(), DiscogsId(10_362), DiscogsId(1_873_013))
+        .await
+        .unwrap();
+
+    assert_eq!(ids, vec![DiscogsId(10_362), DiscogsId(2_911_293)]);
+}
+
+/// A 429 on the versions call is the same rate-limit the runner already knows how to wait out.
+#[tokio::test]
+async fn a_throttled_versions_call_is_rate_limited_not_malformed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/masters/10362/versions"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "7"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (discogs, _clock) = discogs(&server, Duration::ZERO);
+
+    let error = discogs
+        .master_version_ids(&token(), DiscogsId(10_362), DiscogsId(1))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error, DiscogsError::RateLimited(Duration::from_secs(7)));
 }
 
 #[tokio::test]

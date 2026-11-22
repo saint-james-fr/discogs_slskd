@@ -35,6 +35,7 @@ pub fn release_tracks(discogs: i64, name: &str, tracks: &[(&str, &str)]) -> Disc
         },
         fetched: FetchedRelease {
             discogs: DiscogsId(discogs),
+            master_id: None,
             catalog,
             tracks: tracks
                 .iter()
