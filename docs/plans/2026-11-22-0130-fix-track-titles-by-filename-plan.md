@@ -87,6 +87,10 @@ title is worse than a number »*.
 
 - R9. Le rapport est produit et relu avant toute écriture en base. La réparation ne s'applique qu'après.
 - R10. Aucun fichier n'est renommé, déplacé ou supprimé par ce travail.
+- R11. Chaque titre écrit laisse une ligne d'audit : release, piste, ancien titre, nouveau titre, ancien chemin,
+  pressage source et date. Elle vit dans `title_repairs`, une table de travail à côté de `tracks`. Le renommage
+  futur s'en servira pour remplir `new_path` et remapper les chemins Rekordbox : sans elle, l'ancien titre est perdu
+  et rien ne dit plus où un chemin pointait avant.
 
 ### Scope Boundaries
 
@@ -116,6 +120,8 @@ title is worse than a number »*.
 - **Ne jamais deviner** (reprise du legacy: *a wrong title is worse than a number*). Governs R6.
 - **Rapport avant écriture** (session-settled: user-directed — chosen over applying directly: the same pass already
   wrote a wrong title into a filename once). Governs R9.
+- **La trace est écrite avec le titre** (session-settled: user-directed — chosen over keeping the report alone: the
+  report is prose, and the rename pass needs a queryable old path per track). Governs R11.
 
 ## Planning Contract
 
@@ -244,7 +250,7 @@ flowchart TB
 ### U5. Produire le rapport, puis appliquer
 
 - **Goal :** Un rapport markdown de chaque titre proposé, et une application séparée qui ne fait que des `UPDATE`.
-- **Requirements :** R6, R7, R8, R9, R10
+- **Requirements :** R6, R7, R8, R9, R10, R11
 - **Dependencies :** U1, U2, U3, U4
 - **Files :** `rebuild/crates/core/src/library/track_title.rs`, `rebuild/crates/core/src/collection/sync.rs`
 - **Approach :** Une passe lit les 291 releases, apparient, et rend un rapport. Le rapport liste chaque piste avec
