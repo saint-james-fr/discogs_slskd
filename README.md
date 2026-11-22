@@ -4,6 +4,9 @@ A local tool. It reads your Discogs collection (straight from the API, or from a
 
 Everything binds to `127.0.0.1`. The slskd API key never reaches the browser.
 
+> **The app is now `rebuild/` (Rust + Tauri).** This README documents the legacy Node app until the cut-over.
+> Its dev servers are `yarn dev:legacy`; `yarn dev` is a no-op that points at `rebuild/` (`rebuild/AGENTS.md`).
+
 ## Prerequisites
 
 - **Node 26** (`engines` pins `>=26 <27`, and `.nvmrc` says `26`). Run `nvm use` in the repo root to pick it up. Yarn 1 refuses to install or run anything on another major, so this is not a soft recommendation.
@@ -17,7 +20,7 @@ Two commands. A wizard in the browser does the rest.
 
 ```bash
 yarn install
-yarn dev
+yarn dev:legacy
 ```
 
 Open <http://127.0.0.1:5173>. On a fresh install the app opens **First-time setup** by itself, at `/setup`. There is no `.env` to write and no `mkdir` to run: the wizard does all of it.
@@ -127,7 +130,7 @@ docker run --rm -v discogs_slskd_redis-data:/data -v "$PWD/backup:/backup" alpin
 ## Running the app
 
 ```bash
-yarn dev
+yarn dev:legacy
 ```
 
 This starts both processes with [concurrently](https://github.com/open-cli-tools/concurrently):
@@ -239,7 +242,7 @@ but nobody has asked for it and there is no verification path here.
 
 The server itself was already portable: every OS-specific call branches (`open` / `explorer` / `xdg-open` for
 folders, PowerShell / `zenity` / `osascript` for the folder dialog). A Linux user can still run it with
-`yarn dev` or `yarn build:web && yarn start`, and gets cover art from the bundled binary.
+`yarn dev:legacy` or `yarn build:web && yarn start`, and gets cover art from the bundled binary.
 
 ## Importing your collection
 

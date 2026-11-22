@@ -14,7 +14,8 @@ yarn test:critical  # import → search → download integration. Run before com
 yarn typecheck      # tsc + vue-tsc. Run before you say done.
 yarn scratch        # throwaway app on :3311 (API :3310) with a fake slskd and its own DB. Use this, not the live app.
 yarn hooks:install  # optional: git pre-commit runs test:critical + typecheck
-yarn dev            # server :3000 + vite :5173. Open 5173. Uses the real data/ and .env — see the scratch rule.
+yarn dev            # no-op: the rebuild is the app now. See rebuild/AGENTS.md.
+yarn dev:legacy     # the legacy server :3000 + vite :5173. Uses the real data/ and .env — see the scratch rule.
 yarn build          # bumps version via versio (local tags), writes build-info, bundles app.
 yarn verify:release # test:critical + typecheck + bundle build + packaged-server boot smoke (run before dist).
 yarn dist:mac       # verify is not automatic here — run verify:release first unless using dist:mac:archive.
