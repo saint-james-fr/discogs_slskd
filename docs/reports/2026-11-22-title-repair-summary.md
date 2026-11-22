@@ -73,3 +73,27 @@ autres restent dans le rapport.
 2. Réparer le mapping fichier ↔ piste des 310 dossiers incomplets (décalage), avant de toucher à leurs titres.
 3. Renommer, puis remplir `new_path` et remapper les chemins Rekordbox.
 
+
+## Application (soirée du 22/11)
+
+Trois passes ont écrit dans la base live, chacune après une sauvegarde `VACUUM INTO` :
+
+| Passe | Décideur | Titres écrits |
+|---|---|---|
+| 1 | nom de fichier (nettoyage seul) | 49 |
+| 2 | Jev, noms + positions | 919 |
+| 3 | Jev, durées réelles + noms | 113 puis 142 |
+
+`title_repairs` contient **1 234 lignes** : `decided_by` = `filename` (49) ou `jev` (1 185), avec la confiance
+du modèle, l'ancien titre, le nouveau et l'ancien chemin. `pragma integrity_check` : `ok`.
+
+**Résultat : 1 342 → 516 titres encore en forme de nom de fichier.** Les 516 restants :
+
+- 403 ont un fichier dont ni le nom ni la durée ne soutient un titre Discogs (Jev sans confiance, ou nom trop
+  pauvre) ;
+- 113 sont des pistes sans fichier : aucune preuve, donc rien d'écrit ;
+- répartis sur 170 releases.
+
+Le garde-fou a refusé plus de propositions qu'il n'en a accepté : une décision Jev n'est écrite que si elle est
+confiante (≥ 0,6), qu'une position Discogs n'est revendiquée que par un fichier, **et** que le nom du fichier ou sa
+durée réelle la soutient. C'est ce qui distingue cette passe d'une réécriture en aveugle.
