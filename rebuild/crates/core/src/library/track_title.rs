@@ -413,6 +413,14 @@ pub fn align_titles_either_way(titles: &[String], files: &[String]) -> Option<Ve
     })
 }
 
+/// Whether a Discogs title is supported by a file's name: the file's key names the title, one carrying the other as
+/// a whole phrase. The check a model's answer has to pass before anything is written — a proposal may only say what
+/// the name already says, and a matching duration is the only other evidence.
+#[must_use]
+pub fn title_names_file(title: &str, file_name: &str) -> bool {
+    names_the_same(&file_key(file_name), &file_key_of_title(title))
+}
+
 /// Pairs files with the titles that name them, one at a time, when the whole folder cannot be aligned.
 ///
 /// A pairing is kept only when it is unique on both sides: one title names this file and no other file, and no

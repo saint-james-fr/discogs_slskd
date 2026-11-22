@@ -31,6 +31,7 @@ use dss_core::library::track_title::{
 use dss_core::store::open_read_only;
 use rusqlite::Connection;
 
+mod jev;
 mod plan;
 use plan::{
     TrackLine, apply_plan, enrich_durations, is_cleanup, plan_of, render, resolve_durations,
@@ -92,6 +93,13 @@ struct Options {
     enrich_durations: Option<PathBuf>,
     /// Re-propose the titles of the uncertain releases by matching file durations to Discogs durations.
     resolve_durations: Option<PathBuf>,
+    /// Re-propose the uncertain releases with Jev (`TypeSafe`), from the plan's file durations and the Discogs
+    /// tracklist.
+    jev: Option<PathBuf>,
+    /// The confidence below which a Jev pick is not written into the plan.
+    jev_min_confidence: f64,
+    /// How many releases `--jev` asks about; for a first, cheap look.
+    jev_limit: Option<usize>,
 }
 
 #[expect(
@@ -100,6 +108,26 @@ struct Options {
 )]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse()?;
+    if let Some(path) = options.jev.clone() {
+        let token = DiscogsToken::new(
+            std::env::var("DISCOGS_TOKEN").map_err(|_| "DISCOGS_TOKEN is not set")?,
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let resolved = runtime.block_on(jev::resolve(
+            &token,
+            &path,
+            &jev::model(),
+            options.jev_min_confidence,
+            options.jev_limit,
+        ))?;
+        say(&format!(
+            "{resolved} titles re-proposed by Jev in {}",
+            path.display()
+        ));
+        return Ok(());
+    }
     if let Some(path) = options.enrich_durations.clone() {
         let filled = enrich_durations(&path)?;
         say(&format!(
@@ -153,6 +181,9 @@ impl Options {
             apply_plan: None,
             enrich_durations: None,
             resolve_durations: None,
+            jev: None,
+            jev_min_confidence: jev::default_min_confidence(),
+            jev_limit: None,
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -177,6 +208,19 @@ impl Options {
                     options.resolve_durations = Some(PathBuf::from(
                         args.next().ok_or("--resolve-durations needs a path")?,
                     ));
+                }
+                "--jev" => {
+                    options.jev = Some(PathBuf::from(args.next().ok_or("--jev needs a path")?));
+                }
+                "--jev-min-confidence" => {
+                    options.jev_min_confidence = args
+                        .next()
+                        .ok_or("--jev-min-confidence needs a number")?
+                        .parse()?;
+                }
+                "--jev-limit" => {
+                    options.jev_limit =
+                        Some(args.next().ok_or("--jev-limit needs a number")?.parse()?);
                 }
                 "--limit" => {
                     options.limit = Some(args.next().ok_or("--limit needs a number")?.parse()?);
@@ -450,6 +494,7 @@ fn outcome(
             discogs_position: proposed.map(|title| title.position.0.clone()),
             discogs_duration_ms: track.duration_ms,
             file_duration_ms: None,
+            jev_confidence: None,
             apply: true,
         });
         if let Some(proposed) = proposed
@@ -540,6 +585,8 @@ fn apply(path: &Path, report: &Report, out: &Path) -> Result<usize, Box<dyn std:
             old_path          TEXT,
             new_path          TEXT,
             source_release_id INTEGER,
+            decided_by        TEXT,
+            confidence        REAL,
             run               TEXT
         );
         CREATE INDEX IF NOT EXISTS title_repairs_by_old_path ON title_repairs (old_path);",
@@ -572,8 +619,8 @@ fn apply(path: &Path, report: &Report, out: &Path) -> Result<usize, Box<dyn std:
             transaction.execute(
                 "INSERT INTO title_repairs
                     (applied_at, release_id, discogs_id, position, old_title, new_title, old_path,
-                     new_path, source_release_id, run)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9)",
+                     new_path, source_release_id, decided_by, confidence, run)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, 'filename', NULL, ?9)",
                 rusqlite::params![
                     stamp,
                     outcome.id,

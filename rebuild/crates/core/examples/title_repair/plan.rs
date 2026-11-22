@@ -14,8 +14,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use dss_core::clock::SystemClock;
 use dss_core::collection::{DiscogsToken, HttpDiscogs};
 use dss_core::library::read_audio;
-use dss_core::library::track_title::fold_text;
+use dss_core::library::track_title::{fold_text, title_names_file};
 use rusqlite::Connection;
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use super::{Release, Report, fetch, say};
@@ -39,6 +40,9 @@ pub(super) struct TrackLine {
     /// folder whose names are wrong.
     #[serde(default)]
     pub(super) file_duration_ms: Option<i64>,
+    /// Jev's confidence in the title this line carries, when the line came from `--jev`.
+    #[serde(default)]
+    pub(super) jev_confidence: Option<f64>,
     #[serde(default = "apply_by_default")]
     pub(super) apply: bool,
 }
@@ -49,29 +53,41 @@ fn apply_by_default() -> bool {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Plan {
-    db: String,
-    generated_at: i64,
-    releases: Vec<PlanRelease>,
+    pub(super) db: String,
+    pub(super) generated_at: i64,
+    pub(super) releases: Vec<PlanRelease>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct PlanRelease {
-    release_id: i64,
-    discogs_id: i64,
-    artist: String,
-    album: String,
-    folder: Option<String>,
-    filed: usize,
-    total: usize,
-    unpaired: usize,
-    source_release_id: Option<i64>,
-    refused: Option<String>,
-    tracks: Vec<TrackLine>,
+    pub(super) release_id: i64,
+    pub(super) discogs_id: i64,
+    pub(super) artist: String,
+    pub(super) album: String,
+    pub(super) folder: Option<String>,
+    pub(super) filed: usize,
+    pub(super) total: usize,
+    pub(super) unpaired: usize,
+    pub(super) source_release_id: Option<i64>,
+    pub(super) refused: Option<String>,
+    pub(super) tracks: Vec<TrackLine>,
 }
 
 /// Whether `new` only takes words away from `old`: the same words, with less around them. A cleanup strips a
 /// filename prefix (`Taurus - 01 - Tranquility` → `Tranquility`); anything that changes the words themselves is not
 /// applied, because that is a sign the file is filed on another row.
+/// Whether a proposal is supported by evidence outside the model: the file name says the title, or the file truly
+/// lasts as long as the Discogs track.
+fn supported_by_evidence(new: &str, track: &TrackLine) -> bool {
+    if title_names_file(new, &track.file) {
+        return true;
+    }
+    match (track.file_duration_ms, track.discogs_duration_ms) {
+        (Some(file), Some(discogs)) => (file - discogs).abs() <= DURATION_TOLERANCE_MS,
+        _ => false,
+    }
+}
+
 pub(super) fn is_cleanup(old: &str, new: &str) -> bool {
     let old = fold_text(old);
     let new = fold_text(new);
@@ -115,6 +131,7 @@ pub(super) fn plan_of(report: &Report, db: &Path) -> Plan {
                     discogs_position: track.discogs_position.clone(),
                     discogs_duration_ms: track.discogs_duration_ms,
                     file_duration_ms: track.file_duration_ms,
+                    jev_confidence: track.jev_confidence,
                     apply: track.apply,
                 })
                 .collect(),
@@ -177,6 +194,8 @@ pub(super) fn apply_plan(db: &Path, plan_path: &Path) -> Result<usize, Box<dyn s
             old_path          TEXT,
             new_path          TEXT,
             source_release_id INTEGER,
+            decided_by        TEXT,
+            confidence        REAL,
             run               TEXT
         );
         CREATE INDEX IF NOT EXISTS title_repairs_by_old_path ON title_repairs (old_path);",
@@ -196,6 +215,39 @@ pub(super) fn apply_plan(db: &Path, plan_path: &Path) -> Result<usize, Box<dyn s
             if fold_text(new) == fold_text(&track.old_title) {
                 continue;
             }
+            // What may be written: a cleanup on a complete, fully paired folder, or a Jev decision the file name or
+            // the duration actually supports. A model answer with no evidence is dropped, not trusted.
+            let decided_by_jev = track.jev_confidence.is_some();
+            if decided_by_jev {
+                if !supported_by_evidence(new, track) {
+                    continue;
+                }
+            } else if !(release.filed == release.total
+                && release.unpaired == 0
+                && is_cleanup(&track.old_title, new))
+            {
+                continue;
+            }
+            // Re-running the plan is safe: a line already written is a no-op, and a title that changed to something
+            // else stops the whole transaction.
+            let current: Option<String> = transaction
+                .query_row(
+                    "SELECT title FROM tracks WHERE release_id = ?1 AND position = ?2",
+                    rusqlite::params![release.release_id, track.position],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match current {
+                Some(ref title) if fold_text(title) == fold_text(new) => continue,
+                Some(ref title) if title == &track.old_title => {}
+                _ => {
+                    return Err(format!(
+                        "release {} position {}: the title changed under the plan, nothing applied",
+                        release.release_id, track.position
+                    )
+                    .into());
+                }
+            }
             let updated = transaction.execute(
                 "UPDATE tracks SET title = ?1 WHERE release_id = ?2 AND position = ?3 AND title = ?4",
                 rusqlite::params![new, release.release_id, track.position, track.old_title],
@@ -210,8 +262,8 @@ pub(super) fn apply_plan(db: &Path, plan_path: &Path) -> Result<usize, Box<dyn s
             transaction.execute(
                 "INSERT INTO title_repairs
                     (applied_at, release_id, discogs_id, position, old_title, new_title, old_path,
-                     new_path, source_release_id, run)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9)",
+                     new_path, source_release_id, decided_by, confidence, run)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9, ?10, ?11)",
                 rusqlite::params![
                     stamp,
                     release.release_id,
@@ -221,6 +273,8 @@ pub(super) fn apply_plan(db: &Path, plan_path: &Path) -> Result<usize, Box<dyn s
                     new,
                     track.path,
                     release.source_release_id,
+                    if decided_by_jev { "jev" } else { "filename" },
+                    track.jev_confidence,
                     run
                 ],
             )?;
@@ -243,6 +297,11 @@ pub(super) fn enrich_durations(path: &Path) -> Result<usize, Box<dyn std::error:
     let mut plan: Plan = serde_json::from_str(&text)?;
     let mut filled = 0;
     for release in &mut plan.releases {
+        // Only the releases the plan cannot decide need the file's real length; a complete folder whose names all
+        // paired is already written.
+        if release.filed == release.total && release.unpaired == 0 {
+            continue;
+        }
         for track in &mut release.tracks {
             if track.file_duration_ms.is_some() {
                 continue;
