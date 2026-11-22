@@ -1,7 +1,0 @@
-{
-  "lastAppVersion": "1.0.66",
-  "appliedIds": [
-    "redis-to-sqlite",
-    "drop-search-concurrency-setting"
-  ]
-}
