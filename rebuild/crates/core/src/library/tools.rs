@@ -656,6 +656,8 @@ pub fn missing_tracks_by_release(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Applied {
     pub tagged: u32,
+    /// Files that already said exactly what the patch wants, so nothing was written.
+    pub unchanged: u32,
     pub deleted: u32,
     pub moved: u32,
     /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
@@ -665,6 +667,29 @@ pub struct Applied {
     pub renamed: Vec<(PathBuf, PathBuf)>,
     /// Failures, so one file does not stop the rest. A file that failed is still there.
     pub failed: Vec<String>,
+}
+
+/// One worker's result for one file, so the concurrent tag loop can be summed after every thread has joined.
+/// The size a later pass compares against to know the file is untouched since this app last wrote it.
+fn size_of(path: &Path) -> Option<i64> {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| i64::try_from(meta.len()).ok())
+}
+
+enum TagOutcome {
+    Wrote {
+        path: PathBuf,
+        /// The size the write left, or `None` when it could not be read back.
+        size: Option<i64>,
+    },
+    /// The file already said everything the patch wants. It is still reported with its size, so the store can record
+    /// it as tagged and a later pass skips reading it too.
+    Unchanged {
+        path: PathBuf,
+        size: Option<i64>,
+    },
+    Failed(String),
 }
 
 /// What an apply pass does with file names.
@@ -698,27 +723,92 @@ pub fn apply_all<S: std::hash::BuildHasher>(
 ) -> Applied {
     let mut applied = Applied::default();
 
-    for (track, _) in plans {
-        let patch = crate::library::patch_for_track(
-            &track.artist,
-            &track.album,
-            &catalog_of(track),
-            &track.position,
-            &track.title,
-        );
-        match tagger.apply(&track.path, &patch) {
-            Ok(()) => {
+    // Tags are written concurrently: each one is a read-modify-write on a network share, and doing them one at a time
+    // reached two folders in an hour. Each worker owns a slice of the plan list and reports what it wrote, so the
+    // counts are summed here rather than locked per file.
+    let tagged: Vec<TagOutcome> = if plans.is_empty() {
+        Vec::new()
+    } else {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for _ in 0..crate::library::report::FILE_CONCURRENCY.min(plans.len()) {
+                let next = &next;
+                handles.push(scope.spawn(move || {
+                    let mut mine: Vec<TagOutcome> = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((track, _)) = plans.get(index) else {
+                            break;
+                        };
+                        let patch = crate::library::patch_for_track(
+                            &track.artist,
+                            &track.album,
+                            &catalog_of(track),
+                            &track.position,
+                            &track.title,
+                        );
+                        // Reading a file is cheap; rewriting it is a read-modify-write of the whole thing. A file that
+                        // already says what the patch wants is left alone, which is what makes a second run cost
+                        // minutes instead of hours, and what keeps a re-run from touching 7,000 files to change
+                        // nothing.
+                        let already_correct = crate::library::report::tag_snapshot(&track.path)
+                            .is_some_and(|current| {
+                                crate::library::report::tag_change(
+                                    track.path.clone(),
+                                    &current,
+                                    &patch,
+                                )
+                                .is_none()
+                            });
+                        if already_correct {
+                            let size = size_of(&track.path);
+                            mine.push(TagOutcome::Unchanged {
+                                path: track.path.clone(),
+                                size,
+                            });
+                            continue;
+                        }
+                        match tagger.apply(&track.path, &patch) {
+                            Ok(()) => {
+                                let size = size_of(&track.path);
+                                mine.push(TagOutcome::Wrote {
+                                    path: track.path.clone(),
+                                    size,
+                                });
+                            }
+                            Err(error) => mine.push(TagOutcome::Failed(format!(
+                                "tag {}: {error}",
+                                track.path.display()
+                            ))),
+                        }
+                    }
+                    mine
+                }));
+            }
+            handles
+                .into_iter()
+                .flat_map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        })
+    };
+    for outcome in tagged {
+        match outcome {
+            TagOutcome::Wrote { path, size } => {
                 applied.tagged = applied.tagged.saturating_add(1);
                 // Record what the write left, so a later pass can skip reading this file until its size changes.
-                if let Ok(size) = std::fs::metadata(&track.path).map(|meta| meta.len()) {
-                    applied
-                        .tagged_files
-                        .push((track.path.clone(), i64::try_from(size).unwrap_or(i64::MAX)));
+                if let Some(size) = size {
+                    applied.tagged_files.push((path, size));
                 }
             }
-            Err(error) => applied
-                .failed
-                .push(format!("tag {}: {error}", track.path.display())),
+            TagOutcome::Unchanged { path, size } => {
+                applied.unchanged = applied.unchanged.saturating_add(1);
+                // Already correct, so it is tagged in the store's terms too: the next pass skips it by size.
+                if let Some(size) = size {
+                    applied.tagged_files.push((path, size));
+                }
+            }
+            TagOutcome::Failed(message) => applied.failed.push(message),
         }
     }
 

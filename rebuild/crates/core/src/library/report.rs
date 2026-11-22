@@ -265,7 +265,12 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
         artist: tag.artist().map(|v| v.to_string()),
         album_artist: tag.get_string(ItemKey::AlbumArtist).map(str::to_owned),
         genre: tag.genre().map(|v| v.to_string()),
-        label: tag.get_string(ItemKey::Label).map(str::to_owned),
+        label: tag
+            .get_string(ItemKey::Label)
+            // In ID3v2 both keys map to the same frame (`TPUB`), but reading it back through `Label` returns nothing,
+            // so an MP3's label looked absent and the pass rewrote every MP3 on every run.
+            .or_else(|| tag.get_string(ItemKey::Publisher))
+            .map(str::to_owned),
         catalog_number: tag.get_string(ItemKey::CatalogNumber).map(str::to_owned),
         styles,
     })
@@ -323,12 +328,16 @@ fn leading_number(text: &str) -> Option<u32> {
         .ok()
 }
 
-/// How many files the pass reads at once.
+/// How many files the pass touches at once.
 ///
-/// Each read is a `stat` plus a header open on a network share, where one can cost 70 ms. Reading them one at a time
-/// walked 8,519 files in ten minutes; unbounded fan-out is worse rather than better on the same share (the Node app
-/// measured 4 of 120 probes blocked at 120 parallel stats against 0 for a small fixed limit), so the bound is small.
-pub const READ_CONCURRENCY: usize = 32;
+/// Every read and every tag write is a `stat` plus a header open on a network share, where one costs tens of
+/// milliseconds. Reading the library one file at a time took ten minutes; writing tags serially reached two folders in
+/// an hour. Unbounded fan-out is worse rather than better on the same share (the Node app measured 4 of 120 probes
+/// blocked at 120 parallel stats against 0 for a small fixed limit), so the bound is small.
+pub const FILE_CONCURRENCY: usize = 8;
+
+/// Kept for the name the read path uses; the value is shared with the tag writes.
+pub const READ_CONCURRENCY: usize = FILE_CONCURRENCY;
 
 /// Builds the run report from the real filesystem, reading the files concurrently.
 ///

@@ -73,15 +73,24 @@ fn write_fields(tag: &mut Tag, patch: &TagPatch, extension: &str) {
     if let Some(genre) = &patch.genre {
         tag.set_genre(genre.clone());
     }
-    // `STYLE` is not a standard field. One value per style is what Navidrome and feishin read; Rekordbox ignores it,
+    // `GROUPING` is the field the styles belong in: Navidrome imports it by default (`resources/mappings.yaml`, aliases
+    // `grp1, grouping, ©grp`), keeps it multivalued, and exposes it to smart playlists. A literal `STYLE` tag is *not*
+    // in that mapping, so Navidrome drops it unless the user configures a custom tag. Rekordbox shows neither field,
     // which is why `GENRE` above carries the one value it does show. `push` appends where `insert_text` would replace,
     // so the old values are cleared first or a second pass would stack duplicates.
     if carries(extension, Field::Styles) {
         tag.remove_key(ItemKey::ContentGroup);
-        for style in &patch.styles {
+        if repeats_values(extension) {
+            for style in &patch.styles {
+                tag.push(TagItem::new(
+                    ItemKey::ContentGroup,
+                    ItemValue::Text(style.clone()),
+                ));
+            }
+        } else if !patch.styles.is_empty() {
             tag.push(TagItem::new(
                 ItemKey::ContentGroup,
-                ItemValue::Text(style.clone()),
+                ItemValue::Text(patch.styles.join("; ")),
             ));
         }
     }
@@ -122,6 +131,15 @@ enum Field {
 fn carries(extension: &str, field: Field) -> bool {
     let wav = extension.eq_ignore_ascii_case("wav");
     !wav || !matches!(field, Field::Label | Field::CatalogNumber | Field::Styles)
+}
+
+/// Whether the container can hold one value per style. Vorbis comments can; an ID3v2.3 frame holds a single string,
+/// so a second `push` would silently replace the first and the release would lose a style.
+fn repeats_values(extension: &str) -> bool {
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "flac" | "ogg" | "oga" | "opus" | "spx"
+    )
 }
 
 #[cfg(test)]
@@ -219,7 +237,7 @@ mod tests {
         assert_eq!(
             tag.get_string(ItemKey::ContentGroup),
             Some("Synth-pop"),
-            "styles go in STYLE, which libraries show and which is not a standard field"
+            "styles go in GROUPING, the only style field Navidrome imports without extra configuration"
         );
     }
 
@@ -379,6 +397,50 @@ mod tests {
             tag.title().as_deref(),
             Some("peer title"),
             "nothing was asked to change"
+        );
+    }
+
+    /// An MP3 is ID3v2.3, which holds one string per frame: the styles must be joined, not pushed twice. And its label
+    /// lands in `TPUB`, which is why the read path has to look there. Both bugs made the pass rewrite every MP3 on
+    /// every run, so this is the round trip that keeps it honest.
+    #[test]
+    fn an_mp3_joins_its_styles_and_reads_its_label_back() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("paper girl.mp3");
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "quiet",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-c:a",
+                "libmp3lame",
+            ])
+            .arg(&path)
+            .status()
+            .expect("ffmpeg writes the fixture");
+        assert!(status.success(), "generated the mp3");
+
+        let patch = TagPatch {
+            styles: vec!["Deep House".into(), "House".into()],
+            label: Some("Versatile Records".into()),
+            ..patch()
+        };
+        FileTagWriter.apply(&path, &patch).expect("the write");
+
+        let snapshot = crate::library::report::tag_snapshot(&path).expect("the file reads back");
+        assert_eq!(
+            snapshot.label.as_deref(),
+            Some("Versatile Records"),
+            "an ID3 label lives in TPUB, so reading `Label` alone finds nothing"
+        );
+        assert_eq!(
+            snapshot.styles.as_deref(),
+            Some("Deep House; House"),
+            "ID3v2.3 holds one value, so both styles travel joined"
         );
     }
 }
