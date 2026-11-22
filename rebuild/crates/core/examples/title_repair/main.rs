@@ -106,6 +106,8 @@ struct Options {
     jev_redo: bool,
     /// Ask Jev only about releases whose stored titles still look like file names.
     jev_polluted_only: bool,
+    /// Examine only the releases holding a title that still looks like a file name (or carries a ` - `).
+    only_suspects: bool,
 }
 
 #[expect(
@@ -200,6 +202,7 @@ impl Options {
             jev_durations: false,
             jev_redo: false,
             jev_polluted_only: false,
+            only_suspects: false,
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -241,6 +244,7 @@ impl Options {
                 "--jev-durations" => options.jev_durations = true,
                 "--jev-redo" => options.jev_redo = true,
                 "--jev-polluted-only" => options.jev_polluted_only = true,
+                "--only-suspects" => options.only_suspects = true,
                 "--limit" => {
                     options.limit = Some(args.next().ok_or("--limit needs a number")?.parse()?);
                 }
@@ -259,7 +263,7 @@ impl Options {
     reason = "the report is the tool's output; the store is the only input"
 )]
 async fn run(options: Options, token: DiscogsToken) -> Result<(), Box<dyn std::error::Error>> {
-    let mut examined = releases(&options.db, options.all)?;
+    let mut examined = releases(&options.db, options.all, options.only_suspects)?;
     if options.complete_only {
         examined.retain(|release| release.total == release.tracks.len());
     }
@@ -331,8 +335,21 @@ async fn run(options: Options, token: DiscogsToken) -> Result<(), Box<dyn std::e
 /// Every release with filed tracks, in release order. `all` decides whether a release without a title shaped like a
 /// file name is examined too: a title the import already mangled once no longer has that shape, and only Discogs can
 /// say whether it is right.
-fn releases(path: &Path, all: bool) -> Result<Vec<Release>, Box<dyn std::error::Error>> {
-    let conn: Connection = open_read_only(path)?;
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the scan reads a snapshot of the store; the snapshot name carries the wall clock"
+)]
+fn releases(
+    path: &Path,
+    all: bool,
+    coarse: bool,
+) -> Result<Vec<Release>, Box<dyn std::error::Error>> {
+    // A read-only open of the live store may need its `-shm`, which this process cannot create; a snapshot in the
+    // temp directory is the same data and needs nothing from the app's directory.
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let snapshot = std::env::temp_dir().join(format!("dss-scan-{stamp}.db"));
+    std::fs::copy(path, &snapshot)?;
+    let conn: Connection = open_read_only(&snapshot)?;
     let mut statement = conn.prepare(
         "SELECT r.id, r.discogs_id, r.artist, r.title, t.position, t.title, t.filed_path, t.duration_ms,
                 (SELECT COUNT(*) FROM tracks all_tracks WHERE all_tracks.release_id = r.id)
@@ -392,6 +409,7 @@ fn releases(path: &Path, all: bool) -> Result<Vec<Release>, Box<dyn std::error::
         .filter(|release| {
             all || release.tracks.iter().any(|track| {
                 title_looks_like_a_filename(&track.title, &release.artist, &release.album)
+                    || (coarse && track.title.contains(" - "))
             })
         })
         .collect())
@@ -446,10 +464,7 @@ async fn repair(
         )));
     }
 
-    if with_versions
-        && own.tracks.len() == files.len()
-        && let Some(master) = own.master_id
-    {
+    if with_versions && let Some(master) = own.master_id {
         let versions = client
             .master_version_ids(token, master, own.discogs)
             .await?;

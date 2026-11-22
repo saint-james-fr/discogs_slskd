@@ -222,10 +222,7 @@ pub(super) fn apply_plan(db: &Path, plan_path: &Path) -> Result<usize, Box<dyn s
                 if !supported_by_evidence(new, track) {
                     continue;
                 }
-            } else if !(release.filed == release.total
-                && release.unpaired == 0
-                && is_cleanup(&track.old_title, new))
-            {
+            } else if !(is_cleanup(&track.old_title, new) && title_names_file(new, &track.file)) {
                 continue;
             }
             // Re-running the plan is safe: a line already written is a no-op, and a title that changed to something
