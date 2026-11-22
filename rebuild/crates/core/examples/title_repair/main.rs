@@ -100,6 +100,12 @@ struct Options {
     jev_min_confidence: f64,
     /// How many releases `--jev` asks about; for a first, cheap look.
     jev_limit: Option<usize>,
+    /// Read each file's real duration before asking Jev, so duration becomes evidence.
+    jev_durations: bool,
+    /// Ask Jev again about releases it already answered.
+    jev_redo: bool,
+    /// Ask Jev only about releases whose stored titles still look like file names.
+    jev_polluted_only: bool,
 }
 
 #[expect(
@@ -115,12 +121,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
+        let jev_options = jev::Options {
+            min_confidence: options.jev_min_confidence,
+            limit: options.jev_limit,
+            durations: options.jev_durations,
+            redo: options.jev_redo,
+            polluted_only: options.jev_polluted_only,
+        };
         let resolved = runtime.block_on(jev::resolve(
             &token,
+            &options.db,
             &path,
             &jev::model(),
-            options.jev_min_confidence,
-            options.jev_limit,
+            &jev_options,
         ))?;
         say(&format!(
             "{resolved} titles re-proposed by Jev in {}",
@@ -184,6 +197,9 @@ impl Options {
             jev: None,
             jev_min_confidence: jev::default_min_confidence(),
             jev_limit: None,
+            jev_durations: false,
+            jev_redo: false,
+            jev_polluted_only: false,
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -222,6 +238,9 @@ impl Options {
                     options.jev_limit =
                         Some(args.next().ok_or("--jev-limit needs a number")?.parse()?);
                 }
+                "--jev-durations" => options.jev_durations = true,
+                "--jev-redo" => options.jev_redo = true,
+                "--jev-polluted-only" => options.jev_polluted_only = true,
                 "--limit" => {
                     options.limit = Some(args.next().ok_or("--limit needs a number")?.parse()?);
                 }
