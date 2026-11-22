@@ -31,6 +31,7 @@ use dss_core::library::track_title::{
 use dss_core::store::open_read_only;
 use rusqlite::Connection;
 
+mod consolidate;
 mod jev;
 mod plan;
 use plan::{
@@ -108,6 +109,16 @@ struct Options {
     jev_polluted_only: bool,
     /// Examine only the releases holding a title that still looks like a file name (or carries a ` - `).
     only_suspects: bool,
+    /// Write the retag/rename plan for the repaired files to this path (dry run unless `--execute`).
+    consolidate: Option<PathBuf>,
+    /// Actually write the tags and rename the files of a consolidation plan.
+    execute: bool,
+    /// Limit the consolidation to the first N files.
+    consolidate_limit: Option<usize>,
+    /// Rename and audit without rewriting tags (the tag pass can follow on its own).
+    rename_only: bool,
+    /// Rewrite the tags of the already-renamed files, without touching their paths.
+    tags_only: bool,
 }
 
 #[expect(
@@ -116,6 +127,21 @@ struct Options {
 )]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse()?;
+    if let Some(path) = options.consolidate.clone() {
+        let done = consolidate::run(
+            &options.db,
+            &path,
+            options.execute,
+            options.consolidate_limit,
+            !options.rename_only,
+            options.tags_only,
+        )?;
+        say(&format!(
+            "{done} fichier(s) consolidés, plan dans {}",
+            path.display()
+        ));
+        return Ok(());
+    }
     if let Some(path) = options.jev.clone() {
         let token = DiscogsToken::new(
             std::env::var("DISCOGS_TOKEN").map_err(|_| "DISCOGS_TOKEN is not set")?,
@@ -203,6 +229,11 @@ impl Options {
             jev_redo: false,
             jev_polluted_only: false,
             only_suspects: false,
+            consolidate: None,
+            execute: false,
+            consolidate_limit: None,
+            rename_only: false,
+            tags_only: false,
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -245,6 +276,21 @@ impl Options {
                 "--jev-redo" => options.jev_redo = true,
                 "--jev-polluted-only" => options.jev_polluted_only = true,
                 "--only-suspects" => options.only_suspects = true,
+                "--consolidate" => {
+                    options.consolidate = Some(PathBuf::from(
+                        args.next().ok_or("--consolidate needs a path")?,
+                    ));
+                }
+                "--execute" => options.execute = true,
+                "--rename-only" => options.rename_only = true,
+                "--tags-only" => options.tags_only = true,
+                "--consolidate-limit" => {
+                    options.consolidate_limit = Some(
+                        args.next()
+                            .ok_or("--consolidate-limit needs a number")?
+                            .parse()?,
+                    );
+                }
                 "--limit" => {
                     options.limit = Some(args.next().ok_or("--limit needs a number")?.parse()?);
                 }
