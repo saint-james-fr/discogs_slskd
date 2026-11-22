@@ -70,6 +70,8 @@
       .release h2 { font-size: 14px; margin: 0 0 1px; font-weight: 650; }
       .release .meta { color: var(--muted); font-size: 12px; }
       .folders { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+      .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .linkbtn { padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent); font-size: 11px; text-decoration: underline; }
       .chip { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; }
       .row {
         display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(260px, 1.4fr) auto;
@@ -171,12 +173,14 @@
       function visible(row) {
         const status = rowState(row);
         if (filter === "all") return true;
+        if (filter === "undecided") return !row.decision && !row.applied;
         if (filter === "suggested") return status === "suggested";
         if (filter === "choice") return status === "choice";
         if (filter === "claimed") return status === "claimed";
         if (filter === "none") return status === "none";
-        if (filter === "decided") return status === "accepted" || status === "skipped" || status === "applied";
+        if (filter === "skipped") return status === "skipped";
         if (filter === "accepted") return status === "accepted";
+        if (filter === "decided") return status === "accepted" || status === "skipped" || status === "applied";
         return true;
       }
 
@@ -188,15 +192,16 @@
         return `${candidate.score.toFixed(2)} · ${quality} · ${short(candidate.path, 72)}${claimed}`;
       }
 
-      function renderFilters(counts) {
+      function renderFilters(status) {
         const choices = [
-          ["all", `All ${counts.total}`],
-          ["suggested", `Suggested ${counts.suggested}`],
-          ["choice", `Needs a choice ${Math.max(0, counts.with_candidates - counts.suggested)}`],
-          ["claimed", `Already filed ${counts.claimed}`],
-          ["none", `No candidate ${counts.no_candidate}`],
-          ["accepted", `Accepted ${counts.accepted}`],
-          ["decided", `Decided ${counts.decided}`],
+          ["undecided", `Undecided ${status.undecided}`],
+          ["all", `All ${status.all}`],
+          ["choice", `Needs a choice ${status.choice}`],
+          ["suggested", `Suggested ${status.suggested}`],
+          ["claimed", `Already filed ${status.claimed}`],
+          ["none", `No candidate ${status.none}`],
+          ["accepted", `Accepted ${status.accepted}`],
+          ["skipped", `Skipped ${status.skipped}`],
         ];
         filters.innerHTML = choices
           .map(([key, label]) =>
@@ -246,9 +251,11 @@
             <div class="old" title="${esc(row.old_path)}">old: ${esc(row.old_name)}</div>
             ${(() => {
               const claimed = row.candidates.find((candidate) => candidate.claimed_by && candidate.file_score >= 0.85);
-              return claimed
-                ? `<div class="old">already filed by ${esc(claimed.claimed_by.release_id)} / ${esc(claimed.claimed_by.position)} — duplicate track? do not relink</div>`
-                : "";
+              if (!claimed) return "";
+              if (claimed.claimed_by.release_id === row.release_id) {
+                return `<div class="old">already filed at position ${esc(claimed.claimed_by.position)} of this release — duplicate position, not a relink</div>`;
+              }
+              return `<div class="old">already in the library under release ${esc(claimed.claimed_by.release_id)} — this release is a duplicate, skip it rather than link twice</div>`;
             })()}
           </div>
           <div>${renderSelect(row)}</div>
@@ -256,6 +263,7 @@
             ${badge}
             <button data-act="accept">Accept</button>
             <button data-act="skip" ${row.applied ? "disabled" : ""}>Skip</button>
+            ${row.decision ? '<button data-act="clear">Clear</button>' : ""}
           </div>
         </div>`;
       }
@@ -263,10 +271,16 @@
       function render() {
         if (!state) return;
         const counts = state.counts;
-        sub.innerHTML = `${counts.total} tracks · ${counts.releases} releases · accepted ${counts.accepted} · skipped ${counts.skipped} · applied ${counts.applied} · already filed ${counts.claimed} · <code>${esc(state.db)}</code>`;
+        const status = { all: 0, undecided: 0, suggested: 0, choice: 0, claimed: 0, none: 0, accepted: 0, skipped: 0, applied: 0 };
+        for (const row of state.rows) {
+          status.all += 1;
+          status[rowState(row)] = (status[rowState(row)] || 0) + 1;
+          if (!row.decision && !row.applied) status.undecided += 1;
+        }
+        sub.innerHTML = `${counts.total} tracks · ${counts.releases} releases · <strong>${status.undecided} undecided</strong> · accepted ${counts.accepted} · skipped ${counts.skipped} · applied ${counts.applied} · <code>${esc(state.db)}</code>`;
         document.getElementById("apply").textContent = `Apply accepted (${counts.accepted})`;
         document.getElementById("apply").disabled = counts.accepted === 0;
-        renderFilters(counts);
+        renderFilters(status);
 
         const groups = new Map();
         for (const row of state.rows) {
@@ -286,7 +300,9 @@
             .join("");
           parts.push(`<section class="release">
             <h2>${esc(first.artist)} — ${esc(first.album)}</h2>
-            <div class="meta">release ${first.release_id} · ${rows.length} track${rows.length === 1 ? "" : "s"} · ${first.hunt}</div>
+            <div class="meta">release ${first.release_id} · ${rows.length} track${rows.length === 1 ? "" : "s"} · ${first.hunt}
+              <button class="linkbtn" data-skip-release="${first.release_id}">Skip this release</button>
+            </div>
             <div class="folders">${folders}</div>
             ${rows.map(renderRow).join("")}
           </section>`);
@@ -299,6 +315,32 @@
           if (!row) continue;
           node.querySelector('[data-act="accept"]').onclick = () => accept(node, row);
           node.querySelector('[data-act="skip"]').onclick = () => skip(node, row);
+          const clear = node.querySelector('[data-act="clear"]');
+          if (clear) clear.onclick = () => clearDecision(node, row);
+        }
+        for (const button of list.querySelectorAll("[data-skip-release]")) {
+          button.onclick = () => skipRelease(Number(button.dataset.skipRelease));
+        }
+      }
+
+      async function clearDecision(node, row) {
+        hideBanner();
+        try {
+          state = await request("/api/decision", { key: row.key, action: "clear" });
+          render();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      }
+
+      async function skipRelease(releaseId) {
+        if (!confirm(`Skip every undecided row of release ${releaseId}? You can clear individual rows afterwards.`)) return;
+        hideBanner();
+        try {
+          state = await request("/api/skip-release", { release_id: releaseId });
+          render();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
         }
       }
 
@@ -352,6 +394,7 @@
             result.errors?.length ? "warn" : "ok",
           );
           state = await request("/api/state");
+          if (state.counts.decided > 0) filter = "undecided";
           render();
         } catch (error) {
           showBanner(String(error.message || error), "err");
@@ -361,6 +404,7 @@
       (async () => {
         try {
           state = await request("/api/state");
+          if (state.counts.decided > 0) filter = "undecided";
           render();
         } catch (error) {
           sub.textContent = "Could not load the report.";

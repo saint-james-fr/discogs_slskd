@@ -54,3 +54,31 @@ Both are ignored by git.
 - It only repairs paths. It does not merge duplicate releases; that is what the "already filed" group is for.
 - It matches on names and the old path, not on audio duration. A manual path is always the last word.
 - It assumes the app is not running. Start it with the app closed.
+
+## Let Jev resolve the bulk
+
+`jev_resolve.py` asks Jev one `choice` question per undecided row: *which candidate file is the audio of
+this track?* The option labels carry the already-filed owner when there is one. Code applies the truth table:
+
+- unowned file, confidence ≥ 0.75 → **Accept**
+- file already filed under another release, same title, ≥ 0.60 → **Skip (duplicate release)**
+- file already filed in this release → **Skip (duplicate position; needs a move/review)**
+- Jev says no file, ≥ 0.70 → **Skip (no file)**
+- no candidates → **Skip (no file)**
+- anything less confident → **leave for you**
+
+It posts decisions to the running page; it never writes the store. `Apply` is still the only write, so you
+can review or clear any row first. Your own Accept/Skip decisions are never overwritten.
+
+```bash
+python3 jev_resolve.py --dry-run          # ask and write jev-report.md only
+python3 jev_resolve.py                    # post the decisions to the running page
+python3 jev_resolve.py --only-release 336 # one release
+```
+
+The key comes from `TYPESAFE_API_KEY` (or the repo `.env`). Only release/track names, library filenames,
+candidate names/folders and owner positions are sent; no audio is uploaded.
+
+**What "already filed under release 703" means:** the track exists, but it is already the `filed_path` of
+another track. Release 336 is a duplicate of 703 (*The First Phase*); linking it again would point two tracks
+at one file. The page says *skip this release* instead. That group is duplicate-release review, not relinking.

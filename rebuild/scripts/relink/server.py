@@ -293,11 +293,28 @@ def build_candidates(
         artist = tracks[0]["artist"]
         album = tracks[0]["album"]
         old_parent = os.path.basename(os.path.dirname(tracks[0]["old_path"]))
+        # A track can sit under another album folder of the same artist (`The Messenger (Edit)` in
+        # `Troubleman - The First Phase`). The album title alone would exclude that folder, so same-artist
+        # folders are kept as a fallback, and an exact old filename in one of them wins outright.
+        wanted_artist = normalize(artist)
+        same_artist = {
+            folder
+            for folder in folders
+            if (folder_artist := normalize(split_folder(folder)[0]))
+            and wanted_artist
+            and (
+                folder_artist == wanted_artist
+                or wanted_artist in folder_artist
+                or (len(folder_artist) > 3 and folder_artist in wanted_artist)
+            )
+        }
         scored = []
         for folder in folders:
             value = folder_score(old_parent, artist, album, folder)
             if value >= 0.60:
                 scored.append((value, folder))
+            elif folder in same_artist:
+                scored.append((max(value, 0.65), folder))
         scored.sort(reverse=True)
         scored_folders = scored[:MAX_FOLDERS]
         for track in tracks:
@@ -347,6 +364,26 @@ def build_candidates(
                         "claimed_by": claimed,
                     }
                     if path not in found or found[path]["score"] < score:
+                        found[path] = candidate
+            # The old filename is the strongest evidence there is: if the same basename sits in a same-artist
+            # folder, propose it even when the folder's album title differs from the release's.
+            for folder in same_artist:
+                if track["old_name"] in files_in(folder):
+                    path = os.path.join(library, folder, track["old_name"])
+                    claimed = owners.get(path)
+                    candidate = {
+                        "path": path,
+                        "name": track["old_name"],
+                        "score": 0.99,
+                        "file_score": 1.0,
+                        "folder_score": 0.65,
+                        "folder": folder,
+                        "lossless": is_lossless(path),
+                        "reason": "same filename, same artist",
+                        "conflict": False,
+                        "claimed_by": claimed,
+                    }
+                    if path not in found or found[path]["score"] < candidate["score"]:
                         found[path] = candidate
             candidates = sorted(found.values(), key=lambda item: item["score"], reverse=True)
             track["candidates"] = candidates[:MAX_CANDIDATES]
@@ -804,6 +841,14 @@ class Server:
                     self.decisions.set(row["key"], "accept", row["suggested"])
             return self.state()
 
+    def skip_release(self, release_id: int) -> dict[str, Any]:
+        """Skip every undecided row of one release — the fast path for a duplicate edition."""
+        with self.lock:
+            for row in self.rows:
+                if row["release_id"] == release_id and self.decisions.get(row["key"]) is None:
+                    self.decisions.set(row["key"], "skip", None)
+            return self.state()
+
     def apply(self) -> dict[str, Any]:
         with self.lock:
             result = apply_relinks(self.db_path, self.rows, self.decisions, self.library)
@@ -877,6 +922,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(payload)
             elif path == "/api/accept-suggested":
                 self.send_json(state.accept_suggested())
+            elif path == "/api/skip-release":
+                self.send_json(state.skip_release(int(body.get("release_id", 0))))
             elif path == "/api/apply":
                 if body.get("confirm") is not True:
                     raise ValueError("apply needs confirm: true")
