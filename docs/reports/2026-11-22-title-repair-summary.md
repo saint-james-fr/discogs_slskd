@@ -87,13 +87,46 @@ Trois passes ont écrit dans la base live, chacune après une sauvegarde `VACUUM
 `title_repairs` contient **1 234 lignes** : `decided_by` = `filename` (49) ou `jev` (1 185), avec la confiance
 du modèle, l'ancien titre, le nouveau et l'ancien chemin. `pragma integrity_check` : `ok`.
 
-**Résultat : 1 342 → 516 titres encore en forme de nom de fichier.** Les 516 restants :
+**Résultat : 1 342 → 497 titres encore en forme de nom de fichier** (une quatrième passe, sur les autres pressages du master, en a corrigé 19). Les 497 restants :
 
-- 403 ont un fichier dont ni le nom ni la durée ne soutient un titre Discogs (Jev sans confiance, ou nom trop
+- 384 ont un fichier dont ni le nom ni la durée ne soutient un titre Discogs (Jev sans confiance, ou nom trop
   pauvre) ;
 - 113 sont des pistes sans fichier : aucune preuve, donc rien d'écrit ;
-- répartis sur 170 releases.
+- répartis sur 166 releases.
+
+La passe « autres pressages » (`--only-suspects --versions`) a examiné 145 releases, en a corrigé 17 (22 titres) et en a
+refusé 45 : pour elles, aucun pressage ne nomme les fichiers.
 
 Le garde-fou a refusé plus de propositions qu'il n'en a accepté : une décision Jev n'est écrite que si elle est
 confiante (≥ 0,6), qu'une position Discogs n'est revendiquée que par un fichier, **et** que le nom du fichier ou sa
 durée réelle la soutient. C'est ce qui distingue cette passe d'une réécriture en aveugle.
+
+## Consolidation des fichiers réparés (22/11, soirée)
+
+Le renommage, volontairement absent de la réparation de titres, a été fait après coup, sur les seuls fichiers
+réparés :
+
+- **1 254 fichiers renommés** sur le volume, au format `Titre.ext` (numéro de piste conservé dans les tags) ;
+- `tracks.filed_path` mis à jour, `title_repairs.new_path` rempli : c'est le pont vers Rekordbox ;
+- **2 fichiers non renommés** parce que le chemin enregistré n'existe plus sur le volume (Golden Donna - CGI001,
+  pistes 3 et 4) ; rien n'a été inventé ;
+- **aucune suppression, aucun déplacement de dossier** ;
+- les tags des fichiers renommés sont réécrits depuis la base (titre, artiste, album, album artist, année,
+  genre/styles, piste, label, catalogue), avec `retagged_at` comme marqueur.
+
+Le fichier `master.db` de Rekordbox a été sauvegardé avant toute opération dans
+`~/code/backups/rekordbox-20261122-1903/`. Le remap des chemins Rekordbox se fait à partir de
+`title_repairs.old_path → new_path`.
+
+## Rekordbox (22/11, 20:03)
+
+`master.db` est chiffré en SQLCipher. Ouvert avec la clé publique du format, il a été mis à jour pour les fichiers
+renommés : `djmdContent.FolderPath`, `FileNameL` et `Title` suivent `title_repairs.old_path → new_path`.
+
+- Rekordbox était fermé (aucun process ni agent) avant l'opération ;
+- **1 178 lignes** mises à jour ; 76 fichiers de l'audit ne sont pas dans la collection Rekordbox ;
+- sauvegardes : `~/code/backups/rekordbox-20261122-1903/` (avant lecture) et
+  `~/code/backups/rekordbox-20261122-2003/` (juste avant remplacement) ;
+- `PRAGMA integrity_check` : `ok` après remplacement.
+
+Le mapping complet reste dans `2026-11-22-rekordbox-paths.csv`.
