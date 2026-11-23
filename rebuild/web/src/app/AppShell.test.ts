@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/vue";
+import { fireEvent, screen, waitFor, within } from "@testing-library/vue";
+import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
 import { type EngineStatusDto, events } from "@/shared/ipc";
@@ -18,6 +19,21 @@ it("opens the library with ⌘1 by physical key, so it works on AZERTY too, and 
   await waitFor(() => {
     expect(router.currentRoute.value.name).toBe("library");
   });
+});
+
+it("returns to a list with its filters and sort, not a reset list", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { router } = await renderApp("/library?genre=House&sort=year");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  await router.push({ name: "help" });
+  const rail = screen.getByRole("navigation", { name: "Main" });
+  await userEvent.click(within(rail).getByRole("link", { name: /Collection/ }));
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.name).toBe("library");
+  });
+  expect(router.currentRoute.value.query).toMatchObject({ genre: "House", sort: "year" });
 });
 
 it("says on the Soulseek page when it is connecting, and drops the count once it connects", async () => {

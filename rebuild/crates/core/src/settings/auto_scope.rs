@@ -15,12 +15,16 @@ pub struct AutoScope {
     /// Only a release with this status is fed. `None` means "whatever the stage acts on".
     pub status: Option<StatusName>,
     pub genre: Option<String>,
+    /// The finer Discogs axis ("House", "IDM"). A release can carry several; one is enough to match.
+    pub style: Option<String>,
     /// The first year of a decade; `None` for any.
     pub decade: Option<u16>,
     /// Only releases whose year is unknown.
     pub unknown_decade: bool,
     /// A first letter, or `#` for anything that is not A–Z.
     pub letter: Option<char>,
+    /// Words matched as prefixes against artist and title, accents ignored.
+    pub text: Option<String>,
 }
 
 /// A status as the filter stores it, so a filter saved by one version still reads in the next.
@@ -72,8 +76,7 @@ impl AutoScope {
             include_wantlist: preferences.auto_include_wantlist,
             status: self.status.map(StatusName::status),
             genre: self.genre.clone(),
-            // The auto scope is deliberately the library's coarse vocabulary: automation picks genres, not styles.
-            style: None,
+            style: self.style.clone(),
             decade: if self.unknown_decade {
                 Some(Decade::Unknown)
             } else {
@@ -82,7 +85,7 @@ impl AutoScope {
             letter: self
                 .letter
                 .map(|letter| AsciiUpper::new(letter).map_or(Letter::Other, Letter::Alpha)),
-            text: None,
+            text: self.text.clone(),
             sort: SortKey::Artist,
             offset: 0,
             limit: 0,
@@ -116,4 +119,32 @@ pub fn scope_changes(scope: &AutoScope) -> Vec<(&'static str, Option<String>)> {
 #[must_use]
 pub const fn status_name(status: ReleaseStatus) -> StatusName {
     StatusName::of(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_library_axis_reaches_the_query() {
+        let scope = AutoScope {
+            status: Some(StatusName::NotHunted),
+            genre: Some("Electronic".to_owned()),
+            style: Some("House".to_owned()),
+            decade: Some(1990),
+            unknown_decade: false,
+            letter: Some('b'),
+            text: Some("tender".to_owned()),
+        };
+        let query = scope.query(&Preferences::default());
+        assert_eq!(query.status, Some(ReleaseStatus::NotHunted));
+        assert_eq!(query.genre.as_deref(), Some("Electronic"));
+        assert_eq!(query.style.as_deref(), Some("House"));
+        assert_eq!(query.decade, Some(Decade::Of(1990)));
+        assert_eq!(
+            query.letter,
+            Some(Letter::Alpha(AsciiUpper::new('B').unwrap()))
+        );
+        assert_eq!(query.text.as_deref(), Some("tender"));
+    }
 }

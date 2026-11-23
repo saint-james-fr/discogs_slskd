@@ -10,6 +10,7 @@ import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 
+import { listLink } from "./list-memory";
 import { engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
 
@@ -32,15 +33,15 @@ const FOOT: readonly FootLink[] = [
  * Every ⌘-digit page, in the order the reference app numbers them. The rail prints no shortcuts; this table is the
  * one place the numbers live, and it reaches the same addresses the rail does.
  */
-const SHORTCUTS: readonly { shortcut: string; to: RouteLocationRaw }[] = [
-  { shortcut: "Meta+1", to: { name: "library" } },
+const shortcuts = computed((): readonly { shortcut: string; to: RouteLocationRaw }[] => [
+  { shortcut: "Meta+1", to: listLink("library") },
   { shortcut: "Meta+2", to: { name: "needs-you" } },
   { shortcut: "Meta+3", to: { name: "auto" } },
   { shortcut: "Meta+4", to: { name: "transfers" } },
   { shortcut: "Meta+5", to: { name: "manual-search" } },
   { shortcut: "Meta+6", to: { name: "statistics" } },
   { shortcut: "Meta+8", to: { name: "settings" } },
-];
+]);
 
 const railCounts = useQuery(railCountsQuery);
 const needsYouData = useQuery(needsYouQuery);
@@ -59,17 +60,17 @@ const library = computed((): NavLeaf[] => {
   return [
     {
       label: "Collection",
-      to: { name: "library" },
+      to: listLink("library"),
       count: countOf("collection"),
     },
-    { label: "Wantlist", to: { name: "wantlist" }, count: countOf("wantlist") },
+    { label: "Wantlist", to: listLink("wantlist"), count: countOf("wantlist") },
     // Discogs releases filed under neither list: a destination of its own, like the wantlist.
-    { label: "Other", to: { name: "other" }, count: countOf("other") },
+    { label: "Other", to: listLink("other"), count: countOf("other") },
   ];
 });
 
 const hunt = computed((): NavLeaf[] => [
-  { label: "Search", to: { name: "manual-search" } },
+  { label: "Manual search", to: { name: "manual-search" } },
   { label: "Transfers", to: { name: "transfers" } },
   { label: "Handling", to: { name: "handling" }, count: handling.data.value?.length ?? 0 },
   { label: "Auto", to: { name: "auto" } },
@@ -109,7 +110,7 @@ const onKeydown = (event: KeyboardEvent) => {
   }
   // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&".
   const digit = event.code.replace("Digit", "");
-  const destination = SHORTCUTS.find((entry) => entry.shortcut === `Meta+${digit}`);
+  const destination = shortcuts.value.find((entry) => entry.shortcut === `Meta+${digit}`);
   if (destination) {
     event.preventDefault();
     void router.push(destination.to);

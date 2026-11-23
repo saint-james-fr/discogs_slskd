@@ -136,7 +136,7 @@ onMounted(() => {
 
 <template>
   <section class="manual" aria-labelledby="manual-title">
-    <UiPageHeader title="Search Soulseek" title-id="manual-title" />
+    <UiPageHeader title="Manual search" title-id="manual-title" />
     <p class="note">
       Ask the network for something. Nothing found here joins your collection until you pick it.
     </p>

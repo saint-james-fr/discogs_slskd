@@ -4,6 +4,8 @@ import type { DecadeDto, LetterDto, ListRequest, ScopeDto, SortDto, StatusDto } 
 
 export const PAGE_SIZE = 100;
 
+export type SortDirection = "asc" | "desc";
+
 /** Everything the library list shows, as it reads in the address: one parameter per filter, defaults left out. */
 export type LibraryFilters = {
   scope: ScopeDto | null;
@@ -14,7 +16,8 @@ export type LibraryFilters = {
   decade: DecadeDto | null;
   letter: LetterDto | null;
   text: string;
-  sort: SortDto;
+  sort: SortField;
+  direction: SortDirection;
   /** One-based. */
   page: number;
 };
@@ -30,7 +33,27 @@ export const STATUSES = [
   "nothing_wanted",
   "no_tracks",
 ] as const satisfies readonly StatusDto[];
-export const SORTS = ["artist", "title", "year", "added", "searched"] as const satisfies readonly SortDto[];
+export const SORTS = ["artist", "title", "year", "added", "searched"] as const;
+
+export type SortField = (typeof SORTS)[number];
+
+/** The direction each field means before the user flips it: names A–Z, dates and searches newest first. */
+export const SORT_DEFAULTS: Record<SortField, SortDirection> = {
+  artist: "asc",
+  title: "asc",
+  year: "desc",
+  added: "desc",
+  searched: "desc",
+};
+
+/** The store's reverse key for a field whose direction is not its natural one. */
+const REVERSED_SORT: Record<SortField, SortDto> = {
+  artist: "artist_desc",
+  title: "title_desc",
+  year: "year_asc",
+  added: "added_asc",
+  searched: "searched_asc",
+};
 
 export const DEFAULT_FILTERS: LibraryFilters = {
   scope: null,
@@ -41,6 +64,7 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   letter: null,
   text: "",
   sort: "artist",
+  direction: "asc",
   page: 1,
 };
 
@@ -74,6 +98,8 @@ const parseLetter = (value: string | null): LetterDto | null => {
 /** Reads the address; anything malformed falls back to its default rather than failing the page. */
 export const parseLibraryQuery = (query: LocationQuery): LibraryFilters => {
   const page = Number(single(query.page));
+  const sort = oneOf(SORTS, single(query.sort)) ?? DEFAULT_FILTERS.sort;
+  const dir = single(query.dir);
   return {
     scope: oneOf(SCOPES, single(query.scope)),
     status: oneOf(STATUSES, single(query.status)),
@@ -82,7 +108,8 @@ export const parseLibraryQuery = (query: LocationQuery): LibraryFilters => {
     decade: parseDecade(single(query.decade)),
     letter: parseLetter(single(query.letter)),
     text: single(query.q) ?? "",
-    sort: oneOf(SORTS, single(query.sort)) ?? DEFAULT_FILTERS.sort,
+    sort,
+    direction: dir === "asc" || dir === "desc" ? dir : SORT_DEFAULTS[sort],
     page: Number.isInteger(page) && page > 1 ? page : 1,
   };
 };
@@ -97,6 +124,7 @@ export const libraryQuery = (filters: LibraryFilters): LocationQueryRaw => {
   if (filters.letter) query.letter = letterParam(filters.letter);
   if (filters.text) query.q = filters.text;
   if (filters.sort !== DEFAULT_FILTERS.sort) query.sort = filters.sort;
+  if (filters.direction !== SORT_DEFAULTS[filters.sort]) query.dir = filters.direction;
   if (filters.page > 1) query.page = String(filters.page);
   return query;
 };
@@ -109,7 +137,7 @@ export const listRequest = (filters: LibraryFilters): ListRequest => ({
   decade: filters.decade,
   letter: filters.letter,
   text: filters.text.trim() || null,
-  sort: filters.sort,
+  sort: filters.direction === SORT_DEFAULTS[filters.sort] ? filters.sort : REVERSED_SORT[filters.sort],
   offset: (filters.page - 1) * PAGE_SIZE,
   limit: PAGE_SIZE,
 });

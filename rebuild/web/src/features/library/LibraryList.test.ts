@@ -177,7 +177,7 @@ it("offers facet counts and asks for what the user picks", async () => {
 
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Jazz (2)");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Decade" }), "Unknown year (3)");
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "Newest year");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "Year");
 
   await waitFor(() => {
     expect(requests.at(-1)).toMatchObject({
@@ -333,27 +333,6 @@ it("adds one history entry per search, not one per key", async () => {
   });
 });
 
-it("won't bulk hunt from stale facet counts while a new filter is loading", async () => {
-  const stale = {
-    ...page([row()], 6),
-    facets: {
-      ...page([row()], 6).facets,
-      statuses: [{ value: "not_hunted" as const, count: 99 }],
-    },
-  };
-  mockApp({
-    listReleases: ({ request }) => (request.genre ? new Promise<never>(() => undefined) : stale),
-  });
-  await renderApp("/library");
-
-  await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Electronic (6)");
-
-  const hunt = await screen.findByRole<HTMLButtonElement>("button", { name: "Hunt all matching · 99" });
-  await waitFor(() => {
-    expect(hunt.disabled).toBe(true);
-  });
-});
-
 it("reads as busy while a new filter loads over the previous rows", async () => {
   mockApp({
     getSettings: () => onboarded,
@@ -390,50 +369,13 @@ it("shows when a release's search waits or runs", async () => {
   ]);
 });
 
-it("hunts every not-hunted release under the filters at once", async () => {
-  const requests: ListRequest[] = [];
-  mockApp({
-    listReleases: () => ({
-      ...page([row()], 6),
-      facets: {
-        ...page([row()], 6).facets,
-        statuses: [
-          { value: "not_hunted", count: 4 },
-          { value: "hunting", count: 2 },
-        ],
-      },
-    }),
-    huntMatching: ({ request }) => {
-      requests.push(request);
-      return 4;
-    },
-  });
-  await renderApp("/library?genre=Jazz&page=2");
+it("does not offer a hunt-at-once action before a selection", async () => {
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
+  await renderApp("/library");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Hunt all matching · 4" }));
-
-  expect((await screen.findByText("Started 4 hunts.")).getAttribute("role")).toBe("status");
-  expect(requests).toHaveLength(1);
-  expect(requests[0]?.genre).toBe("Jazz");
-});
-
-it("offers no bulk hunt when the status filter shows releases already hunted", async () => {
-  mockApp({
-    listReleases: () => ({
-      ...page([row({ status: "hunting", hunting: true })]),
-      facets: {
-        ...page([row()]).facets,
-        statuses: [
-          { value: "not_hunted", count: 4 },
-          { value: "hunting", count: 1 },
-        ],
-      },
-    }),
-  });
-  await renderApp("/library?status=hunting");
-
-  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Hunt all matching · 0" });
-  expect(button.disabled).toBe(true);
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  expect(screen.queryByRole("button", { name: /Hunt all matching/ })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Bulk actions" })).toBeNull();
 });
 
 it("toggles the list density and remembers it", async () => {

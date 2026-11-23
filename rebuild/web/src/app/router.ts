@@ -18,6 +18,7 @@ import HandlingPage from "@/features/transfers/HandlingPage.vue";
 import TransfersPage from "@/features/transfers/TransfersPage.vue";
 
 import AppShell from "./AppShell.vue";
+import { listLink } from "./list-memory";
 import { settingsQuery } from "./queries";
 
 /** `/setup` until onboarding is done (1.1); the library and release pages inside the shell after. */
@@ -34,7 +35,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
         path: "/",
         component: AppShell,
         children: [
-          { path: "", redirect: { name: "library" } },
+          { path: "", redirect: () => listLink("library") },
           // Each list is its own page and its own URL, never a filter on another: the same list in a different
           // scope, so Back, forward and a bookmark all treat it as a destination.
           { path: "library", name: "library", component: LibraryList, props: { fixedScope: "collection" } },
@@ -65,7 +66,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
           { path: "settings", name: "settings", component: SettingsPage },
         ],
       },
-      { path: "/:unknown(.*)*", redirect: { name: "library" } },
+      { path: "/:unknown(.*)*", redirect: () => listLink("library") },
     ],
   });
 
@@ -79,7 +80,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
       return { name: "setup" };
     }
     if (settings.onboardingDone && to.name === "setup") {
-      return { name: "library" };
+      return listLink("library");
     }
     return true;
   });

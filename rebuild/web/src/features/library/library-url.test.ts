@@ -19,6 +19,7 @@ it("round-trips every filter through the address", () => {
     letter: { kind: "alpha", letter: "B" },
     text: "tender buttons",
     sort: "year",
+    direction: "desc",
     page: 3,
   };
 
@@ -51,6 +52,14 @@ it("ignores what it can't read instead of failing the page", () => {
       page: "-2",
     }),
   ).toEqual(DEFAULT_FILTERS);
+});
+
+it("keeps an explicit direction out of the address when it is the field's natural one", () => {
+  const oldestFirst = { ...DEFAULT_FILTERS, sort: "year", direction: "asc" } as const;
+
+  expect(libraryQuery(oldestFirst)).toEqual({ sort: "year", dir: "asc" });
+  expect(parseLibraryQuery({ sort: "year", dir: "asc" })).toEqual(oldestFirst);
+  expect(listRequest(oldestFirst).sort).toBe("year_asc");
 });
 
 it("turns the page number into an offset and blank text into no search", () => {

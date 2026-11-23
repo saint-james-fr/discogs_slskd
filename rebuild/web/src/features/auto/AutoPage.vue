@@ -11,6 +11,7 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSwitch from "@/shared/ui/UiSwitch.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
+import AutoScopePanel from "@/shared/settings/AutoScopePanel.vue";
 
 import { WEEKDAYS, clockTime, minutesOf, pausedText, stagesLine, stagesOff, windowLine } from "./auto-text";
 
@@ -199,6 +200,16 @@ const error = computed(() => {
             <UiSwitch v-model="includeWantlist" label="Include the wantlist in what the stages may start" />
             <p class="stage-detail">Off, only the collection is fed.</p>
           </div>
+        </section>
+
+        <section class="panel" aria-labelledby="scope-title">
+          <div class="panel-head">
+            <h2 id="scope-title">Scope</h2>
+            <p class="panel-note">
+              Which releases the stages may feed: the collection, and the wantlist when it is included.
+            </p>
+          </div>
+          <AutoScopePanel :scope="settings.data.value?.autoScope ?? null" />
         </section>
 
         <div class="side">

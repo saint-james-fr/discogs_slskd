@@ -52,6 +52,8 @@ export default {
         disableFix: true,
       },
     ],
+    // Vue's scoped deep selectors are written `:deep(...)`; the standard rule does not know them.
+    "selector-pseudo-class-no-unknown": [true, { ignorePseudoClasses: ["deep", "global", "slotted"] }],
     "color-no-hex": true,
     "color-named": "never",
     "function-disallowed-list": [

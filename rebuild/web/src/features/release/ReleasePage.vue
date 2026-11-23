@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { lastLibraryQuery } from "@/app/last-library-query";
+import { lastListLink } from "@/app/list-memory";
 import { engineStatusQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage, openInBrowser, type MatchDto, type TrackRow } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -142,7 +142,14 @@ const searchLine = computed(() => {
     case "idle":
       if (current.lastSearch) {
         const { query, found } = current.lastSearch;
-        return `Last search: “${query}”, ${String(found)} ${found === 1 ? "candidate" : "candidates"} kept.`;
+        const held = current.candidates.length;
+        if (found === 0 && held > 0) {
+          return `Last hunt: “${query}” found no new sources; ${String(held)} from earlier hunts remain.`;
+        }
+        if (held === 0) {
+          return `Last hunt: “${query}” found nothing.`;
+        }
+        return `Last hunt: “${query}” found ${String(found)} new ${found === 1 ? "source" : "sources"}; ${String(held)} stored in all.`;
       }
       return undefined;
     default: {
@@ -157,7 +164,7 @@ const backToLibrary = () => {
   if (typeof router.options.history.state.back === "string") {
     router.back();
   } else {
-    void router.push({ name: "library", query: lastLibraryQuery.value });
+    void router.push(lastListLink());
   }
 };
 
@@ -529,7 +536,7 @@ const huntLine = computed(() => {
             </span>
             <span class="position muted">{{ track.position }}</span>
             <span class="title" :title="track.title">{{ track.title }}</span>
-            <span class="state">
+            <span class="state" :title="trackState(track, index, view.candidates).label">
               <UiPill :tone="trackState(track, index, view.candidates).tone">{{
                 trackState(track, index, view.candidates).label
               }}</UiPill>
@@ -684,7 +691,7 @@ const huntLine = computed(() => {
 .tracklist-head,
 .tracklist li {
   display: grid;
-  grid-template-columns: var(--size-icon-md) 3.5rem minmax(0, 1fr) 11rem minmax(0, 10rem) 3.5rem 7rem;
+  grid-template-columns: var(--size-icon-md) 3.5rem minmax(0, 1fr) 12rem minmax(9rem, 12rem) 3.5rem 7rem;
   align-items: center;
   gap: var(--space-md);
 }
@@ -743,6 +750,18 @@ const huntLine = computed(() => {
   justify-content: center;
 }
 
+/* A long retry sentence must not paint over the source column. The cell clips, and the full sentence is its title. */
+.tracklist .state {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tracklist .state :deep(.pill) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tracklist {
   margin: 0;
   padding: 0;
@@ -773,6 +792,7 @@ const huntLine = computed(() => {
 .tracklist .row-actions {
   display: flex;
   justify-content: flex-end;
+  padding-inline-end: var(--space-xs);
 }
 
 .transfers {

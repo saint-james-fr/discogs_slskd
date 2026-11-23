@@ -8,8 +8,9 @@
  */
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 
+import { listLink } from "@/app/list-memory";
 import { engineStatusQuery, needsYouQuery } from "@/app/queries";
 import { commands } from "@/shared/ipc";
 import type { IconName } from "@/shared/ui/icons";
@@ -22,7 +23,7 @@ type Section = {
   icon: IconName;
   body: readonly string[];
   /** Where the section's own page is, when it has one. */
-  to?: { name: string };
+  to?: RouteLocationRaw;
   link?: string;
 };
 
@@ -30,7 +31,7 @@ const sections: readonly Section[] = [
   {
     title: "Hunting from your collection",
     icon: "search",
-    to: { name: "library" },
+    to: listLink("library"),
     link: "Your Discogs collection",
     body: [
       "is the starting point. Pick one release, or everything that matches a filter, then start a hunt. The app searches Soulseek for that music and works through the queue in the background, so you can keep browsing.",

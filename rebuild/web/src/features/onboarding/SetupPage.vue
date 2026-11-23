@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 
+import { listLink } from "@/app/list-memory";
 import { settingsQuery } from "@/app/queries";
 import { commands } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -72,7 +73,7 @@ const finish = useSettingsMutation(() => commands.finishOnboarding());
 const done = () => {
   finish.mutate(undefined, {
     onSuccess: () => {
-      void router.replace({ name: "library" });
+      void router.replace(listLink("library"));
     },
   });
 };

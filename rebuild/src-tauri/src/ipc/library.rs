@@ -61,10 +61,15 @@ pub(super) enum SearchActivityDto {
 #[serde(rename_all = "snake_case")]
 pub(super) enum SortDto {
     Artist,
+    ArtistDesc,
     Title,
+    TitleDesc,
     Year,
+    YearAsc,
     Added,
+    AddedAsc,
     Searched,
+    SearchedAsc,
 }
 
 /// `start` names the decade by its first year: 1990 is 1990–1999.
@@ -172,10 +177,15 @@ pub(super) fn list_query(request: ListRequest) -> Result<ListQuery, CommandError
         text: request.text,
         sort: match request.sort {
             SortDto::Artist => SortKey::Artist,
+            SortDto::ArtistDesc => SortKey::ArtistDesc,
             SortDto::Title => SortKey::Title,
+            SortDto::TitleDesc => SortKey::TitleDesc,
             SortDto::Year => SortKey::Year,
+            SortDto::YearAsc => SortKey::YearAsc,
             SortDto::Added => SortKey::Added,
+            SortDto::AddedAsc => SortKey::AddedAsc,
             SortDto::Searched => SortKey::Searched,
+            SortDto::SearchedAsc => SortKey::SearchedAsc,
         },
         offset: request.offset,
         limit: request.limit,

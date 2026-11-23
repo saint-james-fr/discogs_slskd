@@ -440,7 +440,9 @@ it("lists candidates best first, with what each holds and why one ranks low", as
       "12 in queue · 200 kB/s",
     ],
   ]);
-  expect(screen.getByText("Last search: “broadcast tender buttons”, 2 candidates kept.")).toBeTruthy();
+  expect(
+    screen.getByText("Last hunt: “broadcast tender buttons” found 2 new sources; 2 stored in all."),
+  ).toBeTruthy();
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "In library",

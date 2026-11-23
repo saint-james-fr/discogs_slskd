@@ -215,9 +215,11 @@ export type AutoPassDto = {
 export type AutoScopeDto = {
 	status: string | null,
 	genre: string | null,
+	style: string | null,
 	decade: number | null,
 	unknownDecade: boolean,
 	letter: string | null,
+	text: string | null,
 };
 
 /**  What the Auto page shows. */
@@ -659,7 +661,7 @@ export type SettingsDto = {
 
 export type SeverityDto = "ok" | "pending" | "fail";
 
-export type SortDto = "artist" | "title" | "year" | "added" | "searched";
+export type SortDto = "artist" | "artist_desc" | "title" | "title_desc" | "year" | "year_asc" | "added" | "added_asc" | "searched" | "searched_asc";
 
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
 export type SourceCheckDto = "clean" | "unverified" | "suspect";

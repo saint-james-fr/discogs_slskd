@@ -35,13 +35,21 @@ pub struct ListQuery {
 pub enum SortKey {
     #[default]
     Artist,
+    ArtistDesc,
     Title,
+    TitleDesc,
     /// Newest year first, unknown years last.
     Year,
+    /// Oldest year first, unknown years last.
+    YearAsc,
     /// Most recently added to Discogs first.
     Added,
+    /// Least recently added to Discogs first.
+    AddedAsc,
     /// Most recently searched first, never-searched last: how you find what the app gave up on.
     Searched,
+    /// Least recently searched first, never-searched last.
+    SearchedAsc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -472,11 +480,19 @@ fn facet_values(
 const fn order_by(sort: SortKey) -> &'static str {
     match sort {
         SortKey::Artist => "r.artist COLLATE NOCASE, r.title COLLATE NOCASE, r.id",
+        SortKey::ArtistDesc => "r.artist COLLATE NOCASE DESC, r.title COLLATE NOCASE DESC, r.id",
         SortKey::Title => "r.title COLLATE NOCASE, r.artist COLLATE NOCASE, r.id",
+        SortKey::TitleDesc => "r.title COLLATE NOCASE DESC, r.artist COLLATE NOCASE DESC, r.id",
+        // Unknown stays last in both directions: it is missing data, not the oldest value.
         SortKey::Year => "r.year IS NULL, r.year DESC, r.artist COLLATE NOCASE, r.id",
+        SortKey::YearAsc => "r.year IS NULL, r.year ASC, r.artist COLLATE NOCASE, r.id",
         SortKey::Added => "r.added_at IS NULL, r.added_at DESC, r.artist COLLATE NOCASE, r.id",
+        SortKey::AddedAsc => "r.added_at IS NULL, r.added_at ASC, r.artist COLLATE NOCASE, r.id",
         SortKey::Searched => {
             "r.last_search_at IS NULL, r.last_search_at DESC, r.artist COLLATE NOCASE, r.id"
+        }
+        SortKey::SearchedAsc => {
+            "r.last_search_at IS NULL, r.last_search_at ASC, r.artist COLLATE NOCASE, r.id"
         }
     }
 }

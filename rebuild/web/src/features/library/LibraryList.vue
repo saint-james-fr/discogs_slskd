@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
-import { lastLibraryQuery } from "@/app/last-library-query";
+import { isListName, rememberListQuery } from "@/app/list-memory";
 import { releaseKeys } from "@/app/queries";
 import { releaseStatus } from "@/shared/release-status";
 import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
@@ -31,6 +31,7 @@ import {
   listRequest,
   PAGE_SIZE,
   parseLibraryQuery,
+  SORT_DEFAULTS,
   SORTS,
   STATUSES,
 } from "./library-url";
@@ -61,8 +62,8 @@ const setDensity = () => {
 };
 
 watchEffect(() => {
-  if (route.name === "library") {
-    lastLibraryQuery.value = route.query;
+  if (isListName(route.name)) {
+    rememberListQuery(route.name, route.query);
   }
 });
 
@@ -220,7 +221,7 @@ const letter = computed({
 const sortLabels = {
   artist: "Artist",
   title: "Title",
-  year: "Newest year",
+  year: "Year",
   added: "Added to Discogs",
   searched: "Last searched",
 } as const;
@@ -229,9 +230,16 @@ const sortOptions = SORTS.map((value) => ({ value, label: sortLabels[value] }));
 const sort = computed({
   get: () => filters.value.sort,
   set: (value: (typeof SORTS)[number]) => {
-    update({ sort: value });
+    // A new field starts at the direction that means it naturally: A–Z, or newest first for a date.
+    update({ sort: value, direction: SORT_DEFAULTS[value] });
   },
 });
+
+const direction = computed(() => filters.value.direction);
+const directionLabel = computed(() => (direction.value === "asc" ? "Ascending" : "Descending"));
+const toggleDirection = () => {
+  update({ direction: direction.value === "asc" ? "desc" : "asc" });
+};
 
 const range = computed(() => {
   const total = page.value?.total ?? 0;
@@ -244,7 +252,13 @@ const goToPage = (number: number) => {
 };
 
 const clearFilters = () => {
-  void router.push({ query: libraryQuery({ ...DEFAULT_FILTERS, sort: filters.value.sort }) });
+  void router.push({
+    query: libraryQuery({
+      ...DEFAULT_FILTERS,
+      sort: filters.value.sort,
+      direction: SORT_DEFAULTS[filters.value.sort],
+    }),
+  });
 };
 
 /** The one-row answer to "where am I", in the reference app's shape: what this list holds and how much of it is done. */
@@ -265,22 +279,7 @@ const summary = computed((): SummaryCell[] => {
   return cells;
 });
 
-/** What "hunt these" would start: the not-hunted releases under every filter. The status facet ignores only the
- * status filter, so its not-hunted count is that number unless another status is chosen. */
-const huntableCount = computed(() => {
-  const status = filters.value.status;
-  if (status !== null && status !== "not_hunted") {
-    return 0;
-  }
-  return page.value?.facets.statuses.find((facet) => facet.value === "not_hunted")?.count ?? 0;
-});
-
-const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
 const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntSelected(ids) });
-
-/** Same threshold as today's app: above this, the user confirms before a bulk hunt starts. */
-const BIG_HUNT = 50;
-const confirmBulkHunt = ref(false);
 
 /**
  * Selection (row checkboxes) is the model the reference app has and the rebuild was missing: "hunt these 40" is the
@@ -339,29 +338,14 @@ const startSelectedHunt = () => {
 };
 
 watch(filters, () => {
-  huntMatching.reset();
   huntSelected.reset();
-  confirmBulkHunt.value = false;
   // A selection belongs to the list it was made in. Filters can hide the picked rows, and acting on ids the user can
   // no longer see is how a bulk action goes wrong.
   clearSelection();
 });
 
-const bulkHuntDisabled = computed(
-  () => huntableCount.value === 0 || releases.isPlaceholderData.value || huntMatching.isPending.value,
-);
-
-const startBulkHunt = () => {
-  if (huntableCount.value > BIG_HUNT && !confirmBulkHunt.value) {
-    confirmBulkHunt.value = true;
-    return;
-  }
-  confirmBulkHunt.value = false;
-  huntMatching.mutate();
-};
-
 const huntResult = computed(() => {
-  const started = huntSelected.data.value ?? huntMatching.data.value;
+  const started = huntSelected.data.value;
   return started === undefined
     ? undefined
     : `Started ${String(started)} ${started === 1 ? "hunt" : "hunts"}.`;
@@ -508,6 +492,12 @@ const emptyBody = computed(() => {
         :count="page.total"
         count-word="releases"
       >
+        <UiButton
+          size="sm"
+          :icon="direction === 'asc' ? 'chevron-up' : 'chevron-down'"
+          @click="toggleDirection"
+          >{{ directionLabel }}</UiButton
+        >
         <!-- Row 4.5: how much of the list fits, without changing what the rows say. -->
         <UiSegmentedControl
           v-model="density"
@@ -543,30 +533,7 @@ const emptyBody = computed(() => {
             >Hunt selected</UiButton
           >
         </div>
-        <div v-else class="bulk" role="group" aria-label="Bulk actions">
-          <span class="bulk-count">Hunt everything matching, {{ huntableCount }} releases</span>
-          <span class="spacer" />
-          <template v-if="confirmBulkHunt">
-            <span role="alert">
-              Queue {{ huntableCount.toLocaleString() }}? They are hunted two at a time, which takes a while.
-            </span>
-            <UiButton size="sm" @click="confirmBulkHunt = false">Back</UiButton>
-            <UiButton variant="primary" size="sm" :busy="huntMatching.isPending.value" @click="startBulkHunt"
-              >Queue {{ huntableCount.toLocaleString() }}</UiButton
-            >
-          </template>
-          <UiButton
-            v-else
-            size="sm"
-            icon="crosshair"
-            :disabled="bulkHuntDisabled"
-            :busy="huntMatching.isPending.value"
-            @click="startBulkHunt()"
-            >Hunt all matching · {{ huntableCount }}</UiButton
-          >
-        </div>
         <p v-if="huntResult" role="status">{{ huntResult }}</p>
-        <p v-if="huntMatching.error.value" role="alert">{{ errorMessage(huntMatching.error.value) }}</p>
         <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
         <div class="rows-head small muted">
@@ -785,6 +752,7 @@ const emptyBody = computed(() => {
 .act {
   display: flex;
   justify-content: flex-end;
+  padding-inline-end: var(--space-xs);
 }
 
 .pager {
