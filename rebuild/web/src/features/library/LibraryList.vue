@@ -320,7 +320,11 @@ const clearSelection = () => {
 
 const selectedHuntable = computed(() => {
   const rows = page.value?.rows ?? [];
-  return rows.filter((release) => selected.value.has(release.id) && release.status === "not_hunted");
+  return rows.filter(
+    (release) =>
+      selected.value.has(release.id) &&
+      (release.status === "not_hunted" || release.status === "nothing_wanted"),
+  );
 });
 
 const startSelectedHunt = () => {
@@ -383,9 +387,12 @@ const act = (release: Row) => {
     case "hunting":
       stopOne.mutate(release.id, done);
       break;
+    // Hunt on a nothing-wanted release wants its tracks first (the core command does that); it is not a dead end.
+    case "nothing_wanted":
+      huntOne.mutate(release.id, done);
+      break;
     // A row with no action is not clickable; nothing to send.
     case "complete":
-    case "nothing_wanted":
     case "no_tracks":
     case "transferring":
       acting.value = null;
@@ -524,7 +531,7 @@ const emptyBody = computed(() => {
           <UiButton variant="plain" size="sm" @click="clearSelection"
             >Clear {{ selected.size }} selected</UiButton
           >
-          <span class="bulk-count">{{ selectedHuntable.length }} not hunted</span>
+          <span class="bulk-count">{{ selectedHuntable.length }} to hunt</span>
           <span class="spacer" />
           <UiButton
             variant="primary"

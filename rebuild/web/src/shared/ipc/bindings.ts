@@ -11,7 +11,10 @@ import { mockIPC as __TAURI_MOCK_IPC } from "@tauri-apps/api/mocks";
 export const commands = {
 	listReleases: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<LibraryPage>("list_releases", { request }, options),
 	getRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ReleaseView | null>("get_release", { releaseId }, options),
-	/**  Starts hunting: the release search is queued, and its state arrives as notices. */
+	/**
+	 *  Starts hunting: the release search is queued, and its state arrives as notices. A release whose tracks are all
+	 *  unticked has nothing to search for; Hunt means the user wants it, so those tracks are wanted first.
+	 */
 	huntRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("hunt_release", { releaseId }, options),
 	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),

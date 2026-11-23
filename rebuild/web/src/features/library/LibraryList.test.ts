@@ -120,6 +120,35 @@ it("offers one action per row that matches its status", async () => {
   expect(downloadBest).toHaveBeenCalledWith({ releaseId: 2 });
 });
 
+it("hunts a selected release that has nothing wanted", async () => {
+  const huntRelease = vi.fn(() => null);
+  const huntSelected = vi.fn(() => 1);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => page([row({ id: 4, title: "Dots and Loops", status: "nothing_wanted", wanted: 0 })]),
+    huntRelease,
+    huntSelected,
+  });
+  await renderApp("/library");
+
+  await screen.findByRole("link", { name: /Dots and Loops/ });
+  expect(rows()[0]?.action).toBe("Hunt");
+
+  const rowButtons = () => within(screen.getByRole("list", { name: "Collection" })).getAllByRole("button");
+  const rowHunt = rowButtons().find((button) => button.textContent.trim() === "Hunt");
+  expect(rowHunt).toBeTruthy();
+  if (rowHunt) {
+    await userEvent.click(rowHunt);
+    expect(huntRelease).toHaveBeenCalledWith({ releaseId: 4 });
+  }
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select Broadcast — Dots and Loops" }));
+  const bulk = screen.getByRole("button", { name: "Hunt selected" });
+  expect(bulk).toHaveProperty("disabled", false);
+  await userEvent.click(bulk);
+  expect(huntSelected).toHaveBeenCalledWith({ releaseIds: [4] });
+});
+
 it("offers facet counts and asks for what the user picks", async () => {
   const requests: ListRequest[] = [];
   mockApp({

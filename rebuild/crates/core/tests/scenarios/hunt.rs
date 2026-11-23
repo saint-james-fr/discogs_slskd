@@ -56,3 +56,24 @@ fn a_release_with_nothing_wanted_cannot_be_hunted() {
     ));
     assert_eq!(w.run_until_idle(), []);
 }
+
+/// The library's "Hunt selected" is allowed to mean "I want this release": it wants every track first, then
+/// sends the ordinary hunt. The domain still refuses a bare hunt of a nothing-wanted release, above.
+#[test]
+fn hunting_a_nothing_wanted_selection_wants_it_first() {
+    let mut w = World::new();
+    let id = w.sync(&release(8, "Stereolab - Dots and Loops", &["A1", "A2"]));
+    w.user().untick(id, "A1").unwrap();
+    w.user().untick(id, "A2").unwrap();
+    assert_eq!(
+        w.view(id).summary.rollup.status(),
+        ReleaseStatus::NothingWanted
+    );
+
+    let started = w.user().hunt_selected(&[id]).unwrap();
+
+    assert_eq!(started, 1);
+    let view = w.view(id);
+    assert!(view.tracks.iter().all(|track| track.wanted));
+    assert_eq!(view.summary.rollup.status(), ReleaseStatus::Hunting);
+}

@@ -131,6 +131,14 @@ impl User<'_> {
         self.world.handle(release, Input::HuntRelease, Origin::User)
     }
 
+    /// "Hunt these" from the library selection. A release with nothing wanted is wanted first by the command,
+    /// so the selection path differs from `hunt` (which is the bare domain input, and still refuses it).
+    pub fn hunt_selected(self, releases: &[ReleaseId]) -> Result<u32, HandleError> {
+        self.world
+            .runtime
+            .block_on(self.world.app.hunt_ids(releases.to_vec()))
+    }
+
     /// "Search now" on one missing track: its search runs whatever wait it had (P8).
     pub fn search_now(self, release: ReleaseId, position: &str) -> Result<(), HandleError> {
         self.world.handle(

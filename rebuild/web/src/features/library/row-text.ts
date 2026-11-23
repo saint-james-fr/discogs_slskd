@@ -39,8 +39,10 @@ export const rowState = (release: ReleaseRow): RowState => {
 
 /** The second line of the record cell: the track count, and the scope when it is not the collection. */
 export const rowMeta = (release: ReleaseRow) => {
+  // "Nothing wanted" is a state, not an empty release: say what is unticked instead of pretending the tracklist is
+  // empty. A release with zero wanted tracks now offers Hunt, so the row must not read as a dead end.
   const tracks =
-    release.wanted === 0 ? "No tracks" : `${String(release.filed)}/${String(release.wanted)} tracks`;
+    release.wanted === 0 ? "No wanted tracks" : `${String(release.filed)}/${String(release.wanted)} tracks`;
   const scope = release.scope === "collection" ? null : release.scope === "wantlist" ? "Wantlist" : "Other";
   return [tracks, scope].filter((part): part is string => part !== null).join(" · ");
 };
@@ -49,14 +51,14 @@ export const rowMeta = (release: ReleaseRow) => {
 export const rowAction = (release: ReleaseRow): string | undefined => {
   switch (release.status) {
     case "not_hunted":
+    case "nothing_wanted":
       return "Hunt";
     case "candidates_found":
       return "Download best";
     case "hunting":
       return "Stop";
-    // Nothing to start: filed, nothing wanted, no tracklist yet, or a download already running.
+    // Nothing to start: filed, no tracklist yet, or a download already running.
     case "complete":
-    case "nothing_wanted":
     case "no_tracks":
     case "transferring":
       return undefined;

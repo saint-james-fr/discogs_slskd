@@ -63,10 +63,23 @@ const toggleHunt = (start: boolean) => {
   });
 };
 
-/** A hunt has something to look for only while a wanted track is missing from the library. */
+/** A hunt has something to look for only while a wanted track is missing from the library. A release with a
+ * tracklist but nothing wanted is offered too: Hunt means the user wants it, so the core wants its tracks first. */
 const huntable = computed(() => {
   const status = view.value?.release.status;
-  return status === "not_hunted" || status === "hunting" || status === "candidates_found";
+  return (
+    status === "not_hunted" ||
+    status === "nothing_wanted" ||
+    status === "hunting" ||
+    status === "candidates_found"
+  );
+});
+
+const huntLabel = computed(() => {
+  if (view.value?.release.hunting) {
+    return "Stop hunting";
+  }
+  return view.value?.release.status === "nothing_wanted" ? "Want & hunt" : "Hunt";
 });
 
 const download = useMutation({
@@ -353,7 +366,7 @@ const huntLine = computed(() => {
             :icon="view.release.hunting ? 'x-circle' : 'crosshair'"
             :busy="huntBusy"
             @click="toggleHunt(!view.release.hunting)"
-            >{{ view.release.hunting ? "Stop hunting" : "Hunt" }}</UiButton
+            >{{ huntLabel }}</UiButton
           >
           <UiButton
             v-if="view.activeTransfers.length > 0"

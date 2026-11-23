@@ -243,12 +243,13 @@ pub(super) async fn get_release(
     }))
 }
 
-/// Starts hunting: the release search is queued, and its state arrives as notices.
+/// Starts hunting: the release search is queued, and its state arrives as notices. A release whose tracks are all
+/// unticked has nothing to search for; Hunt means the user wants it, so those tracks are wanted first.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub(super) async fn hunt_release(app: State<'_, App>, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
-    Ok(app.handle(id, Input::HuntRelease, Origin::User).await?)
+    Ok(app.hunt_or_want(id).await?)
 }
 
 /// Back to not hunted: queued searches are withdrawn, candidates already found stay.
