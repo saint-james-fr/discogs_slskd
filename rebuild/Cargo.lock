@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "darksoulseek"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "domain",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "dss-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "domain",
  "dss-core",

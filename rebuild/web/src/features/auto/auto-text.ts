@@ -5,7 +5,7 @@ export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as con
 
 /** Why automation is holding back, said as what to do about it. */
 export const pausedText: Record<PausedDto, string> = {
-  both_stages_off: "Both stages are off. Turn one on to let the app start work on its own.",
+  both_stages_off: "Both stages are off. Turn automation on to let the app start work on its own.",
   disk_full: "Free disk space is below the guard's floor. Downloads wait until there is room.",
   volume_offline: "A library folder cannot be read. Automation resumes when it is back.",
 };
@@ -50,3 +50,17 @@ export const windowLine = (schedule: ScheduleDto) => {
 
 /** Whether anything is switched on, which is what decides if the page shows "paused" at all. */
 export const stagesOff = (view: AutoView) => !view.searchOn && !view.transferOn;
+
+/** What the master switch says is running: the stages can be on separately, so name the partial states. */
+export const stagesLine = (view: AutoView) => {
+  if (view.searchOn && view.transferOn) {
+    return "Hunting and downloading on their own.";
+  }
+  if (view.searchOn) {
+    return "Hunting on its own; downloads stay manual.";
+  }
+  if (view.transferOn) {
+    return "Downloading on its own; hunts stay manual.";
+  }
+  return "Hunt and download wait for you.";
+};

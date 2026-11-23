@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -21,7 +21,7 @@ it("shows each stage with what it owes, and why automation is holding back", asy
   expect(await screen.findByText("3 releases wait for a hunt.")).toBeTruthy();
   expect(screen.getByText("1 release has something ready.")).toBeTruthy();
   // Scoped to the page's own status line: the rail has one too.
-  const page = screen.getByRole("region", { name: /Auto/ });
+  const page = screen.getByRole("region", { name: "Auto" });
   expect(within(page).getByText(/library folder cannot be read/)).toBeTruthy();
   expect(screen.getByText("Paused")).toBeTruthy();
 });
@@ -82,6 +82,51 @@ it("edits the window on a copy, and saves only when asked", async () => {
     schedule: expect.objectContaining({
       days: [false, true, true, true, true, true, true],
     }) as never,
+  });
+});
+
+it("turns both stages on from the master switch", async () => {
+  let current = autoIdle;
+  const savePreferences = vi.fn(
+    ({ preferences }: { preferences: { autoSearch: boolean; autoTransfer: boolean } }) => {
+      current = {
+        ...current,
+        searchOn: preferences.autoSearch,
+        transferOn: preferences.autoTransfer,
+        paused: preferences.autoSearch || preferences.autoTransfer ? null : "both_stages_off",
+      };
+      return {} as never;
+    },
+  );
+  mockApp({
+    getAuto: () => current,
+    savePreferences,
+  });
+  await renderApp("/auto");
+
+  await userEvent.click(await screen.findByRole("switch", { name: "Turn automation on" }));
+
+  expect(savePreferences).toHaveBeenCalledWith({
+    preferences: expect.objectContaining({ autoSearch: true, autoTransfer: true }) as never,
+  });
+  // The switch reads AutoView, not the settings copy: the save must refresh the page's own view.
+  await waitFor(() => {
+    expect(screen.getByRole("switch", { name: "Turn automation off" })).toBeTruthy();
+  });
+});
+
+it("turns both stages off from the master switch", async () => {
+  const savePreferences = vi.fn(() => ({}) as never);
+  mockApp({
+    getAuto: () => ({ ...autoIdle, searchOn: true, transferOn: true, paused: null }),
+    savePreferences,
+  });
+  await renderApp("/auto");
+
+  await userEvent.click(await screen.findByRole("switch", { name: "Turn automation off" }));
+
+  expect(savePreferences).toHaveBeenCalledWith({
+    preferences: expect.objectContaining({ autoSearch: false, autoTransfer: false }) as never,
   });
 });
 

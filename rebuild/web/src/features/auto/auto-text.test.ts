@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AutoView } from "@/shared/ipc";
 
-import { WEEKDAYS, clockTime, minutesOf, pausedText, stagesOff, windowLine } from "./auto-text";
+import { WEEKDAYS, clockTime, minutesOf, pausedText, stagesLine, stagesOff, windowLine } from "./auto-text";
 
 const schedule = (overrides: Partial<AutoView["schedule"]> = {}) => ({
   startMinute: 60,
@@ -10,6 +10,16 @@ const schedule = (overrides: Partial<AutoView["schedule"]> = {}) => ({
   days: [true, true, true, true, true, true, true],
   ...overrides,
 });
+
+const idleView: AutoView = {
+  searchOn: false,
+  transferOn: false,
+  paused: "both_stages_off",
+  schedule: { startMinute: 60, endMinute: 480, days: [true, true, true, true, true, true, true] },
+  includeWantlist: false,
+  hunts: 0,
+  downloads: 0,
+};
 
 describe("auto page text", () => {
   it("says a same-day window in one line", () => {
@@ -55,7 +65,15 @@ describe("auto page text", () => {
   it("says what each pause means, as an action", () => {
     expect(pausedText.disk_full).toMatch(/disk space/i);
     expect(pausedText.volume_offline).toMatch(/folder/i);
-    expect(pausedText.both_stages_off).toMatch(/Turn one on/);
+    expect(pausedText.both_stages_off).toMatch(/Turn automation on/);
+  });
+
+  it("says which stages the master switch is running", () => {
+    const view = (searchOn: boolean, transferOn: boolean) => ({ ...idleView, searchOn, transferOn }) as const;
+    expect(stagesLine(view(true, true))).toMatch(/Hunting and downloading/);
+    expect(stagesLine(view(true, false))).toMatch(/downloads stay manual/);
+    expect(stagesLine(view(false, true))).toMatch(/hunts stay manual/);
+    expect(stagesLine(view(false, false))).toMatch(/wait for you/);
   });
 
   it("knows when nothing is switched on", () => {
