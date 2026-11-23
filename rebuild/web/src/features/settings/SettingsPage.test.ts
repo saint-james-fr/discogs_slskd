@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, onboarded, renderApp } from "@/app/testing";
+import { mockApp, onboarded, page, renderApp } from "@/app/testing";
 import type { DuplicateDto } from "@/shared/ipc";
 
 const renameReport = (overrides: Record<string, unknown> = {}) => ({
@@ -80,18 +80,32 @@ it("repaints the store after the user moved the library folder", async () => {
 
 it("edits the auto scope on a copy, and saves only when asked", async () => {
   const saveAutoScope = vi.fn(() => onboarded);
-  mockApp({ getSettings: () => onboarded, saveAutoScope });
+  mockApp({
+    getSettings: () => onboarded,
+    saveAutoScope,
+    listReleases: () => ({
+      ...page([]),
+      facets: {
+        scopes: [],
+        statuses: [],
+        genres: [{ value: "Electronic", count: 1 }],
+        styles: [{ value: "House", count: 1 }],
+        decades: [],
+      },
+    }),
+  });
   await renderApp("/settings?section=scope");
 
   expect(await screen.findByText("Every release in the collection.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Edit the filter" }));
 
-  await userEvent.type(screen.getByRole("textbox", { name: "Genre" }), "Electronic");
+  await userEvent.click(screen.getByRole("combobox", { name: "Genre" }));
+  await userEvent.click(screen.getByRole("option", { name: /Electronic/ }));
   expect(saveAutoScope).not.toHaveBeenCalled();
 
   await userEvent.click(screen.getByRole("button", { name: "Save filter" }));
   expect(saveAutoScope).toHaveBeenCalledWith({
-    scope: expect.objectContaining({ genre: "Electronic" }) as never,
+    scope: expect.objectContaining({ genres: ["Electronic"] }) as never,
   });
 });
 

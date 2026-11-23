@@ -20,8 +20,12 @@ pub struct ListQuery {
     pub include_wantlist: bool,
     pub status: Option<ReleaseStatus>,
     pub genre: Option<String>,
+    /// Any value matches; values within the dimension are combined with OR. The auto scope can pick several genres at once.
+    pub genres: Vec<String>,
     /// The finer Discogs axis: "House", "IDM". A release can carry several.
     pub style: Option<String>,
+    /// Any value matches; values within the dimension are combined with OR.
+    pub styles: Vec<String>,
     pub decade: Option<Decade>,
     pub letter: Option<Letter>,
     /// Words matched as prefixes against artist and title, accents ignored.
@@ -500,7 +504,7 @@ const fn order_by(sort: SortKey) -> &'static str {
 /// A `WHERE` clause and its parameters, in order.
 #[derive(Debug, Default)]
 struct Filter {
-    clauses: Vec<&'static str>,
+    clauses: Vec<String>,
     values: Vec<Param>,
 }
 
@@ -535,17 +539,35 @@ impl Filter {
                 [Param::Text(status_to_sql(status).to_owned())],
             );
         }
-        if let Some(genre) = query.genre.as_ref().filter(|_| keep(Dimension::Genre)) {
-            filter.add(
-                "r.id IN (SELECT release_id FROM release_genres WHERE genre = ?)",
-                [Param::Text(genre.clone())],
-            );
+        if keep(Dimension::Genre) {
+            let mut genres = query.genres.clone();
+            if let Some(genre) = &query.genre {
+                genres.push(genre.clone());
+            }
+            if !genres.is_empty() {
+                let placeholders = vec!["?"; genres.len()].join(", ");
+                filter.add(
+                    format!(
+                        "r.id IN (SELECT release_id FROM release_genres WHERE genre IN ({placeholders}))"
+                    ),
+                    genres.into_iter().map(Param::Text),
+                );
+            }
         }
-        if let Some(style) = query.style.as_ref().filter(|_| keep(Dimension::Style)) {
-            filter.add(
-                "r.id IN (SELECT release_id FROM release_styles WHERE style = ?)",
-                [Param::Text(style.clone())],
-            );
+        if keep(Dimension::Style) {
+            let mut styles = query.styles.clone();
+            if let Some(style) = &query.style {
+                styles.push(style.clone());
+            }
+            if !styles.is_empty() {
+                let placeholders = vec!["?"; styles.len()].join(", ");
+                filter.add(
+                    format!(
+                        "r.id IN (SELECT release_id FROM release_styles WHERE style IN ({placeholders}))"
+                    ),
+                    styles.into_iter().map(Param::Text),
+                );
+            }
         }
         match query.decade.filter(|_| keep(Dimension::Decade)) {
             Some(Decade::Of(first)) => filter.add(
@@ -577,8 +599,8 @@ impl Filter {
         filter
     }
 
-    fn add(&mut self, clause: &'static str, values: impl IntoIterator<Item = Param>) {
-        self.clauses.push(clause);
+    fn add(&mut self, clause: impl Into<String>, values: impl IntoIterator<Item = Param>) {
+        self.clauses.push(clause.into());
         self.values.extend(values);
     }
 

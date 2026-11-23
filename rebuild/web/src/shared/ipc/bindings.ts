@@ -214,8 +214,8 @@ export type AutoPassDto = {
 /**  The auto stages' library filter, as the page edits it. */
 export type AutoScopeDto = {
 	status: string | null,
-	genre: string | null,
-	style: string | null,
+	genres: string[],
+	styles: string[],
 	decade: number | null,
 	unknownDecade: boolean,
 	letter: string | null,

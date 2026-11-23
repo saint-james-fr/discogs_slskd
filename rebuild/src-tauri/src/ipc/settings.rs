@@ -209,8 +209,8 @@ pub(super) async fn finish_onboarding(app: State<'_, App>) -> Result<SettingsDto
 #[serde(rename_all = "camelCase")]
 pub(super) struct AutoScopeDto {
     pub status: Option<String>,
-    pub genre: Option<String>,
-    pub style: Option<String>,
+    pub genres: Vec<String>,
+    pub styles: Vec<String>,
     pub decade: Option<u16>,
     pub unknown_decade: bool,
     pub letter: Option<String>,
@@ -231,8 +231,8 @@ impl AutoScopeDto {
         });
         Self {
             status: status.map(str::to_owned),
-            genre: scope.genre.clone(),
-            style: scope.style.clone(),
+            genres: scope.genres.clone(),
+            styles: scope.styles.clone(),
             decade: scope.decade,
             unknown_decade: scope.unknown_decade,
             letter: scope.letter.map(|letter| letter.to_string()),
@@ -253,8 +253,10 @@ impl AutoScopeDto {
                 "not_hunted" => Some(StatusName::NotHunted),
                 _ => None,
             }),
-            genre: self.genre,
-            style: self.style,
+            genre: None,
+            style: None,
+            genres: self.genres,
+            styles: self.styles,
             decade: self.decade,
             unknown_decade: self.unknown_decade,
             letter: self.letter.and_then(|letter| letter.chars().next()),

@@ -14,9 +14,18 @@ use domain::{ReleaseStatus, Scope};
 pub struct AutoScope {
     /// Only a release with this status is fed. `None` means "whatever the stage acts on".
     pub status: Option<StatusName>,
+    /// The single-value fields are what settings written before multi-select stored. They are read once and folded
+    /// into `genres`/`styles`, then never written again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
-    /// The finer Discogs axis ("House", "IDM"). A release can carry several; one is enough to match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// Any of these genres is enough to match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    /// Any of these styles is enough to match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<String>,
     /// The first year of a decade; `None` for any.
     pub decade: Option<u16>,
     /// Only releases whose year is unknown.
@@ -67,25 +76,44 @@ impl StatusName {
 }
 
 impl AutoScope {
+    /// Fold the old single-value settings into the multi-value ones, so one scope shape reaches the query.
+    #[must_use]
+    fn normalized(mut self) -> Self {
+        if self.genres.is_empty() {
+            self.genres.extend(self.genre.take());
+        }
+        if self.styles.is_empty() {
+            self.styles.extend(self.style.take());
+        }
+        self.genre = None;
+        self.style = None;
+        self.genres.retain(|value| !value.trim().is_empty());
+        self.styles.retain(|value| !value.trim().is_empty());
+        self
+    }
+
     /// The library query this scope means, combined with the collection/wantlist widening. A scope with no fields is
     /// the whole collection, which is the default.
     #[must_use]
     pub fn query(&self, preferences: &Preferences) -> ListQuery {
+        let scope = self.clone().normalized();
         ListQuery {
             scope: Some(Scope::Collection),
             include_wantlist: preferences.auto_include_wantlist,
-            status: self.status.map(StatusName::status),
-            genre: self.genre.clone(),
-            style: self.style.clone(),
-            decade: if self.unknown_decade {
+            status: scope.status.map(StatusName::status),
+            genre: None,
+            genres: scope.genres,
+            style: None,
+            styles: scope.styles,
+            decade: if scope.unknown_decade {
                 Some(Decade::Unknown)
             } else {
-                self.decade.map(Decade::Of)
+                scope.decade.map(Decade::Of)
             },
-            letter: self
+            letter: scope
                 .letter
                 .map(|letter| AsciiUpper::new(letter).map_or(Letter::Other, Letter::Alpha)),
-            text: self.text.clone(),
+            text: scope.text,
             sort: SortKey::Artist,
             offset: 0,
             limit: 0,
@@ -101,16 +129,18 @@ pub fn read_scope(settings: &Settings) -> AutoScope {
         .auto_scope
         .as_deref()
         .and_then(|json| serde_json::from_str(json).ok())
+        .map(AutoScope::normalized)
         .unwrap_or_default()
 }
 
 /// The settings rows that save a scope. A default scope removes the row, so "no filter" is the absence of one.
 #[must_use]
 pub fn scope_changes(scope: &AutoScope) -> Vec<(&'static str, Option<String>)> {
-    let value = if *scope == AutoScope::default() {
+    let scope = scope.clone().normalized();
+    let value = if scope == AutoScope::default() {
         None
     } else {
-        serde_json::to_string(scope).ok()
+        serde_json::to_string(&scope).ok()
     };
     vec![("preferences.auto_scope", value)]
 }
@@ -126,20 +156,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn old_single_value_settings_fold_into_the_multi_fields() {
+        let scope = AutoScope {
+            genre: Some("Electronic".to_owned()),
+            style: Some("House".to_owned()),
+            ..Default::default()
+        }
+        .normalized();
+
+        assert_eq!(scope.genres, ["Electronic"]);
+        assert_eq!(scope.styles, ["House"]);
+        assert!(scope.genre.is_none());
+        assert!(scope.style.is_none());
+    }
+
+    #[test]
     fn every_library_axis_reaches_the_query() {
         let scope = AutoScope {
             status: Some(StatusName::NotHunted),
-            genre: Some("Electronic".to_owned()),
-            style: Some("House".to_owned()),
+            genres: vec!["Electronic".to_owned(), "Jazz".to_owned()],
+            styles: vec!["House".to_owned()],
             decade: Some(1990),
             unknown_decade: false,
             letter: Some('b'),
             text: Some("tender".to_owned()),
+            ..Default::default()
         };
         let query = scope.query(&Preferences::default());
         assert_eq!(query.status, Some(ReleaseStatus::NotHunted));
-        assert_eq!(query.genre.as_deref(), Some("Electronic"));
-        assert_eq!(query.style.as_deref(), Some("House"));
+        assert_eq!(query.genres, ["Electronic", "Jazz"]);
+        assert_eq!(query.styles, ["House"]);
         assert_eq!(query.decade, Some(Decade::Of(1990)));
         assert_eq!(
             query.letter,

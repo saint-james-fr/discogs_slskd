@@ -255,7 +255,7 @@ fn the_auto_scope_filter_narrows_a_pass() {
     // Now only Electronic, and reset both releases to not-hunted so the pass has work to do again.
     w.user()
         .save_auto_scope(dss_core::settings::auto_scope::AutoScope {
-            genre: Some("Electronic".to_owned()),
+            genres: vec!["Electronic".to_owned()],
             ..Default::default()
         })
         .unwrap();

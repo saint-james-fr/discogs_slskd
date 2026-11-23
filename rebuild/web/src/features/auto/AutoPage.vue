@@ -232,88 +232,84 @@ const error = computed(() => {
         </div>
       </section>
 
+      <section class="panel" aria-labelledby="scope-title">
+        <div class="panel-head">
+          <h2 id="scope-title">Scope</h2>
+          <p class="panel-note">
+            Which releases the stages may feed: the collection, and the wantlist when it is included.
+          </p>
+        </div>
+        <AutoScopePanel :scope="settings.data.value?.autoScope ?? null" />
+      </section>
+
       <div class="grid">
-        <div class="column">
-          <section class="panel" aria-labelledby="stages-title">
-            <div class="panel-head">
-              <h2 id="stages-title">Stages</h2>
-              <p class="panel-note">What Auto may start on its own.</p>
-            </div>
-            <div class="stage">
-              <UiSwitch v-model="searchOn" label="Hunt releases in the collection that nobody has hunted" />
-              <p class="stage-detail">
-                {{ view.hunts }} {{ view.hunts === 1 ? "release waits" : "releases wait" }} for a hunt.
-              </p>
-            </div>
-            <div class="stage">
-              <UiSwitch
-                v-model="transferOn"
-                label="Download the best source of a release that has candidates"
-              />
-              <p class="stage-detail">
-                {{ view.downloads }} {{ view.downloads === 1 ? "release has" : "releases have" }} something
-                ready.
-              </p>
-            </div>
-            <p class="stage-note">
-              Automatic downloads stay at or above your quality floor; a source under it is your choice, on
-              the release page.
+        <section class="panel" aria-labelledby="stages-title">
+          <div class="panel-head">
+            <h2 id="stages-title">Stages</h2>
+            <p class="panel-note">What Auto may start on its own.</p>
+          </div>
+          <div class="stage">
+            <UiSwitch v-model="searchOn" label="Hunt releases in the collection that nobody has hunted" />
+            <p class="stage-detail">
+              {{ view.hunts }} {{ view.hunts === 1 ? "release waits" : "releases wait" }} for a hunt.
             </p>
-            <div class="stage">
-              <UiSwitch v-model="includeWantlist" label="Include the wantlist in what the stages may start" />
-              <p class="stage-detail">Off, only the collection is fed.</p>
-            </div>
-          </section>
+          </div>
+          <div class="stage">
+            <UiSwitch
+              v-model="transferOn"
+              label="Download the best source of a release that has candidates"
+            />
+            <p class="stage-detail">
+              {{ view.downloads }} {{ view.downloads === 1 ? "release has" : "releases have" }} something
+              ready.
+            </p>
+          </div>
+          <p class="stage-note">
+            Automatic downloads stay at or above your quality floor; a source under it is your choice, on the
+            release page.
+          </p>
+          <div class="stage">
+            <UiSwitch v-model="includeWantlist" label="Include the wantlist in what the stages may start" />
+            <p class="stage-detail">Off, only the collection is fed.</p>
+          </div>
+        </section>
 
-          <section class="panel" aria-labelledby="scope-title">
-            <div class="panel-head">
-              <h2 id="scope-title">Scope</h2>
-              <p class="panel-note">
-                Which releases the stages may feed: the collection, and the wantlist when it is included.
-              </p>
-            </div>
-            <AutoScopePanel :scope="settings.data.value?.autoScope ?? null" />
-          </section>
-        </div>
-
-        <div class="column">
-          <section class="panel" aria-labelledby="window-title">
-            <div class="panel-head">
-              <h2 id="window-title">Window</h2>
-              <p class="panel-note">When Auto may run on its own.</p>
-            </div>
-            <div class="window-head">
-              <p class="window-line">{{ draft ? windowLine(draft) : "" }}</p>
-              <UiButton variant="plain" size="sm" @click="fullDay">Full day</UiButton>
-            </div>
-            <div v-if="draft" class="window-editor">
-              <ScheduleRange v-model="range" />
-              <div class="days" role="group" aria-label="Days">
-                <button
-                  v-for="(day, index) in WEEKDAYS"
-                  :key="day"
-                  type="button"
-                  class="day"
-                  :aria-pressed="draft.days[index] === true"
-                  :data-on="draft.days[index] === true ? 'true' : 'false'"
-                  @click="toggleDay(index)"
-                >
-                  {{ day }}
-                </button>
-              </div>
-              <UiButton
-                class="window-save"
-                variant="primary"
-                size="sm"
-                :disabled="!dirty"
-                :busy="saveSchedule.isPending.value"
-                @click="saveDraft"
+        <section class="panel" aria-labelledby="window-title">
+          <div class="panel-head">
+            <h2 id="window-title">Window</h2>
+            <p class="panel-note">When Auto may run on its own.</p>
+          </div>
+          <div class="window-head">
+            <p class="window-line">{{ draft ? windowLine(draft) : "" }}</p>
+            <UiButton variant="plain" size="sm" @click="fullDay">Full day</UiButton>
+          </div>
+          <div v-if="draft" class="window-editor">
+            <ScheduleRange v-model="range" />
+            <div class="days" role="group" aria-label="Days">
+              <button
+                v-for="(day, index) in WEEKDAYS"
+                :key="day"
+                type="button"
+                class="day"
+                :aria-pressed="draft.days[index] === true"
+                :data-on="draft.days[index] === true ? 'true' : 'false'"
+                @click="toggleDay(index)"
               >
-                Save window
-              </UiButton>
+                {{ day }}
+              </button>
             </div>
-          </section>
-        </div>
+            <UiButton
+              class="window-save"
+              variant="primary"
+              size="sm"
+              :disabled="!dirty"
+              :busy="saveSchedule.isPending.value"
+              @click="saveDraft"
+            >
+              Save window
+            </UiButton>
+          </div>
+        </section>
       </div>
     </template>
   </section>
@@ -470,12 +466,6 @@ const error = computed(() => {
   grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
   align-items: start;
   gap: var(--space-lg);
-}
-
-.column {
-  display: grid;
-  gap: var(--space-lg);
-  align-content: start;
 }
 
 .panel-head {

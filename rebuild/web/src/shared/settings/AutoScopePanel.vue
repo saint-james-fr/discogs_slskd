@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { useMutation, useQueryClient } from "@tanstack/vue-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
-import { commands, errorMessage, type AutoScopeDto, type StatusDto } from "@/shared/ipc";
+import { commands, errorMessage, type AutoScopeDto, type DecadeDto, type StatusDto } from "@/shared/ipc";
 import { releaseStatus } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
-import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiMultiSelect, { type MultiSelectOption } from "@/shared/ui/UiMultiSelect.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
@@ -29,10 +29,34 @@ const statusOptions: SelectOption<string>[] = [
   ...STATUSES.map((value) => ({ value, label: releaseStatus[value].label })),
 ];
 
+const letterOptions: SelectOption<string>[] = [
+  { value: "", label: "Any letter" },
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((letter) => ({ value: letter, label: letter })),
+  { value: "#", label: "Other characters" },
+];
+
+/** The counts that make a picker useful: the same facet vocabulary the collection uses. */
+const facets = useQuery({
+  queryKey: ["auto-scope-facets"] as const,
+  queryFn: () =>
+    commands.listReleases({
+      scope: null,
+      status: null,
+      genre: null,
+      style: null,
+      decade: null,
+      letter: null,
+      text: null,
+      sort: "artist",
+      offset: 0,
+      limit: 0,
+    }),
+});
+
 const empty = (): AutoScopeDto => ({
   status: null,
-  genre: null,
-  style: null,
+  genres: [],
+  styles: [],
   decade: null,
   unknownDecade: false,
   letter: null,
@@ -50,7 +74,7 @@ watch(
 );
 
 const startEditing = () => {
-  draft.value = scope === null ? empty() : { ...scope };
+  draft.value = scope === null ? empty() : { ...scope, genres: [...scope.genres], styles: [...scope.styles] };
 };
 
 const save = useMutation({
@@ -62,9 +86,64 @@ const save = useMutation({
   },
 });
 
-const statusLabel = (value: string) => {
-  const known = STATUSES.find((status) => status === value);
-  return known === undefined ? value : releaseStatus[known].label;
+const genreOptions = computed((): MultiSelectOption[] =>
+  (facets.data.value?.facets.genres ?? []).map(({ value, count }) => ({
+    value,
+    label: value,
+    detail: String(count),
+  })),
+);
+
+const styleOptions = computed((): MultiSelectOption[] =>
+  (facets.data.value?.facets.styles ?? []).map(({ value, count }) => ({
+    value,
+    label: value,
+    detail: String(count),
+  })),
+);
+
+const decadeValue = (decade: number | null, unknown: boolean) => {
+  if (unknown) {
+    return "unknown";
+  }
+  return decade === null ? "" : String(decade);
+};
+
+const facetDecadeValue = (decade: DecadeDto) =>
+  decade.kind === "unknown" ? "unknown" : String(decade.start);
+
+const decadeOptions = computed((): SelectOption<string>[] => {
+  const values = new Map<string, string>();
+  values.set("", "Any decade");
+  for (const { value, count } of facets.data.value?.facets.decades ?? []) {
+    values.set(
+      facetDecadeValue(value),
+      value.kind === "unknown"
+        ? `Unknown year (${String(count)})`
+        : `${String(value.start)}s (${String(count)})`,
+    );
+  }
+  if (!values.has("unknown")) {
+    values.set("unknown", "Unknown year");
+  }
+  const current = draft.value === null ? "" : decadeValue(draft.value.decade, draft.value.unknownDecade);
+  if (current !== "" && !values.has(current)) {
+    values.set(current, `${current}s`);
+  }
+  return [...values].map(([value, label]) => ({ value, label }));
+});
+
+const setDecade = (value: string) => {
+  if (draft.value === null) {
+    return;
+  }
+  if (value === "") {
+    draft.value = { ...draft.value, decade: null, unknownDecade: false };
+  } else if (value === "unknown") {
+    draft.value = { ...draft.value, decade: null, unknownDecade: true };
+  } else {
+    draft.value = { ...draft.value, decade: Number(value), unknownDecade: false };
+  }
 };
 
 const summary = computed(() => {
@@ -72,17 +151,26 @@ const summary = computed(() => {
     return "Every release in the collection.";
   }
   const status = scope.status === null ? null : statusLabel(scope.status);
+  const decade = scope.unknownDecade
+    ? "unknown year"
+    : scope.decade === null
+      ? null
+      : `${String(scope.decade)}s`;
   const parts = [
     status,
-    scope.genre,
-    scope.style,
-    scope.decade === null ? null : `${String(scope.decade)}s`,
-    scope.unknownDecade ? "unknown year" : null,
+    scope.genres.join(", ") || null,
+    scope.styles.join(", ") || null,
+    decade,
     scope.letter === null ? null : `letter ${scope.letter}`,
     scope.text,
   ].filter((part): part is string => part !== null && part !== "");
   return parts.length === 0 ? "No fields set." : `Filtered: ${parts.join(" · ")}`;
 });
+
+const statusLabel = (value: string) => {
+  const known = STATUSES.find((status) => status === value);
+  return known === undefined ? value : releaseStatus[known].label;
+};
 
 const error = computed(() => (save.error.value ? errorMessage(save.error.value) : undefined));
 </script>
@@ -100,51 +188,42 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
         <UiSelect
           :model-value="draft.status ?? ''"
           label="Status"
-          size="sm"
           :options="statusOptions"
           @update:model-value="(value) => (draft = { ...draft!, status: value || null })"
         />
-        <UiTextField
-          :model-value="draft.genre ?? ''"
+        <UiMultiSelect
+          :model-value="draft.genres"
           label="Genre"
-          size="sm"
           placeholder="Any genre"
-          @update:model-value="(value) => (draft = { ...draft!, genre: value || null })"
+          :options="genreOptions"
+          @update:model-value="(values) => (draft = { ...draft!, genres: values })"
         />
-        <UiTextField
-          :model-value="draft.style ?? ''"
+        <UiMultiSelect
+          :model-value="draft.styles"
           label="Style"
-          size="sm"
           placeholder="Any style"
-          @update:model-value="(value) => (draft = { ...draft!, style: value || null })"
+          :options="styleOptions"
+          @update:model-value="(values) => (draft = { ...draft!, styles: values })"
         />
-        <UiTextField
-          :model-value="draft.decade === null ? '' : String(draft.decade)"
-          label="Decade (first year)"
-          size="sm"
-          placeholder="Any decade"
-          @update:model-value="(value) => (draft = { ...draft!, decade: value ? Number(value) : null })"
+        <UiSelect
+          :model-value="decadeValue(draft.decade, draft.unknownDecade)"
+          label="Decade"
+          :options="decadeOptions"
+          @update:model-value="setDecade"
         />
-        <UiTextField
+        <UiSelect
           :model-value="draft.letter ?? ''"
           label="First letter"
-          size="sm"
-          placeholder="A–Z or #"
+          :options="letterOptions"
           @update:model-value="(value) => (draft = { ...draft!, letter: value || null })"
         />
         <UiTextField
           :model-value="draft.text ?? ''"
           label="Search"
-          size="sm"
           placeholder="Artist or title"
           @update:model-value="(value) => (draft = { ...draft!, text: value || null })"
         />
       </div>
-      <UiCheckbox
-        :model-value="draft.unknownDecade"
-        label="Only releases with an unknown year"
-        @update:model-value="(on) => (draft = { ...draft!, unknownDecade: on === true })"
-      />
       <div class="actions">
         <UiButton variant="primary" size="sm" :busy="save.isPending.value" @click="save.mutate(draft)"
           >Save filter</UiButton
@@ -164,14 +243,15 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
 
 .summary {
   margin: 0;
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
-  color: var(--color-fg-2);
 }
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
   gap: var(--space-md);
 }
 
@@ -179,6 +259,12 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
+}
+
+@media (width <= 900px) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (width <= 640px) {

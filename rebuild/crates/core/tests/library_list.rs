@@ -216,6 +216,38 @@ fn each_filter_narrows_the_list() {
     );
     assert_eq!(
         filtered(ListQuery {
+            genres: vec!["Rock".into(), "Electronic".into()],
+            ..query()
+        }),
+        [
+            "Myth Takes",
+            "Geogaddi",
+            "Tender Buttons",
+            "Helium",
+            "Dots and Loops"
+        ],
+        "multiple genres are ORed"
+    );
+    assert_eq!(
+        filtered(ListQuery {
+            styles: vec!["IDM".into(), "Post Rock".into()],
+            ..query()
+        }),
+        ["Tender Buttons", "Helium", "Dots and Loops"],
+        "multiple styles are ORed"
+    );
+    assert_eq!(
+        filtered(ListQuery {
+            genres: vec!["Rock".into()],
+            styles: vec!["IDM".into()],
+            ..query()
+        }),
+        ["Dots and Loops"],
+        "genre and style still narrow each other"
+    );
+
+    assert_eq!(
+        filtered(ListQuery {
             decade: Some(Decade::Unknown),
             ..query()
         }),
