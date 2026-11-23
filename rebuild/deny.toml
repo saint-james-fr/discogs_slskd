@@ -5,10 +5,6 @@ targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msv
 
 [advisories]
 version = 2
-ignore = [
-  # `paste` is archived; a compile-time macro under specta (pinned rc), no runtime code, no upgrade yet.
-  { id = "RUSTSEC-2024-0436", reason = "build-time macro via specta; revisit when specta drops it" },
-]
 
 [licenses]
 version = 2
