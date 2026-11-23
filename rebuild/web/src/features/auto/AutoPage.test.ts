@@ -73,7 +73,7 @@ it("edits the window on a copy, and saves only when asked", async () => {
 
   // Turning a day off changes the copy, not the store.
   const days = screen.getByRole("group", { name: "Days" });
-  await userEvent.click(within(days).getByRole("checkbox", { name: "Mon" }));
+  await userEvent.click(within(days).getByRole("button", { name: "Mon" }));
   expect(saveSchedule).not.toHaveBeenCalled();
   expect(save.hasAttribute("disabled")).toBe(false);
 
@@ -151,5 +151,5 @@ it("cannot run a pass when both stages are off", async () => {
 
   const run = await screen.findByRole("button", { name: "Run a pass now" });
   expect(run.hasAttribute("disabled")).toBe(true);
-  expect(screen.getByText(/Both stages are off/)).toBeTruthy();
+  expect(screen.getByText("Hunt and download wait for you.")).toBeTruthy();
 });
