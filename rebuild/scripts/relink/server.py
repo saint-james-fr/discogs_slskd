@@ -197,7 +197,7 @@ def load_rows(
         live_tracks = {
             (row[0], row[1]): row
             for row in live.execute(
-                "SELECT release_id, position, title, duration_ms, outcome FROM tracks"
+                "SELECT release_id, position, title, duration_ms, outcome, wanted FROM tracks"
             )
         }
         owners = {
@@ -226,7 +226,14 @@ def load_rows(
         ):
             release_id, position, title, duration_ms, outcome, old_path, file_id, tagged_at, tagged_size = row
             live_row = live_tracks.get((release_id, position))
-            if live_row is None or outcome != "filed" or live_row[4] != "missing" or not old_path:
+            # A retired duplicate release has wanted = 0: its tracks are not work any more.
+            if (
+                live_row is None
+                or outcome != "filed"
+                or live_row[4] != "missing"
+                or live_row[5] != 1
+                or not old_path
+            ):
                 continue
             release = releases.get(release_id)
             if release is None:
