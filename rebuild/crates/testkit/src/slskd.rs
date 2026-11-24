@@ -42,7 +42,14 @@ impl FakePeer {
 
     /// One file under `path`, a FLAC of four minutes unless the extension says otherwise (`mp3` is 320 kbps).
     #[must_use]
-    pub fn sharing(mut self, path: &str) -> Self {
+    pub fn sharing(self, path: &str) -> Self {
+        self.sharing_with_length(path, 210)
+    }
+
+    /// One file with a specific peer-reported length. Tests that exercise the five-second match tolerance say the
+    /// length instead of inheriting the four-minute default.
+    #[must_use]
+    pub fn sharing_with_length(mut self, path: &str, length_secs: u32) -> Self {
         let extension = path.rsplit('.').next().unwrap_or_default().to_lowercase();
         let (bit_rate, bit_depth, sample_rate, size) = match extension.as_str() {
             "mp3" => (Some(320), None, None, 9_600_000),
@@ -55,7 +62,7 @@ impl FakePeer {
             bit_rate,
             bit_depth,
             sample_rate,
-            length_secs: Some(240),
+            length_secs: Some(length_secs),
             locked: false,
         });
         self
@@ -64,11 +71,26 @@ impl FakePeer {
     /// Every title as a file in `folder`, numbered, with `extension`.
     #[must_use]
     pub fn sharing_album(self, folder: &str, titles: &[&str], extension: &str) -> Self {
+        self.sharing_album_with_length(folder, titles, extension, 210)
+    }
+
+    /// Every title as a file in `folder`, with the peer's reported length.
+    #[must_use]
+    pub fn sharing_album_with_length(
+        self,
+        folder: &str,
+        titles: &[&str],
+        extension: &str,
+        length_secs: u32,
+    ) -> Self {
         titles
             .iter()
             .enumerate()
             .fold(self, |peer, (index, title)| {
-                peer.sharing(&format!("{folder}\\{:02} {title}.{extension}", index + 1))
+                peer.sharing_with_length(
+                    &format!("{folder}\\{:02} {title}.{extension}", index + 1),
+                    length_secs,
+                )
             })
     }
 

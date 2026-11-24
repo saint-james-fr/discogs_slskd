@@ -219,16 +219,18 @@ fn candidate(
             .enumerate()
             .map(|(index, file)| {
                 file.is_some_and(|file| {
-                    let Some(path) = source.files.get(file).map(|file| file.path.as_str()) else {
+                    let Some(source_file) = source.files.get(file) else {
                         return false;
                     };
                     let Some(track) = release.tracks.get(index) else {
                         return false;
                     };
-                    domain::search::exact_track_title(
-                        path,
+                    domain::search::verified_match(
+                        &source_file.path,
                         &track.title,
                         Some(&release.catalog.artist),
+                        source_file.length_secs,
+                        track.duration,
                     )
                 })
             })

@@ -19,7 +19,12 @@ fn tender_buttons() -> dss_testkit::DiscogsRelease {
 
 fn sharing(w: &mut World) {
     w.slskd()
-        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+        .add_peer(FakePeer::new("flac-full").sharing_album_with_length(
+            TENDER_BUTTONS,
+            &TRACKS,
+            "flac",
+            240,
+        ));
 }
 
 /// 10.2: a failed download is retried automatically once its wait ends, and the wait grows per try.

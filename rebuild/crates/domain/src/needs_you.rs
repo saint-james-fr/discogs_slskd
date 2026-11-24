@@ -2,7 +2,7 @@
 //! its ranked sources in, the lanes out, so the store query and the page label from the same rules.
 
 use crate::release::{FailureReason, Release, TrackOutcome, TransferState};
-use crate::search::{RankedSource, exact_track_title};
+use crate::search::{RankedSource, verified_match};
 use crate::values::Position;
 
 /// A reason a release shows in Needs you, in the order the list shows them: the cost of leaving it.
@@ -179,7 +179,13 @@ fn candidate_verified(release: &Release, candidate: &RankedSource<'_>, index: us
     let Some(track) = release.tracks.get(index) else {
         return false;
     };
-    exact_track_title(&file.path, &track.title, Some(&release.catalog.artist))
+    verified_match(
+        &file.path,
+        &track.title,
+        Some(&release.catalog.artist),
+        file.length_secs,
+        track.duration,
+    )
 }
 
 /// The badge: how many entries ask for a decision. "Not found yet" is left out.

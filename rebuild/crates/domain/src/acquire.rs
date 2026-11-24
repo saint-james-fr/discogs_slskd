@@ -9,7 +9,7 @@ use crate::decision::{Context, Decision, History, JobPayload};
 use crate::input::MixPick;
 use crate::peer::PeerSignal;
 use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
-use crate::search::{exact_track_title, rank_sources};
+use crate::search::{rank_sources, verified_match};
 use crate::values::{FileId, PeerName, Position, TransferId};
 
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
@@ -162,11 +162,14 @@ fn best_picks(
             .position(|row| &row.position == track)?;
         let file_index = ranked.tracks.get(index).copied().flatten()?;
         let file = ranked.source.files.get(file_index)?;
+        let row = release.tracks.get(index)?;
         if verified_only
-            && !exact_track_title(
+            && !verified_match(
                 &file.path,
-                &release.tracks.get(index)?.title,
+                &row.title,
                 Some(&release.catalog.artist),
+                file.length_secs,
+                row.duration,
             )
         {
             return None;

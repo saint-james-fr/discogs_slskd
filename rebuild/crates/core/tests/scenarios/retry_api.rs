@@ -20,8 +20,21 @@ fn tender_buttons(discogs: i64, title: &str) -> DiscogsRelease {
 
 /// Hunts a release, then makes its first track fail so it lands in the retry ladder.
 fn with_a_failed_track(w: &mut World, release: &DiscogsRelease) -> domain::ReleaseId {
+    with_a_failed_track_at_length(w, release, 210)
+}
+
+fn with_a_failed_track_at_length(
+    w: &mut World,
+    release: &DiscogsRelease,
+    length_secs: u32,
+) -> domain::ReleaseId {
     w.slskd()
-        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+        .add_peer(FakePeer::new("flac-full").sharing_album_with_length(
+            TENDER_BUTTONS,
+            &TRACKS,
+            "flac",
+            length_secs,
+        ));
     let id = w.sync(release);
     w.user().hunt(id).unwrap();
     w.run_until_idle();
@@ -92,7 +105,7 @@ fn bulk_retry() {
 #[test]
 fn retry_escalation_pipeline() {
     let mut w = World::new();
-    let id = with_a_failed_track(&mut w, &tender_buttons(1001, "Tender Buttons"));
+    let id = with_a_failed_track_at_length(&mut w, &tender_buttons(1001, "Tender Buttons"), 240);
 
     // Walk every rung of the ladder; the peer keeps failing.
     let mut searched_again = 0;
