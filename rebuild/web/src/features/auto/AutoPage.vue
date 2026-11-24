@@ -255,10 +255,7 @@ const error = computed(() => {
             </p>
           </div>
           <div class="stage">
-            <UiSwitch
-              v-model="transferOn"
-              label="Download the best source of a release that has candidates"
-            />
+            <UiSwitch v-model="transferOn" label="Download the best source of a release that has sources" />
             <p class="stage-detail">
               {{ view.downloads }} {{ view.downloads === 1 ? "release has" : "releases have" }} something
               ready.

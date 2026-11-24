@@ -63,7 +63,7 @@ const autoTransfer = computed({
     <p>These apply as soon as you change them, and stay editable in Settings.</p>
     <UiSelect v-model="floor" class="floor" label="Lowest quality to download" :options="floorOptions" />
     <h3 id="tier-order-title">Format order</h3>
-    <p id="tier-order-help">Candidates holding the same tracks rank by format, in this order, best first.</p>
+    <p id="tier-order-help">Sources holding the same tracks rank by format, in this order, best first.</p>
     <ol class="tiers" aria-labelledby="tier-order-title" aria-describedby="tier-order-help">
       <li v-for="(tier, index) in preferences.tierOrder" :key="tier" class="tier">
         <span>{{ tierLabel[tier] }}</span>

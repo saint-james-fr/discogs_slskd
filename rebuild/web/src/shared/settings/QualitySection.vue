@@ -52,7 +52,7 @@ const move = (index: number, step: -1 | 1) => {
       is yours to click.
     </p>
     <h3 id="tier-order-title">Format order</h3>
-    <p id="tier-order-help">Candidates holding the same tracks rank by format, in this order, best first.</p>
+    <p id="tier-order-help">Sources holding the same tracks rank by format, in this order, best first.</p>
     <ol class="tiers" aria-labelledby="tier-order-title" aria-describedby="tier-order-help">
       <li v-for="(tier, index) in preferences.tierOrder" :key="tier" class="tier">
         <span>{{ tierLabel[tier] }}</span>

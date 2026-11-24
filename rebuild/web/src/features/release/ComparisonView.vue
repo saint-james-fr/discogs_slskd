@@ -24,10 +24,10 @@ const compared = computed(() =>
 
 <template>
   <section class="comparison" aria-labelledby="comparison-title">
-    <h2 id="comparison-title">Compare candidates</h2>
+    <h2 id="comparison-title">Compare sources</h2>
     <p>
-      The top candidate misses tracks that a candidate in another format has. Better quality or more tracks is
-      your call.
+      The top source misses tracks that a source in another format has. Better quality or more tracks is your
+      call.
     </p>
     <table aria-labelledby="comparison-title">
       <thead>

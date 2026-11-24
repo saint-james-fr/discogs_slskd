@@ -443,7 +443,7 @@ it("shows when a release's search waits or runs", async () => {
     ["Hunting", "Searching Soulseek…"],
     // The fixture's releases have three wanted tracks, so a hunted release with candidates also says how many
     // are still missing — the line the list exists to show.
-    ["Candidates found", "3 tracks still missing"],
+    ["Sources found", "3 tracks still missing"],
   ]);
 });
 

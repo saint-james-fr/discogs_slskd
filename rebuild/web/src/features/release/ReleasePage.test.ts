@@ -506,7 +506,7 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "In library",
-    "Top candidate has it",
+    "Top source has it",
     "Not wanted",
   ]);
 });
@@ -528,7 +528,7 @@ it("compares a contested release's candidates side by side", async () => {
   await renderApp("/release/7");
   await openSources();
 
-  const comparison = await screen.findByRole("table", { name: "Compare candidates" });
+  const comparison = await screen.findByRole("table", { name: "Compare sources" });
   expect(
     within(comparison)
       .getAllByRole("columnheader")
@@ -543,9 +543,9 @@ it("compares a contested release's candidates side by side", async () => {
   ]);
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
-    "Top candidate has it",
-    "Top candidate has it",
-    "Another candidate has it",
+    "Top source has it",
+    "Top source has it",
+    "Another source has it",
   ]);
 });
 

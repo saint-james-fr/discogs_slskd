@@ -7,7 +7,7 @@ export const releaseStatus = {
   complete: { label: "Complete", tone: "ok" },
   nothing_wanted: { label: "Skipped", tone: "neutral" },
   transferring: { label: "Downloading", tone: "accent" },
-  candidates_found: { label: "Candidates found", tone: "info" },
+  candidates_found: { label: "Sources found", tone: "info" },
   hunting: { label: "Hunting", tone: "info" },
   not_hunted: { label: "Never hunted", tone: "neutral" },
 } as const satisfies Record<StatusDto, { label: string; tone: PillTone }>;

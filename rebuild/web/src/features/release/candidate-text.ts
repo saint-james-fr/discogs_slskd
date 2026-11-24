@@ -29,13 +29,13 @@ export const trackState = (track: TrackRow, index: number, candidates: readonly 
     };
   }
   if (candidates[0]?.covers[index]) {
-    return { label: "Top candidate has it", tone: "accent" };
+    return { label: "Top source has it", tone: "accent" };
   }
   if (candidates.some((candidate) => candidate.covers[index])) {
-    return { label: "Another candidate has it", tone: "info" };
+    return { label: "Another source has it", tone: "info" };
   }
   if (candidates.length > 0) {
-    return { label: "No candidate has it", tone: "warn" };
+    return { label: "No source has it", tone: "warn" };
   }
   return { label: "Wanted", tone: "accent" };
 };
