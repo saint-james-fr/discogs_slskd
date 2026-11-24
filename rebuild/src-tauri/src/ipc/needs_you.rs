@@ -26,6 +26,8 @@ pub(super) struct NeedsYouRow {
     pub title: String,
     /// Discogs' thumbnail, so a lane row draws the same cover as the library's rows.
     pub thumb_url: Option<String>,
+    /// Milliseconds since the epoch, for the informational "Searched, no match" lane.
+    pub last_searched_at: Option<f64>,
     pub lanes: Vec<LaneDto>,
 }
 
@@ -47,12 +49,17 @@ pub(super) struct NeedsYouView {
 }
 
 impl NeedsYouRow {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "milliseconds since 1970 stay exact in an f64 until the year 287396"
+    )]
     fn of(entry: NeedsYouEntry) -> Self {
         Self {
             release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
             artist: entry.artist,
             title: entry.title,
             thumb_url: entry.thumb_url,
+            last_searched_at: entry.last_searched_at.map(|at| at.0 as f64),
             lanes: entry
                 .lanes
                 .into_iter()

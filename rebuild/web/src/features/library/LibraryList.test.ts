@@ -104,7 +104,7 @@ it("offers one action per row that matches its status", async () => {
   await renderApp("/library");
 
   await screen.findByRole("link", { name: /Haha Sound/ });
-  expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download best", ""]);
+  expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download", ""]);
 
   // Scoped to the rows: the rail's own branch heads are buttons too, and "Hunt" is one of them.
   const rowActions = () => within(screen.getByRole("list", { name: "Collection" })).getAllByRole("button");
@@ -116,7 +116,7 @@ it("offers one action per row that matches its status", async () => {
   await userEvent.click(hunt);
   expect(huntRelease).toHaveBeenCalledWith({ releaseId: 1 });
 
-  await userEvent.click(screen.getByRole("button", { name: "Download best" }));
+  await userEvent.click(screen.getByRole("button", { name: "Download" }));
   expect(downloadBest).toHaveBeenCalledWith({ releaseId: 2 });
 });
 

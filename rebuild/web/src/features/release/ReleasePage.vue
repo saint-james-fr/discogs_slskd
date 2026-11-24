@@ -18,8 +18,8 @@ import { releaseStatus } from "@/shared/release-status";
 import { transferLine } from "@/shared/transfer-text";
 
 import { trackState } from "./candidate-text";
-import CandidatesTable from "./CandidatesTable.vue";
-import ComparisonView from "./ComparisonView.vue";
+import SourcesPanel from "./SourcesPanel.vue";
+import type { SourceScope } from "./source-scope";
 import { useGapSelection } from "./use-gap-selection";
 
 const { releaseId } = defineProps<{ releaseId: number }>();
@@ -243,6 +243,33 @@ const searchTrack = useMutation({
   mutationFn: (position: string) => commands.searchTrackNow(releaseId, position),
 });
 
+/** One sheet for both questions: a track's sources, or the whole release's coverage. */
+const sourcesOpen = ref(false);
+const sourcesScope = ref<SourceScope>({ kind: "release" });
+const openReleaseSources = () => {
+  sourcesScope.value = { kind: "release" };
+  sourcesOpen.value = true;
+};
+const openTrackSources = (index: number, position: string) => {
+  sourcesScope.value = { kind: "track", index, position };
+  sourcesOpen.value = true;
+};
+
+const downloadingTrack = ref<string | null>(null);
+const downloadOne = useMutation({
+  mutationFn: (position: string) => commands.downloadTracks(releaseId, [position]),
+  onMutate: (position) => {
+    downloadingTrack.value = position;
+  },
+  onSettled: () => {
+    downloadingTrack.value = null;
+  },
+});
+
+/** Whether this track has any source at all, for the row action and the clickable source cell. */
+const hasSource = (index: number) =>
+  view.value?.candidates.some((candidate) => candidate.covers[index]) ?? false;
+
 /**
  * The gaps: wanted tracks still missing. P8's single policy — the release keeps hunting them, and this page is
  * where you see that and steer it. Selection exists so "download these" works without hunting again.
@@ -390,13 +417,16 @@ const huntLine = computed(() => {
             @click="cancelTransfers.mutate()"
             >Cancel downloads</UiButton
           >
+          <UiButton v-if="view.candidates.length > 0" icon="list" @click="openReleaseSources"
+            >Review sources</UiButton
+          >
           <UiButton
             v-if="canDownload"
             variant="primary"
             icon="download"
             :busy="downloadBusy"
             @click="queueDownload"
-            >Download best</UiButton
+            >Download found</UiButton
           >
           <UiButton v-if="view.discogsUrl" icon="link" @click="openOnDiscogs(view.discogsUrl)"
             >Open on Discogs</UiButton
@@ -408,6 +438,9 @@ const huntLine = computed(() => {
       <p v-if="skip.error.value" role="alert">{{ errorMessage(skip.error.value) }}</p>
       <p v-if="unskip.error.value" role="alert">{{ errorMessage(unskip.error.value) }}</p>
       <p v-if="downloadError" role="alert">{{ downloadError }}</p>
+      <p v-if="downloadOne.error.value" role="alert">
+        {{ errorMessage(downloadOne.error.value) }}
+      </p>
       <p v-if="cancelTransfers.error.value" role="alert">
         {{ errorMessage(cancelTransfers.error.value) }}
       </p>
@@ -503,7 +536,7 @@ const huntLine = computed(() => {
           </p>
           <div class="gap-actions">
             <UiButton v-if="selection.count.value > 1" variant="plain" size="sm" @click="selection.toggleAll">
-              {{ selection.allPicked.value ? "Clear selection" : "Select all missing" }}
+              {{ selection.allPicked.value ? "Clear selection" : "Select missing" }}
             </UiButton>
             <UiButton
               v-if="selection.pickedCount.value > 0"
@@ -513,7 +546,7 @@ const huntLine = computed(() => {
               :busy="queuePickedBusy"
               @click="queuePicked.mutate()"
             >
-              Queue {{ String(selection.pickedCount.value) }} selected
+              Download {{ String(selection.pickedCount.value) }} selected
             </UiButton>
           </div>
         </div>
@@ -551,11 +584,27 @@ const huntLine = computed(() => {
                 trackState(track, index, view.candidates).label
               }}</UiPill>
             </span>
-            <span class="source muted small">{{ trackSource(track) }}</span>
+            <button
+              v-if="hasSource(index) && track.wanted && !track.filed"
+              class="source source-link muted small"
+              :aria-label="`Sources for ${track.position}`"
+              @click="openTrackSources(index, track.position)"
+            >
+              {{ trackSource(track) }}
+            </button>
+            <span v-else class="source muted small">{{ trackSource(track) }}</span>
             <span class="length muted small">{{ duration(track) }}</span>
             <span class="row-actions">
               <UiButton
-                v-if="canSearchNow(track)"
+                v-if="hasSource(index) && track.wanted && !track.filed"
+                size="sm"
+                icon="download"
+                :busy="downloadingTrack === track.position"
+                @click="downloadOne.mutate(track.position)"
+                >Download</UiButton
+              >
+              <UiButton
+                v-else-if="canSearchNow(track)"
                 variant="plain"
                 size="sm"
                 icon="search"
@@ -567,12 +616,6 @@ const huntLine = computed(() => {
           </li>
         </ul>
       </template>
-      <ComparisonView
-        v-if="view.contested && view.comparison.length > 1"
-        :candidates="view.candidates"
-        :columns="view.comparison"
-        :tracks="view.tracks"
-      />
       <template v-if="view.timeline.length > 0">
         <h2 id="timeline-title">Timeline</h2>
         <ol class="timeline" aria-labelledby="timeline-title">
@@ -587,20 +630,18 @@ const huntLine = computed(() => {
           </li>
         </ol>
       </template>
-      <h2 id="candidates-title">Candidates</h2>
-      <p v-if="view.candidates.length === 0">
-        {{
-          view.release.hunting
-            ? "Nothing found yet."
-            : "No candidates. Hunt this release to look for it on Soulseek."
-        }}
-      </p>
-      <template v-else>
-        <p id="candidates-order">
-          Best first: tracks held, then format in your order, then the size check and the peer's speed.
-        </p>
-        <CandidatesTable :candidates="view.candidates" :track-count="view.tracks.length" />
-      </template>
+      <SourcesPanel
+        :open="sourcesOpen"
+        :scope="sourcesScope"
+        :tracks="view.tracks"
+        :candidates="view.candidates"
+        :contested="view.contested"
+        :comparison="view.comparison"
+        :busy-track="downloadingTrack"
+        @close="sourcesOpen = false"
+        @download-track="(position) => downloadOne.mutate(position)"
+        @download-all="queueDownload"
+      />
     </template>
   </section>
 </template>
@@ -792,6 +833,22 @@ const huntLine = computed(() => {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.tracklist .source-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--color-hairline);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.tracklist .source-link:hover {
+  color: var(--color-fg);
+  text-decoration-color: var(--color-fg);
 }
 
 .tracklist .position,

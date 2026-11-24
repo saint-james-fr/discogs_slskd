@@ -91,6 +91,10 @@ const text = (row: Element, selector: string) => {
   return cell.textContent.trim();
 };
 
+const openSources = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Review sources" }));
+};
+
 const trackCells = (tracklist: HTMLElement) =>
   within(tracklist)
     .getAllByRole("listitem")
@@ -175,7 +179,7 @@ it("counts the missing tracks, selects them, and queues only what is picked", as
   const tracklist = screen.getByRole("list", { name: "Tracklist" });
   await userEvent.click(within(tracklist).getByRole("checkbox", { name: "Queue Corporeal" }));
 
-  await userEvent.click(within(band).getByRole("button", { name: "Queue 1 selected" }));
+  await userEvent.click(within(band).getByRole("button", { name: "Download 1 selected" }));
   expect(downloadTracks).toHaveBeenCalledWith({ releaseId: 7, positions: ["A2"] });
 });
 
@@ -319,7 +323,7 @@ it("queues download best from the release page", async () => {
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Download best" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Download found" }));
   current = {
     ...current,
     activeTransfers: [
@@ -433,6 +437,27 @@ it("says why a queued search is waiting", async () => {
   ).toBeTruthy();
 });
 
+it("opens one track's sources and downloads just that track", async () => {
+  const downloadTracks = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "candidates_found", hunting: true },
+      candidates: [candidate()],
+    }),
+    downloadTracks,
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Sources for A2" }));
+  const panel = await screen.findByRole("dialog", { name: /Sources for A2/ });
+  expect(within(panel).getByText("vinyl-keeper")).toBeTruthy();
+
+  await userEvent.click(within(panel).getByRole("button", { name: "Download" }));
+  expect(downloadTracks).toHaveBeenCalledWith({ releaseId: 7, positions: ["A2"] });
+});
+
 it("lists candidates best first, with what each holds and why one ranks low", async () => {
   mockApp({
     getRelease: () => ({
@@ -459,8 +484,9 @@ it("lists candidates best first, with what each holds and why one ranks low", as
     }),
   });
   await renderApp("/release/7");
+  await openSources();
 
-  const table = await screen.findByRole("table", { name: "Candidates" });
+  const table = await screen.findByRole("table", { name: "All sources" });
   expect(cells(table)).toEqual([
     ["1", "vinyl-keeper", "FLAC", "1/3 tracks", "Sizes fit", "Found for track A2", "Free slot · 2.5 MB/s"],
     [
@@ -499,6 +525,7 @@ it("compares a contested release's candidates side by side", async () => {
     }),
   });
   await renderApp("/release/7");
+  await openSources();
 
   const comparison = await screen.findByRole("table", { name: "Compare candidates" });
   expect(
@@ -659,8 +686,9 @@ it("tones a peer name by its record, and says nothing for a clean one", async ()
   };
   mockApp({ getSettings: () => onboarded, getRelease: () => burned });
   await renderApp("/release/7");
+  await openSources();
 
-  const table = await screen.findByRole("table", { name: "Candidates" });
+  const table = await screen.findByRole("table", { name: "All sources" });
   // The record is both a tone and a reason, so "second" reads as history rather than as a bug.
   expect(within(table).getByText("burner").className).toContain("burned-peer");
   expect(within(table).getByText(/queue expired 2/)).toBeTruthy();

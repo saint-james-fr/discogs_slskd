@@ -19,6 +19,8 @@ pub struct NeedsYouEntry {
     /// Discogs' thumbnail, so a lane row reads like every other release row. The release is already loaded, so
     /// this costs a clone rather than a second read.
     pub thumb_url: Option<String>,
+    /// When the release was last searched, so the informational "no match" lane can say how stale it is.
+    pub last_searched_at: Option<domain::Timestamp>,
     pub lanes: Vec<LaneEntry>,
 }
 
@@ -74,6 +76,7 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
             artist: release.catalog.artist.clone(),
             title: release.catalog.title.clone(),
             thumb_url: release.catalog.thumb_url.clone(),
+            last_searched_at: release.last_search.as_ref().map(|search| search.at),
             lanes: release_lanes,
         });
     }

@@ -53,7 +53,7 @@ export const rowAction = (release: ReleaseRow): string | undefined => {
     case "nothing_wanted":
       return "Unskip";
     case "candidates_found":
-      return "Download best";
+      return "Download";
     case "hunting":
       return "Stop";
     // Nothing to start: filed, no tracklist yet, or a download already running.

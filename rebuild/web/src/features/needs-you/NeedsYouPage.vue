@@ -189,7 +189,7 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
             :thumb-url="row.thumbUrl"
             :artist="row.artist"
             :title="row.title"
-            :meta="trackLine(row)"
+            :meta="trackLine(row, current)"
             action="Open"
             action-plain
           />

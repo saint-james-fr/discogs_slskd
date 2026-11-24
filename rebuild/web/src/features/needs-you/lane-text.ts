@@ -111,6 +111,8 @@ export type LaneRow = {
   title: string;
   /** Carried through so the lane draws the same row as the library: art, then the record. */
   thumbUrl: string | null;
+  /** When the release was last searched; the informational lane says how stale it is. */
+  lastSearchedAt: number | null;
   tracks: string[];
 };
 
@@ -136,17 +138,45 @@ export const rowsForLane = (view: NeedsYouView, lane: LaneName): LaneRow[] =>
     // track, so it is listed on its own: an entry the page could not show was a count with nothing behind it.
     const inLane = row.lanes.some((entry) => entry.lane === lane);
     return inLane && (tracks.length > 0 || TRACKLESS_LANES.has(lane))
-      ? [{ release: row.release, artist: row.artist, title: row.title, thumbUrl: row.thumbUrl, tracks }]
+      ? [
+          {
+            release: row.release,
+            artist: row.artist,
+            title: row.title,
+            thumbUrl: row.thumbUrl,
+            lastSearchedAt: row.lastSearchedAt,
+            tracks,
+          },
+        ]
       : [];
   });
 
 /** "2 tracks: A1, B2" when the lane is per-track, nothing when it is about the release. */
-export const trackLine = (row: LaneRow) => {
-  if (row.tracks.length === 0) {
-    return "";
-  }
+export const trackLine = (row: LaneRow, lane?: LaneName) => {
   const count = row.tracks.length;
-  return `${String(count)} ${count === 1 ? "track" : "tracks"}: ${row.tracks.join(", ")}`;
+  const tracks =
+    count === 0 ? "" : `${String(count)} ${count === 1 ? "track" : "tracks"}: ${row.tracks.join(", ")}`;
+  // The no-match lane is information, not a decision: say how long ago the app last tried.
+  if (lane === "not_found_yet" && row.lastSearchedAt !== null) {
+    return [tracks, `last tried ${ago(row.lastSearchedAt)}`].filter(Boolean).join(" · ");
+  }
+  return tracks;
+};
+
+/** "just now", "12 min ago", "3 h ago", "2 days ago": how stale a last search is. */
+const ago = (at: number, now: number = Date.now()) => {
+  const minutes = Math.max(0, Math.round((now - at) / 60_000));
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${String(minutes)} min ago`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) {
+    return `${String(hours)} h ago`;
+  }
+  return `${String(Math.round(hours / 24))} days ago`;
 };
 
 /**

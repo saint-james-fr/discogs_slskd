@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "darksoulseek",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "identifier": "com.darksoulseek.rebuild",
   "build": {
     "devUrl": "http://127.0.0.1:5273",

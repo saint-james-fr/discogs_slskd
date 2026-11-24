@@ -179,6 +179,7 @@ mockCommands({
         artist: "2000 Black",
         title: "Make It Hard",
         thumbUrl: null,
+        lastSearchedAt: null,
         lanes: [{ lane: "under_your_floor", track: "A1" }],
       },
       {
@@ -186,6 +187,7 @@ mockCommands({
         artist: "Broadcast",
         title: "The Noise Made by People",
         thumbUrl: null,
+        lastSearchedAt: null,
         lanes: [{ lane: "contested", track: null }],
       },
       {
@@ -193,6 +195,7 @@ mockCommands({
         artist: "Broadcast",
         title: "Tender Buttons",
         thumbUrl: null,
+        lastSearchedAt: null,
         lanes: [{ lane: "not_found_yet", track: "B2" }],
       },
     ],
