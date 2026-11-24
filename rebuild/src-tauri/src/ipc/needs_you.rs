@@ -26,7 +26,7 @@ pub(super) struct NeedsYouRow {
     pub title: String,
     /// Discogs' thumbnail, so a lane row draws the same cover as the library's rows.
     pub thumb_url: Option<String>,
-    /// Milliseconds since the epoch, for the informational "Searched, no match" lane.
+    /// Milliseconds since the epoch, for the informational "No source" lane.
     pub last_searched_at: Option<f64>,
     pub lanes: Vec<LaneDto>,
 }

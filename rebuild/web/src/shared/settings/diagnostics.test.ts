@@ -34,7 +34,7 @@ it("shows where every release is, with the buckets adding up", async () => {
     expect.stringContaining("In library"),
     expect.stringContaining("Never hunted"),
     expect.stringContaining("Working"),
-    expect.stringContaining("Searched, no match"),
+    expect.stringContaining("No source"),
     expect.stringContaining("Waiting on you"),
   ]);
   // 998 of 1695 is 59%.

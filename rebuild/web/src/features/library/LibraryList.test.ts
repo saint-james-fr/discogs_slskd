@@ -203,6 +203,44 @@ it("is the Collection alone, with no scope filter", async () => {
   expect(screen.queryByRole("radio", { name: /Other/ })).toBeNull();
 });
 
+it("hunts all never-hunted releases only after a second confirmation", async () => {
+  const huntMatching = vi.fn(() => 4);
+  const base = page([row()], 4);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => ({
+      ...base,
+      facets: {
+        ...base.facets,
+        statuses: [{ value: "not_hunted", count: 4 }],
+      },
+    }),
+    huntMatching,
+  });
+  await renderApp("/library?status=not_hunted");
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+
+  await userEvent.click(screen.getByRole("button", { name: "Hunt all 4" }));
+  expect(huntMatching).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Hunt all 4?" }));
+  const expected: ListRequest = {
+    scope: "collection",
+    status: "not_hunted",
+    incomplete: false,
+    genre: null,
+    style: null,
+    decade: null,
+    letter: null,
+    text: null,
+    sort: "artist",
+    offset: 0,
+    limit: 100,
+  };
+  expect(huntMatching).toHaveBeenCalledWith({ request: expected });
+  expect(await screen.findByText("Started 4 hunts.")).toBeTruthy();
+});
+
 it("offers ownership tabs, not background-job tabs", async () => {
   const requests: ListRequest[] = [];
   const base = page([row()], 6);

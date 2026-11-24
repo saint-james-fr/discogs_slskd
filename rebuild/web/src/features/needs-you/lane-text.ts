@@ -7,7 +7,7 @@ export type LaneInfo = {
   tone: PillTone;
   /** The reason, said as the thing to fix rather than the symptom. */
   why: string;
-  /** Whether it counts toward the sidebar badge. "Searched, no match" is information. */
+  /** Whether it counts toward the sidebar badge. "No source" is information. */
   badge: boolean;
   /** The empty state, in this lane's own words: what being empty here actually means. */
   emptyTitle: string;
@@ -32,11 +32,11 @@ export type LaneName = (typeof LANE_ORDER)[number];
 
 export const lanes: Record<LaneName, LaneInfo> = {
   cant_file: {
-    label: "Could not file",
+    label: "Errored",
     tone: "bad",
-    why: "Downloaded, but the library folder could not be written. Another retry cannot fix the path.",
+    why: "A download or a library write failed in a way a retry cannot fix. Open the release and look at what happened.",
     badge: true,
-    emptyTitle: "Everything is filed",
+    emptyTitle: "Nothing errored",
     empty: "Every finished download made it into your library.",
   },
   contested: {
@@ -81,11 +81,11 @@ export const lanes: Record<LaneName, LaneInfo> = {
     empty: "Every source found so far meets the quality you asked for.",
   },
   not_found_yet: {
-    label: "Searched, no match",
+    label: "No source",
     tone: "neutral",
-    why: "Searched several times with nothing usable. The app keeps trying, less and less often.",
+    why: "Searched several times with nothing usable. The app keeps trying, less and less often; the last try is shown on each row.",
     badge: false,
-    emptyTitle: "No unmatched searches",
+    emptyTitle: "Nothing without a source",
     empty: "Every hunted release either landed in your library or still has work to do.",
   },
 };

@@ -495,7 +495,7 @@ export type NeedsYouRow = {
 	title: string,
 	/**  Discogs' thumbnail, so a lane row draws the same cover as the library's rows. */
 	thumbUrl: string | null,
-	/**  Milliseconds since the epoch, for the informational "Searched, no match" lane. */
+	/**  Milliseconds since the epoch, for the informational "No source" lane. */
 	lastSearchedAt: number | null,
 	lanes: LaneDto[],
 };

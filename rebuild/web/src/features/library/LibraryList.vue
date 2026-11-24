@@ -306,6 +306,19 @@ const summary = computed((): SummaryCell[] => {
 });
 
 const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntSelected(ids) });
+const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
+const huntAllArmed = ref(false);
+const neverHuntedCount = computed(
+  () => page.value?.facets.statuses.find((facet) => facet.value === "not_hunted")?.count ?? 0,
+);
+const startHuntAll = () => {
+  if (!huntAllArmed.value) {
+    huntAllArmed.value = true;
+    return;
+  }
+  huntAllArmed.value = false;
+  huntMatching.mutate();
+};
 
 /**
  * Selection (row checkboxes) is the model the reference app has and the rebuild was missing: "hunt these 40" is the
@@ -489,6 +502,29 @@ const emptyBody = computed(() => {
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
       <UiTabRow :tabs="libraryTabItems" :current="currentTab" label="Library" />
+      <div v-if="currentTab === 'not_hunted' && neverHuntedCount > 0" class="hunt-all">
+        <span class="small muted"
+          >These releases have never been hunted. Hunting all of them starts
+          {{ neverHuntedCount }} searches.</span
+        >
+        <UiButton
+          v-if="huntAllArmed"
+          variant="primary"
+          size="sm"
+          icon="crosshair"
+          :busy="huntMatching.isPending.value"
+          @click="startHuntAll"
+          >Hunt all {{ neverHuntedCount }}?</UiButton
+        >
+        <UiButton v-else size="sm" icon="crosshair" @click="startHuntAll"
+          >Hunt all {{ neverHuntedCount }}</UiButton
+        >
+        <UiButton v-if="huntAllArmed" size="sm" @click="huntAllArmed = false">Cancel</UiButton>
+      </div>
+      <p v-if="huntMatching.error.value" role="alert">{{ errorMessage(huntMatching.error.value) }}</p>
+      <p v-else-if="huntMatching.isSuccess.value" role="status">
+        Started {{ huntMatching.data.value ?? 0 }} hunts.
+      </p>
 
       <UiFilterRow label="Collection filters">
         <SearchSplit

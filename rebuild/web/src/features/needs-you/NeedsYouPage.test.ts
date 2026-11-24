@@ -81,10 +81,7 @@ it("gives each lane its own address, its own title and its own count", async () 
   expect(await screen.findByRole("heading", { name: "Under your floor" })).toBeTruthy();
 
   const lanes = within(screen.getByRole("navigation", { name: "Lanes" })).getAllByRole("link");
-  expect(lanes.map((lane) => lane.textContent.replace(/\s+/g, ""))).toEqual([
-    "Underyourfloor1",
-    "Searched,nomatch1",
-  ]);
+  expect(lanes.map((lane) => lane.textContent.replace(/\s+/g, ""))).toEqual(["Underyourfloor1", "Nosource1"]);
   expect(lanes[0]?.getAttribute("aria-current")).toBe("page");
 
   // The lane's list names the tracks that put the release there.
@@ -127,7 +124,7 @@ it("opens a named lane straight from the address, and says when it does not ring
   await waitFor(() => {
     expect(router.currentRoute.value.params.lane).toBe("not_found_yet");
   });
-  expect(await screen.findByRole("heading", { name: "Searched, no match" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "No source" })).toBeTruthy();
   // The lane's own explanation, plus the note that this one does not ring the badge.
   const why = await screen.findByText(/keeps trying, less and less often/);
   expect(why.textContent).toContain("Not counted in the badge.");
