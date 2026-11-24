@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_fuzzy_title_is_an_unverified_match_not_an_automatic_download() {
-        let mut release = hunting().build().unwrap();
+        let mut release = hunting().duration("A1", 200).build().unwrap();
         let mut source = flac("fuzzy");
         source.files[0].path = "Music\\fuzzy\\Album\\01 Track A1 (Live).flac".into();
         release.sources.push(source);

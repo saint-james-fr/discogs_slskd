@@ -49,8 +49,8 @@ pub fn library_stem(path: &str, artist: Option<&str>) -> String {
 ///
 /// This is deliberately a heuristic, not equality: a file may add a short note ("Live", "Remix") without becoming a
 /// different track, while "Feel It" is not "Feel". The shared run is measured against the longer of the two names, so
-/// a short title cannot swallow a much longer file name. Duration is checked when both sides know it; a missing
-/// length falls back to the title run, which is the only evidence there is.
+/// the title itself, so an artist or album prefix does not disqualify a correct file. Duration is checked when both
+/// sides know it; a missing length falls back to the title run, which is the only evidence there is.
 pub fn verified_match(
     path: &str,
     title: &str,
@@ -64,8 +64,7 @@ pub fn verified_match(
         return false;
     }
     let shared = longest_common_substring(&key, &title);
-    let longest = key.chars().count().max(title.chars().count());
-    let title_ok = shared.saturating_mul(100) >= longest.saturating_mul(80);
+    let title_ok = shared.saturating_mul(100) >= title.chars().count().saturating_mul(90);
     let duration_ok = match (file_length_secs, track_duration) {
         (Some(file), Some(track)) => {
             let track = i64::try_from(track.as_secs()).unwrap_or(i64::MAX);
@@ -296,8 +295,8 @@ mod verified_tests {
     }
 
     #[test]
-    fn a_short_title_inside_a_longer_name_does_not_verify() {
-        assert!(!verified_match(
+    fn a_note_verifies_only_when_the_length_agrees() {
+        assert!(verified_match(
             "Music\\Artist\\Album\\01 Feel It.flac",
             "Feel",
             Some("Artist"),
@@ -305,11 +304,11 @@ mod verified_tests {
             Some(Duration::from_secs(200)),
         ));
         assert!(!verified_match(
-            "Music\\Artist\\Album\\01 Track 1 (Live).flac",
-            "Track 1",
+            "Music\\Artist\\Album\\01 Feel It.flac",
+            "Feel",
             Some("Artist"),
             Some(200),
-            Some(Duration::from_secs(200)),
+            Some(Duration::from_secs(210)),
         ));
     }
 

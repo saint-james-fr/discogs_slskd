@@ -60,7 +60,7 @@ export const lanes: Record<LaneName, LaneInfo> = {
   out_of_retries: {
     label: "Out of retries",
     tone: "bad",
-    why: "The app spent its automatic retries on these tracks. Retry one, or hunt another source.",
+    why: "The app stopped after the automatic retries were spent. This is a stop, not an error: retry one, or hunt another source.",
     badge: true,
     emptyTitle: "Nothing stuck",
     empty: "No download has run out of retries.",
@@ -68,7 +68,7 @@ export const lanes: Record<LaneName, LaneInfo> = {
   search_stopped: {
     label: "Search stopped",
     tone: "bad",
-    why: "A search did not finish. Fix the query, or hunt again when the engine is back.",
+    why: "A search stopped before it learned anything. This is a stop, not an error: hunt again when the engine is back.",
     badge: true,
     emptyTitle: "No stopped searches",
     empty: "Every search finished without a problem.",

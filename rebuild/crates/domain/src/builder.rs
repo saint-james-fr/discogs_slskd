@@ -112,6 +112,14 @@ impl ReleaseBuilder {
         self
     }
 
+    /// A Discogs duration for a track, in seconds.
+    pub fn duration(mut self, position: &str, seconds: u64) -> Self {
+        self.with_track(position, |track| {
+            track.duration = Some(std::time::Duration::from_secs(seconds));
+        });
+        self
+    }
+
     /// Stop hunting: the release is not hunting, and Auto leaves it alone until a manual Hunt.
     pub fn hunt_paused(mut self, at: Timestamp) -> Self {
         self.release.hunt_paused_at = Some(at);

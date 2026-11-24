@@ -727,6 +727,7 @@ pub(crate) mod tests {
         let mut release = release_with_source_on(
             ReleaseBuilder::new(ReleaseId(1))
                 .tracks(&["1"])
+                .duration("1", 210)
                 .build()
                 .unwrap(),
         );
