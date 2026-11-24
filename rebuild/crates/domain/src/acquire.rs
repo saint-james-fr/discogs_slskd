@@ -9,7 +9,7 @@ use crate::decision::{Context, Decision, History, JobPayload};
 use crate::input::MixPick;
 use crate::peer::PeerSignal;
 use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
-use crate::search::rank_sources;
+use crate::search::{exact_track_title, rank_sources};
 use crate::values::{FileId, PeerName, Position, TransferId};
 
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
@@ -80,23 +80,133 @@ fn file_for_position(
     Err(Rejected::NothingToDownload)
 }
 
-/// The user asked for the best ranked source that covers every wanted, missing track.
+/// The user asked for the best the sources can offer: one source if it covers everything, otherwise a mix.
 pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    queue_from_best(release, ctx, None, false)
+    let picks = best_picks(release, ctx, None, false, true)?;
+    queue_mix(release, &picks, ctx)
 }
 
-/// The user chose "Take anyway": the best source may be below the floor.
+/// The user chose "Take anyway": below-floor sources are allowed too.
 pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    queue_from_best(release, ctx, None, true)
+    let picks = best_picks(release, ctx, None, true, false)?;
+    queue_mix(release, &picks, ctx)
 }
 
-/// Queue downloads for a subset of positions from rank 1.
+/// Queue downloads for a subset of positions, mixing sources when no single one covers them all.
 pub(crate) fn download_tracks(
     release: &Release,
     positions: &[Position],
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    queue_from_best(release, ctx, Some(positions), false)
+    let picks = best_picks(release, ctx, Some(positions), false, false)?;
+    queue_mix(release, &picks, ctx)
+}
+
+/// The source for each wanted, missing track: one source when it covers them all, otherwise the best per track.
+///
+/// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
+/// at all can be picked, the rejection says whether the floor was the reason.
+fn best_picks(
+    release: &Release,
+    ctx: &Context,
+    only: Option<&[Position]>,
+    below_floor_allowed: bool,
+    verified_only: bool,
+) -> Result<Vec<MixPick>, Rejected> {
+    if release.sources.is_empty() {
+        return Err(Rejected::NothingToDownload);
+    }
+    if let Some(positions) = only {
+        for position in positions {
+            let track = release
+                .track(position)
+                .ok_or_else(|| Rejected::UnknownTrack(position.clone()))?;
+            if !track.wanted {
+                return Err(Rejected::TrackNotWanted(position.clone()));
+            }
+        }
+    }
+    let selected: Vec<&Position> = release
+        .wanted_missing()
+        .filter(|track| only.is_none_or(|positions| positions.contains(&track.position)))
+        .filter(|track| {
+            release
+                .active_transfers_for(&track.position)
+                .next()
+                .is_none()
+        })
+        .map(|track| &track.position)
+        .collect();
+    if selected.is_empty() {
+        return Err(Rejected::NothingToDownload);
+    }
+
+    // A manual retry is the escape hatch from a rejected source, so rank as if it had not been rejected.
+    let mut fresh = release.clone();
+    for source in &mut fresh.sources {
+        source.rejected_at = None;
+    }
+    let ranked = rank_sources(&fresh, ctx.ranking, &ctx.peers);
+    let usable: Vec<_> = ranked
+        .into_iter()
+        .filter(|candidate| below_floor_allowed || !candidate.below_floor)
+        .collect();
+    if usable.is_empty() {
+        return Err(Rejected::BelowQualityFloor);
+    }
+
+    let pick_from = |ranked: &crate::search::RankedSource<'_>, track: &Position| {
+        let index = release
+            .tracks
+            .iter()
+            .position(|row| &row.position == track)?;
+        let file_index = ranked.tracks.get(index).copied().flatten()?;
+        let file = ranked.source.files.get(file_index)?;
+        if verified_only
+            && !exact_track_title(
+                &file.path,
+                &release.tracks.get(index)?.title,
+                Some(&release.catalog.artist),
+            )
+        {
+            return None;
+        }
+        Some(MixPick {
+            position: track.clone(),
+            peer: ranked.source.peer.clone(),
+            remote_path: file.path.clone(),
+        })
+    };
+
+    // Fewest peers first: the best source that holds every selected track wins the whole album.
+    if let Some(all) = usable.iter().find(|candidate| {
+        selected.iter().all(|track| {
+            let index = release
+                .tracks
+                .iter()
+                .position(|row| &row.position == *track);
+            index.is_some_and(|index| candidate.tracks.get(index).is_some_and(Option::is_some))
+        })
+    }) {
+        return Ok(selected
+            .iter()
+            .filter_map(|track| pick_from(all, track))
+            .collect());
+    }
+
+    let mut picks = Vec::new();
+    for track in selected {
+        if let Some(pick) = usable
+            .iter()
+            .find_map(|candidate| pick_from(candidate, track))
+        {
+            picks.push(pick);
+        }
+    }
+    if picks.is_empty() {
+        return Err(Rejected::NothingToDownload);
+    }
+    Ok(picks)
 }
 
 /// The user chose a track from each of several ranked sources (story 6.5).
@@ -189,97 +299,6 @@ fn source_holds_file(
     path: &str,
 ) -> bool {
     remote_path_for(release, ctx, peer, position).is_ok_and(|expected| expected == path)
-}
-
-fn queue_from_best(
-    release: &Release,
-    ctx: &Context,
-    only: Option<&[Position]>,
-    below_floor_allowed: bool,
-) -> Result<Decision, Rejected> {
-    if release.sources.is_empty() {
-        return Err(Rejected::NothingToDownload);
-    }
-    // The user asked again, so peers that failed before get another chance: a manual retry is the escape hatch
-    // from a rejected source (10.1). Rank the release with that reset already applied, or the retry would only
-    // ever see the sources that happened to survive.
-    let mut fresh = release.clone();
-    for source in &mut fresh.sources {
-        source.rejected_at = None;
-    }
-    let ranked = rank_sources(&fresh, ctx.ranking, &ctx.peers);
-    let Some(best) = ranked.first() else {
-        return Err(Rejected::NothingToDownload);
-    };
-    if best.below_floor && !below_floor_allowed {
-        return Err(Rejected::BelowQualityFloor);
-    }
-
-    let pick = |position: &Position| -> Result<bool, Rejected> {
-        let Some(track) = release.track(position) else {
-            return Err(Rejected::UnknownTrack(position.clone()));
-        };
-        if !track.wanted {
-            if only.is_some_and(|positions| positions.contains(position)) {
-                return Err(Rejected::TrackNotWanted(position.clone()));
-            }
-            return Ok(false);
-        }
-        if track.outcome.is_filed() {
-            return Ok(false);
-        }
-        if release.active_transfers_for(position).next().is_some() {
-            return Ok(false);
-        }
-        match only {
-            None => Ok(true),
-            Some(positions) => Ok(positions.contains(position)),
-        }
-    };
-
-    let mut next = release.clone();
-    let mut jobs = Vec::new();
-    let peer = best.source.peer.clone();
-    for source in &mut next.sources {
-        source.rejected_at = None;
-    }
-
-    for (index, track) in release.tracks.iter().enumerate() {
-        if !pick(&track.position)? {
-            continue;
-        }
-        let Some(file_index) = best.tracks.get(index).copied().flatten() else {
-            return Err(Rejected::NothingToDownload);
-        };
-        let Some(file) = best.source.files.get(file_index) else {
-            return Err(Rejected::NothingToDownload);
-        };
-        let transfer_id = TransferId(format!("{}:{}", release.id.0, track.position.0));
-        next.transfers.push(Transfer {
-            id: transfer_id.clone(),
-            track: track.position.clone(),
-            peer: peer.clone(),
-            state: TransferState::Requested,
-        });
-        jobs.push(JobPayload::RequestTransfers {
-            release: release.id,
-            transfer: transfer_id,
-            peer: peer.clone(),
-            remote_path: file.path.clone(),
-        });
-    }
-
-    if jobs.is_empty() {
-        return Err(Rejected::NothingToDownload);
-    }
-
-    Ok(Decision {
-        release: next,
-        jobs,
-        withdraw: Vec::new(),
-        peer_signals: Vec::new(),
-        history: vec![History::DownloadQueued { peer }],
-    })
 }
 
 fn marks_source_rejected(reason: FailureReason) -> bool {
@@ -654,6 +673,70 @@ pub(crate) mod tests {
             PeerName("keeper".into())
         );
         assert_eq!(decision.release.transfers[1].peer, PeerName("mp3".into()));
+    }
+
+    #[test]
+    pub(crate) fn download_best_mixes_two_partial_sources() {
+        let mut release = release_with_source();
+        // The best source loses track 1; another source holds only that track.
+        release.sources[0].files.remove(0);
+        release.sources.push(Source {
+            peer: PeerName("other".into()),
+            directory: "Music\\Artist\\Album Other".into(),
+            files: vec![SourceFile {
+                path: "Music\\Artist\\Album Other\\0 Track 1.flac".into(),
+                size: 1,
+                extension: "flac".into(),
+                bit_rate: None,
+                bit_depth: None,
+                sample_rate: None,
+                length_secs: Some(200),
+            }],
+            free_slot: true,
+            upload_speed: 1,
+            queue_length: 0,
+            match_score: 1000,
+            found_by: FoundBy::ReleaseSearch,
+            rejected_at: None,
+        });
+
+        let decision = download_best(&release, &ctx()).unwrap();
+
+        assert_eq!(decision.jobs.len(), 3);
+        assert!(
+            decision
+                .release
+                .transfers
+                .iter()
+                .any(|transfer| transfer.peer == PeerName("other".into()))
+        );
+        assert!(
+            decision
+                .release
+                .transfers
+                .iter()
+                .any(|transfer| transfer.peer == PeerName("keeper".into()))
+        );
+    }
+
+    #[test]
+    pub(crate) fn automatic_download_leaves_a_fuzzy_title_for_the_user() {
+        let mut release = release_with_source_on(
+            ReleaseBuilder::new(ReleaseId(1))
+                .tracks(&["1"])
+                .build()
+                .unwrap(),
+        );
+        release.sources[0].files[0].path = "Music\\Artist\\Album\\0 Track 1 (Live).flac".into();
+
+        assert!(matches!(
+            download_best(&release, &ctx()),
+            Err(Rejected::NothingToDownload)
+        ));
+
+        // The Sources sheet's per-track button is a manual choice, so it still works.
+        let picked = download_tracks(&release, &[Position("1".into())], &ctx()).unwrap();
+        assert_eq!(picked.jobs.len(), 1);
     }
 
     #[test]

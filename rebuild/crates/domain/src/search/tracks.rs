@@ -45,6 +45,16 @@ pub fn library_stem(path: &str, artist: Option<&str>) -> String {
     without_trailing_counters(stem)
 }
 
+/// Whether a file's own name is the track title exactly, with no extra note such as "Live" or "Remix".
+///
+/// Used by the automatic source-mixing planner: a fuzzy title still belongs in the Sources sheet, where the user can
+/// choose it, but it must not be downloaded without someone looking.
+pub fn exact_track_title(path: &str, title: &str, artist: Option<&str>) -> bool {
+    let key = track_key(path, artist);
+    let title = normalize_for_match(title);
+    !title.is_empty() && key == title
+}
+
 /// For each track title, the index of the file that holds it, if any. A file is the track when the title ends
 /// its name, or is followed by a short note. Each file serves one track, and longer titles choose first, so
 /// "One Love" is not also "Rose in the Dark" because the album name sits in front of every file.

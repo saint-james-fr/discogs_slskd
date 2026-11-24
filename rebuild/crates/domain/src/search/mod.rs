@@ -29,4 +29,4 @@ pub use rank::{
     is_contested, is_incomplete, rank_sources,
 };
 pub use text::{fold, normalize_for_match, strip_discogs_suffix, without_discogs_numbers};
-pub use tracks::{cover_tracklist, library_stem, loose_track_key, track_key};
+pub use tracks::{cover_tracklist, exact_track_title, library_stem, loose_track_key, track_key};
