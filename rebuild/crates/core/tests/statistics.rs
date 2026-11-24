@@ -29,10 +29,11 @@ fn library() -> Connection {
             .hunting(Timestamp(0))
             .build()
             .unwrap(),
-        // Nothing wanted: a person has to change something.
+        // Skipped: a person has to change something.
         ReleaseBuilder::new(ReleaseId(4))
             .tracks(&["1"])
             .unwanted("1")
+            .skipped(Timestamp(1))
             .build()
             .unwrap(),
         // A wantlist release, also complete, so scope counts are exercised.
@@ -127,8 +128,9 @@ fn the_accounting_survives_a_library_with_every_status() {
         ReleaseBuilder::new(next())
             .tracks(&["1"])
             .unwanted("1")
+            .skipped(Timestamp(1))
             .build()
-            .unwrap(), // nothing wanted
+            .unwrap(), // skipped
         ReleaseBuilder::new(next())
             .tracks(&["1"])
             .filed("1", domain::FileId(1))

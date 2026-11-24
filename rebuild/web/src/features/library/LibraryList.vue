@@ -319,11 +319,7 @@ const clearSelection = () => {
 
 const selectedHuntable = computed(() => {
   const rows = page.value?.rows ?? [];
-  return rows.filter(
-    (release) =>
-      selected.value.has(release.id) &&
-      (release.status === "not_hunted" || release.status === "nothing_wanted"),
-  );
+  return rows.filter((release) => selected.value.has(release.id) && release.status === "not_hunted");
 });
 
 const startSelectedHunt = () => {
@@ -355,6 +351,7 @@ const huntResult = computed(() => {
 const acting = ref<number | null>(null);
 
 const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
+const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
 const stopOne = useMutation({ mutationFn: (id: number) => commands.stopHunt(id) });
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
 
@@ -371,9 +368,9 @@ const act = (release: Row) => {
     case "hunting":
       stopOne.mutate(release.id, done);
       break;
-    // Hunt on a nothing-wanted release wants its tracks first (the core command does that); it is not a dead end.
+    // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
-      huntOne.mutate(release.id, done);
+      unskipOne.mutate(release.id, done);
       break;
     // A row with no action is not clickable; nothing to send.
     case "complete":

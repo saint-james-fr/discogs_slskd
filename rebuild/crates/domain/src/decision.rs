@@ -108,6 +108,8 @@ pub enum History {
     /// No wanted track is missing any more, whether filed or unticked.
     HuntEnded,
     HuntStopped,
+    /// The user said never hunt this release; its tracks are unwanted and Auto ignores it.
+    Skipped,
     /// `hidden` sources held a file whose size contradicts its claimed quality (S2).
     Searched {
         track: Option<Position>,

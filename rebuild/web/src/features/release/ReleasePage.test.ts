@@ -336,7 +336,7 @@ it("queues download best from the release page", async () => {
   expect(await screen.findByText(/A2 from vinyl-keeper/)).toBeTruthy();
 });
 
-it("hunts the release, then offers to stop the hunt once it is on", async () => {
+it("hunts the release and leaves stopping to the decision lanes", async () => {
   let current = view;
   const calls: string[] = [];
   mockApp({
@@ -367,10 +367,43 @@ it("hunts the release, then offers to stop the hunt once it is on", async () => 
   await waitFor(() => {
     expect(calls).toEqual(["hunt 7"]);
   });
-  await userEvent.click(screen.getByRole("button", { name: "Stop hunting" }));
-  await waitFor(() => {
-    expect(calls).toEqual(["hunt 7", "stop 7"]);
+  expect(releaseButton("Stop hunting")).toBeNull();
+});
+
+it("skips a release", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "not_hunted", hunting: false },
+    }),
+    skipRelease: () => {
+      calls.push("skip");
+      return null;
+    },
   });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
+  expect(calls).toEqual(["skip"]);
+});
+
+it("unskips a skipped release and hunts it", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "nothing_wanted", hunting: false },
+    }),
+    unskipRelease: () => {
+      calls.push("unskip");
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Unskip & hunt" }));
+  expect(calls).toEqual(["unskip"]);
 });
 
 it("offers no hunt when nothing wanted is missing", async () => {

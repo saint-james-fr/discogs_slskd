@@ -29,12 +29,13 @@ pub(crate) fn search_jobs(release: &Release) -> Vec<JobPayload> {
     .collect()
 }
 
-pub(crate) fn stop_hunt(release: &Release) -> Decision {
+pub(crate) fn stop_hunt(release: &Release, ctx: &Context) -> Decision {
     if !release.is_hunting() {
         return Decision::unchanged(release);
     }
     let mut next = release.clone();
     next.hunt = HuntState::NotHunted;
+    next.hunt_paused_at = Some(ctx.now);
     Decision {
         release: next,
         jobs: Vec::new(),
@@ -695,6 +696,7 @@ pub(crate) mod tests {
         let d = decide(&release, Input::StopHunt, &now_ctx()).unwrap();
 
         assert!(!d.release.is_hunting());
+        assert_eq!(d.release.hunt_paused_at, Some(now_ctx().now));
         assert_eq!(d.release.sources, release.sources);
         assert_eq!(d.history, [History::HuntStopped]);
         assert_eq!(d.withdraw, search_jobs(&release));
@@ -703,6 +705,10 @@ pub(crate) mod tests {
                 .unwrap()
                 .is_noop(&d.release)
         );
+
+        let resumed = decide(&d.release, Input::HuntRelease, &now_ctx()).unwrap();
+        assert!(resumed.release.is_hunting());
+        assert_eq!(resumed.release.hunt_paused_at, None);
     }
 
     #[test]

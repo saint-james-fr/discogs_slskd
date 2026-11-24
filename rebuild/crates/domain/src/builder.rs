@@ -102,6 +102,23 @@ impl ReleaseBuilder {
         self
     }
 
+    /// A release the user skipped: its tracks are unwanted, and Auto ignores it.
+    pub fn skipped(mut self, at: Timestamp) -> Self {
+        self.release.skipped_at = Some(at);
+        self.release.hunt = HuntState::NotHunted;
+        for track in &mut self.release.tracks {
+            track.wanted = false;
+        }
+        self
+    }
+
+    /// Stop hunting: the release is not hunting, and Auto leaves it alone until a manual Hunt.
+    pub fn hunt_paused(mut self, at: Timestamp) -> Self {
+        self.release.hunt_paused_at = Some(at);
+        self.release.hunt = HuntState::NotHunted;
+        self
+    }
+
     pub fn transfer(mut self, id: &str, position: &str, peer: &str, state: TransferState) -> Self {
         self.release.transfers.push(Transfer {
             id: id.into(),

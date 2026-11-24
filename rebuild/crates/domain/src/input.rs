@@ -14,7 +14,12 @@ pub enum Input {
         wanted: bool,
     },
     HuntRelease,
-    /// Back to not hunted: queued searches are withdrawn, sources already found are kept.
+    /// Never hunt this release: every track is unwanted, and Auto ignores it until Unskip.
+    SkipRelease,
+    /// "Let's hunt": clear the skip, want every track, and start a hunt.
+    UnskipRelease,
+    /// Pause this release's hunt: queued searches are withdrawn, sources already found are kept, and Auto leaves it
+    /// alone until a manual Hunt.
     StopHunt,
     SearchFinished(Box<FinishedSearch>),
     /// The user asked for one missing track to be searched now, whatever its wait (P8). Never refused: the

@@ -265,6 +265,8 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                     scope,
                     added_at,
                     hunt,
+                    skipped_at: None,
+                    hunt_paused_at: None,
                     sources: sources
                         .into_iter()
                         .map(|(source, track)| Source {
@@ -334,6 +336,32 @@ proptest! {
             prop_assert_eq!(summary.rollup, Rollup::of(release));
         }
     }
+}
+
+#[test]
+fn skipped_and_paused_markers_survive_a_save() {
+    let mut conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .build()
+        .unwrap();
+    save_new(&mut conn, &release);
+
+    let mut changed = release.clone();
+    changed.skipped_at = Some(Timestamp(1_700_000_000_000));
+    changed.hunt_paused_at = Some(Timestamp(1_700_000_001_000));
+    for track in &mut changed.tracks {
+        track.wanted = false;
+    }
+    save_release(&conn, Some(&release), &changed).unwrap();
+
+    let loaded = load_release(&conn, ReleaseId(1)).unwrap().unwrap();
+    assert_eq!(loaded.skipped_at, changed.skipped_at);
+    assert_eq!(loaded.hunt_paused_at, changed.hunt_paused_at);
+    assert_eq!(
+        Rollup::of(&loaded).status(),
+        domain::ReleaseStatus::NothingWanted
+    );
 }
 
 #[test]

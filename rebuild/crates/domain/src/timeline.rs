@@ -41,6 +41,7 @@ impl AttemptKind {
             | History::HuntStarted
             | History::HuntEnded
             | History::HuntStopped
+            | History::Skipped
             | History::TransfersCancelled
             | History::Compacted { .. } => Self::State,
         }
@@ -167,6 +168,7 @@ fn line_of(entry: &History) -> String {
         History::HuntStarted => "hunting".to_owned(),
         History::HuntEnded => "hunt ended".to_owned(),
         History::HuntStopped => "hunt stopped".to_owned(),
+        History::Skipped => "skipped".to_owned(),
     }
 }
 

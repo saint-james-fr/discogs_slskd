@@ -27,7 +27,7 @@ const buckets = computed(() => {
   }
   return [
     { label: "In library", value: accounting.inLibrary, tone: "ok" as const },
-    { label: "Not hunted", value: accounting.notHunted, tone: "neutral" as const },
+    { label: "Never hunted", value: accounting.notHunted, tone: "neutral" as const },
     { label: "Working", value: accounting.working, tone: "accent" as const },
     { label: "Searched, no match", value: accounting.searchedNoMatch, tone: "warn" as const },
     { label: "Waiting on you", value: accounting.waitingOnYou, tone: "warn" as const },

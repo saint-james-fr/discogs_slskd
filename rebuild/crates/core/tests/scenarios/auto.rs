@@ -247,22 +247,12 @@ fn the_auto_scope_filter_narrows_a_pass() {
             ..Preferences::default()
         })
         .unwrap();
-
-    // No filter: both are fed.
-    let unfiltered = w.auto_pass(&HEALTHY);
-    assert_eq!(unfiltered.releases.len(), 2, "both releases were hunted");
-
-    // Now only Electronic, and reset both releases to not-hunted so the pass has work to do again.
     w.user()
         .save_auto_scope(dss_core::settings::auto_scope::AutoScope {
             genres: vec!["Electronic".to_owned()],
             ..Default::default()
         })
         .unwrap();
-    for id in [electronic, jazz] {
-        w.user().stop_hunt(id).unwrap();
-    }
-    w.run_until_idle();
 
     let filtered = w.auto_pass(&HEALTHY);
 
@@ -275,5 +265,49 @@ fn the_auto_scope_filter_narrows_a_pass() {
         w.view(jazz).summary.rollup.status(),
         ReleaseStatus::NotHunted,
         "the release outside the filter waits for the user"
+    );
+}
+
+/// A stopped hunt is paused for Auto: the user said stop, so the next pass leaves it alone until a manual Hunt.
+#[test]
+fn auto_leaves_a_stopped_hunt_alone() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, false)).unwrap();
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().stop_hunt(id).unwrap();
+    w.run_until_idle();
+
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert!(
+        !pass.releases.contains(&id),
+        "the paused release stayed paused"
+    );
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::NotHunted);
+
+    // A manual Hunt clears the pause, and the next pass may pick it up again.
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    let resumed = w.auto_pass(&HEALTHY);
+    assert!(!resumed.releases.contains(&id), "it is already hunting");
+}
+
+/// A skipped release is never Auto's business, even when its tracks are still missing.
+#[test]
+fn auto_leaves_a_skipped_release_alone() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, false)).unwrap();
+    let id = w.sync(&tender_buttons());
+    w.user().skip(id).unwrap();
+    w.run_until_idle();
+
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert!(!pass.releases.contains(&id));
+    assert_eq!(
+        w.view(id).summary.rollup.status(),
+        ReleaseStatus::NothingWanted
     );
 }

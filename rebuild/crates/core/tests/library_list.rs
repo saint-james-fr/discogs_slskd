@@ -76,6 +76,7 @@ fn library() -> Connection {
             .catalog(catalog("!!!", "Myth Takes", Some(2007), &["Electronic"]))
             .tracks(&["1"])
             .unwanted("1")
+            .skipped(Timestamp(3))
             .build(),
         ReleaseBuilder::new(ReleaseId(5))
             .catalog(catalog("Björk", "Homogenic", None, &[]))

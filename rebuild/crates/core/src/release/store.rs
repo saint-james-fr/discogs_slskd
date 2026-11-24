@@ -215,7 +215,8 @@ fn save_header(
                      genres = :genres, styles = :styles, label = :label, catalog_number = :catalog_number,
                      format = :format, cover_url = :cover_url, thumb_url = :thumb_url, scope = :scope,
                      added_at = :added_at, tracklist_fetched = :tracklist_fetched, hunt = :hunt,
-                     hunting_since = :hunting_since, library_path = :library_path, track_count = :track_count,
+                     hunting_since = :hunting_since, skipped_at = :skipped_at,
+                     hunt_paused_at = :hunt_paused_at, library_path = :library_path, track_count = :track_count,
                      wanted_count = :wanted_count, filed_count = :filed_count,
                      wanted_missing_count = :wanted_missing_count,
                      active_transfer_count = :active_transfer_count, source_count = :source_count,
@@ -273,9 +274,11 @@ fn header_differs(a: &Release, b: &Release) -> bool {
 
 /// The `releases` columns besides `id`, in the order `Header::from_row` reads them.
 const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, label, catalog_number, format, \
-     cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since, library_path";
+     cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since, skipped_at, hunt_paused_at, \
+     library_path";
 const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
-     :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since, :library_path";
+     :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since, :skipped_at, \
+     :hunt_paused_at, :library_path";
 /// Written with the header, never read back by `load_release` (which derives the rollup from the tracks).
 const ROLLUP_COLUMNS: &str = "track_count, wanted_count, filed_count, wanted_missing_count, \
      active_transfer_count, source_count, status";
@@ -293,6 +296,8 @@ struct Header {
     tracklist_fetched: bool,
     hunt: String,
     hunting_since: Option<i64>,
+    skipped_at: Option<i64>,
+    hunt_paused_at: Option<i64>,
     library_path: Option<String>,
 }
 
@@ -337,6 +342,8 @@ impl Header {
             tracklist_fetched: release.tracklist_fetched,
             hunt: hunt.to_owned(),
             hunting_since,
+            skipped_at: release.skipped_at.map(|at| at.0),
+            hunt_paused_at: release.hunt_paused_at.map(|at| at.0),
             library_path: release.library_folder.clone(),
         })
     }
@@ -364,6 +371,8 @@ impl Header {
             (":tracklist_fetched", &self.tracklist_fetched),
             (":hunt", &self.hunt),
             (":hunting_since", &self.hunting_since),
+            (":skipped_at", &self.skipped_at),
+            (":hunt_paused_at", &self.hunt_paused_at),
             (":library_path", &self.library_path),
         ];
         params.extend(rollup.params());
@@ -395,7 +404,9 @@ impl Header {
             tracklist_fetched: row.get(13)?,
             hunt: row.get(14)?,
             hunting_since: row.get(15)?,
-            library_path: row.get(16)?,
+            skipped_at: row.get(16)?,
+            hunt_paused_at: row.get(17)?,
+            library_path: row.get(18)?,
         })
     }
 
@@ -417,6 +428,8 @@ impl Header {
             added_at: self.added_at.map(Timestamp),
             tracklist_fetched: self.tracklist_fetched,
             hunt: hunt_from_sql(&self.hunt, self.hunting_since)?,
+            skipped_at: self.skipped_at.map(Timestamp),
+            hunt_paused_at: self.hunt_paused_at.map(Timestamp),
             tracks,
             transfers,
             sources: Vec::new(),

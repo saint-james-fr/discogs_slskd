@@ -258,6 +258,11 @@ fn describe(entry: &History) -> (Area, Level, String) {
             Level::Info,
             "The user stopped the hunt".to_owned(),
         ),
+        History::Skipped => (
+            Area::Collection,
+            Level::Info,
+            "The user skipped the release".to_owned(),
+        ),
         History::TransfersCancelled => (
             Area::Download,
             Level::Warn,

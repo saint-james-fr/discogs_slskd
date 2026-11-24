@@ -17,6 +17,10 @@ pub struct Release {
     /// False until Discogs sent the tracklist; an empty `tracks` after that means Discogs lists none.
     pub tracklist_fetched: bool,
     pub hunt: HuntState,
+    /// The user said never hunt this release. Its tracks are unwanted; Auto ignores it.
+    pub skipped_at: Option<Timestamp>,
+    /// Stop hunting pauses automatic work for this release until a manual Hunt.
+    pub hunt_paused_at: Option<Timestamp>,
     pub tracks: Vec<Track>,
     pub transfers: Vec<Transfer>,
     /// What searches found, kept until the next release search replaces them.
@@ -218,6 +222,8 @@ impl Release {
             added_at: None,
             tracklist_fetched: false,
             hunt: HuntState::NotHunted,
+            skipped_at: None,
+            hunt_paused_at: None,
             tracks: Vec::new(),
             transfers: Vec::new(),
             sources: Vec::new(),

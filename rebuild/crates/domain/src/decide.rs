@@ -18,9 +18,13 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
     let decision = match input {
         Input::ReleaseListed(listed) => list(release, &listed),
         Input::ReleaseFetched(fetched) => fetch(release, &fetched),
-        Input::SetTrackWanted { position, wanted } => set_track_wanted(release, &position, wanted),
+        Input::SetTrackWanted { position, wanted } => {
+            set_track_wanted(release, &position, wanted, ctx)
+        }
         Input::HuntRelease => hunt(release, ctx),
-        Input::StopHunt => Ok(stop_hunt(release)),
+        Input::SkipRelease => Ok(skip_release(release, ctx)),
+        Input::UnskipRelease => unskip_release(release, ctx),
+        Input::StopHunt => Ok(stop_hunt(release, ctx)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
         Input::ManualRelease(fetched) => manual_release(release, &fetched),
@@ -242,6 +246,7 @@ fn set_track_wanted(
     release: &Release,
     position: &Position,
     wanted: bool,
+    ctx: &Context,
 ) -> Result<Decision, Rejected> {
     let Some(track) = release.track(position) else {
         return Err(Rejected::UnknownTrack(position.clone()));
@@ -257,6 +262,16 @@ fn set_track_wanted(
             // An unticked track is never searched, so it stops waiting too (P8).
             track.hunt = None;
         }
+    }
+
+    if wanted {
+        // Re-wanting a track is the start of wanting the release again; the hunt itself is a separate click.
+        next.skipped_at = None;
+    } else if next.tracks.iter().all(|track| !track.wanted) {
+        // Unticking the last track is an explicit "I don't want this release": Skipped, not merely Never hunted.
+        // Leave the hunt state alone: `end_hunt_when_nothing_is_missing` withdraws any queued searches and ends it.
+        next.skipped_at = Some(ctx.now);
+        next.hunt_paused_at = None;
     }
 
     let mut jobs = Vec::new();
@@ -452,6 +467,66 @@ fn manual_release(release: &Release, fetched: &FetchedRelease) -> Result<Decisio
     })
 }
 
+/// Never hunt this release: every track is unwanted, the hunt is withdrawn, and Auto will not pick it up.
+fn skip_release(release: &Release, ctx: &Context) -> Decision {
+    if release.skipped_at.is_some() {
+        return Decision::unchanged(release);
+    }
+    let mut next = release.clone();
+    next.skipped_at = Some(ctx.now);
+    next.hunt_paused_at = None;
+    next.hunt = HuntState::NotHunted;
+    for track in &mut next.tracks {
+        track.wanted = false;
+        track.hunt = None;
+    }
+    let transfers: Vec<_> = release
+        .transfers
+        .iter()
+        .filter(|transfer| transfer.state.is_active())
+        .map(|transfer| transfer.id.clone())
+        .collect();
+    let jobs = if transfers.is_empty() {
+        Vec::new()
+    } else {
+        vec![JobPayload::CancelTransfers {
+            release: release.id,
+            transfers,
+        }]
+    };
+    Decision {
+        release: next,
+        jobs,
+        withdraw: search_jobs(release),
+        peer_signals: Vec::new(),
+        history: vec![History::Skipped],
+    }
+}
+
+/// "Let's hunt": unskip wants every track and starts a fresh hunt. It is the one action that means yes.
+fn unskip_release(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
+    if release.tracks.is_empty() {
+        return Err(Rejected::NothingToHunt);
+    }
+    let mut next = release.clone();
+    next.skipped_at = None;
+    next.hunt_paused_at = None;
+    next.hunt = HuntState::Hunting { since: ctx.now };
+    for track in &mut next.tracks {
+        track.wanted = true;
+        track.hunt = None;
+    }
+    Ok(Decision {
+        release: next,
+        jobs: vec![JobPayload::ReleaseSearch {
+            release: release.id,
+        }],
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::HuntStarted],
+    })
+}
+
 fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
     if release.is_hunting() {
         return Ok(Decision::unchanged(release));
@@ -462,6 +537,8 @@ fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
 
     let mut next = release.clone();
     next.hunt = HuntState::Hunting { since: ctx.now };
+    next.hunt_paused_at = None;
+    next.skipped_at = None;
     Ok(Decision {
         release: next,
         jobs: vec![JobPayload::ReleaseSearch {

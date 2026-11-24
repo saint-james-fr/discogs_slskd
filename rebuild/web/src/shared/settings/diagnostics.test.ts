@@ -32,7 +32,7 @@ it("shows where every release is, with the buckets adding up", async () => {
   const rows = within(buckets).getAllByRole("listitem");
   expect(rows.map((row) => row.textContent)).toEqual([
     expect.stringContaining("In library"),
-    expect.stringContaining("Not hunted"),
+    expect.stringContaining("Never hunted"),
     expect.stringContaining("Working"),
     expect.stringContaining("Searched, no match"),
     expect.stringContaining("Waiting on you"),
@@ -51,7 +51,7 @@ it("names each status in the funnel the way the library does", async () => {
   const funnel = await screen.findByRole("list", { name: "By status" });
   const rows = within(funnel).getAllByRole("listitem");
   expect(rows[0]?.textContent).toContain("Complete");
-  expect(rows[1]?.textContent).toContain("Not hunted");
+  expect(rows[1]?.textContent).toContain("Never hunted");
 });
 
 it("an empty library has nothing to divide by", async () => {

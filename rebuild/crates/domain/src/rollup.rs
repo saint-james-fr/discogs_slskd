@@ -9,6 +9,8 @@ pub struct Rollup {
     pub filed: u32,
     pub wanted_missing: u32,
     pub active_transfers: u32,
+    /// The user skipped the release: never hunt it, Auto ignores it.
+    pub skipped: bool,
     pub hunting: bool,
     /// Sources kept from searches, whether or not the hunt goes on.
     pub sources: u32,
@@ -50,6 +52,7 @@ impl Rollup {
                     .count(),
             ),
             wanted_missing: count(release.wanted_missing().count()),
+            skipped: release.skipped_at.is_some(),
             active_transfers: count(
                 release
                     .transfers
@@ -65,8 +68,12 @@ impl Rollup {
     pub fn status(&self) -> ReleaseStatus {
         if self.tracks == 0 {
             ReleaseStatus::NoTracks
-        } else if self.wanted == 0 {
+        } else if self.skipped {
+            // The stored status value stays `nothing_wanted`; the UI calls it Skipped.
             ReleaseStatus::NothingWanted
+        } else if self.wanted == 0 {
+            // A release with no wanted tracks that was never skipped is simply never hunted yet.
+            ReleaseStatus::NotHunted
         } else if self.wanted_missing == 0 {
             ReleaseStatus::Complete
         } else if self.active_transfers > 0 {
@@ -98,6 +105,10 @@ mod tests {
             (ReleaseBuilder::new(ReleaseId(1)), ReleaseStatus::NoTracks),
             (
                 two_tracks().unwanted("A1").unwanted("A2"),
+                ReleaseStatus::NotHunted,
+            ),
+            (
+                two_tracks().skipped(Timestamp(1)),
                 ReleaseStatus::NothingWanted,
             ),
             (

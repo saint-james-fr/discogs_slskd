@@ -187,6 +187,8 @@ pub(crate) fn huntable(conn: &Connection, query: &ListQuery) -> Result<Vec<Relea
             status_to_sql(ReleaseStatus::NotHunted).to_owned(),
         )],
     );
+    // Stop hunting pauses a release until a manual Hunt, so Auto and bulk hunts leave it alone.
+    filter.add("r.hunt_paused_at IS NULL", std::iter::empty());
     let mut statement = conn.prepare_cached(&format!(
         "SELECT r.id FROM releases r {} ORDER BY {}",
         filter.where_clause(),
@@ -280,7 +282,8 @@ pub fn auto_scoped(
     conn: &Connection,
     query: &ListQuery,
 ) -> Result<Vec<domain::Scoped>, StoreError> {
-    let filter = Filter::of(query, &[]);
+    let mut filter = Filter::of(query, &[]);
+    filter.add("r.hunt_paused_at IS NULL", std::iter::empty());
     let mut statement = conn.prepare_cached(&format!(
         "SELECT r.id, r.status, r.scope FROM releases r {} ORDER BY {}",
         filter.where_clause(),
@@ -367,6 +370,7 @@ fn search_query(entry: &str) -> Option<String> {
         | History::HuntStarted
         | History::HuntEnded
         | History::HuntStopped
+        | History::Skipped
         | History::DownloadQueued { .. }
         | History::FailedOver { .. }
         | History::TrackFiled { .. }

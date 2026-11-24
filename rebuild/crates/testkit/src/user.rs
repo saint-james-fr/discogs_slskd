@@ -246,6 +246,17 @@ impl User<'_> {
         self.world.handle(release, Input::StopHunt, Origin::User)
     }
 
+    /// Never hunt this release, until [`unskip`](Self::unskip).
+    pub fn skip(self, release: ReleaseId) -> Result<(), HandleError> {
+        self.world.handle(release, Input::SkipRelease, Origin::User)
+    }
+
+    /// "Let's hunt": clear the skip, want every track, and start a hunt.
+    pub fn unskip(self, release: ReleaseId) -> Result<(), HandleError> {
+        self.world
+            .handle(release, Input::UnskipRelease, Origin::User)
+    }
+
     /// Saves the auto stages' library filter (story 7.2).
     pub fn save_auto_scope(
         self,

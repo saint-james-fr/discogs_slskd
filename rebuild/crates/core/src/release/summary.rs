@@ -264,6 +264,9 @@ pub(super) fn summary_from_row(row: &Row<'_>) -> Result<ReleaseSummary, StoreErr
             filed: from_i64(row.get(7)?, "rollup.filed")?,
             wanted_missing: from_i64(row.get(8)?, "rollup.wanted_missing")?,
             active_transfers: from_i64(row.get(9)?, "rollup.active_transfers")?,
+            // The summary's status comes from the stored column; this flag is only used when fully rebuilding a
+            // release from its fields, not when reading a list row.
+            skipped: false,
             sources: from_i64(row.get(12)?, "rollup.sources")?,
         },
         search: activity_from_sql(row.get(13)?)?,

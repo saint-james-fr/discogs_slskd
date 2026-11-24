@@ -63,24 +63,17 @@ const toggleHunt = (start: boolean) => {
   });
 };
 
-/** A hunt has something to look for only while a wanted track is missing from the library. A release with a
- * tracklist but nothing wanted is offered too: Hunt means the user wants it, so the core wants its tracks first. */
+/** A hunt has something to look for only while a wanted track is missing from the library. */
 const huntable = computed(() => {
   const status = view.value?.release.status;
-  return (
-    status === "not_hunted" ||
-    status === "nothing_wanted" ||
-    status === "hunting" ||
-    status === "candidates_found"
-  );
+  return status === "not_hunted" || status === "hunting" || status === "candidates_found";
 });
 
-const huntLabel = computed(() => {
-  if (view.value?.release.hunting) {
-    return "Stop hunting";
-  }
-  return view.value?.release.status === "nothing_wanted" ? "Want & hunt" : "Hunt";
-});
+const skipped = computed(() => view.value?.release.status === "nothing_wanted");
+
+/** Skip is permanent until Unskip; Auto ignores the release in between. */
+const skip = useMutation({ mutationFn: () => commands.skipRelease(releaseId) });
+const unskip = useMutation({ mutationFn: () => commands.unskipRelease(releaseId) });
 
 const download = useMutation({
   mutationFn: () => commands.downloadBest(releaseId),
@@ -368,12 +361,27 @@ const huntLine = computed(() => {
         </template>
         <template #actions>
           <UiButton
-            v-if="view.release.hunting || huntable"
-            :variant="view.release.hunting ? 'default' : 'primary'"
-            :icon="view.release.hunting ? 'x-circle' : 'crosshair'"
+            v-if="skipped"
+            variant="primary"
+            icon="crosshair"
+            :busy="unskip.isPending.value"
+            @click="unskip.mutate()"
+            >Unskip & hunt</UiButton
+          >
+          <UiButton
+            v-else-if="huntable && !view.release.hunting"
+            variant="primary"
+            icon="crosshair"
             :busy="huntBusy"
-            @click="toggleHunt(!view.release.hunting)"
-            >{{ huntLabel }}</UiButton
+            @click="toggleHunt(true)"
+            >Hunt</UiButton
+          >
+          <UiButton
+            v-if="!skipped && huntable"
+            variant="plain"
+            :busy="skip.isPending.value"
+            @click="skip.mutate()"
+            >Skip</UiButton
           >
           <UiButton
             v-if="view.activeTransfers.length > 0"
@@ -397,6 +405,8 @@ const huntLine = computed(() => {
       </UiPageHeader>
       <p v-if="openError" role="alert">{{ openError }}</p>
       <p v-if="huntError" role="alert">{{ huntError }}</p>
+      <p v-if="skip.error.value" role="alert">{{ errorMessage(skip.error.value) }}</p>
+      <p v-if="unskip.error.value" role="alert">{{ errorMessage(unskip.error.value) }}</p>
       <p v-if="downloadError" role="alert">{{ downloadError }}</p>
       <p v-if="cancelTransfers.error.value" role="alert">
         {{ errorMessage(cancelTransfers.error.value) }}

@@ -260,6 +260,25 @@ pub(super) async fn stop_hunt(app: State<'_, App>, release_id: u32) -> Result<()
     Ok(app.handle(id, Input::StopHunt, Origin::User).await?)
 }
 
+/// Never hunt this release: every track is unwanted, and Auto ignores it until Unskip.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn skip_release(app: State<'_, App>, release_id: u32) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app.handle(id, Input::SkipRelease, Origin::User).await?)
+}
+
+/// "Let's hunt": clear the skip, want every track, and start a hunt.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn unskip_release(
+    app: State<'_, App>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app.handle(id, Input::UnskipRelease, Origin::User).await?)
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -544,6 +563,7 @@ const fn entry_kind(entry: &domain::History) -> &'static str {
         domain::History::HuntStarted => "hunt_started",
         domain::History::HuntEnded => "hunt_ended",
         domain::History::HuntStopped => "hunt_stopped",
+        domain::History::Skipped => "skipped",
         domain::History::Searched { .. } => "searched",
         domain::History::DownloadQueued { .. } => "download_queued",
         domain::History::FailedOver { .. } => "failed_over",
@@ -575,6 +595,7 @@ fn describe(entry: &domain::History) -> String {
         domain::History::HuntStarted => "hunting".to_owned(),
         domain::History::HuntEnded => "hunt ended".to_owned(),
         domain::History::HuntStopped => "hunt stopped".to_owned(),
+        domain::History::Skipped => "skipped".to_owned(),
         domain::History::Searched {
             track,
             query,

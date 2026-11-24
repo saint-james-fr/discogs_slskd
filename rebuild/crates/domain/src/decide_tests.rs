@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::ReleaseStatus;
 use crate::builder::ReleaseBuilder;
 use crate::input::{FetchedTrack, PickedFolder};
 use crate::release::{Catalog, TransferState};
@@ -70,6 +71,33 @@ fn synced(positions: &[&str]) -> Release {
         .release
 }
 
+#[test]
+fn skip_is_permanent_until_unskip() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .hunting(Timestamp(1))
+        .build()
+        .unwrap();
+
+    let skipped = decide(&release, Input::SkipRelease, &now_ctx()).unwrap();
+    assert!(skipped.release.skipped_at.is_some());
+    assert!(!skipped.release.is_hunting());
+    assert!(skipped.release.tracks.iter().all(|track| !track.wanted));
+    assert!(skipped.withdraw.contains(&JobPayload::ReleaseSearch {
+        release: ReleaseId(1),
+    }));
+    assert_eq!(
+        crate::Rollup::of(&skipped.release).status(),
+        ReleaseStatus::NothingWanted
+    );
+
+    let unskipped = decide(&skipped.release, Input::UnskipRelease, &now_ctx()).unwrap();
+    assert!(unskipped.release.skipped_at.is_none());
+    assert!(unskipped.release.hunt_paused_at.is_none());
+    assert!(unskipped.release.is_hunting());
+    assert!(unskipped.release.tracks.iter().all(|track| track.wanted));
+}
+
 /// Every `Input` variant points at the table test that covers it; a new variant doesn't compile until it does.
 fn table_test_for(input: &Input) -> fn() {
     match input {
@@ -79,6 +107,7 @@ fn table_test_for(input: &Input) -> fn() {
         }
         Input::SetTrackWanted { .. } => untick_cancels_the_tracks_active_transfer,
         Input::HuntRelease => hunt_starts_a_release_search,
+        Input::SkipRelease | Input::UnskipRelease => skip_is_permanent_until_unskip,
         Input::StopHunt => {
             crate::hunting::tests::stop_hunt_withdraws_queued_searches_and_keeps_sources
         }
@@ -111,6 +140,8 @@ fn every_input_variant_has_a_table_test() {
             wanted: false,
         },
         Input::HuntRelease,
+        Input::SkipRelease,
+        Input::UnskipRelease,
         Input::StopHunt,
         Input::SearchFinished(Box::new(crate::input::FinishedSearch {
             target: crate::input::SearchTarget::Release,

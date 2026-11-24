@@ -32,7 +32,7 @@ it("lists releases with their status", async () => {
   expect(rows()).toEqual([
     {
       title: "Broadcast — Tender Buttons",
-      pill: "Not hunted",
+      pill: "Never hunted",
       detail: "",
       action: "Hunt",
     },
@@ -74,9 +74,9 @@ it("refreshes when the backend announces a change", async () => {
   let releases = [row()];
   mockApp({ getSettings: () => onboarded, listReleases: () => page(releases) });
   await renderApp("/library");
-  // Scoped to the rows: "Not hunted" also appears in the status filter.
+  // Scoped to the rows: "Never hunted" also appears in the status filter.
   await waitFor(() => {
-    expect(rows()[0]?.pill).toBe("Not hunted");
+    expect(rows()[0]?.pill).toBe("Never hunted");
   });
 
   releases = [row({ status: "hunting" })];
@@ -120,33 +120,34 @@ it("offers one action per row that matches its status", async () => {
   expect(downloadBest).toHaveBeenCalledWith({ releaseId: 2 });
 });
 
-it("hunts a selected release that has nothing wanted", async () => {
+it("unskips a skipped release instead of hunting it", async () => {
+  const unskipRelease = vi.fn(() => null);
   const huntRelease = vi.fn(() => null);
   const huntSelected = vi.fn(() => 1);
   mockApp({
     getSettings: () => onboarded,
     listReleases: () => page([row({ id: 4, title: "Dots and Loops", status: "nothing_wanted", wanted: 0 })]),
+    unskipRelease,
     huntRelease,
     huntSelected,
   });
   await renderApp("/library");
 
   await screen.findByRole("link", { name: /Dots and Loops/ });
-  expect(rows()[0]?.action).toBe("Hunt");
+  expect(rows()[0]?.action).toBe("Unskip");
 
   const rowButtons = () => within(screen.getByRole("list", { name: "Collection" })).getAllByRole("button");
-  const rowHunt = rowButtons().find((button) => button.textContent.trim() === "Hunt");
-  expect(rowHunt).toBeTruthy();
-  if (rowHunt) {
-    await userEvent.click(rowHunt);
-    expect(huntRelease).toHaveBeenCalledWith({ releaseId: 4 });
+  const rowUnskip = rowButtons().find((button) => button.textContent.trim() === "Unskip");
+  expect(rowUnskip).toBeTruthy();
+  if (rowUnskip) {
+    await userEvent.click(rowUnskip);
+    expect(unskipRelease).toHaveBeenCalledWith({ releaseId: 4 });
   }
+  expect(huntRelease).not.toHaveBeenCalled();
 
   await userEvent.click(screen.getByRole("checkbox", { name: "Select Broadcast — Dots and Loops" }));
-  const bulk = screen.getByRole("button", { name: "Hunt selected" });
-  expect(bulk).toHaveProperty("disabled", false);
-  await userEvent.click(bulk);
-  expect(huntSelected).toHaveBeenCalledWith({ releaseIds: [4] });
+  expect(screen.getByRole("button", { name: "Hunt selected" })).toHaveProperty("disabled", true);
+  expect(huntSelected).not.toHaveBeenCalled();
 });
 
 it("offers facet counts and asks for what the user picks", async () => {
