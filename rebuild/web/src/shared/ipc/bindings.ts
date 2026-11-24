@@ -449,6 +449,7 @@ export type LinkDto = "ok" | "pending" | "fail" | "idle";
 export type ListRequest = {
 	scope: ScopeDto | null,
 	status: StatusDto | null,
+	incomplete: boolean,
 	genre: string | null,
 	style: string | null,
 	decade: DecadeDto | null,

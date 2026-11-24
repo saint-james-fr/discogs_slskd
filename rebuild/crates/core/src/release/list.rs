@@ -19,6 +19,8 @@ pub struct ListQuery {
     /// filter never carries it and a manual "Other" release never becomes automatic.
     pub include_wantlist: bool,
     pub status: Option<ReleaseStatus>,
+    /// Any wanted track is missing, whatever the work is doing. The Library's "Incomplete" tab.
+    pub incomplete: bool,
     pub genre: Option<String>,
     /// Any value matches; values within the dimension are combined with OR. The auto scope can pick several genres at once.
     pub genres: Vec<String>,
@@ -106,6 +108,7 @@ pub struct Facets {
 enum Dimension {
     Scope,
     Status,
+    Incomplete,
     Genre,
     Style,
     Decade,
@@ -393,10 +396,24 @@ struct Cell {
 
 impl Cell {
     fn matches(&self, query: &ListQuery, except: Option<Dimension>) -> bool {
-        let applies = |dimension| except != Some(dimension);
+        // The status facet counts every status under the other filters; it is what the ownership tabs read, even
+        // while the Incomplete tab is the active one.
+        let applies = |dimension| {
+            except != Some(dimension)
+                && !(except == Some(Dimension::Status) && dimension == Dimension::Incomplete)
+        };
         (!applies(Dimension::Scope) || query.scope.is_none_or(|scope| scope == self.scope))
             && (!applies(Dimension::Status)
                 || query.status.is_none_or(|status| status == self.status))
+            && (!applies(Dimension::Incomplete)
+                || !query.incomplete
+                || matches!(
+                    self.status,
+                    ReleaseStatus::NotHunted
+                        | ReleaseStatus::Hunting
+                        | ReleaseStatus::CandidatesFound
+                        | ReleaseStatus::Transferring
+                ))
             && (!applies(Dimension::Decade)
                 || query.decade.is_none_or(|decade| decade == self.decade))
     }
@@ -405,7 +422,12 @@ impl Cell {
 fn cube(conn: &Connection, query: &ListQuery) -> Result<Vec<Cell>, StoreError> {
     let filter = Filter::of(
         query,
-        &[Dimension::Scope, Dimension::Status, Dimension::Decade],
+        &[
+            Dimension::Scope,
+            Dimension::Status,
+            Dimension::Incomplete,
+            Dimension::Decade,
+        ],
     );
     let mut statement = conn.prepare_cached(&format!(
         "SELECT r.scope, r.status, r.year / 10 * 10, count(*) FROM releases r {} GROUP BY 1, 2, 3",
@@ -542,6 +564,16 @@ impl Filter {
                 "r.status = ?",
                 [Param::Text(status_to_sql(status).to_owned())],
             );
+        }
+        if query.incomplete && keep(Dimension::Incomplete) {
+            let missing = [
+                ReleaseStatus::NotHunted,
+                ReleaseStatus::Hunting,
+                ReleaseStatus::CandidatesFound,
+                ReleaseStatus::Transferring,
+            ]
+            .map(|status| Param::Text(status_to_sql(status).to_owned()));
+            filter.add("r.status IN (?, ?, ?, ?)", missing);
         }
         if keep(Dimension::Genre) {
             let mut genres = query.genres.clone();

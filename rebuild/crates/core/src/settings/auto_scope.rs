@@ -101,6 +101,7 @@ impl AutoScope {
             scope: Some(Scope::Collection),
             include_wantlist: preferences.auto_include_wantlist,
             status: scope.status.map(StatusName::status),
+            incomplete: false,
             genre: None,
             genres: scope.genres,
             style: None,

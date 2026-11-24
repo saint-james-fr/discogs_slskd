@@ -10,6 +10,8 @@ export type SortDirection = "asc" | "desc";
 export type LibraryFilters = {
   scope: ScopeDto | null;
   status: StatusDto | null;
+  /** Any wanted track is missing, whatever the work is doing. */
+  incomplete: boolean;
   genre: string | null;
   /** The finer Discogs axis ("House", "IDM"), which is the facet a collector filters by. */
   style: string | null;
@@ -58,6 +60,7 @@ const REVERSED_SORT: Record<SortField, SortDto> = {
 export const DEFAULT_FILTERS: LibraryFilters = {
   scope: null,
   status: null,
+  incomplete: false,
   genre: null,
   style: null,
   decade: null,
@@ -103,6 +106,7 @@ export const parseLibraryQuery = (query: LocationQuery): LibraryFilters => {
   return {
     scope: oneOf(SCOPES, single(query.scope)),
     status: oneOf(STATUSES, single(query.status)),
+    incomplete: single(query.incomplete) === "1",
     genre: single(query.genre) || null,
     style: single(query.style) || null,
     decade: parseDecade(single(query.decade)),
@@ -118,6 +122,7 @@ export const libraryQuery = (filters: LibraryFilters): LocationQueryRaw => {
   const query: LocationQueryRaw = {};
   if (filters.scope) query.scope = filters.scope;
   if (filters.status) query.status = filters.status;
+  if (filters.incomplete) query.incomplete = "1";
   if (filters.genre) query.genre = filters.genre;
   if (filters.style) query.style = filters.style;
   if (filters.decade) query.decade = decadeParam(filters.decade);
@@ -132,6 +137,7 @@ export const libraryQuery = (filters: LibraryFilters): LocationQueryRaw => {
 export const listRequest = (filters: LibraryFilters): ListRequest => ({
   scope: filters.scope,
   status: filters.status,
+  incomplete: filters.incomplete,
   genre: filters.genre,
   style: filters.style,
   decade: filters.decade,
@@ -145,6 +151,7 @@ export const listRequest = (filters: LibraryFilters): ListRequest => ({
 export const isFiltered = (filters: LibraryFilters) =>
   filters.scope !== null ||
   filters.status !== null ||
+  filters.incomplete ||
   filters.genre !== null ||
   filters.style !== null ||
   filters.decade !== null ||

@@ -42,6 +42,7 @@ const facets = useQuery({
     commands.listReleases({
       scope: null,
       status: null,
+      incomplete: false,
       genre: null,
       style: null,
       decade: null,

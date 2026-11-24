@@ -203,21 +203,60 @@ it("is the Collection alone, with no scope filter", async () => {
   expect(screen.queryByRole("radio", { name: /Other/ })).toBeNull();
 });
 
+it("offers ownership tabs, not background-job tabs", async () => {
+  const requests: ListRequest[] = [];
+  const base = page([row()], 6);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => {
+      requests.push(request);
+      return {
+        ...base,
+        facets: {
+          ...base.facets,
+          statuses: [
+            { value: "complete", count: 2 },
+            { value: "not_hunted", count: 1 },
+            { value: "nothing_wanted", count: 1 },
+            { value: "no_tracks", count: 1 },
+            { value: "hunting", count: 1 },
+          ],
+        },
+      };
+    },
+  });
+  await renderApp("/library");
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  const tabs = within(screen.getByRole("navigation", { name: "Library" }));
+
+  for (const name of ["All", "Complete", "Incomplete", "Never hunted", "Skipped", "No tracklist"]) {
+    expect(tabs.getByRole("link", { name: new RegExp(`^${name}`) })).toBeTruthy();
+  }
+  expect(tabs.queryByRole("link", { name: /^Hunting/ })).toBeNull();
+  expect(tabs.queryByRole("link", { name: /^Downloading/ })).toBeNull();
+
+  await userEvent.click(tabs.getByRole("link", { name: /^Incomplete/ }));
+  await waitFor(() => {
+    expect(requests.at(-1)?.incomplete).toBe(true);
+    expect(requests.at(-1)?.status).toBeNull();
+  });
+});
+
 it("keeps the filters in the address, so Back undoes the last one", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
-  const { router } = await renderApp("/library?status=hunting");
+  const { router } = await renderApp("/library?status=complete");
 
-  // Status is a tab row, not a dropdown: the chosen one is the current page.
-  expect((await screen.findByRole("link", { name: /Hunting/ })).getAttribute("aria-current")).toBe("page");
+  // Ownership is a tab row, not a dropdown: the chosen one is the current page.
+  expect((await screen.findByRole("link", { name: /Complete/ })).getAttribute("aria-current")).toBe("page");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Genre" }), "Electronic (1)");
   await waitFor(() => {
-    expect(router.currentRoute.value.query).toEqual({ status: "hunting", genre: "Electronic" });
+    expect(router.currentRoute.value.query).toEqual({ status: "complete", genre: "Electronic" });
   });
 
   router.back();
 
   await waitFor(() => {
-    expect(router.currentRoute.value.query).toEqual({ status: "hunting" });
+    expect(router.currentRoute.value.query).toEqual({ status: "complete" });
   });
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Genre" }).value).toBe("");
 });
@@ -320,17 +359,17 @@ it("lists Other at its own address, scoped by the page rather than an address fi
 
 it("adds one history entry per search, not one per key", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([row()]) });
-  const { router } = await renderApp("/library?status=hunting");
+  const { router } = await renderApp("/library?status=complete");
 
   await userEvent.type(await screen.findByRole("searchbox", { name: "Search artists and titles" }), "tender");
   await waitFor(() => {
-    expect(router.currentRoute.value.query).toEqual({ status: "hunting", q: "tender" });
+    expect(router.currentRoute.value.query).toEqual({ status: "complete", q: "tender" });
   });
 
   router.back();
 
   await waitFor(() => {
-    expect(router.currentRoute.value.query).toEqual({ status: "hunting" });
+    expect(router.currentRoute.value.query).toEqual({ status: "complete" });
   });
 });
 

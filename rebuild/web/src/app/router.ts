@@ -15,6 +15,7 @@ import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
 import SetupPage from "@/features/onboarding/SetupPage.vue";
 import ReleasePage from "@/features/release/ReleasePage.vue";
 import HandlingPage from "@/features/transfers/HandlingPage.vue";
+import HuntPage from "@/features/library/HuntPage.vue";
 import TransfersPage from "@/features/transfers/TransfersPage.vue";
 
 import AppShell from "./AppShell.vue";
@@ -46,6 +47,12 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
             name: "release",
             component: ReleasePage,
             props: (route) => ({ releaseId: Number(route.params.id) }),
+          },
+          {
+            path: "hunts/:status?",
+            name: "hunts",
+            component: HuntPage,
+            props: (route) => ({ status: route.params.status }),
           },
           { path: "transfers", name: "transfers", component: TransfersPage },
           { path: "handling", name: "handling", component: HandlingPage },

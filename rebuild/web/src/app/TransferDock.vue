@@ -22,6 +22,7 @@ const router = useRouter();
 const downloading: ListRequest = {
   scope: null,
   status: "transferring",
+  incomplete: false,
   genre: null,
   style: null,
   decade: null,

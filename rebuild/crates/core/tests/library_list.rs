@@ -203,6 +203,14 @@ fn each_filter_narrows_the_list() {
     }
     assert_eq!(
         filtered(ListQuery {
+            incomplete: true,
+            ..query()
+        }),
+        ["Geogaddi", "Tender Buttons", "Helium"],
+        "every wanted-missing status, and nothing complete, skipped or trackless"
+    );
+    assert_eq!(
+        filtered(ListQuery {
             genre: Some("Rock".into()),
             ..query()
         }),

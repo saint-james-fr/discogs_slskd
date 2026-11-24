@@ -5,7 +5,6 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { isListName, rememberListQuery } from "@/app/list-memory";
 import { releaseKeys } from "@/app/queries";
-import { releaseStatus } from "@/shared/release-status";
 import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
@@ -124,25 +123,52 @@ watch(text, (value) => {
   }
 });
 
-/** Status tabs: the axis a collector thinks in, with the count each tab would show. Never a dropdown. */
-const statusTabItems = computed((): TabItem[] => {
-  const status = filters.value.status;
-  return [
-    { key: "", label: "All", to: { query: address({ status: null }) }, count: page.value?.total ?? 0 },
-    ...STATUSES.map((value) => ({
-      key: value,
-      label: releaseStatus[value].label,
-      to: { query: address({ status: value }) },
-      count: page.value?.facets.statuses.find((facet) => facet.value === value)?.count ?? 0,
-      // A status with nothing under the other filters keeps its place, disabled, rather than vanishing.
-      disabled:
-        (page.value?.facets.statuses.find((facet) => facet.value === value)?.count ?? 0) === 0 &&
-        status !== value,
-    })),
-  ];
+/** Ownership tabs: what the record is to the library, not what a background job happens to be doing. */
+const libraryTabItems = computed((): TabItem[] => {
+  const facets = page.value?.facets.statuses ?? [];
+  const countOf = (status: (typeof STATUSES)[number]) =>
+    facets.find((facet) => facet.value === status)?.count ?? 0;
+  const all = facets.reduce((total, facet) => total + facet.count, 0);
+  const incomplete =
+    countOf("not_hunted") + countOf("hunting") + countOf("candidates_found") + countOf("transferring");
+  const tabs = [
+    { key: "", label: "All", status: null, incomplete: false, count: all },
+    { key: "complete", label: "Complete", status: "complete", incomplete: false, count: countOf("complete") },
+    { key: "incomplete", label: "Incomplete", status: null, incomplete: true, count: incomplete },
+    {
+      key: "not_hunted",
+      label: "Never hunted",
+      status: "not_hunted",
+      incomplete: false,
+      count: countOf("not_hunted"),
+    },
+    {
+      key: "nothing_wanted",
+      label: "Skipped",
+      status: "nothing_wanted",
+      incomplete: false,
+      count: countOf("nothing_wanted"),
+    },
+    {
+      key: "no_tracks",
+      label: "No tracklist",
+      status: "no_tracks",
+      incomplete: false,
+      count: countOf("no_tracks"),
+    },
+  ] as const;
+  const current = filters.value.incomplete ? "incomplete" : (filters.value.status ?? "");
+  return tabs.map((tab) => ({
+    key: tab.key,
+    label: tab.label,
+    to: { query: address({ status: tab.status, incomplete: tab.incomplete }) },
+    count: tab.count,
+    disabled: tab.count === 0 && current !== tab.key,
+  }));
 });
 
-/** Facets only list values with releases; the chosen value stays listed (at 0) so the chip can be un-picked. */
+const currentTab = computed(() => (filters.value.incomplete ? "incomplete" : (filters.value.status ?? "")));
+
 const withCurrent = <T,>(
   facets: readonly { value: T; count: number }[],
   current: T | null,
@@ -462,7 +488,7 @@ const emptyBody = computed(() => {
     />
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
-      <UiTabRow :tabs="statusTabItems" :current="filters.status" label="Status" />
+      <UiTabRow :tabs="libraryTabItems" :current="currentTab" label="Library" />
 
       <UiFilterRow label="Collection filters">
         <SearchSplit

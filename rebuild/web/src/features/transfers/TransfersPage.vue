@@ -35,6 +35,7 @@ const activeTab = computed((): TransferTab => {
 const listRequest: ListRequest = {
   scope: null,
   status: "transferring",
+  incomplete: false,
   genre: null,
   style: null,
   decade: null,

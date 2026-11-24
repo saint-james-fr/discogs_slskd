@@ -70,6 +70,7 @@ const library = computed((): NavLeaf[] => {
 });
 
 const hunt = computed((): NavLeaf[] => [
+  { label: "Active hunts", to: { name: "hunts" } },
   { label: "Manual search", to: { name: "manual-search" } },
   { label: "Transfers", to: { name: "transfers" } },
   { label: "Handling", to: { name: "handling" }, count: handling.data.value?.length ?? 0 },

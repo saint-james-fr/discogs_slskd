@@ -44,6 +44,7 @@ export const handlingQuery = queryOptions({
 const RAIL_COUNTS_REQUEST: ListRequest = {
   scope: null,
   status: null,
+  incomplete: false,
   genre: null,
   style: null,
   decade: null,

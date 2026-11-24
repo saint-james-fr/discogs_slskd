@@ -93,6 +93,7 @@ pub(super) enum LetterDto {
 pub(super) struct ListRequest {
     pub scope: Option<ScopeDto>,
     pub status: Option<StatusDto>,
+    pub incomplete: bool,
     pub genre: Option<String>,
     pub style: Option<String>,
     pub decade: Option<DecadeDto>,
@@ -170,6 +171,7 @@ pub(super) fn list_query(request: ListRequest) -> Result<ListQuery, CommandError
         // A library list never widens its scope: "include wantlist" is the auto stages' setting, not a filter.
         include_wantlist: false,
         status: request.status.map(status_from_dto),
+        incomplete: request.incomplete,
         genre: request.genre,
         genres: Vec::new(),
         style: request.style,
@@ -304,6 +306,7 @@ mod tests {
         ListRequest {
             scope: None,
             status: None,
+            incomplete: false,
             genre: None,
             style: None,
             decade,
