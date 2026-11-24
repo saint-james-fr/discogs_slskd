@@ -22,6 +22,7 @@ const view = (overrides: Partial<NeedsYouView> = {}): NeedsYouView => ({
   outOfRetries: 0,
   searchStopped: 0,
   underYourFloor: 0,
+  unverified: 0,
   notFoundYet: 0,
   ...overrides,
 });
@@ -79,8 +80,8 @@ describe("needs you lanes", () => {
     ).toEqual(["cant_file", "contested", "search_stopped"]);
   });
 
-  it("knows the seven lanes and refuses anything else", () => {
-    expect(LANE_ORDER).toHaveLength(7);
+  it("knows the eight lanes and refuses anything else", () => {
+    expect(LANE_ORDER).toHaveLength(8);
     for (const lane of LANE_ORDER) {
       expect(lanes[lane].label).not.toBe("");
       expect(lanes[lane].empty).not.toBe("");
@@ -251,11 +252,19 @@ describe("needs you lanes", () => {
           title: "7",
           thumbUrl: null,
           lastSearchedAt: null,
+          lanes: [{ lane: "unverified", track: "A1" }],
+        },
+        {
+          release: 8,
+          artist: "A",
+          title: "8",
+          thumbUrl: null,
+          lastSearchedAt: null,
           lanes: [{ lane: "not_found_yet", track: "A1" }],
         },
       ],
     });
-    expect(LANE_ORDER.map((lane) => countForLane(counted, lane))).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    expect(LANE_ORDER.map((lane) => countForLane(counted, lane))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
   });
 
   it("offers no tab for a lane whose counter has no row behind it", () => {

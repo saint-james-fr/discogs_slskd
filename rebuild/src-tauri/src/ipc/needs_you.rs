@@ -44,6 +44,7 @@ pub(super) struct NeedsYouView {
     pub out_of_retries: u32,
     pub search_stopped: u32,
     pub under_your_floor: u32,
+    pub unverified: u32,
     /// Information only: listed, but the app keeps hunting.
     pub not_found_yet: u32,
 }
@@ -81,6 +82,7 @@ const fn lane_name(lane: domain::Lane) -> &'static str {
         domain::Lane::OutOfRetries => "out_of_retries",
         domain::Lane::SearchStopped => "search_stopped",
         domain::Lane::UnderYourFloor => "under_your_floor",
+        domain::Lane::Unverified => "unverified",
         domain::Lane::NotFoundYet => "not_found_yet",
     }
 }
@@ -100,6 +102,7 @@ pub(super) async fn get_needs_you(app: State<'_, App>) -> Result<NeedsYouView, C
         out_of_retries: counted.out_of_retries,
         search_stopped: counted.search_stopped,
         under_your_floor: counted.under_your_floor,
+        unverified: counted.unverified,
         not_found_yet: counted.not_found_yet,
     })
 }

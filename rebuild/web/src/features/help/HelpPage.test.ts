@@ -40,6 +40,7 @@ it("shows how many releases are waiting on the user", async () => {
       outOfRetries: 0,
       searchStopped: 0,
       underYourFloor: 2,
+      unverified: 0,
       notFoundYet: 0,
     }),
   });

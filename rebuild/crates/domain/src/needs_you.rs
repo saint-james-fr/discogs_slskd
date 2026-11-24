@@ -2,7 +2,7 @@
 //! its ranked sources in, the lanes out, so the store query and the page label from the same rules.
 
 use crate::release::{FailureReason, Release, TrackOutcome, TransferState};
-use crate::search::RankedSource;
+use crate::search::{RankedSource, exact_track_title};
 use crate::values::Position;
 
 /// A reason a release shows in Needs you, in the order the list shows them: the cost of leaving it.
@@ -24,6 +24,8 @@ pub enum Lane {
     SearchStopped,
     /// Every copy of a missing track is under the quality floor. Hunting goes on in the background.
     UnderYourFloor,
+    /// A source claims a missing track, but its file name is only a fuzzy title or note match.
+    Unverified,
     /// Searched several times and still nothing. Informational: the badge does not count it.
     NotFoundYet,
 }
@@ -37,7 +39,8 @@ impl Lane {
             | Self::IncompleteAlbum
             | Self::OutOfRetries
             | Self::SearchStopped
-            | Self::UnderYourFloor => true,
+            | Self::UnderYourFloor
+            | Self::Unverified => true,
             Self::NotFoundYet => false,
         }
     }
@@ -123,6 +126,17 @@ pub fn lanes(
                 track: Some(track.position.clone()),
             });
         }
+        if !below_floor_only
+            && !holds.is_empty()
+            && !holds
+                .iter()
+                .any(|candidate| candidate_verified(release, candidate, index))
+        {
+            entries.push(LaneEntry {
+                lane: Lane::Unverified,
+                track: Some(track.position.clone()),
+            });
+        }
         // Out of retries: the budget is spent and nothing arrived. The app searched the release once more, so this is
         // the point where it genuinely stops trying and asks.
         if track.retry.is_some_and(|retry| retry.exhausted()) {
@@ -152,6 +166,20 @@ pub fn lanes(
     }
 
     entries
+}
+
+/// Whether the candidate's file for one track is an exact title match, not a note like "Live" or "Remix".
+fn candidate_verified(release: &Release, candidate: &RankedSource<'_>, index: usize) -> bool {
+    let Some(file_index) = candidate.tracks.get(index).copied().flatten() else {
+        return false;
+    };
+    let Some(file) = candidate.source.files.get(file_index) else {
+        return false;
+    };
+    let Some(track) = release.tracks.get(index) else {
+        return false;
+    };
+    exact_track_title(&file.path, &track.title, Some(&release.catalog.artist))
 }
 
 /// The badge: how many entries ask for a decision. "Not found yet" is left out.
@@ -229,6 +257,20 @@ mod tests {
         ReleaseBuilder::new(ReleaseId(1))
             .tracks(&["A1"])
             .hunting(crate::values::Timestamp(0))
+    }
+
+    #[test]
+    fn a_fuzzy_title_is_an_unverified_match_not_an_automatic_download() {
+        let mut release = hunting().build().unwrap();
+        let mut source = flac("fuzzy");
+        source.files[0].path = "Music\\fuzzy\\Album\\01 Track A1 (Live).flac".into();
+        release.sources.push(source);
+        let ranked = ranked(&release, None);
+
+        let entries = lanes(&release, &ranked, false);
+
+        assert!(entries.iter().any(|entry| entry.lane == Lane::Unverified));
+        assert_eq!(badge_count(&entries), 1);
     }
 
     #[test]

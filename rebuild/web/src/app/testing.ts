@@ -135,6 +135,7 @@ export const needsYouEmpty: NeedsYouView = {
   outOfRetries: 0,
   searchStopped: 0,
   underYourFloor: 0,
+  unverified: 0,
   notFoundYet: 0,
 };
 

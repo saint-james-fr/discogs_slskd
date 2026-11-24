@@ -511,6 +511,7 @@ export type NeedsYouView = {
 	outOfRetries: number,
 	searchStopped: number,
 	underYourFloor: number,
+	unverified: number,
 	/**  Information only: listed, but the app keeps hunting. */
 	notFoundYet: number,
 };

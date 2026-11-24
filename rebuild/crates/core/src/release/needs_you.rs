@@ -36,6 +36,7 @@ pub struct NeedsYouCounts {
     pub out_of_retries: u32,
     pub search_stopped: u32,
     pub under_your_floor: u32,
+    pub unverified: u32,
     pub not_found_yet: u32,
     pub badge: u32,
 }
@@ -99,6 +100,7 @@ pub fn counts(entries: &[NeedsYouEntry]) -> NeedsYouCounts {
         out_of_retries: of(Lane::OutOfRetries),
         search_stopped: of(Lane::SearchStopped),
         under_your_floor: of(Lane::UnderYourFloor),
+        unverified: of(Lane::Unverified),
         not_found_yet: of(Lane::NotFoundYet),
         badge: badge_count(&all),
     }

@@ -206,6 +206,7 @@ mockCommands({
     outOfRetries: 0,
     searchStopped: 0,
     underYourFloor: 1,
+    unverified: 0,
     notFoundYet: 1,
   }),
   getAuto: () => ({

@@ -25,6 +25,7 @@ export const LANE_ORDER = [
   "out_of_retries",
   "search_stopped",
   "under_your_floor",
+  "unverified",
   "not_found_yet",
 ] as const;
 
@@ -71,6 +72,14 @@ export const lanes: Record<LaneName, LaneInfo> = {
     badge: true,
     emptyTitle: "No stopped searches",
     empty: "Every search finished without a problem.",
+  },
+  unverified: {
+    label: "Unverified match",
+    tone: "warn",
+    why: "A source claims this track, but its title is only a fuzzy match. The app will not download it automatically.",
+    badge: true,
+    emptyTitle: "No unverified matches",
+    empty: "Every source found so far names its tracks exactly.",
   },
   under_your_floor: {
     label: "Under your floor",
