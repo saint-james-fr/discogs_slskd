@@ -411,6 +411,27 @@ it("unskips a skipped release and hunts it", async () => {
   expect(calls).toEqual(["unskip"]);
 });
 
+it("forces every missing track's search from the release header", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "hunting", hunting: true },
+    }),
+    searchTrackNow: ({ position }: { position: string }) => {
+      calls.push(position);
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt missing now" }));
+  await waitFor(() => {
+    expect(calls).toEqual(["A2"]);
+  });
+});
+
 it("offers no hunt when nothing wanted is missing", async () => {
   mockApp({ getRelease: () => ({ ...view, release: { ...view.release, status: "complete" } }) });
   await renderApp("/release/7");

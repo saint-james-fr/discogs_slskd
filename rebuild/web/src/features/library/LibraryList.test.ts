@@ -97,6 +97,7 @@ it("offers one action per row that matches its status", async () => {
         row({ id: 1, title: "Tender Buttons", status: "not_hunted" }),
         row({ id: 2, title: "Haha Sound", status: "candidates_found", hunting: true }),
         row({ id: 3, title: "The Noise Made by People", status: "complete", filed: 3 }),
+        row({ id: 4, title: "Valerie", status: "hunting", hunting: true }),
       ]),
     huntRelease,
     downloadBest,
@@ -104,7 +105,7 @@ it("offers one action per row that matches its status", async () => {
   await renderApp("/library");
 
   await screen.findByRole("link", { name: /Haha Sound/ });
-  expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download", ""]);
+  expect(rows().map((release) => release.action)).toEqual(["Hunt", "Download", "", ""]);
 
   // Scoped to the rows: the rail's own branch heads are buttons too, and "Hunt" is one of them.
   const rowActions = () => within(screen.getByRole("list", { name: "Collection" })).getAllByRole("button");

@@ -243,6 +243,16 @@ const searchTrack = useMutation({
   mutationFn: (position: string) => commands.searchTrackNow(releaseId, position),
 });
 
+/** Force the next search for every missing track, without waiting for its ladder. */
+const huntMissing = useMutation({
+  mutationFn: async () => {
+    const missing = view.value?.tracks.filter((track) => track.wanted && !track.filed) ?? [];
+    for (const track of missing) {
+      await commands.searchTrackNow(releaseId, track.position);
+    }
+  },
+});
+
 /** One sheet for both questions: a track's sources, or the whole release's coverage. */
 const sourcesOpen = ref(false);
 const sourcesScope = ref<SourceScope>({ kind: "release" });
@@ -404,6 +414,13 @@ const huntLine = computed(() => {
             >Hunt</UiButton
           >
           <UiButton
+            v-if="view.release.hunting && view.tracks.some((track) => track.wanted && !track.filed)"
+            :busy="huntMissing.isPending.value"
+            icon="crosshair"
+            @click="huntMissing.mutate()"
+            >Hunt missing now</UiButton
+          >
+          <UiButton
             v-if="!skipped && huntable"
             variant="plain"
             :busy="skip.isPending.value"
@@ -435,6 +452,9 @@ const huntLine = computed(() => {
       </UiPageHeader>
       <p v-if="openError" role="alert">{{ openError }}</p>
       <p v-if="huntError" role="alert">{{ huntError }}</p>
+      <p v-if="huntMissing.error.value" role="alert">
+        {{ errorMessage(huntMissing.error.value) }}
+      </p>
       <p v-if="skip.error.value" role="alert">{{ errorMessage(skip.error.value) }}</p>
       <p v-if="unskip.error.value" role="alert">{{ errorMessage(unskip.error.value) }}</p>
       <p v-if="downloadError" role="alert">{{ downloadError }}</p>

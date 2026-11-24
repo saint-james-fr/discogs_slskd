@@ -391,7 +391,6 @@ const acting = ref<number | null>(null);
 
 const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
 const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
-const stopOne = useMutation({ mutationFn: (id: number) => commands.stopHunt(id) });
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
 
 const act = (release: Row) => {
@@ -404,14 +403,12 @@ const act = (release: Row) => {
     case "candidates_found":
       downloadOne.mutate(release.id, done);
       break;
-    case "hunting":
-      stopOne.mutate(release.id, done);
-      break;
     // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
       unskipOne.mutate(release.id, done);
       break;
     // A row with no action is not clickable; nothing to send.
+    case "hunting":
     case "complete":
     case "no_tracks":
     case "transferring":
