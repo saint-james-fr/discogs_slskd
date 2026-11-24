@@ -251,6 +251,8 @@ export type CandidateDto = {
 	files: number,
 	/**  For each track of the release, in tracklist order, whether this candidate holds it. */
 	covers: boolean[],
+	/**  For each track, whether the file name is an exact title match rather than a fuzzy note. */
+	verified: boolean[],
 	belowFloor: boolean,
 	/**  Well short of the fullest folder of the same tier. */
 	partial: boolean,

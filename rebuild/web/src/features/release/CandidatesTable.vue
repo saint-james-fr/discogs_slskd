@@ -42,6 +42,11 @@ defineProps<{ candidates: readonly CandidateDto[]; trackCount: number }>();
         <td class="notes">
           <UiPill v-if="candidate.belowFloor" tone="warn">Below your lowest quality</UiPill>
           <UiPill v-if="candidate.partial">Partial copy</UiPill>
+          <UiPill
+            v-if="candidate.covers.some((covered, index) => covered && !candidate.verified[index])"
+            tone="warn"
+            >Unverified match</UiPill
+          >
           <UiPill v-if="candidate.foundBy.kind === 'track_search'"
             >Found for track {{ candidate.foundBy.position }}</UiPill
           >

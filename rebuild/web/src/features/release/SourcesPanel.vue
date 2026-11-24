@@ -89,6 +89,7 @@ const close = () => {
                   <th scope="col">Peer</th>
                   <th scope="col">Format</th>
                   <th scope="col">Size check</th>
+                  <th scope="col">Match</th>
                   <th scope="col">Availability</th>
                   <th scope="col">Action</th>
                 </tr>

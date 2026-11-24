@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { needsYouQuery } from "@/app/queries";
+import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
@@ -113,6 +114,27 @@ const libraryIsEmpty = computed(() => view.value !== undefined && view.value.row
 
 /** What this page lists, which is the only number the header should say. */
 const laneCount = computed(() => (view.value && current.value ? countForLane(view.value, current.value) : 0));
+
+/** The "No source" lane's actions: retry the release, pause its hunt, or never hunt it. */
+const acting = ref<number | null>(null);
+const actError = ref<string | null>(null);
+const act = async (release: number, command: "hunt" | "stop" | "skip") => {
+  acting.value = release;
+  actError.value = null;
+  try {
+    if (command === "hunt") {
+      await commands.huntRelease(release);
+    } else if (command === "stop") {
+      await commands.stopHunt(release);
+    } else {
+      await commands.skipRelease(release);
+    }
+  } catch (error) {
+    actError.value = errorMessage(error);
+  } finally {
+    acting.value = null;
+  }
+};
 </script>
 
 <template>
@@ -168,6 +190,7 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
         count-word="releases"
       />
 
+      <p v-if="actError" role="alert">{{ actError }}</p>
       <p class="lane-why">
         {{ info.why }}
         <span v-if="!info.badge" class="lane-quiet">Not counted in the badge.</span>
@@ -192,7 +215,22 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
             :meta="trackLine(row, current)"
             action="Open"
             action-plain
-          />
+          >
+            <template v-if="current === 'not_found_yet'" #trailing>
+              <span class="lane-actions">
+                <UiButton
+                  size="sm"
+                  :busy="acting === row.release"
+                  @click.prevent.stop="act(row.release, 'hunt')"
+                  >Hunt now</UiButton
+                >
+                <UiButton size="sm" @click.prevent.stop="act(row.release, 'stop')">Stop</UiButton>
+                <UiButton variant="plain" size="sm" @click.prevent.stop="act(row.release, 'skip')"
+                  >Skip</UiButton
+                >
+              </span>
+            </template>
+          </UiReleaseRow>
         </li>
       </ul>
     </template>
@@ -229,5 +267,10 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
 
 .lane-rows li + li {
   border-block-start: 1px solid var(--color-line);
+}
+
+.lane-actions {
+  display: flex;
+  gap: var(--space-xs);
 }
 </style>

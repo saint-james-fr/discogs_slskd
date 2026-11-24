@@ -198,3 +198,42 @@ it("says so when nothing needs a person", async () => {
   expect(await screen.findByRole("heading", { name: "Nothing needs you" })).toBeTruthy();
   expect(screen.queryByRole("navigation", { name: "Lanes" })).toBeNull();
 });
+
+it("lets the No source lane retry, pause or skip without opening the release", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getNeedsYou: () =>
+      view({
+        rows: [
+          {
+            release: 4,
+            artist: "Stereolab",
+            title: "Dots and Loops",
+            thumbUrl: null,
+            lastSearchedAt: Date.now() - 60_000,
+            lanes: [{ lane: "not_found_yet", track: "A1" }],
+          },
+        ],
+        notFoundYet: 1,
+      }),
+    huntRelease: () => {
+      calls.push("hunt");
+      return null;
+    },
+    stopHunt: () => {
+      calls.push("stop");
+      return null;
+    },
+    skipRelease: () => {
+      calls.push("skip");
+      return null;
+    },
+  });
+  await renderApp("/needs-you?lane=not_found_yet");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt now" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await userEvent.click(screen.getByRole("button", { name: "Skip" }));
+
+  expect(calls).toEqual(["hunt", "stop", "skip"]);
+});

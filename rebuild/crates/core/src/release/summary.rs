@@ -84,6 +84,8 @@ pub struct Candidate {
     pub files: u32,
     /// For each track of the release, whether this source holds it.
     pub covers: Vec<bool>,
+    /// For each track, whether the file's own name is an exact title match rather than a fuzzy note.
+    pub verified: Vec<bool>,
     pub below_floor: bool,
     pub partial: bool,
     pub free_slot: bool,
@@ -148,7 +150,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     };
     let candidates = ranked
         .iter()
-        .map(|ranked| candidate(ranked, &peers))
+        .map(|ranked| candidate(ranked, &peers, &release))
         .collect();
     let active_transfers = release
         .transfers
@@ -196,7 +198,11 @@ fn active_transfer(transfer: &Transfer) -> ActiveTransfer {
     }
 }
 
-fn candidate(ranked: &RankedSource<'_>, peers: &domain::PeerFilters) -> Candidate {
+fn candidate(
+    ranked: &RankedSource<'_>,
+    peers: &domain::PeerFilters,
+    release: &domain::Release,
+) -> Candidate {
     let source = ranked.source;
     Candidate {
         peer: source.peer.clone(),
@@ -207,6 +213,26 @@ fn candidate(ranked: &RankedSource<'_>, peers: &domain::PeerFilters) -> Candidat
         flagged_files: ranked.verdict.flagged_files,
         files: u32::try_from(source.files.len()).unwrap_or(u32::MAX),
         covers: ranked.tracks.iter().map(Option::is_some).collect(),
+        verified: ranked
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(index, file)| {
+                file.is_some_and(|file| {
+                    let Some(path) = source.files.get(file).map(|file| file.path.as_str()) else {
+                        return false;
+                    };
+                    let Some(track) = release.tracks.get(index) else {
+                        return false;
+                    };
+                    domain::search::exact_track_title(
+                        path,
+                        &track.title,
+                        Some(&release.catalog.artist),
+                    )
+                })
+            })
+            .collect(),
         below_floor: ranked.below_floor,
         partial: ranked.partial,
         free_slot: source.free_slot,

@@ -69,6 +69,7 @@ const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
   flaggedFiles: 0,
   files: 3,
   covers: [true, true, true],
+  verified: [true, true, true],
   belowFloor: false,
   partial: false,
   freeSlot: true,

@@ -93,6 +93,8 @@ pub(super) struct CandidateDto {
     pub files: u32,
     /// For each track of the release, in tracklist order, whether this candidate holds it.
     pub covers: Vec<bool>,
+    /// For each track, whether the file name is an exact title match rather than a fuzzy note.
+    pub verified: Vec<bool>,
     pub below_floor: bool,
     /// Well short of the fullest folder of the same tier.
     pub partial: bool,
@@ -479,6 +481,7 @@ fn candidate_dto(candidate: &Candidate) -> CandidateDto {
         files: candidate.files,
         queue_burns: candidate.queue_burns,
         covers: candidate.covers.clone(),
+        verified: candidate.verified.clone(),
         below_floor: candidate.below_floor,
         partial: candidate.partial,
         free_slot: candidate.free_slot,
