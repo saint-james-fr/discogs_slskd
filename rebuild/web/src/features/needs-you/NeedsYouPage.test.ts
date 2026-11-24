@@ -216,8 +216,8 @@ it("lets the No source lane retry, pause or skip without opening the release", a
         ],
         notFoundYet: 1,
       }),
-    huntRelease: () => {
-      calls.push("hunt");
+    searchTrackNow: ({ position }: { position: string }) => {
+      calls.push(`hunt ${position}`);
       return null;
     },
     stopHunt: () => {
@@ -235,5 +235,5 @@ it("lets the No source lane retry, pause or skip without opening the release", a
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   await userEvent.click(screen.getByRole("button", { name: "Skip" }));
 
-  expect(calls).toEqual(["hunt", "stop", "skip"]);
+  expect(calls).toEqual(["hunt A1", "stop", "skip"]);
 });

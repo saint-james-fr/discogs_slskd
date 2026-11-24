@@ -16,6 +16,7 @@ import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
+import type { LaneRow } from "./lane-text";
 import {
   countForLane,
   defaultLane,
@@ -118,16 +119,18 @@ const laneCount = computed(() => (view.value && current.value ? countForLane(vie
 /** The "No source" lane's actions: retry the release, pause its hunt, or never hunt it. */
 const acting = ref<number | null>(null);
 const actError = ref<string | null>(null);
-const act = async (release: number, command: "hunt" | "stop" | "skip") => {
-  acting.value = release;
+const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
+  acting.value = row.release;
   actError.value = null;
   try {
     if (command === "hunt") {
-      await commands.huntRelease(release);
+      for (const position of row.tracks) {
+        await commands.searchTrackNow(row.release, position);
+      }
     } else if (command === "stop") {
-      await commands.stopHunt(release);
+      await commands.stopHunt(row.release);
     } else {
-      await commands.skipRelease(release);
+      await commands.skipRelease(row.release);
     }
   } catch (error) {
     actError.value = errorMessage(error);
@@ -218,16 +221,11 @@ const act = async (release: number, command: "hunt" | "stop" | "skip") => {
           >
             <template v-if="current === 'not_found_yet'" #trailing>
               <span class="lane-actions">
-                <UiButton
-                  size="sm"
-                  :busy="acting === row.release"
-                  @click.prevent.stop="act(row.release, 'hunt')"
+                <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"
                   >Hunt now</UiButton
                 >
-                <UiButton size="sm" @click.prevent.stop="act(row.release, 'stop')">Stop</UiButton>
-                <UiButton variant="plain" size="sm" @click.prevent.stop="act(row.release, 'skip')"
-                  >Skip</UiButton
-                >
+                <UiButton size="sm" @click.prevent.stop="act(row, 'stop')">Stop</UiButton>
+                <UiButton variant="plain" size="sm" @click.prevent.stop="act(row, 'skip')">Skip</UiButton>
               </span>
             </template>
           </UiReleaseRow>
