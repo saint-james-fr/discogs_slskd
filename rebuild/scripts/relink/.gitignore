@@ -4,3 +4,4 @@ relink-applied-*.json
 __pycache__/
 jev-report.md
 jev-decisions.json
+same-title-state.json

@@ -783,6 +783,180 @@ def apply_relinks(
         connection.close()
 
 
+# --------------------------------------------------------------------------- same-title rows
+
+
+def same_title_groups(
+    db_path: str, decisions: "Decisions"
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Rows inside one release that share a normalized title: two sides, two tracklists, or two Untitled."""
+    with closing(connect_ro(db_path)) as conn:
+        releases = {
+            row[0]: {"id": row[0], "artist": row[1], "album": row[2]}
+            for row in conn.execute("SELECT id, artist, title FROM releases")
+        }
+        tracks: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for row in conn.execute(
+            "SELECT release_id, position, ordinal, title, outcome, wanted FROM tracks"
+        ):
+            tracks[row[0]].append(
+                {
+                    "release_id": row[0],
+                    "position": row[1],
+                    "ordinal": row[2],
+                    "title": row[3],
+                    "outcome": row[4],
+                    "wanted": row[5],
+                }
+            )
+    groups: list[dict[str, Any]] = []
+    for release_id, release_tracks in tracks.items():
+        by_title: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for track in release_tracks:
+            by_title[normalize(track["title"])].append(track)
+        for title_key, rows in by_title.items():
+            if not title_key or len(rows) < 2:
+                continue
+            rows.sort(key=lambda item: item["ordinal"])
+            key = f"{release_id}|{title_key}"
+            decision = decisions.get(key)
+            groups.append(
+                {
+                    "key": key,
+                    "release_id": release_id,
+                    "artist": releases[release_id]["artist"],
+                    "album": releases[release_id]["album"],
+                    "title": rows[0]["title"],
+                    "rows": [
+                        {
+                            "position": row["position"],
+                            "title": row["title"],
+                            "outcome": row["outcome"],
+                            "wanted": row["wanted"],
+                        }
+                        for row in rows
+                    ],
+                    "decision": decision,
+                }
+            )
+    groups.sort(key=lambda item: (item["release_id"], item["title"].lower()))
+    counts = {
+        "groups": len(groups),
+        "rows": sum(len(group["rows"]) for group in groups),
+        "decided": sum(1 for group in groups if group["decision"]),
+        "keep_all": sum(
+            1 for group in groups if group["decision"] and group["decision"]["action"] == "keep_all"
+        ),
+        "keep_one": sum(
+            1 for group in groups if group["decision"] and group["decision"]["action"] == "keep_one"
+        ),
+        "leave": sum(
+            1 for group in groups if group["decision"] and group["decision"]["action"] == "leave"
+        ),
+    }
+    return groups, counts
+
+
+def recompute_release(connection: sqlite3.Connection, release_id: int) -> None:
+    track_count, wanted, filed, wanted_missing = connection.execute(
+        "SELECT count(*),"
+        "       COALESCE(SUM(wanted), 0),"
+        "       COALESCE(SUM(outcome = 'filed'), 0),"
+        "       COALESCE(SUM(wanted = 1 AND outcome <> 'filed'), 0)"
+        " FROM tracks WHERE release_id = ?",
+        (release_id,),
+    ).fetchone()
+    hunt = connection.execute("SELECT hunt FROM releases WHERE id = ?", (release_id,)).fetchone()[0]
+    active = connection.execute(
+        "SELECT count(*) FROM transfers WHERE release_id = ?"
+        " AND state IN ('requested', 'queued_at_peer', 'in_progress')",
+        (release_id,),
+    ).fetchone()[0]
+    sources = connection.execute(
+        "SELECT count(*) FROM sources WHERE release_id = ?", (release_id,)
+    ).fetchone()[0]
+    if track_count == 0:
+        status = "no_tracks"
+    elif wanted == 0:
+        status = "nothing_wanted"
+    elif wanted_missing == 0:
+        status = "complete"
+    elif active > 0:
+        status = "transferring"
+    elif hunt == "hunting" and sources > 0:
+        status = "candidates_found"
+    elif hunt == "hunting":
+        status = "hunting"
+    else:
+        status = "not_hunted"
+    connection.execute(
+        "UPDATE releases SET track_count = ?, filed_count = ?, wanted_count = ?,"
+        " wanted_missing_count = ?, active_transfer_count = ?, source_count = ?, status = ?"
+        " WHERE id = ?",
+        (track_count, filed, wanted, wanted_missing, active, sources, status, release_id),
+    )
+
+
+def apply_same_title(db_path: str, decisions: "Decisions") -> dict[str, Any]:
+    """Delete the rows the operator chose to drop; keep one position per decided group."""
+    groups, _ = same_title_groups(db_path, decisions)
+    targets: list[tuple[int, str]] = []
+    errors: list[str] = []
+    for group in groups:
+        decision = group["decision"]
+        if not decision or decision.get("action") != "keep_one":
+            continue
+        keep = decision.get("path")
+        positions = [row["position"] for row in group["rows"]]
+        if keep not in positions:
+            errors.append(f"{group['key']}: keep position {keep!r} is not in {positions}")
+            continue
+        for row in group["rows"]:
+            if row["position"] != keep:
+                targets.append((group["release_id"], row["position"]))
+    if not targets:
+        return {"deleted": 0, "errors": errors, "backup": None, "integrity": None}
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup = f"{db_path}.bak-same-title-{stamp}"
+    with closing(sqlite3.connect(db_path)) as source, closing(sqlite3.connect(backup)) as target:
+        source.backup(target)
+
+    connection = sqlite3.connect(db_path)
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 5000")
+    affected: set[int] = set()
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.executemany(
+            "DELETE FROM tracks WHERE release_id = ? AND position = ?", targets
+        )
+        connection.executemany(
+            "DELETE FROM title_repairs WHERE release_id = ? AND position = ?", targets
+        )
+        for release_id, _position in targets:
+            affected.add(release_id)
+        for release_id in affected:
+            recompute_release(connection, release_id)
+        connection.execute(
+            "DELETE FROM transfer_samples WHERE transfer_id NOT IN (SELECT id FROM transfers)"
+        )
+        connection.commit()
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+        return {
+            "deleted": len(targets),
+            "errors": errors,
+            "backup": backup,
+            "integrity": integrity,
+            "releases": sorted(affected),
+        }
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 # --------------------------------------------------------------------------- server
 
 
@@ -793,6 +967,7 @@ class Server:
         releases: dict[int, dict[str, Any]],
         owners: dict[str, dict[str, Any]],
         decisions: Decisions,
+        same_decisions: Decisions,
         db_path: str,
         before_path: str,
         library: str,
@@ -801,6 +976,7 @@ class Server:
         self.releases = releases
         self.owners = owners
         self.decisions = decisions
+        self.same_decisions = same_decisions
         self.db_path = db_path
         self.before_path = before_path
         self.library = library
@@ -856,6 +1032,40 @@ class Server:
                     self.decisions.set(row["key"], "skip", None)
             return self.state()
 
+    def same_title(self) -> dict[str, Any]:
+        with self.lock:
+            groups, summary = same_title_groups(self.db_path, self.same_decisions)
+            return {
+                "db": self.db_path,
+                "groups": groups,
+                "counts": summary,
+            }
+
+    def set_same_decision(
+        self, key: str, action: str, keep_position: str | None
+    ) -> dict[str, Any]:
+        with self.lock:
+            groups, _ = same_title_groups(self.db_path, self.same_decisions)
+            group = next((item for item in groups if item["key"] == key), None)
+            if group is None:
+                raise ValueError(f"unknown same-title group {key}")
+            positions = [row["position"] for row in group["rows"]]
+            if action == "keep_one":
+                if keep_position not in positions:
+                    raise ValueError(f"keep position {keep_position!r} is not in {positions}")
+                self.same_decisions.set(key, "keep_one", keep_position)
+            elif action in ("keep_all", "leave", "clear"):
+                self.same_decisions.set(key, action, None)
+            else:
+                raise ValueError(f"unknown same-title action {action}")
+            return self.same_title()
+
+    def apply_same(self) -> dict[str, Any]:
+        with self.lock:
+            result = apply_same_title(self.db_path, self.same_decisions)
+            result["counts"] = same_title_groups(self.db_path, self.same_decisions)[1]
+            return result
+
     def apply(self) -> dict[str, Any]:
         with self.lock:
             result = apply_relinks(self.db_path, self.rows, self.decisions, self.library)
@@ -907,6 +1117,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_text(index.read_text(encoding="utf-8"), "text/html; charset=utf-8")
         elif path == "/api/state":
             self.send_json(state.state())
+        elif path == "/api/same-title":
+            self.send_json(state.same_title())
         elif path == "/api/report":
             report = Path(__file__).with_name("relink-report.md")
             self.send_text(report.read_text(encoding="utf-8") if report.exists() else "")
@@ -931,6 +1143,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(state.accept_suggested())
             elif path == "/api/skip-release":
                 self.send_json(state.skip_release(int(body.get("release_id", 0))))
+            elif path == "/api/same-title/decision":
+                self.send_json(
+                    state.set_same_decision(
+                        str(body.get("key", "")),
+                        str(body.get("action", "")),
+                        body.get("position"),
+                    )
+                )
+            elif path == "/api/same-title/apply":
+                if body.get("confirm") is not True:
+                    raise ValueError("same-title apply needs confirm: true")
+                self.send_json(state.apply_same())
             elif path == "/api/apply":
                 if body.get("confirm") is not True:
                     raise ValueError("apply needs confirm: true")
@@ -969,6 +1193,9 @@ def main() -> int:
     parser.add_argument("--library", default=LIBRARY_ROOT)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--state", default=str(Path(__file__).with_name("relink-state.json")))
+    parser.add_argument(
+        "--same-state", default=str(Path(__file__).with_name("same-title-state.json"))
+    )
     parser.add_argument("--report", default=str(Path(__file__).with_name("relink-report.md")))
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
@@ -997,9 +1224,12 @@ def main() -> int:
         return 0
 
     decisions = Decisions(Path(args.state).expanduser())
+    same_decisions = Decisions(Path(args.same_state).expanduser())
     for row in rows:
         row["decision"] = decisions.get(row["key"])
-    state = Server(rows, releases, owners, decisions, db_path, before_path, library)
+    state = Server(
+        rows, releases, owners, decisions, same_decisions, db_path, before_path, library
+    )
     server = HttpServer(("127.0.0.1", args.port), state)
     print(f"open http://127.0.0.1:{args.port}/", flush=True)
     try:

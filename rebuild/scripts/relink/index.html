@@ -60,6 +60,11 @@
       button.danger { color: var(--bad); border-color: var(--bad); }
       button:disabled { opacity: 0.45; cursor: default; }
       .filters button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+      .tabs { display: flex; gap: 5px; margin-top: 8px; }
+      .tab { padding: 3px 9px; font-size: 12px; }
+      .tab[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+      .same-rows { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+      .same-select { max-width: 700px; }
       .spacer { flex: 1; }
       .note { color: var(--muted); font-size: 12px; margin: 4px 0 14px; }
       .banner { margin: 10px 0; padding: 8px 10px; border-radius: 7px; font-size: 13px; white-space: pre-wrap; }
@@ -103,21 +108,39 @@
   </head>
   <body>
     <header>
-      <h1>Relink library</h1>
+      <h1>Library reconciliation</h1>
       <div class="sub" id="sub">Loading…</div>
+      <div class="tabs">
+        <button class="tab" id="tab-relink" aria-pressed="false">Relink</button>
+        <button class="tab" id="tab-same" aria-pressed="false">Same-title <span id="same-tab-count"></span></button>
+      </div>
     </header>
     <main>
-      <div class="toolbar">
-        <div class="filters" id="filters"></div>
-        <span class="spacer"></span>
-        <button id="accept-suggested" title="Accept every row with a high-confidence proposal">Accept suggested</button>
-        <button id="apply" class="primary" title="Write the accepted paths to the store">Apply accepted</button>
-        <a href="/api/report" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--muted)">read-only report</a>
+      <div id="relink-tools">
+        <div class="toolbar">
+          <div class="filters" id="filters"></div>
+          <span class="spacer"></span>
+          <button id="accept-suggested" title="Accept every row with a high-confidence proposal">Accept suggested</button>
+          <button id="apply" class="primary" title="Write the accepted paths to the store">Apply accepted</button>
+          <a href="/api/report" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--muted)">read-only report</a>
+        </div>
+        <p class="note">
+          Nothing is written until <strong>Apply</strong>. Every Accept/Skip is saved immediately, so you can close
+          this tab and come back. The old path comes from the backup; the store is only written on Apply.
+        </p>
       </div>
-      <p class="note">
-        Nothing is written until <strong>Apply</strong>. Every Accept/Skip is saved immediately, so you can close
-        this tab and come back. The old path comes from the backup; the store is only written on Apply.
-      </p>
+      <div id="same-tools" hidden>
+        <div class="toolbar">
+          <span class="note" id="same-summary"></span>
+          <span class="spacer"></span>
+          <button id="apply-same" class="primary">Apply keep-one deletions (0)</button>
+        </div>
+        <p class="note">
+          These rows share one title inside a release. <strong>Keep all</strong> if they are distinct versions
+          (two Untitled tracks, A/B mixes); <strong>Keep only X</strong> if the other row is the same recording and
+          should be deleted. Every choice is saved immediately; only the keep-one deletions are written.
+        </p>
+      </div>
       <div id="banner" class="banner" hidden></div>
       <div id="list"></div>
     </main>
@@ -126,7 +149,16 @@
       const sub = document.getElementById("sub");
       const filters = document.getElementById("filters");
       const banner = document.getElementById("banner");
+      const relinkTools = document.getElementById("relink-tools");
+      const sameTools = document.getElementById("same-tools");
+      const tabRelink = document.getElementById("tab-relink");
+      const tabSame = document.getElementById("tab-same");
+      const sameTabCount = document.getElementById("same-tab-count");
+      const sameSummary = document.getElementById("same-summary");
+      const applySame = document.getElementById("apply-same");
       let state = null;
+      let sameState = null;
+      let mode = "relink";
       let filter = "all";
 
       const esc = (value) =>
@@ -268,7 +300,17 @@
         </div>`;
       }
 
+      function updateTabs() {
+        tabRelink.setAttribute("aria-pressed", String(mode === "relink"));
+        tabSame.setAttribute("aria-pressed", String(mode === "same"));
+        relinkTools.hidden = mode !== "relink";
+        sameTools.hidden = mode !== "same";
+        if (sameState) sameTabCount.textContent = `(${sameState.counts.groups})`;
+      }
+
       function render() {
+        updateTabs();
+        if (mode === "same") { renderSame(); return; }
         if (!state) return;
         const counts = state.counts;
         const status = { all: 0, undecided: 0, suggested: 0, choice: 0, claimed: 0, none: 0, accepted: 0, skipped: 0, applied: 0 };
@@ -344,6 +386,97 @@
         }
       }
 
+      function renderSame() {
+        if (!sameState) return;
+        const counts = sameState.counts;
+        sub.innerHTML = `${counts.groups} groups · ${counts.rows} rows · ${counts.decided} decided · <code>${esc(sameState.db)}</code>`;
+        sameSummary.textContent = `${counts.keep_all} keep all · ${counts.keep_one} keep one · ${counts.leave} later · ${counts.groups - counts.decided} undecided`;
+        applySame.textContent = `Apply keep-one deletions (${counts.keep_one})`;
+        applySame.disabled = counts.keep_one === 0;
+        sameTabCount.textContent = `(${counts.groups})`;
+        if (!sameState.groups.length) {
+          list.innerHTML = '<div class="empty">No same-title groups left.</div>';
+          return;
+        }
+        list.innerHTML = sameState.groups.map((group) => {
+          const decision = group.decision;
+          const current = decision
+            ? (decision.action === "keep_one" ? `keep_one:${decision.path}` : decision.action)
+            : "";
+          const options = [
+            `<option value="" ${current === "" ? "selected" : ""}>— decide —</option>`,
+            `<option value="keep_all" ${current === "keep_all" ? "selected" : ""}>Keep all — distinct versions / two Untitled tracks</option>`,
+            ...group.rows.map((row) => {
+              const others = group.rows
+                .filter((other) => other.position !== row.position)
+                .map((other) => other.position)
+                .join(", ");
+              return `<option value="keep_one:${esc(row.position)}" ${current === `keep_one:${row.position}` ? "selected" : ""}>Keep only ${esc(row.position)} — delete ${esc(others)}</option>`;
+            }),
+            `<option value="leave" ${current === "leave" ? "selected" : ""}>Leave for later</option>`,
+          ].join("");
+          const badge = decision
+            ? `<span class="badge good">${decision.action === "keep_one" ? "keep " + esc(decision.path) : esc(decision.action.replace("_", " "))}</span>`
+            : '<span class="badge mute">undecided</span>';
+          return `<section class="release same-group" data-key="${esc(group.key)}">
+            <h2>${esc(group.release_id)} — ${esc(group.artist)} — ${esc(group.album)}</h2>
+            <div class="meta">“${esc(group.title)}” · ${group.rows.length} rows ${badge}</div>
+            <div class="same-rows">${group.rows.map((row) => `<span class="chip">${esc(row.position)} · ${esc(row.outcome)}${row.wanted ? " · wanted" : ""}</span>`).join("")}</div>
+            <select class="same-select" aria-label="decision for ${esc(group.title)} in release ${esc(group.release_id)}">${options}</select>
+          </section>`;
+        }).join("");
+        for (const select of list.querySelectorAll(".same-select")) {
+          select.onchange = () => saveSame(select.closest(".same-group").dataset.key, select.value);
+        }
+      }
+
+      async function saveSame(key, value) {
+        hideBanner();
+        let action = value;
+        let position = null;
+        if (value.startsWith("keep_one:")) {
+          action = "keep_one";
+          position = value.slice("keep_one:".length);
+        }
+        if (!value) action = "clear";
+        try {
+          sameState = await request("/api/same-title/decision", { key, action, position });
+          renderSame();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      }
+
+      async function applySameDeletions() {
+        if (!confirm(`Delete the extra rows for ${sameState.counts.keep_one} group(s)?\n\nA backup is taken first. Keep-all and leave groups are untouched.`)) return;
+        hideBanner();
+        try {
+          const result = await request("/api/same-title/apply", { confirm: true });
+          showBanner(
+            `Deleted ${result.deleted} row(s).` +
+              (result.backup ? `\nBackup: ${result.backup}` : "") +
+              (result.integrity ? `\nintegrity_check: ${result.integrity}` : "") +
+              (result.errors?.length ? `\n${result.errors.length} group(s) refused:\n${result.errors.join("\n")}` : ""),
+            result.errors?.length ? "warn" : "ok",
+          );
+          sameState = await request("/api/same-title");
+          renderSame();
+        } catch (error) {
+          showBanner(String(error.message || error), "err");
+        }
+      }
+
+      applySame.onclick = applySameDeletions;
+      tabRelink.onclick = () => { mode = "relink"; render(); };
+      tabSame.onclick = async () => {
+        mode = "same";
+        if (!sameState) {
+          try { sameState = await request("/api/same-title"); }
+          catch (error) { showBanner(String(error.message || error), "err"); }
+        }
+        render();
+      };
+
       async function accept(node, row) {
         hideBanner();
         const select = node.querySelector("select");
@@ -404,7 +537,9 @@
       (async () => {
         try {
           state = await request("/api/state");
-          if (state.counts.decided > 0) filter = "undecided";
+          sameState = await request("/api/same-title");
+          mode = sameState.counts.groups > 0 ? "same" : "relink";
+          if (mode === "relink" && state.counts.decided > 0) filter = "undecided";
           render();
         } catch (error) {
           sub.textContent = "Could not load the report.";
