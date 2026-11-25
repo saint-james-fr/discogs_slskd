@@ -233,9 +233,8 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     }),
     cancelTransfers: () => null,
     searchDiscogs: () => [],
-    lookupSoulseek: () => ({ query: "", suggestions: [], hidden: 0 }),
-    pickSuggestion: () => 1,
-    recentManualSearches: () => [],
+    lookupSoulseek: () => ({ searchId: 0, query: "", catalog: null, suggestions: [], hidden: 0 }),
+    downloadSuggestion: () => 1,
     paletteHits: () => [],
     ...handlers,
   });

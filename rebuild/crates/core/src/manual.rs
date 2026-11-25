@@ -1,13 +1,25 @@
-//! Manual search (P6): find a release on Discogs by typed words, and turn the pick into an "Other" release. The
-//! release is created through `decide`, so its scope, tracks and timeline follow the same rules as everything else.
+//! Manual search (P6), the write half: a finished lookup is kept here so a download takes the folder the page showed,
+//! and turning that folder into an "Other" release goes through `decide` like every other change.
+//!
+//! Replaying the lookup to pick would be wrong twice over: the user would wait through a second search, and the
+//! answers differ between runs, so the rank they clicked could name a different folder (or nothing). The lookup is
+//! therefore the unit of identity here, and every download names one of its ranks.
 
-use domain::{DiscogsMatch, FetchedRelease, Input};
+use std::collections::VecDeque;
+use std::sync::{MutexGuard, PoisonError};
+use std::time::Duration;
+
+use domain::{DiscogsMatch, FetchedRelease, FetchedTrack, Input, Position};
 
 use crate::App;
 use crate::collection::{Discogs, DiscogsError};
 use crate::jobs::Origin;
 use crate::release::HandleError;
 use crate::store::StoreError;
+
+/// How many finished lookups stay downloadable. A search is a question; its answers are worth keeping while the
+/// user is reading them, and a page they left a while ago is not.
+const KEPT_LOOKUPS: usize = 8;
 
 /// Why a manual search could not run or a pick could not be kept.
 #[derive(Debug, thiserror::Error)]
@@ -20,13 +32,67 @@ pub enum ManualError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Release(#[from] HandleError),
+    /// The page asked to download from a search the backend no longer holds (a restart, or nine searches later).
+    #[error("that search has expired; search again")]
+    UnknownSearch,
+    /// A rank no longer exists in the stored lookup.
+    #[error("that result is no longer offered; search again")]
+    UnknownSuggestion,
     /// The re-picked release is one the library already holds in its own row, so the app opens that row instead of
     /// making a second copy of the same Discogs release.
     #[error("release {} already in your library", .release.0)]
     AlreadyHeld { release: domain::ReleaseId },
 }
 
+/// The finished lookups the page can still pick from, newest last.
+///
+/// A suggestion has no identity of its own — it is one answer to one query — so a pick cannot be replayed by asking
+/// Soulseek again: answers differ between runs, ranks move, and the user would wait for a second search to get the
+/// folder they already chose. The lookup therefore stays here, and a download names one of its ranks.
+#[derive(Debug, Default)]
+pub(crate) struct ManualSearches {
+    next: u32,
+    kept: VecDeque<(u32, domain::Lookup)>,
+}
+
+impl ManualSearches {
+    fn add(&mut self, lookup: domain::Lookup) -> u32 {
+        self.next = self.next.wrapping_add(1).max(1);
+        let id = self.next;
+        self.kept.push_back((id, lookup));
+        while self.kept.len() > KEPT_LOOKUPS {
+            self.kept.pop_front();
+        }
+        id
+    }
+
+    fn get(&self, id: u32) -> Option<domain::Lookup> {
+        self.kept
+            .iter()
+            .find(|(kept, _)| *kept == id)
+            .map(|(_, lookup)| lookup.clone())
+    }
+}
+
 impl App {
+    /// Keeps a finished lookup so its ranks can be downloaded without searching twice. Returns the id the page
+    /// names when it picks.
+    pub fn remember_lookup(&self, lookup: domain::Lookup) -> u32 {
+        self.manual_searches().add(lookup)
+    }
+
+    fn stored_lookup(&self, search: u32) -> Option<domain::Lookup> {
+        self.manual_searches().get(search)
+    }
+
+    fn manual_searches(&self) -> MutexGuard<'_, ManualSearches> {
+        // A poisoned lock means a thread panicked while holding the cache. The data is a plain map, so recovering it
+        // is better than refusing every later search.
+        self.manual_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Releases matching the typed words, best first, as Discogs ranks them.
     pub async fn search_discogs(
         &self,
@@ -40,6 +106,16 @@ impl App {
         }
         let token = self.discogs_token().await?.ok_or(ManualError::NoToken)?;
         Ok(discogs.search(&token, query, limit).await?)
+    }
+
+    /// The release as Discogs sends it, for a search that will be judged against its tracklist (P6's optional link).
+    pub async fn fetch_manual_release(
+        &self,
+        discogs: &impl Discogs,
+        id: domain::DiscogsId,
+    ) -> Result<FetchedRelease, ManualError> {
+        let token = self.discogs_token().await?.ok_or(ManualError::NoToken)?;
+        Ok(discogs.release(&token, id).await?)
     }
 
     /// Keeps the release the user picked as an "Other" release, with every track wanted. Returns its id.
@@ -61,21 +137,101 @@ impl App {
         fetched: FetchedRelease,
     ) -> Result<domain::ReleaseId, ManualError> {
         let discogs = fetched.discogs;
-        // An id this library already knows is merged; a new one gets a row first, so `handle` has an aggregate.
         let known = self
             .read(move |conn| crate::release::store::release_id_for_discogs(conn, discogs))
             .await?;
-        let id = match known {
-            Some(id) => id,
-            // The row is created on the writer, which is the only connection that may write.
-            None => self
-                .writer()
-                .call(move |conn| crate::release::store::create_empty_release(conn))
-                .await
-                .map_err(StoreError::from)??,
+        match known {
+            Some(id) => {
+                self.handle(id, Input::ManualRelease(Box::new(fetched)), Origin::User)
+                    .await?;
+                Ok(id)
+            }
+            // The row is created on the writer in the same transaction as the decision, so a refused catalog leaves
+            // no empty "Other" row behind.
+            None => Ok(self
+                .handle_new(Input::ManualRelease(Box::new(fetched)), Origin::User)
+                .await?),
+        }
+    }
+
+    /// Downloads one result of a stored lookup: the picked folder becomes an "Other" release, then its tracks are
+    /// queued from that folder.
+    ///
+    /// `positions` names the catalog (or folder) tracks to take. Empty means every track the folder covers. The
+    /// lookup is not replayed: the suggestion the user saw is the one downloaded.
+    pub async fn download_suggestion(
+        &self,
+        search: u32,
+        rank: usize,
+        positions: Option<Vec<Position>>,
+    ) -> Result<domain::ReleaseId, ManualError> {
+        let lookup = self
+            .stored_lookup(search)
+            .ok_or(ManualError::UnknownSearch)?;
+        let suggestion = lookup
+            .suggestions
+            .into_iter()
+            .find(|suggestion| suggestion.rank == rank)
+            .ok_or(ManualError::UnknownSuggestion)?;
+        let source = domain::Source {
+            peer: suggestion.peer.clone(),
+            directory: suggestion.directory.clone(),
+            files: suggestion.files.clone(),
+            free_slot: suggestion.free_slot,
+            upload_speed: suggestion.upload_speed,
+            queue_length: suggestion.queue_length,
+            match_score: suggestion.match_score,
+            found_by: domain::FoundBy::ReleaseSearch,
+            rejected_at: None,
         };
-        self.handle(id, Input::ManualRelease(Box::new(fetched)), Origin::User)
-            .await?;
+
+        // Linked to a Discogs release: the catalog names the tracks, and the picked folder is the answer to the
+        // search for them. The release is created exactly as a collection pick would be, so the rest of the
+        // pipeline — filing, tags, retries — is the same one.
+        let id = if let Some(link) = lookup.catalog {
+            let release = link.release;
+            let id = self.keep_fetched_release(release.clone()).await?;
+            let picked = domain::PickedFolder {
+                artist: release.catalog.artist.clone(),
+                title: release.catalog.title.clone(),
+                source,
+                tracks: release.tracks.clone(),
+            };
+            self.handle(id, Input::PickedFolder(Box::new(picked)), Origin::User)
+                .await?;
+            id
+        } else {
+            // No catalog: the folder's file names are the only tracklist there is.
+            let (artist, title) = domain::guess_credit(&suggestion.directory);
+            let tracks = domain::tracklist_of(&suggestion.files)
+                .into_iter()
+                .map(|track| FetchedTrack {
+                    position: Position(track.position),
+                    title: track.title,
+                    duration: track
+                        .duration_secs
+                        .map(|secs| Duration::from_secs(u64::from(secs))),
+                })
+                .collect();
+            let picked = domain::PickedFolder {
+                artist,
+                title,
+                source,
+                tracks,
+            };
+            self.handle_new(Input::PickedFolder(Box::new(picked)), Origin::User)
+                .await?
+        };
+
+        match positions {
+            Some(positions) if !positions.is_empty() => {
+                self.handle(id, Input::DownloadTracks { positions }, Origin::User)
+                    .await?;
+            }
+            _ => {
+                self.handle(id, Input::DownloadBest, Origin::User).await?;
+            }
+        }
         Ok(id)
     }
 
@@ -111,51 +267,5 @@ impl App {
 impl From<crate::secrets::SecretError> for ManualError {
     fn from(error: crate::secrets::SecretError) -> Self {
         Self::Discogs(DiscogsError::Unreachable(error.to_string()))
-    }
-}
-
-impl App {
-    /// Picks one of a lookup's suggestions (P6): the folder becomes an "Other" release whose tracklist is its own
-    /// file names. No Discogs call is made — the link is optional and comes later — so this works with Discogs
-    /// disconnected, which is the point of searching Soulseek first.
-    pub async fn pick_suggestion(
-        &self,
-        suggestion: &domain::lookup::Suggestion,
-        tracks: Vec<domain::lookup::GuessTrack>,
-    ) -> Result<domain::ReleaseId, ManualError> {
-        let (artist, title) = domain::lookup::guess_credit(&suggestion.directory);
-        let id = self
-            .writer()
-            .call(move |conn| crate::release::store::create_empty_release(conn))
-            .await
-            .map_err(StoreError::from)??;
-        let picked = domain::PickedFolder {
-            artist,
-            title,
-            source: domain::Source {
-                peer: suggestion.peer.clone(),
-                directory: suggestion.directory.clone(),
-                files: suggestion.files.clone(),
-                free_slot: suggestion.free_slot,
-                upload_speed: suggestion.upload_speed,
-                queue_length: suggestion.queue_length,
-                match_score: suggestion.match_score,
-                found_by: domain::FoundBy::ReleaseSearch,
-                rejected_at: None,
-            },
-            tracks: tracks
-                .into_iter()
-                .map(|track| domain::FetchedTrack {
-                    position: domain::Position(track.position),
-                    title: track.title,
-                    duration: track
-                        .duration_secs
-                        .map(|secs| std::time::Duration::from_secs(u64::from(secs))),
-                })
-                .collect(),
-        };
-        self.handle(id, Input::PickedFolder(Box::new(picked)), Origin::User)
-            .await?;
-        Ok(id)
     }
 }

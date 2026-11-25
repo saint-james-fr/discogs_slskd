@@ -63,6 +63,20 @@ impl App {
         Ok(self.list(listed, origin).await?.release)
     }
 
+    /// The first change to a release that does not exist yet: the row is created in the same transaction as the
+    /// decision, so a refused input leaves nothing behind. That is what keeps a failed manual pick from showing up as
+    /// an empty "Other" row.
+    pub(crate) async fn handle_new(
+        &self,
+        input: Input,
+        origin: Origin,
+    ) -> Result<ReleaseId, HandleError> {
+        let committed = self
+            .decide_and_write(origin, move |conn| Ok((insert_empty_release(conn)?, input)))
+            .await?;
+        Ok(committed.release)
+    }
+
     /// `list_release`, also saying whether the listing changed anything (how a sync knows a page held news).
     pub(crate) async fn list(
         &self,

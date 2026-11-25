@@ -1,15 +1,23 @@
-//! Manual search (P6): find a release Discogs knows by typed words, and keep the pick as an "Other" release.
+//! Manual search (P6): the three fields the user types, the optional Discogs link, and the answers Soulseek gives.
+//!
+//! A search writes nothing. Picking a result is what creates the "Other" release, and it downloads from the folder
+//! the page showed rather than asking Soulseek again: answers differ between runs, so replaying the lookup could
+//! download a different folder (or nothing) a minute after the user chose.
 
 use std::sync::Arc;
 
-use domain::DiscogsId;
+use domain::lookup::CatalogLink;
+use domain::{DiscogsId, Position};
 use dss_core::App;
 use dss_core::manual::ManualError;
 use serde::Serialize;
 use specta::Type;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_specta::Event as _;
 
 use super::CommandError;
+use super::release::SourceCheckDto;
+use super::settings::{QualityTierDto, quality_tier_dto};
 use crate::{AppDiscogs, AppEngine};
 
 /// One Discogs search hit, as the manual search page lists it.
@@ -27,15 +35,21 @@ pub(super) struct MatchDto {
     pub thumb_url: Option<String>,
 }
 
-/// A release outside the collection, so nothing else lists it: what an earlier manual search found.
+/// The Discogs release a search was linked to: what the page shows under the search bar, and what its results are
+/// judged against. The link is optional; without it the typed words are all there is.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct RecentManualDto {
-    pub release: u32,
+pub(super) struct CatalogDto {
+    pub discogs: u32,
     pub artist: String,
     pub title: String,
-    /// The words that found it, so the row reads as a search rather than a release.
-    pub query: Option<String>,
+    pub year: Option<u16>,
+    pub label: Option<String>,
+    pub catalog_number: Option<String>,
+    pub format: Option<String>,
+    pub thumb_url: Option<String>,
+    /// What the folder should hold: the release's tracklist, or the one track that was asked for.
+    pub tracks: Vec<PickedTrackDto>,
 }
 
 impl From<ManualError> for CommandError {
@@ -54,6 +68,9 @@ impl From<ManualError> for CommandError {
                     release.0
                 ),
             },
+            ManualError::UnknownSearch | ManualError::UnknownSuggestion => Self::Invalid {
+                message: error.to_string(),
+            },
             ManualError::Store(error) => Self::from(error),
             ManualError::Release(error) => Self::Internal {
                 message: error.to_string(),
@@ -62,7 +79,8 @@ impl From<ManualError> for CommandError {
     }
 }
 
-/// Releases Discogs matches for these words, best first.
+/// Releases Discogs matches for these words, best first. Used by the link autocomplete and "not the release you
+/// meant?".
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub(super) async fn search_discogs(
@@ -103,26 +121,6 @@ pub(super) async fn keep_manual_release(
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
 
-/// The other-releases the user has searched for, newest first: the page's "earlier searches".
-#[tauri::command]
-#[specta::specta]
-pub(super) async fn recent_manual_searches(
-    app: State<'_, App>,
-) -> Result<Vec<RecentManualDto>, CommandError> {
-    let rows = app
-        .read(|conn| dss_core::release::recent_manual(conn, 20))
-        .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| RecentManualDto {
-            release: u32::try_from(row.release.0).unwrap_or(u32::MAX),
-            artist: row.artist,
-            title: row.title,
-            query: row.query,
-        })
-        .collect())
-}
-
 /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 /// release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
 /// a release the library already holds.
@@ -153,15 +151,18 @@ pub(super) struct SuggestionDto {
     pub directory: String,
     /// The folder's own name (or the file's, in track mode), before any catalog named it.
     pub name: String,
-    pub tier: String,
-    pub check: String,
-    /// How many files it holds, which is all the page can honestly say without a tracklist.
+    pub tier: QualityTierDto,
+    /// The size check. The page only says something when it is not clean.
+    pub check: SourceCheckDto,
+    /// How many files it holds.
     pub files: u32,
     pub flagged_files: u32,
-    /// Short against the folders that answered the same search. A guess, and said as one.
-    pub incomplete: bool,
-    pub free_slot: bool,
-    /// The tracks a pick would make, so the page can show them before anything is written.
+    /// With a linked catalog: how many of its tracks this folder holds.
+    pub covered: Option<u32>,
+    /// With a linked catalog: one flag per catalog track, in tracklist order.
+    pub coverage: Vec<bool>,
+    /// The folder's files as a tracklist, so the page can show them before anything is written (unlinked searches
+    /// have no catalog tracklist to show instead).
     pub tracks: Vec<PickedTrackDto>,
 }
 
@@ -173,38 +174,99 @@ pub(super) struct PickedTrackDto {
     pub duration_seconds: Option<u32>,
 }
 
-/// What a typed search found on Soulseek.
+/// What a typed search found on Soulseek: the final answers, and the id a download names.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LookupDto {
+    /// Names this lookup in `download_suggestion`. Zero when nothing was asked.
+    pub search_id: u32,
     /// The words actually sent, whitespace collapsed.
     pub query: String,
+    /// The Discogs release the search was linked to, when it was.
+    pub catalog: Option<CatalogDto>,
     pub suggestions: Vec<SuggestionDto>,
     /// Answers hidden because their size contradicted their quality, so "nothing found" can say why.
     pub hidden: u32,
 }
 
-/// Asks Soulseek for the typed words and returns what it answered, ranked. **Nothing is written**: no release exists
-/// until one is picked (P6).
+/// The search filling in: the same answers as `LookupDto`, sent while Soulseek is still collecting them.
+///
+/// The page shows these as they arrive, so the wait is a list growing rather than a bar. `requestId` is generated by
+/// the page, because the final answer (which carries the search id) has not returned yet.
+#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LookupProgress {
+    pub request_id: String,
+    pub catalog: Option<CatalogDto>,
+    pub suggestions: Vec<SuggestionDto>,
+    pub hidden: u32,
+}
+
+/// Asks Soulseek for the typed fields and returns what it answered, ranked. **Nothing is written**: no release exists
+/// until a result is downloaded (P6).
+///
+/// The fields are sent apart because they mean different things: the artist and release title name the record, the
+/// track (when given) narrows the search to one file. When a Discogs release is linked, its tracklist is what the
+/// folders are judged against, and the results say which tracks each one holds.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the three fields and the optional link are the search's whole contract"
+)]
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub(super) async fn lookup_soulseek(
     app: State<'_, App>,
     engine: State<'_, Arc<AppEngine>>,
-    words: String,
-    mode: String,
+    discogs: State<'_, Arc<AppDiscogs>>,
+    handle: AppHandle,
+    request_id: String,
+    artist: String,
+    title: String,
+    track: String,
+    discogs_release: Option<u32>,
 ) -> Result<LookupDto, CommandError> {
-    let mode = match mode.as_str() {
-        "track" => domain::lookup::LookupMode::Track,
-        "release" => domain::lookup::LookupMode::Release,
-        other => {
-            return Err(CommandError::Invalid {
-                message: format!("unknown search mode {other:?}"),
-            });
+    let words = [artist.trim(), title.trim(), track.trim()]
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if words.is_empty() {
+        return Ok(empty_lookup());
+    }
+    let mode = if track.trim().is_empty() {
+        domain::lookup::LookupMode::Release
+    } else {
+        domain::lookup::LookupMode::Track
+    };
+    let link = match discogs_release {
+        Some(id) => {
+            let fetched = app
+                .fetch_manual_release(&**discogs, DiscogsId(i64::from(id)))
+                .await?;
+            Some(match mode {
+                domain::lookup::LookupMode::Track => CatalogLink::track(fetched, track.trim()),
+                domain::lookup::LookupMode::Release => CatalogLink::release(fetched),
+            })
         }
+        None => None,
     };
     let found = app
-        .lookup(&**engine, &words, mode)
+        .lookup_with(&**engine, &words, mode, link.as_ref(), |partial| {
+            let progress = LookupProgress {
+                request_id: request_id.clone(),
+                catalog: partial.catalog.as_ref().map(catalog_dto),
+                suggestions: partial
+                    .suggestions
+                    .iter()
+                    .cloned()
+                    .map(suggestion_dto)
+                    .collect(),
+                hidden: partial.hidden,
+            };
+            if let Err(failure) = progress.emit(&handle) {
+                tracing::warn!(%failure, "could not send a lookup in progress to the webview");
+            }
+        })
         .await
         .map_err(|error| match error {
             dss_core::lookup::LookupError::Engine(detail) => {
@@ -215,87 +277,113 @@ pub(super) async fn lookup_soulseek(
             },
             dss_core::lookup::LookupError::Store(error) => CommandError::from(error),
         })?;
-    Ok(LookupDto {
-        query: found.query,
-        hidden: found.hidden,
-        suggestions: found
-            .suggestions
-            .into_iter()
-            .map(|suggestion| SuggestionDto {
-                rank: u32::try_from(suggestion.rank).unwrap_or(u32::MAX),
-                peer: suggestion.peer.0,
-                directory: suggestion.directory.clone(),
-                name: suggestion.name,
-                tier: tier_name(suggestion.tier).to_owned(),
-                check: check_name(suggestion.verdict.check).to_owned(),
-                files: u32::try_from(suggestion.files.len()).unwrap_or(u32::MAX),
-                flagged_files: suggestion.verdict.flagged_files,
-                incomplete: suggestion.incomplete,
-                free_slot: suggestion.free_slot,
-                tracks: domain::lookup::tracklist_of(&suggestion.files)
-                    .into_iter()
-                    .map(|track| PickedTrackDto {
-                        position: track.position,
-                        title: track.title,
-                        duration_seconds: track.duration_secs,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    })
+    let search_id = app.remember_lookup(found.clone());
+    Ok(lookup_dto(search_id, &found))
 }
 
-/// Picks one suggestion: it becomes an "Other" release whose tracklist is the folder's own files. No Discogs call,
-/// so this works with Discogs disconnected (P6). Returns the release to open.
+/// Downloads one result of a search: the folder becomes an "Other" release and its tracks are queued from it.
+/// `positions` picks tracks (the catalog's, when a release was linked); empty downloads everything the folder holds.
+///
+/// No Discogs call and no second Soulseek search: the answer the page showed is the one downloaded, so this returns
+/// quickly and the page can launch another at once.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-pub(super) async fn pick_suggestion(
+pub(super) async fn download_suggestion(
     app: State<'_, App>,
-    engine: State<'_, Arc<AppEngine>>,
-    words: String,
-    mode: String,
+    search_id: u32,
     rank: u32,
+    positions: Option<Vec<String>>,
 ) -> Result<u32, CommandError> {
-    // The search runs again to pick from it, because a suggestion has no identity of its own: it is one answer to one
-    // query. Cheap (a few seconds), and it means the page cannot pick from a stale list it invented.
-    let lookup_mode = match mode.as_str() {
-        "track" => domain::lookup::LookupMode::Track,
-        _ => domain::lookup::LookupMode::Release,
-    };
-    let found = app
-        .lookup(&**engine, &words, lookup_mode)
-        .await
-        .map_err(|error| CommandError::Unavailable {
-            message: error.to_string(),
-        })?;
-    let at = usize::try_from(rank).unwrap_or(usize::MAX);
-    let suggestion = found
-        .suggestions
-        .into_iter()
-        .find(|suggestion| suggestion.rank == at)
-        .ok_or_else(|| CommandError::Invalid {
-            message: "That result is no longer offered; search again.".to_owned(),
-        })?;
-    let tracks = domain::lookup::tracklist_of(&suggestion.files);
-    let id = app.pick_suggestion(&suggestion, tracks).await?;
+    let positions = positions.map(|positions| {
+        positions
+            .iter()
+            .map(|position| Position::from(position.as_str()))
+            .collect()
+    });
+    let id = app
+        .download_suggestion(
+            search_id,
+            usize::try_from(rank).unwrap_or(usize::MAX),
+            positions,
+        )
+        .await?;
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
 
-const fn tier_name(tier: domain::QualityTier) -> &'static str {
-    match tier {
-        domain::QualityTier::Flac => "flac",
-        domain::QualityTier::Wav => "wav",
-        domain::QualityTier::Alac => "alac",
-        domain::QualityTier::Mp3High => "mp3_high",
-        domain::QualityTier::Mp3Low => "mp3_low",
-        domain::QualityTier::Other => "other",
+fn empty_lookup() -> LookupDto {
+    LookupDto {
+        search_id: 0,
+        query: String::new(),
+        catalog: None,
+        suggestions: Vec::new(),
+        hidden: 0,
     }
 }
 
-const fn check_name(check: domain::search::SourceCheck) -> &'static str {
-    match check {
-        domain::search::SourceCheck::Clean => "clean",
-        domain::search::SourceCheck::Unverified => "unverified",
-        domain::search::SourceCheck::Suspect => "suspect",
+fn lookup_dto(search_id: u32, found: &domain::lookup::Lookup) -> LookupDto {
+    LookupDto {
+        search_id,
+        query: found.query.clone(),
+        catalog: found.catalog.as_ref().map(catalog_dto),
+        suggestions: found
+            .suggestions
+            .iter()
+            .cloned()
+            .map(suggestion_dto)
+            .collect(),
+        hidden: found.hidden,
+    }
+}
+
+fn catalog_dto(link: &CatalogLink) -> CatalogDto {
+    CatalogDto {
+        discogs: u32::try_from(link.release.discogs.0).unwrap_or(u32::MAX),
+        artist: link.release.catalog.artist.clone(),
+        title: link.release.catalog.title.clone(),
+        year: link.release.catalog.year,
+        label: link.release.catalog.label.clone(),
+        catalog_number: link.release.catalog.catalog_number.clone(),
+        format: link.release.catalog.format.clone(),
+        thumb_url: link.release.catalog.thumb_url.clone(),
+        tracks: link
+            .tracks
+            .iter()
+            .map(|track| PickedTrackDto {
+                position: track.position.0.clone(),
+                title: track.title.clone(),
+                duration_seconds: track
+                    .duration
+                    .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
+            })
+            .collect(),
+    }
+}
+
+fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
+    SuggestionDto {
+        rank: u32::try_from(suggestion.rank).unwrap_or(u32::MAX),
+        peer: suggestion.peer.0,
+        directory: suggestion.directory.clone(),
+        name: suggestion.name,
+        tier: quality_tier_dto(suggestion.tier),
+        check: match suggestion.verdict.check {
+            domain::search::SourceCheck::Clean => SourceCheckDto::Clean,
+            domain::search::SourceCheck::Unverified => SourceCheckDto::Unverified,
+            domain::search::SourceCheck::Suspect => SourceCheckDto::Suspect,
+        },
+        files: u32::try_from(suggestion.files.len()).unwrap_or(u32::MAX),
+        flagged_files: suggestion.verdict.flagged_files,
+        covered: suggestion
+            .covered
+            .map(|covered| u32::try_from(covered).unwrap_or(u32::MAX)),
+        coverage: suggestion.coverage.unwrap_or_default(),
+        tracks: domain::lookup::tracklist_of(&suggestion.files)
+            .into_iter()
+            .map(|track| PickedTrackDto {
+                position: track.position,
+                title: track.title,
+                duration_seconds: track.duration_secs,
+            })
+            .collect(),
     }
 }

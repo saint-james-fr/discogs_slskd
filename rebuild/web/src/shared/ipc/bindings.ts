@@ -42,12 +42,13 @@ export const commands = {
 	huntSelected: (releaseIds: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_selected", { releaseIds }, options),
 	/**  Everything that asks for a person. */
 	getNeedsYou: (options?: InvokeOptions) => __TAURI_INVOKE<NeedsYouView>("get_needs_you", undefined, options),
-	/**  Releases Discogs matches for these words, best first. */
+	/**
+	 *  Releases Discogs matches for these words, best first. Used by the link autocomplete and "not the release you
+	 *  meant?".
+	 */
 	searchDiscogs: (query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MatchDto[]>("search_discogs", { query, limit }, options),
 	/**  Keeps the picked release as an "Other" release and opens it. Returns its id. */
 	keepManualRelease: (discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("keep_manual_release", { discogsRelease }, options),
-	/**  The other-releases the user has searched for, newest first: the page's "earlier searches". */
-	recentManualSearches: (options?: InvokeOptions) => __TAURI_INVOKE<RecentManualDto[]>("recent_manual_searches", undefined, options),
 	/**
 	 *  "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 	 *  release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
@@ -55,15 +56,22 @@ export const commands = {
 	 */
 	repickManualRelease: (release: number, discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("repick_manual_release", { release, discogsRelease }, options),
 	/**
-	 *  Asks Soulseek for the typed words and returns what it answered, ranked. **Nothing is written**: no release exists
-	 *  until one is picked (P6).
+	 *  Asks Soulseek for the typed fields and returns what it answered, ranked. **Nothing is written**: no release exists
+	 *  until a result is downloaded (P6).
+	 * 
+	 *  The fields are sent apart because they mean different things: the artist and release title name the record, the
+	 *  track (when given) narrows the search to one file. When a Discogs release is linked, its tracklist is what the
+	 *  folders are judged against, and the results say which tracks each one holds.
 	 */
-	lookupSoulseek: (words: string, mode: string, options?: InvokeOptions) => __TAURI_INVOKE<LookupDto>("lookup_soulseek", { words, mode }, options),
+	lookupSoulseek: (requestId: string, artist: string, title: string, track: string, discogsRelease: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LookupDto>("lookup_soulseek", { requestId, artist, title, track, discogsRelease }, options),
 	/**
-	 *  Picks one suggestion: it becomes an "Other" release whose tracklist is the folder's own files. No Discogs call,
-	 *  so this works with Discogs disconnected (P6). Returns the release to open.
+	 *  Downloads one result of a search: the folder becomes an "Other" release and its tracks are queued from it.
+	 *  `positions` picks tracks (the catalog's, when a release was linked); empty downloads everything the folder holds.
+	 * 
+	 *  No Discogs call and no second Soulseek search: the answer the page showed is the one downloaded, so this returns
+	 *  quickly and the page can launch another at once.
 	 */
-	pickSuggestion: (words: string, mode: string, rank: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("pick_suggestion", { words, mode, rank }, options),
+	downloadSuggestion: (searchId: number, rank: number, positions: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("download_suggestion", { searchId, rank, positions }, options),
 	/**  Releases and tracks matching the typed words, best first. */
 	paletteHits: (text: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PaletteHitDto[]>("palette_hits", { text, limit }, options),
 	/**  The stages, the window, what blocks them, and what a pass would do. */
@@ -168,6 +176,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	lookupProgress: makeEvent<LookupProgress, LookupProgress>("lookup-progress"),
 	notice: makeEvent<Notice, Notice>("notice"),
 };
 
@@ -262,6 +271,23 @@ export type CandidateDto = {
 	/**  Bytes per second, as the peer reports it (saturates at 4 GB/s). */
 	uploadSpeed: number,
 	queueLength: number,
+};
+
+/**
+ *  The Discogs release a search was linked to: what the page shows under the search bar, and what its results are
+ *  judged against. The link is optional; without it the typed words are all there is.
+ */
+export type CatalogDto = {
+	discogs: number,
+	artist: string,
+	title: string,
+	year: number | null,
+	label: string | null,
+	catalogNumber: string | null,
+	format: string | null,
+	thumbUrl: string | null,
+	/**  What the folder should hold: the release's tracklist, or the one track that was asked for. */
+	tracks: PickedTrackDto[],
 };
 
 export type CheckDto = {
@@ -469,12 +495,29 @@ export type LiveView = {
 	entries: EntryDto[],
 };
 
-/**  What a typed search found on Soulseek. */
+/**  What a typed search found on Soulseek: the final answers, and the id a download names. */
 export type LookupDto = {
+	/**  Names this lookup in `download_suggestion`. Zero when nothing was asked. */
+	searchId: number,
 	/**  The words actually sent, whitespace collapsed. */
 	query: string,
+	/**  The Discogs release the search was linked to, when it was. */
+	catalog: CatalogDto | null,
 	suggestions: SuggestionDto[],
 	/**  Answers hidden because their size contradicted their quality, so "nothing found" can say why. */
+	hidden: number,
+};
+
+/**
+ *  The search filling in: the same answers as `LookupDto`, sent while Soulseek is still collecting them.
+ * 
+ *  The page shows these as they arrive, so the wait is a list growing rather than a bar. `requestId` is generated by
+ *  the page, because the final answer (which carries the search id) has not returned yet.
+ */
+export type LookupProgress = {
+	requestId: string,
+	catalog: CatalogDto | null,
+	suggestions: SuggestionDto[],
 	hidden: number,
 };
 
@@ -561,15 +604,6 @@ export type PreferencesDto = {
 };
 
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
-
-/**  A release outside the collection, so nothing else lists it: what an earlier manual search found. */
-export type RecentManualDto = {
-	release: number,
-	artist: string,
-	title: string,
-	/**  The words that found it, so the row reads as a search rather than a release. */
-	query: string | null,
-};
 
 export type ReleaseRow = {
 	id: number,
@@ -701,15 +735,20 @@ export type SuggestionDto = {
 	directory: string,
 	/**  The folder's own name (or the file's, in track mode), before any catalog named it. */
 	name: string,
-	tier: string,
-	check: string,
-	/**  How many files it holds, which is all the page can honestly say without a tracklist. */
+	tier: QualityTierDto,
+	/**  The size check. The page only says something when it is not clean. */
+	check: SourceCheckDto,
+	/**  How many files it holds. */
 	files: number,
 	flaggedFiles: number,
-	/**  Short against the folders that answered the same search. A guess, and said as one. */
-	incomplete: boolean,
-	freeSlot: boolean,
-	/**  The tracks a pick would make, so the page can show them before anything is written. */
+	/**  With a linked catalog: how many of its tracks this folder holds. */
+	covered: number | null,
+	/**  With a linked catalog: one flag per catalog track, in tracklist order. */
+	coverage: boolean[],
+	/**
+	 *  The folder's files as a tracklist, so the page can show them before anything is written (unlinked searches
+	 *  have no catalog tracklist to show instead).
+	 */
 	tracks: PickedTrackDto[],
 };
 
@@ -793,10 +832,9 @@ export type MockCommandHandlers = {
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
     keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
-    recentManualSearches: () => RecentManualDto[] | Promise<RecentManualDto[]>,
     repickManualRelease: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
-    lookupSoulseek: (args: { words: string; mode: string }) => LookupDto | Promise<LookupDto>,
-    pickSuggestion: (args: { words: string; mode: string; rank: number }) => number | Promise<number>,
+    lookupSoulseek: (args: { requestId: string; artist: string; title: string; track: string; discogsRelease: number | null }) => LookupDto | Promise<LookupDto>,
+    downloadSuggestion: (args: { searchId: number; rank: number; positions: string[] | null }) => number | Promise<number>,
     paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
     getAuto: () => AutoView | Promise<AutoView>,
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
@@ -874,10 +912,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
             case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
-            case "recent_manual_searches": return mockCommandHandler(mockHandlers.recentManualSearches, "recent_manual_searches", args);
             case "repick_manual_release": return mockCommandHandler(mockHandlers.repickManualRelease, "repick_manual_release", args);
             case "lookup_soulseek": return mockCommandHandler(mockHandlers.lookupSoulseek, "lookup_soulseek", args);
-            case "pick_suggestion": return mockCommandHandler(mockHandlers.pickSuggestion, "pick_suggestion", args);
+            case "download_suggestion": return mockCommandHandler(mockHandlers.downloadSuggestion, "download_suggestion", args);
             case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);

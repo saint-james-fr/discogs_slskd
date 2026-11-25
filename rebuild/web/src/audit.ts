@@ -314,11 +314,8 @@ mockCommands({
     ],
   }),
   searchDiscogs: () => [],
-  lookupSoulseek: () => ({ query: "", suggestions: [], hidden: 0 }),
-  pickSuggestion: () => 1,
-  recentManualSearches: () => [
-    { release: 12, artist: "Innerzone Orchestra", title: "Programmed", query: "innerzone programmed" },
-  ],
+  lookupSoulseek: () => ({ searchId: 1, query: "", catalog: null, suggestions: [], hidden: 0 }),
+  downloadSuggestion: () => 1,
   paletteHits: () => [],
   saveAutoScope: () => onboarded,
   savePreferences: () => onboarded,

@@ -81,10 +81,9 @@ pub fn builder() -> Builder<Wry> {
             needs_you::get_needs_you,
             manual::search_discogs,
             manual::keep_manual_release,
-            manual::recent_manual_searches,
             manual::repick_manual_release,
             manual::lookup_soulseek,
-            manual::pick_suggestion,
+            manual::download_suggestion,
             palette::palette_hits,
             auto::get_auto,
             diagnostics::get_statistics,
@@ -123,7 +122,7 @@ pub fn builder() -> Builder<Wry> {
             legacy::get_legacy_status,
             legacy::import_legacy,
         ])
-        .events(collect_events![Notice])
+        .events(collect_events![Notice, manual::LookupProgress])
         .disable_serde_phases()
         .mocks()
 }

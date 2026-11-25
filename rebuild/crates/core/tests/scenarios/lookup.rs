@@ -96,12 +96,12 @@ fn track_mode_finds_a_song_inside_an_album() {
 }
 
 #[test]
-fn picking_a_folder_makes_an_other_release_ready_to_download() {
+fn downloading_a_folder_makes_an_other_release_already_transferring() {
     let mut w = World::new();
     sharing(&mut w, "flac-full", "flac");
 
     let found = w.lookup("broadcast tender buttons", LookupMode::Release);
-    let id = w.pick_suggestion(&found.suggestions[0]);
+    let id = w.download_suggestion(&found.suggestions[0], None);
 
     let view = w.view(id);
     assert_eq!(
@@ -122,8 +122,8 @@ fn picking_a_folder_makes_an_other_release_ready_to_download() {
     );
     assert_eq!(
         view.summary.rollup.status(),
-        ReleaseStatus::CandidatesFound,
-        "the picked folder is already a source, so downloading is one step"
+        ReleaseStatus::Transferring,
+        "the picked folder is already a source, so the download starts with the pick"
     );
     let timeline = w.history(id);
     assert!(
@@ -147,10 +147,9 @@ fn a_picked_folder_downloads_and_files_like_any_release() {
     sharing(&mut w, "flac-full", "flac");
 
     let found = w.lookup("broadcast tender buttons", LookupMode::Release);
-    let id = w.pick_suggestion(&found.suggestions[0]);
+    let id = w.download_suggestion(&found.suggestions[0], None);
 
-    // No hunt needed: the source the user picked is the one to take (P6's "same engine as collection hunts").
-    w.user().download_best(id).unwrap();
+    // No hunt and no second click: the folder the user picked is already downloading.
     w.run_until_idle();
 
     let view = w.view(id);
@@ -170,7 +169,7 @@ fn a_pick_needs_no_discogs_at_all() {
     w.user().disconnect_discogs().unwrap();
 
     let found = w.lookup("broadcast tender buttons", LookupMode::Release);
-    let id = w.pick_suggestion(&found.suggestions[0]);
+    let id = w.download_suggestion(&found.suggestions[0], None);
 
     let view = w.view(id);
     assert_eq!(view.summary.scope, Scope::Other);
@@ -191,7 +190,7 @@ fn a_folder_name_with_an_artist_in_it_gives_both() {
     ));
 
     let found = w.lookup("broadcast tender buttons", LookupMode::Release);
-    let id = w.pick_suggestion(&found.suggestions[0]);
+    let id = w.download_suggestion(&found.suggestions[0], None);
 
     let view = w.view(id);
     assert_eq!(view.summary.artist, "Broadcast");
@@ -226,4 +225,163 @@ fn the_tracklist_of_a_pick_keeps_the_files_in_the_order_the_peer_listed_them() {
     assert_eq!(tracks[0].title, TRACKS[0]);
     assert_eq!(tracks[2].position, "3");
     assert_eq!(tracks[2].title, TRACKS[2]);
+}
+
+/// How many Soulseek searches the fake has started. A lookup starts one, deletes it, and leaves nothing.
+fn searches_started(w: &World) -> usize {
+    w.slskd()
+        .requests()
+        .iter()
+        .filter(|request| request.starts_with("start "))
+        .count()
+}
+
+#[test]
+fn downloading_a_result_takes_the_folder_the_page_showed_without_searching_again() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    let found = w.lookup("broadcast tender buttons", LookupMode::Release);
+    let starts = searches_started(&w);
+
+    let id = w.download_suggestion(&found.suggestions[0], None);
+
+    assert_eq!(
+        searches_started(&w),
+        starts,
+        "the ranked answer is already stored; replaying the search would rank a different list"
+    );
+    let view = w.view(id);
+    assert_eq!(view.summary.scope, Scope::Other);
+    assert_eq!(view.summary.artist, "Broadcast");
+    assert_eq!(view.summary.title, "Tender Buttons");
+    assert_eq!(view.tracks.len(), 3, "one track per file of the folder");
+    assert_eq!(
+        view.candidates
+            .first()
+            .map(|candidate| candidate.peer.0.clone()),
+        Some("flac-full".to_owned()),
+        "the picked folder is the release's source"
+    );
+}
+
+#[test]
+fn taking_one_track_from_a_folder_downloads_only_that_track() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    let found = w.lookup("broadcast tender buttons", LookupMode::Release);
+
+    let id = w.download_suggestion(
+        &found.suggestions[0],
+        Some(vec![domain::Position("2".to_owned())]),
+    );
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(
+        view.summary.rollup.filed, 1,
+        "a per-track download takes one file, not the album"
+    );
+    let filed: Vec<&str> = view
+        .tracks
+        .iter()
+        .filter(|track| track.outcome.is_filed())
+        .map(|track| track.position.0.as_str())
+        .collect();
+    assert_eq!(filed, ["2"]);
+    assert_eq!(
+        view.tracks.len(),
+        3,
+        "the folder's other tracks stay listed"
+    );
+}
+
+#[test]
+fn a_folder_with_a_repeated_position_leaves_no_empty_other_release() {
+    let mut w = World::new();
+    // Two files claim track 1, so the folder cannot become a tracklist. The row must not survive the refusal.
+    w.slskd().add_peer(
+        FakePeer::new("dup")
+            .sharing("Music\\Broadcast\\Tender Buttons\\01 Paper Girl.flac")
+            .sharing("Music\\Broadcast\\Tender Buttons\\01 Microscopic.flac"),
+    );
+    let found = w.lookup("broadcast tender buttons", LookupMode::Release);
+
+    let failure = w.download_suggestion_error(&found.suggestions[0], None);
+
+    assert!(failure.contains("twice"), "the refusal says why: {failure}");
+    assert!(
+        w.list().is_empty(),
+        "a failed download must not leave an empty Other row behind"
+    );
+}
+
+#[test]
+fn downloading_a_linked_release_files_the_track_that_was_asked_for() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    let discogs = release_tracks(
+        3001,
+        "Broadcast - Tender Buttons",
+        &[
+            ("1", "Paper Girl"),
+            ("2", "Microscopic"),
+            ("3", "Black Cat"),
+        ],
+    );
+    w.discogs().add(&discogs);
+    let link = domain::lookup::CatalogLink::release(discogs.fetched);
+
+    let found = w.lookup_linked("broadcast tender buttons", LookupMode::Release, Some(&link));
+
+    assert_eq!(
+        found.suggestions[0].covered,
+        Some(3),
+        "the linked tracklist says the folder is complete"
+    );
+    assert_eq!(found.suggestions[0].coverage, Some(vec![true, true, true]));
+    let id = w.download_suggestion(
+        &found.suggestions[0],
+        Some(vec![domain::Position("2".to_owned())]),
+    );
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.scope, Scope::Other, "still a manual pick");
+    assert_eq!(
+        view.discogs,
+        Some(domain::DiscogsId(3001)),
+        "the pick carries the catalog it was linked to"
+    );
+    assert_eq!(view.summary.title, "Tender Buttons");
+    assert_eq!(
+        view.tracks.len(),
+        3,
+        "the catalog's tracklist, not the file names"
+    );
+    assert_eq!(view.tracks[1].title, "Microscopic");
+    assert_eq!(view.summary.rollup.filed, 1);
+}
+
+#[test]
+fn a_lookup_fills_in_while_the_search_is_still_open() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    // Three polls: enough that "only at the end" would show up as a single report.
+    w.slskd().set_polls_to_finish(3);
+
+    let (found, partials) =
+        w.lookup_with_partial("broadcast tender buttons", LookupMode::Release, None);
+
+    assert!(
+        partials.len() >= 2,
+        "the page paints the search before it settles: {} reports",
+        partials.len()
+    );
+    assert!(
+        partials
+            .iter()
+            .all(|partial| partial.suggestions.len() == 1),
+        "every poll shows the answers that have arrived"
+    );
+    assert_eq!(found.suggestions.len(), 1);
 }

@@ -18,6 +18,8 @@ use dss_core::settings::{Folders, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::transfer::tick as transfer_monitor_tick;
 use dss_core::volumes::{FakeVolumes, SharedVolumes};
+
+mod manual;
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
 use rusqlite::OptionalExtension as _;
@@ -57,6 +59,8 @@ pub struct World {
     pub(crate) seen: Vec<Notice>,
     pub(crate) timeline: Timeline,
     pub(crate) folder_roots: TempDir,
+    /// The lookup currently on the page: what a download names (P6).
+    pub(crate) last_search: Option<u32>,
 }
 
 impl Default for World {
@@ -166,6 +170,7 @@ impl World {
             seen: Vec::new(),
             timeline: Timeline::new(START),
             folder_roots,
+            last_search: None,
         }
     }
 
@@ -285,126 +290,6 @@ impl World {
 
     pub fn user(&mut self) -> User<'_> {
         User::new(self)
-    }
-
-    /// P6's manual search: the typed words go to Soulseek, and what comes back is ranked by the shared engine.
-    ///
-    /// The lookup waits on the app's clock while slskd finishes, and a `ManualClock` only moves when told. Rather
-    /// than sleeping, the lookup future is polled in a loop that advances the clock one second per turn: the same
-    /// wait the app performs, resolved deterministically.
-    pub fn lookup(
-        &mut self,
-        words: &str,
-        mode: domain::lookup::LookupMode,
-    ) -> domain::lookup::Lookup {
-        let found = self.block_on_lookup(words, mode).expect("a lookup");
-        self.timeline.record(
-            self.now(),
-            "user",
-            format!(
-                "looked up {words:?} in {mode:?} mode → {} suggestions",
-                found.suggestions.len()
-            ),
-        );
-        found
-    }
-
-    /// A lookup that is expected to fail: the reason, as the page would show it.
-    pub fn lookup_error(&mut self, words: &str, mode: domain::lookup::LookupMode) -> String {
-        let failure = self
-            .block_on_lookup(words, mode)
-            .expect_err("a lookup that should have failed");
-        self.timeline.record(
-            self.now(),
-            "user",
-            format!("lookup {words:?} → refused: {failure}"),
-        );
-        failure
-    }
-
-    /// Picks a lookup's suggestion: it becomes an "Other" release built from the folder's own file names.
-    pub fn pick_suggestion(&mut self, suggestion: &domain::lookup::Suggestion) -> ReleaseId {
-        let tracks = domain::lookup::tracklist_of(&suggestion.files);
-        let before = self.history_rows();
-        let app = self.app.clone();
-        let suggestion = suggestion.clone();
-        let id = self
-            .runtime
-            .block_on(app.pick_suggestion(&suggestion, tracks))
-            .expect("picking a suggestion");
-        self.timeline.record(
-            self.now(),
-            "user",
-            format!(
-                "picked {} from {} → release {}",
-                suggestion.name, suggestion.peer.0, id.0
-            ),
-        );
-        let committed = self.history_rows() > before;
-        self.check_notices(id, committed);
-        id
-    }
-
-    /// A manual search as the user types it: what Discogs matches, through the app's own command path.
-    pub fn search_discogs(&mut self, query: &str) -> Vec<domain::DiscogsMatch> {
-        let found = self
-            .runtime
-            .block_on(self.app.search_discogs(&*self.discogs, query, 10))
-            .expect("manual search");
-        self.timeline.record(
-            self.clock.now(),
-            "user",
-            format!("searched Discogs for {query:?}"),
-        );
-        found
-    }
-
-    /// Picks a Discogs release from the manual search results: it becomes an "Other" release.
-    pub fn keep_manual_release(&mut self, discogs: domain::DiscogsId) -> ReleaseId {
-        let before = self.history_rows();
-        let id = self
-            .runtime
-            .block_on(self.app.keep_manual_release(&*self.discogs, discogs))
-            .expect("keeping a manual release");
-        self.timeline.record(
-            self.clock.now(),
-            "user",
-            format!("kept Discogs release {} as release {}", discogs.0, id.0),
-        );
-        let committed = self.history_rows() > before;
-        self.check_notices(id, committed);
-        self.run_until_idle();
-        id
-    }
-
-    /// "Not the release you meant?": replaces `release` with another Discogs release. Returns the id to open, which is
-    /// `release` itself, or the row the library already held when the pick is one it owns.
-    pub fn repick_manual_release(
-        &mut self,
-        release: ReleaseId,
-        discogs: domain::DiscogsId,
-    ) -> Result<ReleaseId, dss_core::manual::ManualError> {
-        let before = self.history_rows();
-        let result = self.runtime.block_on(self.app.repick_manual_release(
-            &*self.discogs,
-            release,
-            discogs,
-        ));
-        let outcome = match &result {
-            Ok(id) => format!("opened release {}", id.0),
-            Err(error) => format!("refused: {error}"),
-        };
-        self.timeline.record(
-            self.now(),
-            "user",
-            format!(
-                "re-picked Discogs release {} for release {} → {outcome}",
-                discogs.0, release.0
-            ),
-        );
-        let committed = self.history_rows() > before;
-        self.check_notices(release, committed);
-        result
     }
 
     /// Sends one input through `handle` and checks that it announced exactly what it committed.
@@ -822,12 +707,13 @@ impl World {
         &mut self,
         words: &str,
         mode: domain::lookup::LookupMode,
+        catalog: Option<&domain::lookup::CatalogLink>,
     ) -> Result<domain::lookup::Lookup, String> {
         let app = self.app.clone();
         let slskd = Arc::clone(&self.slskd);
         let words = words.to_owned();
         self.runtime
-            .block_on(app.lookup(&*slskd, &words, mode))
+            .block_on(app.lookup(&*slskd, &words, mode, catalog))
             .map_err(|error| error.to_string())
     }
 

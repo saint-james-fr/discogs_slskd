@@ -1,248 +1,335 @@
 <script setup lang="ts">
 /**
- * Manual search (P6): the typed words go to **Soulseek**, and what comes back is ranked by the same engine the
- * collection hunts use. Nothing here involves Discogs until the user wants a catalog to go with the folder — the
- * link is optional and comes later, so this page works with Discogs disconnected.
+ * Manual search (P6): three fields, an optional Discogs link, and what Soulseek answers.
  *
- * The screen is built around one idea from the brainstorm: a manual search answers "what does the network have for
- * these words", which is a question about peers, not about the collection. So there is no Discogs box, no "add to
- * collection", and nothing is written until a suggestion is picked.
+ * Nothing here joins the collection until a Download is pressed, and the download takes the folder the page is
+ * showing — the lookup is stored by the backend, not replayed. Leaving the page and coming back keeps the results
+ * (`manual-store.ts` owns them), which is the difference between a search and a form.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onMounted, ref } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
-import { commands, errorMessage, type LookupDto } from "@/shared/ipc";
+import {
+  commands,
+  errorMessage,
+  events,
+  type CatalogDto,
+  type MatchDto,
+  type SuggestionDto,
+} from "@/shared/ipc";
+import { TIERS } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
-import type { SelectOption } from "@/shared/ui/UiSelect.vue";
-import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
+import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
+import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
-import { canSearch, readStoredMode, type SearchMode, searchWords, storeMode } from "./manual-mode";
+import DiscogsLinkField from "./DiscogsLinkField.vue";
+import ManualResultRow from "./ManualResultRow.vue";
+import { canSearch, catalogLine, matchLine, wordsOf } from "./manual-search";
+import { manualState } from "./manual-store";
 
-const router = useRouter();
-const client = useQueryClient();
+const state = manualState;
+const fields = state.fields;
 
-/** The mode survives a reload; a fresh window starts in release mode. */
-const mode = ref<SearchMode>(readStoredMode(typeof localStorage === "undefined" ? undefined : localStorage));
-const modeOptions: Segment<SearchMode>[] = [
-  { value: "release", label: "Release" },
-  { value: "track", label: "Track" },
-];
-
-const typed = ref("");
-const track = ref("");
-
-const remember = () => {
-  storeMode(typeof localStorage === "undefined" ? undefined : localStorage, mode.value);
-};
-
-/** The words actually sent: in track mode they include the track's title. */
-const words = computed(() => searchWords(typed.value, mode.value, track.value));
-
-const found = ref<LookupDto | null>(null);
-
-const search = useMutation({
-  mutationFn: () => commands.lookupSoulseek(words.value, mode.value),
-  onSuccess: (lookup) => {
-    found.value = lookup;
-  },
-});
-
-/**
- * The answers arrive ranked by completeness and the quality order; the order line says that, and offers the two ways
- * a collector re-reads the same answers without searching again.
- */
-type ResultOrder = "best" | "peer" | "tier";
+/** The answer order the list offers. Best is the engine's, which already means completeness then format. */
+type ResultOrder = "best" | "peer" | "format";
 
 const ORDER_OPTIONS = [
   { value: "best", label: "Best match" },
   { value: "peer", label: "Peer" },
-  { value: "tier", label: "Format" },
+  { value: "format", label: "Format" },
 ] as const satisfies readonly SelectOption<ResultOrder>[];
 
 const order = ref<ResultOrder>("best");
 
-const suggestions = computed(() => {
-  const found = search.data.value;
-  if (!found) {
+const suggestions = computed<SuggestionDto[]>(() => {
+  const found = state.result;
+  if (found === null) {
     return [];
   }
   const ranked = [...found.suggestions];
-  if (order.value === "peer") {
-    return ranked.sort((a, b) => a.peer.localeCompare(b.peer));
+  switch (order.value) {
+    case "peer":
+      return ranked.sort((left, right) => left.peer.localeCompare(right.peer));
+    case "format":
+      return ranked.sort((left, right) => TIERS.indexOf(left.tier) - TIERS.indexOf(right.tier));
+    case "best":
+      return ranked;
+    default: {
+      const unhandled: never = order.value;
+      return unhandled;
+    }
   }
-  if (order.value === "tier") {
-    return ranked.sort((a, b) => a.tier.localeCompare(b.tier));
+});
+
+/** What the chip under the form says. The catalog from the last search wins: it has the tracklist. */
+const linked = computed<{
+  artist: string;
+  title: string;
+  thumbUrl: string | null;
+  line: string;
+  tracks: number | null;
+} | null>(() => {
+  const catalog: CatalogDto | null = state.result?.catalog ?? null;
+  if (catalog !== null) {
+    return {
+      artist: catalog.artist,
+      title: catalog.title,
+      thumbUrl: catalog.thumbUrl,
+      line: catalogLine(catalog),
+      tracks: catalog.tracks.length,
+    };
   }
-  return ranked;
+  if (state.linked === null) {
+    return null;
+  }
+  const match: MatchDto = state.linked;
+  return {
+    artist: match.artist,
+    title: match.title,
+    thumbUrl: match.thumbUrl,
+    line: matchLine(match),
+    tracks: null,
+  };
 });
 
-const searchError = computed(() => {
-  const failure = search.error.value;
-  return failure ? errorMessage(failure) : undefined;
-});
+const waitingForFirstResult = computed(
+  () => state.searching && (state.result?.suggestions.length ?? 0) === 0,
+);
 
-/** Picking runs the search again on the other side, so this is a few seconds of "asking Soulseek" too. */
-const keep = useMutation({
-  mutationFn: (rank: number) => commands.pickSuggestion(words.value, mode.value, rank),
-  onSuccess: async (id) => {
-    await client.invalidateQueries();
-    await router.push({ name: "release", params: { id } });
-  },
-});
+const noResults = computed(
+  () => state.result !== null && !state.searching && state.result.suggestions.length === 0,
+);
 
-const keepError = computed(() => {
-  const failure = keep.error.value;
-  return failure ? errorMessage(failure) : undefined;
-});
-
-/** Earlier picks are "Other" releases, so nothing else lists them (13.4). */
-const recent = useQuery({
-  queryKey: ["manual-recent"] as const,
-  queryFn: () => commands.recentManualSearches(),
-});
-
-const tone = (check: string): PillTone => {
-  switch (check) {
-    case "clean":
-      return "ok";
-    case "unverified":
-      return "warn";
-    default:
-      return "bad";
+/** Editing any field means the search on screen is no longer what the fields say: drop it, link and all. */
+const edited = () => {
+  state.linked = null;
+  state.error = "";
+  state.statusLine = "";
+  if (state.result !== null) {
+    state.result = null;
+    state.downloads = {};
+    state.expanded = null;
   }
 };
 
-const checkWord = (check: string): string => {
-  switch (check) {
-    case "clean":
-      return "Sound";
-    case "unverified":
-      return "Unchecked";
-    default:
-      return "Suspect";
+/** Picking a Discogs hit: the fields become its credit, and the next search is judged against its tracklist. */
+const link = (match: MatchDto) => {
+  state.linked = match;
+  fields.artist = match.artist;
+  fields.title = match.title;
+  state.result = null;
+  state.downloads = {};
+  state.expanded = null;
+  state.error = "";
+};
+
+const unlink = () => {
+  state.linked = null;
+  // Results judged against the catalog cannot be read without it: coverage would lose its reference tracklist.
+  state.result = null;
+  state.downloads = {};
+  state.expanded = null;
+};
+
+const newRequest = (): string =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+const run = async () => {
+  if (!canSearch(fields) || state.searching) {
+    return;
+  }
+  const request = newRequest();
+  state.requestId = request;
+  state.searching = true;
+  state.error = "";
+  state.statusLine = "";
+  state.result = null;
+  state.downloads = {};
+  state.expanded = null;
+  try {
+    const found = await commands.lookupSoulseek(
+      request,
+      fields.artist,
+      fields.title,
+      fields.track,
+      state.linked?.discogs ?? null,
+    );
+    if (state.requestId === request) {
+      state.result = found;
+    }
+  } catch (failure) {
+    if (state.requestId === request) {
+      state.error = errorMessage(failure);
+    }
+  } finally {
+    if (state.requestId === request) {
+      state.searching = false;
+    }
   }
 };
 
-onMounted(() => {
-  void recent.refetch();
+const download = async (suggestion: SuggestionDto, positions: string[] | null) => {
+  const found = state.result;
+  if (found === null || found.searchId === 0) {
+    return;
+  }
+  if (state.downloads[suggestion.rank]?.status === "starting") {
+    return;
+  }
+  state.downloads[suggestion.rank] = { status: "starting" };
+  try {
+    const release = await commands.downloadSuggestion(found.searchId, suggestion.rank, positions);
+    state.downloads[suggestion.rank] = { status: "started", release };
+    state.statusLine =
+      positions === null
+        ? `Download started for ${suggestion.name}.`
+        : `Download started for one track of ${suggestion.name}.`;
+  } catch (failure) {
+    state.downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
+  }
+};
+
+const toggle = (suggestion: SuggestionDto) => {
+  state.expanded = state.expanded === suggestion.rank ? null : suggestion.rank;
+};
+
+// The search fills in while it runs: each poll's answers are the same shape as the final ones, so the list grows
+// instead of a bar spinning over nothing.
+let stopListening: (() => void) | undefined;
+let unmounted = false;
+
+onMounted(async () => {
+  const unlisten = await events.lookupProgress.listen(({ payload }) => {
+    if (payload.requestId !== state.requestId) {
+      return;
+    }
+    state.result = {
+      searchId: state.result?.searchId ?? 0,
+      query: state.result?.query ?? wordsOf(state.fields),
+      catalog: payload.catalog,
+      suggestions: payload.suggestions,
+      hidden: payload.hidden,
+    };
+  });
+  if (unmounted) {
+    unlisten();
+  } else {
+    stopListening = unlisten;
+  }
+});
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  stopListening?.();
 });
 </script>
 
 <template>
   <section class="manual" aria-labelledby="manual-title">
     <UiPageHeader title="Manual search" title-id="manual-title" />
-    <p class="note">
-      Ask the network for something. Nothing found here joins your collection until you pick it.
-    </p>
-    <form class="form" @submit.prevent="search.mutate()">
-      <UiSegmentedControl
-        v-model="mode"
-        label="Search mode"
-        :options="modeOptions"
-        @update:model-value="remember"
-      />
+
+    <form class="form" @submit.prevent="run">
       <UiTextField
-        v-model="typed"
-        class="words"
-        label="Artist and title"
+        :model-value="fields.artist"
+        class="artist"
+        label="Artist"
+        hide-label
+        placeholder="Artist"
         size="sm"
-        placeholder="Broadcast Tender Buttons"
+        @update:model-value="
+          (value: string) => {
+            fields.artist = value;
+            edited();
+          }
+        "
+      />
+      <DiscogsLinkField
+        v-model="fields.title"
+        class="title"
+        :artist="fields.artist"
+        :selected="state.linked"
+        :disabled="state.searching"
+        @update:model-value="
+          (value: string) => {
+            fields.title = value;
+            edited();
+          }
+        "
+        @select="link"
       />
       <UiTextField
-        v-if="mode === 'track'"
-        v-model="track"
+        :model-value="fields.track"
         class="track"
         label="Track"
+        hide-label
+        placeholder="Track (optional)"
         size="sm"
-        placeholder="Paper Girl"
+        @update:model-value="
+          (value: string) => {
+            fields.track = value;
+            edited();
+          }
+        "
       />
       <UiButton
         type="submit"
         size="sm"
         variant="primary"
         icon="search"
-        :busy="search.isPending.value"
-        :disabled="!canSearch(typed, mode, track)"
-        >Search Soulseek</UiButton
+        :busy="state.searching"
+        :disabled="!canSearch(fields) || state.searching"
       >
+        Search
+      </UiButton>
     </form>
-    <p class="note">
-      {{
-        mode === "release"
-          ? "Release mode groups answers by folder"
-          : "Track mode finds one file, even inside an album"
-      }}
-      — ranked by completeness, then your format order, with a size check on every file.
-    </p>
-    <p v-if="searchError" role="alert">{{ searchError }}</p>
-    <p v-if="keepError" role="alert">{{ keepError }}</p>
 
-    <template v-if="found">
-      <p class="note" role="status">
-        {{ found.suggestions.length }}
-        {{ found.suggestions.length === 1 ? "answer" : "answers" }} for “{{ found.query }}”
-        <template v-if="found.hidden > 0"> · {{ found.hidden }} hidden by the size check </template>
-      </p>
-      <UiSortControl
-        v-model="order"
-        label="Sort by"
-        :options="ORDER_OPTIONS"
-        :count="suggestions.length"
-        count-word="answers"
-      />
+    <div v-if="linked" class="linked">
+      <UiCover :url="linked.thumbUrl" size="sm" />
+      <span class="linked-main">
+        <span class="linked-name">{{ linked.artist }} — {{ linked.title }}</span>
+        <span v-if="linked.line || linked.tracks !== null" class="linked-meta">
+          {{ linked.line }}
+          <template v-if="linked.tracks !== null"> · {{ linked.tracks }} tracks</template>
+        </span>
+      </span>
+      <UiIconButton icon="x" label="Remove the Discogs link" size="sm" @click="unlink" />
+    </div>
+
+    <UiVisuallyHidden>
+      <span role="status">{{ state.statusLine }}</span>
+    </UiVisuallyHidden>
+
+    <UiProgress v-if="waitingForFirstResult" />
+    <p v-if="state.error" class="error" role="alert">{{ state.error }}</p>
+
+    <template v-if="state.result !== null">
+      <UiSortControl v-if="suggestions.length > 1" v-model="order" label="Sort by" :options="ORDER_OPTIONS" />
       <UiEmptyState
-        v-if="suggestions.length === 0"
+        v-if="noResults"
         icon="search"
         title="Nothing found"
-        body="Try fewer words, or the artist's name on its own."
+        body="Try fewer words — the artist alone, or the release title without the track."
       />
       <ul v-else class="results" aria-label="Soulseek results">
-        <li
+        <ManualResultRow
           v-for="suggestion in suggestions"
-          :key="`${suggestion.peer}-${suggestion.directory}-${String(suggestion.rank)}`"
-        >
-          <span class="rank">#{{ suggestion.rank }}</span>
-          <span class="rec">
-            <span class="rec-title">{{ suggestion.name }}</span>
-            <span class="rec-meta">
-              {{ suggestion.peer }} · {{ suggestion.files }} files ·
-              {{ suggestion.tier.toUpperCase().replace("_", " ") }}
-              <template v-if="suggestion.incomplete"> · may be short</template>
-              <template v-if="suggestion.flaggedFiles > 0">
-                · {{ suggestion.flaggedFiles }} flagged
-              </template>
-            </span>
-          </span>
-          <UiPill :tone="tone(suggestion.check)">{{ checkWord(suggestion.check) }}</UiPill>
-          <UiButton
-            size="sm"
-            :busy="keep.isPending.value"
-            :disabled="keep.isPending.value"
-            @click="keep.mutate(suggestion.rank)"
-            >This one</UiButton
-          >
-        </li>
-      </ul>
-    </template>
-
-    <template v-if="(recent.data.value?.length ?? 0) > 0">
-      <h2 id="earlier-title">Earlier searches</h2>
-      <ul class="results" aria-labelledby="earlier-title">
-        <li v-for="entry in recent.data.value" :key="entry.release">
-          <span class="rank" aria-hidden="true" />
-          <span class="rec">
-            <RouterLink class="rec-title" :to="{ name: 'release', params: { id: entry.release } }"
-              ><strong>{{ entry.artist }}</strong> — {{ entry.title }}</RouterLink
-            >
-            <span v-if="entry.query" class="rec-meta">searched “{{ entry.query }}”</span>
-          </span>
-        </li>
+          :key="suggestion.rank"
+          :suggestion="suggestion"
+          :catalog="state.result.catalog"
+          :expanded="state.expanded === suggestion.rank"
+          :download="state.downloads[suggestion.rank]"
+          :searching="state.searching"
+          @toggle="toggle(suggestion)"
+          @download="(positions) => download(suggestion, positions)"
+        />
       </ul>
     </template>
   </section>
@@ -255,82 +342,73 @@ onMounted(() => {
   align-content: start;
 }
 
-/* One row, like every other filter line: mode, words, track, search. Narrowing scrolls rather than stacking. */
+/* One line when there is room, two when there is not: artist, release, track, then the action. No overflow
+   container, because the release field's Discogs list has to escape the bar rather than be clipped by it. */
 .form {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .form > * {
   flex: 0 0 auto;
 }
 
-/* The words take the line's spare width, so the Search button ends at the right edge instead of stopping short in
-   the middle of the page. */
-.words {
-  flex: 1 1 240px;
-}
-
-.track {
+.artist {
   flex: 1 1 160px;
 }
 
-.note {
-  margin: 0;
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-2);
+.title {
+  flex: 1.4 1 220px;
 }
 
-.results {
-  display: grid;
-  gap: var(--space-2xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.track {
+  flex: 1 1 150px;
 }
 
-.results li {
-  display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) 6rem 6rem;
+.linked {
+  display: flex;
   align-items: center;
-  gap: var(--space-md);
-  min-height: var(--size-row);
-  padding-block: var(--space-xs);
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border: var(--border-hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-panel);
 }
 
-.results li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-
-.rank {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-  font-variant-numeric: tabular-nums;
-}
-
-.rec {
+.linked-main {
   display: grid;
   gap: var(--space-2xs);
   min-width: 0;
 }
 
-.rec-title,
-.rec-meta {
+.linked-name,
+.linked-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.rec-title {
-  color: inherit;
+.linked-name {
+  font-weight: var(--font-weight-medium);
 }
 
-.rec-meta {
-  font-size: var(--font-size-callout);
+.linked-meta {
   color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-bad);
+  font-size: var(--font-size-callout);
+}
+
+.results {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 </style>

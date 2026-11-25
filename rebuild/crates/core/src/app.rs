@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use domain::ReleaseId;
 use domain::schedule::Zone;
@@ -46,6 +47,9 @@ pub struct App {
     engine_paused: watch::Sender<bool>,
     /// The machine's local calendar: the automation window reads it (S11).
     zone: Arc<dyn Zone>,
+    /// Manual searches whose results the page can still download from (P6). Memory only: the answers to a question
+    /// are worth keeping while the user reads them, not across a restart.
+    manual: Arc<Mutex<crate::manual::ManualSearches>>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -102,6 +106,7 @@ impl App {
             engine_settings: watch::Sender::new(0),
             engine_paused: watch::Sender::new(false),
             zone: Arc::new(crate::schedule::SystemZone),
+            manual: Arc::new(Mutex::new(crate::manual::ManualSearches::default())),
         }
     }
 
@@ -132,6 +137,11 @@ impl App {
 
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
+    }
+
+    /// The manual-lookup cache. `manual` owns the locking rules; this only hands out the shared cell.
+    pub(crate) fn manual_cache(&self) -> &Arc<Mutex<crate::manual::ManualSearches>> {
+        &self.manual
     }
 
     /// The Discogs token, read from the keychain now: a token changed in Settings applies to the next call.

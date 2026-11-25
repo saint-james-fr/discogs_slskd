@@ -35,7 +35,8 @@ pub use input::{
     PickedFolder, SearchTarget,
 };
 pub use lookup::{
-    GuessTrack, Lookup, LookupMode, Suggestion, guess_credit, lookup, lookup_query, tracklist_of,
+    CatalogLink, GuessTrack, Lookup, LookupMode, Suggestion, guess_credit, lookup, lookup_query,
+    tracklist_of,
 };
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};

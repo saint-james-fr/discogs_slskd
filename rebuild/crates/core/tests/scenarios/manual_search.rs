@@ -160,7 +160,9 @@ fn repicking_a_release_the_library_holds_points_at_that_row() {
         dss_core::manual::ManualError::NoToken
         | dss_core::manual::ManualError::Discogs(_)
         | dss_core::manual::ManualError::Store(_)
-        | dss_core::manual::ManualError::Release(_) => {
+        | dss_core::manual::ManualError::Release(_)
+        | dss_core::manual::ManualError::UnknownSearch
+        | dss_core::manual::ManualError::UnknownSuggestion => {
             panic!("expected the already-held answer, got {error}")
         }
     }

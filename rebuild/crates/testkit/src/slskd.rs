@@ -176,8 +176,8 @@ impl Connect for FakeConnect {
     }
 }
 
-/// slskd as a map of searches over scripted peers. A search finishes after `polls_to_finish` polls unless held,
-/// and has no responses before it finishes or is stopped, as slskd.
+/// slskd as a map of searches over scripted peers. A search finishes after `polls_to_finish` polls unless held;
+/// like slskd, its responses are readable while it runs, which is what lets a page fill in before it settles.
 #[derive(Debug)]
 pub struct FakeSlskd {
     state: Mutex<FakeSlskdState>,
@@ -555,8 +555,8 @@ impl Slskd for FakeSlskd {
         let mut state = self.begin(request)?;
         let search = state.search(id)?;
         Ok(match search.ended {
-            None | Some("Completed, Errored") => Vec::new(),
-            Some(_) => search
+            Some("Completed, Errored") => Vec::new(),
+            _ => search
                 .answers
                 .iter()
                 .take(search.response_limit)

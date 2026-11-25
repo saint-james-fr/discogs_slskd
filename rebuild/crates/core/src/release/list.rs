@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use domain::{History, Position, ReleaseId, ReleaseStatus, Scope};
+use domain::{Position, ReleaseId, ReleaseStatus, Scope};
 use rusqlite::{Connection, ToSql};
 
 use super::columns::{from_i64, scope_from_sql, scope_to_sql, status_from_sql, status_to_sql};
@@ -315,74 +315,6 @@ pub fn auto_scoped(
             })
         })
         .collect()
-}
-
-/// One earlier manual search: the "Other" release it created, and the words that found it when the timeline has them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentManual {
-    pub release: ReleaseId,
-    pub artist: String,
-    pub title: String,
-    pub query: Option<String>,
-}
-
-/// Releases outside the collection, newest first: nothing else lists them, so the manual search page is the only way
-/// back to one (13.4).
-pub fn recent_manual(conn: &Connection, limit: u32) -> Result<Vec<RecentManual>, StoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT r.id, r.artist, r.title,
-                (SELECT h.entry FROM release_history h
-                 WHERE h.release_id = r.id AND h.entry LIKE '%\"searched\"%'
-                 ORDER BY h.at DESC LIMIT 1)
-         FROM releases r
-         WHERE r.scope = 'other'
-         ORDER BY r.id DESC
-         LIMIT ?1",
-    )?;
-    let rows = statement
-        .query_map([i64::from(limit)], |row| {
-            Ok((
-                ReleaseId(row.get(0)?),
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows
-        .into_iter()
-        .map(|(release, artist, title, entry)| RecentManual {
-            release,
-            artist,
-            title,
-            query: entry.and_then(|entry| search_query(&entry)),
-        })
-        .collect())
-}
-
-/// The query out of a stored `Searched` history entry, when that is what the entry is.
-fn search_query(entry: &str) -> Option<String> {
-    let searched: History = serde_json::from_str(entry).ok()?;
-    match searched {
-        History::Searched { query, .. } => Some(query),
-        // Every other entry is not a search; listed so a new history variant has to answer here.
-        History::Listed { .. }
-        | History::TracklistFetched { .. }
-        | History::CatalogChanged
-        | History::TrackWantedChanged { .. }
-        | History::HuntStarted
-        | History::HuntEnded
-        | History::HuntStopped
-        | History::Skipped
-        | History::DownloadQueued { .. }
-        | History::FailedOver { .. }
-        | History::TrackFiled { .. }
-        | History::SearchForced { .. }
-        | History::RetriesExhausted { .. }
-        | History::TransferFailed { .. }
-        | History::TransfersCancelled
-        | History::Compacted { .. } => None,
-    }
 }
 
 /// Releases counted per scope, status and decade, under the other filters.
