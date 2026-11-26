@@ -418,3 +418,57 @@ fn a_hunting_release_with_no_full_source_gets_one_release_search() {
         .unwrap();
     assert_eq!(count, 1, "one repair search, not one per claim");
 }
+
+#[test]
+fn an_intent_newer_than_the_last_search_gets_one_more_search() {
+    use domain::{LastSearch, ReleaseBuilder, Transfer, TransferState};
+    use rusqlite::OptionalExtension;
+
+    let conn = open_in_memory().unwrap();
+    let mut release = ReleaseBuilder::new(ReleaseId(8))
+        .tracks(&["1"])
+        .hunting(T0)
+        .build()
+        .unwrap();
+    release.last_search = Some(LastSearch {
+        at: Timestamp(T0.0 - 1_000),
+        query: "old".into(),
+        found: 1,
+    });
+    release.download_requested_at = Some(T0);
+    save_release(&conn, None, &release).unwrap();
+
+    let _claimed = claim(&conn, T0, LEASE, Gates::OPEN, Window::ALWAYS_OPEN).unwrap();
+
+    let kind: Option<String> = conn
+        .query_row("SELECT kind FROM jobs WHERE release_id = 8", [], |row| {
+            row.get(0)
+        })
+        .optional()
+        .unwrap();
+    assert_eq!(
+        kind.as_deref(),
+        Some("release_search"),
+        "the intent came after the search that found the sources, so one more may continue the download"
+    );
+
+    // An active transfer means the download is already moving; no search is queued.
+    let conn = open_in_memory().unwrap();
+    let mut moving = release.clone();
+    moving.transfers.push(Transfer {
+        id: "8:1".into(),
+        track: "1".into(),
+        peer: "peer".into(),
+        state: TransferState::Requested,
+    });
+    save_release(&conn, None, &moving).unwrap();
+    let _claimed = claim(&conn, T0, LEASE, Gates::OPEN, Window::ALWAYS_OPEN).unwrap();
+    let count: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM jobs WHERE release_id = 8 AND kind = 'release_search'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0, "nothing to search while a transfer is active");
+}

@@ -370,14 +370,21 @@ fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<usize, 
              'queued', :now, 5
          FROM releases r
          WHERE r.hunt = 'hunting'
-           AND r.last_search_at IS NULL
            AND EXISTS (SELECT 1 FROM tracks t
                        WHERE t.release_id = r.id AND t.wanted = 1 AND t.outcome = 'missing')
-           AND NOT EXISTS (SELECT 1 FROM sources s
-                       WHERE s.release_id = r.id AND s.found_by = 'release_search'
-                         AND s.rejected_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM jobs j
-                       WHERE j.release_id = r.id AND j.kind = 'release_search')",
+                       WHERE j.release_id = r.id AND j.kind = 'release_search')
+           AND (
+               (r.last_search_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM sources s
+                            WHERE s.release_id = r.id AND s.found_by = 'release_search'
+                              AND s.rejected_at IS NULL))
+               OR (r.download_requested_at IS NOT NULL
+                   AND r.download_requested_at > COALESCE(r.last_search_at, 0)
+                   AND NOT EXISTS (SELECT 1 FROM transfers t
+                               WHERE t.release_id = r.id
+                                 AND t.state IN ('requested', 'queued_at_peer', 'in_progress')))
+           )",
         named_params! { ":now": now.0 },
     )?;
     Ok(enqueued)
