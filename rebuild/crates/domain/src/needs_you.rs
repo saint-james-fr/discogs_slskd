@@ -97,10 +97,12 @@ pub fn lanes(
         .filter(|track| track.outcome.is_filed())
         .count();
     // A track already downloading is not waiting on the user: the album is in progress, not incomplete.
-    let downloading = release
-        .tracks
-        .iter()
-        .any(|track| release.active_transfers_for(&track.position).next().is_some());
+    let downloading = release.tracks.iter().any(|track| {
+        release
+            .active_transfers_for(&track.position)
+            .next()
+            .is_some()
+    });
     if filed_count > 0
         && release.tracklist_fetched
         && release.wanted_missing().next().is_some()
@@ -458,7 +460,9 @@ mod tests {
         let entries = lanes(&downloading, &ranked(&downloading, None), false);
 
         assert!(
-            !entries.iter().any(|entry| entry.lane == Lane::IncompleteAlbum),
+            !entries
+                .iter()
+                .any(|entry| entry.lane == Lane::IncompleteAlbum),
             "a running download is work in progress: {entries:?}"
         );
     }
