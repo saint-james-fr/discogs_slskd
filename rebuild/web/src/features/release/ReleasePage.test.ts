@@ -666,6 +666,40 @@ it("re-picks another pressing and reloads the release", async () => {
   });
 });
 
+it("looks up an unlinked Other release as soon as it opens", async () => {
+  const unlinked: ReleaseView = { ...otherView, discogsUrl: null };
+  const searchDiscogs = vi.fn(() => [
+    {
+      discogs: 2001,
+      artist: "Broadcast",
+      title: "Work and Non Work",
+      year: 1997,
+      label: "Warp Records",
+      format: "CD",
+      catalogNumber: null,
+      thumbUrl: null,
+    },
+  ]);
+  const repickManualRelease = vi.fn(() => 7);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => unlinked,
+    searchDiscogs,
+    repickManualRelease,
+  });
+  await renderApp("/release/7");
+
+  // No "Pick another release" click: the page already asked, with the release's own words.
+  expect(await screen.findByRole("heading", { name: "Find this on Discogs" })).toBeTruthy();
+  await waitFor(() => {
+    expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
+  });
+  const alternatives = await screen.findByRole("list", { name: "Other releases" });
+  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+
+  expect(repickManualRelease).toHaveBeenCalledWith({ release: 7, discogsRelease: 2001 });
+});
+
 it("says why a pick that is already in the library was not kept here", async () => {
   const repickManualRelease = vi.fn(() => {
     throw new Error("That release is already in your library (release 3).");

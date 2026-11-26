@@ -343,6 +343,33 @@ const repickError = computed(() => {
   return failure ? errorMessage(failure) : undefined;
 });
 
+/**
+ * An "Other" release that never got a Discogs link gets one attempt at finding it, without waiting to be asked.
+ * The matches are shown, not applied: a single track is often enough to search by but not enough to be sure of the
+ * pressing, and only the user can say "this one".
+ */
+const lookedForDiscogs = ref(false);
+watch(
+  view,
+  (current) => {
+    if (lookedForDiscogs.value || current === undefined) {
+      return;
+    }
+    if (current.release.scope !== "other" || current.discogsUrl !== null) {
+      return;
+    }
+    const words = `${current.release.artist} ${current.release.title}`.trim();
+    if (words.length < 3) {
+      return;
+    }
+    lookedForDiscogs.value = true;
+    picking.value = true;
+    alternativesFor.value = words;
+    searchAlternatives.mutate();
+  },
+  { immediate: true },
+);
+
 /** "Hunt" is the release-level action: one release search, which then fills the gaps with track searches. */
 const huntLine = computed(() => {
   const current = view.value;
@@ -468,13 +495,21 @@ const huntLine = computed(() => {
 
       <template v-if="view.release.scope === 'other'">
         <section class="repick" aria-labelledby="repick-title">
-          <h2 id="repick-title">Not the release you meant?</h2>
-          <p class="note">
+          <h2 id="repick-title">
+            {{ view.discogsUrl ? "Not the release you meant?" : "Find this on Discogs" }}
+          </h2>
+          <p v-if="view.discogsUrl" class="note">
             Search Discogs again and pick another pressing. Tracks you already filed stay filed.
+          </p>
+          <p v-else class="note">
+            This release has no Discogs link yet. The closest matches are below; picking one fills its cover,
+            tracklist and credits, and tracks you already filed stay filed.
           </p>
           <template v-if="!picking">
             <div>
-              <UiButton size="sm" icon="search" @click="openPicker">Pick another release</UiButton>
+              <UiButton size="sm" icon="search" @click="openPicker">{{
+                view.discogsUrl ? "Pick another release" : "Find on Discogs"
+              }}</UiButton>
             </div>
           </template>
           <template v-else>
