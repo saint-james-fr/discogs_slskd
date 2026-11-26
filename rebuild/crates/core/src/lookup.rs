@@ -5,8 +5,14 @@
 //! waiting in front of the screen; a lookup therefore takes a search slot of its own. The alternative — enqueueing it —
 //! would make a manual search appear behind forty queued hunts, which is not what "ask Soulseek now" means.
 //!
-//! `lookup_with` reports the answers that have arrived on each poll, so the page can fill in rather than wait for the
-//! search to settle. A search that never settles still has a deadline, and the last poll's answers are the result.
+//! Two facts about slskd 0.26 shape the wait:
+//!
+//! - **Its responses are only readable once the search finishes.** The search accumulates them in memory and writes
+//!   them to its record at completion, so the list cannot be painted file by file even though the command polls. The
+//!   one live number is the peer count, which the page shows while it waits.
+//! - **The search window is longer than most searches need.** A popular record has its answers within seconds, but
+//!   the window stays open for the full timeout. A search whose answer count has stopped growing is therefore stopped
+//!   early: the page gets its results in a few seconds instead of fifteen, and rare searches still get the full window.
 
 use std::time::Duration;
 
@@ -16,7 +22,7 @@ use tracing::warn;
 
 use crate::App;
 use crate::settings::read_ranking;
-use crate::slskd::{SearchId, SearchRequest, Slskd, SlskdError};
+use crate::slskd::{SearchId, SearchProgress, SearchRequest, Slskd, SlskdError};
 
 /// The same settings a hunt's search uses, so a manual search feels like the rest of the app.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -27,9 +33,46 @@ const POLL: Duration = Duration::from_secs(1);
 const DEADLINE: Duration = Duration::from_secs(45);
 /// After a stop, slskd settles the search a moment later; its answers are complete only then.
 const STOP_SETTLE: Duration = Duration::from_secs(5);
+/// A search is not judged quiet before it has had this long to be heard.
+const WARMUP: Duration = Duration::from_secs(3);
+/// No new answers for this long, and the search is answered as far as the network cares.
+const QUIET: Duration = Duration::from_secs(4);
+/// slskd marks a search complete a moment before it writes the responses; reading the count it just wrote is the
+/// signal to wait for them instead of returning "nothing found".
+const RESPONSE_GRACE: Duration = Duration::from_secs(2);
+const SETTLE_POLL: Duration = Duration::from_millis(250);
 
-/// One poll's answers, handed to a page that paints the search before it settles.
-type PartialAnswers<'a> = &'a mut (dyn FnMut(&[PeerAnswer]) + Send);
+/// What the peers have said so far, independent of whether the answers themselves are readable yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LookupTally {
+    pub peers: u32,
+    pub files: u32,
+}
+
+impl LookupTally {
+    fn of(progress: &SearchProgress) -> Self {
+        Self {
+            peers: progress.responses,
+            files: progress.files,
+        }
+    }
+
+    fn of_answers(answers: &[PeerAnswer]) -> Self {
+        Self {
+            peers: u32::try_from(answers.len()).unwrap_or(u32::MAX),
+            files: u32::try_from(
+                answers
+                    .iter()
+                    .map(|answer| answer.files.len())
+                    .sum::<usize>(),
+            )
+            .unwrap_or(u32::MAX),
+        }
+    }
+}
+
+/// One poll's answers, and what the network has said so far.
+type PartialAnswers<'a> = &'a mut (dyn FnMut(&[PeerAnswer], LookupTally) + Send);
 
 /// Why a lookup could not run.
 #[derive(Debug, thiserror::Error)]
@@ -66,9 +109,8 @@ impl App {
         ))
     }
 
-    /// The same, reporting what the peers have answered so far on every poll. The page paints the first results
-    /// instead of waiting for the search to settle, which is the whole difference between "a progress bar" and "the
-    /// list filling in". The callback runs on the command's task, so it must not await or block.
+    /// The same, reporting on every poll: the peer count always, and the judged answers when slskd exposes them
+    /// before the search ends. The callback runs on the command's task, so it must not await or block.
     pub async fn lookup_with<F>(
         &self,
         slskd: &impl Slskd,
@@ -78,21 +120,17 @@ impl App {
         mut on_partial: F,
     ) -> Result<Lookup, LookupError>
     where
-        F: FnMut(&Lookup) + Send,
+        F: FnMut(&Lookup, LookupTally) + Send,
     {
         let rules: RankRules = self.read(read_ranking).await?;
         if !self.engine_state().is_ready() {
             return Err(LookupError::Engine(self.engine_state().line().detail));
         }
-        let mut report = |answers: &[PeerAnswer]| {
-            on_partial(&lookup(
-                words,
-                mode,
-                answers,
-                rules,
-                MatchRules::default(),
-                catalog,
-            ));
+        let mut report = |answers: &[PeerAnswer], tally: LookupTally| {
+            on_partial(
+                &lookup(words, mode, answers, rules, MatchRules::default(), catalog),
+                tally,
+            );
         };
         let answers = self.ask(slskd, words, Some(&mut report)).await?;
         Ok(lookup(
@@ -134,8 +172,7 @@ impl App {
         answers
     }
 
-    /// slskd has no answers to give while a search runs, so one that outlives its deadline is stopped first. Each
-    /// poll that has answers hands them to `partial`, so a page can show the search filling in.
+    /// Waits for the search to settle, stopping it early once the network has gone quiet, and returns its answers.
     async fn wait_for_answers(
         &self,
         slskd: &impl Slskd,
@@ -143,38 +180,93 @@ impl App {
         mut partial: Option<PartialAnswers<'_>>,
     ) -> Result<Vec<PeerAnswer>, LookupError> {
         let clock = self.clock();
-        let deadline = clock.now().plus(DEADLINE);
-        loop {
+        let started = clock.now();
+        let deadline = started.plus(DEADLINE);
+        let mut last_growth = started;
+        let mut last_peers = 0;
+        let progress = loop {
             let progress = slskd.search(id).await.map_err(LookupError::Search)?;
             if progress.complete {
-                break;
+                break progress;
             }
-            if progress.responses > 0
-                && let Some(report) = partial.as_deref_mut()
-            {
-                // A partial read that fails is not a failed search: the next poll tries again, and the final
-                // responses are the ones that matter.
-                if let Ok(answers) = slskd.responses(id).await {
-                    report(&answers);
-                }
+            if progress.responses > last_peers {
+                last_peers = progress.responses;
+                last_growth = clock.now();
             }
-            if clock.now() >= deadline {
+            if let Some(report) = partial.as_deref_mut() {
+                self.report_partial(slskd, id, &progress, report).await;
+            }
+            let quiet = last_peers > 0
+                && clock.now() >= started.plus(WARMUP)
+                && clock.now() >= last_growth.plus(QUIET);
+            if quiet || clock.now() >= deadline {
                 slskd.stop_search(id).await.map_err(LookupError::Search)?;
-                let settled_by = clock.now().plus(STOP_SETTLE);
-                while clock.now() < settled_by {
-                    let progress = slskd.search(id).await.map_err(LookupError::Search)?;
-                    if progress.complete {
-                        break;
-                    }
-                    clock.sleep_until(clock.now().plus(POLL)).await;
-                }
-                break;
+                break self.wait_until_complete(slskd, id).await?;
+            }
+            clock.sleep_until(clock.now().plus(POLL)).await;
+        };
+        let answers = self.settled_answers(slskd, id, &progress).await?;
+        if let Some(report) = partial {
+            report(&answers, LookupTally::of_answers(&answers));
+        }
+        Ok(answers)
+    }
+
+    /// Mid-search answers, for slskd versions that expose them. On 0.26 the count is the only live number.
+    async fn report_partial<F>(
+        &self,
+        slskd: &impl Slskd,
+        id: &SearchId,
+        progress: &SearchProgress,
+        callback: &mut F,
+    ) where
+        F: FnMut(&[PeerAnswer], LookupTally) + Send + ?Sized,
+    {
+        let answers = if progress.responses > 0 {
+            // A partial read that fails is not a failed search: the next poll tries again, and the final responses
+            // are the ones that matter.
+            slskd.responses(id).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        callback(&answers, LookupTally::of(progress));
+    }
+
+    /// After a stop, slskd settles the search a moment later. Returns the last state it saw.
+    async fn wait_until_complete(
+        &self,
+        slskd: &impl Slskd,
+        id: &SearchId,
+    ) -> Result<SearchProgress, LookupError> {
+        let clock = self.clock();
+        let settled_by = clock.now().plus(STOP_SETTLE);
+        loop {
+            let progress = slskd.search(id).await.map_err(LookupError::Search)?;
+            if progress.complete || clock.now() >= settled_by {
+                return Ok(progress);
             }
             clock.sleep_until(clock.now().plus(POLL)).await;
         }
-        let answers = slskd.responses(id).await.map_err(LookupError::Search)?;
-        if let Some(report) = partial {
-            report(&answers);
+    }
+
+    /// The answers, waiting out slskd's short gap between "complete" and the responses being written. A search that
+    /// really got no answers is returned at once.
+    async fn settled_answers(
+        &self,
+        slskd: &impl Slskd,
+        id: &SearchId,
+        progress: &SearchProgress,
+    ) -> Result<Vec<PeerAnswer>, LookupError> {
+        let first = slskd.responses(id).await.map_err(LookupError::Search)?;
+        if !first.is_empty() || progress.responses == 0 {
+            return Ok(first);
+        }
+        let clock = self.clock();
+        let deadline = clock.now().plus(RESPONSE_GRACE);
+        let mut answers = first;
+        while answers.is_empty() && clock.now() < deadline {
+            clock.sleep_until(clock.now().plus(SETTLE_POLL)).await;
+            answers = slskd.responses(id).await.map_err(LookupError::Search)?;
         }
         Ok(answers)
     }

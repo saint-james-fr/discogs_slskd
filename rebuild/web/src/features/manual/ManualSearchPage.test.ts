@@ -49,6 +49,8 @@ const lookup = (overrides: Partial<LookupDto> = {}): LookupDto => ({
   catalog: null,
   suggestions: [suggestion()],
   hidden: 0,
+  peers: 1,
+  files: 9,
   ...overrides,
 });
 
@@ -74,7 +76,7 @@ const deferred = <T>() => {
 
 const search = async () => {
   await userEvent.type(await screen.findByRole("textbox", { name: "Artist" }), "Broadcast");
-  await userEvent.type(screen.getByRole("searchbox", { name: "Release title" }), "Tender Buttons");
+  await userEvent.type(screen.getByRole("textbox", { name: "Release title" }), "Tender Buttons");
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
 };
 
@@ -152,13 +154,15 @@ it("expands a folder to its tracklist and takes one track from it", async () => 
 
   const results = await screen.findByRole("list", { name: "Soulseek results" });
   expect(within(results).getByText("2 of 3 tracks")).toBeTruthy();
+  expect(within(results).getByRole("img", { name: "1 track missing" })).toBeTruthy();
 
   await userEvent.click(within(results).getByRole("button", { name: "Show the tracklist" }));
 
   expect(within(results).getByText("Paper Girl")).toBeTruthy();
   expect(within(results).getByText("Black Cat")).toBeTruthy();
-  expect(within(results).getAllByText("Found").length).toBe(2);
-  expect(within(results).getByText("Missing")).toBeTruthy();
+  expect(within(results).getAllByRole("img", { name: "Found in this folder" }).length).toBe(2);
+  expect(within(results).getByRole("img", { name: "Missing from this folder" })).toBeTruthy();
+  expect(within(results).queryByRole("button", { name: "Download all tracks" })).toBeNull();
 
   await userEvent.click(within(results).getByRole("button", { name: "Download Microscopic" }));
 
@@ -234,7 +238,7 @@ it("links a Discogs release from the autocomplete and searches against its track
   await renderApp("/search");
 
   await userEvent.type(await screen.findByRole("textbox", { name: "Artist" }), "Broadcast");
-  await userEvent.type(screen.getByRole("searchbox", { name: "Release title" }), "Tender");
+  await userEvent.type(screen.getByRole("textbox", { name: "Release title" }), "Tender");
 
   const hits = await screen.findByRole("listbox", { name: "Discogs releases" });
   await userEvent.click(within(hits).getByRole("option", { name: /Broadcast — Tender Buttons/ }));
@@ -275,4 +279,91 @@ it("says nothing found without the internal size-check count", async () => {
 
   expect(await screen.findByRole("heading", { name: "Nothing found" })).toBeTruthy();
   expect(screen.queryByText(/hidden by the size check/)).toBeNull();
+});
+
+it("marks a complete folder with a quiet check, not a pill", async () => {
+  mockApp({
+    lookupSoulseek: () =>
+      lookup({
+        catalog: catalog(),
+        suggestions: [suggestion({ covered: 3, coverage: [true, true, true] })],
+      }),
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  expect(within(results).getByText("3 of 3 tracks")).toBeTruthy();
+  expect(within(results).getByRole("img", { name: "All tracks present" })).toBeTruthy();
+  expect(within(results).queryByText("Sound")).toBeNull();
+});
+
+it("opens the tracklist from anywhere on the row, not just the chevron", async () => {
+  mockApp({
+    lookupSoulseek: () =>
+      lookup({
+        catalog: catalog(),
+        suggestions: [suggestion({ covered: 3, coverage: [true, true, true] })],
+      }),
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  const [row] = within(results).getAllByRole("listitem");
+  if (row === undefined) {
+    throw new Error("expected a result row");
+  }
+  await userEvent.click(within(row).getByText("flac-full"));
+
+  expect(await within(results).findByText("Paper Girl")).toBeTruthy();
+});
+
+it("has no cross on the Discogs card: editing or Clear is the way out", async () => {
+  mockApp({ searchDiscogs: () => [match()] });
+  await renderApp("/search");
+
+  await userEvent.type(await screen.findByRole("textbox", { name: "Artist" }), "Broadcast");
+  await userEvent.type(screen.getByRole("textbox", { name: "Release title" }), "Tender");
+  const hits = await screen.findByRole("listbox", { name: "Discogs releases" });
+  await userEvent.click(within(hits).getByRole("option", { name: /Broadcast — Tender Buttons/ }));
+
+  expect(screen.getByText(/Broadcast — Tender Buttons/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove the Discogs link" })).toBeNull();
+});
+
+it("clears the fields and the results from the page title", async () => {
+  mockApp({ lookupSoulseek: () => lookup() });
+  await renderApp("/search");
+
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  await search();
+  await screen.findByRole("list", { name: "Soulseek results" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Artist" }).value).toBe("");
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Release title" }).value).toBe("");
+  expect(screen.queryByRole("list", { name: "Soulseek results" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+});
+
+it("says when Soulseek did not answer at all", async () => {
+  mockApp({
+    lookupSoulseek: () => lookup({ suggestions: [], peers: 0, files: 0 }),
+  });
+  await renderApp("/search");
+  await search();
+
+  expect(await screen.findByText(/Soulseek didn't answer/)).toBeTruthy();
+});
+
+it("says when peers answered but none held a matching folder", async () => {
+  mockApp({
+    lookupSoulseek: () => lookup({ suggestions: [], peers: 7, files: 420 }),
+  });
+  await renderApp("/search");
+  await search();
+
+  expect(await screen.findByText(/7 peers answered, but none held a folder/)).toBeTruthy();
 });

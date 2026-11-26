@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useId } from "vue";
 
+import type { IconName } from "./icons";
 import { useSplitAttrs } from "./split-attrs";
 import UiIcon from "./UiIcon.vue";
 import UiVisuallyHidden from "./UiVisuallyHidden.vue";
@@ -9,11 +10,14 @@ const {
   type = "text",
   size = "md",
   error,
+  icon,
 } = defineProps<{
   label: string;
   /** Keeps the label for screen readers but doesn't show it, for a field whose purpose is obvious (search). */
   hideLabel?: boolean;
   type?: "text" | "search" | "password" | "time";
+  /** A leading glyph that says what the field is for. Defaults to the magnifier on a search field. */
+  icon?: IconName;
   size?: "sm" | "md";
   placeholder?: string | undefined;
   error?: string | undefined;
@@ -35,12 +39,18 @@ const errorId = `${id}-error`;
       <template v-else>{{ label }}</template>
     </label>
     <div class="control">
-      <UiIcon v-if="type === 'search'" class="leading" name="search" size="sm" />
+      <UiIcon
+        v-if="icon !== undefined || type === 'search'"
+        class="leading"
+        :name="icon ?? 'search'"
+        size="sm"
+      />
       <input
         v-bind="control"
         :id="id"
         v-model="model"
         class="input"
+        :data-leading="icon !== undefined || type === 'search' ? 'true' : undefined"
         :type="type"
         :placeholder="placeholder"
         :aria-invalid="error ? 'true' : undefined"
@@ -100,7 +110,7 @@ const errorId = `${id}-error`;
   box-shadow: var(--shadow-focus);
 }
 
-.input[type="search"] {
+.input[data-leading] {
   padding-inline-start: calc(var(--space-md) + var(--size-icon-sm) + var(--space-sm));
 }
 

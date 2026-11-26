@@ -66,3 +66,13 @@ it("passes input attributes to the input and placement to the wrapper", () => {
   expect(wrapper.dataset.size).toBe("sm");
   expect(wrapper.classList.contains("grow")).toBe(true);
 });
+
+it("draws a leading glyph that says what a text field is for", () => {
+  render(UiTextField, {
+    props: { label: "Artist", icon: "user", modelValue: "" },
+  });
+
+  const field = screen.getByLabelText("Artist");
+  expect(field.getAttribute("data-leading")).toBe("true");
+  expect(field.parentElement?.querySelector("svg")).not.toBeNull();
+});

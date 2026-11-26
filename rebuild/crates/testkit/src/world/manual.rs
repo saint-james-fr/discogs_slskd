@@ -4,6 +4,7 @@ use std::time::Duration;
 use domain::ReleaseId;
 use dss_core::Notice;
 use dss_core::clock::Clock;
+use dss_core::lookup::LookupTally;
 
 use super::World;
 
@@ -30,7 +31,10 @@ impl World {
         words: &str,
         mode: domain::lookup::LookupMode,
         catalog: Option<domain::lookup::CatalogLink>,
-    ) -> (domain::lookup::Lookup, Vec<domain::lookup::Lookup>) {
+    ) -> (
+        domain::lookup::Lookup,
+        Vec<(domain::lookup::Lookup, LookupTally)>,
+    ) {
         let app = self.app.clone();
         let slskd = Arc::clone(&self.slskd);
         let spoken = words.to_owned();
@@ -39,12 +43,18 @@ impl World {
         let worker = app.clone();
         let handle = self.runtime.spawn(async move {
             worker
-                .lookup_with(&*slskd, &spoken, mode, catalog.as_ref(), move |partial| {
-                    reporter
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(partial.clone());
-                })
+                .lookup_with(
+                    &*slskd,
+                    &spoken,
+                    mode,
+                    catalog.as_ref(),
+                    move |partial, tally| {
+                        reporter
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((partial.clone(), tally));
+                    },
+                )
                 .await
         });
         let clock = Arc::clone(&self.clock);

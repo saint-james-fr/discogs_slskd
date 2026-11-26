@@ -20,7 +20,6 @@ import { TIERS } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
-import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
@@ -102,9 +101,46 @@ const waitingForFirstResult = computed(
   () => state.searching && (state.result?.suggestions.length ?? 0) === 0,
 );
 
+/** The only live number slskd gives before a search settles: how many peers have answered. */
+const peersSoFar = computed(() =>
+  state.searching && state.peers > 0
+    ? `${String(state.peers)} ${state.peers === 1 ? "peer has" : "peers have"} answered so far`
+    : undefined,
+);
+
 const noResults = computed(
   () => state.result !== null && !state.searching && state.result.suggestions.length === 0,
 );
+
+const emptyBody = computed(() => {
+  const found = state.result;
+  if (found === null) {
+    return "";
+  }
+  if (found.peers === 0) {
+    return "Soulseek didn't answer. Check the engine on the Soulseek page, then try again.";
+  }
+  return `${String(found.peers)} ${found.peers === 1 ? "peer answered" : "peers answered"}, but none held a folder for these words. Try fewer words, or just the artist.`;
+});
+
+/** Anything worth clearing: typed words, a linked release, or answers on screen. */
+const hasSomething = computed(() => canSearch(fields) || state.linked !== null || state.result !== null);
+
+/** Back to the empty page, and any search still running is ignored when it lands. */
+const clearAll = () => {
+  state.requestId = "";
+  fields.artist = "";
+  fields.title = "";
+  fields.track = "";
+  state.linked = null;
+  state.result = null;
+  state.error = "";
+  state.searching = false;
+  state.expanded = null;
+  state.downloads = {};
+  state.statusLine = "";
+  state.peers = 0;
+};
 
 /** Editing any field means the search on screen is no longer what the fields say: drop it, link and all. */
 const edited = () => {
@@ -129,14 +165,6 @@ const link = (match: MatchDto) => {
   state.error = "";
 };
 
-const unlink = () => {
-  state.linked = null;
-  // Results judged against the catalog cannot be read without it: coverage would lose its reference tracklist.
-  state.result = null;
-  state.downloads = {};
-  state.expanded = null;
-};
-
 const newRequest = (): string =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -154,6 +182,7 @@ const run = async () => {
   state.result = null;
   state.downloads = {};
   state.expanded = null;
+  state.peers = 0;
   try {
     const found = await commands.lookupSoulseek(
       request,
@@ -201,8 +230,8 @@ const toggle = (suggestion: SuggestionDto) => {
   state.expanded = state.expanded === suggestion.rank ? null : suggestion.rank;
 };
 
-// The search fills in while it runs: each poll's answers are the same shape as the final ones, so the list grows
-// instead of a bar spinning over nothing.
+// Each poll of the running search: slskd 0.26 writes its answers only at completion, so in practice this brings the
+// live peer count; a slskd that exposes responses earlier also fills the list in.
 let stopListening: (() => void) | undefined;
 let unmounted = false;
 
@@ -211,12 +240,15 @@ onMounted(async () => {
     if (payload.requestId !== state.requestId) {
       return;
     }
+    state.peers = payload.peers;
     state.result = {
       searchId: state.result?.searchId ?? 0,
       query: state.result?.query ?? wordsOf(state.fields),
       catalog: payload.catalog,
       suggestions: payload.suggestions,
       hidden: payload.hidden,
+      peers: payload.peers,
+      files: payload.files,
     };
   });
   if (unmounted) {
@@ -234,12 +266,17 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="manual" aria-labelledby="manual-title">
-    <UiPageHeader title="Manual search" title-id="manual-title" />
+    <UiPageHeader title="Manual search" title-id="manual-title">
+      <template #actions>
+        <UiButton v-if="hasSomething" variant="plain" size="sm" @click="clearAll">Clear</UiButton>
+      </template>
+    </UiPageHeader>
 
     <form class="form" @submit.prevent="run">
       <UiTextField
         :model-value="fields.artist"
         class="artist"
+        icon="user"
         label="Artist"
         hide-label
         placeholder="Artist"
@@ -268,6 +305,7 @@ onBeforeUnmount(() => {
       <UiTextField
         :model-value="fields.track"
         class="track"
+        icon="music"
         label="Track"
         hide-label
         placeholder="Track (optional)"
@@ -300,24 +338,18 @@ onBeforeUnmount(() => {
           <template v-if="linked.tracks !== null"> · {{ linked.tracks }} tracks</template>
         </span>
       </span>
-      <UiIconButton icon="x" label="Remove the Discogs link" size="sm" @click="unlink" />
     </div>
 
     <UiVisuallyHidden>
       <span role="status">{{ state.statusLine }}</span>
     </UiVisuallyHidden>
 
-    <UiProgress v-if="waitingForFirstResult" />
+    <UiProgress v-if="waitingForFirstResult" :detail="peersSoFar" />
     <p v-if="state.error" class="error" role="alert">{{ state.error }}</p>
 
     <template v-if="state.result !== null">
       <UiSortControl v-if="suggestions.length > 1" v-model="order" label="Sort by" :options="ORDER_OPTIONS" />
-      <UiEmptyState
-        v-if="noResults"
-        icon="search"
-        title="Nothing found"
-        body="Try fewer words — the artist alone, or the release title without the track."
-      />
+      <UiEmptyState v-if="noResults" icon="search" title="Nothing found" :body="emptyBody" />
       <ul v-else class="results" aria-label="Soulseek results">
         <ManualResultRow
           v-for="suggestion in suggestions"

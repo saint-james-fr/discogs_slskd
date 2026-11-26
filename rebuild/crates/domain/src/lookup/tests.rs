@@ -465,6 +465,47 @@ fn a_typed_track_the_pressing_does_not_list_still_uses_the_release_artist() {
 }
 
 #[test]
+fn a_well_known_album_is_found_the_way_peers_actually_name_it() {
+    // The report's search: Michael Jackson — Thriller. A peer folder carries the artist and the album, and the file
+    // names carry apostrophes and punctuation. Free-text matching must still see all three words.
+    let answers = [answer(
+        "peer",
+        vec![
+            flac(
+                "Music\\Michael Jackson\\Thriller\\01 - Wanna Be Startin' Somethin'.flac",
+                362,
+            ),
+            flac(
+                "Music\\Michael Jackson\\Thriller\\02 - Baby Be Mine.flac",
+                260,
+            ),
+            flac(
+                "Music\\Michael Jackson\\Thriller (1982) [FLAC]\\09 - Thriller.flac",
+                358,
+            ),
+        ],
+    )];
+
+    let found = run("Michael Jackson Thriller", LookupMode::Release, &answers);
+
+    assert_eq!(
+        found.suggestions.len(),
+        2,
+        "both folders name the record: {:?}",
+        found.suggestions
+    );
+    assert!(
+        found
+            .suggestions
+            .iter()
+            .all(|suggestion| suggestion.match_score >= 1000),
+        "every word is in each folder"
+    );
+    assert_eq!(found.peers, 1, "and the page can say a peer answered");
+    assert_eq!(found.files, 3);
+}
+
+#[test]
 fn a_linked_release_is_found_by_its_track_names_even_when_the_folder_never_names_it() {
     // The peer files the album as "Music\Broadcast" and numbers the files: no "Tender Buttons" anywhere. The
     // catalog's track names are the evidence, which is what linking buys.

@@ -703,6 +703,9 @@ impl World {
     /// Runs a lookup to completion. The fake finishes its search on the first poll, so the lookup's own wait never
     /// has to resolve: if a scripted peer does hold a search open, the answer is "it never finished", which is what a
     /// test that scripted that wants to see.
+    /// Runs a lookup to completion. The manual clock only moves when told, and a lookup can stop early or wait out
+    /// slskd's gap between "complete" and its answers: the future is polled in a loop that advances the clock one
+    /// second per turn, so the waits resolve deterministically instead of hanging.
     pub(crate) fn block_on_lookup(
         &mut self,
         words: &str,
@@ -711,9 +714,21 @@ impl World {
     ) -> Result<domain::lookup::Lookup, String> {
         let app = self.app.clone();
         let slskd = Arc::clone(&self.slskd);
+        let clock = Arc::clone(&self.clock);
         let words = words.to_owned();
+        let catalog = catalog.cloned();
+        let handle = self
+            .runtime
+            .spawn(async move { app.lookup(&*slskd, &words, mode, catalog.as_ref()).await });
         self.runtime
-            .block_on(app.lookup(&*slskd, &words, mode, catalog))
+            .block_on(async move {
+                while !handle.is_finished() {
+                    clock.advance(Duration::from_secs(1));
+                    tokio::task::yield_now().await;
+                }
+                handle.await
+            })
+            .expect("the lookup task")
             .map_err(|error| error.to_string())
     }
 

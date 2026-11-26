@@ -26,6 +26,8 @@ export type ManualState = {
   downloads: Record<number, DownloadState>;
   /** Announced politely: a download started, from which folder. */
   statusLine: string;
+  /** Peers that have answered the running search. slskd 0.26 exposes no answers mid-search, only this count. */
+  peers: number;
 };
 
 const fresh = (): ManualState => ({
@@ -38,6 +40,7 @@ const fresh = (): ManualState => ({
   expanded: null,
   downloads: {},
   statusLine: "",
+  peers: 0,
 });
 
 export const manualState = reactive<ManualState>(fresh());

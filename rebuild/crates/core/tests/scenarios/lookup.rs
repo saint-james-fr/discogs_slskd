@@ -236,6 +236,15 @@ fn searches_started(w: &World) -> usize {
         .count()
 }
 
+/// How many times the app has asked slskd for a search's state.
+fn search_polls(w: &World) -> usize {
+    w.slskd()
+        .requests()
+        .iter()
+        .filter(|request| request.starts_with("poll "))
+        .count()
+}
+
 #[test]
 fn downloading_a_result_takes_the_folder_the_page_showed_without_searching_again() {
     let mut w = World::new();
@@ -366,8 +375,9 @@ fn downloading_a_linked_release_files_the_track_that_was_asked_for() {
 fn a_lookup_fills_in_while_the_search_is_still_open() {
     let mut w = World::new();
     sharing(&mut w, "flac-full", "flac");
-    // Three polls: enough that "only at the end" would show up as a single report.
+    // Three polls, and answers readable while it runs: the page paints before the search settles.
     w.slskd().set_polls_to_finish(3);
+    w.slskd().expose_responses_while_running();
 
     let (found, partials) =
         w.lookup_with_partial("broadcast tender buttons", LookupMode::Release, None);
@@ -380,8 +390,50 @@ fn a_lookup_fills_in_while_the_search_is_still_open() {
     assert!(
         partials
             .iter()
-            .all(|partial| partial.suggestions.len() == 1),
+            .all(|(partial, tally)| partial.suggestions.len() == 1 && tally.peers == 1),
         "every poll shows the answers that have arrived"
     );
     assert_eq!(found.suggestions.len(), 1);
+}
+
+#[test]
+fn a_lookup_waits_out_the_gap_between_complete_and_its_answers() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    // slskd marks the search complete, then writes the responses a moment later. The lookup must not read the gap
+    // as "nothing found".
+    w.slskd().lag_responses_after_completion(1);
+
+    let found = w.lookup("broadcast tender buttons", LookupMode::Release);
+
+    assert_eq!(
+        found.suggestions.len(),
+        1,
+        "the answer written after the complete flag is still the answer"
+    );
+}
+
+#[test]
+fn a_quiet_search_stops_before_the_whole_window() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    // A window that would stay open for 30 polls; the answer count goes quiet after the first.
+    w.slskd().set_polls_to_finish(30);
+
+    let polls_before = search_polls(&w);
+    let found = w.lookup("broadcast tender buttons", LookupMode::Release);
+    let polls = search_polls(&w) - polls_before;
+
+    assert_eq!(found.suggestions.len(), 1);
+    assert!(
+        polls < 15,
+        "a quiet search is stopped early instead of idling for the 30-poll window: {polls} polls"
+    );
+    assert!(
+        w.slskd()
+            .requests()
+            .iter()
+            .any(|request| request.starts_with("stop ")),
+        "the search was stopped, and its answers read after it settled"
+    );
 }

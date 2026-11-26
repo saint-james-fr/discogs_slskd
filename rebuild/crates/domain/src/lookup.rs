@@ -148,6 +148,10 @@ pub struct Lookup {
     /// Answers whose files were all rejected by the size check, and how many. P6 says these are hidden or ranked
     /// last; hiding them and saying how many keeps the "nothing found" answer honest.
     pub hidden: u32,
+    /// How many peers answered, which is what tells "nobody answered" apart from "nobody matched".
+    pub peers: u32,
+    /// How many files those peers offered, for the empty state's one line.
+    pub files: u32,
     /// The Discogs release the search was linked to, when it was. The link is what turns "how many files" into
     /// "which tracks", and it is what makes a pick carry a catalog.
     pub catalog: Option<CatalogLink>,
@@ -176,6 +180,8 @@ pub fn lookup(
             mode,
             suggestions: Vec::new(),
             hidden: 0,
+            peers: 0,
+            files: 0,
             catalog: catalog.cloned(),
         };
     };
@@ -310,6 +316,14 @@ pub fn lookup(
         mode,
         suggestions,
         hidden,
+        peers: u32::try_from(answers.len()).unwrap_or(u32::MAX),
+        files: u32::try_from(
+            answers
+                .iter()
+                .map(|answer| answer.files.len())
+                .sum::<usize>(),
+        )
+        .unwrap_or(u32::MAX),
         catalog: catalog.cloned(),
     }
 }

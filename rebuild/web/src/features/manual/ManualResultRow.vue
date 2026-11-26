@@ -9,13 +9,14 @@ import UiCover from "@/shared/ui/UiCover.vue";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
+import TrackStateIcon from "./TrackStateIcon.vue";
 import type { DownloadState } from "./manual-store";
 import { checkLabel, coverageOf, durationText } from "./manual-search";
 
 /**
- * One folder Soulseek offered. The row answers the three questions a collector asks before downloading: what it
- * holds, in what quality, and whether it is worth taking — so the tracklist opens inline instead of being a separate
- * page, and one track can be taken without taking the album.
+ * One folder Soulseek offered. The whole row opens the tracklist, like a collection row opens a release; the
+ * Download action is its own target. The row answers the three questions a collector asks before downloading: what
+ * it holds, in what quality, and whether it is worth taking.
  */
 const props = defineProps<{
   suggestion: SuggestionDto;
@@ -66,10 +67,20 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
     }
   }
 };
+
+/** Anywhere on the row opens it, except a control of its own: Download, Open release, a track's take button, or
+ * the open panel. Buttons inside already stop their own click, but the guard keeps the meaning explicit. */
+const onRowClick = (event: MouseEvent) => {
+  const target = event.target;
+  if (target instanceof Element && target.closest("button, a, input, .details") !== null) {
+    return;
+  }
+  emit("toggle");
+};
 </script>
 
 <template>
-  <li class="row" :data-expanded="expanded ? 'true' : undefined">
+  <li class="row" :data-expanded="expanded ? 'true' : undefined" @click="onRowClick">
     <div class="head">
       <UiIconButton
         :icon="expanded ? 'chevron-down' : 'chevron-right'"
@@ -77,17 +88,20 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
         size="sm"
         @click="emit('toggle')"
       />
-      <UiCover v-if="catalog" :url="catalog.thumbUrl" size="sm" />
+      <UiCover :url="catalog?.thumbUrl" size="sm" />
       <div class="main">
-        <button
-          type="button"
-          class="name"
-          :title="suggestion.directory"
-          :aria-expanded="expanded"
-          @click="emit('toggle')"
-        >
-          {{ suggestion.name }}
-        </button>
+        <span class="name-line">
+          <button
+            type="button"
+            class="name"
+            :title="suggestion.directory"
+            :aria-expanded="expanded"
+            @click="emit('toggle')"
+          >
+            {{ suggestion.name }}
+          </button>
+          <UiPill :tone="tierTone(suggestion.tier)">{{ tierLabel[suggestion.tier] }}</UiPill>
+        </span>
         <span class="meta">
           <span>{{ suggestion.peer }}</span>
           <span>·</span>
@@ -97,13 +111,20 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
             <span :data-missing="coverage.covered < coverage.total ? 'true' : undefined">
               {{ coverage.covered }} of {{ coverage.total }} tracks
             </span>
+            <TrackStateIcon
+              :present="coverage.covered === coverage.total"
+              :label="
+                coverage.covered === coverage.total
+                  ? 'All tracks present'
+                  : `${String(coverage.total - coverage.covered)} ${
+                      coverage.total - coverage.covered === 1 ? 'track' : 'tracks'
+                    } missing`
+              "
+            />
           </template>
+          <UiPill v-if="check" tone="warn">{{ check }}</UiPill>
         </span>
       </div>
-      <span class="badges">
-        <UiPill :tone="tierTone(suggestion.tier)">{{ tierLabel[suggestion.tier] }}</UiPill>
-        <UiPill v-if="check" tone="warn">{{ check }}</UiPill>
-      </span>
       <span class="action">
         <RouterLink v-if="started !== null" class="open" :to="{ name: 'release', params: { id: started } }"
           >Open release</RouterLink
@@ -115,7 +136,7 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
           icon="download"
           :busy="starting || searching"
           :disabled="searching"
-          @click="emit('download', null)"
+          @click.stop="emit('download', null)"
         >
           {{ starting ? "Starting" : "Download" }}
         </UiButton>
@@ -132,8 +153,10 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
           <span class="title">{{ track.title }}</span>
           <span class="duration">{{ durationText(track.durationSeconds) }}</span>
           <span v-if="catalog" class="presence">
-            <UiPill v-if="present(index)" tone="ok">Found</UiPill>
-            <UiPill v-else tone="warn">Missing</UiPill>
+            <TrackStateIcon
+              :present="present(index)"
+              :label="present(index) ? 'Found in this folder' : 'Missing from this folder'"
+            />
           </span>
           <span class="take">
             <UiIconButton
@@ -142,39 +165,42 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
               :label="`Download ${track.title}`"
               size="sm"
               :disabled="starting || searching"
-              @click="emit('download', [track.position])"
+              @click.stop="emit('download', [track.position])"
             />
           </span>
         </li>
       </ul>
-      <UiButton
-        v-if="started === null"
-        size="sm"
-        icon="download"
-        :busy="starting || searching"
-        :disabled="searching"
-        @click="emit('download', null)"
-      >
-        Download all tracks
-      </UiButton>
     </div>
   </li>
 </template>
 
 <style scoped>
+/* A collection-like row: the whole surface responds to hover and opens the tracklist on a click anywhere that is
+   not a control. The negative margin lets the highlight sit wider than the text without shifting the layout. */
 .row {
   display: grid;
   gap: var(--space-xs);
-  padding-block: var(--space-sm);
+  padding: var(--space-sm);
+  margin-inline: calc(-1 * var(--space-sm));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.row:hover,
+.row[data-expanded] {
+  background-color: var(--color-panel-2);
 }
 
 .row + .row {
   border-block-start: 1px solid var(--color-line);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
 
 .head {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-sm);
 }
@@ -185,6 +211,13 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
   min-width: 0;
 }
 
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
 .name,
 .meta {
   overflow: hidden;
@@ -192,8 +225,6 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
   white-space: nowrap;
 }
 
-/* Clicking the folder name opens its tracklist too: the row is the thing the user is inspecting, and the chevron
-   is the keyboard-visible twin of this. */
 .name {
   padding: 0;
   border: 0;
@@ -208,6 +239,7 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
 .meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-xs);
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
@@ -215,12 +247,6 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
 
 .meta [data-missing] {
   color: var(--color-warn);
-}
-
-.badges {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
 }
 
 .action {
@@ -254,11 +280,10 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
 .details {
   display: grid;
   gap: var(--space-sm);
-  justify-items: start;
   margin-inline-start: calc(var(--size-control-md) + var(--space-sm));
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-sm);
-  background-color: var(--color-panel-2);
+  background-color: var(--color-panel);
 }
 
 .tracks {
@@ -290,6 +315,7 @@ const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
   white-space: nowrap;
 }
 
+.presence,
 .take {
   display: inline-flex;
 }

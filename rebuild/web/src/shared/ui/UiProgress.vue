@@ -6,8 +6,10 @@ import UiIcon from "./UiIcon.vue";
  * will answer — so it is the app saying "still looking", with the mark's flame rather than a spinner, and it
  * disappears the moment the first result lands.
  */
-const { label = "Searching Soulseek" } = defineProps<{
+const { label = "Searching Soulseek", detail } = defineProps<{
   label?: string;
+  /** What the network has said so far, when that is knowable before the answers are. */
+  detail?: string | undefined;
 }>();
 </script>
 
@@ -17,6 +19,7 @@ const { label = "Searching Soulseek" } = defineProps<{
     <span class="label">
       <UiIcon name="flame" size="sm" />
       {{ label }}…
+      <span v-if="detail" class="detail">· {{ detail }}</span>
     </span>
   </div>
 </template>
@@ -52,6 +55,10 @@ const { label = "Searching Soulseek" } = defineProps<{
   gap: var(--space-xs);
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
+}
+
+.detail {
+  color: var(--color-fg-3);
 }
 
 @keyframes sweep {

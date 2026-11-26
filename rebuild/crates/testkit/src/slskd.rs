@@ -176,8 +176,11 @@ impl Connect for FakeConnect {
     }
 }
 
-/// slskd as a map of searches over scripted peers. A search finishes after `polls_to_finish` polls unless held;
-/// like slskd, its responses are readable while it runs, which is what lets a page fill in before it settles.
+/// slskd as a map of searches over scripted peers. A search finishes after `polls_to_finish` polls unless held.
+///
+/// Its responses are only readable once the search finishes, as slskd 0.26's are: it accumulates them in memory and
+/// writes them at completion. A test that wants to see a page fill in asks for `expose_responses_while_running`; one
+/// that exercises the completion race asks for `lag_responses_after_completion`.
 #[derive(Debug)]
 pub struct FakeSlskd {
     state: Mutex<FakeSlskdState>,
@@ -204,6 +207,12 @@ struct FakeSlskdState {
     queue_timeout_peers: HashSet<PeerName>,
     /// When false, downloads complete on the request job alone, as most scenarios expect.
     deferred_transfers: bool,
+    /// Whether responses are readable before the search finishes. slskd 0.26 does not expose them; a streaming test
+    /// opts in.
+    expose_responses: bool,
+    /// How many `responses` reads still answer empty after the search completed: slskd writes the answers a moment
+    /// after the complete flag.
+    response_lag: u32,
     transfer_polls_to_complete: u32,
     downloads: HashMap<TransferId, FakeDownload>,
 }
@@ -262,6 +271,8 @@ impl Default for FakeSlskd {
                 non_sharer_peers: HashSet::new(),
                 queue_timeout_peers: HashSet::new(),
                 deferred_transfers: false,
+                expose_responses: false,
+                response_lag: 0,
                 transfer_polls_to_complete: 2,
                 downloads: HashMap::new(),
             }),
@@ -318,6 +329,16 @@ impl FakeSlskd {
 
     pub fn set_polls_to_finish(&self, polls: u32) {
         self.state().polls_to_finish = polls.max(1);
+    }
+
+    /// Serve responses before the search finishes, as a future slskd might: the page's "filling in" path.
+    pub fn expose_responses_while_running(&self) {
+        self.state().expose_responses = true;
+    }
+
+    /// Answer empty for this many `responses` reads after completion, as slskd 0.26 does for a moment.
+    pub fn lag_responses_after_completion(&self, reads: u32) {
+        self.state().response_lag = reads;
     }
 
     /// Searches started from now on stay in progress until `release_searches`.
@@ -553,16 +574,28 @@ impl Slskd for FakeSlskd {
     async fn responses(&self, id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
         let request = self.named("responses", id);
         let mut state = self.begin(request)?;
+        let expose = state.expose_responses;
+        let lag = state.response_lag;
         let search = state.search(id)?;
-        Ok(match search.ended {
-            Some("Completed, Errored") => Vec::new(),
-            _ => search
+        let ended = search.ended;
+        if ended.is_none() && !expose {
+            return Ok(Vec::new());
+        }
+        let answers: Vec<PeerAnswer> = if ended == Some("Completed, Errored") {
+            Vec::new()
+        } else {
+            search
                 .answers
                 .iter()
                 .take(search.response_limit)
                 .cloned()
-                .collect(),
-        })
+                .collect()
+        };
+        if ended.is_some() && lag > 0 {
+            state.response_lag -= 1;
+            return Ok(Vec::new());
+        }
+        Ok(answers)
     }
 
     async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {

@@ -137,7 +137,8 @@ const onFocusOut = (event: FocusEvent) => {
   <div ref="wrapper" class="link-field" @focusout="onFocusOut">
     <UiTextField
       :model-value="draft"
-      type="search"
+      type="text"
+      icon="album"
       size="sm"
       label="Release title"
       hide-label
