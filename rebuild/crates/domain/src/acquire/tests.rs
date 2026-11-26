@@ -453,3 +453,134 @@ fn a_queued_observation_stamps_the_wait_once() {
         "a clockless poll cannot push the deadline forward"
     );
 }
+
+/// A source on `peer` holding the given track titles, found by a release search.
+fn source_on(peer: &str, positions: &[&str]) -> Source {
+    Source {
+        peer: PeerName(peer.into()),
+        directory: format!("Music\\{peer}\\Album"),
+        files: positions
+            .iter()
+            .map(|position| SourceFile {
+                path: format!("Music\\{peer}\\Album\\{position} Track {position}.flac"),
+                size: 1,
+                extension: "flac".into(),
+                bit_rate: None,
+                bit_depth: Some(16),
+                sample_rate: Some(44_100),
+                length_secs: Some(200),
+            })
+            .collect(),
+        free_slot: true,
+        upload_speed: 1,
+        queue_length: 0,
+        match_score: 1000,
+        found_by: FoundBy::ReleaseSearch,
+        rejected_at: None,
+    }
+}
+
+fn failed(decision: &Decision) -> bool {
+    decision
+        .release
+        .transfers
+        .iter()
+        .any(|transfer| matches!(transfer.state, TransferState::Failed(_)))
+}
+
+#[test]
+fn a_lost_source_with_no_full_replacement_asks_for_a_release_search() {
+    let mut release = release_with_source();
+    release.transfers.push(Transfer {
+        id: "1:1".into(),
+        track: "1".into(),
+        peer: "keeper".into(),
+        state: TransferState::Requested,
+    });
+
+    let decision = transfer_observed(
+        &release,
+        &TransferId("1:1".into()),
+        &TransferState::Failed(FailureReason::TransferLost),
+        &ctx(),
+    )
+    .unwrap();
+
+    assert!(
+        decision
+            .jobs
+            .iter()
+            .any(|job| matches!(job, JobPayload::ReleaseSearch { release } if release.0 == 1)),
+        "a fresh release search finds another peer holding the whole record: {:?}",
+        decision.jobs
+    );
+    assert!(failed(&decision), "and the track records why it failed");
+}
+
+#[test]
+fn a_full_replacement_fails_over_without_a_release_search() {
+    let mut release = release_with_source();
+    release.sources.push(source_on("backup", &["1", "2", "3"]));
+    release.transfers.push(Transfer {
+        id: "1:1".into(),
+        track: "1".into(),
+        peer: "keeper".into(),
+        state: TransferState::Requested,
+    });
+
+    let decision = transfer_observed(
+        &release,
+        &TransferId("1:1".into()),
+        &TransferState::Failed(FailureReason::TransferLost),
+        &ctx(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        decision.release.transfers[0].peer,
+        PeerName("backup".into()),
+        "the complete replacement is taken"
+    );
+    assert!(
+        !decision
+            .jobs
+            .iter()
+            .any(|job| matches!(job, JobPayload::ReleaseSearch { .. })),
+        "no search is needed when a full source is already known"
+    );
+}
+
+#[test]
+fn single_track_sources_do_not_stand_in_for_a_lost_full_source() {
+    let mut release = release_with_source();
+    let mut single = source_on("single", &["2"]);
+    single.found_by = FoundBy::TrackSearch(Position("2".into()));
+    release.sources.push(single);
+    release.transfers.push(Transfer {
+        id: "1:1".into(),
+        track: "1".into(),
+        peer: "keeper".into(),
+        state: TransferState::Requested,
+    });
+
+    let decision = transfer_observed(
+        &release,
+        &TransferId("1:1".into()),
+        &TransferState::Failed(FailureReason::TransferLost),
+        &ctx(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        decision.release.transfers[0].peer,
+        PeerName("keeper".into()),
+        "a source holding another track cannot supply this one"
+    );
+    assert!(
+        decision
+            .jobs
+            .iter()
+            .any(|job| matches!(job, JobPayload::ReleaseSearch { .. })),
+        "only a release search can bring back a whole folder"
+    );
+}

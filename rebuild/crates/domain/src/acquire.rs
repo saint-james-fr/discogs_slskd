@@ -10,6 +10,7 @@ use crate::input::MixPick;
 use crate::peer::PeerSignal;
 use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
 use crate::search::{rank_sources, verified_match};
+use crate::source::FoundBy;
 use crate::values::{FileId, PeerName, Position, TransferId};
 
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
@@ -423,10 +424,17 @@ pub(crate) fn transfer_observed(
                     history.push(History::RetriesExhausted {
                         position: position.clone(),
                     });
-                    jobs.push(JobPayload::ReleaseSearch {
-                        release: release.id,
-                    });
                 }
+            }
+            // A mix of single-track sources cannot complete the release, and the ladder's track searches only add
+            // more single files. With no full-folder source left, ask the network for a release again: that is what
+            // finds another peer holding the whole record.
+            if !next.sources.iter().any(|source| {
+                source.found_by == FoundBy::ReleaseSearch && source.rejected_at.is_none()
+            }) {
+                jobs.push(JobPayload::ReleaseSearch {
+                    release: release.id,
+                });
             }
         }
         return Ok(Decision {

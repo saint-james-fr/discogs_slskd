@@ -7,7 +7,7 @@ use std::time::Duration;
 use domain::{JobPayload, ReleaseId, Timestamp, TransferId};
 use dss_core::jobs::{Claim, Gates, JobError, JobId, Origin, Window};
 use dss_core::store::open_in_memory;
-use dss_core::testing::{claim, enqueue, finish, release, renew};
+use dss_core::testing::{claim, enqueue, finish, release, renew, save_release};
 use rusqlite::Connection;
 
 const T0: Timestamp = Timestamp(1_000_000);
@@ -377,4 +377,44 @@ fn claiming_stays_fast() {
         per_claim < budget,
         "claim took {per_claim:?} for {size} jobs"
     );
+}
+
+#[test]
+fn a_hunting_release_with_no_full_source_gets_one_release_search() {
+    use domain::ReleaseBuilder;
+    use rusqlite::OptionalExtension;
+
+    let conn = open_in_memory().unwrap();
+    // A manual pick that never had a release search: hunting, a missing track, no source left.
+    let release = ReleaseBuilder::new(ReleaseId(7))
+        .tracks(&["1"])
+        .hunting(T0)
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+
+    let _claimed = claim(&conn, T0, LEASE, Gates::OPEN, Window::ALWAYS_OPEN).unwrap();
+
+    let kind: Option<String> = conn
+        .query_row("SELECT kind FROM jobs WHERE release_id = 7", [], |row| {
+            row.get(0)
+        })
+        .optional()
+        .unwrap();
+    assert_eq!(
+        kind.as_deref(),
+        Some("release_search"),
+        "the repair search finds another peer holding the whole record"
+    );
+
+    // A second claim does not enqueue it again while the job exists or after it failed.
+    let _claimed = claim(&conn, T0, LEASE, Gates::OPEN, Window::ALWAYS_OPEN).unwrap();
+    let count: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM jobs WHERE release_id = 7",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1, "one repair search, not one per claim");
 }

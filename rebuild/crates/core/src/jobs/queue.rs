@@ -191,6 +191,7 @@ pub fn claim(
     requeue_expired(conn, now)?;
     enqueue_due_track_searches(conn, now)?;
     enqueue_due_retries(conn, now)?;
+    enqueue_unsearched_hunts(conn, now)?;
     let mut statement = conn.prepare_cached(&CLAIM)?;
     loop {
         let claimed = statement
@@ -350,6 +351,34 @@ fn enqueue_due_retries(conn: &Connection, now: Timestamp) -> Result<usize, Store
            AND retry_next_try_at IS NOT NULL AND retry_next_try_at <= :now
            AND retry_attempts < :max",
         named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
+    )?;
+    Ok(enqueued)
+}
+
+/// A hunt that has never had a release search, and has no whole-folder source left, gets one. That is a manual
+/// pick whose folder failed: per-track searches only rebuild a mix, while a release search finds another peer
+/// holding the whole record. Excluded once any release-search job exists, so a failed search is not re-queued on
+/// every claim.
+fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
+    let enqueued = conn.execute(
+        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
+             state, run_after, max_attempts)
+         SELECT 'release_search', r.id,
+             json_object('kind', 'release_search', 'release', r.id),
+             'user', 0, 'search', NULL,
+             'release-search:' || r.id,
+             'queued', :now, 5
+         FROM releases r
+         WHERE r.hunt = 'hunting'
+           AND r.last_search_at IS NULL
+           AND EXISTS (SELECT 1 FROM tracks t
+                       WHERE t.release_id = r.id AND t.wanted = 1 AND t.outcome = 'missing')
+           AND NOT EXISTS (SELECT 1 FROM sources s
+                       WHERE s.release_id = r.id AND s.found_by = 'release_search'
+                         AND s.rejected_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM jobs j
+                       WHERE j.release_id = r.id AND j.kind = 'release_search')",
+        named_params! { ":now": now.0 },
     )?;
     Ok(enqueued)
 }
