@@ -75,6 +75,7 @@ impl From<ManualError> for CommandError {
             ManualError::Release(error) => Self::Internal {
                 message: error.to_string(),
             },
+            ManualError::Tags(message) => Self::Internal { message },
         }
     }
 }
@@ -140,6 +141,25 @@ pub(super) async fn repick_manual_release(
         )
         .await?;
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
+}
+
+/// Use a matched Discogs release as metadata for an unlinked release: catalog, cover and track titles, without
+/// linking it or changing what is downloaded. Returns how many filed files were retagged with the new values.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn apply_discogs_metadata(
+    app: State<'_, App>,
+    discogs: State<'_, Arc<AppDiscogs>>,
+    release: u32,
+    discogs_release: u32,
+) -> Result<u32, CommandError> {
+    Ok(app
+        .apply_discogs_metadata(
+            &**discogs,
+            domain::ReleaseId(i64::from(release)),
+            DiscogsId(i64::from(discogs_release)),
+        )
+        .await?)
 }
 
 /// One suggestion, as the manual search page lists it: the peer's folder, what it holds, and how it ranks.

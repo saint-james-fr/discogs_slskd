@@ -42,6 +42,9 @@ pub enum ManualError {
     /// making a second copy of the same Discogs release.
     #[error("release {} already in your library", .release.0)]
     AlreadyHeld { release: domain::ReleaseId },
+    /// The metadata landed in the store but rewriting a filed file's tags failed.
+    #[error("the file tags could not be written: {0}")]
+    Tags(String),
 }
 
 /// The finished lookups the page can still pick from, newest last.
@@ -260,6 +263,61 @@ impl App {
         )
         .await?;
         Ok(release)
+    }
+
+    /// Take a Discogs release as metadata only: artist, album, year, label, genres, styles, cover and the titles of
+    /// the tracks already here. It does not link the release, change its tracklist or start a hunt; then it rewrites
+    /// the tags of the files already filed for it, because the file is what the user keeps.
+    pub async fn apply_discogs_metadata(
+        &self,
+        discogs: &impl Discogs,
+        release: domain::ReleaseId,
+        discogs_id: domain::DiscogsId,
+    ) -> Result<u32, ManualError> {
+        let token = self.discogs_token().await?.ok_or(ManualError::NoToken)?;
+        let fetched = discogs.release(&token, discogs_id).await?;
+        self.handle(
+            release,
+            Input::DiscogsMetadata(Box::new(fetched)),
+            Origin::User,
+        )
+        .await?;
+
+        let (row, filed) = self
+            .read(move |conn| {
+                let row = crate::release::store::load_release(conn, release)?;
+                let filed: Vec<_> = crate::library::tools::filed_tracks(conn)?
+                    .into_iter()
+                    .filter(|track| track.release == release)
+                    .collect();
+                Ok::<_, StoreError>((row, filed))
+            })
+            .await?;
+        let Some(row) = row else {
+            return Ok(0);
+        };
+        tokio::task::spawn_blocking(move || {
+            let tagger = crate::library::FileTagWriter;
+            let mut written = 0;
+            for track in filed {
+                let Some(found) = row.track(&Position(track.position.clone())) else {
+                    continue;
+                };
+                let patch = crate::library::patch_for_track(
+                    &row.catalog.artist,
+                    &row.catalog.title,
+                    &row.catalog,
+                    &track.position,
+                    &found.title,
+                );
+                if crate::library::TagWriter::apply(&tagger, &track.path, &patch).is_ok() {
+                    written += 1;
+                }
+            }
+            written
+        })
+        .await
+        .map_err(|error| ManualError::Tags(error.to_string()))
     }
 }
 

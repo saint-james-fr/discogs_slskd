@@ -56,6 +56,11 @@ export const commands = {
 	 */
 	repickManualRelease: (release: number, discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("repick_manual_release", { release, discogsRelease }, options),
 	/**
+	 *  Use a matched Discogs release as metadata for an unlinked release: catalog, cover and track titles, without
+	 *  linking it or changing what is downloaded. Returns how many filed files were retagged with the new values.
+	 */
+	applyDiscogsMetadata: (release: number, discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("apply_discogs_metadata", { release, discogsRelease }, options),
+	/**
 	 *  Asks Soulseek for the typed fields and returns what it answered, ranked. **Nothing is written**: no release exists
 	 *  until a result is downloaded (P6).
 	 * 
@@ -844,6 +849,7 @@ export type MockCommandHandlers = {
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
     keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
     repickManualRelease: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
+    applyDiscogsMetadata: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     lookupSoulseek: (args: { requestId: string; artist: string; title: string; track: string; discogsRelease: number | null }) => LookupDto | Promise<LookupDto>,
     downloadSuggestion: (args: { searchId: number; rank: number; positions: string[] | null }) => number | Promise<number>,
     paletteHits: (args: { text: string; limit: number | null }) => PaletteHitDto[] | Promise<PaletteHitDto[]>,
@@ -925,6 +931,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
             case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
             case "repick_manual_release": return mockCommandHandler(mockHandlers.repickManualRelease, "repick_manual_release", args);
+            case "apply_discogs_metadata": return mockCommandHandler(mockHandlers.applyDiscogsMetadata, "apply_discogs_metadata", args);
             case "lookup_soulseek": return mockCommandHandler(mockHandlers.lookupSoulseek, "lookup_soulseek", args);
             case "download_suggestion": return mockCommandHandler(mockHandlers.downloadSuggestion, "download_suggestion", args);
             case "palette_hits": return mockCommandHandler(mockHandlers.paletteHits, "palette_hits", args);

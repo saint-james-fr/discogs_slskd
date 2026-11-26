@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useMutation, useQuery } from "@tanstack/vue-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
@@ -339,9 +339,27 @@ const repick = useMutation({
 });
 
 const repickError = computed(() => {
-  const failure = repick.error.value ?? searchAlternatives.error.value;
+  const failure = applyMetadata.error.value ?? repick.error.value ?? searchAlternatives.error.value;
   return failure ? errorMessage(failure) : undefined;
 });
+
+const client = useQueryClient();
+/** Metadata-only: the matched catalog and track names are for the file, the release stays unlinked. */
+const applyMetadata = useMutation({
+  mutationFn: (discogs: number) => commands.applyDiscogsMetadata(releaseId, discogs),
+  onSuccess: async (files) => {
+    appliedNote.value =
+      files > 0
+        ? `Metadata applied · retagged ${String(files)} ${files === 1 ? "file" : "files"}.`
+        : "Metadata applied. The file will be tagged when it is written to the library.";
+    picking.value = false;
+    alternatives.value = [];
+    searchedAlternatives.value = false;
+    await release.refetch();
+    await client.invalidateQueries({ queryKey: releaseKeys.lists() });
+  },
+});
+const appliedNote = ref<string | null>(null);
 
 /**
  * An "Other" release that never got a Discogs link gets one attempt at finding it, without waiting to be asked.
@@ -502,8 +520,8 @@ const huntLine = computed(() => {
             Search Discogs again and pick another pressing. Tracks you already filed stay filed.
           </p>
           <p v-else class="note">
-            This release has no Discogs link yet. The closest matches are below; picking one fills its cover,
-            tracklist and credits, and tracks you already filed stay filed.
+            This release has no Discogs link yet. The closest matches are below; using one puts its artist,
+            album, cover, year and track names on your file. Nothing else is downloaded or hunted.
           </p>
           <template v-if="!picking">
             <div>
@@ -548,15 +566,25 @@ const huntLine = computed(() => {
                   }}</span>
                 </span>
                 <UiButton
+                  v-if="view.discogsUrl"
                   size="sm"
                   :busy="repick.isPending.value"
                   :disabled="repick.isPending.value"
                   @click="repick.mutate(match.discogs)"
                   >This one</UiButton
                 >
+                <UiButton
+                  v-else
+                  size="sm"
+                  :busy="applyMetadata.isPending.value"
+                  :disabled="applyMetadata.isPending.value"
+                  @click="applyMetadata.mutate(match.discogs)"
+                  >Use metadata</UiButton
+                >
               </li>
             </ul>
           </template>
+          <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
         </section>
       </template>
       <template v-if="view.activeTransfers.length > 0">

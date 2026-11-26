@@ -28,6 +28,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
         Input::ManualRelease(fetched) => manual_release(release, &fetched),
+        Input::DiscogsMetadata(fetched) => Ok(discogs_metadata(release, &fetched)),
         Input::PickedFolder(picked) => picked_folder(release, &picked, ctx),
         Input::RetriesExhausted { position } => retries_exhausted(release, &position),
         Input::DownloadBest => download_best(release, ctx),
@@ -466,6 +467,50 @@ fn manual_release(release: &Release, fetched: &FetchedRelease) -> Result<Decisio
         peer_signals: Vec::new(),
         history,
     })
+}
+
+/// Use a Discogs release only as metadata: its catalog, cover and the titles/durations of the tracks already here.
+/// The release stays unlinked and its tracklist stays as the file made it, so a single downloaded track is not
+/// turned into a reason to hunt the rest of an album.
+fn discogs_metadata(release: &Release, fetched: &FetchedRelease) -> Decision {
+    let mut next = release.clone();
+    let mut renamed = false;
+    let single_track = next.tracks.len() == 1 && fetched.tracks.len() == 1;
+    for track in &mut next.tracks {
+        let wanted = crate::search::normalize_for_match(&track.title);
+        let matched = fetched
+            .tracks
+            .iter()
+            .find(|candidate| crate::search::normalize_for_match(&candidate.title) == wanted)
+            .or_else(|| {
+                // A one-file pick often has a bare position ("01 Track") rather than the catalog's title; with a
+                // single track on each side there is nothing else the match could mean.
+                single_track.then(|| &fetched.tracks[0])
+            });
+        if let Some(matched) = matched {
+            if track.title != matched.title {
+                track.title.clone_from(&matched.title);
+                renamed = true;
+            }
+            track.duration = matched.duration;
+        }
+    }
+    let catalog_changed = next.catalog != fetched.catalog;
+    next.catalog.clone_from(&fetched.catalog);
+    // Deliberately not `next.discogs = Some(fetched.discogs)`: the file keeps its metadata, not an album link that
+    // would let a later sync replace its tracklist.
+    let history = if catalog_changed || renamed {
+        vec![History::CatalogChanged]
+    } else {
+        Vec::new()
+    };
+    Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history,
+    }
 }
 
 /// Never hunt this release: every track is unwanted, the hunt is withdrawn, and Auto will not pick it up.

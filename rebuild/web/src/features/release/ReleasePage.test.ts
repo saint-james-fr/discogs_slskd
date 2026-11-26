@@ -680,12 +680,12 @@ it("looks up an unlinked Other release as soon as it opens", async () => {
       thumbUrl: null,
     },
   ]);
-  const repickManualRelease = vi.fn(() => 7);
+  const applyDiscogsMetadata = vi.fn(() => 1);
   mockApp({
     getSettings: () => onboarded,
     getRelease: () => unlinked,
     searchDiscogs,
-    repickManualRelease,
+    applyDiscogsMetadata,
   });
   await renderApp("/release/7");
 
@@ -695,9 +695,9 @@ it("looks up an unlinked Other release as soon as it opens", async () => {
     expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
   });
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
-  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+  await userEvent.click(within(alternatives).getByRole("button", { name: "Use metadata" }));
 
-  expect(repickManualRelease).toHaveBeenCalledWith({ release: 7, discogsRelease: 2001 });
+  expect(applyDiscogsMetadata).toHaveBeenCalledWith({ release: 7, discogsRelease: 2001 });
 });
 
 it("says why a pick that is already in the library was not kept here", async () => {

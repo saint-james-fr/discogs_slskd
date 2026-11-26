@@ -82,6 +82,7 @@ pub fn builder() -> Builder<Wry> {
             manual::search_discogs,
             manual::keep_manual_release,
             manual::repick_manual_release,
+            manual::apply_discogs_metadata,
             manual::lookup_soulseek,
             manual::download_suggestion,
             palette::palette_hits,

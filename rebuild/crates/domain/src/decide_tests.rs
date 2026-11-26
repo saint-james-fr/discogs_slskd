@@ -116,6 +116,7 @@ fn table_test_for(input: &Input) -> fn() {
         }
         Input::SearchTrackNow { .. } => crate::hunting::tests::search_now_skips_the_wait,
         Input::ManualRelease(_) => manual_search_creates_an_other_release_with_every_track_wanted,
+        Input::DiscogsMetadata(_) => metadata_only_updates_the_file_not_the_link,
         Input::PickedFolder(_) => picking_a_folder_makes_an_other_release_from_its_file_names,
         Input::RetriesExhausted { .. } => crate::hunting::tests::exhausted_retries_search_again,
         Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
@@ -156,7 +157,9 @@ fn every_input_variant_has_a_table_test() {
             position: "1".into(),
         },
         Input::ManualRelease(Box::new(fetched(&["A1"]))),
+        Input::DiscogsMetadata(Box::new(fetched(&["A1"]))),
         Input::PickedFolder(Box::new(picked())),
+        Input::DiscogsMetadata(Box::new(fetched(&["A1"]))),
         Input::RetriesExhausted {
             position: "1".into(),
         },
@@ -839,4 +842,33 @@ fn linking_discogs_after_a_pick_keeps_the_tracks_and_the_source() {
         1,
         "the folder the user picked is still the source"
     );
+}
+
+#[test]
+pub(crate) fn metadata_only_updates_the_file_not_the_link() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .track_title("1", "paper girl")
+        .build()
+        .unwrap();
+    let mut matched = fetched(&["A1"]);
+    matched.tracks[0].title = "Paper Girl".into();
+
+    let d = decide(
+        &release,
+        Input::DiscogsMetadata(Box::new(matched)),
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert_eq!(d.release.catalog.artist, "Artist");
+    assert_eq!(d.release.catalog.title, "Album");
+    assert_eq!(d.release.tracks[0].title, "Paper Girl");
+    assert_eq!(d.release.tracks[0].duration, Some(Duration::from_secs(200)));
+    assert_eq!(
+        d.release.discogs, None,
+        "the file gets metadata, not an album the app has to keep in sync"
+    );
+    assert_eq!(d.release.tracks.len(), 1, "no new tracks are added");
+    assert_eq!(d.history, [History::CatalogChanged]);
 }

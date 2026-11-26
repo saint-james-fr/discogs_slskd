@@ -30,6 +30,9 @@ pub enum Input {
     /// Manual search picked a Discogs release the library does not hold (P6, story 13.1): it becomes an "Other"
     /// release with every track wanted. The auto stages never feed an "Other" release.
     ManualRelease(Box<FetchedRelease>),
+    /// Take a matched Discogs release's catalog, cover and track titles onto this release without linking it or
+    /// changing its tracklist. The file is what the user keeps; the link is not the point.
+    DiscogsMetadata(Box<FetchedRelease>),
     /// Manual search picked a **peer's folder** rather than a Discogs release (P6): the picked folder's file names
     /// become the tracklist, and the folder becomes the release's only source. No catalog has named this yet, so the
     /// credit is read off the folder (`lookup::guess_credit`); linking Discogs afterwards is `ManualRelease`, which
