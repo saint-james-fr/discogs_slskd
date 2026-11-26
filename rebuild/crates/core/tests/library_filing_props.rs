@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::search::library_stem;
 use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId};
-use dss_core::library::{NoopTagWriter, file_into_library_for_transfer};
+use dss_core::library::{LibraryFs, NoopTagWriter, file_into_library_for_transfer};
 use dss_core::settings::Folders;
 use dss_testkit::FakeLibraryFs;
 use proptest::prelude::*;
@@ -48,6 +48,15 @@ proptest! {
         let position = Position("1".into());
         let artist = Some("Gil Scott-Heron");
 
+        // The fake download is in the downloads folder for each request; filing consumes it.
+        let landed = |remote: &str| {
+            let name = remote.rsplit(['\\', '/']).next().unwrap_or("track.flac");
+            library
+                .write_bytes(&folders().downloads.join(name), b"audio")
+                .expect("the download landed");
+        };
+
+        landed(&remote_a);
         file_into_library_for_transfer(
             library.as_ref(),
             &tagger,
@@ -61,6 +70,7 @@ proptest! {
             &HashSet::new(),
         )
         .unwrap();
+        landed(&remote_b);
         file_into_library_for_transfer(
             library.as_ref(),
             &tagger,

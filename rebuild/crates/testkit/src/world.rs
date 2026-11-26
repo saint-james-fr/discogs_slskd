@@ -155,6 +155,7 @@ impl World {
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
         let folder_roots = TempDir::new().expect("scenario folder roots");
+        slskd.write_downloads_into(Arc::clone(&library), folder_roots.path().join("downloads"));
         Self {
             runtime,
             app,

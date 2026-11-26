@@ -345,6 +345,7 @@ mod tests {
             id: "t".into(),
             track: Position("A1".into()),
             peer: "lossless".into(),
+            remote_path: String::new(),
             state: TransferState::Failed(FailureReason::LibraryWrite),
         });
         // A failed transfer on a wanted track is allowed: the hunt keeps it missing.

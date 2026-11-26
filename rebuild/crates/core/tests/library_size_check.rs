@@ -162,3 +162,23 @@ fn the_tag_writer_is_still_reached_after_the_check() {
         "the check happens before filing, and filing still tags what it filed"
     );
 }
+
+#[test]
+fn a_missing_download_is_reported_instead_of_filed_as_a_placeholder() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (folders, release, staging) = staged(dir.path(), 1);
+    std::fs::remove_file(&staging)
+        .expect("the staged file is removed to simulate a missing download");
+
+    let outcome = file(&folders, &release, "01 Paper Girl.flac");
+
+    assert!(
+        matches!(outcome, Err(LibraryError::DownloadMissing)),
+        "the missing file is reported so the job can retry: {outcome:?}"
+    );
+    let album = folders.library.join("Broadcast - Tender Buttons");
+    assert!(
+        !album.exists() || std::fs::read_dir(&album).expect("album").next().is_none(),
+        "no placeholder reached the library"
+    );
+}

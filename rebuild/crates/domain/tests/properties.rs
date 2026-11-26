@@ -553,6 +553,7 @@ fn release_with_peers(tracks: usize, peers: u32) -> Release {
         id: "1:1".into(),
         track: Position(positions[0].clone()),
         peer: domain::PeerName("peer-0".into()),
+        remote_path: String::new(),
         state: TransferState::Requested,
     });
     release

@@ -132,6 +132,7 @@ impl ReleaseBuilder {
             id: id.into(),
             track: position.into(),
             peer: peer.into(),
+            remote_path: String::new(),
             state,
         });
         self

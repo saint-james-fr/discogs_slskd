@@ -459,6 +459,7 @@ fn an_intent_newer_than_the_last_search_gets_one_more_search() {
         id: "8:1".into(),
         track: "1".into(),
         peer: "peer".into(),
+        remote_path: String::new(),
         state: TransferState::Requested,
     });
     save_release(&conn, None, &moving).unwrap();

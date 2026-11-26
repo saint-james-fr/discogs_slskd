@@ -20,6 +20,10 @@ pub enum LibraryError {
     /// Row S2's download half: the bytes that arrived contradict the quality they claim, so the file is not filed.
     #[error("the downloaded file is too small for the length it claims")]
     SizeCheckFailed,
+    /// slskd reported the transfer finished but its file is not in the downloads folder. Never substitute a
+    /// placeholder: that used to be filed as a 30-byte track and handed to ffmpeg, which cannot read it.
+    #[error("the finished download is not in the downloads folder yet")]
+    DownloadMissing,
 }
 
 /// Minimal surface for filing: existence, listing, mkdir, write, rename with cross-volume copy, and removal for the
@@ -93,8 +97,6 @@ impl LibraryFs for StdLibraryFs {
 pub type SharedLibraryFs = Arc<dyn LibraryFs>;
 
 /// Placeholder bytes when slskd left nothing in incomplete (fakes and early wiring).
-pub(super) const PLACEHOLDER_AUDIO: &[u8] = b"darksoulseek-placeholder-audio";
-
 /// Writes a text file the app owns outside the library (the diagnostics bundle). Here rather than at the call site
 /// because the app keeps every file write in `core::library`, and the shell is not allowed to write files.
 #[expect(

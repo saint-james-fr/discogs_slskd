@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use domain::search::{PeerAnswer, SharedFile, fold};
@@ -190,6 +191,9 @@ impl Connect for FakeConnect {
 #[derive(Debug)]
 pub struct FakeSlskd {
     state: Mutex<FakeSlskdState>,
+    /// Scenarios file from the in-memory library. A completed request leaves a file in the downloads folder there,
+    /// as a real slskd writes into the configured destination.
+    sink: Mutex<Option<(Arc<crate::library::FakeLibraryFs>, PathBuf)>>,
 }
 
 #[derive(Debug)]
@@ -288,11 +292,33 @@ impl Default for FakeSlskd {
                 transfer_polls_to_complete: 2,
                 downloads: HashMap::new(),
             }),
+            sink: Mutex::new(None),
         }
     }
 }
 
 impl FakeSlskd {
+    /// Where a completed request writes its file in a scenario (the in-memory library).
+    pub fn write_downloads_into(
+        &self,
+        library: Arc<crate::library::FakeLibraryFs>,
+        downloads: PathBuf,
+    ) {
+        *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some((library, downloads));
+    }
+
+    fn write_download(&self, remote_path: &str) {
+        let sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((library, downloads)) = sink.as_ref() {
+            let name = remote_path.rsplit(['\\', '/']).next().unwrap_or("download");
+            let _wrote = dss_core::library::LibraryFs::write_bytes(
+                library.as_ref(),
+                &downloads.join(name),
+                b"fake-downloaded-audio",
+            );
+        }
+    }
+
     fn state(&self) -> MutexGuard<'_, FakeSlskdState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -672,6 +698,7 @@ impl Slskd for FakeSlskd {
         if state.deferred_transfers {
             if let Some(download) = state.downloads.get_mut(transfer) {
                 if download.sent_terminal {
+                    self.write_download(remote_path);
                     return Ok(TransferState::Completed);
                 }
                 return Ok(TransferState::QueuedAtPeer {
@@ -685,6 +712,8 @@ impl Slskd for FakeSlskd {
                 since: Timestamp(0),
             });
         }
+        drop(state);
+        self.write_download(remote_path);
         Ok(TransferState::Completed)
     }
 

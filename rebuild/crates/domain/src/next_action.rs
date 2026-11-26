@@ -367,6 +367,7 @@ mod tests {
             id: "t".into(),
             track: "A1".into(),
             peer: "peer".into(),
+            remote_path: String::new(),
             state: TransferState::Requested,
         });
 
@@ -415,6 +416,7 @@ mod tests {
             id: "t".into(),
             track: "A1".into(),
             peer: "peer".into(),
+            remote_path: String::new(),
             state: TransferState::Failed(FailureReason::LibraryWrite),
         });
 

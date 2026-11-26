@@ -239,12 +239,14 @@ pub(crate) fn cancelling_stops_the_active_transfers() {
         id: "t1".into(),
         track: Position("1".into()),
         peer: "keeper".into(),
+        remote_path: String::new(),
         state: TransferState::InProgress { bytes: 10 },
     });
     release.transfers.push(Transfer {
         id: "t2".into(),
         track: Position("2".into()),
         peer: "keeper".into(),
+        remote_path: String::new(),
         state: TransferState::Completed,
     });
 
@@ -314,6 +316,7 @@ pub(crate) fn stalled_track_fails_over_to_the_next_source() {
         id: TransferId("1:2".into()),
         track: Position("2".into()),
         peer: PeerName("keeper".into()),
+        remote_path: String::new(),
         state: TransferState::InProgress { bytes: 1 },
     });
     let decision = transfer_observed(
@@ -361,6 +364,7 @@ pub(crate) fn a_completed_transfer_queues_filing() {
         id: TransferId("1:1".into()),
         track: Position("1".into()),
         peer: PeerName("keeper".into()),
+        remote_path: String::new(),
         state: TransferState::InProgress { bytes: 1 },
     });
     let decision = transfer_observed(
@@ -495,6 +499,7 @@ fn a_lost_source_with_no_full_replacement_asks_for_a_release_search() {
         id: "1:1".into(),
         track: "1".into(),
         peer: "keeper".into(),
+        remote_path: String::new(),
         state: TransferState::Requested,
     });
 
@@ -525,6 +530,7 @@ fn a_full_replacement_fails_over_without_a_release_search() {
         id: "1:1".into(),
         track: "1".into(),
         peer: "keeper".into(),
+        remote_path: String::new(),
         state: TransferState::Requested,
     });
 
@@ -560,6 +566,7 @@ fn single_track_sources_do_not_stand_in_for_a_lost_full_source() {
         id: "1:1".into(),
         track: "1".into(),
         peer: "keeper".into(),
+        remote_path: String::new(),
         state: TransferState::Requested,
     });
 
@@ -610,4 +617,35 @@ fn a_cherry_picked_track_does_not_promise_to_download_the_album() {
         decision.release.download_requested_at, None,
         "taking one track must not re-download the whole release after a failure"
     );
+}
+
+#[test]
+fn a_completed_transfer_files_from_the_path_it_recorded() {
+    let mut release = release_with_source();
+    // Failover on another track has just rejected every file of this peer; the completion must still be filed.
+    release.sources[0].rejected_at = Some(Timestamp(9));
+    let path = "Music\\keeper\\Album\\0 Track 1.flac".to_owned();
+    release.transfers.push(Transfer {
+        id: TransferId("1:1".into()),
+        track: Position("1".into()),
+        peer: PeerName("keeper".into()),
+        remote_path: path.clone(),
+        state: TransferState::InProgress { bytes: 1 },
+    });
+
+    let decision = transfer_observed(
+        &release,
+        &TransferId("1:1".into()),
+        &TransferState::Completed,
+        &ctx(),
+    )
+    .unwrap();
+
+    let JobPayload::FileTrack {
+        remote_path: filed, ..
+    } = &decision.jobs[0]
+    else {
+        panic!("expected a filing job");
+    };
+    assert_eq!(filed, &path, "the path recorded at request time is used");
 }

@@ -136,6 +136,9 @@ pub struct Transfer {
     pub id: TransferId,
     pub track: Position,
     pub peer: PeerName,
+    /// The peer's own path for the file, recorded when the request is made. A completed download is filed from it,
+    /// so a source rejected by a later failover cannot make the finished file unfindable.
+    pub remote_path: String,
     pub state: TransferState,
 }
 

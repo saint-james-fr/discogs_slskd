@@ -235,6 +235,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                         transfers.push(Transfer {
                             id: TransferId(format!("{id}-{index}-{k}")),
                             track: position.clone(),
+                            remote_path: format!("Music\\{peer}\\{}.flac", position.0),
                             peer: PeerName(peer),
                             state,
                         });

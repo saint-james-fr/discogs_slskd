@@ -19,6 +19,19 @@ fn folders() -> Folders {
     }
 }
 
+/// Puts the fake downloaded file where slskd would have written it, so filing finds a real file instead of a
+/// placeholder.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: seeding a fake download is setup that must not fail"
+)]
+fn land(library: &FakeLibraryFs, remote: &str) {
+    let name = remote.rsplit(['\\', '/']).next().unwrap_or("track.flac");
+    library
+        .write_bytes(&folders().downloads.join(name), b"downloaded audio bytes")
+        .expect("the download landed");
+}
+
 #[test]
 fn duplicate_gate_on_retry() {
     let release = ReleaseBuilder::new(ReleaseId(1))
@@ -35,6 +48,7 @@ fn duplicate_gate_on_retry() {
     let tagger = NoopTagWriter;
     let position = Position("1".into());
 
+    land(library.as_ref(), "1-01 - Free Will.flac");
     file_into_library_for_transfer(
         library.as_ref(),
         &tagger,
@@ -48,6 +62,7 @@ fn duplicate_gate_on_retry() {
         &HashSet::new(),
     )
     .unwrap();
+    land(library.as_ref(), "01 - Free Will.flac");
     file_into_library_for_transfer(
         library.as_ref(),
         &tagger,
@@ -89,6 +104,7 @@ fn p10_uses_discogs_title_not_remote_basename() {
         .build()
         .unwrap();
 
+    land(library.as_ref(), "Music\\Broadcast\\01 Paper Girl.flac");
     let target = file_into_library_for_transfer(
         library.as_ref(),
         &tagger,
@@ -124,6 +140,7 @@ fn claimed_album_folder_gets_release_id_suffix() {
         .track_title("1", "Track")
         .build()
         .unwrap();
+    land(library.as_ref(), "01.flac");
     let path = file_into_library_for_transfer(
         library.as_ref(),
         &NoopTagWriter,
@@ -163,6 +180,7 @@ fn filing_writes_tags_and_clash_suffix_on_disk() {
         .build()
         .unwrap();
 
+    land(library.as_ref(), "01 Paper Girl.flac");
     file_into_library_for_transfer(
         library.as_ref(),
         tagger.as_ref(),

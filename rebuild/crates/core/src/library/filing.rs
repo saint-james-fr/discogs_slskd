@@ -8,7 +8,7 @@ use domain::{Position, Release, ReleaseId, TransferId};
 
 use crate::settings::Folders;
 
-use super::fs::{LibraryError, LibraryFs, PLACEHOLDER_AUDIO, base_name, staging_path};
+use super::fs::{LibraryError, LibraryFs, base_name, staging_path};
 use super::path::{library_track_file_name, pick_album_folder};
 use super::tags::{TagWriter, patch_for_track};
 use super::target::target_for_track;
@@ -42,8 +42,7 @@ fn ensure_staging(
             return Ok(());
         }
     }
-    library.write_bytes(staging, PLACEHOLDER_AUDIO)?;
-    Ok(())
+    Err(LibraryError::DownloadMissing)
 }
 
 /// Staging is keyed by transfer id so parallel tracks do not clobber each other.

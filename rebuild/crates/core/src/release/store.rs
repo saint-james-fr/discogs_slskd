@@ -538,17 +538,19 @@ fn upsert_transfer(
         TransferState::Failed(reason) => (None, None, Some(failure_to_sql(*reason))),
     };
     conn.execute(
-        "INSERT INTO transfers (id, release_id, position, ordinal, peer, state, queued_since, bytes, failure)
-         VALUES (:id, :release_id, :position, :ordinal, :peer, :state, :queued_since, :bytes, :failure)
+        "INSERT INTO transfers (id, release_id, position, ordinal, peer, remote_path, state, queued_since, bytes,
+             failure)
+         VALUES (:id, :release_id, :position, :ordinal, :peer, :remote_path, :state, :queued_since, :bytes, :failure)
          ON CONFLICT (id) DO UPDATE SET position = excluded.position, ordinal = excluded.ordinal,
-             peer = excluded.peer, state = excluded.state, queued_since = excluded.queued_since,
-             bytes = excluded.bytes, failure = excluded.failure",
+             peer = excluded.peer, remote_path = excluded.remote_path, state = excluded.state,
+             queued_since = excluded.queued_since, bytes = excluded.bytes, failure = excluded.failure",
         named_params! {
             ":id": transfer.id.0,
             ":release_id": release.0,
             ":position": transfer.track.0,
             ":ordinal": to_i64(ordinal, "transfers.ordinal")?,
             ":peer": transfer.peer.0,
+            ":remote_path": transfer.remote_path,
             ":state": state,
             ":queued_since": queued_since,
             ":bytes": bytes,
@@ -635,7 +637,7 @@ fn hunt_from_columns(row: &Row<'_>) -> Result<Option<TrackHunt>, StoreError> {
 
 fn load_transfers(conn: &Connection, release: ReleaseId) -> Result<Vec<Transfer>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT id, position, peer, state, queued_since, bytes, failure
+        "SELECT id, position, peer, state, queued_since, bytes, failure, remote_path
          FROM transfers WHERE release_id = ?1 ORDER BY ordinal",
     )?;
     let mut rows = statement.query([release.0])?;
@@ -657,6 +659,7 @@ fn transfer_from_row(row: &Row<'_>) -> Result<Transfer, StoreError> {
         id: TransferId(row.get(0)?),
         track: Position(row.get(1)?),
         peer: PeerName(row.get(2)?),
+        remote_path: row.get(7)?,
         state,
     })
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId};
 use dss_core::library::{
-    NoopTagWriter, file_into_library_for_transfer, pick_album_folder, unique_file_name,
+    LibraryFs, NoopTagWriter, file_into_library_for_transfer, pick_album_folder, unique_file_name,
 };
 use dss_core::settings::Folders;
 use dss_testkit::FakeLibraryFs;
@@ -62,6 +62,13 @@ fn filing_names_and_clashes_on_disk() {
         .track_title("2", "Microscopic")
         .build()
         .unwrap();
+
+    library
+        .write_bytes(&folders.downloads.join("01 Paper Girl.flac"), b"audio")
+        .expect("the first download landed");
+    library
+        .write_bytes(&folders.downloads.join("02 Microscopic.flac"), b"audio")
+        .expect("the second download landed");
 
     let first = file_into_library_for_transfer(
         library.as_ref(),

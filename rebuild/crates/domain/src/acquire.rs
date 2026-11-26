@@ -282,6 +282,7 @@ pub(crate) fn queue_mix(
             id: transfer_id.clone(),
             track: pick.position.clone(),
             peer: pick.peer.clone(),
+            remote_path: pick.remote_path.clone(),
             state: TransferState::Requested,
         });
         jobs.push(JobPayload::RequestTransfers {
@@ -377,6 +378,7 @@ pub(crate) fn transfer_observed(
 
     let position = release.transfers[index].track.clone();
     let peer = release.transfers[index].peer.clone();
+    let held_path = release.transfers[index].remote_path.clone();
     // slskd reports "queued at the peer" without a clock. The first observation starts the queue wait; every later
     // poll keeps the original start, or the deadline would move forward each time it is read.
     let state = match (state, &release.transfers[index].state) {
@@ -408,6 +410,7 @@ pub(crate) fn transfer_observed(
                 id: transfer_id.clone(),
                 track: position.clone(),
                 peer: to_peer.clone(),
+                remote_path: remote_path.clone(),
                 state: TransferState::Requested,
             });
             jobs.push(JobPayload::RequestTransfers {
@@ -434,6 +437,7 @@ pub(crate) fn transfer_observed(
                 id: transfer_id.clone(),
                 track: position.clone(),
                 peer,
+                remote_path: held_path,
                 state: state.clone(),
             });
             if let Some(track) = next
@@ -471,7 +475,13 @@ pub(crate) fn transfer_observed(
 
     next.transfers[index].state = state.clone();
     if matches!(state, TransferState::Completed) {
-        let remote_path = remote_path_for(release, ctx, &peer, &position)?;
+        let recorded = next.transfers[index].remote_path.clone();
+        let remote_path = if recorded.is_empty() {
+            // A transfer queued before the path was recorded still has to resolve one.
+            remote_path_for(release, ctx, &peer, &position)?
+        } else {
+            recorded
+        };
         jobs.push(JobPayload::FileTrack {
             release: release.id,
             transfer: transfer_id.clone(),
