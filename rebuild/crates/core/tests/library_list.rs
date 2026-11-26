@@ -206,8 +206,8 @@ fn each_filter_narrows_the_list() {
             incomplete: true,
             ..query()
         }),
-        ["Geogaddi", "Tender Buttons", "Helium"],
-        "every wanted-missing status, and nothing complete, skipped or trackless"
+        ["Tender Buttons", "Helium"],
+        "wanted-missing albums that are not already downloading"
     );
     assert_eq!(
         filtered(ListQuery {

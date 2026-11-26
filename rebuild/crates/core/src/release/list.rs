@@ -19,7 +19,8 @@ pub struct ListQuery {
     /// filter never carries it and a manual "Other" release never becomes automatic.
     pub include_wantlist: bool,
     pub status: Option<ReleaseStatus>,
-    /// Any wanted track is missing, whatever the work is doing. The Library's "Incomplete" tab.
+    /// A wanted track is missing and no download is running, so the album is waiting on something rather than
+    /// already moving. The Library's "Incomplete" tab; active downloads belong under their own status.
     pub incomplete: bool,
     pub genre: Option<String>,
     /// Any value matches; values within the dimension are combined with OR. The auto scope can pick several genres at once.
@@ -344,7 +345,6 @@ impl Cell {
                     ReleaseStatus::NotHunted
                         | ReleaseStatus::Hunting
                         | ReleaseStatus::CandidatesFound
-                        | ReleaseStatus::Transferring
                 ))
             && (!applies(Dimension::Decade)
                 || query.decade.is_none_or(|decade| decade == self.decade))
@@ -498,14 +498,14 @@ impl Filter {
             );
         }
         if query.incomplete && keep(Dimension::Incomplete) {
+            // A running download is not an incomplete album waiting for attention; it is work in progress.
             let missing = [
                 ReleaseStatus::NotHunted,
                 ReleaseStatus::Hunting,
                 ReleaseStatus::CandidatesFound,
-                ReleaseStatus::Transferring,
             ]
             .map(|status| Param::Text(status_to_sql(status).to_owned()));
-            filter.add("r.status IN (?, ?, ?, ?)", missing);
+            filter.add("r.status IN (?, ?, ?)", missing);
         }
         if keep(Dimension::Genre) {
             let mut genres = query.genres.clone();

@@ -129,8 +129,7 @@ const libraryTabItems = computed((): TabItem[] => {
   const countOf = (status: (typeof STATUSES)[number]) =>
     facets.find((facet) => facet.value === status)?.count ?? 0;
   const all = facets.reduce((total, facet) => total + facet.count, 0);
-  const incomplete =
-    countOf("not_hunted") + countOf("hunting") + countOf("candidates_found") + countOf("transferring");
+  const incomplete = countOf("not_hunted") + countOf("hunting") + countOf("candidates_found");
   const tabs = [
     { key: "", label: "All", status: null, incomplete: false, count: all },
     { key: "complete", label: "Complete", status: "complete", incomplete: false, count: countOf("complete") },
