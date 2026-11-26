@@ -31,7 +31,11 @@ fn full_album_filed() {
 
     w.user().download_best(id).unwrap();
     let ran = w.run_until_idle();
-    assert_eq!(ran.len(), 6, "three queue jobs, three file jobs");
+    assert_eq!(
+        ran.len(),
+        7,
+        "three queue jobs, three file jobs, and the cover pass"
+    );
     assert!(
         ran.iter()
             .filter(|job| matches!(job, JobPayload::RequestTransfers { .. }))
@@ -43,6 +47,13 @@ fn full_album_filed() {
             .filter(|job| matches!(job, JobPayload::FileTrack { .. }))
             .count()
             == 3
+    );
+    assert!(
+        ran.iter()
+            .filter(|job| matches!(job, JobPayload::CoverArt { .. }))
+            .count()
+            == 1,
+        "the completed folder asks for its cover once"
     );
 
     let view = w.view(id);

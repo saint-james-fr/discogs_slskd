@@ -296,7 +296,7 @@ impl App {
         let Some(row) = row else {
             return Ok(0);
         };
-        tokio::task::spawn_blocking(move || {
+        let written = tokio::task::spawn_blocking(move || {
             let tagger = crate::library::FileTagWriter;
             let mut written = 0;
             for track in filed {
@@ -317,7 +317,10 @@ impl App {
             written
         })
         .await
-        .map_err(|error| ManualError::Tags(error.to_string()))
+        .map_err(|error| ManualError::Tags(error.to_string()))?;
+        // The file is the point: put the matched cover where the folder can carry it, after the tags are written.
+        let _cover = crate::library::cover::ensure_for_release(self, release).await;
+        Ok(written)
     }
 }
 

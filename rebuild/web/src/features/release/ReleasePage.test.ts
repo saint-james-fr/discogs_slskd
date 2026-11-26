@@ -689,11 +689,12 @@ it("looks up an unlinked Other release as soon as it opens", async () => {
   });
   await renderApp("/release/7");
 
-  // No "Pick another release" click: the page already asked, with the release's own words.
-  expect(await screen.findByRole("heading", { name: "Find this on Discogs" })).toBeTruthy();
+  // The lookup runs on open, but the matches stay behind the Enrich button; the page is not a results page.
+  expect(await screen.findByRole("heading", { name: "Enrich with Discogs" })).toBeTruthy();
   await waitFor(() => {
     expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
   });
+  await userEvent.click(await screen.findByRole("button", { name: "Enrich (1)" }));
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
   await userEvent.click(within(alternatives).getByRole("button", { name: "Use metadata" }));
 

@@ -381,8 +381,8 @@ watch(
       return;
     }
     lookedForDiscogs.value = true;
-    picking.value = true;
     alternativesFor.value = words;
+    // The search runs now so the button can say how many matches there are; the list opens only when asked.
     searchAlternatives.mutate();
   },
   { immediate: true },
@@ -514,20 +514,32 @@ const huntLine = computed(() => {
       <template v-if="view.release.scope === 'other'">
         <section class="repick" aria-labelledby="repick-title">
           <h2 id="repick-title">
-            {{ view.discogsUrl ? "Not the release you meant?" : "Find this on Discogs" }}
+            {{ view.discogsUrl ? "Not the release you meant?" : "Enrich with Discogs" }}
           </h2>
           <p v-if="view.discogsUrl" class="note">
             Search Discogs again and pick another pressing. Tracks you already filed stay filed.
           </p>
           <p v-else class="note">
-            This release has no Discogs link yet. The closest matches are below; using one puts its artist,
-            album, cover, year and track names on your file. Nothing else is downloaded or hunted.
+            This release has no Discogs link yet. Enrich uses a match's artist, album, cover, year and track
+            names on your file; nothing else is downloaded or hunted.
           </p>
           <template v-if="!picking">
             <div>
-              <UiButton size="sm" icon="search" @click="openPicker">{{
-                view.discogsUrl ? "Pick another release" : "Find on Discogs"
-              }}</UiButton>
+              <UiButton
+                size="sm"
+                icon="search"
+                :disabled="searchAlternatives.isPending.value"
+                @click="openPicker"
+                >{{
+                  searchAlternatives.isPending.value
+                    ? "Finding on Discogs…"
+                    : view.discogsUrl
+                      ? "Pick another release"
+                      : alternatives.length > 0
+                        ? `Enrich (${String(alternatives.length)})`
+                        : "Enrich"
+                }}</UiButton
+              >
             </div>
           </template>
           <template v-else>
@@ -551,7 +563,6 @@ const huntLine = computed(() => {
                 >Cancel</UiButton
               >
             </form>
-            <p v-if="repickError" role="alert">{{ repickError }}</p>
             <p v-if="alternatives.length === 0 && searchedAlternatives" class="note">
               Nothing found. Try fewer words, or the artist's name on its own.
             </p>
@@ -584,6 +595,7 @@ const huntLine = computed(() => {
               </li>
             </ul>
           </template>
+          <p v-if="repickError" role="alert">{{ repickError }}</p>
           <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
         </section>
       </template>

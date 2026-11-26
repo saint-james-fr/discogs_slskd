@@ -162,6 +162,10 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 )
                 .await
             }
+            JobPayload::CoverArt { release } => {
+                crate::library::cover::ensure_for_release(&self.app, *release).await?;
+                Ok(())
+            }
             JobPayload::FileTrack { .. } => {
                 run_file_track(
                     &self.app,

@@ -159,6 +159,7 @@ fn track_of(payload: &str) -> Option<String> {
         | domain::JobPayload::ReleaseSearch { .. }
         | domain::JobPayload::CancelTransfers { .. }
         | domain::JobPayload::RequestTransfers { .. }
+        | domain::JobPayload::CoverArt { .. }
         | domain::JobPayload::FileTrack { .. }
         | domain::JobPayload::DiscogsSync { .. } => None,
     }

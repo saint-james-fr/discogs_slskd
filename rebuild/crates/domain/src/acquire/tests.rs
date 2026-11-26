@@ -415,6 +415,13 @@ pub(crate) fn filing_marks_the_track() {
         decision.release.library_folder.as_deref(),
         Some("/music/library/Artist - Album")
     );
+    assert_eq!(
+        decision.jobs,
+        [JobPayload::CoverArt {
+            release: ReleaseId(1)
+        }],
+        "the completed folder now gets its cover"
+    );
 }
 #[test]
 fn a_queued_observation_stamps_the_wait_once() {

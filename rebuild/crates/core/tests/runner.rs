@@ -209,6 +209,7 @@ impl JobExecutor for PanicsOnSearch {
             JobPayload::FetchRelease { .. }
             | JobPayload::CancelTransfers { .. }
             | JobPayload::RequestTransfers { .. }
+            | JobPayload::CoverArt { .. }
             | JobPayload::FileTrack { .. }
             | JobPayload::DiscogsSync { .. } => Ok(()),
         }
@@ -245,6 +246,7 @@ impl JobExecutor for PanicsOnSearchReportsCancel {
             payload @ (JobPayload::FetchRelease { .. }
             | JobPayload::CancelTransfers { .. }
             | JobPayload::RequestTransfers { .. }
+            | JobPayload::CoverArt { .. }
             | JobPayload::FileTrack { .. }
             | JobPayload::DiscogsSync { .. }) => {
                 self.finished.send(payload).unwrap();

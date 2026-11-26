@@ -75,6 +75,10 @@ pub enum JobPayload {
         #[serde(default)]
         size: u64,
     },
+    /// Put the release's cover inside its audio files, or beside them when the container cannot hold a picture.
+    CoverArt {
+        release: ReleaseId,
+    },
     /// Move a completed download into the library and file the track.
     FileTrack {
         release: ReleaseId,
@@ -244,6 +248,7 @@ impl JobPayload {
             | Self::TrackSearch { release, .. }
             | Self::CancelTransfers { release, .. }
             | Self::RequestTransfers { release, .. }
+            | Self::CoverArt { release }
             | Self::FileTrack { release, .. } => Some(*release),
             Self::DiscogsSync { .. } => None,
         }

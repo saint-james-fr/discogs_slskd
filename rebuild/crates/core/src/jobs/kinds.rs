@@ -18,6 +18,7 @@ pub(super) struct JobMeta {
 const DISCOGS: &str = "discogs";
 const SEARCH: &str = "search";
 const TRANSFER: &str = "transfer";
+const FILE: &str = "file";
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SlotGroup {
@@ -32,8 +33,9 @@ pub(super) struct SlotGroup {
 }
 
 /// Two searches run at once on slskd; Discogs allows 60 requests a minute, which one run at a time with the
-/// client's pacing respects. Read by the claim query, so a change here applies to rows already queued.
-pub(super) const SLOT_GROUPS: [SlotGroup; 3] = [
+/// client's pacing respects. Cover art does not need the engine, so it keeps running if slskd is down. Read by the
+/// claim query, so a change here applies to rows already queued.
+pub(super) const SLOT_GROUPS: [SlotGroup; 4] = [
     SlotGroup {
         name: DISCOGS,
         limit: 1,
@@ -52,6 +54,12 @@ pub(super) const SLOT_GROUPS: [SlotGroup; 3] = [
         needs_engine: true,
         scheduled: true,
     },
+    SlotGroup {
+        name: FILE,
+        limit: 2,
+        needs_engine: false,
+        scheduled: false,
+    },
 ];
 
 /// The release whose search activity reads differently while this job waits or runs.
@@ -61,6 +69,7 @@ pub(super) fn shown_on(payload: &JobPayload) -> Option<ReleaseId> {
         | JobPayload::TrackSearch { release, .. }
         | JobPayload::CancelTransfers { release, .. }
         | JobPayload::RequestTransfers { release, .. }
+        | JobPayload::CoverArt { release }
         | JobPayload::FileTrack { release, .. } => Some(*release),
         JobPayload::FetchRelease { .. } | JobPayload::DiscogsSync { .. } => None,
     }
@@ -104,6 +113,12 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             serial_key: Some(format!("request-transfers:{}", release.0)),
             dedupe_key: Some(format!("request-transfer:{}:{}", transfer.0, peer.0)),
             max_attempts: 5,
+        },
+        JobPayload::CoverArt { release } => JobMeta {
+            slot_group: FILE,
+            serial_key: Some(format!("cover:{}", release.0)),
+            dedupe_key: Some(format!("cover-art:{}", release.0)),
+            max_attempts: 3,
         },
         JobPayload::FileTrack { transfer, .. } => JobMeta {
             slot_group: TRANSFER,

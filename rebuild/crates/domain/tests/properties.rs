@@ -240,6 +240,7 @@ fn assert_no_download_jobs(job: &JobPayload) -> Result<(), TestCaseError> {
         | JobPayload::TrackSearch { .. }
         | JobPayload::CancelTransfers { .. }
         | JobPayload::RequestTransfers { .. }
+        | JobPayload::CoverArt { .. }
         | JobPayload::FileTrack { .. } => Ok(()),
         JobPayload::DiscogsSync { .. } => {
             prop_assert!(false, "decide asked for a Discogs sync");
@@ -261,6 +262,12 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
             prop_assert!(
                 after.wanted_missing().next().is_some(),
                 "searched with nothing missing"
+            );
+        }
+        JobPayload::CoverArt { .. } => {
+            prop_assert!(
+                after.wanted_missing().next().is_none(),
+                "asked for a cover before every wanted track had landed"
             );
         }
         JobPayload::TrackSearch { track, .. } => {

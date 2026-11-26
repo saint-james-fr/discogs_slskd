@@ -654,10 +654,18 @@ pub(crate) fn track_filed(
         next.library_folder = Some(album_folder.to_owned());
     }
 
+    // The last track just landed: the folder can now carry its cover. A job, not a write here, because the cover
+    // fetches an image and runs ffmpeg.
+    let jobs = if next.wanted_missing().next().is_none() && next.library_folder.is_some() {
+        vec![JobPayload::CoverArt {
+            release: release.id,
+        }]
+    } else {
+        Vec::new()
+    };
     Ok(Decision {
         release: next,
-        jobs: Vec::new(),
-
+        jobs,
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::TrackFiled {
