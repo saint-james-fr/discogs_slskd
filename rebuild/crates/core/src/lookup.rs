@@ -74,6 +74,20 @@ impl LookupTally {
 /// One poll's answers, and what the network has said so far.
 type PartialAnswers<'a> = &'a mut (dyn FnMut(&[PeerAnswer], LookupTally) + Send);
 
+/// The answers judged by the user's words, with the query actually sent kept for the page.
+fn judged(
+    words: &str,
+    mode: LookupMode,
+    answers: &[PeerAnswer],
+    rules: RankRules,
+    catalog: Option<&CatalogLink>,
+    sent: &str,
+) -> Lookup {
+    let mut found = lookup(words, mode, answers, rules, MatchRules::default(), catalog);
+    found.query = domain::lookup::lookup_query(sent).unwrap_or_default();
+    found
+}
+
 /// Why a lookup could not run.
 #[derive(Debug, thiserror::Error)]
 pub enum LookupError {
@@ -93,20 +107,14 @@ impl App {
         words: &str,
         mode: LookupMode,
         catalog: Option<&CatalogLink>,
+        fallback: Option<&str>,
     ) -> Result<Lookup, LookupError> {
         let rules: RankRules = self.read(read_ranking).await?;
         if !self.engine_state().is_ready() {
             return Err(LookupError::Engine(self.engine_state().line().detail));
         }
-        let answers = self.ask(slskd, words, None).await?;
-        Ok(lookup(
-            words,
-            mode,
-            &answers,
-            rules,
-            MatchRules::default(),
-            catalog,
-        ))
+        let (answers, sent) = self.ask_preferring(slskd, words, fallback, None).await?;
+        Ok(judged(words, mode, &answers, rules, catalog, &sent))
     }
 
     /// The same, reporting on every poll: the peer count always, and the judged answers when slskd exposes them
@@ -117,6 +125,7 @@ impl App {
         words: &str,
         mode: LookupMode,
         catalog: Option<&CatalogLink>,
+        fallback: Option<&str>,
         mut on_partial: F,
     ) -> Result<Lookup, LookupError>
     where
@@ -132,15 +141,34 @@ impl App {
                 tally,
             );
         };
-        let answers = self.ask(slskd, words, Some(&mut report)).await?;
-        Ok(lookup(
-            words,
-            mode,
-            &answers,
-            rules,
-            MatchRules::default(),
-            catalog,
-        ))
+        let (answers, sent) = self
+            .ask_preferring(slskd, words, fallback, Some(&mut report))
+            .await?;
+        Ok(judged(words, mode, &answers, rules, catalog, &sent))
+    }
+
+    /// One search, and a second narrower one when the network ignored the first. Some phrases get no answer at all
+    /// from Soulseek while a shorter query for the same record answers immediately ("Michael Jackson" against
+    /// "Thriller"): the user's words still judge the folders, only the words sent are narrower.
+    async fn ask_preferring(
+        &self,
+        slskd: &impl Slskd,
+        words: &str,
+        fallback: Option<&str>,
+        partial: Option<PartialAnswers<'_>>,
+    ) -> Result<(Vec<PeerAnswer>, String), LookupError> {
+        let answers = self.ask(slskd, words, partial).await?;
+        if !answers.is_empty() {
+            return Ok((answers, words.to_owned()));
+        }
+        let Some(fallback) = fallback
+            .map(str::trim)
+            .filter(|query| !query.is_empty() && *query != words.trim())
+        else {
+            return Ok((answers, words.to_owned()));
+        };
+        let answers = self.ask(slskd, fallback, None).await?;
+        Ok((answers, fallback.to_owned()))
     }
 
     /// One search, start to settled answers, then deleted whatever happened: slskd keeps every finished search until

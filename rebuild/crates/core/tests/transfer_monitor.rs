@@ -69,3 +69,103 @@ async fn monitor_applies_slskd_progress_without_touching_sql_itself() {
     .unwrap();
     assert_eq!(filed, 0);
 }
+
+/// A release with one track requested from `peer-a`, and an equally good `peer-b` to fail over to.
+#[expect(clippy::unwrap_used, reason = "test fixture")]
+fn requested_from_one_peer() -> domain::Release {
+    ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .transfer("1:1", "1", "peer-a", TransferState::Requested)
+        .source("peer-a", &["1"])
+        .source("peer-b", &["1"])
+        .build()
+        .unwrap()
+}
+
+#[expect(clippy::unwrap_used, reason = "test fixture")]
+async fn world(release: domain::Release) -> (App, Arc<ManualClock>, Arc<FakeSlskd>) {
+    let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
+    let clock = Arc::new(ManualClock::new(Timestamp(0)));
+    let app = App::new(
+        writer,
+        Arc::clone(&clock) as Arc<dyn dss_core::clock::Clock>,
+        Arc::new(MemorySecrets::default()),
+    );
+    with_connection(&app, move |conn| {
+        save_release(conn, None, &release).unwrap();
+    })
+    .await;
+    let slskd = Arc::new(FakeSlskd::default());
+    (app, clock, slskd)
+}
+
+#[expect(clippy::unwrap_used, clippy::expect_used, reason = "test fixture")]
+async fn view(app: &App) -> domain::Release {
+    with_connection(app, |conn| {
+        load_release(conn, ReleaseId(1))
+            .unwrap()
+            .expect("the release")
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_transfer_slskd_forgot_is_failed_over_to_the_next_peer() {
+    let (app, clock, slskd) = world(requested_from_one_peer()).await;
+    // slskd was restarted (or never queued it): it has no record of this transfer at all.
+    for _ in 0..3 {
+        tick(&app, slskd.as_ref(), Origin::Background)
+            .await
+            .unwrap();
+        clock.advance(std::time::Duration::from_secs(16));
+    }
+
+    let release = view(&app).await;
+    assert_eq!(
+        release.transfers.len(),
+        1,
+        "one transfer, now on the next source"
+    );
+    assert_eq!(
+        release.transfers[0].peer.0, "peer-b",
+        "the transfer moved to the other peer instead of sitting on a lost one"
+    );
+    assert!(
+        release
+            .sources
+            .iter()
+            .find(|source| source.peer.0 == "peer-a")
+            .is_some_and(|source| source.rejected_at.is_some()),
+        "the lost peer is not tried again for this release"
+    );
+}
+
+#[tokio::test]
+async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
+    let (app, clock, slskd) = world(requested_from_one_peer()).await;
+    slskd.hold_transfers_as_requested();
+    slskd.register_deferred(
+        &TransferId("1:1".into()),
+        &"peer-a".into(),
+        "Music\\peer-a\\Album\\01 Track 1.flac",
+    );
+
+    // First tick starts the clock on the request; the second is past the give-up limit.
+    tick(&app, slskd.as_ref(), Origin::Background)
+        .await
+        .unwrap();
+    clock.advance(std::time::Duration::from_secs(91));
+    tick(&app, slskd.as_ref(), Origin::Background)
+        .await
+        .unwrap();
+
+    let release = view(&app).await;
+    assert_eq!(release.transfers[0].peer.0, "peer-b");
+    assert!(
+        release
+            .sources
+            .iter()
+            .find(|source| source.peer.0 == "peer-a")
+            .is_some_and(|source| source.rejected_at.is_some())
+    );
+}

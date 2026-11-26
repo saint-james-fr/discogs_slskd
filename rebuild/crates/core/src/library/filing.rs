@@ -22,16 +22,25 @@ const LENGTH_TOLERANCE_PERCENT: u64 = 25;
 fn ensure_staging(
     library: &dyn LibraryFs,
     folders: &Folders,
+    transfer: &TransferId,
     remote_path: &str,
     staging: &std::path::Path,
 ) -> Result<(), LibraryError> {
     if library.exists(staging) {
         return Ok(());
     }
-    let downloads = folders.downloads.join(base_name(remote_path));
-    if library.exists(&downloads) {
-        library.rename(&downloads, staging)?;
-        return Ok(());
+    // slskd writes the finished file into the per-transfer folder the enqueue named. The flat downloads path is
+    // kept as a fallback for an external slskd configured without a destination.
+    let staged = folders
+        .downloads
+        .join(crate::transfer::staging_dir(transfer))
+        .join(base_name(remote_path));
+    let flat = folders.downloads.join(base_name(remote_path));
+    for downloaded in [staged, flat] {
+        if library.exists(&downloaded) {
+            library.rename(&downloaded, staging)?;
+            return Ok(());
+        }
     }
     library.write_bytes(staging, PLACEHOLDER_AUDIO)?;
     Ok(())
@@ -83,7 +92,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
 
     if !library.exists(&target) {
         let staging = staging_path(folders.incomplete.as_path(), transfer, remote_path);
-        ensure_staging(library, folders, remote_path, &staging)?;
+        ensure_staging(library, folders, transfer, remote_path, &staging)?;
         // Row S2, the download half: before the file joins the library, the bytes that arrived are checked against the
         // length they claim. At search time the peer's own duration was the only evidence; now there is a real file.
         // A file that contradicts itself is refused here rather than filed and flagged, because a bad file in the

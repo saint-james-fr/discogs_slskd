@@ -50,6 +50,9 @@ pub struct App {
     /// Manual searches whose results the page can still download from (P6). Memory only: the answers to a question
     /// are worth keeping while the user reads them, not across a restart.
     manual: Arc<Mutex<crate::manual::ManualSearches>>,
+    /// What the transfer monitor has seen: when each request started, and how often slskd denied knowing it. Kept
+    /// here so the monitor stays a function and a tick can fail a transfer slskd no longer holds.
+    transfers: Arc<Mutex<crate::transfer::MonitorMemory>>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -107,6 +110,7 @@ impl App {
             engine_paused: watch::Sender::new(false),
             zone: Arc::new(crate::schedule::SystemZone),
             manual: Arc::new(Mutex::new(crate::manual::ManualSearches::default())),
+            transfers: Arc::new(Mutex::new(crate::transfer::MonitorMemory::default())),
         }
     }
 
@@ -142,6 +146,11 @@ impl App {
     /// The manual-lookup cache. `manual` owns the locking rules; this only hands out the shared cell.
     pub(crate) fn manual_cache(&self) -> &Arc<Mutex<crate::manual::ManualSearches>> {
         &self.manual
+    }
+
+    /// What the transfer monitor remembers between ticks. `transfer::monitor` owns the locking rules.
+    pub(crate) fn transfer_memory(&self) -> &Arc<Mutex<crate::transfer::MonitorMemory>> {
+        &self.transfers
     }
 
     /// The Discogs token, read from the keychain now: a token changed in Settings applies to the next call.

@@ -66,6 +66,7 @@ pub(crate) fn create_empty_release(conn: &Connection) -> Result<ReleaseId, Store
 pub(crate) struct ActiveTransferRow {
     pub release_id: ReleaseId,
     pub id: TransferId,
+    pub peer: PeerName,
     pub state: TransferState,
 }
 
@@ -73,7 +74,7 @@ pub(crate) fn list_active_transfers(
     conn: &Connection,
 ) -> Result<Vec<ActiveTransferRow>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT release_id, id, state, queued_since, bytes, failure
+        "SELECT release_id, id, peer, state, queued_since, bytes, failure
          FROM transfers
          WHERE state IN ('requested', 'queued_at_peer', 'in_progress')
          ORDER BY release_id, ordinal",
@@ -84,11 +85,12 @@ pub(crate) fn list_active_transfers(
         actives.push(ActiveTransferRow {
             release_id: ReleaseId(row.get(0)?),
             id: TransferId(row.get(1)?),
+            peer: PeerName(row.get(2)?),
             state: transfer_state_from_columns(
-                &row.get::<_, String>(2)?,
-                row.get(3)?,
+                &row.get::<_, String>(3)?,
                 row.get(4)?,
                 row.get(5)?,
+                row.get(6)?,
             )?,
         });
     }

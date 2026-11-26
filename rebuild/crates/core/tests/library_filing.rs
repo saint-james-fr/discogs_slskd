@@ -228,3 +228,47 @@ fn filing_writes_tags_and_clash_suffix_on_disk() {
     library.write_bytes(&taken, b"x").unwrap();
     assert_eq!(clash, first_album.join("01 Track (2).flac"));
 }
+
+#[test]
+fn a_finished_download_is_found_in_its_staging_folder() {
+    let library = Arc::new(FakeLibraryFs::new());
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Broadcast".into(),
+            title: "Tender Buttons".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Paper Girl")
+        .build()
+        .unwrap();
+    // slskd writes the finished file into the per-transfer folder the enqueue named.
+    let staged = PathBuf::from("/music/downloads/rebuild-1--1/01 Paper Girl.flac");
+    library
+        .write_bytes(&staged, b"downloaded audio bytes")
+        .unwrap();
+
+    let target = file_into_library_for_transfer(
+        library.as_ref(),
+        &NoopTagWriter,
+        &folders(),
+        &release,
+        ReleaseId(1),
+        &TransferId("1:1".into()),
+        &Position("1".into()),
+        "Music\\Broadcast\\01 Paper Girl.flac",
+        false,
+        &HashSet::new(),
+    )
+    .unwrap();
+
+    assert!(
+        !library.exists(&staged),
+        "the downloaded file was moved out of its staging folder"
+    );
+    assert!(library.exists(&target), "and landed in the library folder");
+    assert_eq!(
+        target,
+        PathBuf::from("/music/library/Broadcast - Tender Buttons/Paper Girl.flac")
+    );
+}

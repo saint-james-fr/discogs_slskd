@@ -266,7 +266,10 @@ impl Slskd for HttpSlskd {
         {
             return Ok(map_slskd_transfer(&row.state, row.bytes_transferred));
         }
-        let batch_id = transfer.0.clone();
+        // slskd validates the batch id as a GUID; the app's transfer id is "2875:A1" and is not one. The download
+        // folder stays derived from the transfer id, which is how filing finds the file later.
+        let batch_id = crate::slskd::guid();
+        let destination = crate::transfer::staging_dir(transfer);
         let body = EnqueueBatchBody {
             id: &batch_id,
             username: &peer.0,
@@ -275,8 +278,8 @@ impl Slskd for HttpSlskd {
                 size: 1,
             }],
             options: EnqueueOptions {
-                destination: &batch_id,
-                external_id: &batch_id,
+                destination: &destination,
+                external_id: &destination,
             },
         };
         let response = self
@@ -342,13 +345,15 @@ impl Slskd for HttpSlskd {
     }
 
     async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
-        // The app's transfer id is the slskd batch id (see `request_download`), so one download is one batch.
+        // The app's transfer id names our tracking row; the batch slskd holds has its own GUID.
         let mut tracked = self.downloads.lock().await;
-        tracked.remove(transfer);
+        let Some(row) = tracked.remove(transfer) else {
+            return Ok(());
+        };
         match self
             .send(
                 Method::DELETE,
-                &["transfers", "downloads", "all", transfer.0.as_str()],
+                &["transfers", "downloads", "all", row.batch_id.as_str()],
                 None,
                 "cancel a download",
             )

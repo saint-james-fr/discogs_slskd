@@ -112,6 +112,15 @@ const noResults = computed(
   () => state.result !== null && !state.searching && state.result.suggestions.length === 0,
 );
 
+/** The words actually sent, when they had to be narrowed to get an answer. */
+const retriedQuery = computed(() => {
+  const found = state.result;
+  if (found === null || state.searching || found.query === "") {
+    return null;
+  }
+  return found.query === wordsOf(fields) ? null : found.query;
+});
+
 const emptyBody = computed(() => {
   const found = state.result;
   if (found === null) {
@@ -267,7 +276,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="manual" aria-labelledby="manual-title">
     <UiPageHeader title="Manual search" title-id="manual-title">
-      <template #actions>
+      <template #status>
         <UiButton v-if="hasSomething" variant="plain" size="sm" @click="clearAll">Clear</UiButton>
       </template>
     </UiPageHeader>
@@ -348,6 +357,9 @@ onBeforeUnmount(() => {
     <p v-if="state.error" class="error" role="alert">{{ state.error }}</p>
 
     <template v-if="state.result !== null">
+      <p v-if="retriedQuery" class="note" role="status">
+        Soulseek gave no answer to these words, so it searched “{{ retriedQuery }}”.
+      </p>
       <UiSortControl v-if="suggestions.length > 1" v-model="order" label="Sort by" :options="ORDER_OPTIONS" />
       <UiEmptyState v-if="noResults" icon="search" title="Nothing found" :body="emptyBody" />
       <ul v-else class="results" aria-label="Soulseek results">
@@ -428,6 +440,12 @@ onBeforeUnmount(() => {
 
 .linked-meta {
   color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
 }
 

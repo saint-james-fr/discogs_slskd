@@ -399,10 +399,11 @@ async fn enqueue_and_poll_a_download_batch() {
         "id": batch_id,
         "transfers": [{ "filename": remote_path, "state": "InProgress", "bytesTransferred": 1024 }]
     });
+    // The batch id slskd receives is a GUID, not the app's transfer id: slskd refuses anything else.
     Mock::given(method("GET"))
-        .and(path(format!(
-            "/api/v0/transfers/downloads/batches/{batch_id}"
-        )))
+        .and(wiremock::matchers::path_regex(
+            r"^/api/v0/transfers/downloads/batches/[0-9a-f-]{36}$",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(&in_progress))
         .mount(&server)
         .await;
@@ -415,9 +416,58 @@ async fn enqueue_and_poll_a_download_batch() {
         .unwrap();
     assert!(matches!(state, domain::TransferState::QueuedAtPeer { .. }));
 
+    let post = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|request| request.method == wiremock::http::Method::POST)
+        .expect("the enqueue request");
+    #[expect(
+        clippy::disallowed_types,
+        reason = "asserting on the untyped body the adapter sends"
+    )]
+    let body: serde_json::Value = serde_json::from_slice(&post.body).unwrap();
+    let id = body["id"].as_str().expect("an id");
+    assert_eq!(id.len(), 36, "a GUID, which slskd validates: {id}");
+    assert!(
+        id.chars().enumerate().all(|(index, character)| {
+            if [8, 13, 18, 23].contains(&index) {
+                character == '-'
+            } else {
+                character.is_ascii_hexdigit()
+            }
+        }),
+        "not a GUID: {id}"
+    );
+    assert_eq!(
+        body["options"]["destination"].as_str(),
+        Some("rebuild-transfer-1"),
+        "the download folder is derived from the transfer id, so filing can find it"
+    );
+    assert_eq!(
+        body["options"]["externalId"].as_str(),
+        Some("rebuild-transfer-1")
+    );
+
     let polled = slskd.poll_transfer(&transfer).await.unwrap().unwrap();
     assert!(matches!(
         polled,
         domain::TransferState::InProgress { bytes: 1024 }
     ));
+
+    // Cancelling names the batch slskd holds, not the app's transfer id.
+    slskd.cancel_transfer(&transfer).await.unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let delete = requests
+        .iter()
+        .find(|request| request.method == wiremock::http::Method::DELETE)
+        .expect("the cancel request");
+    let path = delete.url.path();
+    assert!(
+        path.starts_with("/api/v0/transfers/downloads/all/")
+            && path.ends_with(id)
+            && !path.contains(batch_id),
+        "cancelled by the batch id from the enqueue, not the transfer id: {path}"
+    );
 }

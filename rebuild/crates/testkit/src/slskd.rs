@@ -207,6 +207,10 @@ struct FakeSlskdState {
     queue_timeout_peers: HashSet<PeerName>,
     /// When false, downloads complete on the request job alone, as most scenarios expect.
     deferred_transfers: bool,
+    /// Registered downloads stay in slskd's "Requested" state: a transfer that never reaches the peer.
+    transfers_stay_requested: bool,
+    /// Search texts the network answers nothing to, as Soulseek does for some phrases.
+    silenced: Vec<String>,
     /// Whether responses are readable before the search finishes. slskd 0.26 does not expose them; a streaming test
     /// opts in.
     expose_responses: bool,
@@ -271,6 +275,8 @@ impl Default for FakeSlskd {
                 non_sharer_peers: HashSet::new(),
                 queue_timeout_peers: HashSet::new(),
                 deferred_transfers: false,
+                transfers_stay_requested: false,
+                silenced: Vec::new(),
                 expose_responses: false,
                 response_lag: 0,
                 transfer_polls_to_complete: 2,
@@ -325,6 +331,11 @@ impl FakeSlskd {
     /// Down: every request is unreachable, as when the process is gone.
     pub fn set_up(&self, up: bool) {
         self.state().up = up;
+    }
+
+    /// Make the network answer nothing to any search whose text contains `text`, as it does for some phrases.
+    pub fn silence_query(&self, text: &str) {
+        self.state().silenced.push(fold(text));
     }
 
     pub fn set_polls_to_finish(&self, polls: u32) {
@@ -399,6 +410,11 @@ impl FakeSlskd {
             .insert(transfer.clone(), FakeDownload::new());
     }
 
+    /// Registered downloads never leave slskd's "Requested" state.
+    pub fn hold_transfers_as_requested(&self) {
+        self.state().transfers_stay_requested = true;
+    }
+
     pub fn allow_downloads_from(&self, peer: &str) {
         let name = PeerName::from(peer);
         let mut state = self.state();
@@ -468,7 +484,15 @@ impl FakeSlskdState {
     }
 
     fn answers(&self, text: &str, limit: usize) -> Vec<PeerAnswer> {
-        let words: Vec<String> = fold(text).split(' ').map(str::to_owned).collect();
+        let folded = fold(text);
+        if self
+            .silenced
+            .iter()
+            .any(|phrase| !phrase.is_empty() && folded.contains(phrase))
+        {
+            return Vec::new();
+        }
+        let words: Vec<String> = folded.split(' ').map(str::to_owned).collect();
         self.peers
             .iter()
             .filter_map(|peer| peer.answer(&words))
@@ -652,9 +676,13 @@ impl Slskd for FakeSlskd {
     ) -> Result<Option<TransferState>, SlskdError> {
         let mut state = self.begin(format!("poll transfer {}", transfer.0))?;
         let polls_to_complete = state.transfer_polls_to_complete;
+        let stay_requested = state.transfers_stay_requested;
         let Some(download) = state.downloads.get_mut(transfer) else {
             return Ok(None);
         };
+        if stay_requested {
+            return Ok(Some(TransferState::Requested));
+        }
         if download.sent_terminal {
             return Ok(None);
         }
