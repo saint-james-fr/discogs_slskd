@@ -475,6 +475,7 @@ fn skip_release(release: &Release, ctx: &Context) -> Decision {
     let mut next = release.clone();
     next.skipped_at = Some(ctx.now);
     next.hunt_paused_at = None;
+    next.download_requested_at = None;
     next.hunt = HuntState::NotHunted;
     for track in &mut next.tracks {
         track.wanted = false;

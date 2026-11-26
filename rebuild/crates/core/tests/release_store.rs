@@ -283,6 +283,7 @@ fn release(id: i64) -> impl Strategy<Value = Release> {
                     last_search,
                     query_memory,
                     library_folder: None,
+                    download_requested_at: Some(Timestamp(12_345)),
                 }
             },
         )

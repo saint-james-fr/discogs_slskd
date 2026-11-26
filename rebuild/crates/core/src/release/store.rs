@@ -218,7 +218,8 @@ fn save_header(
                      format = :format, cover_url = :cover_url, thumb_url = :thumb_url, scope = :scope,
                      added_at = :added_at, tracklist_fetched = :tracklist_fetched, hunt = :hunt,
                      hunting_since = :hunting_since, skipped_at = :skipped_at,
-                     hunt_paused_at = :hunt_paused_at, library_path = :library_path, track_count = :track_count,
+                     hunt_paused_at = :hunt_paused_at, library_path = :library_path,
+                     download_requested_at = :download_requested_at, track_count = :track_count,
                      wanted_count = :wanted_count, filed_count = :filed_count,
                      wanted_missing_count = :wanted_missing_count,
                      active_transfer_count = :active_transfer_count, source_count = :source_count,
@@ -271,16 +272,17 @@ fn header_differs(a: &Release, b: &Release) -> bool {
         || a.tracklist_fetched != b.tracklist_fetched
         || a.hunt != b.hunt
         || a.library_folder != b.library_folder
+        || a.download_requested_at != b.download_requested_at
         || Rollup::of(a) != Rollup::of(b)
 }
 
 /// The `releases` columns besides `id`, in the order `Header::from_row` reads them.
 const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, label, catalog_number, format, \
      cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since, skipped_at, hunt_paused_at, \
-     library_path";
+     library_path, download_requested_at";
 const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
      :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since, :skipped_at, \
-     :hunt_paused_at, :library_path";
+     :hunt_paused_at, :library_path, :download_requested_at";
 /// Written with the header, never read back by `load_release` (which derives the rollup from the tracks).
 const ROLLUP_COLUMNS: &str = "track_count, wanted_count, filed_count, wanted_missing_count, \
      active_transfer_count, source_count, status";
@@ -301,6 +303,7 @@ struct Header {
     skipped_at: Option<i64>,
     hunt_paused_at: Option<i64>,
     library_path: Option<String>,
+    download_requested_at: Option<i64>,
 }
 
 /// The stored rollup of a release, as SQL values.
@@ -346,6 +349,7 @@ impl Header {
             hunting_since,
             skipped_at: release.skipped_at.map(|at| at.0),
             hunt_paused_at: release.hunt_paused_at.map(|at| at.0),
+            download_requested_at: release.download_requested_at.map(|at| at.0),
             library_path: release.library_folder.clone(),
         })
     }
@@ -375,6 +379,7 @@ impl Header {
             (":hunting_since", &self.hunting_since),
             (":skipped_at", &self.skipped_at),
             (":hunt_paused_at", &self.hunt_paused_at),
+            (":download_requested_at", &self.download_requested_at),
             (":library_path", &self.library_path),
         ];
         params.extend(rollup.params());
@@ -409,6 +414,7 @@ impl Header {
             skipped_at: row.get(16)?,
             hunt_paused_at: row.get(17)?,
             library_path: row.get(18)?,
+            download_requested_at: row.get(19)?,
         })
     }
 
@@ -432,6 +438,7 @@ impl Header {
             hunt: hunt_from_sql(&self.hunt, self.hunting_since)?,
             skipped_at: self.skipped_at.map(Timestamp),
             hunt_paused_at: self.hunt_paused_at.map(Timestamp),
+            download_requested_at: self.download_requested_at.map(Timestamp),
             tracks,
             transfers,
             sources: Vec::new(),

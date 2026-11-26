@@ -84,13 +84,20 @@ fn file_for_position(
 /// The user asked for the best the sources can offer: one source if it covers everything, otherwise a mix.
 pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
     let picks = best_picks(release, ctx, None, false, true)?;
-    queue_mix(release, &picks, ctx)
+    let mut decision = queue_mix(release, &picks, ctx)?;
+    // A whole-release download was asked for: if its source fails and a later release search finds another, the app
+    // may hand the release to that source without asking again. A cherry-picked track does not set this: taking the
+    // whole album after one track failed would be more than the user asked for.
+    decision.release.download_requested_at = Some(ctx.now);
+    Ok(decision)
 }
 
 /// The user chose "Take anyway": below-floor sources are allowed too.
 pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
     let picks = best_picks(release, ctx, None, true, false)?;
-    queue_mix(release, &picks, ctx)
+    let mut decision = queue_mix(release, &picks, ctx)?;
+    decision.release.download_requested_at = Some(ctx.now);
+    Ok(decision)
 }
 
 /// Queue downloads for a subset of positions, mixing sources when no single one covers them all.
@@ -486,6 +493,7 @@ pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> 
     }
 
     let mut next = release.clone();
+    next.download_requested_at = None;
     next.transfers
         .retain(|transfer| !active.contains(&transfer.id));
     Ok(Decision {

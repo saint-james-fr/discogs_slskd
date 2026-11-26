@@ -584,3 +584,30 @@ fn single_track_sources_do_not_stand_in_for_a_lost_full_source() {
         "only a release search can bring back a whole folder"
     );
 }
+
+#[test]
+fn a_download_records_the_intent_and_a_cancel_clears_it() {
+    let release = release_with_source();
+    let download = download_best(&release, &ctx()).unwrap();
+    assert_eq!(
+        download.release.download_requested_at,
+        Some(ctx().now),
+        "the user asked for this release to download"
+    );
+
+    let cancelled = cancel_transfers(&download.release).unwrap();
+    assert_eq!(
+        cancelled.release.download_requested_at, None,
+        "cancel means no automatic re-download"
+    );
+}
+
+#[test]
+fn a_cherry_picked_track_does_not_promise_to_download_the_album() {
+    let release = release_with_source();
+    let decision = download_tracks(&release, &[Position("1".into())], &ctx()).unwrap();
+    assert_eq!(
+        decision.release.download_requested_at, None,
+        "taking one track must not re-download the whole release after a failure"
+    );
+}

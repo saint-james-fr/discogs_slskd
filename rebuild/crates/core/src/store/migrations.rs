@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0012_release_styles.sql"),
     include_str!("migrations/0013_track_tagged.sql"),
     include_str!("migrations/0014_release_skip.sql"),
+    include_str!("migrations/0015_download_intent.sql"),
 ];
 
 #[expect(clippy::cast_possible_wrap, reason = "a few dozen migrations at most")]

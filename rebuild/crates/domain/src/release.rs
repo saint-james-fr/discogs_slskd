@@ -30,6 +30,9 @@ pub struct Release {
     pub query_memory: Option<QueryMemory>,
     /// Absolute album folder once the first track is filed (`Artist - Album` or `… [id]`).
     pub library_folder: Option<String>,
+    /// The user asked for this release to download (or a manual pick started one). A release search that runs
+    /// after a source failed may then hand the release to the best new source without another click.
+    pub download_requested_at: Option<Timestamp>,
 }
 
 /// What Discogs says about a release besides its tracks. Discogs is the source of truth: every listing or
@@ -230,6 +233,7 @@ impl Release {
             last_search: None,
             query_memory: None,
             library_folder: None,
+            download_requested_at: None,
         }
     }
 
