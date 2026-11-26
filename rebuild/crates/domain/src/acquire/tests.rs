@@ -724,3 +724,48 @@ pub(crate) fn a_track_search_file_with_the_wrong_name_says_the_name() {
         })) if position.0 == "1"
     ));
 }
+
+#[test]
+pub(crate) fn cancelling_one_transfer_keeps_its_siblings_running() {
+    let mut release = release_with_source();
+    release.download_requested_at = Some(Timestamp(5));
+    for position in ["1", "2"] {
+        release.transfers.push(Transfer {
+            id: TransferId(format!("1:{position}")),
+            track: Position(position.into()),
+            peer: PeerName("keeper".into()),
+            remote_path: format!("Music\\keeper\\{position}.flac"),
+            state: TransferState::Requested,
+        });
+    }
+
+    let decision = cancel_transfer(&release, &Position("1".into())).unwrap();
+
+    assert_eq!(
+        decision.jobs,
+        [JobPayload::CancelTransfers {
+            release: release.id,
+            transfers: vec![TransferId("1:1".into())]
+        }]
+    );
+    assert!(
+        decision
+            .release
+            .active_transfers_for(&Position("1".into()))
+            .next()
+            .is_none()
+    );
+    assert!(
+        decision
+            .release
+            .active_transfers_for(&Position("2".into()))
+            .next()
+            .is_some(),
+        "the other file keeps downloading"
+    );
+    assert_eq!(
+        decision.release.download_requested_at,
+        Some(Timestamp(5)),
+        "the release still wants its remaining tracks"
+    );
+}

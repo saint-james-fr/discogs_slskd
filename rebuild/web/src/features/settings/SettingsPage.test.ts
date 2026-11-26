@@ -97,9 +97,8 @@ it("edits the auto scope on a copy, and saves only when asked", async () => {
   await renderApp("/settings?section=scope");
 
   expect(await screen.findByText("Every release in the collection.")).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Edit the filter" }));
-
-  await userEvent.click(screen.getByRole("combobox", { name: "Genre" }));
+  // The fields are on screen; there is no edit step to reveal them.
+  await userEvent.click(await screen.findByRole("combobox", { name: "Genre" }));
   await userEvent.click(screen.getByRole("option", { name: /Electronic/ }));
   expect(saveAutoScope).not.toHaveBeenCalled();
 

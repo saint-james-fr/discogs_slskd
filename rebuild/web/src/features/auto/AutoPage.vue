@@ -140,25 +140,6 @@ const toggleDay = (index: number) => {
   }
 };
 
-/** One pass now: the same work the app's own loop does on its next turn. */
-const passNow = useMutation({
-  mutationFn: () => commands.runAutoPass(),
-  onSuccess: () => client.invalidateQueries({ queryKey: autoQuery.queryKey }),
-});
-
-const passLine = computed(() => {
-  const result = passNow.data.value;
-  if (result === undefined) {
-    return undefined;
-  }
-  if (result.paused !== null) {
-    return `Nothing started: ${pausedText[result.paused]}`;
-  }
-  return result.started === 0
-    ? "Nothing to start right now."
-    : `Started ${String(result.started)} ${result.started === 1 ? "release" : "releases"}.`;
-});
-
 /** Both-off is the hero's own state, so only a real blocker gets a second line. */
 const pauseLine = computed(() => {
   const paused = view.value?.paused;
@@ -168,12 +149,7 @@ const pauseLine = computed(() => {
 });
 
 const error = computed(() => {
-  for (const failure of [
-    auto.error.value,
-    saveStage.error.value,
-    saveSchedule.error.value,
-    passNow.error.value,
-  ]) {
+  for (const failure of [auto.error.value, saveStage.error.value, saveSchedule.error.value]) {
     if (failure) {
       return errorMessage(failure);
     }
@@ -218,18 +194,6 @@ const error = computed(() => {
           <UiPill tone="warn">Paused</UiPill>
           <span>{{ pauseLine }}</span>
         </p>
-        <div class="pass">
-          <UiButton
-            variant="plain"
-            size="sm"
-            :busy="passNow.isPending.value"
-            :disabled="stagesOff(view)"
-            @click="passNow.mutate()"
-          >
-            Run a pass now
-          </UiButton>
-          <p v-if="passLine" class="pass-line" role="status">{{ passLine }}</p>
-        </div>
       </section>
 
       <section class="panel" aria-labelledby="scope-title">

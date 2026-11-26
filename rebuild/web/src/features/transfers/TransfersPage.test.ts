@@ -41,18 +41,18 @@ const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfe
   timeline: [],
 });
 
-it("lists active transfers for releases that are downloading", async () => {
+it("lists the files moving first", async () => {
   const rows = [row({ id: 5, status: "transferring" })];
   mockApp({
     getSettings: () => onboarded,
     listReleases: () => page(rows, rows.length),
-    getRelease: ({ releaseId }) => releaseView(releaseId),
+    getRelease: ({ releaseId }) => releaseView(releaseId, [downloadingTransfer]),
   });
   vi.setSystemTime(new Date(1_700_000_000_000));
   await renderApp("/transfers");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Transfers" })).toBeTruthy();
-  expect(await screen.findByText(/1 from flac-a/)).toBeTruthy();
+  expect(await screen.findByText(/2 from flac-b/)).toBeTruthy();
   vi.useRealTimers();
 });
 
@@ -66,14 +66,10 @@ it("counts and splits transfers by the tab that means them, each tab its own add
   const { router } = await renderApp("/transfers");
 
   const tabs = () => within(screen.getByRole("navigation", { name: "Transfer state" })).getAllByRole("link");
-  // Active is the union, so it never loses a row the other two tabs would each show a part of. The counts are the
-  // transfers, not the releases: two releases, one file queued and one moving.
+  // Downloading is the landing tab; queued is the other half. The counts are the transfers, not the releases:
+  // two releases, one file queued and one moving.
   await waitFor(() => {
-    expect(tabs().map((tab) => tab.textContent.replace(/\s+/g, ""))).toEqual([
-      "Active2",
-      "Queued1",
-      "Downloading1",
-    ]);
+    expect(tabs().map((tab) => tab.textContent.replace(/\s+/g, ""))).toEqual(["Downloading1", "Queued1"]);
   });
 
   await userEvent.click(
@@ -91,7 +87,22 @@ it("gives each empty tab its own words", async () => {
   mockApp({ listReleases: () => page([]) });
   const { router } = await renderApp("/transfers");
 
-  expect(await screen.findByRole("heading", { name: "No active transfers" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Nothing downloading" })).toBeTruthy();
   await router.push("/transfers?tab=queued");
   expect(await screen.findByRole("heading", { name: "Nothing queued at a peer" })).toBeTruthy();
+});
+
+it("cancels one file without touching the rest of the release", async () => {
+  const cancelTransfer = vi.fn(() => null);
+  const rows = [row({ id: 5, status: "transferring" })];
+  mockApp({
+    listReleases: () => page(rows, rows.length),
+    getRelease: ({ releaseId }) => releaseView(releaseId, [downloadingTransfer]),
+    cancelTransfer,
+  });
+  await renderApp("/transfers");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+  expect(cancelTransfer).toHaveBeenCalledWith({ releaseId: 5, position: "2" });
 });

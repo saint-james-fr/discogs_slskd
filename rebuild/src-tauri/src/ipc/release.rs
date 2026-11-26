@@ -367,6 +367,25 @@ pub(super) async fn cancel_transfers(
         .await?)
 }
 
+/// Cancel one track's running download, leaving the release's other transfers alone.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn cancel_transfer(
+    app: State<'_, App>,
+    release_id: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    Ok(app
+        .handle(
+            ReleaseId(i64::from(release_id)),
+            Input::CancelTransfer {
+                position: Position(position),
+            },
+            Origin::User,
+        )
+        .await?)
+}
+
 /// Releases the app is still handling: a failed track with automatic tries left. Not Needs you: nobody has to
 /// decide anything yet (10.3).
 #[tauri::command]

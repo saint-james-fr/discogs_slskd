@@ -105,6 +105,7 @@ pub fn builder() -> Builder<Wry> {
             maintenance::get_app_info,
             release::get_handling,
             release::cancel_transfers,
+            release::cancel_transfer,
             release::retry_release,
             release::retry_matching,
             settings::get_settings,

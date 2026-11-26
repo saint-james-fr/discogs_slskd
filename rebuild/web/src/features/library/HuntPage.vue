@@ -15,13 +15,13 @@ import { rowMeta, rowState } from "./row-text";
 
 const props = defineProps<{ status?: string }>();
 
-const HUNT_STATUSES = ["hunting", "candidates_found"] as const;
+const HUNT_STATUSES = ["candidates_found", "hunting"] as const;
 type HuntStatus = (typeof HUNT_STATUSES)[number];
 
 const isHuntStatus = (value: string | undefined): value is HuntStatus =>
   value === "hunting" || value === "candidates_found";
 
-const current = computed((): HuntStatus => (isHuntStatus(props.status) ? props.status : "hunting"));
+const current = computed((): HuntStatus => (isHuntStatus(props.status) ? props.status : "candidates_found"));
 
 const request = computed((): ListRequest =>
   listRequest({ ...DEFAULT_FILTERS, status: current.value, page: 1 }),
@@ -53,9 +53,7 @@ const meta = (release: ReleaseRow) => {
 
 <template>
   <section class="hunts" aria-labelledby="hunts-title" :aria-busy="releases.isPending.value">
-    <UiPageHeader title="Active hunts" title-id="hunts-title">
-      <template v-if="page" #status>{{ page.total }} releases</template>
-    </UiPageHeader>
+    <UiPageHeader title="Active hunts" title-id="hunts-title" />
     <p class="note">
       Releases the app is looking for now. Never hunted and Skipped releases stay in the Library.
     </p>

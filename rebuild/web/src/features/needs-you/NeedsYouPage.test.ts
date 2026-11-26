@@ -79,10 +79,8 @@ it("gives each lane its own address, its own title and its own count", async () 
     expect(router.currentRoute.value.params.lane).toBe("under_your_floor");
   });
   expect(await screen.findByRole("heading", { name: "Under your floor" })).toBeTruthy();
-
-  const lanes = within(screen.getByRole("navigation", { name: "Lanes" })).getAllByRole("link");
-  expect(lanes.map((lane) => lane.textContent.replace(/\s+/g, ""))).toEqual(["Underyourfloor1", "Nosource1"]);
-  expect(lanes[0]?.getAttribute("aria-current")).toBe("page");
+  // The lane has no tab row of its own: the rail is the way between lanes.
+  expect(screen.queryByRole("navigation", { name: "Lanes" })).toBeNull();
 
   // The lane's list names the tracks that put the release there.
   const rows = within(screen.getByRole("list", { name: "Under your floor" })).getAllByRole("listitem");
@@ -125,14 +123,11 @@ it("opens a named lane straight from the address, and says when it does not ring
     expect(router.currentRoute.value.params.lane).toBe("not_found_yet");
   });
   expect(await screen.findByRole("heading", { name: "No source" })).toBeTruthy();
-  // The lane's own explanation, plus the note that this one does not ring the badge.
+  // The lane's own explanation; nothing about badges leaks into the page.
   const why = await screen.findByText(/keeps trying, less and less often/);
-  expect(why.textContent).toContain("Not counted in the badge.");
+  expect(why.textContent).not.toContain("badge");
 
-  // The rail has a leaf for the same lane; this clicks the page's own tab.
-  const tabs = within(screen.getByRole("navigation", { name: "Lanes" }));
-  await userEvent.click(tabs.getByRole("link", { name: /Under your floor/ }));
-  expect(router.currentRoute.value.params.lane).toBe("under_your_floor");
+  await router.push("/needs-you/under_your_floor");
   expect(await screen.findByRole("heading", { name: "Under your floor" })).toBeTruthy();
 });
 
@@ -183,10 +178,9 @@ it("lists a release in the tab that counts it", async () => {
   });
   await renderApp("/needs-you/incomplete_album");
 
-  // Wait for the loaded page: the heading is up while the lane read is still pending, the tabs only after it lands.
-  const tabs = within(await screen.findByRole("navigation", { name: "Lanes" })).getAllByRole("link");
-  expect(tabs.map((tab) => tab.textContent.replace(/\s+/g, ""))).toEqual(["Incompletetracklist1"]);
-  const rows = within(screen.getByRole("list", { name: "Incomplete tracklist" })).getAllByRole("listitem");
+  const rows = within(await screen.findByRole("list", { name: "Incomplete tracklist" })).getAllByRole(
+    "listitem",
+  );
   expect(rows).toHaveLength(1);
   expect(rows[0]?.textContent).toContain("Broadcast — Tender Buttons");
 });
@@ -231,7 +225,7 @@ it("lets the No source lane retry, pause or skip without opening the release", a
   });
   await renderApp("/needs-you?lane=not_found_yet");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Hunt now" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt again" }));
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   await userEvent.click(screen.getByRole("button", { name: "Skip" }));
 

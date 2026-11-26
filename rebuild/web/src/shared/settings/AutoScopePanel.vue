@@ -64,24 +64,26 @@ const empty = (): AutoScopeDto => ({
   text: null,
 });
 
-/** The editor works on a copy until Save, so a half-typed filter never changes what a pass may start. */
-const draft = ref<AutoScopeDto | null>(null);
+/** The editor works on a copy until Save, so a half-typed filter never changes what a pass may start. The fields
+ * are always on screen; hiding them behind an "Edit" click made the page look like it had no filters at all. */
+const draft = ref<AutoScopeDto>(empty());
+
+const copy = (value: AutoScopeDto | null): AutoScopeDto =>
+  value === null ? empty() : { ...value, genres: [...value.genres], styles: [...value.styles] };
 
 watch(
   () => scope,
-  () => {
-    draft.value = null;
+  (next) => {
+    draft.value = copy(next);
   },
+  { immediate: true },
 );
 
-const startEditing = () => {
-  draft.value = scope === null ? empty() : { ...scope, genres: [...scope.genres], styles: [...scope.styles] };
-};
+const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(copy(scope)));
 
 const save = useMutation({
   mutationFn: (next: AutoScopeDto) => commands.saveAutoScope(next),
   onSuccess: () => {
-    draft.value = null;
     void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
     void client.invalidateQueries({ queryKey: autoQuery.queryKey });
   },
@@ -127,7 +129,7 @@ const decadeOptions = computed((): SelectOption<string>[] => {
   if (!values.has("unknown")) {
     values.set("unknown", "Unknown year");
   }
-  const current = draft.value === null ? "" : decadeValue(draft.value.decade, draft.value.unknownDecade);
+  const current = decadeValue(draft.value.decade, draft.value.unknownDecade);
   if (current !== "" && !values.has(current)) {
     values.set(current, `${current}s`);
   }
@@ -135,9 +137,6 @@ const decadeOptions = computed((): SelectOption<string>[] => {
 });
 
 const setDecade = (value: string) => {
-  if (draft.value === null) {
-    return;
-  }
   if (value === "") {
     draft.value = { ...draft.value, decade: null, unknownDecade: false };
   } else if (value === "unknown") {
@@ -165,7 +164,7 @@ const summary = computed(() => {
     scope.letter === null ? null : `letter ${scope.letter}`,
     scope.text,
   ].filter((part): part is string => part !== null && part !== "");
-  return parts.length === 0 ? "No fields set." : `Filtered: ${parts.join(" · ")}`;
+  return parts.length === 0 ? "Every release in the collection." : `Filtered: ${parts.join(" · ")}`;
 });
 
 const statusLabel = (value: string) => {
@@ -178,61 +177,58 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
 
 <template>
   <div class="scope">
-    <template v-if="draft === null">
-      <p class="summary">{{ summary }}</p>
-      <div>
-        <UiButton size="sm" @click="startEditing">Edit the filter</UiButton>
-      </div>
-    </template>
-    <template v-else>
-      <div class="fields">
-        <UiSelect
-          :model-value="draft.status ?? ''"
-          label="Status"
-          :options="statusOptions"
-          @update:model-value="(value) => (draft = { ...draft!, status: value || null })"
-        />
-        <UiMultiSelect
-          :model-value="draft.genres"
-          label="Genre"
-          placeholder="Any genre"
-          :options="genreOptions"
-          @update:model-value="(values) => (draft = { ...draft!, genres: values })"
-        />
-        <UiMultiSelect
-          :model-value="draft.styles"
-          label="Style"
-          placeholder="Any style"
-          :options="styleOptions"
-          @update:model-value="(values) => (draft = { ...draft!, styles: values })"
-        />
-        <UiSelect
-          :model-value="decadeValue(draft.decade, draft.unknownDecade)"
-          label="Decade"
-          :options="decadeOptions"
-          @update:model-value="setDecade"
-        />
-        <UiSelect
-          :model-value="draft.letter ?? ''"
-          label="First letter"
-          :options="letterOptions"
-          @update:model-value="(value) => (draft = { ...draft!, letter: value || null })"
-        />
-        <UiTextField
-          :model-value="draft.text ?? ''"
-          label="Search"
-          placeholder="Artist or title"
-          @update:model-value="(value) => (draft = { ...draft!, text: value || null })"
-        />
-      </div>
-      <div class="actions">
-        <UiButton variant="primary" size="sm" :busy="save.isPending.value" @click="save.mutate(draft)"
-          >Save filter</UiButton
-        >
-        <UiButton size="sm" @click="draft = null">Cancel</UiButton>
-      </div>
-      <p v-if="error" role="alert">{{ error }}</p>
-    </template>
+    <p class="summary">{{ summary }}</p>
+    <div class="fields">
+      <UiSelect
+        :model-value="draft.status ?? ''"
+        label="Status"
+        :options="statusOptions"
+        @update:model-value="(value) => (draft = { ...draft, status: value || null })"
+      />
+      <UiMultiSelect
+        :model-value="draft.genres"
+        label="Genre"
+        placeholder="Any genre"
+        :options="genreOptions"
+        @update:model-value="(values) => (draft = { ...draft, genres: values })"
+      />
+      <UiMultiSelect
+        :model-value="draft.styles"
+        label="Style"
+        placeholder="Any style"
+        :options="styleOptions"
+        @update:model-value="(values) => (draft = { ...draft, styles: values })"
+      />
+      <UiSelect
+        :model-value="decadeValue(draft.decade, draft.unknownDecade)"
+        label="Decade"
+        :options="decadeOptions"
+        @update:model-value="setDecade"
+      />
+      <UiSelect
+        :model-value="draft.letter ?? ''"
+        label="First letter"
+        :options="letterOptions"
+        @update:model-value="(value) => (draft = { ...draft, letter: value || null })"
+      />
+      <UiTextField
+        :model-value="draft.text ?? ''"
+        label="Search"
+        placeholder="Artist or title"
+        @update:model-value="(value) => (draft = { ...draft, text: value || null })"
+      />
+    </div>
+    <div class="actions">
+      <UiButton
+        variant="primary"
+        size="sm"
+        :busy="save.isPending.value"
+        :disabled="!dirty"
+        @click="save.mutate(draft)"
+        >Save filter</UiButton
+      >
+    </div>
+    <p v-if="error" role="alert">{{ error }}</p>
   </div>
 </template>
 

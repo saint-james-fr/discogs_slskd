@@ -1,17 +1,15 @@
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 
 import { releaseKeys } from "@/app/queries";
-import { commands, type ActiveTransferDto, type ListRequest } from "@/shared/ipc";
+import { commands, errorMessage, type ActiveTransferDto, type ListRequest } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
-import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
-import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import { transferLine } from "@/shared/transfer-text";
 
 import {
@@ -29,7 +27,7 @@ const route = useRoute();
 /** The open tab. In the address, so a link to "what failed" or Back to where you were both work. */
 const activeTab = computed((): TransferTab => {
   const named = route.query.tab;
-  return typeof named === "string" && isTransferTab(named) ? named : "active";
+  return typeof named === "string" && isTransferTab(named) ? named : "downloading";
 });
 
 const listRequest: ListRequest = {
@@ -72,33 +70,29 @@ const lines = computed((): Line[] => details.data.value ?? []);
 /** The counts are transfers, not releases: "2 queued" means two files waiting at a peer. */
 const counts = computed((): Record<TransferTab, number> => {
   const count = (tab: TransferTab) => lines.value.filter((line) => inTab(line.transfer.state, tab)).length;
-  return { active: count("active"), queued: count("queued"), downloading: count("downloading") };
+  return { downloading: count("downloading"), queued: count("queued") };
 });
 
 const shown = computed(() =>
-  activeTab.value === "active"
-    ? lines.value
-    : lines.value.filter((line) => narrowestTab(line.transfer.state) === activeTab.value),
+  lines.value.filter((line) => narrowestTab(line.transfer.state) === activeTab.value),
 );
 
-/**
- * Transfers have no facets to narrow by — a file is in one state — so the order line carries their one ordering:
- * the app's own, which is the order it is handling them. Said rather than offered, so the line reads the same as
- * the collection's without pretending there is a choice.
- */
-type TransferOrder = "default";
-
-const ORDER_OPTIONS = [
-  { value: "default", label: "App order" },
-] as const satisfies readonly SelectOption<TransferOrder>[];
-const order = ref<TransferOrder>("default");
+/** Cancel one file; its siblings keep running. */
+const client = useQueryClient();
+const cancel = useMutation({
+  mutationFn: (line: Line) => commands.cancelTransfer(line.row.id, line.transfer.position),
+  onSuccess: () => {
+    void client.invalidateQueries({ queryKey: ["transfers", "details"] });
+    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+  },
+});
 
 /** The states as the shared tab row: each its own address, each with its file count. */
 const tabItems = computed((): TabItem[] =>
   TAB_ORDER.map((tab) => ({
     key: tab,
     label: tabText[tab],
-    to: { name: "transfers", query: tab === "active" ? {} : { tab } },
+    to: { name: "transfers", query: { tab } },
     count: counts.value[tab],
   })),
 );
@@ -109,19 +103,8 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
 
 <template>
   <section class="transfers" aria-labelledby="transfers-title" :aria-busy="loading">
-    <UiPageHeader title="Transfers" title-id="transfers-title">
-      <template v-if="lines.length > 0" #status>
-        {{ lines.length }} {{ lines.length === 1 ? "file" : "files" }}
-      </template>
-    </UiPageHeader>
+    <UiPageHeader title="Transfers" title-id="transfers-title" />
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
-    <UiSortControl
-      v-model="order"
-      label="Sort by"
-      :options="ORDER_OPTIONS"
-      :count="shown.length"
-      count-word="files"
-    />
     <UiSkeleton v-if="loading" shape="text" :lines="4" />
     <UiEmptyState
       v-else-if="page.isError.value"
@@ -139,9 +122,19 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
           >
           <span class="rec-meta">{{ transferLine(line.transfer) }}</span>
         </RouterLink>
-        <span class="act"><UiButton size="sm" variant="plain">Open</UiButton></span>
+        <span class="act">
+          <RouterLink class="open" :to="{ name: 'release', params: { id: line.row.id } }">Open</RouterLink>
+          <UiButton
+            size="sm"
+            variant="plain"
+            :disabled="cancel.isPending.value"
+            @click.prevent.stop="cancel.mutate(line)"
+            >Cancel</UiButton
+          >
+        </span>
       </li>
     </ul>
+    <p v-if="cancel.error.value" role="alert">{{ errorMessage(cancel.error.value) }}</p>
   </section>
 </template>
 
@@ -160,7 +153,7 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
 
 .list li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 5rem;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-md);
   min-height: var(--size-row);
@@ -194,6 +187,14 @@ const loading = computed(() => page.isPending.value || (rows.value.length > 0 &&
 
 .act {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+.open {
+  color: var(--color-accent);
+  font-size: var(--font-size-callout);
+  text-decoration: none;
 }
 </style>

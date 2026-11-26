@@ -582,6 +582,38 @@ pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> 
     })
 }
 
+/// Cancel one track's active transfer, leaving the release's other downloads alone. The release's download intent
+/// survives while anything else is still active, so a later source search can continue the rest.
+pub(crate) fn cancel_transfer(
+    release: &Release,
+    position: &Position,
+) -> Result<Decision, Rejected> {
+    let target = release
+        .active_transfers_for(position)
+        .next()
+        .ok_or(Rejected::NothingToCancel)?;
+    let id = target.id.clone();
+    let mut next = release.clone();
+    next.transfers.retain(|transfer| transfer.id != id);
+    if !next
+        .transfers
+        .iter()
+        .any(|transfer| transfer.state.is_active())
+    {
+        next.download_requested_at = None;
+    }
+    Ok(Decision {
+        release: next,
+        jobs: vec![JobPayload::CancelTransfers {
+            release: release.id,
+            transfers: vec![id],
+        }],
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::TransfersCancelled],
+    })
+}
+
 /// A finished transfer was written into the library; the track is filed.
 pub(crate) fn track_filed(
     release: &Release,

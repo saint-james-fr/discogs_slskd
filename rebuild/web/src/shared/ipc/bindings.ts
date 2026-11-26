@@ -138,6 +138,8 @@ export const commands = {
 	getHandling: (options?: InvokeOptions) => __TAURI_INVOKE<HandlingRow[]>("get_handling", undefined, options),
 	/**  Cancel the release's running downloads (story 6.2): the tracks go back to missing, and slskd stops them. */
 	cancelTransfers: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_transfers", { releaseId }, options),
+	/**  Cancel one track's running download, leaving the release's other transfers alone. */
+	cancelTransfer: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_transfer", { releaseId, position }, options),
 	/**  "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1). */
 	retryRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("retry_release", { releaseId }, options),
 	/**  "Retry these": every release under the filter with a track waiting for another try (10.5). */
@@ -865,6 +867,7 @@ export type MockCommandHandlers = {
     getAppInfo: () => AppInfoDto | Promise<AppInfoDto>,
     getHandling: () => HandlingRow[] | Promise<HandlingRow[]>,
     cancelTransfers: (args: { releaseId: number }) => null | Promise<null>,
+    cancelTransfer: (args: { releaseId: number; position: string }) => null | Promise<null>,
     retryRelease: (args: { releaseId: number }) => null | Promise<null>,
     retryMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
@@ -945,6 +948,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_app_info": return mockCommandHandler(mockHandlers.getAppInfo, "get_app_info", args);
             case "get_handling": return mockCommandHandler(mockHandlers.getHandling, "get_handling", args);
             case "cancel_transfers": return mockCommandHandler(mockHandlers.cancelTransfers, "cancel_transfers", args);
+            case "cancel_transfer": return mockCommandHandler(mockHandlers.cancelTransfer, "cancel_transfer", args);
             case "retry_release": return mockCommandHandler(mockHandlers.retryRelease, "retry_release", args);
             case "retry_matching": return mockCommandHandler(mockHandlers.retryMatching, "retry_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);

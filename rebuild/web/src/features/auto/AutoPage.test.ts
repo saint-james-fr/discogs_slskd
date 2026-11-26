@@ -130,26 +130,19 @@ it("turns both stages off from the master switch", async () => {
   });
 });
 
-it("runs a pass on demand and says what it did", async () => {
-  const runAutoPass = vi.fn(() => ({ started: 2, paused: null }));
-  mockApp({
-    getAuto: () => ({ ...autoIdle, searchOn: true, paused: null, hunts: 2 }),
-    runAutoPass,
-  });
-  await renderApp("/auto");
-
-  await userEvent.click(await screen.findByRole("button", { name: "Run a pass now" }));
-
-  expect(runAutoPass).toHaveBeenCalled();
-  // The page's own line, not the rail's status badge.
-  expect(await screen.findByText("Started 2 releases.")).toBeTruthy();
-});
-
-it("cannot run a pass when both stages are off", async () => {
+it("leaves passes to automation itself, with no manual run button", async () => {
   mockApp({ getAuto: () => autoIdle });
   await renderApp("/auto");
 
-  const run = await screen.findByRole("button", { name: "Run a pass now" });
-  expect(run.hasAttribute("disabled")).toBe(true);
-  expect(screen.getByText("Hunt and download wait for you.")).toBeTruthy();
+  expect(await screen.findByText("Hunt and download wait for you.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /pass/i })).toBeNull();
+});
+
+it("shows the scope filters without an edit step", async () => {
+  mockApp({ getAuto: () => autoIdle });
+  await renderApp("/auto");
+
+  expect(await screen.findByLabelText("Status")).toBeTruthy();
+  expect(screen.getByLabelText("Genre")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Edit the filter" })).toBeNull();
 });

@@ -46,6 +46,10 @@ pub enum Input {
     DownloadBestAnyway,
     /// The user cancelled the active downloads (story 6.2): the tracks stop transferring and go back to missing.
     CancelTransfers,
+    /// Cancel the one active transfer for a track, leaving its siblings running.
+    CancelTransfer {
+        position: Position,
+    },
     /// Queue only these positions from the best source; each must be wanted and missing (cherry-pick).
     DownloadTracks {
         positions: Vec<Position>,

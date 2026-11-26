@@ -35,6 +35,16 @@ it("lists only the two active hunt states", async () => {
   });
 });
 
+it("lands on sources found, so the page opens on results", async () => {
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([], 0) });
+  await renderApp("/hunts");
+
+  expect(await screen.findByRole("heading", { name: "Active hunts" })).toBeTruthy();
+  const tabs = within(screen.getByRole("navigation", { name: "Hunt state" }));
+  expect(tabs.getByRole("link", { name: /Sources found/ }).getAttribute("aria-current")).toBe("page");
+  expect(await screen.findByRole("heading", { name: "No sources waiting" })).toBeTruthy();
+});
+
 it("says where a never-hunted release stays", async () => {
   mockApp({ getSettings: () => onboarded, listReleases: () => page([], 0) });
   await renderApp("/hunts/hunting");

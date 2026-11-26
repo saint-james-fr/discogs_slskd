@@ -474,9 +474,7 @@ const emptyBody = computed(() => {
     :aria-labelledby="`${title.toLowerCase()}-title`"
     :aria-busy="releases.isPending.value || releases.isPlaceholderData.value"
   >
-    <UiPageHeader :title="title" :title-id="`${title.toLowerCase()}-title`">
-      <template v-if="page && !libraryIsEmpty" #status>{{ page.total }} releases</template>
-    </UiPageHeader>
+    <UiPageHeader :title="title" :title-id="`${title.toLowerCase()}-title`"> </UiPageHeader>
 
     <!-- One-row answer to "where am I" before any control: the reference app's summary strip. -->
     <UiSummaryStrip v-if="page && !libraryIsEmpty" :cells="summary" />
@@ -539,14 +537,7 @@ const emptyBody = computed(() => {
       </UiFilterRow>
 
       <!-- Order and density get their own line: a reader can tell a reorder from a filter without guessing. -->
-      <UiSortControl
-        v-model="sort"
-        class="order"
-        label="Sort by"
-        :options="sortOptions"
-        :count="page.total"
-        count-word="releases"
-      >
+      <UiSortControl v-model="sort" class="order" label="Sort by" :options="sortOptions">
         <UiButton
           size="sm"
           :icon="direction === 'asc' ? 'chevron-up' : 'chevron-down'"

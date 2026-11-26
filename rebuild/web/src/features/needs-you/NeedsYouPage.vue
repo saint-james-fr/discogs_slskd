@@ -12,21 +12,11 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiReleaseRow from "@/shared/ui/UiReleaseRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
-import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import type { LaneRow } from "./lane-text";
-import {
-  countForLane,
-  defaultLane,
-  isLaneName,
-  lanes,
-  type LaneName,
-  presentLanes,
-  rowsForLane,
-  trackLine,
-} from "./lane-text";
+import { defaultLane, isLaneName, lanes, type LaneName, rowsForLane, trackLine } from "./lane-text";
 
 const props = defineProps<{
   /** The lane the address names; `undefined` for `/needs-you`, which lands on the first lane with work in it. */
@@ -60,20 +50,6 @@ watch(
   },
   { immediate: true },
 );
-
-/** The lanes offered as links: every lane that has a row to show. A lane with a counter but no row is no tab. */
-const tabItems = computed((): TabItem[] => {
-  const data = view.value;
-  if (!data) {
-    return [];
-  }
-  return presentLanes(data).map((name) => ({
-    key: name,
-    label: lanes[name].label,
-    to: { name: "needs-you", params: { lane: name } },
-    count: countForLane(data, name),
-  }));
-});
 
 const rows = computed(() => (view.value && current.value ? rowsForLane(view.value, current.value) : []));
 
@@ -113,9 +89,6 @@ const shown = computed(() => {
 /** Only a library with nothing in it at all is "nothing needs you"; an empty lane says what empty means here. */
 const libraryIsEmpty = computed(() => view.value !== undefined && view.value.rows.length === 0);
 
-/** What this page lists, which is the only number the header should say. */
-const laneCount = computed(() => (view.value && current.value ? countForLane(view.value, current.value) : 0));
-
 /** The "No source" lane's actions: retry the release, pause its hunt, or never hunt it. */
 const acting = ref<number | null>(null);
 const actError = ref<string | null>(null);
@@ -142,14 +115,7 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
 
 <template>
   <section class="needs-you" aria-labelledby="needs-you-title" :aria-busy="needsYou.isPending.value">
-    <UiPageHeader :title="info?.label ?? 'Needs you'" title-id="needs-you-title">
-      <!-- The lane's own count, not the global badge: on "Under your floor 1" a header saying "2 decisions" would be
-           counting a lane the reader is not looking at. The badge belongs to the rail. -->
-      <template v-if="laneCount > 0" #status>
-        {{ laneCount }} {{ laneCount === 1 ? "release" : "releases" }}
-        <span v-if="info && !info.badge"> · not counted in the badge</span>
-      </template>
-    </UiPageHeader>
+    <UiPageHeader :title="info?.label ?? 'Needs you'" title-id="needs-you-title" />
     <UiSkeleton v-if="needsYou.isPending.value" shape="row" :lines="3" />
     <UiEmptyState
       v-else-if="needsYou.isError.value"
@@ -165,9 +131,6 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
       body="Failures the app can retry stay in the library; only decisions land here."
     />
     <template v-else-if="view && current && info">
-      <!-- One link per lane that has something. Each is its own address, so Back, a bookmark and the palette all work. -->
-      <UiTabRow :tabs="tabItems" :current="current" label="Lanes" />
-
       <!-- The same two lines as the collection, in the same order: what the list holds, then how it is ordered. -->
       <UiFilterRow label="Needs you filters">
         <UiTextField
@@ -184,20 +147,10 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
         />
       </UiFilterRow>
 
-      <UiSortControl
-        v-model="order"
-        class="order"
-        label="Sort by"
-        :options="ORDER_OPTIONS"
-        :count="shown.length"
-        count-word="releases"
-      />
+      <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
 
       <p v-if="actError" role="alert">{{ actError }}</p>
-      <p class="lane-why">
-        {{ info.why }}
-        <span v-if="!info.badge" class="lane-quiet">Not counted in the badge.</span>
-      </p>
+      <p class="lane-why">{{ info.why }}</p>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
       <!-- A filter that matches nothing is not an empty lane: say which, and offer the way back. -->
       <UiEmptyState
@@ -216,15 +169,15 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
             :artist="row.artist"
             :title="row.title"
             :meta="trackLine(row, current)"
-            action="Open"
-            action-plain
           >
-            <template v-if="current === 'not_found_yet'" #trailing>
+            <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>
               <span class="lane-actions">
                 <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"
-                  >Hunt now</UiButton
+                  >Hunt again</UiButton
                 >
-                <UiButton size="sm" @click.prevent.stop="act(row, 'stop')">Stop</UiButton>
+                <UiButton v-if="current === 'not_found_yet'" size="sm" @click.prevent.stop="act(row, 'stop')"
+                  >Stop</UiButton
+                >
                 <UiButton variant="plain" size="sm" @click.prevent.stop="act(row, 'skip')">Skip</UiButton>
               </span>
             </template>
@@ -245,10 +198,6 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
   margin: 0;
   font-size: var(--font-size-callout);
   color: var(--color-fg-2);
-}
-
-.lane-quiet {
-  color: var(--color-fg-3);
 }
 
 /* The search takes the line's spare width, so the filter row is one row at every window size. Uncapped, or the
