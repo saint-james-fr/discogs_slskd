@@ -397,25 +397,42 @@ fn a_lookup_fills_in_while_the_search_is_still_open() {
 }
 
 #[test]
-fn a_query_the_network_ignores_is_retried_with_a_narrower_one() {
+fn a_query_the_network_ignores_is_retried_with_a_wildcard_first() {
     let mut w = World::new();
     sharing(&mut w, "flac-full", "flac");
-    // Soulseek answers nothing to the full phrase (as it does for some artists), while the title alone answers.
+    // Soulseek answers nothing to the phrase; the documented workaround wildcards the artist's first letter.
     w.slskd().silence_query("broadcast");
+    let ladder = [
+        "*roadcast Tender Buttons".to_owned(),
+        "Tender Buttons".to_owned(),
+    ];
 
-    let found = w.lookup_retry(
-        "broadcast tender buttons",
-        LookupMode::Release,
-        "Tender Buttons",
-    );
+    let found = w.lookup_retry("broadcast tender buttons", LookupMode::Release, &ladder);
 
-    assert_eq!(found.query, "Tender Buttons", "the page says what was sent");
     assert_eq!(
-        found.suggestions.len(),
-        1,
-        "the narrower query found the folder"
+        found.query, "*roadcast Tender Buttons",
+        "the wildcard variant was tried first, and answered"
     );
+    assert_eq!(found.suggestions.len(), 1);
     assert_eq!(found.peers, 1);
+}
+
+#[test]
+fn a_blocked_phrase_falls_back_to_dropping_its_first_word() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    // Both the phrase and its wildcarded form are ignored; dropping the blocked word answers.
+    w.slskd().silence_query("broadcast");
+    w.slskd().silence_query("roadcast");
+    let ladder = [
+        "*roadcast Tender Buttons".to_owned(),
+        "Tender Buttons".to_owned(),
+    ];
+
+    let found = w.lookup_retry("broadcast tender buttons", LookupMode::Release, &ladder);
+
+    assert_eq!(found.query, "Tender Buttons");
+    assert_eq!(found.suggestions.len(), 1);
 }
 
 #[test]

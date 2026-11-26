@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
 
     <template v-if="state.result !== null">
       <p v-if="retriedQuery" class="note" role="status">
-        Soulseek gave no answer to these words, so it searched “{{ retriedQuery }}”.
+        Soulseek blocks some search phrases, so it retried as “{{ retriedQuery }}”.
       </p>
       <UiSortControl v-if="suggestions.length > 1" v-model="order" label="Sort by" :options="ORDER_OPTIONS" />
       <UiEmptyState v-if="noResults" icon="search" title="Nothing found" :body="emptyBody" />

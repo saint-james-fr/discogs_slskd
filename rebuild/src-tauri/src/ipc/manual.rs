@@ -247,7 +247,7 @@ pub(super) async fn lookup_soulseek(
     } else {
         domain::lookup::LookupMode::Track
     };
-    let fallback = fallback_query(&title, &track, &words);
+    let fallbacks = fallback_queries(&words);
     let link = match discogs_release {
         Some(id) => {
             let fetched = app
@@ -266,7 +266,7 @@ pub(super) async fn lookup_soulseek(
             &words,
             mode,
             link.as_ref(),
-            fallback.as_deref(),
+            &fallbacks,
             |partial, tally| {
                 let progress = LookupProgress {
                     request_id: request_id.clone(),
@@ -329,15 +329,27 @@ pub(super) async fn download_suggestion(
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
 
-/// A narrower query to retry with when Soulseek answers nothing to the full one. Some phrases are ignored by the
-/// network while a shorter query for the same record answers at once; the release title is the useful narrowing, and
-/// the track title when there is no release title. The user's own words still judge the folders.
-fn fallback_query(title: &str, track: &str, words: &str) -> Option<String> {
-    [title, track]
-        .into_iter()
-        .map(str::trim)
-        .find(|query| !query.is_empty() && *query != words)
-        .map(str::to_owned)
+/// The queries to retry with when Soulseek ignores the full one. The network blocks some phrases outright
+/// ("Michael Jackson"), while the same words with the first letter wildcarded ("*ichael Jackson") or with that word
+/// dropped ("Jackson") answer immediately. The user's words still judge the folders; only the sent text changes.
+fn fallback_queries(words: &str) -> Vec<String> {
+    let words = words.trim();
+    let Some(first) = words.split_whitespace().next() else {
+        return Vec::new();
+    };
+    let mut queries = Vec::with_capacity(2);
+    let mut characters = first.chars();
+    characters.next();
+    let tail: String = characters.collect();
+    if !tail.is_empty() {
+        queries.push(format!("*{tail}{}", &words[first.len()..]));
+    }
+    let rest: Vec<&str> = words.split_whitespace().skip(1).collect();
+    if !rest.is_empty() {
+        queries.push(rest.join(" "));
+    }
+    queries.retain(|query| query.trim() != words);
+    queries
 }
 
 fn empty_lookup() -> LookupDto {
@@ -424,23 +436,16 @@ fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
 
 #[cfg(test)]
 mod tests {
-    use super::fallback_query;
+    use super::fallback_queries;
 
     #[test]
-    fn a_fallback_narrows_to_the_title_then_the_track() {
+    fn a_blocked_phrase_is_retried_with_a_wildcard_then_without_its_first_word() {
         assert_eq!(
-            fallback_query("Thriller", "", "Michael Jackson Thriller").as_deref(),
-            Some("Thriller")
+            fallback_queries("Michael Jackson Thriller"),
+            vec!["*ichael Jackson Thriller", "Jackson Thriller"],
+            "the documented workaround keeps the whole query, then drops the blocked word"
         );
-        assert_eq!(
-            fallback_query("", "Billie Jean", "Michael Jackson Billie Jean").as_deref(),
-            Some("Billie Jean")
-        );
-        assert_eq!(fallback_query("", "", "Michael Jackson"), None);
-        assert_eq!(
-            fallback_query("Thriller", "", "Thriller"),
-            None,
-            "nothing to narrow when the title is already the query"
-        );
+        assert_eq!(fallback_queries("Thriller"), vec!["*hriller"]);
+        assert_eq!(fallback_queries(""), Vec::<String>::new());
     }
 }

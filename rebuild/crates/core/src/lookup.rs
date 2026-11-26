@@ -26,6 +26,9 @@ use crate::slskd::{SearchId, SearchProgress, SearchRequest, Slskd, SlskdError};
 
 /// The same settings a hunt's search uses, so a manual search feels like the rest of the app.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+/// A retry gets a shorter window: it exists for a phrase the network blocked, and the user already waited a full
+/// search window for the first attempt.
+const RETRY_TIMEOUT: Duration = Duration::from_secs(8);
 const RESPONSE_LIMIT: u32 = 250;
 const FILE_LIMIT: u32 = 10_000;
 const POLL: Duration = Duration::from_secs(1);
@@ -107,13 +110,13 @@ impl App {
         words: &str,
         mode: LookupMode,
         catalog: Option<&CatalogLink>,
-        fallback: Option<&str>,
+        fallbacks: &[String],
     ) -> Result<Lookup, LookupError> {
         let rules: RankRules = self.read(read_ranking).await?;
         if !self.engine_state().is_ready() {
             return Err(LookupError::Engine(self.engine_state().line().detail));
         }
-        let (answers, sent) = self.ask_preferring(slskd, words, fallback, None).await?;
+        let (answers, sent) = self.ask_preferring(slskd, words, fallbacks, None).await?;
         Ok(judged(words, mode, &answers, rules, catalog, &sent))
     }
 
@@ -125,7 +128,7 @@ impl App {
         words: &str,
         mode: LookupMode,
         catalog: Option<&CatalogLink>,
-        fallback: Option<&str>,
+        fallbacks: &[String],
         mut on_partial: F,
     ) -> Result<Lookup, LookupError>
     where
@@ -142,33 +145,38 @@ impl App {
             );
         };
         let (answers, sent) = self
-            .ask_preferring(slskd, words, fallback, Some(&mut report))
+            .ask_preferring(slskd, words, fallbacks, Some(&mut report))
             .await?;
         Ok(judged(words, mode, &answers, rules, catalog, &sent))
     }
 
-    /// One search, and a second narrower one when the network ignored the first. Some phrases get no answer at all
-    /// from Soulseek while a shorter query for the same record answers immediately ("Michael Jackson" against
-    /// "Thriller"): the user's words still judge the folders, only the words sent are narrower.
+    /// One search, and each variant when the network ignored the first. Soulseek blocks some search phrases
+    /// outright: a famous artist's name answers nothing while the same words with the first letter wildcarded, or
+    /// with that word dropped, answer at once. The user's words still judge the folders; only the sent text changes.
     async fn ask_preferring(
         &self,
         slskd: &impl Slskd,
         words: &str,
-        fallback: Option<&str>,
+        fallbacks: &[String],
         partial: Option<PartialAnswers<'_>>,
     ) -> Result<(Vec<PeerAnswer>, String), LookupError> {
-        let answers = self.ask(slskd, words, partial).await?;
+        let mut answers = self.ask(slskd, words, IDLE_TIMEOUT, partial).await?;
         if !answers.is_empty() {
             return Ok((answers, words.to_owned()));
         }
-        let Some(fallback) = fallback
-            .map(str::trim)
-            .filter(|query| !query.is_empty() && *query != words.trim())
-        else {
-            return Ok((answers, words.to_owned()));
-        };
-        let answers = self.ask(slskd, fallback, None).await?;
-        Ok((answers, fallback.to_owned()))
+        let mut sent = words.to_owned();
+        for fallback in fallbacks {
+            let query = fallback.trim();
+            if query.is_empty() || query == words.trim() {
+                continue;
+            }
+            sent = query.to_owned();
+            answers = self.ask(slskd, query, RETRY_TIMEOUT, None).await?;
+            if !answers.is_empty() {
+                break;
+            }
+        }
+        Ok((answers, sent))
     }
 
     /// One search, start to settled answers, then deleted whatever happened: slskd keeps every finished search until
@@ -177,13 +185,14 @@ impl App {
         &self,
         slskd: &impl Slskd,
         words: &str,
+        timeout: Duration,
         partial: Option<PartialAnswers<'_>>,
     ) -> Result<Vec<PeerAnswer>, LookupError> {
         let id = SearchId::fresh();
         let request = SearchRequest {
             id: id.clone(),
             text: words.trim().to_owned(),
-            idle_timeout: IDLE_TIMEOUT,
+            idle_timeout: timeout,
             response_limit: RESPONSE_LIMIT,
             file_limit: FILE_LIMIT,
         };

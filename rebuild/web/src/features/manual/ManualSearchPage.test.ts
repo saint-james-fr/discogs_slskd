@@ -369,11 +369,13 @@ it("says when peers answered but none held a matching folder", async () => {
 });
 
 it("says when a narrower query had to be used", async () => {
-  mockApp({ lookupSoulseek: () => lookup({ query: "Tender Buttons" }) });
+  mockApp({ lookupSoulseek: () => lookup({ query: "*roadcast Tender Buttons" }) });
   await renderApp("/search");
   await search();
 
   expect(
-    await screen.findByText(/Soulseek gave no answer to these words, so it searched “Tender Buttons”/),
+    await screen.findByText(
+      /Soulseek blocks some search phrases, so it retried as “\*roadcast Tender Buttons”/,
+    ),
   ).toBeTruthy();
 });

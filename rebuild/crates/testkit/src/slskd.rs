@@ -121,7 +121,13 @@ impl FakePeer {
             .filter(|file| {
                 let path = fold(&file.path);
                 let path: Vec<&str> = path.split(' ').collect();
-                words.iter().all(|word| path.contains(&word.as_str()))
+                words.iter().all(|word| {
+                    match word.strip_prefix('*') {
+                        // A leading star is Soulseek's wildcard: the word may end with the rest ("*ichael").
+                        Some(suffix) => path.iter().any(|part| part.ends_with(suffix)),
+                        None => path.contains(&word.as_str()),
+                    }
+                })
             })
             .cloned()
             .collect();
@@ -492,7 +498,18 @@ impl FakeSlskdState {
         {
             return Vec::new();
         }
-        let words: Vec<String> = folded.split(' ').map(str::to_owned).collect();
+        let words: Vec<String> = text
+            .split_whitespace()
+            .map(|word| {
+                let folded = fold(word);
+                if word.starts_with('*') {
+                    format!("*{folded}")
+                } else {
+                    folded
+                }
+            })
+            .filter(|word| !word.is_empty())
+            .collect();
         self.peers
             .iter()
             .filter_map(|peer| peer.answer(&words))

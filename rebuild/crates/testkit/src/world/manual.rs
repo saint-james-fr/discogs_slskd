@@ -22,22 +22,23 @@ impl World {
         self.lookup_linked(words, mode, None)
     }
 
-    /// A lookup whose first query the network ignores: it retries with `fallback` and judges with the original words.
+    /// A lookup whose first query the network ignores: it retries the variants in order, judging with the original
+    /// words.
     pub fn lookup_retry(
         &mut self,
         words: &str,
         mode: domain::lookup::LookupMode,
-        fallback: &str,
+        fallbacks: &[String],
     ) -> domain::lookup::Lookup {
         let found = self
-            .block_on_lookup_with(words, mode, None, Some(fallback))
+            .block_on_lookup_with(words, mode, None, fallbacks)
             .expect("a lookup");
         self.last_search = Some(self.app.remember_lookup(found.clone()));
         self.timeline.record(
             self.now(),
             "user",
             format!(
-                "looked up {words:?} (retried {fallback:?}) → {} suggestions",
+                "looked up {words:?} (retried {fallbacks:?}) → {} suggestions",
                 found.suggestions.len()
             ),
         );
@@ -70,7 +71,7 @@ impl World {
                     &spoken,
                     mode,
                     catalog.as_ref(),
-                    None,
+                    &[],
                     move |partial, tally| {
                         reporter
                             .lock()
@@ -116,7 +117,7 @@ impl World {
         catalog: Option<&domain::lookup::CatalogLink>,
     ) -> domain::lookup::Lookup {
         let found = self
-            .block_on_lookup_with(words, mode, catalog, None)
+            .block_on_lookup_with(words, mode, catalog, &[])
             .expect("a lookup");
         self.last_search = Some(self.app.remember_lookup(found.clone()));
         self.timeline.record(
@@ -133,7 +134,7 @@ impl World {
     /// A lookup that is expected to fail: the reason, as the page would show it.
     pub fn lookup_error(&mut self, words: &str, mode: domain::lookup::LookupMode) -> String {
         let failure = self
-            .block_on_lookup_with(words, mode, None, None)
+            .block_on_lookup_with(words, mode, None, &[])
             .expect_err("a lookup that should have failed");
         self.timeline.record(
             self.now(),

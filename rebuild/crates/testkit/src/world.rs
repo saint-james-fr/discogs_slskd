@@ -699,25 +699,24 @@ impl World {
         })
     }
 
-    /// Takes every notice sent since the last check and records it, in order.
-    /// Runs a lookup to completion. The manual clock only moves when told, and a lookup can stop early or wait out
-    /// slskd's gap between "complete" and its answers: the future is polled in a loop that advances the clock one
-    /// second per turn, so the waits resolve deterministically instead of hanging.
+    /// Runs a lookup to completion. The manual clock only moves when told, and a lookup can stop early, wait out
+    /// slskd's gap between "complete" and its answers, or retry a blocked phrase: the future is polled in a loop that
+    /// advances the clock one second per turn, so the waits resolve deterministically instead of hanging.
     pub(crate) fn block_on_lookup_with(
         &mut self,
         words: &str,
         mode: domain::lookup::LookupMode,
         catalog: Option<&domain::lookup::CatalogLink>,
-        fallback: Option<&str>,
+        fallbacks: &[String],
     ) -> Result<domain::lookup::Lookup, String> {
         let app = self.app.clone();
         let slskd = Arc::clone(&self.slskd);
         let clock = Arc::clone(&self.clock);
         let words = words.to_owned();
         let catalog = catalog.cloned();
-        let fallback = fallback.map(str::to_owned);
+        let fallbacks = fallbacks.to_vec();
         let handle = self.runtime.spawn(async move {
-            app.lookup(&*slskd, &words, mode, catalog.as_ref(), fallback.as_deref())
+            app.lookup(&*slskd, &words, mode, catalog.as_ref(), &fallbacks)
                 .await
         });
         self.runtime
