@@ -1,15 +1,37 @@
-import type { CandidateDto, TrackRow } from "@/shared/ipc";
+import type { ActiveTransferDto, CandidateDto, TrackRow } from "@/shared/ipc";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 type Pill = { label: string; tone: PillTone };
 
 /** A track's row: in the library, not wanted, or which candidates hold it (P5). */
-export const trackState = (track: TrackRow, index: number, candidates: readonly CandidateDto[]): Pill => {
+export const trackState = (
+  track: TrackRow,
+  index: number,
+  candidates: readonly CandidateDto[],
+  activeTransfers: readonly ActiveTransferDto[] = [],
+): Pill => {
   if (track.filed) {
     return { label: "In library", tone: "ok" };
   }
   if (!track.wanted) {
     return { label: "Not wanted", tone: "neutral" };
+  }
+  // What is happening right now outranks an old retry state: a track that failed over is requesting another peer
+  // while its retry budget may already read "gave up".
+  const transfer = activeTransfers.find((active) => active.position === track.position);
+  if (transfer !== undefined) {
+    switch (transfer.state.kind) {
+      case "requested":
+        return { label: `Requesting from ${transfer.peer}`, tone: "info" };
+      case "queued_at_peer":
+        return { label: `Queued at ${transfer.peer}`, tone: "info" };
+      case "in_progress":
+        return { label: `Downloading from ${transfer.peer}`, tone: "accent" };
+      default: {
+        const unhandled: never = transfer.state;
+        return unhandled;
+      }
+    }
   }
   // P8/10.2: what the hunt loop and the retry budget are actually doing, before what candidates hold. Today's
   // app names these states on the row ("searching", "next try in 3 h"), so the row says the same thing.

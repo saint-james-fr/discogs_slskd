@@ -199,6 +199,25 @@ pub(super) struct EnqueueOptions<'a> {
     pub external_id: &'a str,
 }
 
+/// slskd's enqueue answer: the batch it created, and any files it refused.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnqueueResponse {
+    #[serde(default)]
+    pub batch: Option<DownloadBatch>,
+    #[serde(default)]
+    pub failures: Vec<EnqueueFailure>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnqueueFailure {
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub message: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DownloadBatch {

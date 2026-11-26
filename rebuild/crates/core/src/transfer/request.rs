@@ -24,6 +24,7 @@ pub async fn run_request_transfer<S: Slskd>(
         transfer,
         peer,
         remote_path,
+        size,
     } = payload
     else {
         return Err(JobError::permanent("wrong payload"));
@@ -39,7 +40,35 @@ pub async fn run_request_transfer<S: Slskd>(
     }
     guard_disk(settings.disk_space, Some(folders), volume_space)?;
 
-    let state = slskd.request_download(transfer, peer, remote_path).await?;
+    // slskd aborts a transfer whose real size differs from the expected one. Payloads queued before the size was
+    // carried read it back from the source that held the file.
+    let size = if *size > 0 {
+        *size
+    } else {
+        let release_id = *release;
+        let peer = peer.clone();
+        let path = remote_path.clone();
+        let found = app
+            .read(move |conn| {
+                Ok(
+                    crate::release::store::load_release(conn, release_id)?.and_then(|release| {
+                        release
+                            .sources
+                            .iter()
+                            .filter(|source| source.peer == peer)
+                            .flat_map(|source| &source.files)
+                            .find(|file| file.path == path)
+                            .map(|file| file.size)
+                    }),
+                )
+            })
+            .await
+            .map_err(store_to_job)?;
+        found.ok_or_else(|| JobError::permanent("the source file has no size"))?
+    };
+    let state = slskd
+        .request_download(transfer, peer, remote_path, size)
+        .await?;
     app.handle(
         *release,
         Input::TransferObserved {

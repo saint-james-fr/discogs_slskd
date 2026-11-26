@@ -252,6 +252,7 @@ impl Slskd for HttpSlskd {
         transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
+        size: u64,
     ) -> Result<TransferState, SlskdError> {
         let retry = {
             let tracked = self.downloads.lock().await;
@@ -275,7 +276,8 @@ impl Slskd for HttpSlskd {
             username: &peer.0,
             files: vec![EnqueueFile {
                 filename: remote_path,
-                size: 1,
+                // The peer's size, not a placeholder: slskd aborts a transfer whose real size differs.
+                size,
             }],
             options: EnqueueOptions {
                 destination: &destination,
@@ -294,8 +296,21 @@ impl Slskd for HttpSlskd {
             .bytes()
             .await
             .map_err(|error| SlskdError::Unreachable(error.to_string()))?;
-        let _parsed: payload::DownloadBatch = serde_json::from_slice(&body)
+        let parsed: payload::EnqueueResponse = serde_json::from_slice(&body)
             .map_err(|error| SlskdError::Malformed(format!("enqueue batch: {error}")))?;
+        if parsed.batch.is_none() {
+            let why = parsed
+                .failures
+                .iter()
+                .map(|failure| format!("{}: {}", failure.filename, failure.message))
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(SlskdError::Refused(if why.is_empty() {
+                "slskd enqueued none of the files".to_owned()
+            } else {
+                why
+            }));
+        }
         self.downloads.lock().await.insert(
             transfer.clone(),
             TrackedDownload {

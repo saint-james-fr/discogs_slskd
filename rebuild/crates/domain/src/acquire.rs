@@ -221,6 +221,17 @@ fn best_picks(
 }
 
 /// The user chose a track from each of several ranked sources (story 6.5).
+/// The peer's own size for one remote file, which slskd validates the transfer against.
+fn source_file_size(release: &Release, peer: &PeerName, path: &str) -> Option<u64> {
+    release
+        .sources
+        .iter()
+        .filter(|source| &source.peer == peer)
+        .flat_map(|source| &source.files)
+        .find(|file| file.path == path)
+        .map(|file| file.size)
+}
+
 pub(crate) fn queue_mix(
     release: &Release,
     picks: &[MixPick],
@@ -278,6 +289,8 @@ pub(crate) fn queue_mix(
             transfer: transfer_id,
             peer: pick.peer.clone(),
             remote_path: pick.remote_path.clone(),
+            size: source_file_size(&next, &pick.peer, &pick.remote_path)
+                .ok_or(Rejected::NothingToDownload)?,
         });
         if !history
             .iter()
@@ -389,6 +402,8 @@ pub(crate) fn transfer_observed(
         let skip = (!marks_source_rejected(*reason)).then_some(&peer);
         if let Ok((to_peer, remote_path)) = file_for_position(&next, ctx, &position, skip) {
             let transfer_id = transfer_id.clone();
+            let size = source_file_size(&next, &to_peer, &remote_path)
+                .ok_or(Rejected::NothingToDownload)?;
             next.transfers.push(Transfer {
                 id: transfer_id.clone(),
                 track: position.clone(),
@@ -400,6 +415,7 @@ pub(crate) fn transfer_observed(
                 transfer: transfer_id,
                 peer: to_peer.clone(),
                 remote_path,
+                size,
             });
             history.push(History::FailedOver {
                 position: position.clone(),

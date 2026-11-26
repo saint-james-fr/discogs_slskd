@@ -599,9 +599,12 @@ const huntLine = computed(() => {
             </span>
             <span class="position muted">{{ track.position }}</span>
             <span class="title" :title="track.title">{{ track.title }}</span>
-            <span class="state" :title="trackState(track, index, view.candidates).label">
-              <UiPill :tone="trackState(track, index, view.candidates).tone">{{
-                trackState(track, index, view.candidates).label
+            <span
+              class="state"
+              :title="trackState(track, index, view.candidates, view.activeTransfers).label"
+            >
+              <UiPill :tone="trackState(track, index, view.candidates, view.activeTransfers).tone">{{
+                trackState(track, index, view.candidates, view.activeTransfers).label
               }}</UiPill>
             </span>
             <button

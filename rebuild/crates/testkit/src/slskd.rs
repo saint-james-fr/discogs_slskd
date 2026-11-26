@@ -654,6 +654,7 @@ impl Slskd for FakeSlskd {
         transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
+        _size: u64,
     ) -> Result<TransferState, SlskdError> {
         let mut state = self.begin(format!("download {} {}", peer.0, remote_path))?;
         if state.stalled_peers.contains(peer) {

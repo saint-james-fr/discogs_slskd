@@ -55,6 +55,7 @@ async fn request_transfer_job_is_idempotent_when_retried() {
         transfer: TransferId("1:1".into()),
         peer: "peer".into(),
         remote_path: "Music\\peer\\Album\\01 Track.flac".into(),
+        size: 47_000_000,
     };
     let job = |attempt: u32| ClaimedJob {
         id: dss_core::jobs::JobId(1),

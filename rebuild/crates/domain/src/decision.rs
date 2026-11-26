@@ -70,6 +70,10 @@ pub enum JobPayload {
         transfer: TransferId,
         peer: crate::values::PeerName,
         remote_path: String,
+        /// The peer's size for that file. slskd aborts a transfer whose real size differs, so this cannot be a guess;
+        /// payloads queued before the field existed carry 0 and the job reads it from the source instead.
+        #[serde(default)]
+        size: u64,
     },
     /// Move a completed download into the library and file the track.
     FileTrack {

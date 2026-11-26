@@ -387,8 +387,11 @@ async fn enqueue_and_poll_a_download_batch() {
     let remote_path = "Music\\peer\\Album\\01.flac";
     let batch_id = "transfer-1";
     let enqueue = serde_json::json!({
-        "id": batch_id,
-        "transfers": [{ "filename": remote_path, "state": "Queued", "bytesTransferred": 0 }]
+        "batch": {
+            "id": batch_id,
+            "transfers": [{ "filename": remote_path, "state": "Queued", "bytesTransferred": 0 }]
+        },
+        "failures": []
     });
     Mock::given(method("POST"))
         .and(path("/api/v0/transfers/downloads/batches"))
@@ -411,7 +414,7 @@ async fn enqueue_and_poll_a_download_batch() {
     let slskd = slskd(&server);
     let transfer = domain::TransferId(batch_id.into());
     let state = slskd
-        .request_download(&transfer, &PeerName("peer".into()), remote_path)
+        .request_download(&transfer, &PeerName("peer".into()), remote_path, 47_000_000)
         .await
         .unwrap();
     assert!(matches!(state, domain::TransferState::QueuedAtPeer { .. }));

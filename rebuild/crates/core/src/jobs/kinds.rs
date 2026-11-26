@@ -92,9 +92,16 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             dedupe_key: None,
             max_attempts: 5,
         },
-        JobPayload::RequestTransfers { transfer, peer, .. } => JobMeta {
+        JobPayload::RequestTransfers {
+            release,
+            transfer,
+            peer,
+            ..
+        } => JobMeta {
             slot_group: TRANSFER,
-            serial_key: Some(format!("transfer:{}", transfer.0)),
+            // slskd rate-limits enqueue calls; one release's files ask for a batch one at a time instead of eight
+            // at once, which otherwise comes back "slow down" and retries the whole set.
+            serial_key: Some(format!("request-transfers:{}", release.0)),
             dedupe_key: Some(format!("request-transfer:{}:{}", transfer.0, peer.0)),
             max_attempts: 5,
         },
@@ -150,6 +157,7 @@ mod tests {
                 transfer: domain::TransferId("t1".into()),
                 peer: domain::PeerName("peer".into()),
                 remote_path: String::new(),
+                size: 0,
             },
             JobPayload::FileTrack {
                 release: ReleaseId(1),
