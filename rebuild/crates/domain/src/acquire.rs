@@ -5,12 +5,12 @@ use std::time::Duration;
 use std::collections::HashSet;
 
 use crate::Rejected;
-use crate::decision::{Context, Decision, History, JobPayload};
+use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
 use crate::peer::PeerSignal;
 use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
 use crate::search::{rank_sources, verified_match};
-use crate::source::FoundBy;
+use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, TransferId};
 
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
@@ -31,20 +31,20 @@ fn remote_path_for(
     let source = ranked
         .iter()
         .find(|ranked| &ranked.source.peer == peer)
-        .ok_or(Rejected::NothingToDownload)?;
+        .ok_or(Rejected::NothingToDownload(DownloadBlocked::SourceChanged))?;
     let track_index = track_index(release, position)?;
     let file_index = source
         .tracks
         .get(track_index)
         .copied()
         .flatten()
-        .ok_or(Rejected::NothingToDownload)?;
+        .ok_or(Rejected::NothingToDownload(DownloadBlocked::SourceChanged))?;
     source
         .source
         .files
         .get(file_index)
         .map(|file| file.path.clone())
-        .ok_or(Rejected::NothingToDownload)
+        .ok_or(Rejected::NothingToDownload(DownloadBlocked::SourceChanged))
 }
 
 fn reject_peer(release: &mut Release, peer: &PeerName, at: crate::values::Timestamp) {
@@ -78,7 +78,9 @@ fn file_for_position(
         };
         return Ok((ranked.source.peer.clone(), file.path.clone()));
     }
-    Err(Rejected::NothingToDownload)
+    Err(Rejected::NothingToDownload(
+        DownloadBlocked::NoFileForTrack(position.clone()),
+    ))
 }
 
 /// The user asked for the best the sources can offer: one source if it covers everything, otherwise a mix.
@@ -122,7 +124,7 @@ fn best_picks(
     verified_only: bool,
 ) -> Result<Vec<MixPick>, Rejected> {
     if release.sources.is_empty() {
-        return Err(Rejected::NothingToDownload);
+        return Err(Rejected::NothingToDownload(DownloadBlocked::NoSources));
     }
     if let Some(positions) = only {
         for position in positions {
@@ -146,7 +148,7 @@ fn best_picks(
         .map(|track| &track.position)
         .collect();
     if selected.is_empty() {
-        return Err(Rejected::NothingToDownload);
+        return Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing));
     }
 
     // A manual retry is the escape hatch from a rejected source, so rank as if it had not been rejected.
@@ -164,13 +166,8 @@ fn best_picks(
     }
 
     let pick_from = |ranked: &crate::search::RankedSource<'_>, track: &Position| {
-        let index = release
-            .tracks
-            .iter()
-            .position(|row| &row.position == track)?;
-        let file_index = ranked.tracks.get(index).copied().flatten()?;
-        let file = ranked.source.files.get(file_index)?;
-        let row = release.tracks.get(index)?;
+        let file = file_at(release, ranked, track)?;
+        let row = release.track(track)?;
         if verified_only
             && !verified_match(
                 &file.path,
@@ -189,24 +186,24 @@ fn best_picks(
         })
     };
 
-    // Fewest peers first: the best source that holds every selected track wins the whole album.
+    // Fewest peers first: the best source that holds every selected track wins the whole album, when every one of
+    // its files verifies. A doubtful file falls through to the mix below, which can still find another source for it.
     if let Some(all) = usable.iter().find(|candidate| {
-        selected.iter().all(|track| {
-            let index = release
-                .tracks
-                .iter()
-                .position(|row| &row.position == *track);
-            index.is_some_and(|index| candidate.tracks.get(index).is_some_and(Option::is_some))
-        })
+        selected
+            .iter()
+            .all(|track| file_at(release, candidate, track).is_some())
     }) {
-        return Ok(selected
+        let picks: Vec<MixPick> = selected
             .iter()
             .filter_map(|track| pick_from(all, track))
-            .collect());
+            .collect();
+        if picks.len() == selected.len() {
+            return Ok(picks);
+        }
     }
 
     let mut picks = Vec::new();
-    for track in selected {
+    for track in selected.iter().copied() {
         if let Some(pick) = usable
             .iter()
             .find_map(|candidate| pick_from(candidate, track))
@@ -215,9 +212,60 @@ fn best_picks(
         }
     }
     if picks.is_empty() {
-        return Err(Rejected::NothingToDownload);
+        return Err(Rejected::NothingToDownload(no_pick_reason(
+            release, &usable, &selected,
+        )));
     }
     Ok(picks)
+}
+
+/// The file a ranked source holds for a track, before any title or length check. `None` when it does not cover it.
+fn file_at<'r>(
+    release: &Release,
+    ranked: &'r crate::search::RankedSource<'_>,
+    position: &Position,
+) -> Option<&'r SourceFile> {
+    let index = release
+        .tracks
+        .iter()
+        .position(|row| &row.position == position)?;
+    let file_index = ranked.tracks.get(index).copied().flatten()?;
+    ranked.source.files.get(file_index)
+}
+
+/// Why nothing could be picked: a folder that does not hold the track, or a file the matcher does not trust.
+fn no_pick_reason(
+    release: &Release,
+    usable: &[crate::search::RankedSource<'_>],
+    selected: &[&Position],
+) -> DownloadBlocked {
+    for position in selected {
+        let Some(track) = release.track(position) else {
+            continue;
+        };
+        let Some(file) = usable
+            .iter()
+            .find_map(|candidate| file_at(release, candidate, position))
+        else {
+            return DownloadBlocked::NoFileForTrack((*position).clone());
+        };
+        let problem = if verified_match(
+            &file.path,
+            &track.title,
+            Some(&release.catalog.artist),
+            None,
+            None,
+        ) {
+            MatchProblem::Length
+        } else {
+            MatchProblem::Title
+        };
+        return DownloadBlocked::UnverifiedFile {
+            position: (*position).clone(),
+            problem,
+        };
+    }
+    DownloadBlocked::NothingMissing
 }
 
 /// The user chose a track from each of several ranked sources (story 6.5).
@@ -238,10 +286,10 @@ pub(crate) fn queue_mix(
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
     if picks.is_empty() {
-        return Err(Rejected::NothingToDownload);
+        return Err(Rejected::NothingToDownload(DownloadBlocked::NothingChosen));
     }
     if release.sources.is_empty() {
-        return Err(Rejected::NothingToDownload);
+        return Err(Rejected::NothingToDownload(DownloadBlocked::NoSources));
     }
 
     let mut seen = HashSet::new();
@@ -274,7 +322,7 @@ pub(crate) fn queue_mix(
             continue;
         }
         if !source_holds_file(&next, ctx, &pick.peer, &pick.position, &pick.remote_path) {
-            return Err(Rejected::NothingToDownload);
+            return Err(Rejected::NothingToDownload(DownloadBlocked::SourceChanged));
         }
 
         let transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
@@ -291,7 +339,7 @@ pub(crate) fn queue_mix(
             peer: pick.peer.clone(),
             remote_path: pick.remote_path.clone(),
             size: source_file_size(&next, &pick.peer, &pick.remote_path)
-                .ok_or(Rejected::NothingToDownload)?,
+                .ok_or(Rejected::NothingToDownload(DownloadBlocked::UnknownSize))?,
         });
         if !history
             .iter()
@@ -304,7 +352,7 @@ pub(crate) fn queue_mix(
     }
 
     if jobs.is_empty() {
-        return Err(Rejected::NothingToDownload);
+        return Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing));
     }
 
     Ok(Decision {
@@ -405,7 +453,7 @@ pub(crate) fn transfer_observed(
         if let Ok((to_peer, remote_path)) = file_for_position(&next, ctx, &position, skip) {
             let transfer_id = transfer_id.clone();
             let size = source_file_size(&next, &to_peer, &remote_path)
-                .ok_or(Rejected::NothingToDownload)?;
+                .ok_or(Rejected::NothingToDownload(DownloadBlocked::UnknownSize))?;
             next.transfers.push(Transfer {
                 id: transfer_id.clone(),
                 track: position.clone(),

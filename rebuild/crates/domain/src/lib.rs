@@ -28,7 +28,9 @@ pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
 #[cfg(any(test, feature = "testing"))]
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
-pub use decision::{Context, Decision, History, JobPayload, Rejected};
+pub use decision::{
+    Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem, Rejected,
+};
 pub use hunting::MAX_SOURCES;
 pub use input::{
     DiscogsMatch, FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick,

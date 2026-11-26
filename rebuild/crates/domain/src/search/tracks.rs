@@ -59,7 +59,7 @@ pub fn verified_match(
     track_duration: Option<std::time::Duration>,
 ) -> bool {
     let key = track_key(path, artist);
-    let title = normalize_for_match(title);
+    let title = title_key(title, artist);
     if title.is_empty() || key.is_empty() {
         return false;
     }
@@ -74,6 +74,21 @@ pub fn verified_match(
         _ => true,
     };
     title_ok && duration_ok
+}
+
+/// A title folded the way [`track_key`] folds a file name: the artist credit in front of it is dropped too, so a
+/// picked folder whose titles repeat the artist compares equal to its own files. A title that *is* the credit
+/// ("Daft Punk" on a Daft Punk record) keeps its words rather than becoming empty.
+fn title_key(title: &str, artist: Option<&str>) -> String {
+    let title = normalize_for_match(title);
+    let artist = artist.map(normalize_for_match).unwrap_or_default();
+    if !artist.is_empty()
+        && let Some(rest) = title.strip_prefix(&format!("{artist} "))
+        && !rest.is_empty()
+    {
+        return rest.to_owned();
+    }
+    title
 }
 
 /// The longest run of characters that appears in both strings, in order and contiguous.
@@ -320,6 +335,19 @@ mod verified_tests {
             Some("Artist"),
             Some(200),
             Some(Duration::from_secs(206)),
+        ));
+    }
+
+    #[test]
+    fn a_title_credited_with_the_artist_still_verifies() {
+        // A manual pick with no catalog builds its track titles from the file names, so the title repeats the
+        // artist the path also carries. The key drops the artist; the title must be measured the same way.
+        assert!(verified_match(
+            "Vaporwave\\Le Knight Club\\Le Knight Club - Crydamoure- Waves I\\Le Knight Club - Crydamoure- Waves I - 17 Santa Claus.wav",
+            "Le Knight Club - Crydamoure- Waves I - 17 Santa Claus",
+            Some("Le Knight Club"),
+            Some(220),
+            Some(Duration::from_secs(220)),
         ));
     }
 

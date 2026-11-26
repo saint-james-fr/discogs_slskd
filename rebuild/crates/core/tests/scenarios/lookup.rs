@@ -162,6 +162,40 @@ fn a_picked_folder_downloads_and_files_like_any_release() {
 }
 
 #[test]
+fn a_picked_folder_whose_files_repeat_the_artist_still_downloads() {
+    // The folder is "Le Knight Club - Crydamoure- Waves I" and its one file repeats the artist, so the title
+    // read off the file carries that prefix too. The verified match must not count it against the file.
+    let mut w = World::new();
+    w.slskd().add_peer(
+        FakePeer::new("NullJackal").file(domain::search::SharedFile {
+            path: "Vaporwave\\Le Knight Club\\Le Knight Club - Crydamoure- Waves I\\Le Knight Club - Crydamoure- Waves I - 17 Santa Claus.wav".into(),
+            size: 38_899_772,
+            extension: "wav".into(),
+            bit_rate: None,
+            bit_depth: Some(16),
+            sample_rate: Some(44_100),
+            length_secs: Some(220),
+            locked: false,
+        }),
+    );
+
+    let found = w.lookup("le knight club santa claus", LookupMode::Release);
+    let id = w.download_suggestion(&found.suggestions[0], None);
+
+    let view = w.view(id);
+    assert_eq!(
+        view.tracks.len(),
+        1,
+        "the folder's one file is the tracklist"
+    );
+    assert_eq!(
+        view.summary.rollup.status(),
+        ReleaseStatus::Transferring,
+        "the pick queued its transfer instead of refusing it"
+    );
+}
+
+#[test]
 fn a_pick_needs_no_discogs_at_all() {
     let mut w = World::new();
     sharing(&mut w, "flac-full", "flac");

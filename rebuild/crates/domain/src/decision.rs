@@ -171,14 +171,47 @@ pub enum Rejected {
     DuplicatePosition(Position),
     #[error("tracklist has a track without a position")]
     BlankPosition,
-    #[error("no source can download the wanted tracks")]
-    NothingToDownload,
+    #[error("cannot download: {0}")]
+    NothingToDownload(DownloadBlocked),
     #[error("the best source is below the quality floor")]
     BelowQualityFloor,
     #[error("no transfer {0:?} on this release")]
     UnknownTransfer(TransferId),
     #[error("no download on this release is running")]
     NothingToCancel,
+}
+
+/// Why a download command queued nothing. A bare "no source" hid the difference between a folder that does not
+/// hold the track, a file the matcher does not trust, and a release nothing is missing from — the user cannot act
+/// on any of those the same way.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DownloadBlocked {
+    #[error("the release has no source folder yet")]
+    NoSources,
+    #[error("every wanted track is already filed or downloading")]
+    NothingMissing,
+    #[error("no source folder holds track {0:?}")]
+    NoFileForTrack(Position),
+    #[error("the file for track {position:?} is not a confident match ({problem})")]
+    UnverifiedFile {
+        position: Position,
+        problem: MatchProblem,
+    },
+    #[error("the folder no longer holds the file it was ranked with")]
+    SourceChanged,
+    #[error("the peer did not report the file size")]
+    UnknownSize,
+    #[error("no download was chosen")]
+    NothingChosen,
+}
+
+/// Which half of [`crate::search::verified_match`] the file failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MatchProblem {
+    #[error("the name does not match the title")]
+    Title,
+    #[error("the length is more than 5 s off")]
+    Length,
 }
 
 impl Decision {

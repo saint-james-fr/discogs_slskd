@@ -1,5 +1,5 @@
 use super::*;
-use crate::decision::Context;
+use crate::decision::{Context, DownloadBlocked, MatchProblem};
 use crate::input::Input;
 use crate::release::Release;
 use crate::release::{FailureReason, HuntState, TransferState};
@@ -197,7 +197,12 @@ pub(crate) fn automatic_download_leaves_a_fuzzy_title_for_the_user() {
 
     assert!(matches!(
         download_best(&release, &ctx()),
-        Err(Rejected::NothingToDownload)
+        Err(Rejected::NothingToDownload(
+            DownloadBlocked::UnverifiedFile {
+                problem: MatchProblem::Length,
+                ..
+            }
+        ))
     ));
 
     // The Sources sheet's per-track button is a manual choice, so it still works.
@@ -648,4 +653,74 @@ fn a_completed_transfer_files_from_the_path_it_recorded() {
         panic!("expected a filing job");
     };
     assert_eq!(filed, &path, "the path recorded at request time is used");
+}
+
+#[test]
+pub(crate) fn a_download_with_no_sources_says_so() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .build()
+        .unwrap();
+
+    assert!(matches!(
+        download_best(&release, &ctx()),
+        Err(Rejected::NothingToDownload(DownloadBlocked::NoSources))
+    ));
+}
+
+#[test]
+pub(crate) fn a_download_with_nothing_missing_says_so() {
+    let release = release_with_source_on(
+        ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1"])
+            .unwanted("1")
+            .build()
+            .unwrap(),
+    );
+
+    assert!(matches!(
+        download_best(&release, &ctx()),
+        Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing))
+    ));
+}
+
+#[test]
+pub(crate) fn a_folder_without_the_track_names_the_track() {
+    // A release search maps files to tracks by title; a folder that does not name track 1 covers nothing.
+    let mut release = release_with_source_on(
+        ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1"])
+            .build()
+            .unwrap(),
+    );
+    release.sources[0].files[0].path = "Music\\Artist\\Album\\Different Song.flac".into();
+
+    assert!(matches!(
+        download_best(&release, &ctx()),
+        Err(Rejected::NothingToDownload(DownloadBlocked::NoFileForTrack(position)))
+            if position.0 == "1"
+    ));
+}
+
+#[test]
+pub(crate) fn a_track_search_file_with_the_wrong_name_says_the_name() {
+    // A track search maps its file to the position it was searched for, so coverage says yes even when the file's
+    // own name is nothing like the title: the reason has to say the name is the problem.
+    let mut release = release_with_source_on(
+        ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1"])
+            .duration("1", 210)
+            .build()
+            .unwrap(),
+    );
+    release.sources[0].found_by = FoundBy::TrackSearch(Position("1".into()));
+    release.sources[0].files[0].path = "Music\\Artist\\Album\\zzz unknown.flac".into();
+
+    assert!(matches!(
+        download_best(&release, &ctx()),
+        Err(Rejected::NothingToDownload(DownloadBlocked::UnverifiedFile {
+            position,
+            problem: MatchProblem::Title,
+        })) if position.0 == "1"
+    ));
 }

@@ -379,3 +379,26 @@ it("says when a narrower query had to be used", async () => {
     ),
   ).toBeTruthy();
 });
+
+it("shows the reason a folder was refused, not a bare failure", async () => {
+  const downloadSuggestion = vi.fn(() =>
+    Promise.reject(
+      new Error(
+        'cannot download: the file for track "1" is not a confident match (the length is more than 5 s off)',
+      ),
+    ),
+  );
+  mockApp({
+    lookupSoulseek: () =>
+      lookup({ suggestions: [suggestion({ name: "Le Knight Club - Crydamoure- Waves I" })] }),
+    downloadSuggestion,
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  await userEvent.click(within(results).getByRole("button", { name: "Download" }));
+
+  const note = await within(results).findByRole("alert");
+  expect(note.textContent).toContain("the length is more than 5 s off");
+});
