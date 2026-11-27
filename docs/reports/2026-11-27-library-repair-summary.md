@@ -120,6 +120,28 @@ The same knowledge now lives in the app, not only in these reports:
 - Still to come in the app: the full three-way audit (title tag vs stored vs file name vs track number) as its own
   view, a Delete action for untracked extras, and a Discogs tracklist count check on sync.
 
+## Library health (in-app, full loop)
+
+**Library → Health** is the page built from the same knowledge as these reports:
+
+- **Scan** runs the three-way audit over every filed file (store title vs `TITLE` tag vs file name, plus
+  `TRACKNUMBER`) and scans each release folder. It reports `agree`, `name_wrong`, `title_wrong`, `tag_wrong`,
+  `no_title_tag`, `disagree`, `missing_file`, `unreadable`, plus **files the folder holds for missing tracks**,
+  **files no track points at**, and **folders holding more than the index knows**.
+- **Rename** (name wrong) renames to the title and points the store at the new path through
+  `Input::TrackRepathed`.
+- **Write tag** (tag wrong / no title tag) writes the release's title and track number with the tag writer.
+- **File it** (file on disk for a missing track) tags the file and files it through `Input::LocalFileFiled`.
+- **Delete** (file no track points at) removes it through `LibraryFs::remove_file`, refusing any path a track still
+  references.
+- `title_wrong`, `disagree` and `unreadable` are shown with their evidence and left manual: the store title is the
+  odd one out, or the file cannot be read, and guessing either would be worse than showing it.
+
+Covered by fixtures: the domain decision table (`a_rename_only_changes_the_filed_path`,
+`a_local_file_filing_marks_the_track`), the audit class tests and the scan fixture
+(`a_missing_track_appears_only_when_its_file_is_on_disk`), the `HealthPage` UI tests (rename, write tag, file it,
+delete), and the Settings “File it” test.
+
 ## Backups
 
 - Store: `app.db.bak-library-repair-*`, `…-decisions-1795792058`, `…-tracklists-1795793376`, `…-finalfix-*`
