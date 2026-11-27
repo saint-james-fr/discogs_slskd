@@ -15,7 +15,7 @@ reproduces the same release and track queries.
 | `offers/live.jsonl` | One line per real peer offer: 2,864 offers from 2,127 peers and 14,098 files, across 25 release searches and 10 track searches. The peer is `peer-NN` (never a real username); the folder, artist, title and file names are real. |
 | `offers/curated.jsonl` | Real offers with a **reviewed expectation** (`expect`): the Le Knight Club single-WAV pick is the case that started this corpus. |
 | `filed-ground-truth.jsonl` | 6,597 `title` ↔ `filed_path` pairs from the library, paths relative to the library root. This is matcher ground truth. |
-| `exceptions.json` | The 458 filed paths whose stored title does not verify against the file after the 2026-11-27 repair (`docs/reports/2026-11-27-library-repair-summary.md`). They are the manual-review residue: partial folders, different pressings, wrong recordings. Each carries a reason and its evidence. |
+| `exceptions.json` | The 420 filed paths whose stored title does not verify against the file after the 2026-11-27 repair (`docs/reports/2026-11-27-library-repair-summary.md`). They are the manual-review residue: partial folders, different pressings, wrong recordings. Each carries a reason and its evidence. |
 
 ## The tests
 
@@ -23,7 +23,7 @@ reproduces the same release and track queries.
 
 1. **Every captured folder verifies against its own file names.** The title a pick derives from a file must match
    the file; this is the manual-pick shape that a hand-made fixture never exercised.
-2. **The filed ratchet.** Every filed path verifies against its stored title, minus the reviewed exceptions (458 after the 2026-11-27 repair, from 488). A new
+2. **The filed ratchet.** Every filed path verifies against its stored title, minus the reviewed exceptions (420 after the 2026-11-27 repair, from 488). A new
    mismatch is red; an exception that stops failing (or leaves the corpus) is red too, so the list cannot collect
    silent passes.
 3. **Every captured search still offers at least one folder**, and curated offers do what their expectation says.

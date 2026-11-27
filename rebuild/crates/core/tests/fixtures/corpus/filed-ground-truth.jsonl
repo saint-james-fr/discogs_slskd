@@ -35,7 +35,7 @@
 {"discogs":2266,"artist":"The Normal","title":"Warm Leatherette","durationMs":null,"path":"The Normal - T.V.O.D. Warm Leatherette/Warm Leatherette.mp3"}
 {"discogs":2768,"artist":"Boo Williams","title":"Trance Fusion","durationMs":null,"path":"Boo Williams - Nuclear Transit EP/Trance Fusion.aiff"}
 {"discogs":2768,"artist":"Boo Williams","title":"No Mans Land","durationMs":null,"path":"Boo Williams - Nuclear Transit EP/No Mans Land.mp3"}
-{"discogs":2768,"artist":"Boo Williams","title":"Teckno Drome","durationMs":null,"path":"Boo Williams - Nuclear Transit EP/03-boo williams-tree of life (original mix).mp3"}
+{"discogs":2768,"artist":"Boo Williams","title":"Tree Of Life","durationMs":null,"path":"Boo Williams - Nuclear Transit EP/Tree Of Life.mp3"}
 {"discogs":2865,"artist":"Common Factor + John Redmond","title":"World Is Mine","durationMs":null,"path":"Common Factor + John Redmond - World Is Mine Fascination/World Is Mine.mp3"}
 {"discogs":2865,"artist":"Common Factor + John Redmond","title":"World Is Mine (Spacemix)","durationMs":null,"path":"Common Factor + John Redmond - World Is Mine Fascination/World Is Mine (Spacemix).mp3"}
 {"discogs":2865,"artist":"Common Factor + John Redmond","title":"Fascination","durationMs":null,"path":"Common Factor + John Redmond - World Is Mine Fascination/03 Common Factor & John Redmond - Fascination.mp3"}
@@ -171,7 +171,7 @@
 {"discogs":8907,"artist":"Afronaught","title":"afronaught--transcend me-kw","durationMs":null,"path":"Afronaught - Transcend Me/afronaught--transcend me-kw.mp3"}
 {"discogs":8907,"artist":"Afronaught","title":"afronaught--outta range-kw","durationMs":null,"path":"Afronaught - Transcend Me/afronaught--outta range-kw.mp3"}
 {"discogs":8912,"artist":"Morgan Geist","title":"24K","durationMs":null,"path":"Morgan Geist - Super/24K.flac"}
-{"discogs":8912,"artist":"Morgan Geist","title":"Sleaze","durationMs":null,"path":"Morgan Geist - Super/B2. Lullaby.flac"}
+{"discogs":8912,"artist":"Morgan Geist","title":"Lullaby","durationMs":null,"path":"Morgan Geist - Super/Lullaby.flac"}
 {"discogs":9115,"artist":"Alcatraz","title":"Giv Me Luv","durationMs":null,"path":"Alcatraz - Giv Me Luv/Giv Me Luv.mp3"}
 {"discogs":9115,"artist":"Alcatraz","title":"Giv Me Dub","durationMs":null,"path":"Alcatraz - Giv Me Luv/Giv Me Dub.mp3"}
 {"discogs":9115,"artist":"Alcatraz","title":"Give Me Beats","durationMs":null,"path":"Alcatraz - Giv Me Luv/Give Me Beats.mp3"}
@@ -237,8 +237,8 @@
 {"discogs":13148,"artist":"Vitalic","title":"Poney Part 2","durationMs":null,"path":"Vitalic - Poney EP/Poney Part 2.flac"}
 {"discogs":13148,"artist":"Vitalic","title":"La Rock 01","durationMs":null,"path":"Vitalic - Poney EP/La Rock 01.flac"}
 {"discogs":13148,"artist":"Vitalic","title":"You Prefer Cocaine","durationMs":null,"path":"Vitalic - Poney EP/You Prefer Cocaine.flac"}
-{"discogs":13488,"artist":"Solar House","title":"Angel","durationMs":null,"path":"Solar House - Paradise EP/01 Paradise.flac"}
-{"discogs":13488,"artist":"Solar House","title":"Paradise","durationMs":null,"path":"Solar House - Paradise EP/02 Angel.flac"}
+{"discogs":13488,"artist":"Solar House","title":"Angel","durationMs":null,"path":"Solar House - Paradise EP/Angel.flac"}
+{"discogs":13488,"artist":"Solar House","title":"Paradise","durationMs":null,"path":"Solar House - Paradise EP/Paradise.flac"}
 {"discogs":13488,"artist":"Solar House","title":"Universal (Pt.4)","durationMs":null,"path":"Solar House - Paradise EP/03 Universal Part 4.flac"}
 {"discogs":14127,"artist":"Domu","title":"Dressed to Ill","durationMs":null,"path":"Domu - Dressed To Ill/Dressed to Ill.flac"}
 {"discogs":14127,"artist":"Domu","title":"Snake Eyes","durationMs":null,"path":"Domu - Dressed To Ill/Snake Eyes.flac"}
@@ -696,8 +696,8 @@
 {"discogs":61938,"artist":"Various","title":"Acid Sex","durationMs":null,"path":"Various - This Is Acid New Beat/Acid Sex.flac"}
 {"discogs":61938,"artist":"Various","title":"Acid In The House","durationMs":null,"path":"Various - This Is Acid New Beat/Acid In The House.flac"}
 {"discogs":61938,"artist":"Various","title":"..ck On Acid","durationMs":null,"path":"Various - This Is Acid New Beat/..ck On Acid.flac"}
-{"discogs":61938,"artist":"Various","title":"I Sit On Acid","durationMs":null,"path":"Various - This Is Acid New Beat/07 - Jade 4 U - That Boy.wav"}
 {"discogs":61938,"artist":"Various","title":"Taste My Acid Fruit","durationMs":null,"path":"Various - This Is Acid New Beat/Taste My Acid Fruit.flac"}
+{"discogs":61938,"artist":"Various","title":"That Boy","durationMs":null,"path":"Various - This Is Acid New Beat/That Boy.wav"}
 {"discogs":61938,"artist":"Various","title":"You And Me","durationMs":null,"path":"Various - This Is Acid New Beat/You And Me.flac"}
 {"discogs":62148,"artist":"Mark De Clive-Lowe","title":"Day by Day (DJ Spinna remix)","durationMs":null,"path":"Mark de Clive-Lowe - Day By Day/Day by Day (DJ Spinna remix).mp3"}
 {"discogs":62148,"artist":"Mark De Clive-Lowe","title":"El Dia Perfecto (Restless Soul remix)","durationMs":null,"path":"Mark de Clive-Lowe - Day By Day/El Dia Perfecto (Restless Soul remix).mp3"}
@@ -746,7 +746,7 @@
 {"discogs":79309,"artist":"Domu","title":"Gotta Set It","durationMs":null,"path":"Domu - Up + Down/Gotta Set It.flac"}
 {"discogs":79309,"artist":"Domu","title":"Sail Away With Me","durationMs":null,"path":"Domu - Up + Down/Sail Away With Me.flac"}
 {"discogs":79309,"artist":"Domu","title":"Cloud City","durationMs":null,"path":"Domu - Up + Down/Cloud City.flac"}
-{"discogs":79309,"artist":"Domu","title":"Space Monkeyz","durationMs":null,"path":"Domu - Up + Down/06. domu - mara jade.flac"}
+{"discogs":79309,"artist":"Domu","title":"Mara Jade","durationMs":null,"path":"Domu - Up + Down/Mara Jade.flac"}
 {"discogs":79309,"artist":"Domu","title":"Wuntoto","durationMs":null,"path":"Domu - Up + Down/08. domu - take control.flac"}
 {"discogs":79309,"artist":"Domu","title":"Repercussions","durationMs":null,"path":"Domu - Up + Down/Repercussions.flac"}
 {"discogs":79319,"artist":"Demon vs. Heartbreaker","title":"You Are My High (Original Version)","durationMs":null,"path":"Demon vs. Heartbreaker - You Are My High/You Are My High (Original Version).flac"}
@@ -859,10 +859,10 @@
 {"discogs":100223,"artist":"Central Line","title":"Walking Into Sunshine","durationMs":null,"path":"Central Line - Breaking Point/Walking Into Sunshine.mp3"}
 {"discogs":100223,"artist":"Central Line","title":"I Need Your Love","durationMs":null,"path":"Central Line - Breaking Point/I Need Your Love.mp3"}
 {"discogs":100223,"artist":"Central Line","title":"Breaking Point","durationMs":null,"path":"Central Line - Breaking Point/Breaking Point.mp3"}
-{"discogs":100223,"artist":"Central Line","title":"Goodbye","durationMs":null,"path":"Central Line - Breaking Point/04. Central Line - Shake It Up.mp3"}
 {"discogs":100223,"artist":"Central Line","title":"That's No Way To Treat My Love","durationMs":null,"path":"Central Line - Breaking Point/That's No Way To Treat My Love.flac"}
 {"discogs":100223,"artist":"Central Line","title":"Don't Tell Me","durationMs":null,"path":"Central Line - Breaking Point/Don't Tell Me.flac"}
 {"discogs":100223,"artist":"Central Line","title":"(You Know) You Can Do It","durationMs":null,"path":"Central Line - Breaking Point/(You Know) You Can Do It.flac"}
+{"discogs":100223,"artist":"Central Line","title":"Shake It Up","durationMs":null,"path":"Central Line - Breaking Point/Shake It Up.mp3"}
 {"discogs":100228,"artist":"Various","title":"London Town","durationMs":null,"path":"Various - Slipstream - The Best Of British Jazz-Funk/London Town.mp3"}
 {"discogs":100228,"artist":"Various","title":"Work To Live, Don't Live To Work","durationMs":null,"path":"Various - Slipstream - The Best Of British Jazz-Funk/Work To Live, Don't Live To Work.mp3"}
 {"discogs":100228,"artist":"Various","title":"Roberto Who (Instrumental)","durationMs":null,"path":"Various - Slipstream - The Best Of British Jazz-Funk/Roberto Who (Instrumental).mp3"}
@@ -935,7 +935,7 @@
 {"discogs":118331,"artist":"Renegade Soundwave","title":"Ozone Breakdown 90 (Uprising Mix)","durationMs":null,"path":"Renegade Soundwave - Probably A Robbery... (The Remixes)/Ozone Breakdown 90 (Uprising Mix).mp3"}
 {"discogs":118331,"artist":"Renegade Soundwave","title":"Ozone Breakdown (Original Version)","durationMs":null,"path":"Renegade Soundwave - Probably A Robbery... (The Remixes)/Ozone Breakdown (Original Version).mp3"}
 {"discogs":119203,"artist":"Amoretto","title":"Cláve Rocks (Club Vocal)","durationMs":null,"path":"Amoretto - Cláve Rocks/A1. Clave Rocks (Club Vocal).mp3"}
-{"discogs":119203,"artist":"Amoretto","title":"Cláve Rocks (Radio Edit)","durationMs":null,"path":"Amoretto - Cláve Rocks/B2. Clave Rocks (Dub Rocks).mp3"}
+{"discogs":119203,"artist":"Amoretto","title":"Cláve Rocks (Dub Rocks)","durationMs":null,"path":"Amoretto - Cláve Rocks/Cláve Rocks (Dub Rocks).mp3"}
 {"discogs":119268,"artist":"Todd Edwards","title":"Light Of The Son","durationMs":null,"path":"Todd Edwards - Prima Edizione/Light Of The Son.flac"}
 {"discogs":119268,"artist":"Todd Edwards","title":"You Don't Want To Lose It (Todd's Remix)","durationMs":null,"path":"Todd Edwards - Prima Edizione/You Don't Want To Lose It (Todd's Remix).flac"}
 {"discogs":119268,"artist":"Todd Edwards","title":"Can't Live Without You","durationMs":null,"path":"Todd Edwards - Prima Edizione/Can't Live Without You.flac"}
@@ -998,13 +998,13 @@
 {"discogs":158377,"artist":"Colonel Red","title":"gotta be a place for us","durationMs":null,"path":"Colonel Red - Gotta Be A Place For Us/gotta be a place for us.mp3"}
 {"discogs":159645,"artist":"Galaxy","title":"Head Over Heels","durationMs":null,"path":"Galaxy - Head Over Heels/Head Over Heels.flac"}
 {"discogs":163899,"artist":"Tek 9","title":"Teknology","durationMs":null,"path":"Tek 9 - Simply/Teknology.mp3"}
-{"discogs":163899,"artist":"Tek 9","title":"Off Licence","durationMs":null,"path":"Tek 9 - Simply/03 Keep It Hot (feat. What What ).mp3"}
+{"discogs":163899,"artist":"Tek 9","title":"Keep It Hot","durationMs":null,"path":"Tek 9 - Simply/Keep It Hot.mp3"}
 {"discogs":163899,"artist":"Tek 9","title":"Gus Interlude","durationMs":null,"path":"Tek 9 - Simply/Gus Interlude.mp3"}
 {"discogs":163899,"artist":"Tek 9","title":"2001","durationMs":null,"path":"Tek 9 - Simply/2001.mp3"}
 {"discogs":163899,"artist":"Tek 9","title":"Bruklon","durationMs":null,"path":"Tek 9 - Simply/Bruklon.mp3"}
 {"discogs":163899,"artist":"Tek 9","title":"Interlude 2","durationMs":null,"path":"Tek 9 - Simply/Interlude 2.mp3"}
-{"discogs":164096,"artist":"Philip Glass","title":"Islands","durationMs":null,"path":"Philip Glass - Glassworks/03 Floe.flac"}
-{"discogs":164096,"artist":"Philip Glass","title":"Rubric","durationMs":null,"path":"Philip Glass - Glassworks/04 Closing.flac"}
+{"discogs":164096,"artist":"Philip Glass","title":"Floe","durationMs":null,"path":"Philip Glass - Glassworks/Floe.flac"}
+{"discogs":164096,"artist":"Philip Glass","title":"Closing","durationMs":null,"path":"Philip Glass - Glassworks/Closing.flac"}
 {"discogs":165614,"artist":"Tetrys","title":"tetrys-huxley dreams-a844d6b4","durationMs":null,"path":"Tetrys - Game Addict/tetrys-huxley dreams-a844d6b4.flac"}
 {"discogs":165614,"artist":"Tetrys","title":"tetrys-feel the soma-495beed6","durationMs":null,"path":"Tetrys - Game Addict/tetrys-feel the soma-495beed6.flac"}
 {"discogs":165614,"artist":"Tetrys","title":"tetrys-orgy mansion-68b61308","durationMs":null,"path":"Tetrys - Game Addict/tetrys-orgy mansion-68b61308.flac"}
@@ -1102,9 +1102,9 @@
 {"discogs":189027,"artist":"H2O Feat. Billie","title":"H2O feat. Billie - You Can Run (Rozzo's Summer Mix)","durationMs":null,"path":"H2O Feat. Billie - You Can Run/07. H2O feat. Billie - You Can Run (Rozzo's Summer Mix).flac"}
 {"discogs":189027,"artist":"H2O Feat. Billie","title":"H2O feat. Billie - You Can Run (Original 48 Hrs Mix)","durationMs":null,"path":"H2O Feat. Billie - You Can Run/08. H2O feat. Billie - You Can Run (Original 48 Hrs Mix).flac"}
 {"discogs":192478,"artist":"Le Club","title":"Un Fait Divers Et Rien De Plus (Re-Mix)","durationMs":null,"path":"Le Club - ... Un Fait Divers Et Rien De Plus/01 Un Fait Divers Et Rien De Plus (7').flac"}
-{"discogs":193003,"artist":"Theo Parrish","title":"Urban Elements","durationMs":null,"path":"Theo Parrish - When The Morning Comes/01 When the Morning Comes.flac"}
-{"discogs":193003,"artist":"Theo Parrish","title":"Children Of The Drum","durationMs":null,"path":"Theo Parrish - When The Morning Comes/02 Urban Elements.flac"}
-{"discogs":193003,"artist":"Theo Parrish","title":"When The Morning Comes","durationMs":null,"path":"Theo Parrish - When The Morning Comes/03 Rainfall.flac"}
+{"discogs":193003,"artist":"Theo Parrish","title":"Urban Elements","durationMs":null,"path":"Theo Parrish - When The Morning Comes/Urban Elements.flac"}
+{"discogs":193003,"artist":"Theo Parrish","title":"When The Morning Comes","durationMs":null,"path":"Theo Parrish - When The Morning Comes/When The Morning Comes.flac"}
+{"discogs":193003,"artist":"Theo Parrish","title":"Rainfall","durationMs":null,"path":"Theo Parrish - When The Morning Comes/Rainfall.flac"}
 {"discogs":195833,"artist":"Herbie Hancock","title":"Sleeping Giant","durationMs":null,"path":"Herbie Hancock - Crossings/Sleeping Giant.flac"}
 {"discogs":195833,"artist":"Herbie Hancock","title":"Quasar","durationMs":null,"path":"Herbie Hancock - Crossings/Quasar.flac"}
 {"discogs":195833,"artist":"Herbie Hancock","title":"Water Torture","durationMs":null,"path":"Herbie Hancock - Crossings/Water Torture.flac"}
@@ -1112,7 +1112,7 @@
 {"discogs":196272,"artist":"Jeremy Jarz","title":"A Good Day With Katja ccrip20220703","durationMs":null,"path":"Jeremy Jarz - Jeremy Jarz 3/A Good Day With Katja ccrip20220703.wav"}
 {"discogs":196272,"artist":"Jeremy Jarz","title":"Smooth Candy ccrip20220703","durationMs":null,"path":"Jeremy Jarz - Jeremy Jarz 3/Smooth Candy ccrip20220703.wav"}
 {"discogs":196272,"artist":"Jeremy Jarz","title":"Sweet Talker ccrip20220703","durationMs":null,"path":"Jeremy Jarz - Jeremy Jarz 3/Sweet Talker ccrip20220703.wav"}
-{"discogs":196606,"artist":"Bunny Mack","title":"Love You Forever","durationMs":null,"path":"Bunny Mack - Let Me Love You Love You Forever/02 Let Me Love You.mp3"}
+{"discogs":196606,"artist":"Bunny Mack","title":"Let Me Love You","durationMs":null,"path":"Bunny Mack - Let Me Love You Love You Forever/Let Me Love You.mp3"}
 {"discogs":202658,"artist":"Erykah Badu","title":"On & On","durationMs":null,"path":"Erykah Badu - Baduizm/02-erykah badu-on and on.flac"}
 {"discogs":202658,"artist":"Erykah Badu","title":"Sometimes (Mix #9)","durationMs":null,"path":"Erykah Badu - Baduizm/4 Leaf Clover.wav"}
 {"discogs":202658,"artist":"Erykah Badu","title":"4 Leaf Clover","durationMs":null,"path":"Erykah Badu - Baduizm/06-erykah badu-next lifetime.flac"}
@@ -1283,9 +1283,9 @@
 {"discogs":294355,"artist":"Eddie Russ","title":"Take A Look At Yourself","durationMs":null,"path":"Eddie Russ - See The Light/Take A Look At Yourself.flac"}
 {"discogs":294355,"artist":"Eddie Russ","title":"Don't Ask My Neighbours","durationMs":null,"path":"Eddie Russ - See The Light/Don't Ask My Neighbours.flac"}
 {"discogs":294355,"artist":"Eddie Russ","title":"Tea Leaves","durationMs":null,"path":"Eddie Russ - See The Light/Tea Leaves.flac"}
-{"discogs":297442,"artist":"I:Cube","title":"FR33Z","durationMs":null,"path":"I Cube - FR33Z/1. I Cube - Arp surface.flac"}
-{"discogs":297442,"artist":"I:Cube","title":"Arp Surface","durationMs":null,"path":"I Cube - FR33Z/2. I Cube - Oblivion (Dixon's Edit).flac"}
-{"discogs":297442,"artist":"I:Cube","title":"Oblivion (Dixon's Edit)","durationMs":null,"path":"I Cube - FR33Z/3. I Cube - FR33Z.flac"}
+{"discogs":297442,"artist":"I:Cube","title":"FR33Z","durationMs":null,"path":"I Cube - FR33Z/FR33Z.flac"}
+{"discogs":297442,"artist":"I:Cube","title":"Arp Surface","durationMs":null,"path":"I Cube - FR33Z/Arp Surface.flac"}
+{"discogs":297442,"artist":"I:Cube","title":"Oblivion (Dixon's Edit)","durationMs":null,"path":"I Cube - FR33Z/Oblivion (Dixon's Edit).flac"}
 {"discogs":297442,"artist":"I:Cube","title":"Vacuum Jackers (Maurice Fulton Remix)","durationMs":null,"path":"I Cube - FR33Z/4. I Cube - Vaccum Jackers (Maurice Fulton Remix).flac"}
 {"discogs":300157,"artist":"Kode IV","title":"Dissolve (2012 Mix)","durationMs":null,"path":"Kode IV - Dissolve/Dissolve (2012 Mix).wav"}
 {"discogs":300157,"artist":"Kode IV","title":"Dissolve (Jack 'N' the Basement Mix)","durationMs":null,"path":"Kode IV - Dissolve/Dissolve (Jack 'N' the Basement Mix).wav"}
@@ -1321,12 +1321,12 @@
 {"discogs":336523,"artist":"Umod","title":"Rest With You","durationMs":null,"path":"Umod - Enter The Umod/Rest With You.flac"}
 {"discogs":336523,"artist":"Umod","title":"Still Afraid","durationMs":null,"path":"Umod - Enter The Umod/Still Afraid.flac"}
 {"discogs":336523,"artist":"Umod","title":"Tromboline","durationMs":null,"path":"Umod - Enter The Umod/03 Umod - Tromboune.flac"}
-{"discogs":336523,"artist":"Umod","title":"On The Down Low","durationMs":null,"path":"Umod - Enter The Umod/04 Umod - All in My Mind.flac"}
-{"discogs":336523,"artist":"Umod","title":"Just4funksake","durationMs":null,"path":"Umod - Enter The Umod/05 Umod - Cowboy Lovin.flac"}
-{"discogs":336523,"artist":"Umod","title":"Facade","durationMs":null,"path":"Umod - Enter The Umod/06 Umod - On the Down Low.flac"}
-{"discogs":336523,"artist":"Umod","title":"Cowboy Lovin'","durationMs":null,"path":"Umod - Enter The Umod/07 Umod - Just4funksake.flac"}
+{"discogs":336523,"artist":"Umod","title":"On The Down Low","durationMs":null,"path":"Umod - Enter The Umod/On The Down Low.flac"}
+{"discogs":336523,"artist":"Umod","title":"Just4funksake","durationMs":null,"path":"Umod - Enter The Umod/Just4funksake.flac"}
+{"discogs":336523,"artist":"Umod","title":"Facade","durationMs":null,"path":"Umod - Enter The Umod/Facade.flac"}
+{"discogs":336523,"artist":"Umod","title":"Cowboy Lovin'","durationMs":null,"path":"Umod - Enter The Umod/Cowboy Lovin'.flac"}
 {"discogs":336523,"artist":"Umod","title":"Love Devine","durationMs":null,"path":"Umod - Enter The Umod/Love Devine.flac"}
-{"discogs":336523,"artist":"Umod","title":"All In My Mind","durationMs":null,"path":"Umod - Enter The Umod/09 Umod - Facade.flac"}
+{"discogs":336523,"artist":"Umod","title":"All In My Mind","durationMs":null,"path":"Umod - Enter The Umod/All In My Mind.flac"}
 {"discogs":336523,"artist":"Umod","title":"What Melody","durationMs":null,"path":"Umod - Enter The Umod/What Melody.flac"}
 {"discogs":339014,"artist":"Miami Sound Machine","title":"Dr. Beat","durationMs":null,"path":"Miami Sound Machine - Dr. Beat/Dr. Beat.flac"}
 {"discogs":343024,"artist":"Bugz In The Attic","title":"My Desire (Bugz Full Phunk Mix)","durationMs":null,"path":"Bugz In The Attic - Got The Bug (The Bugz In The Attic Remixes Collection)/My Desire (Bugz Full Phunk Mix).mp3"}
@@ -1912,7 +1912,7 @@
 {"discogs":700746,"artist":"Dwight Trible & The Life Force Trio","title":"Waves Of Infinite Harmony (Voice)","durationMs":null,"path":"Dwight Trible & The Life Force Trio - Love Is The Answer/Waves Of Infinite Harmony (Voice).flac"}
 {"discogs":700746,"artist":"Dwight Trible & The Life Force Trio","title":"Waves Of Intinite Harmony (Alternate Version)","durationMs":null,"path":"Dwight Trible & The Life Force Trio - Love Is The Answer/23 - Dwight Trible & The Life Force Trio - Waves Of Infinite Harmony (Alternate Version) (Instrumental).flac"}
 {"discogs":700746,"artist":"Dwight Trible & The Life Force Trio","title":"Life Force (Instrumental)","durationMs":null,"path":"Dwight Trible & The Life Force Trio - Love Is The Answer/Life Force (Instrumental).flac"}
-{"discogs":700746,"artist":"Dwight Trible & The Life Force Trio","title":"I Was Born On Planet Rock (Instrumental)","durationMs":null,"path":"Dwight Trible & The Life Force Trio - Love Is The Answer/25 - Dwight Trible & The Life Force Trio - Otherworldly (Instrumental).flac"}
+{"discogs":700746,"artist":"Dwight Trible & The Life Force Trio","title":"Otherworldly (Instrumental)","durationMs":null,"path":"Dwight Trible & The Life Force Trio - Love Is The Answer/Otherworldly (Instrumental).flac"}
 {"discogs":700746,"artist":"Dwight Trible & The Life Force Trio","title":"Love Is The Answer (Instrumental)","durationMs":null,"path":"Dwight Trible & The Life Force Trio - Love Is The Answer/27 - Dwight Trible & The Life Force Trio - I Was Born On Planet Rock (Instrumental).flac"}
 {"discogs":700811,"artist":"Lady Peachena","title":"Save Me (A Capella Version)","durationMs":null,"path":"Lady Peachena - Save Me/Save Me (A Capella Version).mp3"}
 {"discogs":700811,"artist":"Lady Peachena","title":"Save Me (A Capella With Big Bonus Beats)","durationMs":null,"path":"Lady Peachena - Save Me/Save Me (A Capella With Big Bonus Beats).mp3"}
@@ -2216,7 +2216,7 @@
 {"discogs":966698,"artist":"Craig T. Cooper Project","title":"walk with me","durationMs":null,"path":"Craig T. Cooper Project - Love Dues/walk with me.mp3"}
 {"discogs":966698,"artist":"Craig T. Cooper Project","title":"i hope she likes it","durationMs":null,"path":"Craig T. Cooper Project - Love Dues/i hope she likes it.mp3"}
 {"discogs":966698,"artist":"Craig T. Cooper Project","title":"just love","durationMs":null,"path":"Craig T. Cooper Project - Love Dues/just love.mp3"}
-{"discogs":972357,"artist":"Carte De Séjour","title":"Remitti","durationMs":null,"path":"Carte De Séjour - Douce France/Carte de séjour - 2 ½ - 06 - Douce France.flac"}
+{"discogs":972357,"artist":"Carte De Séjour","title":"Douce France","durationMs":null,"path":"Carte De Séjour - Douce France/Douce France.flac"}
 {"discogs":978038,"artist":"Sa-Ra Creative Partners","title":"Intro Vol. 1","durationMs":null,"path":"Sa-Ra Creative Partners - Sonic Seduction, Volume 1/Intro Vol. 1.mp3"}
 {"discogs":978038,"artist":"Sa-Ra Creative Partners","title":"Goldmine","durationMs":null,"path":"Sa-Ra Creative Partners - Sonic Seduction, Volume 1/Goldmine.mp3"}
 {"discogs":978038,"artist":"Sa-Ra Creative Partners","title":"My Lady","durationMs":null,"path":"Sa-Ra Creative Partners - Sonic Seduction, Volume 1/My Lady.mp3"}
@@ -2541,9 +2541,9 @@
 {"discogs":1287436,"artist":"Carl Carlton","title":"Spend The Night","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Spend The Night.flac"}
 {"discogs":1287436,"artist":"Carl Carlton","title":"Things Ain't Always Been This Good","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Things Ain't Always Been This Good.flac"}
 {"discogs":1287436,"artist":"Carl Carlton","title":"Willing And Able","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Willing And Able.flac"}
-{"discogs":1287436,"artist":"Carl Carlton","title":"Ain't Gonna Tell Nobody (About You)","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Carl Carlton - I Wanna Be With You - 07 - You've Been So Good to Me.flac"}
-{"discogs":1287436,"artist":"Carl Carlton","title":"You've Been So Good To Me","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Carl Carlton - I Wanna Be With You - 08 - Let's Groove.flac"}
-{"discogs":1287436,"artist":"Carl Carlton","title":"Let's Groove","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Carl Carlton - I Wanna Be With You - 09 - I Wanna Be With You.flac"}
+{"discogs":1287436,"artist":"Carl Carlton","title":"You've Been So Good To Me","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/You've Been So Good To Me.flac"}
+{"discogs":1287436,"artist":"Carl Carlton","title":"Let's Groove","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/Let's Groove.flac"}
+{"discogs":1287436,"artist":"Carl Carlton","title":"I Wanna Be With You","durationMs":null,"path":"Carl Carlton - I Wanna Be With You/I Wanna Be With You.flac"}
 {"discogs":1288245,"artist":"Bobby Boyd Congress","title":"The Sun In Shining","durationMs":null,"path":"Bobby Boyd Congress - The Sun Is Shining/The Sun In Shining.mp3"}
 {"discogs":1288245,"artist":"Bobby Boyd Congress","title":"There It Is (Disc'Az 10 772)","durationMs":null,"path":"Bobby Boyd Congress - The Sun Is Shining/There It Is (Disc'Az 10 772).mp3"}
 {"discogs":1298288,"artist":"Lili Drop","title":"Agent Secret","durationMs":null,"path":"Lili Drop - Agent Secret/Agent Secret.flac"}
@@ -2912,7 +2912,7 @@
 {"discogs":1767223,"artist":"La Formule Du Baron","title":"Meut's Boogie","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Meut's Boogie.flac"}
 {"discogs":1767223,"artist":"La Formule Du Baron","title":"De Temps En Temps","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/De Temps En Temps.flac"}
 {"discogs":1767223,"artist":"La Formule Du Baron","title":"Monsieur Dutour","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Monsieur Dutour.flac"}
-{"discogs":1767223,"artist":"La Formule Du Baron","title":"Bave À Roi","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Bave À Roi.flac"}
+{"discogs":1767223,"artist":"La Formule Du Baron","title":"Bernard Estardy - Bave à roi","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Bernard Estardy - Bave à roi.flac"}
 {"discogs":1767223,"artist":"La Formule Du Baron","title":"Sister Charlotte Abbaye","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Sister Charlotte Abbaye.flac"}
 {"discogs":1767223,"artist":"La Formule Du Baron","title":"Cha Tatch Ka","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Cha Tatch Ka.flac"}
 {"discogs":1767223,"artist":"La Formule Du Baron","title":"Ala Mia Thra","durationMs":null,"path":"La Formule Du Baron - La Formule Du Baron/Ala Mia Thra.flac"}
@@ -3338,7 +3338,7 @@
 {"discogs":2410115,"artist":"Shango","title":"Zulu Groove","durationMs":null,"path":"Shango - Zulu Groove/04 Zulu Groove.flac"}
 {"discogs":2410115,"artist":"Shango","title":"Zulu Groove (Instrumental) (Bonus Track)","durationMs":null,"path":"Shango - Zulu Groove/07 Zulu Groove (Instrumental) (Bonus Track).flac"}
 {"discogs":2410115,"artist":"Shango","title":"Zulu Groove (Original Maxi Version) (Bonus Track)","durationMs":null,"path":"Shango - Zulu Groove/08 Zulu Groove (Original Maxi Version) (Bonus Track).flac"}
-{"discogs":2411679,"artist":"Skyy","title":"When You Touch Me","durationMs":null,"path":"Skyy - Call Me/02 Call Me.wav"}
+{"discogs":2411679,"artist":"Skyy","title":"Call Me","durationMs":null,"path":"Skyy - Call Me/Call Me.wav"}
 {"discogs":2415476,"artist":"Jazzy Dee","title":"Get On Up","durationMs":null,"path":"Jazzy Dee - Get On Up/Get On Up.flac"}
 {"discogs":2415476,"artist":"Jazzy Dee","title":"Get On Up (Instrumental)","durationMs":null,"path":"Jazzy Dee - Get On Up/Get On Up (Instrumental).flac"}
 {"discogs":2451820,"artist":"Irakere","title":"Chekere-son","durationMs":null,"path":"Irakere - Chekeré Son/Chekere-son.flac"}
@@ -3842,7 +3842,7 @@
 {"discogs":3579010,"artist":"Paul Hardcastle","title":"Sound Chaser","durationMs":null,"path":"Paul Hardcastle - Rain Forest/Sound Chaser.flac"}
 {"discogs":3579010,"artist":"Paul Hardcastle","title":"Rain Forest (original mix)","durationMs":null,"path":"Paul Hardcastle - Rain Forest/Rain Forest (original mix).flac"}
 {"discogs":3580922,"artist":"The Joubert Singers","title":"Stand On The Word (Larry Levan Mix)","durationMs":null,"path":"The Joubert Singers - Stand On The Word/Stand On The Word (Larry Levan Mix).flac"}
-{"discogs":3580922,"artist":"The Joubert Singers","title":"Stand On The Word (Panoptikum Arkestra Remix)","durationMs":null,"path":"The Joubert Singers - Stand On The Word/03 The Joubert Singers - Stand On The Word (Patchworks Remix).flac"}
+{"discogs":3580922,"artist":"The Joubert Singers","title":"Stand On The Word (Patchworks Remix)","durationMs":null,"path":"The Joubert Singers - Stand On The Word/Stand On The Word (Patchworks Remix).flac"}
 {"discogs":3592932,"artist":"Gil Scott-Heron","title":"Did You Hear What They Said","durationMs":null,"path":"Gil Scott-Heron - Free Will/05 - Did You Hear What They Said.flac"}
 {"discogs":3592932,"artist":"Gil Scott-Heron","title":"The King Alfred Plan","durationMs":null,"path":"Gil Scott-Heron - Free Will/06 - The King Alfred Plan.flac"}
 {"discogs":3592932,"artist":"Gil Scott-Heron","title":"No Knock","durationMs":null,"path":"Gil Scott-Heron - Free Will/07 - No Knock.flac"}
@@ -4555,12 +4555,12 @@
 {"discogs":5573523,"artist":"Moodymann","title":"Never Quite The Same","durationMs":null,"path":"Moodymann - Moodymann/02 - I Can't Kick This Feelin' When It Hits.flac"}
 {"discogs":5573523,"artist":"Moodymann","title":"Desire","durationMs":null,"path":"Moodymann - Moodymann/03 - The Third Track.flac"}
 {"discogs":5573523,"artist":"Moodymann","title":"Restart","durationMs":null,"path":"Moodymann - Moodymann/04 - Oceans.flac"}
-{"discogs":5573523,"artist":"Moodymann","title":"No","durationMs":null,"path":"Moodymann - Moodymann/05 - Answer Machine.flac"}
 {"discogs":5573523,"artist":"Moodymann","title":"Sunday Hotel","durationMs":null,"path":"Moodymann - Moodymann/06 - M Traxx.flac"}
 {"discogs":5573523,"artist":"Moodymann","title":"Come 2 Me","durationMs":null,"path":"Moodymann - Moodymann/07 - Music People.flac"}
-{"discogs":5573523,"artist":"Moodymann","title":"Lyk U Used 2","durationMs":null,"path":"Moodymann - Moodymann/08 - Sunday Morning.flac"}
 {"discogs":5573523,"artist":"Moodymann","title":"Radio","durationMs":null,"path":"Moodymann - Moodymann/09 - In Loving Memory.flac"}
 {"discogs":5573523,"artist":"Moodymann","title":"U Look Lyk Ice Cream N The Summertime","durationMs":null,"path":"Moodymann - Moodymann/10 - Dem Young Sconies.flac"}
+{"discogs":5573523,"artist":"Moodymann","title":"Sunday Morning","durationMs":null,"path":"Moodymann - Moodymann/Sunday Morning.flac"}
+{"discogs":5573523,"artist":"Moodymann","title":"Answer Machine","durationMs":null,"path":"Moodymann - Moodymann/Answer Machine.flac"}
 {"discogs":5592574,"artist":"Larry Heard","title":"Faint Object Detection","durationMs":null,"path":"Larry Heard - Alien/Faint Object Detection.flac"}
 {"discogs":5592574,"artist":"Larry Heard","title":"The Dance Of Planet X","durationMs":null,"path":"Larry Heard - Alien/The Dance Of Planet X.flac"}
 {"discogs":5592574,"artist":"Larry Heard","title":"Micro-Gravity","durationMs":null,"path":"Larry Heard - Alien/Micro-Gravity.flac"}
@@ -5233,7 +5233,7 @@
 {"discogs":9062623,"artist":"Theo Parrish","title":"Sweet Sticky","durationMs":null,"path":"Theo Parrish - First Floor (Part 1)/Sweet Sticky.mp3"}
 {"discogs":9062623,"artist":"Theo Parrish","title":"Paradise Architects","durationMs":null,"path":"Theo Parrish - First Floor (Part 1)/Paradise Architects.mp3"}
 {"discogs":9062623,"artist":"Theo Parrish","title":"Love Is War For Miles","durationMs":null,"path":"Theo Parrish - First Floor (Part 1)/Love Is War For Miles.mp3"}
-{"discogs":9062740,"artist":"Theo Parrish","title":"JB's Edit","durationMs":null,"path":"Theo Parrish - First Floor (Part 2)/First Floor (Part 2) - 01 - Theo Parrish - Electric Alleycat.mp3"}
+{"discogs":9062740,"artist":"Theo Parrish","title":"Electric AlleyCat","durationMs":null,"path":"Theo Parrish - First Floor (Part 2)/Electric AlleyCat.mp3"}
 {"discogs":9123729,"artist":"Ethel Beatty","title":"It's Your Love","durationMs":null,"path":"Ethel Beatty - I Know You Care/It's Your Love.aif"}
 {"discogs":9132921,"artist":"Theo Parrish","title":"Flip The Funk Out","durationMs":null,"path":"Theo Parrish - Sketches Somethin About Detroit/03 Traffic.flac"}
 {"discogs":9132921,"artist":"Theo Parrish","title":"360@1:29on696 (Raw Version)","durationMs":null,"path":"Theo Parrish - Sketches Somethin About Detroit/360@1 29on696 (Raw Version).flac"}
@@ -5724,7 +5724,7 @@
 {"discogs":12765178,"artist":"April Fulladosa","title":"Here We Are","durationMs":null,"path":"April Fulladosa - Tell Me Here We Are/Here We Are.mp3"}
 {"discogs":12780572,"artist":"Paul Hardcastle","title":"You're The One For Me , A. M. , Daybreak (Amplify Dub Remix) +","durationMs":null,"path":"Paul Hardcastle - You're The One For Me Daybreak A.M/You're The One For Me , A. M. , Daybreak (Amplify Dub Remix) +.mp3"}
 {"discogs":12780572,"artist":"Paul Hardcastle","title":"You're the One for Me A.M. Daybreak","durationMs":null,"path":"Paul Hardcastle - You're The One For Me Daybreak A.M/You're the One for Me A.M. Daybreak.flac"}
-{"discogs":12807022,"artist":"Natural Hi","title":"Fame (Got You On My Mind)","durationMs":null,"path":"Natural Hi - Fame/1-17 Fame (Hi Re-Mix).flac"}
+{"discogs":12807022,"artist":"Natural Hi","title":"Fame (Hi Re-Mix)","durationMs":null,"path":"Natural Hi - Fame/Fame (Hi Re-Mix).flac"}
 {"discogs":13086167,"artist":"Max Rambhojan","title":"Tou’t Jou Pa Min'm","durationMs":null,"path":"Max Rambhojan - Max Rambhojan/01 Tou't jou pa min'm.flac"}
 {"discogs":13086167,"artist":"Max Rambhojan","title":"Tou’t Jou Pa Min'm (1992 Version)","durationMs":null,"path":"Max Rambhojan - Max Rambhojan/02 Tou't jou pa min'm (1992 version).flac"}
 {"discogs":13086167,"artist":"Max Rambhojan","title":"Cecilia","durationMs":null,"path":"Max Rambhojan - Max Rambhojan/Cecilia.flac"}
@@ -6154,7 +6154,7 @@
 {"discogs":20660197,"artist":"Walter Bishop, Jr.'s 4th Cycle","title":"Soul Village","durationMs":null,"path":"Walter Bishop, Jr.'s 4th Cycle - Keeper Of My Soul/Soul Village.flac"}
 {"discogs":20660197,"artist":"Walter Bishop, Jr.'s 4th Cycle","title":"N'Dugu's Prayer","durationMs":null,"path":"Walter Bishop, Jr.'s 4th Cycle - Keeper Of My Soul/N'Dugu's Prayer.flac"}
 {"discogs":20660197,"artist":"Walter Bishop, Jr.'s 4th Cycle","title":"Summertime","durationMs":null,"path":"Walter Bishop, Jr.'s 4th Cycle - Keeper Of My Soul/Summertime.flac"}
-{"discogs":20660197,"artist":"Walter Bishop, Jr.'s 4th Cycle","title":"Those Who Chant","durationMs":null,"path":"Walter Bishop, Jr.'s 4th Cycle - Keeper Of My Soul/B4 - Sweet Rosa.flac"}
+{"discogs":20660197,"artist":"Walter Bishop, Jr.'s 4th Cycle","title":"Sweet Rosa","durationMs":null,"path":"Walter Bishop, Jr.'s 4th Cycle - Keeper Of My Soul/Sweet Rosa.flac"}
 {"discogs":20740714,"artist":"Caribou","title":"Californie","durationMs":null,"path":"Caribou - Californie/Californie.flac"}
 {"discogs":20740714,"artist":"Caribou","title":"Stevie","durationMs":null,"path":"Caribou - Californie/Stevie.flac"}
 {"discogs":20751649,"artist":"Muriel Grossmann","title":"Your Pace","durationMs":null,"path":"Muriel Grossmann - Natural Time/Your Pace.flac"}
@@ -6565,7 +6565,7 @@
 {"discogs":35252011,"artist":"Skymark","title":"The Right Direction","durationMs":null,"path":"Skymark - The Forbidden Opinion/The Right Direction.flac"}
 {"discogs":35252011,"artist":"Skymark","title":"Confusion","durationMs":null,"path":"Skymark - The Forbidden Opinion/Confusion.flac"}
 {"discogs":35252011,"artist":"Skymark","title":"Unexpected Silence","durationMs":null,"path":"Skymark - The Forbidden Opinion/Unexpected Silence.flac"}
-{"discogs":35472913,"artist":"Prosper","title":"Émotions","durationMs":152000,"path":"Prosper - Sélavy/01 - Conditions.mp3"}
+{"discogs":35472913,"artist":"Prosper","title":"Conditions","durationMs":178000,"path":"Prosper - Sélavy/Conditions.mp3"}
 {"discogs":37465812,"artist":"Boards Of Canada","title":"Introit","durationMs":null,"path":"Boards Of Canada - Inferno/Introit.flac"}
 {"discogs":37465812,"artist":"Boards Of Canada","title":"The Word Becomes Flesh","durationMs":null,"path":"Boards Of Canada - Inferno/The Word Becomes Flesh.flac"}
 {"discogs":37465812,"artist":"Boards Of Canada","title":"Into The Magic Land","durationMs":null,"path":"Boards Of Canada - Inferno/Into The Magic Land.flac"}

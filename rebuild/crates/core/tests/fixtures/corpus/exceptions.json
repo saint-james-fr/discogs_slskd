@@ -1,23 +1,5 @@
 [
   {
-    "discogs": 2768,
-    "path": "Boo Williams - Nuclear Transit EP/03-boo williams-tree of life (original mix).mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 3153,
-    "path": "Blaze - Directions Part 1/01 Direct mix one.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 3153,
-    "path": "Blaze - Directions Part 1/02 Direct mix two.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 4209,
     "path": "Naked Music NYC - It's Love/01 It's Love (Naked & Lovely Mix).flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -36,26 +18,8 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 8912,
-    "path": "Morgan Geist - Super/B2. Lullaby.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 10378,
     "path": "Various - 2000 Black Presents The Good Good/[BLACK CD 003] Various - 2000 Black Presents The Good Good Vol. 2 - 01 - Mark de Clive-Lowe feat. Abdul Shyllon - Relax... Unwind.mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 13488,
-    "path": "Solar House - Paradise EP/01 Paradise.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 13488,
-    "path": "Solar House - Paradise EP/02 Angel.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -402,12 +366,6 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 61938,
-    "path": "Various - This Is Acid New Beat/07 - Jade 4 U - That Boy.wav",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 63367,
     "path": "Sounds Of Blackness - Optimistic/[A1] The Sounds of Blackness - Optimistic (12-inch Never Say Die Mix).flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -421,12 +379,6 @@
   },
   {
     "discogs": 79309,
-    "path": "Domu - Up + Down/06. domu - mara jade.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 79309,
     "path": "Domu - Up + Down/08. domu - take control.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
@@ -434,12 +386,6 @@
   {
     "discogs": 93151,
     "path": "Hefner - An Evening With Hefner/1-12 An Evening With Hefner Pt. 3.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 100223,
-    "path": "Central Line - Breaking Point/04. Central Line - Shake It Up.mp3",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -504,12 +450,6 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 119203,
-    "path": "Amoretto - Cláve Rocks/B2. Clave Rocks (Dub Rocks).mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 138601,
     "path": "New Order - Blue Monday/02 - New Order - 02-Blue Monday 1988 (Dub Version).flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -518,24 +458,6 @@
   {
     "discogs": 157178,
     "path": "DJ Gregory - Elle/01 Elle (Acappella).aif",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 163899,
-    "path": "Tek 9 - Simply/03 Keep It Hot (feat. What What ).mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 164096,
-    "path": "Philip Glass - Glassworks/03 Floe.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 164096,
-    "path": "Philip Glass - Glassworks/04 Closing.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -614,30 +536,6 @@
   {
     "discogs": 192478,
     "path": "Le Club - ... Un Fait Divers Et Rien De Plus/01 Un Fait Divers Et Rien De Plus (7').flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 193003,
-    "path": "Theo Parrish - When The Morning Comes/01 When the Morning Comes.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 193003,
-    "path": "Theo Parrish - When The Morning Comes/02 Urban Elements.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 193003,
-    "path": "Theo Parrish - When The Morning Comes/03 Rainfall.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 196606,
-    "path": "Bunny Mack - Let Me Love You Love You Forever/02 Let Me Love You.mp3",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -799,24 +697,6 @@
   },
   {
     "discogs": 297442,
-    "path": "I Cube - FR33Z/1. I Cube - Arp surface.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 297442,
-    "path": "I Cube - FR33Z/2. I Cube - Oblivion (Dixon's Edit).flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 297442,
-    "path": "I Cube - FR33Z/3. I Cube - FR33Z.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 297442,
     "path": "I Cube - FR33Z/4. I Cube - Vaccum Jackers (Maurice Fulton Remix).flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
@@ -824,36 +704,6 @@
   {
     "discogs": 336523,
     "path": "Umod - Enter The Umod/03 Umod - Tromboune.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 336523,
-    "path": "Umod - Enter The Umod/04 Umod - All in My Mind.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 336523,
-    "path": "Umod - Enter The Umod/05 Umod - Cowboy Lovin.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 336523,
-    "path": "Umod - Enter The Umod/06 Umod - On the Down Low.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 336523,
-    "path": "Umod - Enter The Umod/07 Umod - Just4funksake.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 336523,
-    "path": "Umod - Enter The Umod/09 Umod - Facade.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -1261,12 +1111,6 @@
   },
   {
     "discogs": 700746,
-    "path": "Dwight Trible & The Life Force Trio - Love Is The Answer/25 - Dwight Trible & The Life Force Trio - Otherworldly (Instrumental).flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 700746,
     "path": "Dwight Trible & The Life Force Trio - Love Is The Answer/27 - Dwight Trible & The Life Force Trio - I Was Born On Planet Rock (Instrumental).flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
@@ -1352,12 +1196,6 @@
   {
     "discogs": 935605,
     "path": "Flora Purim - Stories To Tell/08 Vera Cruz (Remastered 2023).flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 972357,
-    "path": "Carte De Séjour - Douce France/Carte de séjour - 2 ½ - 06 - Douce France.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -1454,24 +1292,6 @@
   {
     "discogs": 1252793,
     "path": "Karma - Celebration/06 Suite Syreeta - Piano Intro.mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1287436,
-    "path": "Carl Carlton - I Wanna Be With You/Carl Carlton - I Wanna Be With You - 07 - You've Been So Good to Me.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1287436,
-    "path": "Carl Carlton - I Wanna Be With You/Carl Carlton - I Wanna Be With You - 08 - Let's Groove.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1287436,
-    "path": "Carl Carlton - I Wanna Be With You/Carl Carlton - I Wanna Be With You - 09 - I Wanna Be With You.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -1806,12 +1626,6 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 2411679,
-    "path": "Skyy - Call Me/02 Call Me.wav",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 2547108,
     "path": "Jean-Michel Jean-Louis - Jean Michel Jean Louis/02 DeÌyeÌ Sa Mwen YeÌ.mp3",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -1976,12 +1790,6 @@
   {
     "discogs": 3442025,
     "path": "MM KM - MM KM/06 MM／KM - Lost In NPE2.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 3580922,
-    "path": "The Joubert Singers - Stand On The Word/03 The Joubert Singers - Stand On The Word (Patchworks Remix).flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -2263,12 +2071,6 @@
   },
   {
     "discogs": 5573523,
-    "path": "Moodymann - Moodymann/05 - Answer Machine.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 5573523,
     "path": "Moodymann - Moodymann/06 - M Traxx.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
@@ -2276,12 +2078,6 @@
   {
     "discogs": 5573523,
     "path": "Moodymann - Moodymann/07 - Music People.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 5573523,
-    "path": "Moodymann - Moodymann/08 - Sunday Morning.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   },
@@ -2484,12 +2280,6 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 9062740,
-    "path": "Theo Parrish - First Floor (Part 2)/First Floor (Part 2) - 01 - Theo Parrish - Electric Alleycat.mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 9132921,
     "path": "Theo Parrish - Sketches Somethin About Detroit/03 Traffic.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -2610,12 +2400,6 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 12807022,
-    "path": "Natural Hi - Fame/1-17 Fame (Hi Re-Mix).flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 15780282,
     "path": "Various - Awaited/Real Live - The Turnaround - A Long Awaited Drama - 01 - Intro.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -2694,12 +2478,6 @@
     "evidence": "library_audit/golden after the title/name repair"
   },
   {
-    "discogs": 20660197,
-    "path": "Walter Bishop, Jr.'s 4th Cycle - Keeper Of My Soul/B4 - Sweet Rosa.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 23731037,
     "path": "Mr. Fingers - Amnesia/11 - Mystery of Love.flac",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
@@ -2738,12 +2516,6 @@
   {
     "discogs": 35172718,
     "path": "Glenn Davis - To Believe EP/04-glenn davis--dont be misled-dh.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 35472913,
-    "path": "Prosper - Sélavy/01 - Conditions.mp3",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
     "evidence": "library_audit/golden after the title/name repair"
   }
