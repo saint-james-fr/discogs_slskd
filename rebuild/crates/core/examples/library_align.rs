@@ -34,7 +34,8 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use domain::search::verified_match;
+use domain::search::track_key;
+use dss_core::library::track_title::file_key_of_title;
 use dss_core::store::open_read_only;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -118,10 +119,13 @@ fn read_lengths(path: &Path) -> Result<BTreeMap<String, u64>, BoxError> {
 type ReleaseRow = (i64, Option<i64>, String, String, Vec<Track>);
 
 fn load(conn: &Connection) -> Result<Vec<ReleaseRow>, BoxError> {
+    // Every track of a release that has at least one filed file: a file's right title may sit on a track that has
+    // no file of its own (a partial folder), and only seeing that track lets the repair move the file there.
     let sql = "SELECT t.release_id, r.discogs_id, r.artist, r.title, t.position, t.title,
-                      t.filed_path, t.duration_ms
+                      COALESCE(t.filed_path, ''), t.duration_ms
                FROM tracks t JOIN releases r ON r.id = t.release_id
-               WHERE t.outcome = 'filed' AND t.filed_path IS NOT NULL AND t.filed_path <> ''
+               WHERE EXISTS (SELECT 1 FROM tracks f
+                             WHERE f.release_id = t.release_id AND f.outcome = 'filed')
                ORDER BY t.release_id, t.ordinal";
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map([], |row| {
@@ -173,16 +177,19 @@ fn align(
 ) -> Row {
     // For each track, the files whose own name verifies as its title. This is the app's own matcher (a long shared
     // run plus the artist prefix stripped), so a name that carries a note or the release prefix still pairs.
+    let files: Vec<usize> = tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, track)| !track.path.is_empty())
+        .map(|(index, _)| index)
+        .collect();
     let mut candidates: Vec<Vec<usize>> = Vec::with_capacity(tracks.len());
     for track in tracks {
         candidates.push(
-            tracks
+            files
                 .iter()
-                .enumerate()
-                .filter(|(_, file)| {
-                    verified_match(&file.path, &track.title, Some(artist), None, None)
-                })
-                .map(|(index, _)| index)
+                .copied()
+                .filter(|index| name_is_title(&tracks[*index].path, &track.title, artist))
                 .collect(),
         );
     }
@@ -263,6 +270,86 @@ fn align(
             })
             .collect(),
     }
+}
+
+/// Whether the file's own name is the title, rather than a longer name that merely contains it. A file name may be
+/// the bare title, end with it (an artist or EP prefix in front), or start with it followed by a short version note;
+/// the title may also omit a front part of the name ("Direct mix one" for "Directions (Direct Mix One)"). Trailing
+/// parentheticals are tried removed as well, so "(Original Mix)" on the file does not hide "Tree Of Life".
+fn name_is_title(path: &str, title: &str, artist: &str) -> bool {
+    let title = file_key_of_title(title);
+    if title.is_empty() {
+        return false;
+    }
+    let key = track_key(path, Some(artist));
+    if names_the_same(&key, &title) {
+        return true;
+    }
+    cleaned_key(path, artist).is_some_and(|key| names_the_same(&key, &title))
+}
+
+fn names_the_same(key: &str, title: &str) -> bool {
+    if key.is_empty() {
+        return false;
+    }
+    if key == title || key.ends_with(&format!(" {title}")) {
+        return true;
+    }
+    if let Some(rest) = key.strip_prefix(&format!("{title} "))
+        && is_version_note(rest)
+    {
+        return true;
+    }
+    // The file may omit a leading part of the title ("Direct mix one" for "Directions (Direct Mix One)").
+    key.chars().count() >= 8 && title.ends_with(&format!(" {key}"))
+}
+
+fn is_version_note(rest: &str) -> bool {
+    const NOTES: [&str; 12] = [
+        "extended",
+        "radio",
+        "original",
+        "club",
+        "dub",
+        "album",
+        "instrumental",
+        "remix",
+        "mix",
+        "version",
+        "edit",
+        "feat",
+    ];
+    rest.split(' ')
+        .next()
+        .is_some_and(|word| NOTES.contains(&word))
+}
+
+/// The file's key with any trailing parentheticals removed, so "Tree Of Life (Original Mix)" compares as the title.
+fn cleaned_key(path: &str, artist: &str) -> Option<String> {
+    let name = Path::new(path).file_name()?.to_string_lossy().into_owned();
+    let (stem, extension) = name
+        .rsplit_once('.')
+        .map_or((name.as_str(), ""), |(stem, extension)| (stem, extension));
+    let mut stem = stem.trim_end();
+    loop {
+        if !stem.ends_with(')') && !stem.ends_with(']') {
+            break;
+        }
+        let open = if stem.ends_with(')') { '(' } else { '[' };
+        let Some(index) = stem.rfind(open) else {
+            break;
+        };
+        stem = stem[..index].trim_end();
+    }
+    if stem.is_empty() {
+        return None;
+    }
+    let cleaned = if extension.is_empty() {
+        stem.to_owned()
+    } else {
+        format!("{stem}.{extension}")
+    };
+    Some(track_key(&cleaned, Some(artist)))
 }
 
 fn file_name(path: &str) -> String {
