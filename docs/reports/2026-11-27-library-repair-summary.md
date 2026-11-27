@@ -24,24 +24,24 @@ The three true permutations were confirmed by independent evidence:
   had swapped the store titles by Discogs order.
 - **Sugarhill Gang — Rapper's Delight**: long/short versions swapped between positions A and B.
 
-## Result (same library, after the listening review)
+## Result (same library, after the listening review and your answers)
 
 The first audits inflated `name_wrong` twice: `library_stem` strips trailing number words ("Climax V 1.1") and the
 old matcher missed a title prefix. Both are fixed, and the review then settled what names could not.
 
 | class | before | after |
 |---|---|---|
-| agree | 5,007 | **6,254** (98.8 %) |
+| agree | 5,007 | **6,252 / 6,283 filed (99.5 %)** |
 | name_wrong | 1,487 | **0** |
 | title_wrong | 8 | **0** |
 | tag_wrong | 2 | **0** |
 | no_title_tag | 5 | **0** |
 | disagree | 7 | **0** |
-| missing_file | 50 | **47** |
-| unreadable | 31 | 31 |
+| missing_file | 50 | **0** (47 unfiled and queued for re-download) |
+| unreadable | 31 | 31 (Buggles sample WAVs) |
 
-6,332 filed files remain (250 were deleted with their tracks). The corpus's filed-path ratchet went from **488 to
-11** exceptions.
+6,283 filed files remain (250 were deleted with their tracks). The corpus's filed-path ratchet went from **488 to
+2** exceptions.
 
 Applied, all in the store's `library_repairs` table:
 
@@ -61,6 +61,18 @@ The heuristic the review proves is now in the tool: `library_reconcile --allow-o
 same reconciliation proposed **0 moves** and skipped 30 releases; with the flag it proposes **85 moves and 94
 clears** — 85 of the 108 position moves the review made by hand. The remaining 23 needed ears (names unrelated) or
 hit the 4 releases whose decisions conflict.
+
+## Your answers, applied
+
+- **Usability Now**: the old-name copies deleted; *Common Law* (C2) is wanted again so it re-downloads.
+- **Open Sky Unit**: the numbering is the truth — `02.wav` is *At Man* (A2) and `06.wav` is *Valerie (Only the
+  Melody)* (B3); both are filed and tagged, all six tracks now agree.
+- **Pharoah Sanders — Africa**: the three alternate takes are not on Discogs; tracks 9–11 and their files removed,
+  leaving the eight release tracks.
+- **Steve Reich — Music For 18 Musicians**: both sides marked missing, the 13-section CD folder left untouched.
+- **Deleted tracks will not come back by themselves**: all 249 tracks whose files were deleted for being
+  not-on-release were still `wanted=1`, so the app would have re-downloaded them. They are `wanted=0` now; the 47
+  vanished files were unfiled and set `wanted=1` to re-download.
 
 ## What is left
 
