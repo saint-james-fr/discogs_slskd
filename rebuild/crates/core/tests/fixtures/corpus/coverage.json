@@ -32,8 +32,9 @@
     },
     {
       "name": "hunt-auto",
-      "state": "deferred",
-      "note": "auto plan stages, scopes, schedule windows, retries exhausted"
+      "state": "matrix",
+      "note": "four switch combinations x healthy/disk-full/volume-offline over one release per status, including wantlist and manual rows; the World wiring stays in scenarios/auto.rs",
+      "cases": 12
     },
     {
       "name": "needs-you",
