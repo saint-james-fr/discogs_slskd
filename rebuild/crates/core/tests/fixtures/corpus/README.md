@@ -28,6 +28,12 @@ reproduces the same release and track queries.
    silent passes.
 3. **Every captured search still offers at least one folder**, and curated offers do what their expectation says.
 
+`crates/core/tests/corpus_lookup.rs` is the search page's matrix (release/track mode × online, artist-only,
+offline, nonsense, silenced-then-fallback, size-suspect × engine up/down). `corpus_transfers.rs` is every failure
+slskd can report × another real source or none, asserting failover against real remote paths and peer signals.
+`corpus_coverage.rs` reads `coverage.json`: a journey without cases, a deferred journey without a reason, or a
+refusal reason the domain can produce but the manifest does not name is red.
+
 `crates/core/tests/corpus_download.rs` is the generated download matrix: the curated offers crossed with the
 declared axes — unlinked or linked to the sampled catalog (`catalogs.jsonl`, real tracklists and durations), and an
 open or WAV-only quality floor. The product is exhaustive; a combination no input sequence reaches (a track-mode

@@ -160,6 +160,51 @@ impl CatalogRecord {
     }
 }
 
+/// What the corpus harness claims to cover, kept as data so a journey without cases is visible.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Coverage {
+    pub journeys: Vec<JourneyEntry>,
+    pub refusals: Vec<RefusalEntry>,
+}
+
+impl Coverage {
+    /// One journey's declared coverage.
+    pub fn journey(&self, name: &str) -> Option<&JourneyEntry> {
+        self.journeys.iter().find(|entry| entry.name == name)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JourneyEntry {
+    pub name: String,
+    pub state: JourneyState,
+    #[serde(default)]
+    pub cases: u32,
+    /// Why a deferred journey is deferred, or what a matrix covers.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JourneyState {
+    /// A generated matrix exists and runs in the gate.
+    Matrix,
+    /// Declared, not yet generated; the note says what is missing.
+    Deferred,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RefusalEntry {
+    /// The message the user sees (a substring of the domain's error).
+    pub reason: String,
+    /// Where a case produces it.
+    pub covered_by: String,
+}
+
 /// A reviewed case where the filed path does not verify against its title (a wrong file on disk, or a naming
 /// convention the matcher is deliberately allowed to miss).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

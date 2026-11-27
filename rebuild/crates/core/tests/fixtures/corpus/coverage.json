@@ -1,0 +1,98 @@
+{
+  "journeys": [
+    {
+      "name": "matcher",
+      "state": "matrix",
+      "cases": 5,
+      "note": "real offers verify against their own names; filed paths ratchet; captured searches still offer a folder; curated picks do what their expectation says"
+    },
+    {
+      "name": "filed-ratchet",
+      "state": "matrix",
+      "cases": 6597,
+      "note": "6,597 filed paths against their stored titles, 488 reviewed exceptions"
+    },
+    {
+      "name": "download",
+      "state": "matrix",
+      "cases": 16,
+      "note": "curated offers x unlinked/linked x open/WAV-only floor"
+    },
+    {
+      "name": "lookup",
+      "state": "matrix",
+      "cases": 14,
+      "note": "release/track mode x online/artist-only/offline/nonsense/fallback/suspect x engine up/down"
+    },
+    {
+      "name": "transfers",
+      "state": "matrix",
+      "note": "nine slskd failures x another real source or none; real remote paths and peer signals",
+      "cases": 18
+    },
+    {
+      "name": "hunt-auto",
+      "state": "deferred",
+      "note": "auto plan stages, scopes, schedule windows, retries exhausted"
+    },
+    {
+      "name": "needs-you",
+      "state": "deferred",
+      "note": "lanes: contested, partial, below floor, unverified, search stopped"
+    },
+    {
+      "name": "filing",
+      "state": "deferred",
+      "note": "extraction, rename, tags, collisions, missing files"
+    },
+    {
+      "name": "disk",
+      "state": "deferred",
+      "note": "volume unmounted, disk full, guard, library through a slow share"
+    },
+    {
+      "name": "engine",
+      "state": "deferred",
+      "note": "sidecar start/stop, crash restart, stale reap, external engine"
+    },
+    {
+      "name": "settings",
+      "state": "deferred",
+      "note": "onboarding, folders, preferences, secrets, legacy import"
+    }
+  ],
+  "refusals": [
+    {
+      "reason": "the release has no source folder yet",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "every wanted track is already filed or downloading",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "no source folder holds track",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "not a confident match",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "no longer holds the file it was ranked with",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "did not report the file size",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "no download was chosen",
+      "coveredBy": "domain-acquire"
+    },
+    {
+      "reason": "below the quality floor",
+      "coveredBy": "download"
+    }
+  ]
+}

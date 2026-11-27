@@ -20,7 +20,7 @@ clean:
 
 # The real-data corpus: the matcher ground truth, the filed ratchet, and every generated journey matrix.
 corpus:
-    cargo nextest run -p dss-core --test corpus_matcher --test corpus_download
+    cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_coverage
 
 # Run tests matching a filter (Rust and web).
 test filter="":

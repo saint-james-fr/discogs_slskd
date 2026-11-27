@@ -67,6 +67,15 @@ fn the_download_journey_matrix() {
     assert!(!curated.is_empty(), "no curated offers");
     let cases = cases(&curated).expect("the case catalog builds");
     assert!(!cases.is_empty(), "the matrix is empty");
+    let manifest = corpus::coverage().expect("the committed coverage manifest loads");
+    let entry = manifest
+        .journey("download")
+        .expect("download is in the coverage manifest");
+    assert_eq!(
+        usize::try_from(entry.cases).unwrap_or(usize::MAX),
+        cases.len(),
+        "the coverage manifest's download case count is stale"
+    );
 
     let mut failures = Vec::new();
     for case in &cases {

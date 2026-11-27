@@ -12,8 +12,9 @@ mod record;
 mod trace;
 
 pub use record::{
-    CatalogRecord, CatalogTrack, CorpusError, Exception, Expectation, FileRecord, FiledRecord,
-    Manifest, OfferRecord, Outcome, SearchMode,
+    CatalogRecord, CatalogTrack, CorpusError, Coverage, Exception, Expectation, FileRecord,
+    FiledRecord, JourneyEntry, JourneyState, Manifest, OfferRecord, Outcome, RefusalEntry,
+    SearchMode,
 };
 pub use trace::explain_download;
 
@@ -50,6 +51,11 @@ pub fn catalogs() -> Result<Vec<CatalogRecord>, CorpusError> {
 /// The catalog of one Discogs release, when the sample captured it.
 pub fn catalog(discogs: i64) -> Result<Option<CatalogRecord>, CorpusError> {
     Ok(catalogs()?.into_iter().find(|row| row.discogs == discogs))
+}
+
+/// What the harness claims to cover: every journey and every refusal reason.
+pub fn coverage() -> Result<Coverage, CorpusError> {
+    read_json(&root().join("coverage.json"))
 }
 
 /// The library's own `title` ↔ `filed_path` pairs, the matcher's ground truth.
