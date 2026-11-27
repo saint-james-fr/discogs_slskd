@@ -75,6 +75,14 @@ pub enum Input {
         /// The library file itself, so the library tools can find it later.
         path: String,
     },
+    /// A file already on disk (the folder held it, the index did not) is this track: no transfer involved.
+    LocalFileFiled {
+        position: Position,
+        file: FileId,
+        album_folder: String,
+        /// The library file itself, so the library tools can find it later.
+        path: String,
+    },
 }
 
 /// One track in a mixed download: which peer and which remote file.

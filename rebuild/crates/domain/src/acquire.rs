@@ -614,6 +614,59 @@ pub(crate) fn cancel_transfer(
     })
 }
 
+/// A file the folder already held is this track; no transfer, just the filing.
+pub(crate) fn local_file_filed(
+    release: &Release,
+    position: &Position,
+    file: FileId,
+    album_folder: &str,
+    path: &str,
+) -> Result<Decision, Rejected> {
+    if release.track(position).is_none() {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    }
+    Ok(filed(release, position, file, album_folder, path))
+}
+
+fn filed(
+    release: &Release,
+    position: &Position,
+    file: FileId,
+    album_folder: &str,
+    path: &str,
+) -> Decision {
+    let mut next = release.clone();
+    for track in &mut next.tracks {
+        if track.position == *position {
+            track.outcome = TrackOutcome::Filed {
+                file,
+                path: path.to_owned(),
+            };
+            track.hunt = None;
+            break;
+        }
+    }
+    if next.library_folder.is_none() {
+        next.library_folder = Some(album_folder.to_owned());
+    }
+    let jobs = if next.wanted_missing().next().is_none() && next.library_folder.is_some() {
+        vec![JobPayload::CoverArt {
+            release: release.id,
+        }]
+    } else {
+        Vec::new()
+    };
+    Decision {
+        release: next,
+        jobs,
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::TrackFiled {
+            position: position.clone(),
+        }],
+    }
+}
+
 /// A finished transfer was written into the library; the track is filed.
 pub(crate) fn track_filed(
     release: &Release,

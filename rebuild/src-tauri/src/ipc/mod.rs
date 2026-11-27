@@ -92,6 +92,7 @@ pub fn builder() -> Builder<Wry> {
             diagnostics::get_live,
             diagnostics::write_diagnostics,
             tools::find_duplicates,
+            tools::file_local_file,
             tools::retag_and_rename,
             tools::enrich_library,
             tools::repoint_library_root,

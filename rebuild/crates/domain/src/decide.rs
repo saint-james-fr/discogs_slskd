@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::acquire::{
     cancel_transfer, cancel_transfers, download_best, download_best_anyway, download_tracks,
-    queue_mix, track_filed, transfer_observed,
+    local_file_filed, queue_mix, track_filed, transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{
@@ -47,6 +47,12 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
             album_folder,
             path,
         } => track_filed(release, &transfer, &position, file, &album_folder, &path),
+        Input::LocalFileFiled {
+            position,
+            file,
+            album_folder,
+            path,
+        } => local_file_filed(release, &position, file, &album_folder, &path),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));

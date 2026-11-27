@@ -97,6 +97,8 @@ export const commands = {
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
 	/**  Duplicate copies in the library: two files for one track. */
 	findDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DuplicateDto[]>("find_duplicates", undefined, options),
+	/**  Files a file the folder already holds into the missing track its name points at. */
+	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
 	/**
 	 *  Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
 	 *  files to move.
@@ -371,6 +373,8 @@ export type EnrichReportDto = {
 	tagged: number,
 	deleted: number,
 	moved: number,
+	/**  Files the folder holds for tracks the index calls missing; each can be filed from the page. */
+	missingOnDisk: MissingOnDiskDto[],
 	failed: string[],
 };
 
@@ -548,6 +552,14 @@ export type MatchDto = {
 	format: string | null,
 	catalogNumber: string | null,
 	thumbUrl: string | null,
+};
+
+/**  One file on disk that the index calls a missing track: the "file it" action. */
+export type MissingOnDiskDto = {
+	release: number,
+	position: string,
+	title: string,
+	path: string,
 };
 
 export type NeedsYouRow = {
@@ -859,6 +871,7 @@ export type MockCommandHandlers = {
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
     writeDiagnostics: () => string | Promise<string>,
     findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
+    fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
     enrichLibrary: (args: { apply: boolean; rename: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
@@ -941,6 +954,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
+            case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);

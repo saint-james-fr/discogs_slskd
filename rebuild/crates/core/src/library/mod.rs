@@ -5,6 +5,7 @@ mod disk_guard;
 mod filing;
 mod fs;
 pub(crate) mod guard;
+mod local_file;
 mod path;
 mod probe;
 pub mod rename_log;
@@ -24,6 +25,7 @@ pub use fs::{
     LibraryError, LibraryFs, SharedLibraryFs, StdLibraryFs, base_name, staging_path,
     write_text_file,
 };
+pub use local_file::LocalFileError;
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
     unique_file_name,

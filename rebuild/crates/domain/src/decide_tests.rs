@@ -131,6 +131,7 @@ fn table_test_for(input: &Input) -> fn() {
         Input::QueueMix { .. } => crate::acquire::tests::mix_queues_tracks_from_two_peers,
         Input::TransferObserved { .. } => crate::acquire::tests::a_completed_transfer_queues_filing,
         Input::TrackFiled { .. } => crate::acquire::tests::filing_marks_the_track,
+        Input::LocalFileFiled { .. } => crate::acquire::tests::a_local_file_filing_marks_the_track,
     }
 }
 
@@ -185,6 +186,12 @@ fn every_input_variant_has_a_table_test() {
         },
         Input::TrackFiled {
             transfer: "1:1".into(),
+            position: "1".into(),
+            file: FileId(1),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Track 1.flac".into(),
+        },
+        Input::LocalFileFiled {
             position: "1".into(),
             file: FileId(1),
             album_folder: "/music/library/Artist - Album".into(),

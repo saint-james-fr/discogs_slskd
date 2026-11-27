@@ -424,6 +424,51 @@ pub(crate) fn filing_marks_the_track() {
     );
 }
 #[test]
+pub(crate) fn a_local_file_filing_marks_the_track() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .build()
+        .unwrap();
+    let decision = decide(
+        &release,
+        Input::LocalFileFiled {
+            position: Position("1".into()),
+            file: FileId(42),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Track 1.flac".into(),
+        },
+        &ctx(),
+    )
+    .unwrap();
+    assert!(decision.release.transfers.is_empty());
+    assert!(
+        decision
+            .release
+            .track(&Position("1".into()))
+            .unwrap()
+            .outcome
+            .is_filed()
+    );
+    assert_eq!(
+        decision.release.library_folder.as_deref(),
+        Some("/music/library/Artist - Album")
+    );
+    assert_eq!(
+        decision.jobs,
+        [JobPayload::CoverArt {
+            release: ReleaseId(1)
+        }],
+        "the completed folder now gets its cover"
+    );
+    assert_eq!(
+        decision.history,
+        [History::TrackFiled {
+            position: Position("1".into())
+        }]
+    );
+}
+
+#[test]
 fn a_queued_observation_stamps_the_wait_once() {
     let release = release_with_source();
     let decision = download_best(&release, &ctx()).unwrap();

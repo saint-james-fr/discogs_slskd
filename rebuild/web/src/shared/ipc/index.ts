@@ -14,6 +14,7 @@ export type {
   LetterDto,
   LibraryPage,
   MatchDto,
+  MissingOnDiskDto,
   PaletteHitDto,
   PickedTrackDto,
   ListRequest,

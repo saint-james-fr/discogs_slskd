@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use domain::{Position, ReleaseId};
 use dss_core::App;
+use dss_core::library::LocalFileError;
 use dss_core::library::tools::{
     FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, rename_all,
 };
@@ -100,6 +102,36 @@ fn report(tracks: &[FiledTrack], apply: bool) -> RenameReportDto {
     report
 }
 
+/// Files a file the folder already holds into the missing track its name points at.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn file_local_file(
+    app: State<'_, App>,
+    release: u32,
+    position: String,
+    path: String,
+) -> Result<(), CommandError> {
+    let release_id = ReleaseId(i64::from(release));
+    app.file_local_file(release_id, Position(position), PathBuf::from(path))
+        .await
+        .map_err(|error| match error {
+            LocalFileError::UnknownRelease(_)
+            | LocalFileError::UnknownTrack(_)
+            | LocalFileError::AlreadyFiled(_)
+            | LocalFileError::OutsideLibrary
+            | LocalFileError::NoFile(_)
+            | LocalFileError::NoFolders => CommandError::Invalid {
+                message: error.to_string(),
+            },
+            LocalFileError::Tag { .. }
+            | LocalFileError::Refused(_)
+            | LocalFileError::Store(_)
+            | LocalFileError::Blocking(_) => CommandError::Internal {
+                message: error.to_string(),
+            },
+        })
+}
+
 /// Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 /// user moved the folder); this only makes the store agree.
 #[tauri::command(rename_all = "camelCase")]
@@ -112,6 +144,16 @@ pub(super) async fn repoint_library_root(
     let from = PathBuf::from(from);
     let to = PathBuf::from(to);
     Ok(app.repoint_library_root(&from, &to).await?)
+}
+
+/// One file on disk that the index calls a missing track: the "file it" action.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MissingOnDiskDto {
+    pub release: u32,
+    pub position: String,
+    pub title: String,
+    pub path: String,
 }
 
 /// What a dry run or an apply did, so the page can say it without opening the report.
@@ -131,6 +173,8 @@ pub(super) struct EnrichReportDto {
     pub tagged: u32,
     pub deleted: u32,
     pub moved: u32,
+    /// Files the folder holds for tracks the index calls missing; each can be filed from the page.
+    pub missing_on_disk: Vec<MissingOnDiskDto>,
     pub failed: Vec<String>,
 }
 
@@ -210,6 +254,21 @@ pub(super) async fn enrich_library(
         tagged: 0,
         deleted: 0,
         moved: 0,
+        missing_on_disk: planned
+            .releases
+            .iter()
+            .flat_map(|release| {
+                release
+                    .missing_on_disk
+                    .iter()
+                    .map(|entry| MissingOnDiskDto {
+                        release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
+                        position: entry.position.clone(),
+                        title: entry.title.clone(),
+                        path: entry.path.to_string_lossy().into_owned(),
+                    })
+            })
+            .collect(),
         failed: Vec::new(),
     };
     if !apply {

@@ -279,9 +279,13 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
 /// A track the database calls missing, with the file in its folder that looks like it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissingButPresent {
+    pub release: ReleaseId,
+    pub position: String,
     pub title: String,
     /// The file whose name starts with the track's position (`01`, `A1`).
     pub file: String,
+    /// The full path, which is what the "file it" action needs.
+    pub path: PathBuf,
 }
 
 /// Finds the missing tracks whose files the folder actually holds.
@@ -292,6 +296,8 @@ pub struct MissingButPresent {
 /// release is complete without a file to show for it.
 #[must_use]
 pub fn missing_but_present(
+    release: ReleaseId,
+    folder: &Path,
     tracks: &[(String, String)],
     on_disk: &[String],
 ) -> Vec<MissingButPresent> {
@@ -309,8 +315,11 @@ pub fn missing_but_present(
         });
         if let Some(file) = matched {
             found.push(MissingButPresent {
+                release,
+                position: position.clone(),
                 title: title.clone(),
                 file: file.clone(),
+                path: folder.join(file),
             });
         }
     }
@@ -470,10 +479,11 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
             .unwrap_or_default();
         // Only the ones the folder actually holds a file for. A missing track whose file is absent is just not
         // downloaded, and claiming otherwise would be the report inventing a problem.
-        let missing = if declared.is_empty() {
-            Vec::new()
-        } else {
-            missing_but_present(&declared, &list_folder(&folder))
+        let missing = match release {
+            Some(release) if !declared.is_empty() => {
+                missing_but_present(release, &folder, &declared, &list_folder(&folder))
+            }
+            _ => Vec::new(),
         };
         if changes.is_empty()
             && scan.candidates.is_empty()
@@ -638,8 +648,11 @@ mod tests {
                 artist: "George Duke".into(),
                 title: "A Brazilian Love Affair".into(),
                 missing_on_disk: vec![MissingButPresent {
+                    release: ReleaseId(1),
+                    position: "1".into(),
                     title: "One | Two".into(),
                     file: "01 One.flac".into(),
+                    path: PathBuf::from("/lib/gd/01 One.flac"),
                 }],
                 ..ReleaseReport::default()
             }],
@@ -848,8 +861,11 @@ mod tests {
         assert_eq!(
             report.releases[0].missing_on_disk,
             [MissingButPresent {
+                release: ReleaseId(7),
+                position: "A2".into(),
                 title: "Two".into(),
                 file: "02 Two.flac".into(),
+                path: PathBuf::from("/lib/G - H/02 Two.flac"),
             }],
             "a missing track with no file is not reported"
         );
@@ -868,8 +884,11 @@ mod tests {
                     untracked: 22,
                 }),
                 missing_on_disk: vec![MissingButPresent {
+                    release: ReleaseId(1),
+                    position: "2".into(),
                     title: "Summer Breezin'".into(),
                     file: "02 Summer Breezin'.flac".into(),
+                    path: PathBuf::from("/lib/gd/02 Summer Breezin'.flac"),
                 }],
                 ..ReleaseReport::default()
             }],
