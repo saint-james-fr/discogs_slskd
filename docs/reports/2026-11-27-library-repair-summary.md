@@ -33,8 +33,8 @@ unmodified stem, and the real numbers are:
 
 | class | before | after |
 |---|---|---|
-| agree | 5,007 | **6,049** |
-| name_wrong | 1,487 | **457** |
+| agree | 5,007 | **6,055** |
+| name_wrong | 1,487 | **451** |
 | title_wrong | 8 | **0** |
 | tag_wrong | 2 | **0** |
 | no_title_tag | 5 | **3** |
@@ -47,6 +47,8 @@ Applied (recorded in `library_repairs` in the store): **4,414 path assignments**
 
 A third pass reconciled the **partial folders** (`library_reconcile`): 24 releases, **37 files moved to the track
 whose name they carry**, **23 tracks cleared** because their file belonged elsewhere, 37 tags and 37 Rekordbox rows.
+A fourth pass renamed the 33 files the stricter name test could now place (Blaze's *Direct mix one* → *Directions
+(Direct Mix One)*, a War reprise and similar), with 33 Rekordbox rows.
 The aligner now sees every track of a release, including one without a file, which is what makes a file findable
 when its title sits on the missing track (Boo Williams: *Tree Of Life* moved from B1 to B2). Thirty releases were
 **skipped on purpose**: a move there would overwrite a file nobody else claims, so they are in the review list.
@@ -56,11 +58,11 @@ and title-suffix matcher holes are fixed (`2 A.M.`, `8_OP`, `Direct mix one` aga
 
 ## What is left (needs ears, not a script)
 
-- **457 names across 150 releases** where the file name genuinely does not carry the stored title — e.g. Boo
+- **451 names across 148 releases** where the file name genuinely does not carry the stored title — e.g. Boo
   Williams' folder names *Tree Of Life* while Discogs says *Teckno Drome*, Capricorn's *20 Hz (Extended)* against
   *Didn't I*. Many are positions inside a partial folder whose other file would be orphaned; some are different
-  mixes. The full list with three-way evidence is `2026-11-27-library-audit-final3.jsonl`.
-- **A listening review** of those 464 rows (457 mismatches + 7 disagreements): open
+  mixes. The full list with three-way evidence is `2026-11-27-library-audit-final4.jsonl`.
+- **A listening review** of those 458 rows (451 mismatches + 7 disagreements): open
   `2026-11-27-manual-review.html`, pick the track each file actually is by ear, export the JSON and hand it back. The
   page is standalone (no server): it embeds the release's Discogs tracklist, the Discogs link, the current position,
   the tags, an audio attempt for the local file, and keeps decisions in `localStorage`. `keep` / `unknown` /
