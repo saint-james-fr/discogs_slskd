@@ -26,10 +26,15 @@ The three true permutations were confirmed by independent evidence:
 
 ## Result (audit of the same 6,597 files)
 
+The first post-repair audit counted 1,089 `name_wrong`, but most were an **audit false positive**: its file-name
+comparison used `library_stem`, which strips trailing number words ("Climax V 1.1" → "climax v", "Majestic 12" →
+"majestic"), so a file whose name is *exactly* the title was reported as wrong. The audit now also compares the
+unmodified stem, and the real numbers are:
+
 | class | before | after |
 |---|---|---|
-| agree | 5,007 | **5,417** |
-| name_wrong | 1,487 | **1,089** |
+| agree | 5,007 | **6,013** |
+| name_wrong | 1,487 | **493** |
 | title_wrong | 8 | **0** |
 | tag_wrong | 2 | **0** |
 | no_title_tag | 5 | **3** |
@@ -45,13 +50,14 @@ matcher hole that caused several of them is fixed (`2 A.M.`, `8_OP`, `7 Ways (Vo
 
 ## What is left (needs ears, not a script)
 
-- **1,089 names across 377 releases** where the file name does not carry the stored title and no unique alignment
-  exists — e.g. Boo Williams' folder names *Tree Of Life* while Discogs says *Teckno Drome*, Capricorn's
-  *20 Hz (Extended)* against *Didn't I*. Many are partial folders or different pressings; some are wrong recordings.
-  The full list with its three-way evidence is `2026-11-27-library-audit-final.jsonl`.
+- **493 names across 167 releases** where the file name genuinely does not carry the stored title — e.g. Boo
+  Williams' folder names *Tree Of Life* while Discogs says *Teckno Drome*, Capricorn's *20 Hz (Extended)* against
+  *Didn't I*, Solar House's *Paradise/Angel*. Many are positions swapped inside a partial folder; some are different
+  mixes. The full list with three-way evidence is `2026-11-27-library-audit-final2.jsonl`, and **242 files carry a
+  `TRACKNUMBER` tag that disagrees with the stored position** — the strongest signal for the remaining swaps.
 - **7 disagreements** and the 458 corpus exceptions (mostly the same rows).
 - **50 missing files** and **31 unreadable ones** (a sample-pack WAV folder under The Buggles), untouched.
-- Next automatic step, if wanted: fetch Discogs durations for the 377 releases with no stored duration and resolve
+- Next automatic step, if wanted: fetch Discogs durations for the 167 releases with no stored duration and resolve
   the leftover file↔title pairs by length (±5 s, unique), which is exactly how Scan 7 was settled.
 
 ## Backups

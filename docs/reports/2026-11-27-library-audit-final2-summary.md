@@ -4,33 +4,33 @@
 
 | class | files |
 |---|---|
-| `agree` | 5417 |
-| `name_wrong` | 1089 |
+| `agree` | 6013 |
+| `name_wrong` | 493 |
 | `no_title_tag` | 3 |
 | `disagree` | 7 |
 | `missing_file` | 50 |
 | `unreadable` | 31 |
 
-Rename conflicts: 597. Files at a position an applied repair changed: 1223. Files whose TRACKNUMBER disagrees with the stored position: 242.
+Rename conflicts: 1. Files at a position an applied repair changed: 1223. Files whose TRACKNUMBER disagrees with the stored position: 242.
 
 
-## name_wrong (1089 total, first 15 shown)
+## name_wrong (493 total, first 15 shown)
 
-- `/Volumes/storage/darksoulseek/library/Emmanuel Top - Climax V 1.1/Climax V 1.1.flac` — position A: stored "Climax V 1.1", tag Some("Climax V 1.1"), name "climax v" → "Climax V 1.1.flac"
-- `/Volumes/storage/darksoulseek/library/Underground Resistance - The Final Frontier/Base Camp Alpha 808.flac` — position B: stored "Base Camp Alpha 808", tag Some("Base Camp Alpha 808"), name "base camp alpha" → "Base Camp Alpha 808.flac"
 - `/Volumes/storage/darksoulseek/library/Boo Williams - Nuclear Transit EP/03-boo williams-tree of life (original mix).mp3` — position B1: stored "Teckno Drome", tag Some("Teckno Drome"), name "tree of life original mix" → "Teckno Drome.mp3"
-- `/Volumes/storage/darksoulseek/library/Future Beat Alliance - Travelling Solo/Brk 1999.mp3` — position A2: stored "Brk 1999", tag Some("Brk 1999"), name "brk" → "Brk 1999.mp3"
 - `/Volumes/storage/darksoulseek/library/Blaze - Directions Part 1/01 Direct mix one.flac` — position A: stored "Directions (Direct Mix One)", tag Some("Directions (Direct Mix One)"), name "direct mix one" → "Directions (Direct Mix One).flac"
 - `/Volumes/storage/darksoulseek/library/Blaze - Directions Part 1/02 Direct mix two.flac` — position B: stored "Directions (Direct Mix Two)", tag Some("Directions (Direct Mix Two)"), name "direct mix two" → "Directions (Direct Mix Two).flac"
-- `/Volumes/storage/darksoulseek/library/Scan 7 - Black Moon Rising/Introducing Scan-7.flac` — position B2: stored "Introducing Scan-7", tag Some("Introducing Scan-7"), name "introducing scan" → "Introducing Scan-7.flac"
-- `/Volumes/storage/darksoulseek/library/Jacob's Optical Stairway - Jacob's Optical Stairway/Majestic 12.flac` — position B3: stored "Majestic 12", tag Some("Majestic 12"), name "majestic" → "Majestic 12.flac"
-- `/Volumes/storage/darksoulseek/library/Jacob's Optical Stairway - Jacob's Optical Stairway/20 Degrees Of Taurus.flac` — position D3: stored "20 Degrees Of Taurus", tag Some("20 Degrees Of Taurus"), name "degrees of taurus" → "20 Degrees Of Taurus.flac"
 - `/Volumes/storage/darksoulseek/library/Naked Music NYC - It's Love/01 It's Love (Naked & Lovely Mix).flac` — position A1: stored "It's Love (Joshua's Mo' Musique Vocal)", tag Some("It's Love (Joshua's Mo' Musique Vocal)"), name "it s love naked lovely mix" → "It's Love (Joshua's Mo' Musique Vocal).flac"
 - `/Volumes/storage/darksoulseek/library/Capricorn - 20 Hz/01 - 20 Hz (Radio Version).flac` — position A: stored "20 Hz", tag Some("20 Hz"), name "hz radio version" → "20 Hz.flac"
 - `/Volumes/storage/darksoulseek/library/Capricorn - 20 Hz/02 - 20 Hz (Extended Version).flac` — position B1: stored "Didn't I", tag Some("Didn't I"), name "hz extended version" → "Didn't I.flac"
 - `/Volumes/storage/darksoulseek/library/Capricorn - 20 Hz/03 - Didn't I.flac` — position B2: stored "For The Soul, Body & Mind", tag Some("For The Soul, Body & Mind"), name "didn t i" → "For The Soul, Body & Mind.flac"
-- `/Volumes/storage/darksoulseek/library/Samuel L Session - Day n' Night/samuel l session--merengue-400d0459.mp3` — position 1: stored "samuel l session--merengue-400d0459", tag Some("samuel l session--merengue-400d0459"), name "merengue 400d0459" → "samuel l session--merengue-400d0459.mp3"
-- `/Volumes/storage/darksoulseek/library/Samuel L Session - Day n' Night/samuel l session--merengue (faze)-3e865caa.mp3` — position 2: stored "samuel l session--merengue (faze)-3e865caa", tag Some("samuel l session--merengue (faze)-3e865caa"), name "merengue faze 3e865caa" → "samuel l session--merengue (faze)-3e865caa.mp3"
+- `/Volumes/storage/darksoulseek/library/Morgan Geist - Super/B2. Lullaby.flac` — position B1: stored "Sleaze", tag Some("Sleaze"), name "lullaby" → "Sleaze.flac"
+- `/Volumes/storage/darksoulseek/library/Various - 2000 Black Presents The Good Good/[BLACK CD 003] Various - 2000 Black Presents The Good Good Vol. 2 - 01 - Mark de Clive-Lowe feat. Abdul Shyllon - Relax... Unwind.mp3` — position B1: stored "Sunnin", tag Some("Sunnin"), name "black cd 003 various 2000 black presents the good good vol 2 01 mark de clive lowe" → "Sunnin.mp3"
+- `/Volumes/storage/darksoulseek/library/Solar House - Paradise EP/01 Paradise.flac` — position A: stored "Angel", tag Some("Angel"), name "paradise" → "Angel.flac"
+- `/Volumes/storage/darksoulseek/library/Solar House - Paradise EP/02 Angel.flac` — position B1: stored "Paradise", tag Some("Paradise"), name "angel" → "Paradise.flac"
+- `/Volumes/storage/darksoulseek/library/Solar House - Paradise EP/03 Universal Part 4.flac` — position B2: stored "Universal (Pt.4)", tag Some("Universal (Pt.4)"), name "universal part" → "Universal (Pt.4).flac"
+- `/Volumes/storage/darksoulseek/library/New Sector Movements - Download This/04 - Mass Car Raid.flac` — position B1: stored "Penny Dropped", tag Some("Penny Dropped"), name "mass car raid" → "Penny Dropped.flac"
+- `/Volumes/storage/darksoulseek/library/New Sector Movements - Download This/05 - Penny Dropped.flac` — position B2: stored "Mek Movements", tag Some("Mek Movements"), name "penny dropped" → "Mek Movements.flac"
+- `/Volumes/storage/darksoulseek/library/New Sector Movements - Download This/06 - Mek Movements.flac` — position B3: stored "The Sun", tag Some("The Sun"), name "mek movements" → "The Sun.flac"
 
 ## disagree (7 total, first 7 shown)
 
