@@ -37,8 +37,9 @@
     },
     {
       "name": "needs-you",
-      "state": "deferred",
-      "note": "lanes: contested, partial, below floor, unverified, search stopped"
+      "state": "matrix",
+      "note": "seven release states (clean, under floor, unverified, out of retries, not found yet, cannot file, incomplete album) x last search failed or not, on a real nine-track album",
+      "cases": 14
     },
     {
       "name": "filing",
@@ -47,8 +48,9 @@
     },
     {
       "name": "disk",
-      "state": "deferred",
-      "note": "volume unmounted, disk full, guard, library through a slow share"
+      "state": "matrix",
+      "note": "volume mounted/unmounted x space enough/below guard, plus the remount that finishes the held file",
+      "cases": 5
     },
     {
       "name": "engine",
