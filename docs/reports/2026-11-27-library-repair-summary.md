@@ -74,6 +74,21 @@ hit the 4 releases whose decisions conflict.
   not-on-release were still `wanted=1`, so the app would have re-downloaded them. They are `wanted=0` now; the 47
   vanished files were unfiled and set `wanted=1` to re-download.
 
+## Purge (your "YES PURGE")
+
+Every audio file on the library volume that no `tracks.filed_path` references was deleted, with a manifest and no
+archive:
+
+- **2,044 files, 72.6 GB**, across both classes — the 988 leftovers in known release folders *and* the 1,072 files
+  in folders of albums the store never imported.
+- **185 emptied folders removed**; the library has **1,259 top-level folders** (was 1,449).
+- **Rekordbox**: every `djmdContent` row and its playlist/cue references for those 2,044 paths removed (0 remain);
+  `PRAGMA integrity_check` ok; backup at `~/code/backups/rekordbox-purge-20261127-170711/`.
+- The app store never referenced them (that is what unfiled means), so nothing to remove there.
+- **13 unfiled files remain on purpose**: the Steve Reich 13-section CD folder you asked to leave.
+
+Manifest: `2026-11-27-purged-unfiled.jsonl`.
+
 ## What is left
 
 - **47 missing files**: tracks whose file is gone (the store knows the path, disk does not). They need a re-download,
@@ -84,9 +99,8 @@ hit the 4 releases whose decisions conflict.
   tracklist refresh settles them.
 - **Steve Reich — Music For 18 Musicians** is a different edition: the folder is a 13-section CD, the store a 2-side
   vinyl; side B is unfiled and marked missing.
-- **Extra unfiled duplicates** still on disk in a few folders (e.g. the pre-repair names next to the repaired ones
-  in Usability Now); they are not in the store, so the audit cannot see them. A folder scan for audio files that are
-  not filed (`library_unfiled`, next tool) would list and match them.
+- **The Steve Reich CD folder** (13 files) is the only unfiled audio left, deliberately.
+- The 31 unreadable Buggles WAVs are still referenced and untouched.
 - **Tracklist duplication** is a real class (Return To Forever, Discomatin, Jay Player all had it): comparing the
   store's track count to Discogs would flag it before a repair pass, not after.
 
