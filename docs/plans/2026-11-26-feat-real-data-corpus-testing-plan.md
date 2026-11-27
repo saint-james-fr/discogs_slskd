@@ -304,3 +304,45 @@ Adding a bug report's case:
 1. Put the real folder/search answer in `corpus/offers/` (or the journey's JSONL) with its `expect`.
 2. Add one line to the journey's catalog if it introduces a new shape.
 3. Run `just corpus`; the failing case must name its rule.
+
+## Implementation Status (2026-11-27)
+
+All units are landed on `migrate_to_rust`, with the gate green at each boundary.
+
+- **U1 — recorder and capture.** `crates/core/examples/record_corpus.rs` (fenced behind `DSS_RECORD_CORPUS=1` and
+  `--confirm`) made one pass: 25 release + 10 track searches through the bundled slskd, yielding **2,864 real peer
+  offers, 2,127 peers, 14,098 files**, plus **6,597** library `title`/`filed_path` pairs and 30 real tracklists.
+  Peers are `peer-NN`; no username, absolute path or secret is in a fixture.
+- **U2 — loader, matcher table, filed ratchet.** `dss_testkit::corpus` loads every file typed; `corpus_matcher.rs`
+  asserts every offered file verifies against its own name (the original ticket's shape is in the bulk corpus), the
+  filed ratchet over 6,597 rows, and that every captured search still offers a folder. The ratchet exposed **488
+  pre-existing title/file mismatches** (7.4 %); they are a reviewed baseline in `exceptions.json`, with
+  `docs/reports/2026-11-27-filed-title-mismatches.md`.
+- **U3 — decision trace.** The trace is `dss_testkit::corpus::explain_download` over the release page's
+  `ReleaseDetail` (peer, tier, coverage, per-track verification, floor), printed by every failing generated case.
+  This differs from the planned `testing`-feature trace inside `decide`: same information, **no production
+  surface**. The deviation is deliberate; the pure matcher is pinned separately by the corpus.
+- **U4/U5 — generated matrices.** All eleven journeys in `coverage.json` are `matrix`; no deferred entries:
+
+  | journey | cases |
+  |---|---|
+  | matcher / filed-ratchet | 5 tests / 6,597 paths |
+  | download | 16 |
+  | lookup | 14 |
+  | transfers | 18 |
+  | hunt-auto | 12 |
+  | needs-you | 14 |
+  | filing | 15 |
+  | disk | 5 |
+  | engine | 4 |
+  | settings | 9 |
+
+  Reachability constraints are declared and documented per matrix (track mode has no release-wide link; a link
+  needs a captured catalog and a covering folder; a remount needs a disk that was never full).
+- **U6 — gate.** `just corpus` runs every corpus suite; `just check` already includes them through nextest. The
+  whole product runs in well under a second, so the planned gate/full split is deferred until a matrix outgrows
+  the budget. `corpus_coverage.rs` fails the gate when a journey loses its cases, a deferred journey lacks a
+  reason, or a `DownloadBlocked` variant the domain can produce is not in the manifest.
+
+**Evidence that the harness catches the class it was built for:** `corpus_matcher` is red when the `title_key`
+line from the original fix is removed, and green on the committed real data; `just check` is green on the branch.

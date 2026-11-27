@@ -56,13 +56,15 @@
     },
     {
       "name": "engine",
-      "state": "deferred",
-      "note": "sidecar start/stop, crash restart, stale reap, external engine"
+      "state": "matrix",
+      "note": "fresh install, onboarding before Soulseek, bundled install, external engine: the plan and its key/ports",
+      "cases": 4
     },
     {
       "name": "settings",
-      "state": "deferred",
-      "note": "onboarding, folders, preferences, secrets, legacy import"
+      "state": "matrix",
+      "note": "absolute/relative/empty folders x no-mp3-high-wav floor, plus the property that no keychain value reaches the settings table or view",
+      "cases": 9
     }
   ],
   "refusals": [

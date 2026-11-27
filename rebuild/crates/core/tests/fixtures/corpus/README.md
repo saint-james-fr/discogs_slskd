@@ -33,7 +33,10 @@ offline, nonsense, silenced-then-fallback, size-suspect × engine up/down). `cor
 slskd can report × another real source or none, asserting failover against real remote paths and peer signals.
 `corpus_filing.rs` files three real downloaded names (a FLAC album track, an MP3 album track, the single WAV) against
 a file-name credit and a Discogs catalog credit, with a free, a retried and a second-source destination: the same
-track must not duplicate on a retry, and a second copy gets the clash suffix. `corpus_auto.rs` crosses the two auto switches with healthy, disk-full and volume-offline over a page holding one
+track must not duplicate on a retry, and a second copy gets the clash suffix. `corpus_engine.rs` plans every install state (fresh, onboarding before Soulseek, bundled, external) and checks the
+ports, account and keychain key the supervisor would use. `corpus_settings.rs` crosses folder validation with the
+quality floor, and asserts the property that no keychain value ever reaches the settings table or the view handed to
+the webview. `corpus_auto.rs` crosses the two auto switches with healthy, disk-full and volume-offline over a page holding one
 release per status (including the wantlist and manual rows the stages never feed). `corpus_coverage.rs` reads
 `coverage.json`: a journey without cases, a deferred journey without a reason, or a
 refusal reason the domain can produce but the manifest does not name is red.
