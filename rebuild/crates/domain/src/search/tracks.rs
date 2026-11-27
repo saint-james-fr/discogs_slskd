@@ -65,8 +65,12 @@ pub fn verified_match(
     }
     // A title can begin with a number ("2 A.M.", "8_OP", "7 Ways (Vocal)"): the file key strips a leading track
     // number, so the stripped key loses the title's first word. Fall back to the file name with its number kept.
-    let title_ok =
-        title_matches(&key, &title) || title_matches(&unstriped_track_key(path, artist), &title);
+    let title_ok = title_matches(&key, &title)
+        || title_matches(&unstriped_track_key(path, artist), &title)
+        // A file may omit a prefix of the title ("Direct mix one" for "Directions (Direct Mix One)"): the shared
+        // run is the whole file key, so the length rule above rejects it. Accept a whole-word suffix of the title
+        // when the file key is long enough that it cannot be a bare word ("love" for "sweet love" still fails).
+        || key_is_title_suffix(&key, &title);
     let duration_ok = match (file_length_secs, track_duration) {
         (Some(file), Some(track)) => {
             let track = i64::try_from(track.as_secs()).unwrap_or(i64::MAX);
@@ -85,6 +89,15 @@ fn title_matches(key: &str, title: &str) -> bool {
     }
     longest_common_substring(key, title).saturating_mul(100)
         >= title.chars().count().saturating_mul(90)
+}
+
+/// Whether `key` is a whole-word suffix of `title` and long enough to be a title rather than one word.
+fn key_is_title_suffix(key: &str, title: &str) -> bool {
+    let key_len = key.chars().count();
+    key_len >= 8
+        && title.chars().count() > key_len
+        && title.ends_with(key)
+        && title.as_bytes()[title.len() - key.len() - 1] == b' '
 }
 
 /// The file name without folder, extension and artist, but **keeping** a leading track number: the comparison for a
@@ -399,6 +412,26 @@ mod verified_tests {
                 "{path} should verify against {title:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_file_that_omits_a_title_prefix_verifies() {
+        // The EP name is part of the Discogs title; the file drops it.
+        assert!(verified_match(
+            "Music\\Peer\\Album\\01 Direct mix one.flac",
+            "Directions (Direct Mix One)",
+            Some("Blaze"),
+            Some(210),
+            Some(Duration::from_secs(210)),
+        ));
+        // One short word is not a title.
+        assert!(!verified_match(
+            "Music\\Peer\\Album\\01 Love.flac",
+            "Sweet Love",
+            Some("Artist"),
+            Some(210),
+            Some(Duration::from_secs(210)),
+        ));
     }
 
     #[test]
