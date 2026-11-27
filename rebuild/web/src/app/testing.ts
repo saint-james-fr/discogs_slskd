@@ -201,8 +201,10 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       tagged: 0,
       deleted: 0,
       moved: 0,
+      missingOnDisk: [],
       failed: [],
     }),
+    fileLocalFile: () => null,
     findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {

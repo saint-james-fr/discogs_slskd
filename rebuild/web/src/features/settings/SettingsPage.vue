@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import { settingsQuery } from "@/app/queries";
 import { commands, errorMessage } from "@/shared/ipc";
+import type { MissingOnDiskDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -83,6 +84,21 @@ const enrich = useMutation({
     commands.enrichLibrary(apply, rename),
 });
 
+/// The files already filed from this report, so the row disappears without re-scanning the share.
+const filed = ref<string[]>([]);
+const fileIt = useMutation({
+  mutationFn: (row: MissingOnDiskDto) => commands.fileLocalFile(row.release, row.position, row.path),
+  onSuccess: (_result, row) => {
+    filed.value = [...filed.value, row.path];
+  },
+});
+const missingOnDisk = computed(() =>
+  (enrich.data.value?.missingOnDisk ?? []).filter((row) => !filed.value.includes(row.path)),
+);
+const filedLine = computed(() =>
+  fileIt.isSuccess.value ? "Filed. The track now points at that file." : undefined,
+);
+
 /// Off by default: a rename moves a path, and every other app holding the old one stops resolving it.
 const renameFiles = ref(false);
 
@@ -104,6 +120,7 @@ const error = computed(() => {
   for (const failure of [
     rename.error.value,
     enrich.error.value,
+    fileIt.error.value,
     repoint.error.value,
     duplicates.error.value,
   ]) {
@@ -267,6 +284,26 @@ const repointLine = computed(() => {
             A rename moves the file, so any playlist, cue sheet or DJ library holding the old path stops
             resolving it. Off by default.
           </p>
+
+          <template v-if="enrich.data.value">
+            <h3 id="missing-title">Files the folder holds for missing tracks</h3>
+            <p class="note">
+              The scan pairs a missing track with a file whose name starts with its position. Filing it tags
+              the file from Discogs and marks the track filed; nothing moves.
+            </p>
+            <p v-if="filedLine" role="status">{{ filedLine }}</p>
+            <p v-else-if="fileIt.error.value" role="alert">{{ errorMessage(fileIt.error.value) }}</p>
+            <ul v-if="missingOnDisk.length > 0" class="findings" aria-labelledby="missing-title">
+              <li v-for="row in missingOnDisk" :key="row.path">
+                <span>{{ row.title }}</span>
+                <span class="muted">{{ row.position }} · {{ row.path }}</span>
+                <UiButton size="sm" :busy="fileIt.isPending.value" @click="fileIt.mutate(row)"
+                  >File it</UiButton
+                >
+              </li>
+            </ul>
+            <p v-else class="note">None: every such file has been filed.</p>
+          </template>
 
           <h3 id="repoint-title">Repoint the library root</h3>
           <p class="note">

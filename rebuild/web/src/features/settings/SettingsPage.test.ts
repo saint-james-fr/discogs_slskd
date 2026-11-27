@@ -178,6 +178,7 @@ it("writes a report before anything is retagged or deleted", async () => {
     tagged: 0,
     deleted: 0,
     moved: 0,
+    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -204,6 +205,7 @@ it("says what it actually did once the pass runs", async () => {
     tagged: 9,
     deleted: 4,
     moved: 0,
+    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -228,6 +230,7 @@ it("does not rename unless the box is ticked, because a rename moves a path", as
     tagged: 3,
     deleted: 0,
     moved: 0,
+    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -241,4 +244,32 @@ it("does not rename unless the box is ticked, because a rename moves a path", as
   await userEvent.click(screen.getByRole("checkbox", { name: "Also rename files to their Discogs title" }));
   await userEvent.click(screen.getByRole("button", { name: "Retag and clean up" }));
   expect(enrichLibrary).toHaveBeenLastCalledWith({ apply: true, rename: true });
+});
+
+it("files a file the folder holds for a missing track", async () => {
+  const enrichLibrary = vi.fn(() => ({
+    releases: 1,
+    tagChanges: 0,
+    deletions: 0,
+    reportPath: "/data/library-cleanup-report.md",
+    renameLogPath: "/data/library-renames.tsv",
+    tagged: 0,
+    deleted: 0,
+    moved: 0,
+    missingOnDisk: [{ release: 7, position: "A2", title: "Two", path: "/lib/G - H/02 Two.flac" }],
+    failed: [],
+  }));
+  const fileLocalFile = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, enrichLibrary, fileLocalFile });
+  await renderApp("/settings?section=tools");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+  const list = await screen.findByRole("list", { name: "Files the folder holds for missing tracks" });
+  expect(within(list).getByText("Two")).toBeTruthy();
+  await userEvent.click(within(list).getByRole("button", { name: "File it" }));
+  expect(fileLocalFile).toHaveBeenCalledWith({
+    release: 7,
+    position: "A2",
+    path: "/lib/G - H/02 Two.flac",
+  });
 });
