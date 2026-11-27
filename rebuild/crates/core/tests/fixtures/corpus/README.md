@@ -15,7 +15,7 @@ reproduces the same release and track queries.
 | `offers/live.jsonl` | One line per real peer offer: 2,864 offers from 2,127 peers and 14,098 files, across 25 release searches and 10 track searches. The peer is `peer-NN` (never a real username); the folder, artist, title and file names are real. |
 | `offers/curated.jsonl` | Real offers with a **reviewed expectation** (`expect`): the Le Knight Club single-WAV pick is the case that started this corpus. |
 | `filed-ground-truth.jsonl` | 6,597 `title` ↔ `filed_path` pairs from the library, paths relative to the library root. This is matcher ground truth. |
-| `exceptions.json` | The 420 filed paths whose stored title does not verify against the file after the 2026-11-27 repair (`docs/reports/2026-11-27-library-repair-summary.md`). They are the manual-review residue: partial folders, different pressings, wrong recordings. Each carries a reason and its evidence. |
+| `exceptions.json` | The 420 filed paths whose stored title does not verify against the file after the 2026-11-27 repair (the 2026-11-27 repair; the in-app Library → Health page now runs the same audit). They are the manual-review residue: partial folders, different pressings, wrong recordings. Each carries a reason and its evidence. |
 
 ## The tests
 
