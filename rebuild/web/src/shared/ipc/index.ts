@@ -11,6 +11,7 @@ export type {
   DecadeDto,
   DuplicateDto,
   FoldersDto,
+  HealthRowDto,
   LetterDto,
   LibraryPage,
   MatchDto,

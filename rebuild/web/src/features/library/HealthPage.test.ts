@@ -1,0 +1,88 @@
+import { screen } from "@testing-library/vue";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+
+import { mockApp, onboarded, renderApp } from "@/app/testing";
+
+const health = () => ({
+  summary: {
+    filed: 10,
+    agree: 8,
+    nameWrong: 1,
+    titleWrong: 0,
+    tagWrong: 1,
+    noTitleTag: 0,
+    disagree: 0,
+    missingFile: 0,
+    unreadable: 0,
+  },
+  rows: [
+    {
+      release: 1,
+      artist: "Artist",
+      album: "Album",
+      position: "A1",
+      stored: "Paper Girl",
+      tagTitle: "Paper Girl",
+      tagTrack: "A1",
+      file: "Old Name.flac",
+      path: "/lib/Album/Old Name.flac",
+      class: "name_wrong",
+    },
+    {
+      release: 1,
+      artist: "Artist",
+      album: "Album",
+      position: "A2",
+      stored: "Paper Girl",
+      tagTitle: "Another Title",
+      tagTrack: "A2",
+      file: "Paper Girl.flac",
+      path: "/lib/Album/Paper Girl.flac",
+      class: "tag_wrong",
+    },
+  ],
+  missingOnDisk: [{ release: 1, position: "A3", title: "Three", path: "/lib/Album/03 Three.flac" }],
+  untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
+  extraCopies: [{ release: 1, folder: "/lib/Album", indexed: 3, onDisk: 10, untracked: 7 }],
+});
+
+it("scans, then renames a name and writes a tag", async () => {
+  const libraryHealth = vi.fn(() => health());
+  const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
+  const writeTrackTags = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, libraryHealth, renameTrack, writeTrackTags });
+  await renderApp("/library/health");
+
+  expect(libraryHealth).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  expect(await screen.findByRole("table", { name: "Findings" })).toBeTruthy();
+  expect(screen.getByText("Name wrong")).toBeTruthy();
+  expect(screen.getByText("Old Name.flac")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+  expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Write tag" }));
+  expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
+});
+
+it("files a missing-on-disk file and deletes an untracked one", async () => {
+  const libraryHealth = vi.fn(() => health());
+  const fileLocalFile = vi.fn(() => null);
+  const deleteUntracked = vi.fn(() => null);
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mockApp({ getSettings: () => onboarded, libraryHealth, fileLocalFile, deleteUntracked });
+  await renderApp("/library/health");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await userEvent.click(await screen.findByRole("button", { name: "File it" }));
+  expect(fileLocalFile).toHaveBeenCalledWith({
+    release: 1,
+    position: "A3",
+    path: "/lib/Album/03 Three.flac",
+  });
+
+  await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(deleteUntracked).toHaveBeenCalledWith({ path: "/lib/Album/extra.flac" });
+});

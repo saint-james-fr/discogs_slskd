@@ -99,6 +99,14 @@ export const commands = {
 	findDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DuplicateDto[]>("find_duplicates", undefined, options),
 	/**  Files a file the folder already holds into the missing track its name points at. */
 	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
+	/**  Deletes a library file no track points at. */
+	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
+	/**  Runs the three-way audit and scans every release folder: the diagnosis behind the health page. */
+	libraryHealth: (options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", undefined, options),
+	/**  Renames a filed track's file to its title and repoints the store. */
+	renameTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("rename_track", { release, position }, options),
+	/**  Writes the release's title and track number into a filed file. */
+	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
 	/**
 	 *  Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
 	 *  files to move.
@@ -389,6 +397,15 @@ export type EntryDto = {
 	text: string,
 };
 
+/**  A folder holding materially more files than the index knows. */
+export type ExtraCopyDto = {
+	release: number,
+	folder: string,
+	indexed: number,
+	onDisk: number,
+	untracked: number,
+};
+
 /**  Counts per value, each under every filter but its own. */
 export type FacetsDto = {
 	scopes: Count<ScopeDto>[],
@@ -423,6 +440,42 @@ export type HandlingRow = {
 	attempts: number,
 	/**  When the next try runs, in milliseconds since the Unix epoch. */
 	nextTryAt: number | null,
+};
+
+/**  Everything one health scan found. */
+export type HealthDto = {
+	summary: HealthSummaryDto,
+	rows: HealthRowDto[],
+	missingOnDisk: MissingOnDiskDto[],
+	untracked: UntrackedDto[],
+	extraCopies: ExtraCopyDto[],
+};
+
+/**  One file the three-way audit could not call `agree`. */
+export type HealthRowDto = {
+	release: number,
+	artist: string,
+	album: string,
+	position: string,
+	stored: string,
+	tagTitle: string | null,
+	tagTrack: string | null,
+	file: string,
+	path: string,
+	class: string,
+};
+
+/**  The library audit's summary, one count per class. */
+export type HealthSummaryDto = {
+	filed: number,
+	agree: number,
+	nameWrong: number,
+	titleWrong: number,
+	tagWrong: number,
+	noTitleTag: number,
+	disagree: number,
+	missingFile: number,
+	unreadable: number,
 };
 
 /**  What the import did, in numbers rather than a "done" the page cannot show. */
@@ -816,6 +869,13 @@ queued_since: number | null;
 /**  When this file moves to the next source if nothing changes (story 6.3). */
 moves_on_at: number | null } | { kind: "in_progress"; bytes: number };
 
+/**  A file on disk with no track row and no missing track it names. */
+export type UntrackedDto = {
+	release: number,
+	folder: string,
+	path: string,
+};
+
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
@@ -872,6 +932,10 @@ export type MockCommandHandlers = {
     writeDiagnostics: () => string | Promise<string>,
     findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
+    deleteUntracked: (args: { path: string }) => null | Promise<null>,
+    libraryHealth: () => HealthDto | Promise<HealthDto>,
+    renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
+    writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
     enrichLibrary: (args: { apply: boolean; rename: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
@@ -955,6 +1019,10 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
+            case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
+            case "library_health": return mockCommandHandler(mockHandlers.libraryHealth, "library_health", args);
+            case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
+            case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);

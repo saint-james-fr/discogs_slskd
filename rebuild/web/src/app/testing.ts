@@ -205,6 +205,26 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       failed: [],
     }),
     fileLocalFile: () => null,
+    deleteUntracked: () => null,
+    renameTrack: () => "",
+    writeTrackTags: () => null,
+    libraryHealth: () => ({
+      summary: {
+        filed: 0,
+        agree: 0,
+        nameWrong: 0,
+        titleWrong: 0,
+        tagWrong: 0,
+        noTitleTag: 0,
+        disagree: 0,
+        missingFile: 0,
+        unreadable: 0,
+      },
+      rows: [],
+      missingOnDisk: [],
+      untracked: [],
+      extraCopies: [],
+    }),
     findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {

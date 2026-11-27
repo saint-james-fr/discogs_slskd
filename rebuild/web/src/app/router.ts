@@ -9,6 +9,7 @@ import SoulseekPage from "@/features/health/SoulseekPage.vue";
 import SettingsPage from "@/features/settings/SettingsPage.vue";
 import LibraryList from "@/features/library/LibraryList.vue";
 import OtherPage from "@/features/library/OtherPage.vue";
+import HealthPage from "@/features/library/HealthPage.vue";
 import WantlistPage from "@/features/library/WantlistPage.vue";
 import ManualSearchPage from "@/features/manual/ManualSearchPage.vue";
 import NeedsYouPage from "@/features/needs-you/NeedsYouPage.vue";
@@ -40,6 +41,7 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
           // Each list is its own page and its own URL, never a filter on another: the same list in a different
           // scope, so Back, forward and a bookmark all treat it as a destination.
           { path: "library", name: "library", component: LibraryList, props: { fixedScope: "collection" } },
+          { path: "library/health", name: "library-health", component: HealthPage },
           { path: "wantlist", name: "wantlist", component: WantlistPage },
           { path: "other", name: "other", component: OtherPage },
           {

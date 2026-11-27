@@ -66,6 +66,7 @@ const library = computed((): NavLeaf[] => {
     { label: "Wantlist", to: listLink("wantlist"), count: countOf("wantlist") },
     // Discogs releases filed under neither list: a destination of its own, like the wantlist.
     { label: "Other", to: listLink("other"), count: countOf("other") },
+    { label: "Health", to: { name: "library-health" } },
   ];
 });
 

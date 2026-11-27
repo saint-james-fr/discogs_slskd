@@ -1,0 +1,271 @@
+<script setup lang="ts">
+import { useMutation, useQuery } from "@tanstack/vue-query";
+import { computed } from "vue";
+
+import { commands, errorMessage, type HealthRowDto } from "@/shared/ipc";
+import UiButton from "@/shared/ui/UiButton.vue";
+import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+
+const health = useQuery({
+  queryKey: ["library-health"] as const,
+  queryFn: () => commands.libraryHealth(),
+  enabled: false,
+});
+
+const view = computed(() => health.data.value);
+const summary = computed(() => view.value?.summary);
+
+const refresh = () => {
+  void health.refetch();
+};
+
+const rename = useMutation({
+  mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
+  onSuccess: refresh,
+});
+const tag = useMutation({
+  mutationFn: (row: HealthRowDto) => commands.writeTrackTags(row.release, row.position),
+  onSuccess: refresh,
+});
+const fileIt = useMutation({
+  mutationFn: (row: { release: number; position: string; path: string }) =>
+    commands.fileLocalFile(row.release, row.position, row.path),
+  onSuccess: refresh,
+});
+const remove = useMutation({
+  mutationFn: (path: string) => commands.deleteUntracked(path),
+  onSuccess: refresh,
+});
+
+const failure = computed(
+  () =>
+    health.error.value ?? rename.error.value ?? tag.error.value ?? fileIt.error.value ?? remove.error.value,
+);
+
+const isName = (row: HealthRowDto) => row.class === "name_wrong";
+const isTag = (row: HealthRowDto) => row.class === "tag_wrong" || row.class === "no_title_tag";
+
+const cells = computed(() => {
+  const value = summary.value;
+  if (!value) {
+    return [];
+  }
+  return [
+    { label: "Filed", value: value.filed },
+    { label: "Agree", value: value.agree },
+    { label: "Name wrong", value: value.nameWrong },
+    { label: "Title wrong", value: value.titleWrong },
+    { label: "Tag wrong", value: value.tagWrong },
+    { label: "No title tag", value: value.noTitleTag },
+    { label: "Disagree", value: value.disagree },
+    { label: "Missing file", value: value.missingFile },
+    { label: "Unreadable", value: value.unreadable },
+  ];
+});
+
+const confirmDelete = (path: string) => {
+  if (window.confirm(`Delete this file from the library?\n\n${path}`)) {
+    remove.mutate(path);
+  }
+};
+</script>
+
+<template>
+  <section class="health" role="region" aria-labelledby="health-title">
+    <UiPageHeader title="Library health" title-id="health-title">
+      <template #status>
+        <span class="note">The store, the tags and the file names, checked against each other.</span>
+      </template>
+      <template #actions>
+        <UiButton :busy="health.isFetching.value" @click="refresh">Scan the library</UiButton>
+      </template>
+    </UiPageHeader>
+
+    <UiEmptyState
+      v-if="health.isError.value"
+      icon="alert"
+      role="alert"
+      title="The scan could not run"
+      :body="errorMessage(health.error.value)"
+    />
+    <UiSkeleton v-else-if="health.isFetching.value" shape="row" :lines="5" />
+    <UiEmptyState
+      v-else-if="!view"
+      icon="search"
+      title="Nothing scanned yet"
+      body="Scan the filed library to compare each track's store title, title tag and file name."
+    />
+    <template v-else>
+      <ul class="cells" aria-label="Audit summary">
+        <li v-for="cell in cells" :key="cell.label">
+          <strong>{{ cell.value }}</strong>
+          <span>{{ cell.label }}</span>
+        </li>
+      </ul>
+
+      <p v-if="failure" class="failure" role="alert">{{ errorMessage(failure) }}</p>
+
+      <h2 id="findings-title">Findings</h2>
+      <p v-if="view.rows.length === 0" class="note">Every filed file agrees.</p>
+      <table v-else class="findings" aria-labelledby="findings-title">
+        <thead>
+          <tr>
+            <th scope="col">Release</th>
+            <th scope="col">Pos</th>
+            <th scope="col">Store title</th>
+            <th scope="col">Tag title</th>
+            <th scope="col">File</th>
+            <th scope="col">Class</th>
+            <th scope="col"><span class="visually-hidden">Fix</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in view.rows" :key="row.path">
+            <td>{{ row.artist }} — {{ row.album }}</td>
+            <td>{{ row.position }}</td>
+            <td>{{ row.stored }}</td>
+            <td>{{ row.tagTitle ?? "—" }}</td>
+            <td class="file">{{ row.file }}</td>
+            <td>{{ row.class }}</td>
+            <td class="fix">
+              <UiButton
+                v-if="isName(row)"
+                size="sm"
+                :busy="rename.isPending.value"
+                @click="rename.mutate(row)"
+                >Rename</UiButton
+              >
+              <UiButton v-else-if="isTag(row)" size="sm" :busy="tag.isPending.value" @click="tag.mutate(row)"
+                >Write tag</UiButton
+              >
+              <span v-else class="note">manual</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 id="missing-title">Files the folder holds for missing tracks</h2>
+      <p v-if="view.missingOnDisk.length === 0" class="note">None.</p>
+      <ul v-else class="rows" aria-labelledby="missing-title">
+        <li v-for="row in view.missingOnDisk" :key="row.path">
+          <span>{{ row.title }}</span>
+          <span class="note">{{ row.position }} · {{ row.path }}</span>
+          <UiButton size="sm" :busy="fileIt.isPending.value" @click="fileIt.mutate(row)">File it</UiButton>
+        </li>
+      </ul>
+
+      <h2 id="untracked-title">Files no track points at</h2>
+      <p v-if="view.untracked.length === 0" class="note">None.</p>
+      <ul v-else class="rows" aria-labelledby="untracked-title">
+        <li v-for="row in view.untracked" :key="row.path">
+          <span class="file">{{ row.path }}</span>
+          <UiButton size="sm" :busy="remove.isPending.value" @click="confirmDelete(row.path)"
+            >Delete</UiButton
+          >
+        </li>
+      </ul>
+
+      <h2 id="extra-title">Folders holding more than the index knows</h2>
+      <p v-if="view.extraCopies.length === 0" class="note">None.</p>
+      <ul v-else class="rows" aria-labelledby="extra-title">
+        <li v-for="row in view.extraCopies" :key="row.folder">
+          <span class="file">{{ row.folder }}</span>
+          <span class="note"
+            >{{ row.onDisk }} on disk · {{ row.indexed }} tracked · {{ row.untracked }} untracked</span
+          >
+        </li>
+      </ul>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.health {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cells li {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 88px;
+}
+
+.cells strong {
+  font-size: var(--font-size-title-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cells span {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.findings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-callout);
+}
+
+.findings th,
+.findings td {
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: var(--border-hairline) solid var(--color-hairline);
+  text-align: left;
+  vertical-align: top;
+}
+
+.findings th {
+  color: var(--color-fg-3);
+  font-weight: var(--font-weight-medium);
+}
+
+.file {
+  word-break: break-all;
+}
+
+.rows {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  justify-content: space-between;
+}
+
+.failure {
+  margin: 0;
+  color: var(--color-bad);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+</style>
