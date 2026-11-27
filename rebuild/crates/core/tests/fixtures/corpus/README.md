@@ -31,7 +31,9 @@ reproduces the same release and track queries.
 `crates/core/tests/corpus_lookup.rs` is the search page's matrix (release/track mode × online, artist-only,
 offline, nonsense, silenced-then-fallback, size-suspect × engine up/down). `corpus_transfers.rs` is every failure
 slskd can report × another real source or none, asserting failover against real remote paths and peer signals.
-`corpus_auto.rs` crosses the two auto switches with healthy, disk-full and volume-offline over a page holding one
+`corpus_filing.rs` files three real downloaded names (a FLAC album track, an MP3 album track, the single WAV) against
+a file-name credit and a Discogs catalog credit, with a free, a retried and a second-source destination: the same
+track must not duplicate on a retry, and a second copy gets the clash suffix. `corpus_auto.rs` crosses the two auto switches with healthy, disk-full and volume-offline over a page holding one
 release per status (including the wantlist and manual rows the stages never feed). `corpus_coverage.rs` reads
 `coverage.json`: a journey without cases, a deferred journey without a reason, or a
 refusal reason the domain can produce but the manifest does not name is red.

@@ -44,8 +44,9 @@
     },
     {
       "name": "filing",
-      "state": "deferred",
-      "note": "extraction, rename, tags, collisions, missing files"
+      "state": "matrix",
+      "note": "three real offers (FLAC album, MP3 album, single WAV) x file-name/Discogs title x free/retry/second-source destination",
+      "cases": 15
     },
     {
       "name": "disk",
