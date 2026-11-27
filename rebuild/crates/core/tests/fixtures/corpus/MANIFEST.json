@@ -1,0 +1,12 @@
+{
+  "capturedOn": "2026-11-27",
+  "slskdVersion": "0.26.2.0",
+  "seed": 20261127,
+  "releaseSearches": 23,
+  "trackSearches": 10,
+  "offers": 2864,
+  "peers": 2127,
+  "files": 14098,
+  "store": "com.darksoulseek.rebuild/app.db, read-only",
+  "note": "One-time capture, never refreshed automatically. Re-run only by editing this manifest."
+}

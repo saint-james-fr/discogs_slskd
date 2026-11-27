@@ -5,6 +5,7 @@
     reason = "a harness step that can't run fails the scenario"
 )]
 
+pub mod corpus;
 mod fakes;
 mod fixtures;
 mod library;

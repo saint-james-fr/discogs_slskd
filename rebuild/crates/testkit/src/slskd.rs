@@ -221,6 +221,8 @@ struct FakeSlskdState {
     transfers_stay_requested: bool,
     /// Search texts the network answers nothing to, as Soulseek does for some phrases.
     silenced: Vec<String>,
+    /// When set, every search answers exactly these peers: a captured corpus search, replayed.
+    replay: Option<Vec<PeerAnswer>>,
     /// Whether responses are readable before the search finishes. slskd 0.26 does not expose them; a streaming test
     /// opts in.
     expose_responses: bool,
@@ -287,6 +289,7 @@ impl Default for FakeSlskd {
                 deferred_transfers: false,
                 transfers_stay_requested: false,
                 silenced: Vec::new(),
+                replay: None,
                 expose_responses: false,
                 response_lag: 0,
                 transfer_polls_to_complete: 2,
@@ -363,6 +366,12 @@ impl FakeSlskd {
     /// Down: every request is unreachable, as when the process is gone.
     pub fn set_up(&self, up: bool) {
         self.state().up = up;
+    }
+
+    /// Answer every search with exactly these peers, as a captured corpus search did. The answers are replayed
+    /// verbatim, whole folders included, instead of `FakePeer`'s word-by-word matching.
+    pub fn replay(&self, answers: Vec<PeerAnswer>) {
+        self.state().replay = Some(answers);
     }
 
     /// Make the network answer nothing to any search whose text contains `text`, as it does for some phrases.
@@ -516,6 +525,9 @@ impl FakeSlskdState {
     }
 
     fn answers(&self, text: &str, limit: usize) -> Vec<PeerAnswer> {
+        if let Some(replay) = &self.replay {
+            return replay.iter().take(limit).cloned().collect();
+        }
         let folded = fold(text);
         if self
             .silenced
