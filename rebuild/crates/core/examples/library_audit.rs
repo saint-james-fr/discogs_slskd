@@ -57,6 +57,9 @@ struct Row {
     tag: Option<String>,
     tag_track: Option<String>,
     name: String,
+    /// The file's stem folded without any stripping: a name that is exactly the title must compare equal even when
+    /// the title ends in a number ("Climax V 1.1") or a counter-like word.
+    raw_name: String,
     file: String,
     path: String,
     class: &'static str,
@@ -183,6 +186,8 @@ fn audit_one(track: &Track) -> Row {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_owned();
+    let stem = file_name_of(&track.path);
+    let raw_name = normalize_for_match(&stem);
     let mut row = Row {
         release: track.release,
         discogs: track.discogs,
@@ -193,6 +198,7 @@ fn audit_one(track: &Track) -> Row {
         tag: None,
         tag_track: None,
         name: name.clone(),
+        raw_name,
         file,
         path: track.path.clone(),
         class: "unreadable",
@@ -225,7 +231,10 @@ fn audit_one(track: &Track) -> Row {
     };
     let stored = normalize_for_match(&track.stored);
     let tag_norm = normalize_for_match(&tag);
-    let (class, proposed) = if stored == tag_norm && tag_norm == name {
+    // Two accepted spellings of "the file's title": its exact stem, and the stem with a position/artist/counter
+    // prefix removed. A title that ends in a number ("Climax V 1.1", "Majestic 12") only survives the first.
+    let names_file = |value: &str| value == name || value == row.raw_name;
+    let (class, proposed) = if stored == tag_norm && names_file(&tag_norm) {
         ("agree", None)
     } else if stored == tag_norm {
         let target = library_track_file_name(&tag, &track.path);
@@ -235,9 +244,9 @@ fn audit_one(track: &Track) -> Row {
             row.conflict = Some(target.clone());
         }
         ("name_wrong", Some(target))
-    } else if tag_norm == name {
+    } else if names_file(&tag_norm) {
         ("title_wrong", Some(tag.clone()))
-    } else if stored == name {
+    } else if names_file(&stored) {
         ("tag_wrong", Some(track.stored.clone()))
     } else {
         ("disagree", None)
@@ -265,6 +274,17 @@ fn exists_with_retry(path: &Path) -> bool {
         }
     }
     false
+}
+
+/// The file's name without its folder or extension, as the peer wrote it.
+fn file_name_of(path: &str) -> String {
+    let name = Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    name.rsplit_once('.')
+        .map(|(stem, _)| stem.to_owned())
+        .unwrap_or(name)
 }
 
 fn read_tags(path: &Path) -> Result<Tags, String> {
