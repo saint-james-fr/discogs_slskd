@@ -10,7 +10,7 @@ use domain::{Input, Position, ReleaseId};
 
 use crate::App;
 use crate::jobs::Origin;
-use crate::library::{FileTagWriter, TagWriter, patch_for_track};
+use crate::library::{FileTagWriter, LibraryFs, StdLibraryFs, TagWriter, patch_for_track};
 use crate::release::store::{load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
@@ -29,6 +29,10 @@ pub enum LocalFileError {
     UnknownTrack(Position),
     #[error("track {0:?} is already filed")]
     AlreadyFiled(Position),
+    #[error("track {0:?} is not filed")]
+    NotFiled(Position),
+    #[error("the file is still referenced by a track")]
+    Referenced,
     #[error("tagging {path}: {error}")]
     Tag { path: String, error: String },
     #[error("the filing was refused: {0}")]
@@ -103,6 +107,136 @@ impl App {
         )
         .await
         .map_err(|error| LocalFileError::Refused(error.to_string()))?;
+        Ok(())
+    }
+}
+
+impl App {
+    /// Renames a filed track's file to the title the store holds, and points the store at the new name.
+    pub async fn rename_filed_track(
+        &self,
+        release: ReleaseId,
+        position: Position,
+    ) -> Result<String, LocalFileError> {
+        let row = self
+            .read(move |conn| load_release(conn, release))
+            .await?
+            .ok_or(LocalFileError::UnknownRelease(release))?;
+        let track = row
+            .track(&position)
+            .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
+        let (_, current) = match &track.outcome {
+            domain::TrackOutcome::Filed { file, path } => (*file, path.clone()),
+            domain::TrackOutcome::Missing => {
+                return Err(LocalFileError::NotFiled(position));
+            }
+        };
+        let current_path = PathBuf::from(&current);
+        if !current_path.is_file() {
+            return Err(LocalFileError::NoFile(current));
+        }
+        let Some(folder) = current_path.parent() else {
+            return Err(LocalFileError::NoFile(current));
+        };
+        let current_name = current_path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let desired = crate::library::library_track_file_name(&track.title, &current_name);
+        let target = crate::library::unique_file_name(folder, &desired, |candidate| {
+            candidate.exists() && candidate != current_path
+        });
+        if target == current_path {
+            return Ok(current);
+        }
+        let from = current_path.clone();
+        let to = target.clone();
+        tokio::task::spawn_blocking(move || StdLibraryFs.rename(&from, &to))
+            .await
+            .map_err(|error| LocalFileError::Blocking(error.to_string()))?
+            .map_err(|error| LocalFileError::Tag {
+                path: current.clone(),
+                error: error.to_string(),
+            })?;
+        let new_path = target.to_string_lossy().into_owned();
+        self.handle(
+            release,
+            Input::TrackRepathed {
+                position,
+                path: new_path.clone(),
+            },
+            Origin::User,
+        )
+        .await
+        .map_err(|error| LocalFileError::Refused(error.to_string()))?;
+        Ok(new_path)
+    }
+
+    /// Writes the title/track tags the release says onto a filed file, without changing the store.
+    pub async fn write_track_tags(
+        &self,
+        release: ReleaseId,
+        position: Position,
+    ) -> Result<(), LocalFileError> {
+        let row = self
+            .read(move |conn| load_release(conn, release))
+            .await?
+            .ok_or(LocalFileError::UnknownRelease(release))?;
+        let track = row
+            .track(&position)
+            .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
+        let domain::TrackOutcome::Filed { path, .. } = &track.outcome else {
+            return Err(LocalFileError::NotFiled(position));
+        };
+        let patch = patch_for_track(
+            &row.catalog.artist,
+            &row.catalog.title,
+            &row.catalog,
+            &position.0,
+            &track.title,
+        );
+        let path = PathBuf::from(path);
+        if !path.is_file() {
+            return Err(LocalFileError::NoFile(path.display().to_string()));
+        }
+        let tag_path = path.clone();
+        tokio::task::spawn_blocking(move || FileTagWriter.apply(&tag_path, &patch))
+            .await
+            .map_err(|error| LocalFileError::Blocking(error.to_string()))?
+            .map_err(|error| LocalFileError::Tag {
+                path: path.display().to_string(),
+                error: error.to_string(),
+            })?;
+        Ok(())
+    }
+
+    /// Deletes a file in the library that no track points at (the scan's untracked list).
+    pub async fn delete_untracked(&self, path: PathBuf) -> Result<(), LocalFileError> {
+        let (folders, filed) = self
+            .read(move |conn| {
+                let folders = read_settings(conn)?.folders;
+                let filed = crate::library::tools::filed_tracks(conn)?;
+                Ok::<_, StoreError>((folders, filed))
+            })
+            .await?;
+        let folders = folders.ok_or(LocalFileError::NoFolders)?;
+        if !path.starts_with(&folders.library) {
+            return Err(LocalFileError::OutsideLibrary);
+        }
+        if !path.is_file() {
+            return Err(LocalFileError::NoFile(path.display().to_string()));
+        }
+        if filed.iter().any(|track| track.path == path) {
+            return Err(LocalFileError::Referenced);
+        }
+        let delete_path = path.clone();
+        tokio::task::spawn_blocking(move || StdLibraryFs.remove_file(&delete_path))
+            .await
+            .map_err(|error| LocalFileError::Blocking(error.to_string()))?
+            .map_err(|error| LocalFileError::Tag {
+                path: path.display().to_string(),
+                error: error.to_string(),
+            })?;
         Ok(())
     }
 }

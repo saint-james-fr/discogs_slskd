@@ -469,6 +469,51 @@ pub(crate) fn a_local_file_filing_marks_the_track() {
 }
 
 #[test]
+pub(crate) fn a_rename_only_changes_the_filed_path() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .transfer("1:1", "1", "keeper", TransferState::Completed)
+        .build()
+        .unwrap();
+    let filed = decide(
+        &release,
+        Input::TrackFiled {
+            transfer: TransferId("1:1".into()),
+            position: Position("1".into()),
+            file: FileId(7),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Old Name.flac".into(),
+        },
+        &ctx(),
+    )
+    .unwrap();
+    let renamed = decide(
+        &filed.release,
+        Input::TrackRepathed {
+            position: Position("1".into()),
+            path: "/music/library/Artist - Album/New Name.flac".into(),
+        },
+        &ctx(),
+    )
+    .unwrap();
+    let track = renamed.release.track(&Position("1".into())).unwrap();
+    assert!(track.outcome.is_filed());
+    match &track.outcome {
+        TrackOutcome::Filed { file, path } => {
+            assert_eq!(*file, FileId(7));
+            assert_eq!(path, "/music/library/Artist - Album/New Name.flac");
+        }
+        TrackOutcome::Missing => panic!("the track must stay filed"),
+    }
+    assert_eq!(
+        renamed.history,
+        [History::TrackRepathed {
+            position: Position("1".into())
+        }]
+    );
+}
+
+#[test]
 fn a_queued_observation_stamps_the_wait_once() {
     let release = release_with_source();
     let decision = download_best(&release, &ctx()).unwrap();

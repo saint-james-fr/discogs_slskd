@@ -1,5 +1,6 @@
 //! Library filesystem layout and safe names (P10). Filing jobs use these pure helpers; I/O lives behind fakes in tests.
 
+pub mod audit;
 pub mod cover;
 mod disk_guard;
 mod filing;

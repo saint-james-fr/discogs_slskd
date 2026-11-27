@@ -75,6 +75,11 @@ pub enum Input {
         /// The library file itself, so the library tools can find it later.
         path: String,
     },
+    /// The user renamed a filed file: the track's path changes, the file itself and its id do not.
+    TrackRepathed {
+        position: Position,
+        path: String,
+    },
     /// A file already on disk (the folder held it, the index did not) is this track: no transfer involved.
     LocalFileFiled {
         position: Position,

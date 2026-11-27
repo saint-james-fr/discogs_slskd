@@ -132,6 +132,7 @@ fn table_test_for(input: &Input) -> fn() {
         Input::TransferObserved { .. } => crate::acquire::tests::a_completed_transfer_queues_filing,
         Input::TrackFiled { .. } => crate::acquire::tests::filing_marks_the_track,
         Input::LocalFileFiled { .. } => crate::acquire::tests::a_local_file_filing_marks_the_track,
+        Input::TrackRepathed { .. } => crate::acquire::tests::a_rename_only_changes_the_filed_path,
     }
 }
 
@@ -196,6 +197,10 @@ fn every_input_variant_has_a_table_test() {
             file: FileId(1),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
+        },
+        Input::TrackRepathed {
+            position: "1".into(),
+            path: "/music/library/Artist - Album/New Name.flac".into(),
         },
     ];
     for input in &inputs {

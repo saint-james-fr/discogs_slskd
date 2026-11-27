@@ -252,6 +252,11 @@ fn describe(entry: &History) -> (Area, Level, String) {
             Level::Info,
             format!("Filed track {}", position.0),
         ),
+        History::TrackRepathed { position } => (
+            Area::Library,
+            Level::Info,
+            format!("Renamed track {}'s file", position.0),
+        ),
         History::HuntStarted => (Area::Search, Level::Info, "Started hunting".to_owned()),
         History::HuntEnded => (Area::Search, Level::Info, "Nothing left to hunt".to_owned()),
         History::HuntStopped => (

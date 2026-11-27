@@ -136,6 +136,10 @@ pub enum History {
     TrackFiled {
         position: Position,
     },
+    /// The user renamed a filed file; the track's path changed.
+    TrackRepathed {
+        position: Position,
+    },
     /// The user asked for a track search now, skipping its wait (P8).
     SearchForced {
         position: Position,

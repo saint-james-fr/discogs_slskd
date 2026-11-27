@@ -614,6 +614,41 @@ pub(crate) fn cancel_transfer(
     })
 }
 
+/// The user renamed a filed file: only the path the track points at changes.
+pub(crate) fn track_repathed(
+    release: &Release,
+    position: &Position,
+    path: &str,
+) -> Result<Decision, Rejected> {
+    let Some(track) = release.track(position) else {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    };
+    if !track.outcome.is_filed() {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    }
+    let mut next = release.clone();
+    for track in &mut next.tracks {
+        if track.position == *position {
+            if let TrackOutcome::Filed { file, .. } = track.outcome {
+                track.outcome = TrackOutcome::Filed {
+                    file,
+                    path: path.to_owned(),
+                };
+            }
+            break;
+        }
+    }
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::TrackRepathed {
+            position: position.clone(),
+        }],
+    })
+}
+
 /// A file the folder already held is this track; no transfer, just the filing.
 pub(crate) fn local_file_filed(
     release: &Release,

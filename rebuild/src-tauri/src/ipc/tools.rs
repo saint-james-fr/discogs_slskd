@@ -1,13 +1,16 @@
 //! Library tools over IPC (14.3): what duplicates exist, what a retag-and-rename pass would do, and running it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
 use dss_core::library::LocalFileError;
+use dss_core::library::audit::{AuditClass, audit_from_disk};
+use dss_core::library::report::missing_but_present;
 use dss_core::library::tools::{
     FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, rename_all,
+    scan_folder,
 };
 use dss_core::library::{FileTagWriter, StdLibraryFs};
 use serde::Serialize;
@@ -58,6 +61,159 @@ pub(super) async fn find_duplicates(
             credited_variant: group.credited_variant,
         })
         .collect())
+}
+
+/// Runs the three-way audit and scans every release folder: the diagnosis behind the health page.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn library_health(app: State<'_, App>) -> Result<HealthDto, CommandError> {
+    let (tracks, missing) = app
+        .read(|conn| {
+            let tracks = filed_tracks(conn)?;
+            let missing = dss_core::library::tools::missing_tracks_by_release(conn)?;
+            Ok::<_, dss_core::store::StoreError>((tracks, missing))
+        })
+        .await?;
+    let result = tokio::task::spawn_blocking(move || {
+        let report = audit_from_disk(&tracks);
+        let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
+        for track in &tracks {
+            by_folder
+                .entry(album_folder(track))
+                .or_default()
+                .push(track);
+        }
+        let mut missing_on_disk = Vec::new();
+        let mut untracked = Vec::new();
+        let mut extra_copies = Vec::new();
+        for (folder, known) in by_folder {
+            let Some(release) = known.first().map(|track| track.release) else {
+                continue;
+            };
+            let scan = scan_folder(&StdLibraryFs, &folder, &known);
+            let declared = missing.get(&release).cloned().unwrap_or_default();
+            let names: Vec<String> = scan
+                .untracked
+                .iter()
+                .filter_map(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect();
+            let present = missing_but_present(release, &folder, &declared, &names);
+            let matched: HashSet<PathBuf> =
+                present.iter().map(|entry| entry.path.clone()).collect();
+            missing_on_disk.extend(present);
+            for path in scan.untracked {
+                if matched.contains(&path) {
+                    continue;
+                }
+                untracked.push((release, folder.clone(), path));
+            }
+            if let Some(extra) = scan.extra_copies {
+                extra_copies.push((release, extra));
+            }
+        }
+        (report, missing_on_disk, untracked, extra_copies)
+    })
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: format!("the library scan stopped: {error}"),
+    })?;
+    let (report, missing_on_disk, untracked, extra_copies) = result;
+    let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
+    Ok(HealthDto {
+        summary: HealthSummaryDto {
+            filed: u32::try_from(report.filed).unwrap_or(u32::MAX),
+            agree: u32::try_from(report.agree).unwrap_or(u32::MAX),
+            name_wrong: count(AuditClass::NameWrong),
+            title_wrong: count(AuditClass::TitleWrong),
+            tag_wrong: count(AuditClass::TagWrong),
+            no_title_tag: count(AuditClass::NoTitleTag),
+            disagree: count(AuditClass::Disagree),
+            missing_file: count(AuditClass::MissingFile),
+            unreadable: count(AuditClass::Unreadable),
+        },
+        rows: report
+            .rows
+            .into_iter()
+            .map(|row| HealthRowDto {
+                release: u32::try_from(row.release.0).unwrap_or(u32::MAX),
+                artist: row.artist,
+                album: row.album,
+                position: row.position,
+                stored: row.stored,
+                tag_title: row.tag_title,
+                tag_track: row.tag_track,
+                file: row.file,
+                path: row.path,
+                class: row.class.key().to_owned(),
+            })
+            .collect(),
+        missing_on_disk: missing_on_disk
+            .into_iter()
+            .map(|entry| MissingOnDiskDto {
+                release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
+                position: entry.position,
+                title: entry.title,
+                path: entry.path.to_string_lossy().into_owned(),
+            })
+            .collect(),
+        untracked: untracked
+            .into_iter()
+            .map(|(release, folder, path)| UntrackedDto {
+                release: u32::try_from(release.0).unwrap_or(u32::MAX),
+                folder: folder.to_string_lossy().into_owned(),
+                path: path.to_string_lossy().into_owned(),
+            })
+            .collect(),
+        extra_copies: extra_copies
+            .into_iter()
+            .map(|(release, extra)| ExtraCopyDto {
+                release: u32::try_from(release.0).unwrap_or(u32::MAX),
+                folder: extra.folder.to_string_lossy().into_owned(),
+                indexed: u32::try_from(extra.indexed).unwrap_or(u32::MAX),
+                on_disk: u32::try_from(extra.on_disk).unwrap_or(u32::MAX),
+                untracked: u32::try_from(extra.untracked).unwrap_or(u32::MAX),
+            })
+            .collect(),
+    })
+}
+
+/// Renames a filed track's file to its title and repoints the store.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn rename_track(
+    app: State<'_, App>,
+    release: u32,
+    position: String,
+) -> Result<String, CommandError> {
+    app.rename_filed_track(ReleaseId(i64::from(release)), Position(position))
+        .await
+        .map_err(|error| local_error(&error))
+}
+
+/// Writes the release's title and track number into a filed file.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn write_track_tags(
+    app: State<'_, App>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    app.write_track_tags(ReleaseId(i64::from(release)), Position(position))
+        .await
+        .map_err(|error| local_error(&error))
+}
+
+/// Deletes a library file no track points at.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn delete_untracked(
+    app: State<'_, App>,
+    path: String,
+) -> Result<(), CommandError> {
+    app.delete_untracked(PathBuf::from(path))
+        .await
+        .map_err(|error| local_error(&error))
 }
 
 /// Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
@@ -114,22 +270,28 @@ pub(super) async fn file_local_file(
     let release_id = ReleaseId(i64::from(release));
     app.file_local_file(release_id, Position(position), PathBuf::from(path))
         .await
-        .map_err(|error| match error {
-            LocalFileError::UnknownRelease(_)
-            | LocalFileError::UnknownTrack(_)
-            | LocalFileError::AlreadyFiled(_)
-            | LocalFileError::OutsideLibrary
-            | LocalFileError::NoFile(_)
-            | LocalFileError::NoFolders => CommandError::Invalid {
-                message: error.to_string(),
-            },
-            LocalFileError::Tag { .. }
-            | LocalFileError::Refused(_)
-            | LocalFileError::Store(_)
-            | LocalFileError::Blocking(_) => CommandError::Internal {
-                message: error.to_string(),
-            },
-        })
+        .map_err(|error| local_error(&error))
+}
+
+fn local_error(error: &LocalFileError) -> CommandError {
+    match error {
+        LocalFileError::UnknownRelease(_)
+        | LocalFileError::UnknownTrack(_)
+        | LocalFileError::AlreadyFiled(_)
+        | LocalFileError::NotFiled(_)
+        | LocalFileError::Referenced
+        | LocalFileError::OutsideLibrary
+        | LocalFileError::NoFile(_)
+        | LocalFileError::NoFolders => CommandError::Invalid {
+            message: error.to_string(),
+        },
+        LocalFileError::Tag { .. }
+        | LocalFileError::Refused(_)
+        | LocalFileError::Store(_)
+        | LocalFileError::Blocking(_) => CommandError::Internal {
+            message: error.to_string(),
+        },
+    }
 }
 
 /// Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
@@ -154,6 +316,68 @@ pub(super) struct MissingOnDiskDto {
     pub position: String,
     pub title: String,
     pub path: String,
+}
+
+/// The library audit's summary, one count per class.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HealthSummaryDto {
+    pub filed: u32,
+    pub agree: u32,
+    pub name_wrong: u32,
+    pub title_wrong: u32,
+    pub tag_wrong: u32,
+    pub no_title_tag: u32,
+    pub disagree: u32,
+    pub missing_file: u32,
+    pub unreadable: u32,
+}
+
+/// One file the three-way audit could not call `agree`.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HealthRowDto {
+    pub release: u32,
+    pub artist: String,
+    pub album: String,
+    pub position: String,
+    pub stored: String,
+    pub tag_title: Option<String>,
+    pub tag_track: Option<String>,
+    pub file: String,
+    pub path: String,
+    pub class: String,
+}
+
+/// A file on disk with no track row and no missing track it names.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UntrackedDto {
+    pub release: u32,
+    pub folder: String,
+    pub path: String,
+}
+
+/// A folder holding materially more files than the index knows.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ExtraCopyDto {
+    pub release: u32,
+    pub folder: String,
+    pub indexed: u32,
+    pub on_disk: u32,
+    pub untracked: u32,
+}
+
+/// Everything one health scan found.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct HealthDto {
+    pub summary: HealthSummaryDto,
+    pub rows: Vec<HealthRowDto>,
+    pub missing_on_disk: Vec<MissingOnDiskDto>,
+    pub untracked: Vec<UntrackedDto>,
+    pub extra_copies: Vec<ExtraCopyDto>,
 }
 
 /// What a dry run or an apply did, so the page can say it without opening the report.
