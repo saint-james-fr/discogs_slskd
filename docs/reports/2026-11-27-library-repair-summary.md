@@ -24,60 +24,65 @@ The three true permutations were confirmed by independent evidence:
   had swapped the store titles by Discogs order.
 - **Sugarhill Gang — Rapper's Delight**: long/short versions swapped between positions A and B.
 
-## Result (audit of the same 6,597 files)
+## Result (same library, after the listening review)
 
-The first post-repair audit counted 1,089 `name_wrong`, but most were an **audit false positive**: its file-name
-comparison used `library_stem`, which strips trailing number words ("Climax V 1.1" → "climax v", "Majestic 12" →
-"majestic"), so a file whose name is *exactly* the title was reported as wrong. The audit now also compares the
-unmodified stem, and the real numbers are:
+The first audits inflated `name_wrong` twice: `library_stem` strips trailing number words ("Climax V 1.1") and the
+old matcher missed a title prefix. Both are fixed, and the review then settled what names could not.
 
 | class | before | after |
 |---|---|---|
-| agree | 5,007 | **6,055** |
-| name_wrong | 1,487 | **451** |
+| agree | 5,007 | **6,254** (98.8 %) |
+| name_wrong | 1,487 | **0** |
 | title_wrong | 8 | **0** |
 | tag_wrong | 2 | **0** |
-| no_title_tag | 5 | **3** |
-| disagree | 7 | 7 |
-| missing_file | 50 | 50 |
+| no_title_tag | 5 | **0** |
+| disagree | 7 | **0** |
+| missing_file | 50 | **47** |
 | unreadable | 31 | 31 |
 
-Applied (recorded in `library_repairs` in the store): **4,414 path assignments**, **4,375 + 37 file renames**,
-**57 tag writes**, **6 title fixes**. Rekordbox received 4,412 file-path/title updates.
+6,332 filed files remain (250 were deleted with their tracks). The corpus's filed-path ratchet went from **488 to
+11** exceptions.
 
-A third pass reconciled the **partial folders** (`library_reconcile`): 24 releases, **37 files moved to the track
-whose name they carry**, **23 tracks cleared** because their file belonged elsewhere, 37 tags and 37 Rekordbox rows.
-A fourth pass renamed the 33 files the stricter name test could now place (Blaze's *Direct mix one* → *Directions
-(Direct Mix One)*, a War reprise and similar), with 33 Rekordbox rows.
-The aligner now sees every track of a release, including one without a file, which is what makes a file findable
-when its title sits on the missing track (Boo Williams: *Tree Of Life* moved from B1 to B2). Thirty releases were
-**skipped on purpose**: a move there would overwrite a file nobody else claims, so they are in the review list.
+Applied, all in the store's `library_repairs` table:
 
-The corpus's filed-path ratchet went from 488 to **420** exceptions (68 fixed, no new failure); the numeric-title
-and title-suffix matcher holes are fixed (`2 A.M.`, `8_OP`, `Direct mix one` against *Directions (Direct Mix One)*).
+- **4,414 path assignments**, **4,445 file renames**, **261 tag writes**, **6 title fixes** and 4,445 Rekordbox
+  path/title rows from the automatic passes.
+- **464 listening-review decisions** (211 `assign`, 253 `not-release`): 204 files moved to the track the reviewer
+  heard, 275 tracks cleared, 204 tags written, 204 Rekordbox rows; 6 stale paths remapped through their position.
+- **250 files deleted** (7.9 GB) whose tracks the review marked not-on-release, except the two "keep it" notes and
+  the 2000 Black part-2 file (moved to *2000 Black: Good Good 2*, where it belongs), plus 3 duplicate files and 6
+  emptied folders. 223 Rekordbox rows removed, `PRAGMA integrity_check` ok.
+- Three corrupted tracklists rebuilt from Discogs: Return To Forever 12 → 6 tracks, Discomatin Edits 01 8 → 4, Jay
+  Player 3 → 2, each with its duplicate files removed.
+- Final title/name fixes: Theo Parrish duplicate removed, Gemini's unknown track titled *Unknown*, Reggie Dokes'
+  AIFF tags written, Discomatin's ampersand title, Hometown filed.
 
-## What is left (needs ears, not a script)
+The heuristic the review proves is now in the tool: `library_reconcile --allow-orphans`. On the pre-review state the
+same reconciliation proposed **0 moves** and skipped 30 releases; with the flag it proposes **85 moves and 94
+clears** — 85 of the 108 position moves the review made by hand. The remaining 23 needed ears (names unrelated) or
+hit the 4 releases whose decisions conflict.
 
-- **451 names across 148 releases** where the file name genuinely does not carry the stored title — e.g. Boo
-  Williams' folder names *Tree Of Life* while Discogs says *Teckno Drome*, Capricorn's *20 Hz (Extended)* against
-  *Didn't I*. Many are positions inside a partial folder whose other file would be orphaned; some are different
-  mixes. The full list with three-way evidence is `2026-11-27-library-audit-final4.jsonl`.
-- **A listening review** of those 458 rows (451 mismatches + 7 disagreements): open
-  `2026-11-27-manual-review.html`, pick the track each file actually is by ear, export the JSON and hand it back. The
-  page is standalone (no server): it embeds the release's Discogs tracklist, the Discogs link, the current position,
-  the tags, an audio attempt for the local file, and keeps decisions in `localStorage`. `keep` / `unknown` /
-  `not-release` are also recorded. The agent applies the exported JSON (move, tags, `Title.ext` name, Rekordbox).
-- **7 disagreements** and the 420 corpus exceptions (mostly the same rows).
-- **50 missing files** and **31 unreadable ones** (a sample-pack WAV folder under The Buggles), untouched.
-- Next automatic step, if wanted: fetch Discogs durations for the remaining releases with no stored duration and
-  resolve the leftover file↔title pairs by length (±5 s, unique). The fetcher is built (`library_durations`), but
-  Discogs has **no durations** for these vinyl releases (checked on Boo Williams, Blaze, Capricorn), so the listening
-  review is the honest path for most of them.
+## What is left
+
+- **47 missing files**: tracks whose file is gone (the store knows the path, disk does not). They need a re-download,
+  not a metadata fix. The 253 deleted files are not in this count: those tracks are intentionally missing.
+- **31 unreadable files**: a sample-pack WAV folder under The Buggles; untouched.
+- **4 releases whose review decisions conflict** (two files assigned to one track): Usability Now, Steve Reich,
+  Open Sky Unit, Pharoah Sanders. They are listed in `2026-11-27-decisions-report.md`; one more listening pass or a
+  tracklist refresh settles them.
+- **Steve Reich — Music For 18 Musicians** is a different edition: the folder is a 13-section CD, the store a 2-side
+  vinyl; side B is unfiled and marked missing.
+- **Extra unfiled duplicates** still on disk in a few folders (e.g. the pre-repair names next to the repaired ones
+  in Usability Now); they are not in the store, so the audit cannot see them. A folder scan for audio files that are
+  not filed (`library_unfiled`, next tool) would list and match them.
+- **Tracklist duplication** is a real class (Return To Forever, Discomatin, Jay Player all had it): comparing the
+  store's track count to Discogs would flag it before a repair pass, not after.
 
 ## Backups
 
-- Store, before each pass: `…/com.darksoulseek.rebuild/app.db.bak-library-repair-1795772679` and
-  `…-1795776454` (with their `-wal`/`-shm`).
-- Rekordbox, before each attempt: `~/code/backups/rekordbox-20261127-111108`, `…-112134`, `…-115019`.
-- Every rename is in `2026-11-27-library-repair-plan.jsonl` / `…-plan-after.jsonl` (old path → new path), and every
-  operation is in the store's `library_repairs` table with its release, position, old and new value.
+- Store: `app.db.bak-library-repair-*`, `…-decisions-1795792058`, `…-tracklists-1795793376`, `…-finalfix-*`
+  (with their `-wal`/`-shm`).
+- Rekordbox: `~/code/backups/rekordbox-20261127-*`, including `…-delete-20261127-162301` and `…-dedupe-*`.
+- Every file moved or deleted is in `2026-11-27-library-repair-plan*.jsonl`, `2026-11-27-decisions-plan.jsonl` and
+  `2026-11-27-deleted-files.jsonl`; every store operation is in `library_repairs` with its release, position, old and
+  new value.
