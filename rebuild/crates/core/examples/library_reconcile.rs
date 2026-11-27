@@ -95,7 +95,7 @@ struct RekordboxRow {
 
 fn main() -> Result<(), BoxError> {
     let args = Args::parse()?;
-    let plans = plan(&read_align(&args.align)?);
+    let plans = plan(&read_align(&args.align)?, args.allow_orphans);
     let total: usize = plans
         .iter()
         .map(|plan| plan.moves.len() + plan.clears.len() + plan.tags.len())
@@ -127,7 +127,7 @@ fn read_align(path: &Path) -> Result<Vec<AlignRow>, BoxError> {
     Ok(rows)
 }
 
-fn plan(align: &[AlignRow]) -> Vec<ReleasePlan> {
+fn plan(align: &[AlignRow], allow_orphans: bool) -> Vec<ReleasePlan> {
     let mut out = Vec::new();
     for release in align {
         // The file a track's name names, when that is not the file it is filed under.
@@ -148,6 +148,12 @@ fn plan(align: &[AlignRow]) -> Vec<ReleasePlan> {
         let target_for_track: BTreeMap<&str, &str> = target_of_file
             .iter()
             .map(|(file, (position, _))| (position.as_str(), file.as_str()))
+            .collect();
+        let owner_of_file: BTreeMap<&str, &AlignLine> = release
+            .lines
+            .iter()
+            .filter(|line| !line.current_path.is_empty())
+            .map(|line| (line.current_path.as_str(), line))
             .collect();
         let mut claimed: BTreeSet<PathBuf> = BTreeSet::new();
         let mut final_names: BTreeMap<String, String> = BTreeMap::new();
@@ -211,12 +217,21 @@ fn plan(align: &[AlignRow]) -> Vec<ReleasePlan> {
             .map(|mov| mov.from.clone())
             .collect();
         if !orphans.is_empty() {
-            for orphan in orphans {
-                plan.skips.push(format!("would orphan {orphan}"));
+            if allow_orphans {
+                // The move is right and the displaced file belongs to no other title: unfile it and keep going.
+                for orphan in &orphans {
+                    if let Some(owner) = owner_of_file.get(orphan.as_str()) {
+                        plan.clears.push(owner.position.clone());
+                    }
+                }
+            } else {
+                for orphan in orphans {
+                    plan.skips.push(format!("would orphan {orphan}"));
+                }
+                plan.moves.clear();
+                plan.clears.clear();
+                plan.tags.clear();
             }
-            plan.moves.clear();
-            plan.clears.clear();
-            plan.tags.clear();
         }
         if !plan.moves.is_empty() || !plan.clears.is_empty() || !plan.skips.is_empty() {
             out.push(plan);
@@ -499,6 +514,7 @@ struct Args {
     plan: PathBuf,
     rekordbox_plan: PathBuf,
     report: PathBuf,
+    allow_orphans: bool,
     execute: bool,
     confirm: bool,
 }
@@ -511,6 +527,7 @@ impl Args {
         let mut plan = PathBuf::from("/tmp/reconcile-plan.jsonl");
         let mut rekordbox_plan = PathBuf::from("/tmp/reconcile-rekordbox.jsonl");
         let mut report = PathBuf::from("/tmp/reconcile-report.md");
+        let mut allow_orphans = false;
         let mut execute = false;
         let mut confirm = false;
         let mut index = 0;
@@ -541,6 +558,7 @@ impl Args {
                     index += 1;
                     report = PathBuf::from(value(index)?);
                 }
+                "--allow-orphans" => allow_orphans = true,
                 "--execute" => execute = true,
                 "--confirm" => confirm = true,
                 other => return Err(format!("unknown argument {other}").into()),
@@ -553,6 +571,7 @@ impl Args {
             plan,
             rekordbox_plan,
             report,
+            allow_orphans,
             execute,
             confirm,
         })
