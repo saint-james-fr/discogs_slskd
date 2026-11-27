@@ -133,14 +133,20 @@ The same knowledge now lives in the app, not only in these reports:
 - **Write tag** (tag wrong / no title tag) writes the release's title and track number with the tag writer.
 - **File it** (file on disk for a missing track) tags the file and files it through `Input::LocalFileFiled`.
 - **Delete** (file no track points at) removes it through `LibraryFs::remove_file`, refusing any path a track still
-  references.
+  references, and appends the path to **`library-deletes.tsv`** in the app data directory (beside the rename log), so
+  Rekordbox or any other database can drop the same path afterwards. The page shows the log path next to the list.
+- **Check tracklist** (on a folder holding more than the index knows) fetches the linked Discogs pressing and compares
+  counts, positions and titles. **Refresh tracklist** makes Discogs authoritative: `Input::TracklistReplaced` carries
+  each filed file to the new position by title, then drops the rows Discogs no longer lists — the 12-vs-6 corruption
+  becomes 6, with the files kept. A normal sync (`ReleaseFetched`) also carries files by title now, but stays
+  conservative and keeps a filed row Discogs does not list (a possible bonus track).
 - `title_wrong`, `disagree` and `unreadable` are shown with their evidence and left manual: the store title is the
   odd one out, or the file cannot be read, and guessing either would be worse than showing it.
 
 Covered by fixtures: the domain decision table (`a_rename_only_changes_the_filed_path`,
-`a_local_file_filing_marks_the_track`), the audit class tests and the scan fixture
-(`a_missing_track_appears_only_when_its_file_is_on_disk`), the `HealthPage` UI tests (rename, write tag, file it,
-delete), and the Settings “File it” test.
+`a_local_file_filing_marks_the_track`, `a_tracklist_refresh_carries_a_filed_file_to_its_new_position`), the audit
+class tests and the scan fixture (`a_missing_track_appears_only_when_its_file_is_on_disk`), the delete-log tests, the
+`HealthPage` UI tests (rename, write tag, file it, delete, check/refresh tracklist), and the Settings “File it” test.
 
 ## Backups
 
