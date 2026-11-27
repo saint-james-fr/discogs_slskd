@@ -46,8 +46,6 @@ struct Export {
 struct Decision {
     release: i64,
     discogs: Option<i64>,
-    artist: String,
-    album: String,
     path: String,
     #[serde(rename = "decision")]
     verdict: String,
@@ -74,8 +72,6 @@ struct Move {
     file: String,
     /// Its new name.
     to: String,
-    /// The file that was on the target track, swapped onto the file's old track.
-    swap: Option<(String, String)>,
 }
 
 #[derive(Debug, Serialize)]
@@ -133,11 +129,18 @@ fn plan(store: &Path, decisions: &[Decision]) -> Result<Vec<ReleasePlan>, BoxErr
     let mut out = Vec::new();
     for (release, rows) in by_release {
         let tracks = tracks_of(&conn, release)?;
+        let (artist, album): (String, String) = conn
+            .query_row(
+                "SELECT artist, title FROM releases WHERE id = ?1",
+                [release],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap_or_default();
         let mut plan = ReleasePlan {
             release,
             discogs: rows[0].discogs,
-            artist: rows[0].artist.clone(),
-            album: rows[0].album.clone(),
+            artist,
+            album,
             moves: Vec::new(),
             clears: Vec::new(),
             tags: Vec::new(),
@@ -218,7 +221,6 @@ fn plan(store: &Path, decisions: &[Decision]) -> Result<Vec<ReleasePlan>, BoxErr
                                 title: target.title.clone(),
                                 file: row.path.clone(),
                                 to: to.clone(),
-                                swap: None,
                             });
                         }
                         plan.tags.push(TagWrite {
@@ -228,25 +230,15 @@ fn plan(store: &Path, decisions: &[Decision]) -> Result<Vec<ReleasePlan>, BoxErr
                         });
                         continue;
                     }
-                    if !target.filed.is_empty() && !moved.contains(target.filed.as_str()) {
-                        // The displaced file goes to the track that lost the assigned file.
-                        plan.moves.push(Move {
-                            position: target.position.clone(),
-                            title: target.title.clone(),
-                            file: row.path.clone(),
-                            to: to.clone(),
-                            swap: Some((owner.position.clone(), target.filed.clone())),
-                        });
-                    } else {
-                        plan.moves.push(Move {
-                            position: target.position.clone(),
-                            title: target.title.clone(),
-                            file: row.path.clone(),
-                            to: to.clone(),
-                            swap: None,
-                        });
-                        plan.clears.push(owner.position.clone());
-                    }
+                    // The file takes the target; whatever was there is unfiled unless its own decision moves it.
+                    // The track the file leaves is cleared unless another decision makes it a target too.
+                    plan.moves.push(Move {
+                        position: target.position.clone(),
+                        title: target.title.clone(),
+                        file: row.path.clone(),
+                        to: to.clone(),
+                    });
+                    plan.clears.push(owner.position.clone());
                     plan.tags.push(TagWrite {
                         position: target.position.clone(),
                         path: to,
@@ -319,18 +311,13 @@ fn name(path: &str) -> String {
 
 fn summarise(plans: &[ReleasePlan], decisions: usize) -> String {
     let moves = plans.iter().map(|plan| plan.moves.len()).sum::<usize>();
-    let swaps = plans
-        .iter()
-        .flat_map(|plan| &plan.moves)
-        .filter(|mov| mov.swap.is_some())
-        .count();
     let clears = plans.iter().map(|plan| plan.clears.len()).sum::<usize>();
     let skips = plans.iter().map(|plan| plan.skips.len()).sum::<usize>();
     let mut out = String::new();
     let _ = writeln!(out, "# Listening-review decisions\n");
     let _ = writeln!(
         out,
-        "{decisions} decision(s), {} release(s) affected: {moves} file move(s) ({swaps} with a swap), \
+        "{decisions} decision(s), {} release(s) affected: {moves} file move(s), \
          {clears} track(s) cleared, {skips} skipped.\n",
         plans.len()
     );
@@ -352,9 +339,6 @@ fn summarise(plans: &[ReleasePlan], decisions: usize) -> String {
                 name(&mov.file),
                 name(&mov.to)
             );
-            if let Some((owner, displaced)) = &mov.swap {
-                let _ = writeln!(out, "  - swapped {owner} ← {}", name(displaced));
-            }
         }
         for clear in &plan.clears {
             let _ = writeln!(out, "- {clear}: cleared");
@@ -419,17 +403,6 @@ fn apply(args: &Args, plans: &[ReleasePlan]) -> Result<(), BoxError> {
                 .ok()
                 .flatten();
             ids.insert(mov.file.as_str(), id);
-            if let Some((_, displaced)) = &mov.swap {
-                let id: Option<i64> = conn
-                    .query_row(
-                        "SELECT filed_file_id FROM tracks WHERE release_id = ?1 AND filed_path = ?2",
-                        rusqlite::params![plan.release, displaced],
-                        |row| row.get(0),
-                    )
-                    .ok()
-                    .flatten();
-                ids.insert(displaced.as_str(), id);
-            }
         }
         let mut release_failed = false;
         for mov in &plan.moves {
@@ -437,15 +410,6 @@ fn apply(args: &Args, plans: &[ReleasePlan]) -> Result<(), BoxError> {
                 failures.push(format!(
                     "{}: no filed_file_id for {}",
                     mov.position, mov.file
-                ));
-                release_failed = true;
-            }
-            if let Some((_, displaced)) = &mov.swap
-                && id_is_missing(&ids, displaced)
-            {
-                failures.push(format!(
-                    "{}: no filed_file_id for {displaced}",
-                    mov.position
                 ));
                 release_failed = true;
             }
@@ -493,33 +457,6 @@ fn apply(args: &Args, plans: &[ReleasePlan]) -> Result<(), BoxError> {
                 Some(&mov.file),
                 Some(&mov.to),
             )?;
-            if let Some((owner, displaced)) = &mov.swap {
-                let Some(displaced_id) = ids.get(displaced.as_str()).copied().flatten() else {
-                    failures.push(format!("{owner}: no id for the swapped {displaced}"));
-                    continue;
-                };
-                let changed = conn
-                    .execute(
-                        "UPDATE tracks SET filed_path = ?1, filed_file_id = ?2, outcome = 'filed'
-                         WHERE release_id = ?3 AND position = ?4",
-                        rusqlite::params![displaced, displaced_id, plan.release, owner],
-                    )
-                    .unwrap_or(0);
-                if changed == 1 {
-                    audit(
-                        &conn,
-                        now,
-                        "decision-swap",
-                        plan.release,
-                        owner,
-                        None,
-                        Some(displaced),
-                        Some(displaced),
-                    )?;
-                } else {
-                    failures.push(format!("swap {owner}: {changed} row(s)"));
-                }
-            }
             done += 1;
         }
         for position in &plan.clears {
