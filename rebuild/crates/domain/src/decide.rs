@@ -17,7 +17,8 @@ use crate::values::{DiscogsId, Position};
 pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision, Rejected> {
     let decision = match input {
         Input::ReleaseListed(listed) => list(release, &listed),
-        Input::ReleaseFetched(fetched) => fetch(release, &fetched),
+        Input::ReleaseFetched(fetched) => fetch(release, &fetched, true),
+        Input::TracklistReplaced(fetched) => fetch(release, &fetched, false),
         Input::SetTrackWanted { position, wanted } => {
             set_track_wanted(release, &position, wanted, ctx)
         }
@@ -174,7 +175,11 @@ fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected>
 /// Discogs is the source of truth for metadata and the tracklist. Intent and outcome of known tracks are kept;
 /// a track Discogs dropped is removed unless it is filed or still transferring. On the first fetch every track is
 /// new, so every track is wanted (P5).
-fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Rejected> {
+fn fetch(
+    release: &Release,
+    fetched: &FetchedRelease,
+    keep_unlisted: bool,
+) -> Result<Decision, Rejected> {
     check_discogs(release, fetched.discogs)?;
     check_tracklist(fetched)?;
 
@@ -184,6 +189,7 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
     next.tracklist_fetched = true;
 
     let mut added = Vec::new();
+    let mut borrowed: Vec<Position> = Vec::new();
     let mut tracks = Vec::with_capacity(fetched.tracks.len());
     for incoming in &fetched.tracks {
         if let Some(existing) = release.track(&incoming.position) {
@@ -192,19 +198,63 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
                 duration: incoming.duration,
                 ..existing.clone()
             });
-        } else {
+            continue;
+        }
+        // A refresh may renumber the positions (a bad import wrote 1..12, Discogs lists A1..B3). The file is still
+        // the same recording: carry the old row's outcome when the title matches.
+        let title = crate::search::normalize_for_match(&incoming.title);
+        let matched = release
+            .tracks
+            .iter()
+            .filter(|old| !borrowed.contains(&old.position))
+            .filter(|old| {
+                !fetched
+                    .tracks
+                    .iter()
+                    .any(|other| other.position == old.position)
+            })
+            .find(|old| {
+                crate::search::normalize_for_match(&old.title) == title && old.outcome.is_filed()
+            })
+            .or_else(|| {
+                release
+                    .tracks
+                    .iter()
+                    .filter(|old| !borrowed.contains(&old.position))
+                    .filter(|old| {
+                        !fetched
+                            .tracks
+                            .iter()
+                            .any(|other| other.position == old.position)
+                    })
+                    .find(|old| crate::search::normalize_for_match(&old.title) == title)
+            });
+        if let Some(old) = matched {
+            borrowed.push(old.position.clone());
             added.push(incoming.position.clone());
             tracks.push(Track {
                 position: incoming.position.clone(),
                 title: incoming.title.clone(),
                 duration: incoming.duration,
-                wanted: true,
-                outcome: TrackOutcome::Missing,
-                query_memory: None,
+                wanted: old.wanted,
+                outcome: old.outcome.clone(),
+                query_memory: old.query_memory.clone(),
                 hunt: None,
                 retry: None,
             });
+            continue;
         }
+        added.push(incoming.position.clone());
+        tracks.push(Track {
+            position: incoming.position.clone(),
+            title: incoming.title.clone(),
+            duration: incoming.duration,
+            wanted: true,
+            outcome: TrackOutcome::Missing,
+            query_memory: None,
+            hunt: None,
+            retry: None,
+        });
     }
 
     let mut removed = Vec::new();
@@ -216,11 +266,15 @@ fn fetch(release: &Release, fetched: &FetchedRelease) -> Result<Decision, Reject
         {
             continue;
         }
+        if borrowed.contains(&track.position) {
+            removed.push(track.position.clone());
+            continue;
+        }
         let transferring = release
             .active_transfers_for(&track.position)
             .next()
             .is_some();
-        if track.outcome.is_filed() || transferring {
+        if keep_unlisted && (track.outcome.is_filed() || transferring) {
             tracks.push(track.clone());
         } else {
             removed.push(track.position.clone());

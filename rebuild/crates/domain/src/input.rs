@@ -9,6 +9,9 @@ use crate::values::{DiscogsId, FileId, PeerName, Position, Timestamp, TransferId
 pub enum Input {
     ReleaseListed(Box<ListedRelease>),
     ReleaseFetched(Box<FetchedRelease>),
+    /// The user asked the health page to make Discogs' tracklist authoritative: files are carried to their new
+    /// positions by title, then rows Discogs no longer lists are dropped (a refresh, not a sync).
+    TracklistReplaced(Box<FetchedRelease>),
     SetTrackWanted {
         position: Position,
         wanted: bool,

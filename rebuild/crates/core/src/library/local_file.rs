@@ -4,7 +4,7 @@
 //! makes such a pairing true: tag the file from the release's Discogs data, then file it through the release state.
 //! Nothing is moved — the file is already in the release's folder — and the release handler remains the only writer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domain::{Input, Position, ReleaseId};
 
@@ -33,6 +33,8 @@ pub enum LocalFileError {
     NotFiled(Position),
     #[error("the file is still referenced by a track")]
     Referenced,
+    #[error("logging the deletion to {}: {error}", path.display())]
+    Log { path: PathBuf, error: String },
     #[error("tagging {path}: {error}")]
     Tag { path: String, error: String },
     #[error("the filing was refused: {0}")]
@@ -210,8 +212,9 @@ impl App {
         Ok(())
     }
 
-    /// Deletes a file in the library that no track points at (the scan's untracked list).
-    pub async fn delete_untracked(&self, path: PathBuf) -> Result<(), LocalFileError> {
+    /// Deletes a file in the library that no track points at (the scan's untracked list), logging it for the apps
+    /// holding the old path.
+    pub async fn delete_untracked(&self, path: PathBuf, log: &Path) -> Result<(), LocalFileError> {
         let (folders, filed) = self
             .read(move |conn| {
                 let folders = read_settings(conn)?.folders;
@@ -237,6 +240,16 @@ impl App {
                 path: path.display().to_string(),
                 error: error.to_string(),
             })?;
+        let now = self.clock().now().0;
+        crate::library::delete_log::append(
+            log,
+            &[crate::library::delete_log::DeleteRow { at: now, path }],
+            0,
+        )
+        .map_err(|error| LocalFileError::Log {
+            path: log.to_path_buf(),
+            error: error.to_string(),
+        })?;
         Ok(())
     }
 }

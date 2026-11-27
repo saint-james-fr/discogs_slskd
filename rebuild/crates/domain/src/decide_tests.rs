@@ -133,6 +133,9 @@ fn table_test_for(input: &Input) -> fn() {
         Input::TrackFiled { .. } => crate::acquire::tests::filing_marks_the_track,
         Input::LocalFileFiled { .. } => crate::acquire::tests::a_local_file_filing_marks_the_track,
         Input::TrackRepathed { .. } => crate::acquire::tests::a_rename_only_changes_the_filed_path,
+        Input::TracklistReplaced { .. } => {
+            a_tracklist_refresh_carries_a_filed_file_to_its_new_position
+        }
     }
 }
 
@@ -202,10 +205,68 @@ fn every_input_variant_has_a_table_test() {
             position: "1".into(),
             path: "/music/library/Artist - Album/New Name.flac".into(),
         },
+        Input::TracklistReplaced(Box::new(fetched(&["A1"]))),
     ];
     for input in &inputs {
         table_test_for(input)();
     }
+}
+
+#[test]
+fn a_tracklist_refresh_carries_a_filed_file_to_its_new_position() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .discogs(DiscogsId(42))
+        .tracks(&["1", "2"])
+        .track_title("1", "The Musician")
+        .track_title("2", "Hello Again")
+        .filed("1", FileId(7))
+        .build()
+        .unwrap();
+    let fetched = FetchedRelease {
+        discogs: DiscogsId(42),
+        master_id: None,
+        catalog: catalog("Musicmagic"),
+        tracks: vec![
+            FetchedTrack {
+                position: "A1".into(),
+                title: "The Musician".into(),
+                duration: None,
+            },
+            FetchedTrack {
+                position: "A2".into(),
+                title: "Hello Again".into(),
+                duration: None,
+            },
+        ],
+    };
+    let decision = decide(
+        &release,
+        Input::TracklistReplaced(Box::new(fetched)),
+        &now_ctx(),
+    )
+    .unwrap();
+    let positions: Vec<String> = decision
+        .release
+        .tracks
+        .iter()
+        .map(|track| track.position.0.clone())
+        .collect();
+    assert_eq!(positions, ["A1", "A2"]);
+    let a1 = decision.release.track(&Position("A1".into())).unwrap();
+    match &a1.outcome {
+        TrackOutcome::Filed { file, path } => {
+            assert_eq!(*file, FileId(7));
+            assert_eq!(path, "/library/Album/1.flac");
+        }
+        TrackOutcome::Missing => panic!("the file must follow the title"),
+    }
+    assert_eq!(
+        decision.history.first(),
+        Some(&History::TracklistFetched {
+            added: vec!["A1".into(), "A2".into()],
+            removed: vec!["1".into(), "2".into()],
+        })
+    );
 }
 
 #[test]

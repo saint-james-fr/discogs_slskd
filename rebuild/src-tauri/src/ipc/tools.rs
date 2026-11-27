@@ -2,9 +2,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
+use dss_core::clock::SystemClock;
+use dss_core::collection::{Discogs, HttpDiscogs};
 use dss_core::library::LocalFileError;
 use dss_core::library::audit::{AuditClass, audit_from_disk};
 use dss_core::library::report::missing_but_present;
@@ -12,6 +15,7 @@ use dss_core::library::tools::{
     FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, rename_all,
     scan_folder,
 };
+use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{FileTagWriter, StdLibraryFs};
 use serde::Serialize;
 use specta::Type;
@@ -66,7 +70,11 @@ pub(super) async fn find_duplicates(
 /// Runs the three-way audit and scans every release folder: the diagnosis behind the health page.
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn library_health(app: State<'_, App>) -> Result<HealthDto, CommandError> {
+pub(super) async fn library_health(
+    app: State<'_, App>,
+    handle: AppHandle,
+) -> Result<HealthDto, CommandError> {
+    let delete_log_path = delete_log_path(&handle)?.to_string_lossy().into_owned();
     let (tracks, missing) = app
         .read(|conn| {
             let tracks = filed_tracks(conn)?;
@@ -175,6 +183,7 @@ pub(super) async fn library_health(app: State<'_, App>) -> Result<HealthDto, Com
                 untracked: u32::try_from(extra.untracked).unwrap_or(u32::MAX),
             })
             .collect(),
+        delete_log_path,
     })
 }
 
@@ -209,11 +218,94 @@ pub(super) async fn write_track_tags(
 #[specta::specta]
 pub(super) async fn delete_untracked(
     app: State<'_, App>,
+    handle: AppHandle,
     path: String,
 ) -> Result<(), CommandError> {
-    app.delete_untracked(PathBuf::from(path))
+    let log = delete_log_path(&handle)?;
+    app.delete_untracked(PathBuf::from(path), &log)
         .await
         .map_err(|error| local_error(&error))
+}
+
+/// Fetches the linked Discogs pressing, so the health page can compare or refresh its tracklist.
+async fn fetch_discogs(
+    app: &App,
+    release: ReleaseId,
+) -> Result<domain::FetchedRelease, CommandError> {
+    let discogs = app
+        .discogs_of(release)
+        .await?
+        .ok_or(CommandError::Invalid {
+            message: "this release is not linked to a Discogs pressing".into(),
+        })?;
+    let token = app
+        .discogs_token()
+        .await
+        .map_err(|error| CommandError::Invalid {
+            message: error.to_string(),
+        })?
+        .ok_or(CommandError::Invalid {
+            message: "set a Discogs token first".into(),
+        })?;
+    let client = HttpDiscogs::production(Arc::new(SystemClock)).map_err(|error| {
+        CommandError::Unavailable {
+            message: error.to_string(),
+        }
+    })?;
+    client
+        .release(&token, discogs)
+        .await
+        .map_err(|error| CommandError::Unavailable {
+            message: error.to_string(),
+        })
+}
+
+fn tracklist_error(error: &TracklistError) -> CommandError {
+    match error {
+        TracklistError::UnknownRelease(_) | TracklistError::NotLinked => CommandError::Invalid {
+            message: error.to_string(),
+        },
+        TracklistError::Store(_) | TracklistError::Refused(_) => CommandError::Internal {
+            message: error.to_string(),
+        },
+    }
+}
+
+/// Compares the store's tracklist with the linked Discogs pressing.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn check_tracklist(
+    app: State<'_, App>,
+    release: u32,
+) -> Result<TracklistCheckDto, CommandError> {
+    let release = ReleaseId(i64::from(release));
+    let fetched = fetch_discogs(&app, release).await?;
+    let check = app
+        .check_tracklist(release, &fetched)
+        .await
+        .map_err(|error| tracklist_error(&error))?;
+    Ok(TracklistCheckDto {
+        stored: u32::try_from(check.stored).unwrap_or(u32::MAX),
+        discogs: u32::try_from(check.discogs).unwrap_or(u32::MAX),
+        positions_match: check.positions_match,
+        titles_match: check.titles_match,
+        only_in_store: check.only_in_store,
+        only_on_discogs: check.only_on_discogs,
+    })
+}
+
+/// Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn refresh_tracklist(
+    app: State<'_, App>,
+    release: u32,
+) -> Result<(), CommandError> {
+    let release = ReleaseId(i64::from(release));
+    let fetched = fetch_discogs(&app, release).await?;
+    app.replace_tracklist(release, fetched)
+        .await
+        .map_err(|error| tracklist_error(&error))
 }
 
 /// Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
@@ -286,6 +378,7 @@ fn local_error(error: &LocalFileError) -> CommandError {
             message: error.to_string(),
         },
         LocalFileError::Tag { .. }
+        | LocalFileError::Log { .. }
         | LocalFileError::Refused(_)
         | LocalFileError::Store(_)
         | LocalFileError::Blocking(_) => CommandError::Internal {
@@ -378,6 +471,20 @@ pub(super) struct HealthDto {
     pub missing_on_disk: Vec<MissingOnDiskDto>,
     pub untracked: Vec<UntrackedDto>,
     pub extra_copies: Vec<ExtraCopyDto>,
+    /// Where deletions are logged, so another app (Rekordbox) can drop the same paths.
+    pub delete_log_path: String,
+}
+
+/// How the store's tracklist compares to a fresh Discogs one.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TracklistCheckDto {
+    pub stored: u32,
+    pub discogs: u32,
+    pub positions_match: bool,
+    pub titles_match: bool,
+    pub only_in_store: Vec<String>,
+    pub only_on_discogs: Vec<String>,
 }
 
 /// What a dry run or an apply did, so the page can say it without opening the report.
@@ -416,6 +523,14 @@ fn rename_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
         message: error.to_string(),
     })?;
     Ok(data_dir.join(dss_core::library::rename_log::FILE))
+}
+
+/// Where deletions are logged: beside the rename log, append-only.
+fn delete_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
+    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
+        message: error.to_string(),
+    })?;
+    Ok(data_dir.join(dss_core::library::delete_log::FILE))
 }
 
 /// Runs the tag-and-cleanup pass over the real library.

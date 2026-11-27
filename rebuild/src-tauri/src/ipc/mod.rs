@@ -95,6 +95,8 @@ pub fn builder() -> Builder<Wry> {
             tools::file_local_file,
             tools::delete_untracked,
             tools::library_health,
+            tools::check_tracklist,
+            tools::refresh_tracklist,
             tools::rename_track,
             tools::write_track_tags,
             tools::retag_and_rename,

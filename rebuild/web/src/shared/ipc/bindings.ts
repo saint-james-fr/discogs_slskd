@@ -103,6 +103,10 @@ export const commands = {
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
 	/**  Runs the three-way audit and scans every release folder: the diagnosis behind the health page. */
 	libraryHealth: (options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", undefined, options),
+	/**  Compares the store's tracklist with the linked Discogs pressing. */
+	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
+	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
+	refreshTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("refresh_tracklist", { release }, options),
 	/**  Renames a filed track's file to its title and repoints the store. */
 	renameTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("rename_track", { release, position }, options),
 	/**  Writes the release's title and track number into a filed file. */
@@ -449,6 +453,8 @@ export type HealthDto = {
 	missingOnDisk: MissingOnDiskDto[],
 	untracked: UntrackedDto[],
 	extraCopies: ExtraCopyDto[],
+	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
+	deleteLogPath: string,
 };
 
 /**  One file the three-way audit could not call `agree`. */
@@ -863,6 +869,16 @@ export type TrackRow = {
 	nextRetryAt: number | null,
 };
 
+/**  How the store's tracklist compares to a fresh Discogs one. */
+export type TracklistCheckDto = {
+	stored: number,
+	discogs: number,
+	positionsMatch: boolean,
+	titlesMatch: boolean,
+	onlyInStore: string[],
+	onlyOnDiscogs: string[],
+};
+
 export type TransferStateDto = { kind: "requested" } | { kind: "queued_at_peer"; 
 /**  Milliseconds since the Unix epoch. */
 queued_since: number | null; 
@@ -934,6 +950,8 @@ export type MockCommandHandlers = {
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     libraryHealth: () => HealthDto | Promise<HealthDto>,
+    checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
+    refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
@@ -1021,6 +1039,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "library_health": return mockCommandHandler(mockHandlers.libraryHealth, "library_health", args);
+            case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
+            case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);

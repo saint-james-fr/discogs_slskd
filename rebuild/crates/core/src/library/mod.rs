@@ -2,6 +2,7 @@
 
 pub mod audit;
 pub mod cover;
+pub mod delete_log;
 mod disk_guard;
 mod filing;
 mod fs;
@@ -17,6 +18,7 @@ mod tags_writer;
 mod target;
 pub mod tools;
 pub mod track_title;
+pub mod tracklist_check;
 
 pub use disk_guard::{
     DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,
