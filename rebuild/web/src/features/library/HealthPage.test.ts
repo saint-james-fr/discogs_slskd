@@ -45,6 +45,7 @@ const health = () => ({
   missingOnDisk: [{ release: 1, position: "A3", title: "Three", path: "/lib/Album/03 Three.flac" }],
   untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
   extraCopies: [{ release: 1, folder: "/lib/Album", indexed: 3, onDisk: 10, untracked: 7 }],
+  deleteLogPath: "/tmp/library-deletes.tsv",
 });
 
 it("scans, then renames a name and writes a tag", async () => {
@@ -85,4 +86,27 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(deleteUntracked).toHaveBeenCalledWith({ path: "/lib/Album/extra.flac" });
+});
+
+it("checks the tracklist against Discogs and refreshes it", async () => {
+  const libraryHealth = vi.fn(() => health());
+  const checkTracklist = vi.fn(() => ({
+    stored: 12,
+    discogs: 6,
+    positionsMatch: false,
+    titlesMatch: false,
+    onlyInStore: ["1", "3", "5"],
+    onlyOnDiscogs: ["A1", "A2", "A3"],
+  }));
+  const refreshTracklist = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, libraryHealth, checkTracklist, refreshTracklist });
+  await renderApp("/library/health");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Check tracklist" }));
+  expect(await screen.findByText(/Store 12 · Discogs 6/)).toBeTruthy();
+  expect(checkTracklist).toHaveBeenCalledWith({ release: 1 });
+
+  await userEvent.click(screen.getByRole("button", { name: "Refresh tracklist" }));
+  expect(refreshTracklist).toHaveBeenCalledWith({ release: 1 });
 });

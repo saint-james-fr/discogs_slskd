@@ -38,6 +38,13 @@ const remove = useMutation({
   mutationFn: (path: string) => commands.deleteUntracked(path),
   onSuccess: refresh,
 });
+const check = useMutation({
+  mutationFn: (release: number) => commands.checkTracklist(release),
+});
+const refreshTracklist = useMutation({
+  mutationFn: (release: number) => commands.refreshTracklist(release),
+  onSuccess: refresh,
+});
 
 const failure = computed(
   () =>
@@ -157,6 +164,9 @@ const confirmDelete = (path: string) => {
       </ul>
 
       <h2 id="untracked-title">Files no track points at</h2>
+      <p class="note">
+        Deletions are logged to {{ view.deleteLogPath }} so another app can drop the same paths.
+      </p>
       <p v-if="view.untracked.length === 0" class="note">None.</p>
       <ul v-else class="rows" aria-labelledby="untracked-title">
         <li v-for="row in view.untracked" :key="row.path">
@@ -175,8 +185,28 @@ const confirmDelete = (path: string) => {
           <span class="note"
             >{{ row.onDisk }} on disk · {{ row.indexed }} tracked · {{ row.untracked }} untracked</span
           >
+          <UiButton size="sm" :busy="check.isPending.value" @click="check.mutate(row.release)"
+            >Check tracklist</UiButton
+          >
+          <template v-if="check.data.value && check.variables.value === row.release">
+            <span class="note">
+              Store {{ check.data.value.stored }} · Discogs {{ check.data.value.discogs }}
+              <template v-if="!check.data.value.positionsMatch"> · positions differ</template>
+              <template v-if="!check.data.value.titlesMatch"> · titles differ</template>
+            </span>
+            <UiButton
+              v-if="!check.data.value.positionsMatch || !check.data.value.titlesMatch"
+              size="sm"
+              :busy="refreshTracklist.isPending.value"
+              @click="refreshTracklist.mutate(row.release)"
+              >Refresh tracklist</UiButton
+            >
+          </template>
         </li>
       </ul>
+      <p v-if="refreshTracklist.isSuccess.value" role="status">
+        Tracklist refreshed: files followed their titles to the new positions.
+      </p>
     </template>
   </section>
 </template>

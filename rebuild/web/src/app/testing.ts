@@ -224,7 +224,17 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       missingOnDisk: [],
       untracked: [],
       extraCopies: [],
+      deleteLogPath: "/tmp/library-deletes.tsv",
     }),
+    checkTracklist: () => ({
+      stored: 0,
+      discogs: 0,
+      positionsMatch: true,
+      titlesMatch: true,
+      onlyInStore: [],
+      onlyOnDiscogs: [],
+    }),
+    refreshTracklist: () => null,
     findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {
