@@ -1,59 +1,5 @@
 [
   {
-    "discogs": 54307,
-    "path": "Josh Wink - How's The Music/01. Winx - How's The Music.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 54307,
-    "path": "Josh Wink - How's The Music/02. Winx - How's The Music.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 54307,
-    "path": "Josh Wink - How's The Music/04. Winx - How's The Music.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1252793,
-    "path": "Karma - Celebration/06 Suite Syreeta - Piano Intro.mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1309599,
-    "path": "Joe Bataan - Rap-O Clap-O/02. Joe Bataan - Rap-O Clap-O (2013 - Remaster).flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1375965,
-    "path": "Kon & Amir - Off Track Volume Two Queens/05-the fabulous conti family-you've got me goin baby (kon's edit).mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 1853762,
-    "path": "Kip Hanrahan - Vertical's Currency/11 - What Do You Think That Mountain was Once Fire.flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 3830414,
-    "path": "Unlimited Touch - Searching To Find The One/01. Unlimited Touch - Searching to find the one.mp3",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
-    "discogs": 6835485,
-    "path": "John Coltrane - Olé/01 - Chim Chim Cheree (From Walt Disney's ''Mary Poppins'').flac",
-    "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
-    "evidence": "library_audit/golden after the title/name repair"
-  },
-  {
     "discogs": 7259760,
     "path": "Donna Summer - Love To Love You Baby/BV 1.wav",
     "reason": "the stored title does not verify against the filed file (reviewed 2026-11-27)",
