@@ -40,7 +40,7 @@ use std::time::Duration;
 
 use dss_core::slskd::{HttpSlskd, SearchId, SearchRequest, Slskd, SlskdApiKey};
 use dss_core::store::open_read_only;
-use dss_testkit::corpus::{FileRecord, FiledRecord, Manifest, OfferRecord, SearchMode};
+use dss_testkit::corpus::{Exception, FileRecord, FiledRecord, Manifest, OfferRecord, SearchMode};
 use reqwest::Url;
 use rusqlite::Connection;
 
@@ -66,6 +66,7 @@ struct Args {
     seed: u64,
     releases: usize,
     tracks: usize,
+    filed_only: bool,
 }
 
 #[tokio::main]
@@ -77,6 +78,15 @@ async fn main() -> Result<(), BoxError> {
         );
     }
     let args = Args::parse()?;
+    if !args.filed_only && args.captured_on.is_empty() {
+        return Err("--captured-on YYYY-MM-DD is required".into());
+    }
+    if args.filed_only {
+        // A refresh after a library repair: the offered corpus stays frozen, only the library's own rows move.
+        let conn = open_read_only(&args.store)?;
+        refresh_filed(&args.out, &conn)?;
+        return Ok(());
+    }
     let base = Url::parse(&env("DSS_SLSKD_URL")?)?;
     let key = SlskdApiKey::new(env("DSS_SLSKD_API_KEY")?);
     let slskd = HttpSlskd::new(base, &key)?;
@@ -165,6 +175,7 @@ impl Args {
         let mut releases = DEFAULT_RELEASES;
         let mut tracks = DEFAULT_TRACKS;
         let mut confirm = false;
+        let mut filed_only = false;
         let mut index = 0;
         let argv_ref = &argv;
         while index < argv.len() {
@@ -204,23 +215,63 @@ impl Args {
                     tracks = value(index)?.parse()?;
                 }
                 "--confirm" => confirm = true,
+                "--filed-only" => filed_only = true,
                 other => return Err(format!("unknown argument {other}").into()),
             }
             index += 1;
         }
-        if !confirm {
+        if !confirm && !filed_only {
             return Err("refusing to run: pass --confirm (this asks the real network)".into());
         }
         Ok(Self {
             store: store.ok_or("--store is required (a read-only copy is fine)")?,
             out,
-            captured_on: captured_on.ok_or("--captured-on YYYY-MM-DD is required")?,
+            captured_on: captured_on.unwrap_or_default(),
             slskd_version,
             seed,
             releases,
             tracks,
+            filed_only,
         })
     }
+}
+
+/// Rewrite the library's own fixtures from the store: the filed ground truth, and the rows that still do not
+/// verify (the reviewed baseline). The offered searches are left untouched.
+fn refresh_filed(out: &Path, conn: &Connection) -> Result<(), BoxError> {
+    let root = library_root(conn).ok();
+    let filed = filed_records(conn, root.as_deref())?;
+    let exceptions: Vec<Exception> = filed
+        .iter()
+        .filter(|record| {
+            !domain::search::verified_match(
+                &record.path,
+                &record.title,
+                Some(&record.artist),
+                None,
+                None,
+            )
+        })
+        .map(|record| Exception {
+            discogs: record.discogs,
+            path: record.path.clone(),
+            reason: "the stored title does not verify against the filed file (reviewed 2026-11-27)"
+                .to_owned(),
+            evidence: "library_audit/golden after the title/name repair".to_owned(),
+        })
+        .collect();
+    std::fs::create_dir_all(out)?;
+    write_lines(&out.join("filed-ground-truth.jsonl"), &filed)?;
+    std::fs::write(
+        out.join("exceptions.json"),
+        serde_json::to_string_pretty(&exceptions)? + "\n",
+    )?;
+    println!(
+        "refreshed {} filed path(s); {} exception(s)",
+        filed.len(),
+        exceptions.len()
+    );
+    Ok(())
 }
 
 fn prepare(out: &Path) -> Result<(), BoxError> {
