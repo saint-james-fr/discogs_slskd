@@ -63,8 +63,10 @@ pub fn verified_match(
     if title.is_empty() || key.is_empty() {
         return false;
     }
-    let shared = longest_common_substring(&key, &title);
-    let title_ok = shared.saturating_mul(100) >= title.chars().count().saturating_mul(90);
+    // A title can begin with a number ("2 A.M.", "8_OP", "7 Ways (Vocal)"): the file key strips a leading track
+    // number, so the stripped key loses the title's first word. Fall back to the file name with its number kept.
+    let title_ok =
+        title_matches(&key, &title) || title_matches(&unstriped_track_key(path, artist), &title);
     let duration_ok = match (file_length_secs, track_duration) {
         (Some(file), Some(track)) => {
             let track = i64::try_from(track.as_secs()).unwrap_or(i64::MAX);
@@ -74,6 +76,33 @@ pub fn verified_match(
         _ => true,
     };
     title_ok && duration_ok
+}
+
+/// Whether `key` shares at least 90 % of `title`, the run the matcher trusts.
+fn title_matches(key: &str, title: &str) -> bool {
+    if key.is_empty() || title.is_empty() {
+        return false;
+    }
+    longest_common_substring(key, title).saturating_mul(100)
+        >= title.chars().count().saturating_mul(90)
+}
+
+/// The file name without folder, extension and artist, but **keeping** a leading track number: the comparison for a
+/// title that starts with that number itself.
+fn unstriped_track_key(path: &str, artist: Option<&str>) -> String {
+    let name = base_name(path);
+    let stem = match name.rsplit_once('.') {
+        Some((stem, extension)) if !extension.is_empty() => stem,
+        _ => name,
+    };
+    let key = normalize_for_match(stem);
+    let artist = artist.map(normalize_for_match).unwrap_or_default();
+    if !artist.is_empty()
+        && let Some(rest) = key.strip_prefix(&format!("{artist} "))
+    {
+        return rest.to_owned();
+    }
+    key
 }
 
 /// A title folded the way [`track_key`] folds a file name: the artist credit in front of it is dropped too, so a
@@ -349,6 +378,27 @@ mod verified_tests {
             Some(220),
             Some(Duration::from_secs(220)),
         ));
+    }
+
+    #[test]
+    fn a_title_that_starts_with_a_number_verifies() {
+        // `file_key` strips a leading track number; here the number is part of the title.
+        for (path, title) in [
+            ("Music\\Peer\\Album\\2 A.M..flac", "2 A.M."),
+            ("Music\\Peer\\Album\\8_OP.flac", "8_OP"),
+            ("Music\\Peer\\Album\\7 Ways (Vocal).flac", "7 Ways (Vocal)"),
+        ] {
+            assert!(
+                verified_match(
+                    path,
+                    title,
+                    Some("Peer"),
+                    Some(210),
+                    Some(Duration::from_secs(210))
+                ),
+                "{path} should verify against {title:?}"
+            );
+        }
     }
 
     #[test]
