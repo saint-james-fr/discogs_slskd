@@ -120,6 +120,46 @@ pub struct FiledRecord {
     pub path: String,
 }
 
+/// A sampled release's real tracklist, so a linked pick can be judged against the catalog it was searched for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogRecord {
+    pub discogs: i64,
+    pub artist: String,
+    pub title: String,
+    pub tracks: Vec<CatalogTrack>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogTrack {
+    pub position: String,
+    pub title: String,
+    pub duration_ms: Option<i64>,
+}
+
+impl CatalogRecord {
+    /// The Discogs side as the scenario harness takes it, with the store's real durations.
+    pub fn discogs_release(&self) -> crate::fixtures::DiscogsRelease {
+        let name = format!("{} - {}", self.artist, self.title);
+        let tracks: Vec<(&str, &str, Option<u64>)> = self
+            .tracks
+            .iter()
+            .map(|track| {
+                (
+                    track.position.as_str(),
+                    track.title.as_str(),
+                    track
+                        .duration_ms
+                        .and_then(|ms| u64::try_from(ms).ok())
+                        .map(|ms| ms / 1000),
+                )
+            })
+            .collect();
+        crate::fixtures::release_tracks_with_durations(self.discogs, &name, &tracks)
+    }
+}
+
 /// A reviewed case where the filed path does not verify against its title (a wrong file on disk, or a naming
 /// convention the matcher is deliberately allowed to miss).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -18,6 +18,10 @@ fix:
 clean:
     cargo clean
 
+# The real-data corpus: the matcher ground truth, the filed ratchet, and every generated journey matrix.
+corpus:
+    cargo nextest run -p dss-core --test corpus_matcher --test corpus_download
+
 # Run tests matching a filter (Rust and web).
 test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}

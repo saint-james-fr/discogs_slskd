@@ -20,7 +20,7 @@ pub use fakes::{
     DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, MemorySecrets, Recorded, SOULSEEK_PASSWORD,
     SOULSEEK_USER,
 };
-pub use fixtures::{DiscogsRelease, release, release_tracks};
+pub use fixtures::{DiscogsRelease, release, release_tracks, release_tracks_with_durations};
 pub use library::FakeLibraryFs;
 pub use peer_control::{PEER_CONTROL_ADDR, peer_control, serve_peer_control};
 pub use slskd::{FakeConnect, FakePeer, FakeSlskd};

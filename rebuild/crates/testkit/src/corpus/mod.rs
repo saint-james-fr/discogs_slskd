@@ -12,8 +12,8 @@ mod record;
 mod trace;
 
 pub use record::{
-    CorpusError, Exception, Expectation, FileRecord, FiledRecord, Manifest, OfferRecord, Outcome,
-    SearchMode,
+    CatalogRecord, CatalogTrack, CorpusError, Exception, Expectation, FileRecord, FiledRecord,
+    Manifest, OfferRecord, Outcome, SearchMode,
 };
 pub use trace::explain_download;
 
@@ -40,6 +40,16 @@ pub fn curated() -> Result<Vec<OfferRecord>, CorpusError> {
         return Ok(Vec::new());
     }
     read_jsonl(&path)
+}
+
+/// The sampled releases' real tracklists, for linked picks.
+pub fn catalogs() -> Result<Vec<CatalogRecord>, CorpusError> {
+    read_jsonl(&root().join("catalogs.jsonl"))
+}
+
+/// The catalog of one Discogs release, when the sample captured it.
+pub fn catalog(discogs: i64) -> Result<Option<CatalogRecord>, CorpusError> {
+    Ok(catalogs()?.into_iter().find(|row| row.discogs == discogs))
 }
 
 /// The library's own `title` ↔ `filed_path` pairs, the matcher's ground truth.

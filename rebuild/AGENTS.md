@@ -16,6 +16,7 @@ just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # one test or a group, Rust and web
 just scenario <n>   # one World scenario with its release timeline
+just corpus         # the real-data corpus: matcher ground truth, filed ratchet, generated journey matrices
 just scratch        # isolated app with fakes and its own data dir (from M0-U7)
                     # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
 ```
@@ -48,6 +49,8 @@ Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 | A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
 | A new screen | `web/src/features/<name>/` |
 | A user journey test | `crates/core/tests/scenarios/<journey>.rs` with `dss_testkit::World`; a new fake goes in `crates/testkit` |
+| A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `just corpus` |
+| A new refusal reason or download state | one generated case that produces it, and its entry in the corpus manifest |
 | A new setting | the typed `Settings` struct |
 | A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
 | A new enum column | a `text_column!` in `core::release::columns` + the matching `CHECK` list |

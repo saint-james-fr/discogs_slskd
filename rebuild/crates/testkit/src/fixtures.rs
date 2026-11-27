@@ -19,6 +19,20 @@ impl DiscogsRelease {
 
 /// A collection release as Discogs would send it. `name` is `"Artist - Title"`.
 pub fn release_tracks(discogs: i64, name: &str, tracks: &[(&str, &str)]) -> DiscogsRelease {
+    let dated: Vec<(&str, &str, Option<u64>)> = tracks
+        .iter()
+        .map(|(position, title)| (*position, *title, Some(210)))
+        .collect();
+    release_tracks_with_durations(discogs, name, &dated)
+}
+
+/// The same, with each track's own length: a corpus catalog carries the durations the store has, so a linked
+/// pick is matched against the real recording length rather than a test default.
+pub fn release_tracks_with_durations(
+    discogs: i64,
+    name: &str,
+    tracks: &[(&str, &str, Option<u64>)],
+) -> DiscogsRelease {
     let (artist, title) = name.split_once(" - ").unwrap_or((name, name));
     let catalog = Catalog {
         artist: artist.to_owned(),
@@ -39,10 +53,10 @@ pub fn release_tracks(discogs: i64, name: &str, tracks: &[(&str, &str)]) -> Disc
             catalog,
             tracks: tracks
                 .iter()
-                .map(|(position, track_title)| FetchedTrack {
+                .map(|(position, track_title, seconds)| FetchedTrack {
                     position: (*position).into(),
                     title: (*track_title).to_owned(),
-                    duration: Some(Duration::from_secs(210)),
+                    duration: seconds.map(Duration::from_secs),
                 })
                 .collect(),
         },

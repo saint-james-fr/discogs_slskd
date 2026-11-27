@@ -231,7 +231,16 @@ fn a_curated_offer_downloads_as_its_expectation_says() {
             .as_ref()
             .expect("a curated offer carries its expectation");
         let (artist, title) = guess_credit(&offer.directory);
-        let files: Vec<SourceFile> = offer.files.iter().map(FileRecord::source_file).collect();
+        // Only audio files become tracks: `lookup` drops the .jpg/.log/.cue a real folder carries, and a curated
+        // expectation is about the download the user can actually start.
+        let files: Vec<SourceFile> = offer
+            .files
+            .iter()
+            .filter(|file| {
+                domain::search::classify(&file.path, &file.extension, file.bit_rate).is_some()
+            })
+            .map(FileRecord::source_file)
+            .collect();
         let tracks: Vec<domain::FetchedTrack> = tracklist_of(&files)
             .into_iter()
             .map(|track| domain::FetchedTrack {
@@ -259,17 +268,20 @@ fn a_curated_offer_downloads_as_its_expectation_says() {
             source,
             tracks,
         };
-        let created = domain::decide(
+        // A pick can be refused while it becomes a release (a folder with a repeated position, say), and a
+        // download can be refused after it; both are the reviewed outcome, whichever stage says no.
+        let result = match domain::decide(
             &domain::Release::empty(domain::ReleaseId(1)),
             domain::Input::PickedFolder(Box::new(picked)),
             &domain::Context::default(),
-        )
-        .unwrap_or_else(|error| panic!("{}: the pick was refused: {error}", offer.search));
-        let result = domain::decide(
-            &created.release,
-            domain::Input::DownloadBest,
-            &domain::Context::default(),
-        );
+        ) {
+            Ok(created) => domain::decide(
+                &created.release,
+                domain::Input::DownloadBest,
+                &domain::Context::default(),
+            ),
+            Err(error) => Err(error),
+        };
         match expectation.outcome {
             corpus::Outcome::Queued => {
                 let decision =

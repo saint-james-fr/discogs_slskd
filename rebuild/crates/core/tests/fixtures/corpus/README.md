@@ -28,6 +28,12 @@ reproduces the same release and track queries.
    silent passes.
 3. **Every captured search still offers at least one folder**, and curated offers do what their expectation says.
 
+`crates/core/tests/corpus_download.rs` is the generated download matrix: the curated offers crossed with the
+declared axes — unlinked or linked to the sampled catalog (`catalogs.jsonl`, real tracklists and durations), and an
+open or WAV-only quality floor. The product is exhaustive; a combination no input sequence reaches (a track-mode
+search has no release-wide link; a link with no captured catalog) is skipped with its reason, not silently. A
+failing case prints the ranked candidates with their coverage, verification and floor verdict.
+
 ## Adding a case
 
 1. Prefer a captured offer. Copy its line into `offers/curated.jsonl` with a new `search` id and an `expect`

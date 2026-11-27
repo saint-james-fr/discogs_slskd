@@ -151,13 +151,30 @@ impl World {
         suggestion: &domain::lookup::Suggestion,
         positions: Option<Vec<domain::Position>>,
     ) -> ReleaseId {
+        self.try_download_suggestion(suggestion, positions)
+            .expect("downloading a suggestion")
+    }
+
+    /// The same download, without the success assertion: `Ok` is the release, `Err` is the refusal the page would
+    /// show. Generated cases need both outcomes from one path.
+    pub fn try_download_suggestion(
+        &mut self,
+        suggestion: &domain::lookup::Suggestion,
+        positions: Option<Vec<domain::Position>>,
+    ) -> Result<ReleaseId, String> {
         let search = self.last_search.expect("a lookup before a download");
         let app = self.app.clone();
         let rank = suggestion.rank;
-        let id = self
+        let id = match self
             .runtime
             .block_on(app.download_suggestion(search, rank, positions))
-            .expect("downloading a suggestion");
+        {
+            Ok(id) => id,
+            Err(error) => {
+                let _sent = self.drain_notices();
+                return Err(error.to_string());
+            }
+        };
         self.timeline.record(
             self.now(),
             "user",
@@ -178,7 +195,7 @@ impl World {
             "a download announces the release it created and queued, and nothing else\n{}",
             self.timeline.render()
         );
-        id
+        Ok(id)
     }
 
     /// A download the lookup refuses (a folder whose file names repeat a position, say): the reason, as the page
