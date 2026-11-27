@@ -33,8 +33,8 @@ unmodified stem, and the real numbers are:
 
 | class | before | after |
 |---|---|---|
-| agree | 5,007 | **6,013** |
-| name_wrong | 1,487 | **493** |
+| agree | 5,007 | **6,049** |
+| name_wrong | 1,487 | **457** |
 | title_wrong | 8 | **0** |
 | tag_wrong | 2 | **0** |
 | no_title_tag | 5 | **3** |
@@ -42,23 +42,35 @@ unmodified stem, and the real numbers are:
 | missing_file | 50 | 50 |
 | unreadable | 31 | 31 |
 
-Applied (recorded in `library_repairs` in the store): **4,377 path assignments**, **4,375 file renames**,
-**20 tag writes**, **6 title fixes**. Rekordbox received 4,375 file-path/title updates in two passes.
+Applied (recorded in `library_repairs` in the store): **4,414 path assignments**, **4,375 + 37 file renames**,
+**57 tag writes**, **6 title fixes**. Rekordbox received 4,412 file-path/title updates.
 
-The corpus's filed-path ratchet went from 488 to **458** exceptions (30 fixed, no new failure); the numeric-title
-matcher hole that caused several of them is fixed (`2 A.M.`, `8_OP`, `7 Ways (Vocal)` now verify).
+A third pass reconciled the **partial folders** (`library_reconcile`): 24 releases, **37 files moved to the track
+whose name they carry**, **23 tracks cleared** because their file belonged elsewhere, 37 tags and 37 Rekordbox rows.
+The aligner now sees every track of a release, including one without a file, which is what makes a file findable
+when its title sits on the missing track (Boo Williams: *Tree Of Life* moved from B1 to B2). Thirty releases were
+**skipped on purpose**: a move there would overwrite a file nobody else claims, so they are in the review list.
+
+The corpus's filed-path ratchet went from 488 to **420** exceptions (68 fixed, no new failure); the numeric-title
+and title-suffix matcher holes are fixed (`2 A.M.`, `8_OP`, `Direct mix one` against *Directions (Direct Mix One)*).
 
 ## What is left (needs ears, not a script)
 
-- **493 names across 167 releases** where the file name genuinely does not carry the stored title — e.g. Boo
+- **457 names across 150 releases** where the file name genuinely does not carry the stored title — e.g. Boo
   Williams' folder names *Tree Of Life* while Discogs says *Teckno Drome*, Capricorn's *20 Hz (Extended)* against
-  *Didn't I*, Solar House's *Paradise/Angel*. Many are positions swapped inside a partial folder; some are different
-  mixes. The full list with three-way evidence is `2026-11-27-library-audit-final2.jsonl`, and **242 files carry a
-  `TRACKNUMBER` tag that disagrees with the stored position** — the strongest signal for the remaining swaps.
-- **7 disagreements** and the 458 corpus exceptions (mostly the same rows).
+  *Didn't I*. Many are positions inside a partial folder whose other file would be orphaned; some are different
+  mixes. The full list with three-way evidence is `2026-11-27-library-audit-final3.jsonl`.
+- **A listening review** of those 464 rows (457 mismatches + 7 disagreements): open
+  `2026-11-27-manual-review.html`, pick the track each file actually is by ear, export the JSON and hand it back. The
+  page is standalone (no server): it embeds the release's Discogs tracklist, the Discogs link, the current position,
+  the tags, an audio attempt for the local file, and keeps decisions in `localStorage`. `keep` / `unknown` /
+  `not-release` are also recorded. The agent applies the exported JSON (move, tags, `Title.ext` name, Rekordbox).
+- **7 disagreements** and the 420 corpus exceptions (mostly the same rows).
 - **50 missing files** and **31 unreadable ones** (a sample-pack WAV folder under The Buggles), untouched.
-- Next automatic step, if wanted: fetch Discogs durations for the 167 releases with no stored duration and resolve
-  the leftover file↔title pairs by length (±5 s, unique), which is exactly how Scan 7 was settled.
+- Next automatic step, if wanted: fetch Discogs durations for the remaining releases with no stored duration and
+  resolve the leftover file↔title pairs by length (±5 s, unique). The fetcher is built (`library_durations`), but
+  Discogs has **no durations** for these vinyl releases (checked on Boo Williams, Blaze, Capricorn), so the listening
+  review is the honest path for most of them.
 
 ## Backups
 
