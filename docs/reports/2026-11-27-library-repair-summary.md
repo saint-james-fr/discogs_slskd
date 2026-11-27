@@ -104,6 +104,22 @@ Manifest: `2026-11-27-purged-unfiled.jsonl`.
 - **Tracklist duplication** is a real class (Return To Forever, Discomatin, Jay Player all had it): comparing the
   store's track count to Discogs would flag it before a repair pass, not after.
 
+## In-app diagnosis and fix (Library tools)
+
+The same knowledge now lives in the app, not only in these reports:
+
+- **Settings → Library tools** scans the filed library. "Write the report" produces `library-cleanup-report.md`
+  with, per release: tag changes, delete candidates, renames, "folder holds more than the index knows", and
+  "tracks the database calls missing, whose files are on disk".
+- The new **Files the folder holds for missing tracks** list shows each of those tracks and its file, with one
+  **File it** button. It tags the file from the release's Discogs catalog and files it through the release handler
+  (`Input::LocalFileFiled`) — no transfer, nothing moved, and `release::handle` stays the only writer.
+- Covered by tests and fixtures: the domain decision table (`a_local_file_filing_marks_the_track`), the scan
+  fixture (`a_missing_track_appears_only_when_its_file_is_on_disk`, now carrying release/position/path), and the
+  Settings UI test (`files a file the folder holds for a missing track`).
+- Still to come in the app: the full three-way audit (title tag vs stored vs file name vs track number) as its own
+  view, a Delete action for untracked extras, and a Discogs tracklist count check on sync.
+
 ## Backups
 
 - Store: `app.db.bak-library-repair-*`, `…-decisions-1795792058`, `…-tracklists-1795793376`, `…-finalfix-*`
