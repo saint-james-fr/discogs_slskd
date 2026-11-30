@@ -1,7 +1,7 @@
 import type { ReleaseRow } from "@/shared/ipc";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
 
-import { releaseStatus } from "@/shared/release-status";
+import { releaseState } from "@/shared/release-status";
 
 /** The state cell's headline and tone, and the line under it when the release is doing something. */
 export type RowState = { headline: string; detail?: string; tone: PillTone };
@@ -11,7 +11,7 @@ export type RowState = { headline: string; detail?: string; tone: PillTone };
  * a running search, a download in progress, or how many tracks are still missing.
  */
 export const rowState = (release: ReleaseRow): RowState => {
-  const { label, tone } = releaseStatus[release.status];
+  const { label, tone } = releaseState(release);
   const missing = release.wanted - release.filed;
 
   if (release.search === "searching") {

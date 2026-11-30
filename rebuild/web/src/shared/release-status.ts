@@ -11,3 +11,12 @@ export const releaseStatus = {
   hunting: { label: "Hunting", tone: "info" },
   not_hunted: { label: "Never hunted", tone: "neutral" },
 } as const satisfies Record<StatusDto, { label: string; tone: PillTone }>;
+
+/**
+ * How one release reads in a row or a page header. A release with some tracks already filed is not "never hunted":
+ * the album is partly there, so the status the user sees is Incomplete. Status alone can't say this, hence `filed`.
+ */
+export const releaseState = (release: { status: StatusDto; filed: number }) =>
+  release.status === "not_hunted" && release.filed > 0
+    ? { label: "Incomplete", tone: "warn" as const }
+    : releaseStatus[release.status];

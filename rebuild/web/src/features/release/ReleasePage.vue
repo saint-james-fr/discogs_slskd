@@ -14,7 +14,7 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
-import { releaseStatus } from "@/shared/release-status";
+import { releaseState } from "@/shared/release-status";
 import { transferLine } from "@/shared/transfer-text";
 
 import { trackState } from "./candidate-text";
@@ -437,8 +437,8 @@ const huntLine = computed(() => {
           />
         </template>
         <template #status>
-          <UiPill :tone="releaseStatus[view.release.status].tone">
-            {{ releaseStatus[view.release.status].label }}
+          <UiPill :tone="releaseState(view.release).tone">
+            {{ releaseState(view.release).label }}
           </UiPill>
         </template>
         <template #actions>

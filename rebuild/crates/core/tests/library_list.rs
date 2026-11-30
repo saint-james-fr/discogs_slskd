@@ -171,6 +171,20 @@ fn every_sort_key_orders_as_documented() {
     );
 }
 
+/// The list row's status is rebuilt from the stored rollup inputs; `skipped_at` is one of them, so a release the
+/// user skipped must read as Skipped rather than Never hunted.
+#[test]
+fn a_skipped_release_reads_as_skipped_in_the_list() {
+    let conn = library();
+    let page = list_releases(&conn, &query()).unwrap();
+    let myth = page
+        .rows
+        .iter()
+        .find(|row| row.title == "Myth Takes")
+        .unwrap();
+    assert_eq!(myth.rollup.status(), ReleaseStatus::NothingWanted);
+}
+
 #[test]
 fn each_filter_narrows_the_list() {
     let conn = library();
