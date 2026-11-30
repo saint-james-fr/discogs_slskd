@@ -1,0 +1,5 @@
+# `dss-core` is its own dev-dependency with the `testing` feature, so Cargo holds two variants of it. With
+# incremental compilation, a change can leave the wrong variant in `target/` and the app then reports fields that
+# exist in source as missing. Correctness beats a faster rebuild here.
+[build]
+incremental = false
