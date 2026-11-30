@@ -3,71 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
-import type { DuplicateDto } from "@/shared/ipc";
-
-const renameReport = (overrides: Record<string, unknown> = {}) => ({
-  wouldMove: 3,
-  alreadyNamed: 10,
-  examples: ["/lib/Album/messy name.flac"],
-  moved: 0,
-  failed: [],
-  ...overrides,
-});
-
-it("reads the library before changing anything", async () => {
-  const findDuplicates = vi.fn((): DuplicateDto[] => [
-    { title: "Paper Girl", release: 1, copies: 2, creditedVariant: false },
-  ]);
-  const retagAndRename = vi.fn(() => renameReport());
-  mockApp({ getSettings: () => onboarded, findDuplicates, retagAndRename });
-  await renderApp("/settings?section=tools");
-
-  // Nothing runs until asked: the page is a set of actions, not a pass.
-  expect(findDuplicates).not.toHaveBeenCalled();
-  expect(retagAndRename).not.toHaveBeenCalled();
-
-  await userEvent.click(await screen.findByRole("button", { name: "Find duplicates" }));
-  const found = await screen.findByRole("list", { name: "Duplicate copies" });
-  expect(within(found).getByText("Paper Girl")).toBeTruthy();
-  expect(found.textContent).toContain("2 copies");
-});
-
-it("offers a dry run before renaming, and says what it would do", async () => {
-  const retagAndRename = vi.fn(() => renameReport());
-  mockApp({ getSettings: () => onboarded, retagAndRename });
-  await renderApp("/settings?section=tools");
-
-  await userEvent.click(await screen.findByRole("button", { name: "Dry run" }));
-
-  expect(retagAndRename).toHaveBeenCalledWith({ apply: false });
-  // The shell's rail also has a status line, so read the page's own.
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/3 files would be renamed/)).toBeTruthy();
-  });
-  expect(screen.getByText("/lib/Album/messy name.flac")).toBeTruthy();
-});
-
-it("renames only when the user asks for it", async () => {
-  const retagAndRename = vi.fn(() => renameReport({ moved: 3 }));
-  mockApp({ getSettings: () => onboarded, retagAndRename });
-  await renderApp("/settings?section=tools");
-
-  await userEvent.click(await screen.findByRole("button", { name: /Rename/ }));
-
-  expect(retagAndRename).toHaveBeenCalledWith({ apply: true });
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/Moved 3/)).toBeTruthy();
-  });
-});
 
 it("repaints the store after the user moved the library folder", async () => {
+  const repointPreview = vi.fn(() => 42);
   const repointLibraryRoot = vi.fn(() => 42);
-  mockApp({ getSettings: () => onboarded, repointLibraryRoot });
-  await renderApp("/settings?section=tools");
+  mockApp({ getSettings: () => onboarded, repointPreview, repointLibraryRoot });
+  await renderApp("/settings?section=folders");
 
+  // The count comes before the button, so a typo in the old root is caught while typing.
   await userEvent.type(await screen.findByRole("textbox", { name: "Old root" }), "/old/lib");
+  expect(await screen.findByText(/42 filed paths start with that root/)).toBeTruthy();
+  expect(repointPreview).toHaveBeenLastCalledWith({ from: "/old/lib" });
+
   await userEvent.type(screen.getByRole("textbox", { name: "New root" }), "/new/lib");
   await userEvent.click(screen.getByRole("button", { name: "Repoint" }));
 
@@ -146,11 +93,8 @@ it("writes a report before anything is retagged or deleted", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
-    renameLogPath: "/data/library-renames.tsv",
     tagged: 0,
     deleted: 0,
-    moved: 0,
-    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -158,7 +102,7 @@ it("writes a report before anything is retagged or deleted", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
 
-  expect(enrichLibrary).toHaveBeenCalledWith({ apply: false, rename: false });
+  expect(enrichLibrary).toHaveBeenCalledWith({ apply: false });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
     expect(within(page).getByText(/2 releases, 9 tag changes, 4 files to delete/)).toBeTruthy();
@@ -173,11 +117,8 @@ it("says what it actually did once the pass runs", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
-    renameLogPath: "/data/library-renames.tsv",
     tagged: 9,
     deleted: 4,
-    moved: 0,
-    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -188,63 +129,9 @@ it("says what it actually did once the pass runs", async () => {
   expect(cleanup.getAttribute("data-variant")).toBe("danger");
   await userEvent.click(cleanup);
 
-  expect(enrichLibrary).toHaveBeenCalledWith({ apply: true, rename: false });
+  expect(enrichLibrary).toHaveBeenCalledWith({ apply: true });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
-    expect(within(page).getByText(/Retagged 9, renamed 0, deleted 4, 0 failed/)).toBeTruthy();
-  });
-});
-
-it("does not rename unless the box is ticked, because a rename moves a path", async () => {
-  const enrichLibrary = vi.fn(() => ({
-    releases: 1,
-    tagChanges: 3,
-    deletions: 0,
-    reportPath: "/data/r.md",
-    renameLogPath: "/data/r.tsv",
-    tagged: 3,
-    deleted: 0,
-    moved: 0,
-    missingOnDisk: [],
-    failed: [],
-  }));
-  mockApp({ getSettings: () => onboarded, enrichLibrary });
-  await renderApp("/settings?section=tools");
-
-  // Default: off.
-  await userEvent.click(await screen.findByRole("button", { name: "Retag and clean up" }));
-  expect(enrichLibrary).toHaveBeenLastCalledWith({ apply: true, rename: false });
-
-  // Ticked: on.
-  await userEvent.click(screen.getByRole("checkbox", { name: "Also rename files to their Discogs title" }));
-  await userEvent.click(screen.getByRole("button", { name: "Retag and clean up" }));
-  expect(enrichLibrary).toHaveBeenLastCalledWith({ apply: true, rename: true });
-});
-
-it("files a file the folder holds for a missing track", async () => {
-  const enrichLibrary = vi.fn(() => ({
-    releases: 1,
-    tagChanges: 0,
-    deletions: 0,
-    reportPath: "/data/library-cleanup-report.md",
-    renameLogPath: "/data/library-renames.tsv",
-    tagged: 0,
-    deleted: 0,
-    moved: 0,
-    missingOnDisk: [{ release: 7, position: "A2", title: "Two", path: "/lib/G - H/02 Two.flac" }],
-    failed: [],
-  }));
-  const fileLocalFile = vi.fn(() => null);
-  mockApp({ getSettings: () => onboarded, enrichLibrary, fileLocalFile });
-  await renderApp("/settings?section=tools");
-
-  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
-  const list = await screen.findByRole("list", { name: "Files the folder holds for missing tracks" });
-  expect(within(list).getByText("Two")).toBeTruthy();
-  await userEvent.click(within(list).getByRole("button", { name: "File it" }));
-  expect(fileLocalFile).toHaveBeenCalledWith({
-    release: 7,
-    position: "A2",
-    path: "/lib/G - H/02 Two.flac",
+    expect(within(page).getByText(/Retagged 9, deleted 4, 0 failed/)).toBeTruthy();
   });
 });

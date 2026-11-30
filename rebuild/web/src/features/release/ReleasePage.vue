@@ -258,6 +258,11 @@ const huntMissing = useMutation({
 /** One sheet for both questions: a track's sources, or the whole release's coverage. */
 const sourcesOpen = ref(false);
 const sourcesScope = ref<SourceScope>({ kind: "release" });
+/** The health page scoped to this release: the same audit, one album folder, no full-library scan. */
+const checkFiles = () => {
+  void router.push({ name: "library-health", query: { release: String(releaseId) } });
+};
+
 const openReleaseSources = () => {
   sourcesScope.value = { kind: "release" };
   sourcesOpen.value = true;
@@ -492,6 +497,7 @@ const huntLine = computed(() => {
             @click="queueDownload"
             >Download found</UiButton
           >
+          <UiButton v-if="view.tracks.some((track) => track.filed)" @click="checkFiles">Check files</UiButton>
           <UiButton v-if="view.discogsUrl" icon="link" @click="openOnDiscogs(view.discogsUrl)"
             >Open on Discogs</UiButton
           >

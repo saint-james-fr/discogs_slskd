@@ -567,40 +567,14 @@ pub fn scan_releases(fs: &dyn LibraryFs, tracks: &[FiledTrack]) -> Vec<FolderSca
         .collect()
 }
 
-/// What a retag-and-rename pass did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Renamed {
-    pub moved: u32,
-    pub left: u32,
-    /// Failures, so a permission problem on one file does not stop the pass.
-    pub failed: Vec<String>,
-}
-
-/// Runs the plans through the filesystem. `dry_run` counts what would happen and touches nothing.
-pub fn rename_all(fs: &dyn LibraryFs, plans: &[(&FiledTrack, Plan)], dry_run: bool) -> Renamed {
-    let mut result = Renamed::default();
-    for (track, plan) in plans {
-        let Plan::Move { target } = plan else {
-            result.left = result.left.saturating_add(1);
-            continue;
-        };
-        if dry_run {
-            result.moved = result.moved.saturating_add(1);
-            continue;
-        }
-        match fs.rename(&track.path, target) {
-            Ok(()) => result.moved = result.moved.saturating_add(1),
-            Err(error) => result
-                .failed
-                .push(format!("{}: {error}", track.path.display())),
-        }
-    }
-    result
-}
-
 /// Rewrites every filed path from `from` to `to`. The files are assumed already moved; this makes the store agree.
 /// Returns how many rows changed.
 pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
+    // An empty root matches every path, and an empty replacement makes every one of them relative: refuse both
+    // rather than rewrite the whole library into nonsense.
+    if from.as_os_str().is_empty() || to.as_os_str().is_empty() {
+        return Ok(0);
+    }
     let mut statement =
         conn.prepare("SELECT release_id, filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
     let rows: Vec<(i64, String)> = statement
@@ -618,6 +592,24 @@ pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, S
         updated = updated.saturating_add(1);
     }
     Ok(updated)
+}
+
+/// How many filed paths sit under `from`: what repointing it would rewrite. Read-only, so the page can say the
+/// number before the button is live.
+pub fn repoint_count(conn: &Connection, from: &Path) -> Result<u32, StoreError> {
+    if from.as_os_str().is_empty() {
+        return Ok(0);
+    }
+    let mut statement =
+        conn.prepare("SELECT filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
+    let paths = statement.query_map([], |row| row.get::<_, String>(0))?;
+    let mut count = 0_u32;
+    for path in paths {
+        if Path::new(&path?).starts_with(from) {
+            count = count.saturating_add(1);
+        }
+    }
+    Ok(count)
 }
 
 /// Every filed path rewritten to sit under `from`'s replacement: what repointing the root does to the store.
@@ -659,12 +651,8 @@ pub struct Applied {
     /// Files that already said exactly what the patch wants, so nothing was written.
     pub unchanged: u32,
     pub deleted: u32,
-    pub moved: u32,
     /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
     pub tagged_files: Vec<(PathBuf, i64)>,
-    /// `(from, to)` for each rename that actually happened, so the log records what moved rather than what was
-    /// planned. A failed rename never appears here.
-    pub renamed: Vec<(PathBuf, PathBuf)>,
     /// Failures, so one file does not stop the rest. A file that failed is still there.
     pub failed: Vec<String>,
 }
@@ -692,23 +680,7 @@ enum TagOutcome {
     Failed(String),
 }
 
-/// What an apply pass does with file names.
-///
-/// Renaming is the one change that moves a path, so every other app holding the old one stops resolving it. With
-/// titles that an import wrote from file names, a rename can also write junk into a name. It is therefore a separate,
-/// deliberate choice rather than something a tagging pass does on the way past.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Renaming {
-    /// Write tags and delete copies; leave every path exactly as it is.
-    Never,
-    /// Also rename each file to its Discogs title.
-    Yes,
-}
-
-/// Runs the report through the filesystem: tag, then delete, then rename if asked to.
-///
-/// The order matters. Deleting before renaming keeps a surviving file whose name loses its ` (2)` marker from landing
-/// on a candidate's name. Tagging first means a moved file is already correct.
+/// Runs the report through the filesystem: tag, then delete.
 ///
 /// `listed` is the set of paths the dry run reported for deletion. It is the authority: a candidate the report did
 /// not name is refused here even if the scan still finds it, so a folder that changed between the two runs cannot
@@ -719,7 +691,6 @@ pub fn apply_all<S: std::hash::BuildHasher>(
     plans: &[(&FiledTrack, Plan)],
     candidates: &[CopyCandidate],
     listed: &std::collections::HashSet<PathBuf, S>,
-    renaming: Renaming,
 ) -> Applied {
     let mut applied = Applied::default();
 
@@ -828,32 +799,14 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         }
     }
 
-    if renaming == Renaming::Yes {
-        for (track, plan) in plans {
-            let Plan::Move { target } = plan else {
-                continue;
-            };
-            match fs.rename(&track.path, target) {
-                Ok(()) => {
-                    applied.moved = applied.moved.saturating_add(1);
-                    // Record the pair only once the move succeeded: the log's job is to say where a file really went.
-                    applied.renamed.push((track.path.clone(), target.clone()));
-                }
-                Err(error) => applied
-                    .failed
-                    .push(format!("move {}: {error}", track.path.display())),
-            }
-        }
-    }
     applied
 }
 
-/// Brings `tracks` rows back in line with the files after an apply pass: a moved track points at its new path, and a
-/// deleted duplicate's row points at the file that survived it. A row whose `filed_path` no longer resolves is left
-/// for the caller to report; nothing is invented.
+/// Brings `tracks` rows back in line with the files after an apply pass: a deleted duplicate's row points at the file
+/// that survived it, and a tagged file remembers when and at what size. A row whose `filed_path` no longer resolves
+/// is left for the caller to report; nothing is invented.
 pub fn settle_rows(
     conn: &Connection,
-    moved: &[(PathBuf, PathBuf)],
     deleted: &[CopyCandidate],
     tagged: &[(PathBuf, i64)],
     now: i64,
@@ -863,16 +816,6 @@ pub fn settle_rows(
         let rows = conn.execute(
             "UPDATE tracks SET tagged_at = ?1, tagged_size = ?2 WHERE filed_path = ?3",
             rusqlite::params![now, size, path.to_string_lossy().into_owned()],
-        )?;
-        changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
-    }
-    for (from, to) in moved {
-        let rows = conn.execute(
-            "UPDATE tracks SET filed_path = ?1 WHERE filed_path = ?2",
-            rusqlite::params![
-                to.to_string_lossy().into_owned(),
-                from.to_string_lossy().into_owned()
-            ],
         )?;
         changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
     }
@@ -904,19 +847,24 @@ pub fn catalog_of(track: &FiledTrack) -> domain::Catalog {
 }
 
 impl crate::App {
-    /// Brings the store in line with files an apply pass moved and deleted (KTD11). One writer call, after the files
-    /// have settled, so no row points at a file that is gone.
+    /// Brings the store in line with files an apply pass deleted (KTD11). One writer call, after the files have
+    /// settled, so no row points at a file that is gone.
     pub async fn settle_library_rows(
         &self,
-        moved: Vec<(PathBuf, PathBuf)>,
         deleted: Vec<CopyCandidate>,
         tagged: Vec<(PathBuf, i64)>,
     ) -> Result<u32, StoreError> {
         let now = self.clock().now().0;
         self.writer()
-            .call(move |conn| settle_rows(conn, &moved, &deleted, &tagged, now))
+            .call(move |conn| settle_rows(conn, &deleted, &tagged, now))
             .await
             .map_err(StoreError::from)?
+    }
+
+    /// How many filed paths a repoint would rewrite: the preview the Folders page shows before the button is live.
+    pub async fn repoint_count(&self, from: &Path) -> Result<u32, StoreError> {
+        let from = from.to_path_buf();
+        self.read(move |conn| repoint_count(conn, &from)).await
     }
 
     /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the

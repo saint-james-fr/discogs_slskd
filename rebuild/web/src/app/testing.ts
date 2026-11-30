@@ -191,17 +191,20 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     cancelAllDownloads: () => stopped(),
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
-    retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
+    repointPreview: () => 0,
+    renameTracks: () => ({ done: [], failed: [], logError: null }),
+    fileTracks: () => ({ done: [], failed: [], logError: null }),
+    saveLibraryReport: () => ({
+      markdown: "/tmp/library-report.md",
+      json: "/tmp/library-report.json",
+    }),
     enrichLibrary: () => ({
       releases: 0,
       tagChanges: 0,
       deletions: 0,
       reportPath: "/tmp/library-cleanup-report.md",
-      renameLogPath: "/tmp/library-renames.tsv",
       tagged: 0,
       deleted: 0,
-      moved: 0,
-      missingOnDisk: [],
       failed: [],
     }),
     fileLocalFile: () => null,
@@ -224,6 +227,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       missingOnDisk: [],
       untracked: [],
       extraCopies: [],
+      duplicates: [],
       deleteLogPath: "/tmp/library-deletes.tsv",
     }),
     checkTracklist: () => ({
@@ -235,7 +239,6 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       onlyOnDiscogs: [],
     }),
     refreshTracklist: () => null,
-    findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {
         inLibrary: 0,

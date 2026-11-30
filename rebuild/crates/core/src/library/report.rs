@@ -23,16 +23,6 @@ pub struct TagChange {
     pub fields: Vec<(&'static str, Option<String>, String)>,
 }
 
-/// One file the pass would rename, because its stem is not the Discogs title.
-///
-/// A rename is the one change that moves a path, so it has to appear in the dry run: every other app holding the old
-/// path (Rekordbox, a playlist, a cue sheet) stops resolving it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rename {
-    pub from: PathBuf,
-    pub to: PathBuf,
-}
-
 /// One release's entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReleaseReport {
@@ -40,7 +30,6 @@ pub struct ReleaseReport {
     pub title: String,
     pub changes: Vec<TagChange>,
     pub candidates: Vec<CopyCandidate>,
-    pub renames: Vec<Rename>,
     pub extra_copies: Option<ExtraCopyFolder>,
     /// Tracks the database calls missing while their folder holds files that do not match a filed one.
     pub missing_on_disk: Vec<MissingButPresent>,
@@ -80,14 +69,7 @@ impl RunReport {
 
         let deletions: usize = self.releases.iter().map(|r| r.candidates.len()).sum();
         let changes: usize = self.releases.iter().map(|r| r.changes.len()).sum();
-        let renames: usize = self.releases.iter().map(|r| r.renames.len()).sum();
         let _ = writeln!(out, "- `{changes}` files to retag");
-        if renames > 0 {
-            let _ = writeln!(
-                out,
-                "- `{renames}` files to rename — a path change every other app has to follow"
-            );
-        }
         let _ = writeln!(out, "- `{deletions}` files to delete");
         let missing: usize = self.releases.iter().map(|r| r.missing_on_disk.len()).sum();
         if missing > 0 {
@@ -140,21 +122,6 @@ impl RunReport {
                         escape(&name),
                         candidate.why.label(),
                         escape(&kept)
-                    );
-                }
-                out.push('\n');
-            }
-            if !release.renames.is_empty() {
-                let _ = writeln!(out, "### Rename\n");
-                out.push_str("| File | Becomes |\n|---|---|\n");
-                for rename in &release.renames {
-                    // The whole path, not the basename: a rename that drops part of the name (`2000black - 01 …` to
-                    // `black - 01 …`) is only visible when both sides are read in full.
-                    let _ = writeln!(
-                        out,
-                        "| {} | {} |",
-                        escape(&rename.from.to_string_lossy()),
-                        escape(&rename.to.to_string_lossy())
                     );
                 }
                 out.push('\n');
@@ -459,18 +426,6 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
             }
         }
 
-        // The same planner the apply pass uses, so the dry run cannot promise one thing and the pass do another.
-        let renames: Vec<Rename> = known
-            .iter()
-            .filter_map(|track| match super::tools::plan_for(track, &folder) {
-                super::tools::Plan::Move { target } => Some(Rename {
-                    from: track.path.clone(),
-                    to: target,
-                }),
-                super::tools::Plan::Leave => None,
-            })
-            .collect();
-
         // One entry per release, under the folder it lives in. A folder is one release's by construction.
         let release = known.first().map(|track| track.release);
         let declared = release
@@ -485,11 +440,7 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
             }
             _ => Vec::new(),
         };
-        if changes.is_empty()
-            && scan.candidates.is_empty()
-            && renames.is_empty()
-            && missing.is_empty()
-        {
+        if changes.is_empty() && scan.candidates.is_empty() && missing.is_empty() {
             continue;
         }
         report.releases.push(ReleaseReport {
@@ -497,7 +448,6 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
             title: known.first().map(|t| t.album.clone()).unwrap_or_default(),
             changes,
             candidates: scan.candidates,
-            renames,
             extra_copies: scan.extra_copies,
             missing_on_disk: missing,
         });
@@ -734,45 +684,6 @@ mod tests {
             !track.already_tagged(),
             "no marker means the tags are unknown"
         );
-    }
-
-    #[test]
-    fn a_file_that_would_be_renamed_appears_in_the_report() {
-        // The report promised "nothing has been written" while the pass renamed thousands of files. A rename moves a
-        // path, so it has to be listed before anything runs.
-        let track = FiledTrack {
-            release: ReleaseId(1),
-            file: domain::FileId(1),
-            path: PathBuf::from("/lib/A - B/01 - Broadcast - Paper Girl (2005).flac"),
-            artist: "A".into(),
-            album: "B".into(),
-            title: "Paper Girl".into(),
-            position: "A1".into(),
-            year: None,
-            genres: Vec::new(),
-            styles: Vec::new(),
-            label: None,
-            catalog_number: None,
-            tagged_size: None,
-            tagged_at: None,
-        };
-
-        let report = build_run_report(
-            &[track],
-            |_| TagSnapshot::default(),
-            |_, _| FolderScan::default(),
-            |_| Vec::new(),
-            &HashMap::new(),
-        );
-
-        let md = report.to_markdown();
-        assert!(md.contains("### Rename"), "{md}");
-        assert!(md.contains("files to rename"), "{md}");
-        assert!(
-            md.contains("01 - Broadcast - Paper Girl (2005).flac"),
-            "the old name is shown: {md}"
-        );
-        assert!(md.contains("Paper Girl.flac"), "and what it becomes: {md}");
     }
 
     #[test]

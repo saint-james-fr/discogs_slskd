@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { useMutation, useQuery } from "@tanstack/vue-query";
+import { computed, onUnmounted, ref, watch } from "vue";
 
 import { commands, errorMessage, type FoldersDto, pickFolder } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -31,7 +32,7 @@ const fields = [
     key: "library",
     label: "Library",
     description: "Where finished albums are organized, one Artist - Album folder per release.",
-    hint: "Changing this sets where future albums go. If you moved an existing library, use Library tools → Repoint the library root instead.",
+    hint: "Changing this sets where future albums go. If you moved an existing library, use Repoint below instead.",
     placeholder: "/path/to/library",
   },
 ] as const satisfies readonly {
@@ -81,6 +82,53 @@ const submit = () => {
 const unchanged = computed(
   () => saved !== null && fields.every((field) => folders.value[field.key] === saved[field.key]),
 );
+
+/** Repoint: the library moved, the files did not change — this makes the store say the new root. */
+const repointFrom = ref("");
+const repointTo = ref("");
+
+const repointPreview = useQuery({
+  queryKey: ["repoint-preview"] as const,
+  queryFn: () => commands.repointPreview(repointFrom.value),
+  enabled: false,
+});
+
+const repoint = useMutation({
+  mutationFn: () => commands.repointLibraryRoot(repointFrom.value, repointTo.value),
+  onSuccess: () => {
+    void repointPreview.refetch();
+  },
+});
+
+// Typing a path is not a request: wait for the user to stop before counting the paths it would rewrite.
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+watch(repointFrom, (from) => {
+  clearTimeout(previewTimer);
+  if (from.trim() === "") {
+    return;
+  }
+  previewTimer = setTimeout(() => {
+    void repointPreview.refetch();
+  }, 250);
+});
+onUnmounted(() => {
+  clearTimeout(previewTimer);
+});
+
+const previewLine = computed(() => {
+  const count = repointPreview.data.value;
+  if (count === undefined) {
+    return undefined;
+  }
+  return count === 0
+    ? "No filed path starts with that root — nothing would change."
+    : `${count.toLocaleString()} filed ${count === 1 ? "path starts" : "paths start"} with that root.`;
+});
+
+const repointLine = computed(() => {
+  const updated = repoint.data.value;
+  return updated === undefined ? undefined : `Rewrote ${updated.toLocaleString()} filed paths.`;
+});
 </script>
 
 <template>
@@ -139,6 +187,36 @@ const unchanged = computed(
       <p v-if="pickError" class="error" role="alert">{{ pickError }}</p>
       <p v-if="save.message()" class="error" role="alert">{{ save.message() }}</p>
     </form>
+
+    <UiSettingsGroup
+      title="Library moved?"
+      title-id="repoint-title"
+      description="After you moved the library folder yourself, point darksoulseek at it. Rewrites saved paths; it does not move files."
+    >
+      <UiSettingsRow
+        label="Old and new root"
+        description="Every filed path under the old root is rewritten to the new one. Set the Library path above too, so future albums land there."
+        layout="stacked"
+      >
+        <div class="repoint-fields">
+          <UiTextField v-model="repointFrom" label="Old root" size="sm" placeholder="/old/library" />
+          <UiTextField v-model="repointTo" label="New root" size="sm" placeholder="/new/library" />
+        </div>
+        <p v-if="previewLine" class="note" role="status">{{ previewLine }}</p>
+        <p v-if="repointLine" class="status" role="status">{{ repointLine }}</p>
+        <div class="form-actions">
+          <UiButton
+            variant="primary"
+            size="sm"
+            :disabled="repointFrom === '' || repointTo === ''"
+            :busy="repoint.isPending.value"
+            @click="repoint.mutate()"
+          >
+            Repoint
+          </UiButton>
+        </div>
+      </UiSettingsRow>
+    </UiSettingsGroup>
   </section>
 </template>
 

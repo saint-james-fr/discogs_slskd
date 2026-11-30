@@ -105,45 +105,61 @@ export const commands = {
 	 */
 	getLive: (areas: string[], level: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LiveView>("get_live", { areas, level, limit }, options),
 	/**
+	 *  Writes the library report the page just built. Both files live beside the app's other output, never in the music
+	 *  tree, and the JSON is output only: nothing here reads it back.
+	 */
+	saveLibraryReport: (markdown: string, json: string, options?: InvokeOptions) => __TAURI_INVOKE<ReportPathsDto>("save_library_report", { markdown, json }, options),
+	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
 	 */
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
-	/**  Duplicate copies in the library: two files for one track. */
-	findDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DuplicateDto[]>("find_duplicates", undefined, options),
 	/**  Files a file the folder already holds into the missing track its name points at. */
 	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
+	/**
+	 *  Files the files behind `rows` into the missing tracks their names point at, one at a time.
+	 * 
+	 *  Filing tags the file and marks the track filed; it never moves it. The page chunks the list the same way it chunks
+	 *  a rename, so a long rescue list shows progress.
+	 */
+	fileTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("file_tracks", { rows }, options),
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
 	/**  Runs the three-way audit and scans every release folder: the diagnosis behind the health page. */
-	libraryHealth: (options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", undefined, options),
+	libraryHealth: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", { release }, options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
 	refreshTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("refresh_tracklist", { release }, options),
 	/**  Renames a filed track's file to its title and repoints the store. */
 	renameTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("rename_track", { release, position }, options),
+	/**
+	 *  Renames the files behind `rows`, one at a time, and reports every result.
+	 * 
+	 *  It goes through `rename_filed_track`, the one rename path: a free name is chosen first (`unique_file_name`) and the
+	 *  store is told the new path before the row is reported. The page sends chunks so it can show progress and stop
+	 *  between them, and one failure does not stop the rest. The log gets the moves that really happened, because it is
+	 *  what another app follows.
+	 */
+	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
-	/**
-	 *  Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
-	 *  files to move.
-	 */
-	retagAndRename: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RenameReportDto>("retag_and_rename", { apply }, options),
 	/**
 	 *  Runs the tag-and-cleanup pass over the real library.
 	 * 
 	 *  `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
 	 *  deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
-	 *  formality. The file work runs off the command thread: the library is an SMB share and the pass touches thousands
-	 *  of files.
+	 *  formality. It never moves a file. The file work runs off the command thread: the library is an SMB share and the
+	 *  pass touches thousands of files.
 	 */
-	enrichLibrary: (apply: boolean, rename: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply, rename }, options),
+	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
 	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
 	 */
 	repointLibraryRoot: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_library_root", { from, to }, options),
+	/**  How many filed paths a repoint would rewrite, so the page can say it before the button becomes live. */
+	repointPreview: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_preview", { from }, options),
 	/**  Saves the auto stages' library filter (story 7.2). */
 	saveAutoScope: (scope: AutoScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_auto_scope", { scope }, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
@@ -284,6 +300,36 @@ export type AutoView = {
 	downloads: number,
 };
 
+/**  One row a batch changed. `path` is where the file is now. */
+export type BatchDoneDto = {
+	release: number,
+	position: string,
+	path: string,
+};
+
+/**  One row a batch could not change, and why. The page keeps the row so it can be tried again. */
+export type BatchFailedDto = {
+	release: number,
+	position: string,
+	error: string,
+};
+
+/**  What a batch did, row by row. */
+export type BatchResultDto = {
+	done: BatchDoneDto[],
+	failed: BatchFailedDto[],
+	/**  Set when the files moved but the log could not be written: the moves happened, so the page still gets them. */
+	logError: string | null,
+};
+
+/**  One row a batch asked to change. */
+export type BatchRowDto = {
+	release: number,
+	position: string,
+	/**  The path the scan saw. The rename itself reloads the track; the log's `from` comes from here. */
+	path: string,
+};
+
 export type CandidateDto = {
 	peer: string,
 	directory: string,
@@ -391,17 +437,9 @@ export type EnrichReportDto = {
 	deletions: number,
 	/**  Where the markdown report landed; the page offers to open it. */
 	reportPath: string,
-	/**
-	 *  Where the append-only rename log lives. Every path the pass moved is a row in it, so an app holding the old
-	 *  path (Rekordbox) can be reconciled afterwards.
-	 */
-	renameLogPath: string,
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
-	moved: number,
-	/**  Files the folder holds for tracks the index calls missing; each can be filed from the page. */
-	missingOnDisk: MissingOnDiskDto[],
 	failed: string[],
 };
 
@@ -486,6 +524,8 @@ export type HealthDto = {
 	missingOnDisk: MissingOnDiskDto[],
 	untracked: UntrackedDto[],
 	extraCopies: ExtraCopyDto[],
+	/**  Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call. */
+	duplicates: DuplicateDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
 	deleteLogPath: string,
 };
@@ -802,21 +842,16 @@ export type ReleaseView = {
 	failures: JobFailureDto[],
 };
 
-/**  What a retag-and-rename pass would do, or did. */
-export type RenameReportDto = {
-	wouldMove: number,
-	alreadyNamed: number,
-	/**  The files that would move, so the page can show a few before anything happens. */
-	examples: string[],
-	/**  Set once a real pass ran: what actually moved, and what failed. */
-	moved: number,
-	failed: string[],
-};
-
 /**  What a repair rewrote, split by the part a user sees: the rows fixed and the labels that changed. */
 export type RepairDto = {
 	releases: number,
 	statuses: number,
+};
+
+/**  Where the two halves landed. The page shows them so the user knows what to open. */
+export type ReportPathsDto = {
+	markdown: string,
+	json: string,
 };
 
 /**  What the danger zone needs to say before anything is pressed: how much is running. */
@@ -1032,18 +1067,20 @@ export type MockCommandHandlers = {
     clearFailedJobs: () => number | Promise<number>,
     repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
+    saveLibraryReport: (args: { markdown: string; json: string }) => ReportPathsDto | Promise<ReportPathsDto>,
     writeDiagnostics: () => string | Promise<string>,
-    findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
+    fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
-    libraryHealth: () => HealthDto | Promise<HealthDto>,
+    libraryHealth: (args: { release: number | null }) => HealthDto | Promise<HealthDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
+    renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
-    retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
-    enrichLibrary: (args: { apply: boolean; rename: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
+    enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
+    repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
@@ -1125,18 +1162,20 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "clear_failed_jobs": return mockCommandHandler(mockHandlers.clearFailedJobs, "clear_failed_jobs", args);
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
+            case "save_library_report": return mockCommandHandler(mockHandlers.saveLibraryReport, "save_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
-            case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
+            case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "library_health": return mockCommandHandler(mockHandlers.libraryHealth, "library_health", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
+            case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
-            case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
+            case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);

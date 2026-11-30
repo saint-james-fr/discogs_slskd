@@ -260,9 +260,11 @@ mockCommands({
   cancelAllDownloads: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
   stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),
   repointLibraryRoot: () => 0,
+  repointPreview: () => 0,
+  renameTracks: () => ({ done: [], failed: [], logError: null }),
+  fileTracks: () => ({ done: [], failed: [], logError: null }),
+  saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),
   repairRollups: () => ({ releases: 0, statuses: 0 }),
-  retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
-  findDuplicates: () => [],
   listReleases: ({ request }) => seededList(request),
   getRelease: ({ releaseId }) => releaseView(releaseId),
   getStatistics: () => ({

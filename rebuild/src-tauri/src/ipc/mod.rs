@@ -18,6 +18,7 @@ mod manual;
 mod needs_you;
 mod palette;
 mod release;
+mod report;
 mod settings;
 mod tools;
 
@@ -94,18 +95,20 @@ pub fn builder() -> Builder<Wry> {
             diagnostics::clear_failed_jobs,
             diagnostics::repair_rollups,
             diagnostics::get_live,
+            report::save_library_report,
             diagnostics::write_diagnostics,
-            tools::find_duplicates,
             tools::file_local_file,
+            tools::file_tracks,
             tools::delete_untracked,
             tools::library_health,
             tools::check_tracklist,
             tools::refresh_tracklist,
             tools::rename_track,
+            tools::rename_tracks,
             tools::write_track_tags,
-            tools::retag_and_rename,
             tools::enrich_library,
             tools::repoint_library_root,
+            tools::repoint_preview,
             settings::save_auto_scope,
             auto::save_schedule,
             auto::run_auto_pass,

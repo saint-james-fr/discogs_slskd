@@ -274,8 +274,8 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "How do I move my library folder without breaking existing tracks?",
     paragraphs: [
-      "Move or copy your album folders (keeping each Artist - Album folder intact) to the new drive or directory, then open Settings → Library tools and run Repoint the library root with the old and new root paths.",
-      "Changing the Library path under Settings → Folders only tells darksoulseek where to file future albums; Repoint the library root updates the paths of albums you already have.",
+      "Move or copy your album folders (keeping each Artist - Album folder intact) to the new drive or directory, then open Settings → Folders and use Repoint the library root with the old and new root paths.",
+      "As you type the old root, the page counts the filed paths that start with it, so a typo is caught before you click. Changing the Library path only tells darksoulseek where to file future albums; Repoint updates the paths of albums you already have.",
     ],
     links: [
       { label: "Library tools", to: { name: "settings", query: { section: "tools" } } },
@@ -288,14 +288,14 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "When should I use Library Health vs. Settings → Library tools?",
     paragraphs: [
-      "Use Library Health (under Library in the sidebar) to audit individual tracks: compare stored Discogs titles, audio file tags, and filenames, fix mismatches one by one, file matching audio already sitting in an album folder, delete untracked files, or refresh a tracklist that changed on Discogs.",
-      "Use Settings → Library tools for bulk maintenance across your whole library: find duplicate copies, run a dry-run report before bulk retagging/cleaning up lower-quality duplicates, or repoint your library root after a move. Bulk renaming is off by default so external playlists or DJ software pointing at old file paths do not break.",
+      "Library Health is the audit: it lists every track whose store title, tag, or file name disagrees, the files a folder holds for missing tracks, the files no track points at, folders holding more than the index knows, and duplicate copies. It fixes one row at a time, and duplicates stay read-only — which copy to keep is your call.",
+      "Settings → Library tools is the bulk pass over the whole library: write a dry-run report, then retag the files and delete the lower-quality duplicate copies the report listed. It never moves a file; renaming lives on the health page, where each row is visible.",
     ],
     links: [
       { label: "Library Health", to: { name: "library-health" } },
       { label: "Library tools", to: { name: "settings", query: { section: "tools" } } },
     ],
-    keywords: "health audit duplicates retag rename dj library",
+    keywords: "health audit duplicates retag rename dj library batches",
   },
 
   // Settings & recovery
