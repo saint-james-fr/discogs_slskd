@@ -6,7 +6,9 @@ import {
   libraryQuery,
   listRequest,
   parseLibraryQuery,
+  parseSortParam,
   SORTS,
+  sortParam,
 } from "./library-url";
 
 it("round-trips every filter through the address", () => {
@@ -84,4 +86,12 @@ it("offers the two reference sort keys the store already has columns for", () =>
   // "Last searched" is how you find what the app gave up on; "added" is the Discogs date, not the filing date.
   expect(SORTS).toContain("added");
   expect(SORTS).toContain("searched");
+});
+
+it("encodes field and direction as one order value and rejects anything else", () => {
+  expect(sortParam("year", "asc")).toBe("year:asc");
+  expect(parseSortParam("year:asc")).toEqual({ sort: "year", direction: "asc" });
+  expect(parseSortParam("year:sideways")).toBeNull();
+  expect(parseSortParam("mood:asc")).toBeNull();
+  expect(parseSortParam("year")).toBeNull();
 });

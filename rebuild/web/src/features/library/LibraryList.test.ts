@@ -179,7 +179,7 @@ it("offers facet counts and asks for what the user picks", async () => {
 
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Genre" }), "Jazz (2)");
   await userEvent.selectOptions(screen.getByRole("combobox", { name: "Decade" }), "Unknown year (3)");
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "Year");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "Year (newest)");
 
   await waitFor(() => {
     expect(requests.at(-1)).toMatchObject({
@@ -192,6 +192,28 @@ it("offers facet counts and asks for what the user picks", async () => {
   });
   // The tabs are links to the same list in another state, so Back undoes a status like it undoes a genre.
   expect(screen.getByRole("link", { name: /^All/ }).textContent).toContain("3");
+});
+
+it("carries the sort direction in the one order control, with no separate flip button", async () => {
+  const requests: ListRequest[] = [];
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => {
+      requests.push(request);
+      return page([row()]);
+    },
+  });
+  await renderApp("/library");
+
+  const sortBy = await screen.findByRole("combobox", { name: "Sort by" });
+  expect(screen.queryByRole("button", { name: /Ascending|Descending/ })).toBeNull();
+
+  await userEvent.selectOptions(sortBy, "Year (oldest)");
+
+  await waitFor(() => {
+    expect(requests.at(-1)).toMatchObject({ sort: "year_asc" });
+    expect(sortBy).toHaveProperty("value", "year:asc");
+  });
 });
 
 /** The scope is the page, so the list carries no scope switch: the rail is where you go to another list. */

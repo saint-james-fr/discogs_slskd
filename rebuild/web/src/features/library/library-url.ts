@@ -39,6 +39,9 @@ export const SORTS = ["artist", "title", "year", "added", "searched"] as const;
 
 export type SortField = (typeof SORTS)[number];
 
+/** The two orders every field offers. The UI names them in one select, never as a separate direction button. */
+export const SORT_DIRECTIONS = ["asc", "desc"] as const;
+
 /** The direction each field means before the user flips it: names A–Z, dates and searches newest first. */
 export const SORT_DEFAULTS: Record<SortField, SortDirection> = {
   artist: "asc",
@@ -55,6 +58,19 @@ const REVERSED_SORT: Record<SortField, SortDto> = {
   year: "year_asc",
   added: "added_asc",
   searched: "searched_asc",
+};
+
+/** One select option's value, carrying the field and its direction: `year:desc`. */
+export const sortParam = (sort: SortField, direction: SortDirection): string => `${sort}:${direction}`;
+
+/** The inverse for that control; null for a value that is not a real field and direction. */
+export const parseSortParam = (value: string): { sort: SortField; direction: SortDirection } | null => {
+  const [field, direction] = value.split(":");
+  const sort = SORTS.find((candidate) => candidate === field);
+  if (sort === undefined || (direction !== "asc" && direction !== "desc")) {
+    return null;
+  }
+  return { sort, direction };
 };
 
 export const DEFAULT_FILTERS: LibraryFilters = {

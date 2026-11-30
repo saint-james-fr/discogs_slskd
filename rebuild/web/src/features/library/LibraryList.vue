@@ -30,8 +30,13 @@ import {
   listRequest,
   PAGE_SIZE,
   parseLibraryQuery,
+  parseSortParam,
   SORT_DEFAULTS,
+  SORT_DIRECTIONS,
+  type SortDirection,
+  type SortField,
   SORTS,
+  sortParam,
   STATUSES,
 } from "./library-url";
 import { rowAction, rowMeta, rowState } from "./row-text";
@@ -243,28 +248,30 @@ const letter = computed({
   },
 });
 
-const sortLabels = {
-  artist: "Artist",
-  title: "Title",
-  year: "Year",
-  added: "Added to Discogs",
-  searched: "Last searched",
-} as const;
-const sortOptions = SORTS.map((value) => ({ value, label: sortLabels[value] }));
+const sortLabels: Record<SortField, Record<SortDirection, string>> = {
+  artist: { asc: "Artist (A–Z)", desc: "Artist (Z–A)" },
+  title: { asc: "Title (A–Z)", desc: "Title (Z–A)" },
+  year: { asc: "Year (oldest)", desc: "Year (newest)" },
+  added: { asc: "Added to Discogs (oldest)", desc: "Added to Discogs (newest)" },
+  searched: { asc: "Last searched (oldest)", desc: "Last searched (newest)" },
+};
+const sortOptions = SORTS.flatMap((field) =>
+  SORT_DIRECTIONS.map((direction) => ({
+    value: sortParam(field, direction),
+    label: sortLabels[field][direction],
+  })),
+);
 
+/** The one order control: picking an option chooses the field and its direction together. */
 const sort = computed({
-  get: () => filters.value.sort,
-  set: (value: (typeof SORTS)[number]) => {
-    // A new field starts at the direction that means it naturally: A–Z, or newest first for a date.
-    update({ sort: value, direction: SORT_DEFAULTS[value] });
+  get: () => sortParam(filters.value.sort, filters.value.direction),
+  set: (value: string) => {
+    const choice = parseSortParam(value);
+    if (choice !== null) {
+      update(choice);
+    }
   },
 });
-
-const direction = computed(() => filters.value.direction);
-const directionLabel = computed(() => (direction.value === "asc" ? "Ascending" : "Descending"));
-const toggleDirection = () => {
-  update({ direction: direction.value === "asc" ? "desc" : "asc" });
-};
 
 const range = computed(() => {
   const total = page.value?.total ?? 0;
@@ -538,12 +545,6 @@ const emptyBody = computed(() => {
 
       <!-- Order and density get their own line: a reader can tell a reorder from a filter without guessing. -->
       <UiSortControl v-model="sort" class="order" label="Sort by" :options="sortOptions">
-        <UiButton
-          size="sm"
-          :icon="direction === 'asc' ? 'chevron-up' : 'chevron-down'"
-          @click="toggleDirection"
-          >{{ directionLabel }}</UiButton
-        >
         <!-- Row 4.5: how much of the list fits, without changing what the rows say. -->
         <UiSegmentedControl
           v-model="density"
