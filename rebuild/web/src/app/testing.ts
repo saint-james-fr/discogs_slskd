@@ -192,6 +192,10 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
     repointPreview: () => 0,
+    saveLibraryReport: () => ({
+      markdown: "/tmp/library-report.md",
+      json: "/tmp/library-report.json",
+    }),
     enrichLibrary: () => ({
       releases: 0,
       tagChanges: 0,

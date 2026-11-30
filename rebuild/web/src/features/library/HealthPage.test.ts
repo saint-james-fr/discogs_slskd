@@ -78,6 +78,28 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(libraryHealth).toHaveBeenCalledTimes(1);
 });
 
+it("saves the report it is showing, as markdown and json", async () => {
+  const libraryHealth = vi.fn(() => health());
+  const saveLibraryReport = vi.fn<
+    (input: { markdown: string; json: string }) => { markdown: string; json: string }
+  >(() => ({
+    markdown: "/data/library-report.md",
+    json: "/data/library-report.json",
+  }));
+  mockApp({ getSettings: () => onboarded, libraryHealth, saveLibraryReport });
+  await renderApp("/library/health");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await screen.findByRole("table", { name: "Findings" });
+  await userEvent.click(screen.getByRole("button", { name: "Save report" }));
+
+  expect(saveLibraryReport).toHaveBeenCalledTimes(1);
+  const saved = saveLibraryReport.mock.calls[0]?.[0];
+  expect(saved?.markdown).toContain("# Library report");
+  expect(saved?.json).toContain('"summary"');
+  expect(await screen.findByText(/Saved \/data\/library-report\.md/)).toBeTruthy();
+});
+
 it("files a missing-on-disk file and deletes an untracked one", async () => {
   const libraryHealth = vi.fn(() => health());
   const fileLocalFile = vi.fn(() => null);

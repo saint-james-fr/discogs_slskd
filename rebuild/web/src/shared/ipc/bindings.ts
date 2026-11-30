@@ -105,6 +105,11 @@ export const commands = {
 	 */
 	getLive: (areas: string[], level: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LiveView>("get_live", { areas, level, limit }, options),
 	/**
+	 *  Writes the library report the page just built. Both files live beside the app's other output, never in the music
+	 *  tree, and the JSON is output only: nothing here reads it back.
+	 */
+	saveLibraryReport: (markdown: string, json: string, options?: InvokeOptions) => __TAURI_INVOKE<ReportPathsDto>("save_library_report", { markdown, json }, options),
+	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
 	 */
@@ -778,6 +783,12 @@ export type RepairDto = {
 	statuses: number,
 };
 
+/**  Where the two halves landed. The page shows them so the user knows what to open. */
+export type ReportPathsDto = {
+	markdown: string,
+	json: string,
+};
+
 /**  What the danger zone needs to say before anything is pressed: how much is running. */
 export type RunningDto = {
 	hunts: number,
@@ -991,6 +1002,7 @@ export type MockCommandHandlers = {
     clearFailedJobs: () => number | Promise<number>,
     repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
+    saveLibraryReport: (args: { markdown: string; json: string }) => ReportPathsDto | Promise<ReportPathsDto>,
     writeDiagnostics: () => string | Promise<string>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
@@ -1083,6 +1095,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "clear_failed_jobs": return mockCommandHandler(mockHandlers.clearFailedJobs, "clear_failed_jobs", args);
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
+            case "save_library_report": return mockCommandHandler(mockHandlers.saveLibraryReport, "save_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);

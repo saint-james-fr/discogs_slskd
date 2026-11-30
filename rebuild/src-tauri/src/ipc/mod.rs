@@ -18,6 +18,7 @@ mod manual;
 mod needs_you;
 mod palette;
 mod release;
+mod report;
 mod settings;
 mod tools;
 
@@ -94,6 +95,7 @@ pub fn builder() -> Builder<Wry> {
             diagnostics::clear_failed_jobs,
             diagnostics::repair_rollups,
             diagnostics::get_live,
+            report::save_library_report,
             diagnostics::write_diagnostics,
             tools::file_local_file,
             tools::delete_untracked,

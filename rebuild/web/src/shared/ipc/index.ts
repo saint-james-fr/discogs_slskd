@@ -10,6 +10,7 @@ export type {
   EntryDto,
   DecadeDto,
   FoldersDto,
+  HealthDto,
   HealthRowDto,
   JobGroupDto,
   JobsView,

@@ -2,11 +2,13 @@
 import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
-import { commands, errorMessage, type HealthRowDto } from "@/shared/ipc";
+import { commands, errorMessage, type HealthDto, type HealthRowDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+
+import { reportMarkdown } from "./report";
 
 const health = useQuery({
   queryKey: ["library-health"] as const,
@@ -59,6 +61,33 @@ const summary = computed(() => {
 });
 
 const fixedSinceScan = computed(() => fixed.value.length + filed.value.length + deleted.value.length);
+
+/** What the report should say: the scan the page is showing, minus the rows a fix already removed. */
+const currentReport = computed<HealthDto | undefined>(() => {
+  const base = view.value;
+  const current = summary.value;
+  if (base === undefined || current === undefined) {
+    return undefined;
+  }
+  return {
+    ...base,
+    summary: current,
+    rows: rows.value,
+    missingOnDisk: missingOnDisk.value,
+    untracked: untracked.value,
+  };
+});
+
+const save = useMutation({
+  mutationFn: (report: HealthDto) =>
+    commands.saveLibraryReport(reportMarkdown(report), JSON.stringify(report, null, 2)),
+});
+
+const saveReport = () => {
+  if (currentReport.value !== undefined) {
+    save.mutate(currentReport.value);
+  }
+};
 
 const rename = useMutation({
   mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
@@ -133,6 +162,9 @@ const confirmDelete = (path: string) => {
         <span class="note">The store, the tags and the file names, checked against each other.</span>
       </template>
       <template #actions>
+        <UiButton :disabled="currentReport === undefined" :busy="save.isPending.value" @click="saveReport">
+          Save report
+        </UiButton>
         <UiButton :busy="health.isFetching.value" @click="refresh">Scan the library</UiButton>
       </template>
     </UiPageHeader>
@@ -163,6 +195,11 @@ const confirmDelete = (path: string) => {
       <p v-if="fixedSinceScan > 0" class="note" role="status">
         {{ fixedSinceScan }} fixed since the scan; scan again to verify.
       </p>
+
+      <p v-if="save.data.value" class="note" role="status">
+        Saved {{ save.data.value.markdown }} and {{ save.data.value.json }}.
+      </p>
+      <p v-if="save.error.value" class="error" role="alert">{{ errorMessage(save.error.value) }}</p>
 
       <p v-if="failure" class="failure" role="alert">{{ errorMessage(failure) }}</p>
 
