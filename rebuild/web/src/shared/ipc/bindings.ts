@@ -116,6 +116,13 @@ export const commands = {
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
 	/**  Files a file the folder already holds into the missing track its name points at. */
 	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
+	/**
+	 *  Files the files behind `rows` into the missing tracks their names point at, one at a time.
+	 * 
+	 *  Filing tags the file and marks the track filed; it never moves it. The page chunks the list the same way it chunks
+	 *  a rename, so a long rescue list shows progress.
+	 */
+	fileTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("file_tracks", { rows }, options),
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
 	/**  Runs the three-way audit and scans every release folder: the diagnosis behind the health page. */
@@ -126,6 +133,15 @@ export const commands = {
 	refreshTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("refresh_tracklist", { release }, options),
 	/**  Renames a filed track's file to its title and repoints the store. */
 	renameTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("rename_track", { release, position }, options),
+	/**
+	 *  Renames the files behind `rows`, one at a time, and reports every result.
+	 * 
+	 *  It goes through `rename_filed_track`, the one rename path: a free name is chosen first (`unique_file_name`) and the
+	 *  store is told the new path before the row is reported. The page sends chunks so it can show progress and stop
+	 *  between them, and one failure does not stop the rest. The log gets the moves that really happened, because it is
+	 *  what another app follows.
+	 */
+	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
 	/**
@@ -282,6 +298,36 @@ export type AutoView = {
 	hunts: number,
 	/**  What a pass would download now. */
 	downloads: number,
+};
+
+/**  One row a batch changed. `path` is where the file is now. */
+export type BatchDoneDto = {
+	release: number,
+	position: string,
+	path: string,
+};
+
+/**  One row a batch could not change, and why. The page keeps the row so it can be tried again. */
+export type BatchFailedDto = {
+	release: number,
+	position: string,
+	error: string,
+};
+
+/**  What a batch did, row by row. */
+export type BatchResultDto = {
+	done: BatchDoneDto[],
+	failed: BatchFailedDto[],
+	/**  Set when the files moved but the log could not be written: the moves happened, so the page still gets them. */
+	logError: string | null,
+};
+
+/**  One row a batch asked to change. */
+export type BatchRowDto = {
+	release: number,
+	position: string,
+	/**  The path the scan saw. The rename itself reloads the track; the log's `from` comes from here. */
+	path: string,
 };
 
 export type CandidateDto = {
@@ -1005,11 +1051,13 @@ export type MockCommandHandlers = {
     saveLibraryReport: (args: { markdown: string; json: string }) => ReportPathsDto | Promise<ReportPathsDto>,
     writeDiagnostics: () => string | Promise<string>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
+    fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     libraryHealth: () => HealthDto | Promise<HealthDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
+    renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
@@ -1098,11 +1146,13 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "save_library_report": return mockCommandHandler(mockHandlers.saveLibraryReport, "save_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
+            case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "library_health": return mockCommandHandler(mockHandlers.libraryHealth, "library_health", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
+            case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);

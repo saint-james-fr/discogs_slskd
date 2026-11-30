@@ -192,6 +192,8 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
     repointPreview: () => 0,
+    renameTracks: () => ({ done: [], failed: [], logError: null }),
+    fileTracks: () => ({ done: [], failed: [], logError: null }),
     saveLibraryReport: () => ({
       markdown: "/tmp/library-report.md",
       json: "/tmp/library-report.json",

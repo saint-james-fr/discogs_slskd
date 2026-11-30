@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
+import type { BatchRowDto } from "@/shared/ipc";
 
 const health = () => ({
   summary: {
@@ -76,6 +77,33 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
   expect(screen.queryByRole("table", { name: "Findings" })).toBeNull();
   expect(libraryHealth).toHaveBeenCalledTimes(1);
+});
+
+it("renames every name mismatch in one go, and never rescans for it", async () => {
+  const libraryHealth = vi.fn(() => health());
+  const renameTracks = vi.fn((args: { rows: BatchRowDto[] }) => ({
+    done: args.rows.map((row) => ({
+      release: row.release,
+      position: row.position,
+      path: "/lib/Album/Paper Girl.flac",
+    })),
+    failed: [],
+    logError: null,
+  }));
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mockApp({ getSettings: () => onboarded, libraryHealth, renameTracks });
+  await renderApp("/library/health");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await screen.findByRole("table", { name: "Findings" });
+  await userEvent.click(screen.getByRole("button", { name: "Rename all 1 file" }));
+
+  expect(renameTracks).toHaveBeenCalledWith({
+    rows: [{ release: 1, position: "A1", path: "/lib/Album/Old Name.flac" }],
+  });
+  expect(screen.queryByText("Old Name.flac")).toBeNull();
+  expect(libraryHealth).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText(/Renamed 1 file/)).toBeTruthy();
 });
 
 it("saves the report it is showing, as markdown and json", async () => {

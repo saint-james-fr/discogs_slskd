@@ -17,7 +17,7 @@ use dss_core::library::tools::{
 };
 use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{FileTagWriter, StdLibraryFs};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
 
@@ -183,6 +183,128 @@ pub(super) async fn rename_track(
     app.rename_filed_track(ReleaseId(i64::from(release)), Position(position))
         .await
         .map_err(|error| local_error(&error))
+}
+
+/// One row a batch asked to change.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BatchRowDto {
+    pub release: u32,
+    pub position: String,
+    /// The path the scan saw. The rename itself reloads the track; the log's `from` comes from here.
+    pub path: String,
+}
+
+/// One row a batch changed. `path` is where the file is now.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BatchDoneDto {
+    pub release: u32,
+    pub position: String,
+    pub path: String,
+}
+
+/// One row a batch could not change, and why. The page keeps the row so it can be tried again.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BatchFailedDto {
+    pub release: u32,
+    pub position: String,
+    pub error: String,
+}
+
+/// What a batch did, row by row.
+#[derive(Debug, Clone, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BatchResultDto {
+    pub done: Vec<BatchDoneDto>,
+    pub failed: Vec<BatchFailedDto>,
+    /// Set when the files moved but the log could not be written: the moves happened, so the page still gets them.
+    pub log_error: Option<String>,
+}
+
+/// Renames the files behind `rows`, one at a time, and reports every result.
+///
+/// It goes through `rename_filed_track`, the one rename path: a free name is chosen first (`unique_file_name`) and the
+/// store is told the new path before the row is reported. The page sends chunks so it can show progress and stop
+/// between them, and one failure does not stop the rest. The log gets the moves that really happened, because it is
+/// what another app follows.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn rename_tracks(
+    app: State<'_, App>,
+    handle: AppHandle,
+    rows: Vec<BatchRowDto>,
+) -> Result<BatchResultDto, CommandError> {
+    let mut result = BatchResultDto::default();
+    let mut moved = Vec::new();
+    for row in rows {
+        let release = ReleaseId(i64::from(row.release));
+        match app
+            .rename_filed_track(release, Position(row.position.clone()))
+            .await
+        {
+            Ok(path) => {
+                moved.push(dss_core::library::rename_log::RenameRow {
+                    at: 0,
+                    from: PathBuf::from(&row.path),
+                    to: PathBuf::from(&path),
+                });
+                result.done.push(BatchDoneDto {
+                    release: row.release,
+                    position: row.position,
+                    path,
+                });
+            }
+            Err(error) => result.failed.push(BatchFailedDto {
+                release: row.release,
+                position: row.position,
+                error: error.to_string(),
+            }),
+        }
+    }
+    let now = app.clock().now().0;
+    let log_path = rename_log_path(&handle)?;
+    if let Err(error) = dss_core::library::rename_log::append(&log_path, &moved, now) {
+        result.log_error = Some(format!("writing {}: {error}", log_path.display()));
+    }
+    Ok(result)
+}
+
+/// Files the files behind `rows` into the missing tracks their names point at, one at a time.
+///
+/// Filing tags the file and marks the track filed; it never moves it. The page chunks the list the same way it chunks
+/// a rename, so a long rescue list shows progress.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn file_tracks(
+    app: State<'_, App>,
+    rows: Vec<BatchRowDto>,
+) -> Result<BatchResultDto, CommandError> {
+    let mut result = BatchResultDto::default();
+    for row in rows {
+        let release = ReleaseId(i64::from(row.release));
+        match app
+            .file_local_file(
+                release,
+                Position(row.position.clone()),
+                PathBuf::from(&row.path),
+            )
+            .await
+        {
+            Ok(()) => result.done.push(BatchDoneDto {
+                release: row.release,
+                position: row.position,
+                path: row.path,
+            }),
+            Err(error) => result.failed.push(BatchFailedDto {
+                release: row.release,
+                position: row.position,
+                error: error.to_string(),
+            }),
+        }
+    }
+    Ok(result)
 }
 
 /// Writes the release's title and track number into a filed file.
@@ -467,6 +589,15 @@ fn report_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
 }
 
 /// Where deletions are logged: beside the rename log, append-only.
+/// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
+/// a playlist) can follow to find a file that moved.
+fn rename_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
+    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
+        message: error.to_string(),
+    })?;
+    Ok(data_dir.join(dss_core::library::rename_log::FILE))
+}
+
 fn delete_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
     let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
         message: error.to_string(),

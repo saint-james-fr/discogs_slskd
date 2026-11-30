@@ -243,6 +243,8 @@ mockCommands({
   stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),
   repointLibraryRoot: () => 0,
   repointPreview: () => 0,
+  renameTracks: () => ({ done: [], failed: [], logError: null }),
+  fileTracks: () => ({ done: [], failed: [], logError: null }),
   saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),
   repairRollups: () => ({ releases: 0, statuses: 0 }),
   listReleases: ({ request }) => seededList(request),

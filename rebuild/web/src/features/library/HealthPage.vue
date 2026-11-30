@@ -2,7 +2,14 @@
 import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
-import { commands, errorMessage, type HealthDto, type HealthRowDto } from "@/shared/ipc";
+import {
+  commands,
+  errorMessage,
+  type BatchResultDto,
+  type BatchRowDto,
+  type HealthDto,
+  type HealthRowDto,
+} from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
@@ -114,6 +121,131 @@ const remove = useMutation({
     deleted.value = [...deleted.value, path];
   },
 });
+/**
+ * Bulk fixes, one chunk at a time. The page sends 25 rows per call so progress moves and Stop lands between chunks
+ * rather than after the whole library. Rename goes through the same path as one row (`rename_filed_track`), which
+ * picks a free name and tells the store before the log row is written.
+ */
+const BATCH_CHUNK = 25;
+
+const nameCount = computed(() => rows.value.filter((row) => isName(row)).length);
+const rescuedCount = computed(() => missingOnDisk.value.length);
+
+const running = ref(false);
+const stopRequested = ref<boolean>(false);
+const progress = ref<string>();
+const batchError = ref<string>();
+const logError = ref<string>();
+
+const files = (count: number): string => `${String(count)} ${count === 1 ? "file" : "files"}`;
+
+const toBatchRow = (row: { release: number; position: string; path: string }): BatchRowDto => ({
+  release: row.release,
+  position: row.position,
+  path: row.path,
+});
+
+const runBatch = async <T extends { release: number; position: string; path: string }>(
+  kind: "rename" | "file",
+  targets: T[],
+  call: (rows: BatchRowDto[]) => Promise<BatchResultDto>,
+  settle: (row: T) => void,
+) => {
+  running.value = true;
+  stopRequested.value = false;
+  batchError.value = undefined;
+  logError.value = undefined;
+  let changed = 0;
+  let failed = 0;
+  const verb = kind === "rename" ? "Renaming" : "Filing";
+  progress.value = `${verb} ${files(targets.length)}…`;
+
+  for (let index = 0; index < targets.length; index += BATCH_CHUNK) {
+    if (shouldStop()) {
+      break;
+    }
+    const chunk = targets.slice(index, index + BATCH_CHUNK);
+    try {
+      const result = await call(chunk.map(toBatchRow));
+      for (const done of result.done) {
+        const row = chunk.find((each) => each.release === done.release && each.position === done.position);
+        if (row !== undefined) {
+          settle(row);
+        }
+      }
+      changed += result.done.length;
+      failed += result.failed.length;
+      if (result.logError !== null) {
+        logError.value = result.logError;
+      }
+      progress.value = `${verb} ${String(changed + failed)} of ${String(targets.length)}…`;
+    } catch (failure) {
+      batchError.value = errorMessage(failure);
+      break;
+    }
+  }
+
+  running.value = false;
+  progress.value =
+    kind === "rename"
+      ? `Renamed ${files(changed)}${failed > 0 ? `, ${files(failed)} failed` : ""}.`
+      : `Filed ${files(changed)}${failed > 0 ? `, ${files(failed)} failed` : ""}.`;
+  if (shouldStop()) {
+    progress.value += " Stopped before the end.";
+  }
+};
+
+const renameAll = async () => {
+  const targets = rows.value.filter((row) => isName(row));
+  if (targets.length === 0) {
+    return;
+  }
+  const ok = window.confirm(
+    `Rename ${files(targets.length)} to their Discogs titles?\n\nEvery app holding the old paths — Rekordbox, playlists, cue sheets — stops resolving them. Each move is logged so they can be reconciled.`,
+  );
+  if (!ok) {
+    return;
+  }
+  await runBatch(
+    "rename",
+    targets,
+    (rows) => commands.renameTracks(rows),
+    (row) => {
+      markFixed(row);
+    },
+  );
+};
+
+const fileAll = async () => {
+  const targets = missingOnDisk.value;
+  if (targets.length === 0) {
+    return;
+  }
+  await runBatch(
+    "file",
+    targets,
+    (rows) => commands.fileTracks(rows),
+    (row) => {
+      filed.value = [...filed.value, row.path];
+    },
+  );
+};
+
+const startRename = () => {
+  void renameAll();
+};
+
+const startFileAll = () => {
+  void fileAll();
+};
+
+const stop = () => {
+  stopRequested.value = true;
+};
+
+// Read through a call so control-flow narrowing does not conclude the flag it set to false above is still false.
+const shouldStop = (): boolean => stopRequested.value;
+
 const check = useMutation({
   mutationFn: (release: number) => commands.checkTracklist(release),
 });
@@ -196,6 +328,15 @@ const confirmDelete = (path: string) => {
         {{ fixedSinceScan }} fixed since the scan; scan again to verify.
       </p>
 
+      <div v-if="progress" class="batch">
+        <p class="note" role="status">{{ progress }}</p>
+        <UiButton v-if="running" size="sm" @click="stop">Stop</UiButton>
+      </div>
+      <p v-if="logError" class="error" role="alert">
+        The files moved, but the rename log could not be written: {{ logError }}
+      </p>
+      <p v-if="batchError" class="error" role="alert">{{ batchError }}</p>
+
       <p v-if="save.data.value" class="note" role="status">
         Saved {{ save.data.value.markdown }} and {{ save.data.value.json }}.
       </p>
@@ -203,7 +344,12 @@ const confirmDelete = (path: string) => {
 
       <p v-if="failure" class="failure" role="alert">{{ errorMessage(failure) }}</p>
 
-      <h2 id="findings-title">Findings</h2>
+      <div class="list-head">
+        <h2 id="findings-title">Findings</h2>
+        <UiButton v-if="nameCount > 0" size="sm" :disabled="running" @click="startRename">
+          Rename all {{ files(nameCount) }}
+        </UiButton>
+      </div>
       <p v-if="rows.length === 0" class="note">Every filed file agrees.</p>
       <table v-else class="findings" aria-labelledby="findings-title">
         <thead>
@@ -242,7 +388,12 @@ const confirmDelete = (path: string) => {
         </tbody>
       </table>
 
-      <h2 id="missing-title">Files the folder holds for missing tracks</h2>
+      <div class="list-head">
+        <h2 id="missing-title">Files the folder holds for missing tracks</h2>
+        <UiButton v-if="rescuedCount > 1" size="sm" :disabled="running" @click="startFileAll">
+          File all {{ files(rescuedCount) }}
+        </UiButton>
+      </div>
       <p v-if="missingOnDisk.length === 0" class="note">None.</p>
       <ul v-else class="rows" aria-labelledby="missing-title">
         <li v-for="row in missingOnDisk" :key="row.path">
@@ -340,6 +491,21 @@ const confirmDelete = (path: string) => {
   display: grid;
   gap: var(--space-2xs);
   min-width: 88px;
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
 }
 
 .cells strong {
