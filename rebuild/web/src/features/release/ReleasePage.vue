@@ -845,10 +845,15 @@ const huntLine = computed(() => {
   gap: var(--space-md);
 }
 
-/* The timeline: one line per entry, oldest runs already compacted by the store. */
+/* The timeline: one line per entry, oldest runs already compacted by the store, in a fixed-height box so a release
+   with hundreds of attempts doesn't push the rest of the page away. It scrolls on its own. */
 .timeline {
+  max-height: 16rem;
   margin: 0;
   padding: 0;
+  padding-inline-end: var(--space-sm);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 
