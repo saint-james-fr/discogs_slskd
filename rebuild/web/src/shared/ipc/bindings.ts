@@ -20,6 +20,8 @@ export const commands = {
 	skipRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("skip_release", { releaseId }, options),
 	/**  "Let's hunt": clear the skip, want every track, and start a hunt. */
 	unskipRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("unskip_release", { releaseId }, options),
+	/**  Forget the release: remove it and everything the app stores about it. Files already filed stay on disk. */
+	removeRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_release", { releaseId }, options),
 	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
 	/**  Queue every wanted, missing track from the best ranked source. */
@@ -927,6 +929,7 @@ export type MockCommandHandlers = {
     huntRelease: (args: { releaseId: number }) => null | Promise<null>,
     skipRelease: (args: { releaseId: number }) => null | Promise<null>,
     unskipRelease: (args: { releaseId: number }) => null | Promise<null>,
+    removeRelease: (args: { releaseId: number }) => null | Promise<null>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
@@ -1016,6 +1019,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "hunt_release": return mockCommandHandler(mockHandlers.huntRelease, "hunt_release", args);
             case "skip_release": return mockCommandHandler(mockHandlers.skipRelease, "skip_release", args);
             case "unskip_release": return mockCommandHandler(mockHandlers.unskipRelease, "unskip_release", args);
+            case "remove_release": return mockCommandHandler(mockHandlers.removeRelease, "remove_release", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);

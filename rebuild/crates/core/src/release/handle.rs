@@ -93,6 +93,26 @@ impl App {
         .await
     }
 
+    /// Removes a release and every row keyed to it. This is the one deletion of release state, run on the same writer
+    /// as `handle`, in one transaction, and announced after commit.
+    ///
+    /// Files already filed stay on disk: this forgets the release, it does not touch the user's music.
+    pub async fn remove_release(&self, release: ReleaseId) -> Result<(), HandleError> {
+        let announcer = self.announcer();
+        self.writer()
+            .call(move |conn| {
+                delete_release(conn, release)?;
+                announcer.committed(Committed {
+                    release,
+                    changed: true,
+                    enqueued: false,
+                });
+                Ok(())
+            })
+            .await
+            .map_err(StoreError::from)?
+    }
+
     /// Runs on the writer thread, inside one IMMEDIATE transaction. The clock is read there too, so history
     /// timestamps follow commit order. The notice and the job wake-up are sent right after commit, on that
     /// thread: a caller that stops waiting can't lose them.
@@ -183,6 +203,37 @@ fn write(
             || !decision.peer_signals.is_empty(),
         enqueued,
     })
+}
+
+/// Deletes the aggregate and what hangs off it. Tracks, transfers, sources, facets and history cascade from
+/// `releases`; samples and jobs carry no foreign key to it, so they are named here.
+fn delete_release(conn: &mut Connection, release: ReleaseId) -> Result<(), HandleError> {
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(StoreError::from)?;
+    let exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM releases WHERE id = ?1)",
+            [release.0],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::from)?;
+    if !exists {
+        return Err(HandleError::UnknownRelease(release));
+    }
+    tx.execute(
+        "DELETE FROM transfer_samples WHERE transfer_id IN
+         (SELECT id FROM transfers WHERE release_id = ?1)",
+        [release.0],
+    )
+    .map_err(StoreError::from)?;
+    // A queued search must not wake up against a release that no longer exists.
+    tx.execute("DELETE FROM jobs WHERE release_id = ?1", [release.0])
+        .map_err(StoreError::from)?;
+    tx.execute("DELETE FROM releases WHERE id = ?1", [release.0])
+        .map_err(StoreError::from)?;
+    tx.commit().map_err(StoreError::from)?;
+    Ok(())
 }
 
 fn append_history(

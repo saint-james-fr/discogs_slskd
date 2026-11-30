@@ -752,3 +752,25 @@ it("tones a peer name by its record, and says nothing for a clean one", async ()
   expect(within(table).getByText("clean").className).not.toContain("burned-peer");
   expect(within(table).queryByText(/queue expired/, { selector: ".burn-note" })).toBeTruthy();
 });
+
+it("removes a release only after the user confirms, then returns to the list", async () => {
+  const removeRelease = vi.fn(() => null);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, removeRelease });
+    const { router } = await renderApp("/release/7");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Remove from the app" }));
+    expect(removeRelease).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.name).toBe("release");
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(screen.getByRole("button", { name: "Remove from the app" }));
+    await waitFor(() => {
+      expect(removeRelease).toHaveBeenCalledWith({ releaseId: 7 });
+      expect(router.currentRoute.value.name).toBe("library");
+    });
+  } finally {
+    confirm.mockRestore();
+  }
+});

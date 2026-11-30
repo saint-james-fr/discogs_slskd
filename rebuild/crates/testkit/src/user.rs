@@ -257,6 +257,13 @@ impl User<'_> {
             .handle(release, Input::UnskipRelease, Origin::User)
     }
 
+    /// Forget the release, as the release page's Remove button does.
+    pub fn remove(self, release: ReleaseId) -> Result<(), HandleError> {
+        self.world
+            .runtime
+            .block_on(self.world.app.remove_release(release))
+    }
+
     /// Saves the auto stages' library filter (story 7.2).
     pub fn save_auto_scope(
         self,

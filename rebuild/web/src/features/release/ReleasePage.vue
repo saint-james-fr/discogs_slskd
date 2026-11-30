@@ -18,6 +18,7 @@ import { releaseState } from "@/shared/release-status";
 import { transferLine } from "@/shared/transfer-text";
 
 import { trackState } from "./candidate-text";
+import RemoveRelease from "./RemoveRelease.vue";
 import SourcesPanel from "./SourcesPanel.vue";
 import type { SourceScope } from "./source-scope";
 import { useGapSelection } from "./use-gap-selection";
@@ -739,6 +740,12 @@ const huntLine = computed(() => {
         @close="sourcesOpen = false"
         @download-track="(position) => downloadOne.mutate(position)"
         @download-all="queueDownload"
+      />
+      <!-- Where the button lives is a later rework; the action belongs here for now, below everything it forgets. -->
+      <RemoveRelease
+        :release-id="releaseId"
+        :line="`${view.release.artist} — ${view.release.title}`"
+        @removed="backToLibrary"
       />
     </template>
   </section>

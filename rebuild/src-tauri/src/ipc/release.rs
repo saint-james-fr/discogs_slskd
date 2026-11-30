@@ -281,6 +281,17 @@ pub(super) async fn unskip_release(
     Ok(app.handle(id, Input::UnskipRelease, Origin::User).await?)
 }
 
+/// Forget the release: remove it and everything the app stores about it. Files already filed stay on disk.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn remove_release(
+    app: State<'_, App>,
+    release_id: u32,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app.remove_release(id).await?)
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

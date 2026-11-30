@@ -72,6 +72,7 @@ pub fn builder() -> Builder<Wry> {
             release::hunt_release,
             release::skip_release,
             release::unskip_release,
+            release::remove_release,
             release::stop_hunt,
             release::download_best,
             release::download_tracks,
