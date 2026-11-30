@@ -161,7 +161,8 @@ static CLAIM: LazyLock<String> = LazyLock::new(|| {
         .join(", ");
     format!(
         "WITH slots (slot_group, slot_limit, needs_engine, scheduled) AS (VALUES {slots})
-         UPDATE jobs SET state = 'running', lease_until = :lease_until, attempts = attempts + 1
+         UPDATE jobs SET state = 'running', lease_until = :lease_until, attempts = attempts + 1,
+             last_attempt_at = :now
          WHERE id = (
              SELECT j.id FROM jobs j JOIN slots s ON s.slot_group = j.slot_group
              WHERE j.state = 'queued'
@@ -230,7 +231,13 @@ pub fn claim(
                     attempt,
                 }));
             }
-            Err(error) => fail(conn, id, attempt, &format!("unreadable payload: {error}"))?,
+            Err(error) => fail(
+                conn,
+                id,
+                attempt,
+                &format!("unreadable payload: {error}"),
+                now,
+            )?,
         }
     }
 }
@@ -263,7 +270,8 @@ pub fn finish(
                 "UPDATE jobs
                  SET attempts = attempts - :refund,
                      state = CASE WHEN (attempts - :refund) >= max_attempts THEN 'failed' ELSE 'queued' END,
-                     run_after = :run_after, lease_until = NULL, last_error = :reason
+                     run_after = :run_after, lease_until = NULL, last_error = :reason,
+                     last_attempt_at = :now
                  WHERE id = :id AND attempts = :attempt AND state = 'running'",
                 named_params! {
                     ":id": id.0,
@@ -271,10 +279,11 @@ pub fn finish(
                     ":refund": refund,
                     ":run_after": now.plus(after).0,
                     ":reason": error.describe(),
+                    ":now": now.0,
                 },
             )?;
         }
-        Err(error @ JobError::Permanent(_)) => fail(conn, id, attempt, &error.describe())?,
+        Err(error @ JobError::Permanent(_)) => fail(conn, id, attempt, &error.describe(), now)?,
     }
     Ok(())
 }
@@ -307,11 +316,17 @@ pub fn release(conn: &Connection, runs: &[(JobId, u32)]) -> Result<(), StoreErro
     Ok(())
 }
 
-fn fail(conn: &Connection, id: JobId, attempt: u32, reason: &str) -> Result<(), StoreError> {
+fn fail(
+    conn: &Connection,
+    id: JobId,
+    attempt: u32,
+    reason: &str,
+    now: Timestamp,
+) -> Result<(), StoreError> {
     conn.execute(
-        "UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?3
+        "UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?3, last_attempt_at = ?4
          WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
-        (id.0, attempt, reason),
+        (id.0, attempt, reason, now.0),
     )?;
     Ok(())
 }

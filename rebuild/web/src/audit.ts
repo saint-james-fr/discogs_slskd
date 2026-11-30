@@ -282,12 +282,40 @@ mockCommands({
   getDiagnostics: () => ({
     ok: false,
     checks: [
-      { name: "rollup agrees with tracks", detail: "0 releases disagree", ok: true },
-      { name: "every filed track has a file", detail: "2 filed tracks without a file id", ok: false },
+      {
+        id: "rollup",
+        name: "rollup agrees with tracks",
+        detail: "0 releases disagree",
+        hint: "The list's counts come from a stored rollup; repairing recomputes it from the tracks.",
+        ok: true,
+      },
+      {
+        id: "filed-tracks",
+        name: "every filed track has a file",
+        detail: "2 filed tracks without a file id",
+        hint: "A filed track with no file is a half-written save: it cannot be opened or replaced.",
+        ok: false,
+      },
     ],
     jobs: [
-      { kind: "release_search", state: "failed", attempts: 5, lastError: "slskd refused" },
-      { kind: "track_search", state: "running", attempts: 1, lastError: null },
+      {
+        id: 11,
+        kind: "release_search",
+        state: "failed",
+        attempts: 5,
+        lastError: "slskd refused: the Id field must be a positive integer",
+        lastAttemptAt: 1_767_225_600_000,
+        runAfter: 0,
+      },
+      {
+        id: 12,
+        kind: "track_search",
+        state: "running",
+        attempts: 1,
+        lastError: null,
+        lastAttemptAt: 1_767_225_900_000,
+        runAfter: 0,
+      },
     ],
   }),
   getLive: () => ({

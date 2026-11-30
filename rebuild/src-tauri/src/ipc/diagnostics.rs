@@ -136,18 +136,25 @@ pub(super) async fn get_statistics(app: State<'_, App>) -> Result<StatisticsView
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CheckDto {
+    pub id: String,
     pub name: String,
     pub detail: String,
+    pub hint: String,
     pub ok: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct JobRowDto {
+    pub id: u32,
     pub kind: String,
     pub state: String,
     pub attempts: u32,
     pub last_error: Option<String>,
+    /// Milliseconds since the epoch; absent for jobs that ran before the app recorded it.
+    pub last_attempt_at: Option<f64>,
+    /// When a queued job is due, in milliseconds since the epoch.
+    pub run_after: f64,
 }
 
 /// The doctor's checks and the job table: what the Diagnostics page reads.
@@ -162,6 +169,10 @@ pub(super) struct DiagnosticsView {
 /// Runs the integrity checks and lists the jobs.
 #[tauri::command]
 #[specta::specta]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
 pub(super) async fn get_diagnostics(app: State<'_, App>) -> Result<DiagnosticsView, CommandError> {
     let (report, jobs): (Health, Vec<JobRow>) = app
         .read(|conn| Ok((health(conn)?, job_rows(conn)?)))
@@ -172,21 +183,34 @@ pub(super) async fn get_diagnostics(app: State<'_, App>) -> Result<DiagnosticsVi
             .checks
             .into_iter()
             .map(|check| CheckDto {
+                id: check.id.to_owned(),
                 name: check.name.to_owned(),
                 detail: check.detail,
+                hint: check.hint.to_owned(),
                 ok: check.ok,
             })
             .collect(),
         jobs: jobs
             .into_iter()
             .map(|job| JobRowDto {
+                id: u32::try_from(job.id).unwrap_or(u32::MAX),
                 kind: job.kind,
                 state: job.state,
                 attempts: job.attempts,
                 last_error: job.last_error,
+                last_attempt_at: job.last_attempt_at.map(|at| at as f64),
+                run_after: job.run_after as f64,
             })
             .collect(),
     })
+}
+
+/// Rewrites the stored rollups the library list reads. Derived data only: no track, source or file is touched, and
+/// only releases whose rollup disagrees are written.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn repair_rollups(app: State<'_, App>) -> Result<u32, CommandError> {
+    Ok(app.repair_rollups().await?)
 }
 
 /// Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to

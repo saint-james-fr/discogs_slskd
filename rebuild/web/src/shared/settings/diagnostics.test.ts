@@ -58,6 +58,32 @@ it("names each status in the funnel the way the library does", async () => {
   expect(rows[1]?.textContent).toContain("Never hunted");
 });
 
+it("repairs the rollups from the failing check and says what changed", async () => {
+  const repairRollups = vi.fn(() => 2);
+  mockApp({
+    getDiagnostics: () => ({
+      ok: false,
+      checks: [
+        {
+          id: "rollup",
+          name: "rollup agrees with tracks",
+          detail: "2 releases disagree",
+          hint: "Repairing recomputes every stored rollup from the tracks it summarises.",
+          ok: false,
+        },
+      ],
+      jobs: [],
+    }),
+    repairRollups,
+  });
+  await renderApp("/settings?section=diagnostics");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Repair rollups" }));
+
+  expect(repairRollups).toHaveBeenCalled();
+  expect(await screen.findByText("Repaired 2 releases.")).toBeTruthy();
+});
+
 it("shows genre completion, enrichment coverage and failure reasons", async () => {
   mockApp({ getStatistics: (): StatisticsView => stats() });
   await renderApp("/statistics");
@@ -101,10 +127,32 @@ it("lists the doctor's checks and the jobs, and saves a bundle", async () => {
     getDiagnostics: () => ({
       ok: false,
       checks: [
-        { name: "rollup agrees with tracks", detail: "2 releases disagree", ok: false },
-        { name: "job payloads are readable", detail: "0 jobs failed", ok: true },
+        {
+          id: "rollup",
+          name: "rollup agrees with tracks",
+          detail: "2 releases disagree",
+          hint: "Repairing recomputes every stored rollup from the tracks it summarises.",
+          ok: false,
+        },
+        {
+          id: "job-payloads",
+          name: "job payloads are readable",
+          detail: "0 jobs failed",
+          hint: "A payload that cannot be decoded is a version mismatch.",
+          ok: true,
+        },
       ],
-      jobs: [{ kind: "release_search", state: "failed", attempts: 5, lastError: "slskd busy" }],
+      jobs: [
+        {
+          id: 3,
+          kind: "release_search",
+          state: "failed",
+          attempts: 5,
+          lastError: "slskd refused: the Id field must be a positive integer",
+          lastAttemptAt: 1_767_225_600_000,
+          runAfter: 0,
+        },
+      ],
     }),
     writeDiagnostics,
   });
@@ -116,10 +164,20 @@ it("lists the doctor's checks and the jobs, and saves a bundle", async () => {
   expect(within(checks).getAllByRole("listitem")).toHaveLength(2);
   expect(checks.textContent).toContain("2 releases disagree");
 
+  // A failing check explains itself instead of leaving a dead end.
+  expect(checks.textContent).toContain("Repairing recomputes");
+  expect(screen.getByRole("button", { name: "Repair rollups" })).toBeTruthy();
+  // Connections live here too, not only in their own Settings section.
+  expect(await screen.findByRole("heading", { name: "Connections" })).toBeTruthy();
+
   const jobs = screen.getByRole("list", { name: "Jobs" });
-  expect(jobs.textContent).toContain("release_search");
+  // The kind reads as words, the whole reason is printed, and the row says when it was tried.
+  expect(jobs.textContent).toContain("Release search");
   expect(jobs.textContent).toContain("attempt 5");
-  expect(jobs.textContent).toContain("slskd busy");
+  expect(jobs.textContent).toContain("slskd refused: the Id field must be a positive integer");
+  expect(jobs.textContent).toContain("tried");
+  // The summary sits above the table, where a long list cannot scroll it away.
+  expect(screen.getByText(/last failure/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Save a bundle" }));
   expect(writeDiagnostics).toHaveBeenCalled();
@@ -130,7 +188,15 @@ it("says a healthy store passes every check", async () => {
   mockApp({
     getDiagnostics: () => ({
       ok: true,
-      checks: [{ name: "rollup agrees with tracks", detail: "0 releases disagree", ok: true }],
+      checks: [
+        {
+          id: "rollup",
+          name: "rollup agrees with tracks",
+          detail: "0 releases disagree",
+          hint: "Repairing recomputes every stored rollup from the tracks it summarises.",
+          ok: true,
+        },
+      ],
       jobs: [],
     }),
   });

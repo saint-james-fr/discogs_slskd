@@ -467,6 +467,25 @@ impl World {
         self.read(move |conn| dss_core::diagnostics::entries(conn, &areas, min_level, 200))
     }
 
+    /// Recomputes the stored rollups through the app's own repair path; returns how many releases changed.
+    pub fn repair_rollups(&mut self) -> u32 {
+        self.runtime
+            .block_on(self.app.repair_rollups())
+            .expect("repair rollups")
+    }
+
+    /// Corrupts a stored rollup the way a half-written save would, so a repair test starts from real drift.
+    pub fn corrupt_rollup(&mut self, release: ReleaseId) {
+        self.runtime
+            .block_on(dss_core::testing::with_connection(&self.app, move |conn| {
+                conn.execute(
+                    "UPDATE releases SET filed_count = filed_count + 1 WHERE id = ?1",
+                    [release.0],
+                )
+                .expect("corrupt the rollup");
+            }));
+    }
+
     /// Queued jobs, by state, as the diagnostics page counts them.
     pub fn job_count(&self, state: &str) -> u32 {
         let state = state.to_owned();

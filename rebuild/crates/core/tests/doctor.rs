@@ -42,6 +42,13 @@ fn a_healthy_store_reports_ok() {
         report.checks.iter().all(|check| !check.detail.is_empty()),
         "each check says what it found, not just a verdict"
     );
+    assert!(
+        report
+            .checks
+            .iter()
+            .all(|check| !check.id.is_empty() && !check.hint.is_empty()),
+        "each check can be acted on and explained"
+    );
 }
 
 #[test]

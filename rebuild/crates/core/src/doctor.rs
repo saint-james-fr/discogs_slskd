@@ -7,6 +7,7 @@ use std::path::Path;
 use domain::ReleaseId;
 use rusqlite::Connection;
 
+use crate::release::repair::mismatched_rollups;
 use crate::stats::{Statistics, statistics};
 use crate::store::StoreError;
 
@@ -16,8 +17,12 @@ pub const LOG_TAIL_LINES: usize = 200;
 /// One integrity finding. `Ok` means checked and fine, which is worth saying too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
+    /// Stable id, so a page can offer the one action this finding has.
+    pub id: &'static str,
     pub name: &'static str,
     pub detail: String,
+    /// What the finding means and what to do about it, in the user's words.
+    pub hint: &'static str,
     pub ok: bool,
 }
 
@@ -40,16 +45,14 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     let mut checks = Vec::new();
 
     // The stored rollup must agree with the tracks it summarises. This is the invariant the list pages rely on.
-    let mismatched: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM releases r WHERE
-            r.filed_count <> (SELECT COUNT(*) FROM tracks t WHERE t.release_id = r.id AND t.outcome = 'filed')
-            OR r.wanted_count <> (SELECT COUNT(*) FROM tracks t WHERE t.release_id = r.id AND t.wanted = 1)",
-        [],
-        |row| row.get(0),
-    )?;
+    let mismatched = mismatched_rollups(conn)?.len();
     checks.push(Check {
+        id: "rollup",
         name: "rollup agrees with tracks",
         detail: format!("{mismatched} releases disagree"),
+        hint: "The list's track counts and status come from a stored rollup. A mismatch means a row can show the \
+               wrong number of tracks or the wrong state. Repairing recomputes every stored rollup from the \
+               tracks it summarises; no track, source or file is touched.",
         ok: mismatched == 0,
     });
 
@@ -60,8 +63,12 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
         |row| row.get(0),
     )?;
     checks.push(Check {
+        id: "filed-tracks",
         name: "every filed track has a file",
         detail: format!("{orphans} filed tracks without a file id"),
+        hint: "A track marked as filed with no file is a half-written save: it reads as in the library but has \
+               nothing to open. It cannot be repaired from the database alone; report it with a diagnostics \
+               bundle if it stays.",
         ok: orphans == 0,
     });
 
@@ -74,8 +81,11 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
         |row| row.get(0),
     )?;
     checks.push(Check {
+        id: "stuck-hunts",
         name: "no hunt with nothing missing",
         detail: format!("{stuck} releases hunting with nothing missing"),
+        hint: "A hunt whose wanted tracks are all filed should have ended. It is harmless to the library but \
+               keeps a search slot another release could use; stopping it from its release page ends it.",
         ok: stuck == 0,
     });
 
@@ -87,8 +97,11 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
         |row| row.get(0),
     )?;
     checks.push(Check {
+        id: "stale-jobs",
         name: "no abandoned running jobs",
         detail: format!("{stale} running jobs past their lease"),
+        hint: "The queue reclaims a run whose lease expired, so one is normal after a crash. A pile that keeps \
+               growing means the job runner is not finishing, which delays everything queued behind it.",
         ok: stale == 0,
     });
 
@@ -99,8 +112,11 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
         |row| row.get(0),
     )?;
     checks.push(Check {
+        id: "job-payloads",
         name: "job payloads are readable",
         detail: format!("{unreadable} jobs failed on an unreadable payload"),
+        hint: "A job whose payload could not be decoded failed before it did anything. It means this version \
+               wrote a job shape it cannot read back; updating the app, or reporting it with a bundle, is the fix.",
         ok: unreadable == 0,
     });
 
@@ -110,25 +126,35 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
 /// One job row, as the diagnostics page lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobRow {
+    pub id: i64,
     pub kind: String,
     pub state: String,
     pub attempts: u32,
     pub last_error: Option<String>,
+    /// Milliseconds since the epoch. `None` for jobs that predate the column.
+    pub last_attempt_at: Option<i64>,
+    /// When a queued job is due, in milliseconds since the epoch.
+    pub run_after: i64,
 }
 
 /// The job table, failed first (they are the ones worth reading), then running, then queued.
 pub fn job_rows(conn: &Connection) -> Result<Vec<JobRow>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT kind, state, attempts, last_error FROM jobs
-         ORDER BY CASE state WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END, id",
+        "SELECT id, kind, state, attempts, last_error, last_attempt_at, run_after FROM jobs
+         ORDER BY CASE state WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
+                  CASE WHEN state = 'queued' THEN run_after ELSE -COALESCE(last_attempt_at, 0) END,
+                  id DESC",
     )?;
     let rows = statement
         .query_map([], |row| {
             Ok(JobRow {
-                kind: row.get(0)?,
-                state: row.get(1)?,
-                attempts: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-                last_error: row.get(3)?,
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                state: row.get(2)?,
+                attempts: u32::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                last_error: row.get(4)?,
+                last_attempt_at: row.get(5)?,
+                run_after: row.get(6)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

@@ -7,6 +7,7 @@ mod handle;
 pub(crate) mod list;
 mod needs_you;
 mod palette;
+pub(crate) mod repair;
 mod sources;
 pub(crate) mod store;
 mod summary;
