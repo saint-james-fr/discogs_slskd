@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * Quality: the floor, and the order formats rank in. The Electron app keeps this apart from its hunting rules for a
- * reason — the floor and the tier order are judgements about the music, while hunting rules are about how hard the
- * app tries. Splitting them means a reader looking for "what counts as good enough" is not walking past switches.
+ * Quality: the floor, and the order formats rank in. Separate from hunting rules — this is "what counts as good
+ * enough", while hunting rules are "go ahead".
  */
 import { computed } from "vue";
 
@@ -10,6 +9,8 @@ import { commands, type PreferencesDto } from "@/shared/ipc";
 import { TIERS, tierLabel } from "@/shared/quality-tier";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
 import { useSettingsMutation } from "./settings-mutation";
 
@@ -45,64 +46,137 @@ const move = (index: number, step: -1 | 1) => {
 
 <template>
   <section class="section" aria-labelledby="quality-title">
-    <h2 id="quality-title">Quality</h2>
-    <UiSelect v-model="floor" class="floor" label="Lowest quality to download" :options="floorOptions" />
-    <p class="note">
-      Below this, the app asks instead of downloading. Automation never crosses it; Take anyway on a release
-      is yours to click.
-    </p>
-    <h3 id="tier-order-title">Format order</h3>
-    <p id="tier-order-help">Sources holding the same tracks rank by format, in this order, best first.</p>
-    <ol class="tiers" aria-labelledby="tier-order-title" aria-describedby="tier-order-help">
-      <li v-for="(tier, index) in preferences.tierOrder" :key="tier" class="tier">
-        <span>{{ tierLabel[tier] }}</span>
-        <UiIconButton
-          icon="chevron-up"
+    <header class="section-head">
+      <h2 id="quality-title">Quality</h2>
+      <p class="section-note">
+        Define the lowest audio format acceptable for automatic downloads and how equal-coverage sources break
+        ties.
+      </p>
+    </header>
+
+    <UiSettingsGroup>
+      <UiSettingsRow
+        label="Quality floor"
+        description="Holds back any copy below this format instead of downloading it automatically."
+        hint="Auto never crosses this floor. You can always click Take anyway on a release page."
+      >
+        <UiSelect
+          v-model="floor"
+          class="floor"
+          label="Lowest quality to download"
+          hide-label
           size="sm"
-          :label="`Move ${tierLabel[tier]} up`"
-          :disabled="index === 0"
-          @click="move(index, -1)"
+          :options="floorOptions"
         />
-        <UiIconButton
-          icon="chevron-down"
-          size="sm"
-          :label="`Move ${tierLabel[tier]} down`"
-          :disabled="index === preferences.tierOrder.length - 1"
-          @click="move(index, 1)"
-        />
-      </li>
-    </ol>
-    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
+      </UiSettingsRow>
+    </UiSettingsGroup>
+
+    <UiSettingsGroup
+      title="Format order"
+      title-id="tier-order-title"
+      description="When two sources hold the same number of Discogs tracks, the format higher in this list wins."
+    >
+      <ol class="tiers" aria-labelledby="tier-order-title" aria-describedby="tier-order-help">
+        <li v-for="(tier, index) in preferences.tierOrder" :key="tier" class="tier">
+          <span class="rank">{{ index + 1 }}</span>
+          <span class="tier-name">{{ tierLabel[tier] }}</span>
+          <UiIconButton
+            icon="chevron-up"
+            size="sm"
+            :label="`Move ${tierLabel[tier]} up`"
+            :disabled="index === 0"
+            @click="move(index, -1)"
+          />
+          <UiIconButton
+            icon="chevron-down"
+            size="sm"
+            :label="`Move ${tierLabel[tier]} down`"
+            :disabled="index === preferences.tierOrder.length - 1"
+            @click="move(index, 1)"
+          />
+        </li>
+      </ol>
+      <template #footer>
+        <p id="tier-order-help" class="help-line">
+          Track coverage always comes first: a complete album ranks above a partial rip in a higher format.
+        </p>
+      </template>
+    </UiSettingsGroup>
+
+    <p v-if="save.message()" class="error" role="alert">{{ save.message() }}</p>
   </section>
 </template>
 
 <style scoped>
 .section {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--space-lg);
 }
 
-.note {
+.section-head {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.section-head h2 {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-title-2);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
+}
+
+.section-note {
   max-width: 60ch;
   margin: 0;
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
+  line-height: var(--line-height-callout);
 }
 
 .floor {
-  max-width: 280px;
+  min-width: 180px;
 }
 
 .tiers {
   display: grid;
-  gap: var(--space-2xs);
-  max-width: 280px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .tier {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 20px 1fr auto auto;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-xl);
+}
+
+.tier + .tier {
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
+}
+
+.rank {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.tier-name {
+  color: var(--color-fg);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.help-line {
+  margin: 0;
+}
+
+.error {
+  margin: 0;
+  color: var(--color-bad);
+  font-size: var(--font-size-callout);
 }
 </style>

@@ -1,119 +1,30 @@
 <script setup lang="ts">
 /**
- * Help (story 15.3): what the app does and where each thing lives, written for this app rather than for the old one.
- *
- * Layout matches the Electron help page: an article of sections on the left, and an aside on the right with the
- * build and the diagnostics button, because that is where someone looking for support goes first. Every section
- * links into the page it describes, so Help is a route map as much as a manual.
+ * Help: a scannable, story-driven FAQ with a 4-step workflow overview, instant search/topic filtering,
+ * and a compact About card carrying the app logo, build version, live Needs-you status, and Diagnostics link.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
-import { RouterLink, type RouteLocationRaw } from "vue-router";
+import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 
-import { listLink } from "@/app/list-memory";
 import { engineStatusQuery, needsYouQuery } from "@/app/queries";
 import { commands } from "@/shared/ipc";
-import type { IconName } from "@/shared/ui/icons";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
+import UiKbd from "@/shared/ui/UiKbd.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-/** One section: a title, an icon, and paragraphs that may contain links. */
-type Section = {
-  title: string;
-  icon: IconName;
-  body: readonly string[];
-  /** Where the section's own page is, when it has one. */
-  to?: RouteLocationRaw;
-  link?: string;
-};
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiTextField from "@/shared/ui/UiTextField.vue";
 
-const sections: readonly Section[] = [
-  {
-    title: "Hunting from your collection",
-    icon: "search",
-    to: listLink("library"),
-    link: "Your Discogs collection",
-    body: [
-      "is the starting point. Pick one release, or everything that matches a filter, then start a hunt. The app searches Soulseek for that music and works through the queue in the background, so you can keep browsing.",
-      "When a source is found, the release offers Download. That queues the tracks it holds, and the Transfers page shows them arriving. A finished album is filed into your library folder as Artist - Album.",
-    ],
-  },
-  {
-    title: "Best candidates and quality",
-    icon: "music",
-    to: { name: "settings" },
-    link: "Settings",
-    body: [
-      "A search usually turns up more than one upload. The app ranks them by how many of the Discogs tracks each folder actually holds, then by the quality order you set. A folder that matches one track is worth less than one that matches eight, whatever its format.",
-      "The quality floor holds back anything below the bar you set. When the only copies are below it, the release moves to Needs you and says so; the hunt keeps going, and Take anyway on the release page is yours to click.",
-    ],
-  },
-  {
-    title: "When sources disagree",
-    icon: "list",
-    to: { name: "needs-you" },
-    link: "Needs you",
-    body: [
-      "The best-quality folder and the most complete one are sometimes not the same release. Compare lines the sources up against the Discogs tracklist: which tracks each folder holds, its format, and what it has that the listing does not.",
-      "Download takes the whole folder; Cherry-pick lets you choose songs instead. Neither is pre-selected, so a click always means you picked something.",
-    ],
-  },
-  {
-    title: "Missing tracks",
-    icon: "cherry-pick",
-    body: [
-      "A release page shows one row per Discogs position, what is on disk, and what a peer could still supply. A missing track is searched again on its own, waiting longer each time, and the row says which try is coming and when.",
-      "Search now skips that wait. Once the retries run out the app searches the release once more, and then the track moves to Not found yet in Needs you.",
-    ],
-  },
-  {
-    title: "Automatic stages",
-    icon: "clock",
-    to: { name: "auto" },
-    link: "Auto",
-    body: [
-      "runs the same hunt and download steps without a click. There are two stages and each is off until you turn it on: search finds sources, download takes the best one. Set the scope with the same filter vocabulary the library uses, so unattended work stays inside the slice you chose.",
-      "Automation holds back rather than guesses: a full disk, an unreadable folder, or releases that need a decision pause it, and the page says which. Your own clicks ignore the pause.",
-    ],
-  },
-  {
-    title: "Auto-retrying",
-    icon: "refresh",
-    to: { name: "handling" },
-    link: "Handling",
-    body: [
-      "Downloads do not always finish on the first try. A failed track waits 30 minutes, then twice that, up to a day and five tries, all counted from the moment it failed, so quitting the app does not reset them.",
-      "The Handling section lists each waiting track with its attempt and its next try, and offers Try now. When every try is spent the release is searched again, above your floor, before the app asks for help.",
-    ],
-  },
-  {
-    title: "Moving your library",
-    icon: "folder",
-    to: { name: "settings" },
-    link: "Settings",
-    body: [
-      "The music lives in three folders you choose: where finished downloads land, where partial ones are kept, and the library itself, one folder per album.",
-      "If you move the library folder yourself, tell the app with Repoint the library root: the files are where you put them, and this makes the store agree. Changing the folder path instead tells the engine where to write, which is a different thing.",
-    ],
-  },
-  {
-    title: "When something is stuck",
-    icon: "alert",
-    to: { name: "settings" },
-    link: "Settings",
-    body: [
-      "The danger zone stops everything the app is doing: clear the search queue, cancel the downloads, or turn both automatic stages off in one step. Nothing already in your library is deleted, and a hunt you clear keeps the sources it found, so hunting again costs no new search.",
-      "Connections, a little above it, says whether the engine, the inbound port and the three folders are all right, which is the first thing to read before anything else looks broken.",
-    ],
-  },
-];
+import { FAQ_CATEGORIES, FAQ_ENTRIES, WORKFLOW_STEPS, type FaqCategory } from "./help-content";
 
 const engine = useQuery(engineStatusQuery);
 const needsYou = useQuery(needsYouQuery);
 
 const badge = computed(() => needsYou.data.value?.badge ?? 0);
 
-/** The build, for a bug report. Read from the shell rather than the bundle, so the number is the app's own. */
 const info = useQuery({
   queryKey: ["app-info"] as const,
   queryFn: () => commands.getAppInfo(),
@@ -121,57 +32,170 @@ const info = useQuery({
 
 const build = computed(() => info.data.value?.version);
 
-const diagnostics = useQuery({
-  queryKey: ["diagnostics"] as const,
-  queryFn: () => commands.getDiagnostics(),
+const selectedCategory = ref<FaqCategory>("all");
+const searchText = ref("");
+
+const categoryLabel = (key: FaqCategory): string =>
+  FAQ_CATEGORIES.find((category) => category.key === key)?.label ?? key;
+
+const filteredEntries = computed(() => {
+  const query = searchText.value.trim().toLowerCase();
+  return FAQ_ENTRIES.filter((entry) => {
+    if (selectedCategory.value !== "all" && entry.topic !== selectedCategory.value) {
+      return false;
+    }
+    if (query === "") {
+      return true;
+    }
+    const haystack = [
+      entry.question,
+      ...entry.paragraphs,
+      ...(entry.bullets ?? []),
+      entry.keywords ?? "",
+      categoryLabel(entry.topic),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
 });
+
+const isSearching = computed(() => searchText.value.trim() !== "");
 </script>
 
 <template>
   <section class="help" aria-labelledby="help-title">
-    <UiPageHeader title="Help" title-id="help-title">
+    <UiPageHeader title="Help & FAQ" title-id="help-title">
       <template v-if="engine.data.value" #status>
         {{ engine.data.value.detail }}
       </template>
     </UiPageHeader>
 
     <div class="layout">
-      <article class="main">
-        <section v-for="section in sections" :key="section.title" class="block">
-          <h2>
-            <span class="glyph"><UiIcon :name="section.icon" size="sm" /></span>
-            <span>{{ section.title }}</span>
-          </h2>
-          <p>
-            <template v-if="section.to && section.link">
-              <RouterLink class="link" :to="section.to">{{ section.link }}</RouterLink>
-              {{ section.body[0] }}
-            </template>
-            <template v-else>{{ section.body[0] }}</template>
-          </p>
-          <p v-for="paragraph in section.body.slice(1)" :key="paragraph">{{ paragraph }}</p>
+      <div class="main">
+        <!-- Main user story at a glance -->
+        <section class="story" aria-labelledby="workflow-title">
+          <div class="section-head">
+            <h2 id="workflow-title">How darksoulseek works</h2>
+            <p class="section-note">
+              Your Discogs catalog drives everything: browse, hunt, download, and step in only when a decision
+              is needed.
+            </p>
+          </div>
+          <ol class="steps">
+            <li v-for="item in WORKFLOW_STEPS" :key="item.step" class="step-card">
+              <div class="step-top">
+                <span class="step-num">{{ item.step }}</span>
+                <span class="step-icon"><UiIcon :name="item.icon" size="sm" /></span>
+                <h3>{{ item.title }}</h3>
+              </div>
+              <p class="step-summary">{{ item.summary }}</p>
+              <RouterLink class="link" :to="item.to">{{ item.linkLabel }}</RouterLink>
+            </li>
+          </ol>
         </section>
-      </article>
+
+        <!-- Searchable, categorized FAQ -->
+        <section class="faq" aria-labelledby="faq-title">
+          <div class="section-head">
+            <h2 id="faq-title">Frequently asked questions</h2>
+            <p class="section-note">
+              Real behavior and edge cases across hunting, downloads, Needs you, Auto, and Settings.
+            </p>
+          </div>
+
+          <div class="faq-controls">
+            <UiTextField
+              v-model="searchText"
+              class="search-input"
+              label="Search help topics"
+              hide-label
+              type="search"
+              size="sm"
+              placeholder="Search questions (e.g. quality floor, retries, wantlist, move library…)"
+            />
+            <div class="topics" role="group" aria-label="Filter FAQ by topic">
+              <button
+                v-for="category in FAQ_CATEGORIES"
+                :key="category.key"
+                type="button"
+                class="topic-chip"
+                :aria-pressed="selectedCategory === category.key"
+                :data-active="selectedCategory === category.key ? 'true' : undefined"
+                @click="selectedCategory = category.key"
+              >
+                {{ category.label }}
+              </button>
+            </div>
+          </div>
+
+          <UiSettingsGroup v-if="filteredEntries.length > 0">
+            <UiFaqItem
+              v-for="(entry, index) in filteredEntries"
+              :key="entry.id"
+              :question="entry.question"
+              :tag="selectedCategory === 'all' ? categoryLabel(entry.topic) : undefined"
+              :open="isSearching || (selectedCategory === 'all' && index === 0)"
+            >
+              <p v-for="paragraph in entry.paragraphs" :key="paragraph">{{ paragraph }}</p>
+              <ul v-if="entry.bullets">
+                <li v-for="bullet in entry.bullets" :key="bullet">{{ bullet }}</li>
+              </ul>
+              <div v-if="entry.links && entry.links.length > 0" class="entry-links">
+                <RouterLink v-for="item in entry.links" :key="item.label" class="link" :to="item.to">
+                  {{ item.label }}
+                </RouterLink>
+              </div>
+            </UiFaqItem>
+          </UiSettingsGroup>
+
+          <UiEmptyState
+            v-else
+            icon="search"
+            title="No matching questions"
+            body="Try a different keyword or switch back to All topics."
+          >
+            <UiButton
+              size="sm"
+              @click="
+                searchText = '';
+                selectedCategory = 'all';
+              "
+            >
+              Reset filters
+            </UiButton>
+          </UiEmptyState>
+        </section>
+      </div>
 
       <aside class="aside" aria-label="About this app">
-        <p class="name">darksoulseek</p>
-        <p v-if="build" class="build">Version {{ build }}</p>
-        <p v-if="badge > 0" class="waiting">
-          {{ badge }} {{ badge === 1 ? "release needs" : "releases need" }} a decision.
-          <RouterLink class="link" :to="{ name: 'needs-you' }">Open Needs you</RouterLink>
-        </p>
-        <div class="actions">
-          <UiButton
-            icon="activity"
-            @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
-          >
-            Run diagnostics
-          </UiButton>
+        <div class="about-card">
+          <img class="logo" src="/logo.png" alt="darksoulseek logo" />
+          <p class="name">darksoulseek</p>
+          <p v-if="build" class="build">Version {{ build }}</p>
+          <p v-if="badge > 0" class="waiting">
+            {{ badge }} {{ badge === 1 ? "release needs" : "releases need" }} a decision.
+            <RouterLink class="link" :to="{ name: 'needs-you' }">Open Needs you</RouterLink>
+          </p>
+          <div class="actions">
+            <UiButton
+              icon="activity"
+              @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
+            >
+              Run diagnostics
+            </UiButton>
+          </div>
         </div>
-        <p class="footnote">
-          Diagnostics checks every layer and saves a bundle you can attach to a report. It says
-          {{ diagnostics.data.value?.ok === false ? "something needs a look" : "how the store is doing" }}.
-        </p>
+
+        <div class="shortcuts-card" aria-label="Keyboard shortcuts">
+          <h3>Command palette</h3>
+          <dl class="shortcut-list">
+            <div>
+              <dt>Jump to a release or page</dt>
+              <dd><UiKbd keys="Meta+K" /></dd>
+            </div>
+          </dl>
+        </div>
       </aside>
     </div>
   </section>
@@ -180,55 +204,162 @@ const diagnostics = useQuery({
 <style scoped>
 .help {
   display: grid;
-  gap: var(--space-lg);
+  gap: var(--space-xl);
   align-content: start;
 }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 260px;
   gap: var(--space-2xl);
   align-items: start;
 }
 
 .main {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-2xl);
   min-width: 0;
 }
 
-.block {
+.story,
+.faq {
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--space-md);
 }
 
-.block h2 {
+.section-head {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.section-head h2 {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-title-2);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
+}
+
+.section-note {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.step-top {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin: 0;
-  font-size: var(--font-size-title-2);
-  line-height: var(--line-height-title-2);
-  font-weight: var(--font-weight-semibold);
 }
 
-/* The icon strokes with `currentcolor`, so the wrapper is what carries the accent. */
-.glyph {
+.step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-icon {
   display: inline-flex;
   color: var(--color-accent);
 }
 
-.block p {
-  max-width: 52ch;
+.step-top h3 {
   margin: 0;
+  color: var(--color-fg);
   font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-body);
+}
+
+.step-summary {
+  margin: 0;
   color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
+}
+
+.faq-controls {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.search-input {
+  max-width: 440px;
+}
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.topic-chip {
+  min-height: var(--size-control-sm);
+  padding: 0 var(--size-control-pad-x);
+  border: var(--border-hairline) solid var(--color-hairline-strong);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-panel);
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-callout);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.topic-chip:hover {
+  background-color: var(--color-hover);
+  color: var(--color-fg);
+}
+
+.topic-chip[data-active] {
+  border-color: var(--color-accent-line);
+  background-color: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+}
+
+.entry-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  padding-block-start: var(--space-xs);
 }
 
 .link {
-  color: var(--color-fg);
+  color: var(--color-link);
+  font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
   text-decoration: underline;
   text-decoration-color: var(--color-accent-line);
@@ -236,59 +367,116 @@ const diagnostics = useQuery({
 }
 
 .link:hover {
-  color: var(--color-link);
   text-decoration-color: currentcolor;
 }
 
 .aside {
+  position: sticky;
+  inset-block-start: var(--space-lg);
   display: grid;
-  justify-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-md);
   min-width: 0;
-  padding: var(--space-lg);
+}
+
+.about-card,
+.shortcuts-card {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-xl);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background-color: var(--color-panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.about-card {
+  justify-items: center;
   text-align: center;
+}
+
+.logo {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-pill);
+  object-fit: contain;
 }
 
 .name {
   margin: 0;
-  font-size: var(--font-size-title-2);
-  line-height: var(--line-height-title-2);
-  font-weight: var(--font-weight-semibold);
   color: var(--color-fg);
+  font-size: var(--font-size-title-2);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
 }
 
-.build,
-.waiting,
-.footnote {
+.build {
   margin: 0;
+  color: var(--color-fg-3);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
-  color: var(--color-fg-3);
 }
 
 .waiting {
-  font-size: var(--font-size-callout);
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0;
   color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .actions {
+  display: grid;
   width: 100%;
+  padding-block-start: var(--space-xs);
 }
 
-.footnote {
-  max-width: 30ch;
+.shortcuts-card h3 {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-callout);
 }
 
-@media (width <= 720px) {
+.shortcut-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+}
+
+.shortcut-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
+}
+
+.shortcut-list dt {
+  color: var(--color-fg-2);
+}
+
+.shortcut-list dd {
+  margin: 0;
+}
+
+@media (width <= 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .aside {
+    position: static;
     order: -1;
+  }
+}
+
+@media (width <= 640px) {
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

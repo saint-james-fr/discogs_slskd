@@ -1,32 +1,55 @@
 import { screen, waitFor, within } from "@testing-library/vue";
+import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
 import { mockApp, renderApp } from "@/app/testing";
 
-it("explains each part of the app and links to its page", async () => {
+it("shows the 4-step workflow overview and links into each part of the app", async () => {
   mockApp();
   const { router } = await renderApp("/help");
 
-  const help = await screen.findByRole("region", { name: "Help" });
-  expect(within(help).getByRole("heading", { name: "Hunting from your collection" })).toBeTruthy();
-  expect(within(help).getByRole("heading", { name: "Automatic stages" })).toBeTruthy();
+  const help = await screen.findByRole("region", { name: "Help & FAQ" });
+  const workflow = within(help).getByRole("region", { name: "How darksoulseek works" });
+  expect(within(help).getByRole("heading", { name: "Frequently asked questions" })).toBeTruthy();
 
-  // Every section that describes a page links to it, so Help is a route map too.
-  const library = within(help).getByRole("link", { name: "Your Discogs collection" });
-  expect(library.getAttribute("href")).toContain("/library");
-  const auto = within(help).getByRole("link", { name: "Auto" });
+  const collection = within(workflow).getByRole("link", { name: "Open Collection" });
+  expect(collection.getAttribute("href")).toContain("/library");
+  const auto = within(workflow).getByRole("link", { name: "Open Auto" });
   expect(auto.getAttribute("href")).toContain("/auto");
+  const transfers = within(workflow).getByRole("link", { name: "Transfers" });
+  expect(transfers.getAttribute("href")).toContain("/transfers");
 
   expect(router.currentRoute.value.name).toBe("help");
 });
 
-it("says which build this is, and leads to diagnostics", async () => {
+it("displays the app logo, build version, and diagnostics action", async () => {
   mockApp({ getAppInfo: () => ({ version: "3.4.0" }) });
-  const { router } = await renderApp("/help");
+  await renderApp("/help");
 
-  expect(await screen.findByText("Version 3.4.0")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Run diagnostics" })).toBeTruthy();
-  expect(router.currentRoute.value.name).toBe("help");
+  const aside = await screen.findByRole("complementary", { name: "About this app" });
+  const logo = within(aside).getByRole("img", { name: "darksoulseek logo" });
+  expect(logo.getAttribute("src")).toBe("/logo.png");
+  expect(await within(aside).findByText("Version 3.4.0")).toBeTruthy();
+  expect(within(aside).getByRole("button", { name: "Run diagnostics" })).toBeTruthy();
+});
+
+it("filters FAQ items by topic and search query", async () => {
+  mockApp();
+  await renderApp("/help");
+
+  const help = await screen.findByRole("region", { name: "Help & FAQ" });
+  const autoFilter = within(help).getByRole("button", { name: "Auto" });
+  await userEvent.click(autoFilter);
+
+  expect(within(help).getByText(/How does Auto work/)).toBeTruthy();
+  expect(within(help).queryByText(/How are search results ranked/)).toBeNull();
+
+  await userEvent.click(within(help).getByRole("button", { name: "All" }));
+  const search = within(help).getByRole("searchbox", { name: "Search help topics" });
+  await userEvent.type(search, "50300");
+
+  expect(within(help).getByText(/Why does Port forwarding matter/)).toBeTruthy();
+  expect(within(help).queryByText(/What keyboard shortcuts are available/)).toBeNull();
 });
 
 it("shows how many releases are waiting on the user", async () => {

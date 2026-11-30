@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, onboarded, page, renderApp } from "@/app/testing";
+import { mockApp, onboarded, renderApp } from "@/app/testing";
 import type { DuplicateDto } from "@/shared/ipc";
 
 const renameReport = (overrides: Record<string, unknown> = {}) => ({
@@ -78,36 +78,6 @@ it("repaints the store after the user moved the library folder", async () => {
   });
 });
 
-it("edits the auto scope on a copy, and saves only when asked", async () => {
-  const saveAutoScope = vi.fn(() => onboarded);
-  mockApp({
-    getSettings: () => onboarded,
-    saveAutoScope,
-    listReleases: () => ({
-      ...page([]),
-      facets: {
-        scopes: [],
-        statuses: [],
-        genres: [{ value: "Electronic", count: 1 }],
-        styles: [{ value: "House", count: 1 }],
-        decades: [],
-      },
-    }),
-  });
-  await renderApp("/settings?section=scope");
-
-  expect(await screen.findByText("Every release in the collection.")).toBeTruthy();
-  // The fields are on screen; there is no edit step to reveal them.
-  await userEvent.click(await screen.findByRole("combobox", { name: "Genre" }));
-  await userEvent.click(screen.getByRole("option", { name: /Electronic/ }));
-  expect(saveAutoScope).not.toHaveBeenCalled();
-
-  await userEvent.click(screen.getByRole("button", { name: "Save filter" }));
-  expect(saveAutoScope).toHaveBeenCalledWith({
-    scope: expect.objectContaining({ genres: ["Electronic"] }) as never,
-  });
-});
-
 it("offers one section at a time from a vertical subnav, with Advanced marked off", async () => {
   mockApp({ getSettings: () => onboarded });
   await renderApp("/settings");
@@ -124,7 +94,6 @@ it("offers one section at a time from a vertical subnav, with Advanced marked of
     "Hunting rules",
     "Quality",
     "Folders",
-    "Auto scope",
     "Library tools",
     "Diagnostics",
     "Danger zone",
@@ -165,7 +134,9 @@ it("keeps quality apart from the automation switches", async () => {
 
   await router.push("/settings?section=hunting");
   const hunting = await screen.findByRole("region", { name: "Hunting rules" });
-  expect(within(hunting).getByRole("switch", { name: /Search for wanted releases/ })).toBeTruthy();
+  expect(within(hunting).getByRole("switch", { name: /Download the best match/ })).toBeTruthy();
+  // Auto search lives on the Auto page now, so it is not one of the hunting rules.
+  expect(within(hunting).queryByRole("switch", { name: /Search for wanted releases/ })).toBeNull();
 });
 
 it("writes a report before anything is retagged or deleted", async () => {

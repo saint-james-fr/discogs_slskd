@@ -181,6 +181,12 @@ const clock = (at: string) => {
   font-size: var(--font-size-callout);
 }
 
+/* The feed is unbounded; scroll it rather than pushing the page's own sections off screen. */
+.entries {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
 .slots li {
   display: grid;
   grid-template-columns: 3rem minmax(0, 1fr) 6rem;

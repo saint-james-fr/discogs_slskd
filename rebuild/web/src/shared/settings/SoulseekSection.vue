@@ -7,6 +7,8 @@ import { commands, errorMessage, type SettingsDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import { useSettingsMutation } from "./settings-mutation";
@@ -24,6 +26,7 @@ const modes: Segment<Mode>[] = [
 const shown = ref<Mode>(settings.engine.kind);
 
 const useBundled = useSettingsMutation(() => commands.useBundledEngine());
+const bundledError = computed(() => useBundled.message());
 
 const mode = computed({
   get: () => shown.value,
@@ -99,112 +102,182 @@ const {
 
 <template>
   <section class="section" aria-labelledby="soulseek-title">
-    <h2 id="soulseek-title">Soulseek</h2>
-    <UiSegmentedControl v-model="mode" label="Which slskd to use" :options="modes" />
-    <p v-if="useBundled.message()" role="alert">{{ useBundled.message() }}</p>
-    <template v-if="mode === 'bundled'">
-      <p>
-        The app runs its own slskd. Give it a Soulseek account of its own: signing in with the same account
-        elsewhere signs the app out. The password stays in the system keychain.
+    <header class="section-head">
+      <h2 id="soulseek-title">Soulseek</h2>
+      <p class="section-note">
+        Choose how darksoulseek connects to the Soulseek network and verify your inbound peer port.
       </p>
-      <p v-if="settings.soulseekUsername && settings.soulseekPasswordSet">
-        Signs in as {{ settings.soulseekUsername }}.
-      </p>
-      <form class="form" @submit.prevent="save(false)">
-        <UiTextField v-model="username" label="Soulseek username" autocomplete="off" spellcheck="false" />
-        <UiTextField
-          v-model="password"
-          label="Soulseek password"
-          type="password"
-          autocomplete="off"
-          :placeholder="settings.soulseekPasswordSet ? 'Saved; leave blank to keep it' : undefined"
-          :error="saveAccount.message()"
-        />
-        <div v-if="swapping" class="confirm" role="alert">
-          <p>
-            This install signs in as {{ swapping }}. Saving {{ username.trim() }} signs {{ swapping }} out of
-            the app.
-          </p>
-          <div>
-            <UiButton variant="danger" :busy="saveAccount.isPending.value" @click="save(true)"
-              >Replace {{ swapping }}</UiButton
-            >
+    </header>
+
+    <UiSettingsGroup title="Engine" title-id="engine-group-title">
+      <UiSettingsRow
+        label="Soulseek engine"
+        description="Run the bundled slskd managed by darksoulseek, or connect to an existing slskd server you run yourself."
+      >
+        <UiSegmentedControl v-model="mode" label="Which slskd to use" :options="modes" />
+      </UiSettingsRow>
+
+      <UiSettingsRow
+        v-if="mode === 'bundled'"
+        label="Soulseek account"
+        description="Give the built-in engine its own Soulseek username and password."
+        hint="Signing into the same Soulseek account in another client disconnects the app. Your password stays in the system keychain."
+        layout="stacked"
+      >
+        <template v-if="settings.soulseekUsername && settings.soulseekPasswordSet" #meta>
+          <UiPill tone="ok">Signs in as {{ settings.soulseekUsername }}.</UiPill>
+        </template>
+        <form class="form" @submit.prevent="save(false)">
+          <UiTextField v-model="username" label="Soulseek username" autocomplete="off" spellcheck="false" />
+          <UiTextField
+            v-model="password"
+            label="Soulseek password"
+            type="password"
+            autocomplete="off"
+            :placeholder="settings.soulseekPasswordSet ? 'Saved; leave blank to keep it' : undefined"
+            :error="saveAccount.message()"
+          />
+          <div v-if="swapping" class="confirm" role="alert">
+            <p>
+              This install signs in as {{ swapping }}. Saving {{ username.trim() }} signs {{ swapping }} out
+              of the app.
+            </p>
+            <div>
+              <UiButton variant="danger" size="sm" :busy="saveAccount.isPending.value" @click="save(true)">
+                Replace {{ swapping }}
+              </UiButton>
+            </div>
           </div>
-        </div>
-        <div v-else>
-          <UiButton
-            type="submit"
-            variant="primary"
-            :busy="saveAccount.isPending.value"
-            :disabled="username.trim() === ''"
-            >Save account</UiButton
-          >
-        </div>
-      </form>
-    </template>
-    <template v-else>
-      <p>
-        Use an slskd you already run. The app checks the address and API key now; the key stays in the system
-        keychain.
-      </p>
-      <p v-if="settings.engine.kind === 'external' && settings.externalKeySet">
-        Connected to {{ settings.engine.url }}.
-      </p>
-      <form class="form" @submit.prevent="connectExternal">
-        <UiTextField
-          v-model="url"
-          label="slskd address"
-          placeholder="http://localhost:5030"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <UiTextField
-          v-model="apiKey"
-          label="slskd API key"
-          type="password"
-          autocomplete="off"
-          :error="connect.message()"
-        />
-        <div>
-          <UiButton
-            type="submit"
-            variant="primary"
-            :busy="connect.isPending.value"
-            :disabled="url.trim() === '' || apiKey.trim() === ''"
-            >Connect</UiButton
-          >
-        </div>
-      </form>
-    </template>
-    <h3 id="port-title">Port forwarding</h3>
-    <p>
-      Peers download from you and send you search results on TCP port {{ port }}. Forward it to this computer
-      on your router, then check it from outside.
-    </p>
-    <div>
-      <UiButton :busy="checkingPort" @click="checkPort()">Check the port</UiButton>
-    </div>
-    <p v-if="portCheck" class="port-result" role="status">
-      <UiPill :tone="portCheck.reachable ? 'ok' : 'bad'">{{
-        portCheck.reachable ? "Open" : "Closed"
-      }}</UiPill>
-      {{ portCheck.detail }}
-    </p>
-    <p v-if="portCheckError" role="alert">{{ errorMessage(portCheckError) }}</p>
+          <div v-else>
+            <UiButton
+              type="submit"
+              variant="primary"
+              size="sm"
+              :busy="saveAccount.isPending.value"
+              :disabled="username.trim() === ''"
+            >
+              Save account
+            </UiButton>
+          </div>
+        </form>
+      </UiSettingsRow>
+
+      <UiSettingsRow
+        v-else
+        label="External slskd server"
+        description="Enter the address and API key of an slskd instance you already operate."
+        hint="Tested immediately on connect; the API key stays in the system keychain."
+        layout="stacked"
+      >
+        <template v-if="settings.engine.kind === 'external' && settings.externalKeySet" #meta>
+          <UiPill tone="ok">Connected to {{ settings.engine.url }}.</UiPill>
+        </template>
+        <form class="form" @submit.prevent="connectExternal">
+          <UiTextField
+            v-model="url"
+            label="slskd address"
+            placeholder="http://localhost:5030"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <UiTextField
+            v-model="apiKey"
+            label="slskd API key"
+            type="password"
+            autocomplete="off"
+            :error="connect.message()"
+          />
+          <div>
+            <UiButton
+              type="submit"
+              variant="primary"
+              size="sm"
+              :busy="connect.isPending.value"
+              :disabled="url.trim() === '' || apiKey.trim() === ''"
+            >
+              Connect
+            </UiButton>
+          </div>
+        </form>
+      </UiSettingsRow>
+    </UiSettingsGroup>
+
+    <p v-if="bundledError" class="error" role="alert">{{ bundledError }}</p>
+
+    <UiSettingsGroup title="Port forwarding" title-id="port-title">
+      <UiSettingsRow
+        :label="`Inbound TCP port ${String(port)}`"
+        :description="`Peers download from you and send you search results on TCP port ${String(port)}. Forward it to this computer on your router for the best search results.`"
+        hint="Checks reachability from outside your local network."
+      >
+        <UiButton size="sm" :busy="checkingPort" @click="checkPort()">Check the port</UiButton>
+      </UiSettingsRow>
+      <UiSettingsRow v-if="portCheck" layout="stacked">
+        <p class="port-result" role="status">
+          <UiPill :tone="portCheck.reachable ? 'ok' : 'bad'">{{
+            portCheck.reachable ? "Open" : "Closed"
+          }}</UiPill>
+          <span>{{ portCheck.detail }}</span>
+        </p>
+      </UiSettingsRow>
+    </UiSettingsGroup>
+
+    <p v-if="portCheckError" class="error" role="alert">{{ errorMessage(portCheckError) }}</p>
   </section>
 </template>
 
 <style scoped>
-.section,
+.section {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.section-head {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.section-head h2 {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-title-2);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
+}
+
+.section-note {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
+}
+
 .form,
-.confirm,
-.port-result {
+.confirm {
   display: grid;
   gap: var(--space-md);
 }
 
+.confirm p {
+  margin: 0;
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+}
+
 .port-result {
+  display: grid;
   grid-template-columns: max-content 1fr;
   align-items: baseline;
+  gap: var(--space-md);
+  margin: 0;
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-bad);
+  font-size: var(--font-size-callout);
 }
 </style>

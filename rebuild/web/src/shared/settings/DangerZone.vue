@@ -11,6 +11,8 @@ import { commands, errorMessage, type StoppedDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
 const client = useQueryClient();
 
@@ -82,119 +84,125 @@ const busy = computed(
 
 <template>
   <section class="section" aria-labelledby="danger-title">
-    <h2 id="danger-title">Danger zone</h2>
-    <p class="note">
-      Stop what is running when something is stuck. Nothing already in your library is deleted, and a hunt you
-      clear keeps the sources it found.
-    </p>
-    <p v-if="result" role="status">{{ result }}</p>
-    <p v-if="failure" role="alert">{{ failure }}</p>
+    <header class="section-head">
+      <h2 id="danger-title">Danger zone</h2>
+      <p class="section-note">
+        Emergency controls to stop active work when something is stuck. Nothing already filed in your library
+        is ever deleted, and cleared hunts keep the sources they already found.
+      </p>
+    </header>
 
-    <div v-if="view" class="card">
-      <h3 id="cleared-title">Clear search queue</h3>
-      <p class="count">
-        <UiPill :tone="view.hunts === 0 ? 'neutral' : 'accent'">{{ view.hunts }} hunting</UiPill>
-      </p>
-      <p class="note">Releases go back to not hunted. Waiting searches are cancelled.</p>
-      <template v-if="confirming !== 'hunts'">
-        <UiButton size="sm" :disabled="view.hunts === 0 || busy" @click="confirming = 'hunts'">
-          Clear search queue
-        </UiButton>
-      </template>
-      <div v-else class="confirm">
-        <p>Clear {{ view.hunts }} hunts now?</p>
-        <UiButton variant="danger" size="sm" :busy="busy" @click="clearHunts.mutate()"> Yes, clear </UiButton>
-        <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
-      </div>
-    </div>
+    <p v-if="result" class="status" role="status">{{ result }}</p>
+    <p v-if="failure" class="error" role="alert">{{ failure }}</p>
 
-    <div v-if="view" class="card">
-      <h3 id="cancel-title">Cancel all downloads</h3>
-      <p class="count">
-        <UiPill :tone="view.transfers === 0 ? 'neutral' : 'accent'">{{ view.transfers }} downloading</UiPill>
-      </p>
-      <p class="note">
-        Each transfer is cancelled in Soulseek first. Those tracks go back to missing, and can be queued
-        again.
-      </p>
-      <template v-if="confirming !== 'downloads'">
-        <UiButton size="sm" :disabled="view.transfers === 0 || busy" @click="confirming = 'downloads'">
-          Cancel all downloads
-        </UiButton>
-      </template>
-      <div v-else class="confirm">
-        <p>Stop every active transfer?</p>
-        <UiButton variant="danger" size="sm" :busy="busy" @click="cancelDownloads.mutate()">
-          Yes, cancel
-        </UiButton>
-        <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
-      </div>
-    </div>
+    <UiSettingsGroup v-if="view">
+      <UiSettingsRow
+        label="Clear search queue"
+        description="Cancels waiting searches and returns hunting releases to not hunted."
+        hint="Sources already discovered are preserved, so re-hunting later does not lose them."
+        layout="stacked"
+      >
+        <template #meta>
+          <UiPill :tone="view.hunts === 0 ? 'neutral' : 'accent'">{{ view.hunts }} hunting</UiPill>
+        </template>
+        <template v-if="confirming !== 'hunts'">
+          <UiButton size="sm" :disabled="view.hunts === 0 || busy" @click="confirming = 'hunts'">
+            Clear search queue
+          </UiButton>
+        </template>
+        <div v-else class="confirm">
+          <p>Clear {{ view.hunts }} hunts now?</p>
+          <UiButton variant="danger" size="sm" :busy="busy" @click="clearHunts.mutate()">Yes, clear</UiButton>
+          <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+        </div>
+      </UiSettingsRow>
 
-    <div v-if="view" class="card">
-      <h3 id="automation-title">Stop all automation</h3>
-      <p class="count">
-        Auto search {{ view.autoSearch ? "on" : "off" }} · auto download
-        {{ view.autoTransfer ? "on" : "off" }}
-      </p>
-      <p class="note">Turns both automatic stages off and clears the search queue.</p>
-      <template v-if="confirming !== 'automation'">
-        <UiCheckbox
-          :model-value="alsoDownloads"
-          label="Also cancel active downloads"
-          :disabled="view.transfers === 0 || busy"
-          @update:model-value="(on) => (alsoDownloads = on === true)"
-        />
-        <UiButton size="sm" :disabled="busy" @click="confirming = 'automation'">
-          Stop all automation
-        </UiButton>
-      </template>
-      <div v-else class="confirm">
-        <p>Turn auto off, clear searches, and cancel downloads?</p>
-        <UiButton variant="danger" size="sm" :busy="busy" @click="stopAutomation.mutate()">
-          Yes, stop
-        </UiButton>
-        <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
-      </div>
-    </div>
+      <UiSettingsRow
+        label="Cancel all downloads"
+        description="Cancels every active transfer in Soulseek and returns those tracks to missing so they can be queued again."
+        hint="Finished files already in your library are untouched."
+        layout="stacked"
+      >
+        <template #meta>
+          <UiPill :tone="view.transfers === 0 ? 'neutral' : 'accent'">
+            {{ view.transfers }} downloading
+          </UiPill>
+        </template>
+        <template v-if="confirming !== 'downloads'">
+          <UiButton size="sm" :disabled="view.transfers === 0 || busy" @click="confirming = 'downloads'">
+            Cancel all downloads
+          </UiButton>
+        </template>
+        <div v-else class="confirm">
+          <p>Stop every active transfer?</p>
+          <UiButton variant="danger" size="sm" :busy="busy" @click="cancelDownloads.mutate()">
+            Yes, cancel
+          </UiButton>
+          <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+        </div>
+      </UiSettingsRow>
+
+      <UiSettingsRow
+        label="Stop all automation"
+        description="Turns off both Auto search and Auto download and clears the search queue in one step."
+        :hint="`Currently: Auto search ${view.autoSearch ? 'on' : 'off'} · Auto download ${view.autoTransfer ? 'on' : 'off'}.`"
+        layout="stacked"
+      >
+        <div v-if="confirming !== 'automation'" class="auto-stop">
+          <UiCheckbox
+            :model-value="alsoDownloads"
+            label="Also cancel active downloads"
+            :disabled="view.transfers === 0 || busy"
+            @update:model-value="(on) => (alsoDownloads = on === true)"
+          />
+          <div>
+            <UiButton size="sm" :disabled="busy" @click="confirming = 'automation'">
+              Stop all automation
+            </UiButton>
+          </div>
+        </div>
+        <div v-else class="confirm">
+          <p>Turn auto off, clear searches, and cancel downloads?</p>
+          <UiButton variant="danger" size="sm" :busy="busy" @click="stopAutomation.mutate()">
+            Yes, stop
+          </UiButton>
+          <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+        </div>
+      </UiSettingsRow>
+    </UiSettingsGroup>
   </section>
 </template>
 
 <style scoped>
 .section {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--space-lg);
 }
 
-.card {
+.section-head {
   display: grid;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
+  gap: var(--space-2xs);
 }
 
-.card h3 {
+.section-head h2 {
   margin: 0;
-  font-size: var(--font-size-title-3);
-  line-height: var(--line-height-title-3);
-  font-weight: var(--font-weight-medium);
+  color: var(--color-fg);
+  font-size: var(--font-size-title-2);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
 }
 
-.note,
-.count {
+.section-note {
+  max-width: 60ch;
   margin: 0;
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
 
-.note {
-  color: var(--color-fg-3);
-}
-
-.count {
-  color: var(--color-fg-2);
+.auto-stop {
+  display: grid;
+  gap: var(--space-md);
 }
 
 .confirm {
@@ -205,8 +213,21 @@ const busy = computed(
 }
 
 .confirm p {
-  flex: 1 1 12rem;
   margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-callout);
+}
+
+.status {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-medium);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
 </style>

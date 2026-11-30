@@ -1,10 +1,7 @@
 <script setup lang="ts">
 /**
- * Connections (story 14.4): the engine, the port peers dial, and the three folders, in one table. It answers "is
- * everything the app needs actually there?" before the user has to read a failure somewhere else.
- *
- * The port is the only row that costs a network round trip, so it is the only one behind a button: everything else is
- * already known, and re-reading it on arrival costs one query.
+ * Connections (story 14.4): the engine, the port peers dial, and the three folders, in one grouped table.
+ * It answers "is everything the app needs actually there?" before the user has to read a failure somewhere else.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
@@ -12,6 +9,8 @@ import { computed } from "vue";
 import { commands, errorMessage, type ConnectionDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
 const client = useQueryClient();
 
@@ -56,6 +55,28 @@ const word = (link: ConnectionDto["link"]): string => {
   }
 };
 
+/**
+ * The three folder paths, when the detail is the aligned-folders sentence. Anything else (a nested-root
+ * warning, an unreadable folder, "not chosen yet") is prose, not paths, and falls through to a plain line.
+ */
+const FOLDER_DETAIL = /^Downloads (.+), incomplete (.+), library (.+)\.$/;
+
+const folderPaths = (detail: string): { label: string; path: string }[] | null => {
+  const match = FOLDER_DETAIL.exec(detail);
+  if (match === null) {
+    return null;
+  }
+  const [, downloads, incomplete, library] = match;
+  if (downloads === undefined || incomplete === undefined || library === undefined) {
+    return null;
+  }
+  return [
+    { label: "Downloads", path: downloads },
+    { label: "Incomplete", path: incomplete },
+    { label: "Library", path: library },
+  ];
+};
+
 /** Re-checks everything, including the port: the one thing that may have changed since the page opened. */
 const refresh = useMutation({
   mutationFn: () => commands.getConnections(),
@@ -67,38 +88,79 @@ const refresh = useMutation({
 
 <template>
   <section v-if="view" class="section" aria-labelledby="connections-title">
-    <h2 id="connections-title">Connections</h2>
-    <p class="note">What the app talks to, and whether it is there. It checks the port from outside.</p>
-    <table class="connections" aria-labelledby="connections-title">
-      <tbody>
-        <tr v-for="row in view" :key="row.name">
-          <th scope="row">{{ row.name }}</th>
-          <td>
-            <UiPill :tone="tone(row.link)">{{ word(row.link) }}</UiPill>
-          </td>
-          <td>{{ row.detail }}</td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-if="refresh.error.value" role="alert">{{ errorMessage(refresh.error.value) }}</p>
-    <div>
-      <UiButton size="sm" icon="refresh" :busy="refresh.isPending.value" @click="refresh.mutate()">
-        Check again
-      </UiButton>
-    </div>
+    <header class="section-head">
+      <h2 id="connections-title">Connections</h2>
+      <p class="section-note">
+        Live health of the Soulseek engine, your inbound port, and the three music folders.
+      </p>
+    </header>
+
+    <UiSettingsGroup>
+      <div class="table-wrap">
+        <table class="connections" aria-labelledby="connections-title">
+          <tbody>
+            <tr v-for="row in view" :key="row.name">
+              <th scope="row">{{ row.name }}</th>
+              <td>
+                <UiPill :tone="tone(row.link)">{{ word(row.link) }}</UiPill>
+              </td>
+              <td class="detail">
+                <ul v-if="folderPaths(row.detail)" class="paths">
+                  <li v-for="entry in folderPaths(row.detail) ?? []" :key="entry.label">
+                    <span class="path-label">{{ entry.label }}</span>
+                    <span class="path-value" :title="entry.path">{{ entry.path }}</span>
+                  </li>
+                </ul>
+                <template v-else>{{ row.detail }}</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <UiSettingsRow
+        label="Re-check connections"
+        description="Runs a fresh check across the engine, folders, and external inbound port reachability."
+        hint="Port reachability requires a quick network round trip, so it only runs when you ask."
+      >
+        <UiButton size="sm" icon="refresh" :busy="refresh.isPending.value" @click="refresh.mutate()">
+          Check again
+        </UiButton>
+      </UiSettingsRow>
+    </UiSettingsGroup>
+
+    <p v-if="refresh.error.value" class="error" role="alert">{{ errorMessage(refresh.error.value) }}</p>
   </section>
 </template>
 
 <style scoped>
 .section {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--space-lg);
 }
 
-.note {
+.section-head {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.section-head h2 {
   margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-title-2);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-2);
+}
+
+.section-note {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
+  line-height: var(--line-height-callout);
+}
+
+.table-wrap {
+  padding: var(--space-xs) var(--space-xl);
 }
 
 /* A real table, so the pills line up down the page and the detail column starts at one x-position for every row. */
@@ -106,18 +168,20 @@ const refresh = useMutation({
   width: 100%;
   border-collapse: collapse;
   font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .connections th {
-  padding: var(--space-xs) var(--space-md) var(--space-xs) 0;
-  color: var(--color-fg-2);
+  padding: var(--space-md) var(--space-md) var(--space-md) 0;
+  color: var(--color-fg);
+  font-weight: var(--font-weight-medium);
   text-align: start;
   vertical-align: baseline;
   white-space: nowrap;
 }
 
 .connections td {
-  padding: var(--space-xs) 0;
+  padding: var(--space-md) 0;
   vertical-align: baseline;
 }
 
@@ -130,5 +194,42 @@ const refresh = useMutation({
 .connections td:nth-child(2) {
   width: 1%;
   padding-inline-end: var(--space-md);
+}
+
+.detail {
+  color: var(--color-fg-2);
+}
+
+/* One labelled line per root, so a long path list reads as three facts rather than one run-on sentence. */
+.paths {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paths li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-md);
+}
+
+.path-label {
+  color: var(--color-fg-3);
+}
+
+.path-value {
+  overflow: hidden;
+  color: var(--color-fg-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.error {
+  margin: 0;
+  color: var(--color-bad);
+  font-size: var(--font-size-callout);
 }
 </style>

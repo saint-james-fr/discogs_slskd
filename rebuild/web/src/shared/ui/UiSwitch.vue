@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { useSplitAttrs } from "./split-attrs";
+import UiVisuallyHidden from "./UiVisuallyHidden.vue";
 
 defineProps<{
   label: string;
+  /** Keeps the label for screen readers when a surrounding settings row already shows it. */
+  hideLabel?: boolean;
   disabled?: boolean;
 }>();
 
@@ -15,7 +18,8 @@ const { root, control } = useSplitAttrs();
 
 <template>
   <label class="switch" :data-disabled="disabled ? 'true' : undefined" v-bind="root">
-    <span>{{ label }}</span>
+    <UiVisuallyHidden v-if="hideLabel">{{ label }}</UiVisuallyHidden>
+    <span v-else>{{ label }}</span>
     <input
       v-bind="control"
       v-model="model"
