@@ -7,6 +7,7 @@ import { settingsQuery } from "@/app/queries";
 import ConnectionsPanel from "@/shared/settings/ConnectionsPanel.vue";
 import DangerZone from "@/shared/settings/DangerZone.vue";
 import DiagnosticsSection from "@/shared/settings/DiagnosticsSection.vue";
+import JobsSection from "@/shared/settings/JobsSection.vue";
 import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
 import FoldersSection from "@/shared/settings/FoldersSection.vue";
 import HuntingSection from "@/shared/settings/HuntingSection.vue";
@@ -36,6 +37,7 @@ const SECTIONS = [
 ] as const;
 
 const ADVANCED = [
+  { key: "jobs", label: "Jobs" },
   { key: "diagnostics", label: "Diagnostics" },
   { key: "danger", label: "Danger zone" },
 ] as const;
@@ -105,6 +107,7 @@ const show = (key: SectionKey) => {
         <FoldersSection v-else-if="open === 'folders'" :saved="view.folders" />
 
         <LibraryToolsSection v-else-if="open === 'tools'" />
+        <JobsSection v-else-if="open === 'jobs'" />
         <DiagnosticsSection v-else-if="open === 'diagnostics'" />
         <DangerZone v-else-if="open === 'danger'" />
       </div>

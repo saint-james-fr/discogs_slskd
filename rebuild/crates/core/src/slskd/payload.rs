@@ -218,14 +218,11 @@ pub(super) struct EnqueueFailure {
     pub message: String,
 }
 
+/// slskd's batch, as the enqueue answer and as a poll return it. The app never reads its id: it polls with the id
+/// it generated for the enqueue, and slskd has been seen answering without one. Parsing must not require it.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DownloadBatch {
-    #[expect(
-        dead_code,
-        reason = "deserialized for forward-compatible batch payloads"
-    )]
-    pub id: String,
     #[serde(default, deserialize_with = "null_as_default")]
     pub transfers: Vec<DownloadTransfer>,
 }

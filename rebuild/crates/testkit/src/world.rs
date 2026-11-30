@@ -10,7 +10,7 @@ use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
 use dss_core::release::{
     HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries, needs_you,
-    needs_you_counts,
+    needs_you_counts, repair::Repaired,
 };
 use dss_core::release::{NeedsYouCounts, NeedsYouEntry};
 use dss_core::secrets::{SecretKey, SecretStore};
@@ -468,7 +468,7 @@ impl World {
     }
 
     /// Recomputes the stored rollups through the app's own repair path; returns how many releases changed.
-    pub fn repair_rollups(&mut self) -> u32 {
+    pub fn repair_rollups(&mut self) -> Repaired {
         self.runtime
             .block_on(self.app.repair_rollups())
             .expect("repair rollups")
@@ -483,6 +483,18 @@ impl World {
                     [release.0],
                 )
                 .expect("corrupt the rollup");
+            }));
+    }
+
+    /// Writes a status its counts contradict, the way a hand edit or an old build would leave it.
+    pub fn corrupt_status(&mut self, release: ReleaseId) {
+        self.runtime
+            .block_on(dss_core::testing::with_connection(&self.app, move |conn| {
+                conn.execute(
+                    "UPDATE releases SET status = 'complete' WHERE id = ?1",
+                    [release.0],
+                )
+                .expect("corrupt the status");
             }));
     }
 

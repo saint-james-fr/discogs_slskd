@@ -95,6 +95,7 @@ it("offers one section at a time from a vertical subnav, with Advanced marked of
     "Quality",
     "Folders",
     "Library tools",
+    "Jobs",
     "Diagnostics",
     "Danger zone",
   ]);

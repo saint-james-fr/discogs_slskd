@@ -48,11 +48,10 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     let mismatched = mismatched_rollups(conn)?.len();
     checks.push(Check {
         id: "rollup",
-        name: "rollup agrees with tracks",
+        name: "Track counts",
         detail: format!("{mismatched} releases disagree"),
-        hint: "The list's track counts and status come from a stored rollup. A mismatch means a row can show the \
-               wrong number of tracks or the wrong state. Repairing recomputes every stored rollup from the \
-               tracks it summarises; no track, source or file is touched.",
+        hint: "The counts and statuses in your library are out of date. Repairing recalculates them from each \
+               release's tracklist — nothing is downloaded, moved or deleted.",
         ok: mismatched == 0,
     });
 
@@ -64,8 +63,8 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     )?;
     checks.push(Check {
         id: "filed-tracks",
-        name: "every filed track has a file",
-        detail: format!("{orphans} filed tracks without a file id"),
+        name: "Filed tracks",
+        detail: format!("{orphans} without a file id"),
         hint: "A track marked as filed with no file is a half-written save: it reads as in the library but has \
                nothing to open. It cannot be repaired from the database alone; report it with a diagnostics \
                bundle if it stays.",
@@ -82,7 +81,7 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     )?;
     checks.push(Check {
         id: "stuck-hunts",
-        name: "no hunt with nothing missing",
+        name: "Hunts",
         detail: format!("{stuck} releases hunting with nothing missing"),
         hint: "A hunt whose wanted tracks are all filed should have ended. It is harmless to the library but \
                keeps a search slot another release could use; stopping it from its release page ends it.",
@@ -98,7 +97,7 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     )?;
     checks.push(Check {
         id: "stale-jobs",
-        name: "no abandoned running jobs",
+        name: "Job leases",
         detail: format!("{stale} running jobs past their lease"),
         hint: "The queue reclaims a run whose lease expired, so one is normal after a crash. A pile that keeps \
                growing means the job runner is not finishing, which delays everything queued behind it.",
@@ -113,7 +112,7 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     )?;
     checks.push(Check {
         id: "job-payloads",
-        name: "job payloads are readable",
+        name: "Job payloads",
         detail: format!("{unreadable} jobs failed on an unreadable payload"),
         hint: "A job whose payload could not be decoded failed before it did anything. It means this version \
                wrote a job shape it cannot read back; updating the app, or reporting it with a bundle, is the fix.",
@@ -130,20 +129,29 @@ pub struct JobRow {
     pub kind: String,
     pub state: String,
     pub attempts: u32,
+    pub max_attempts: u32,
+    /// Who asked: `user`, `auto` or `background`.
+    pub origin: String,
     pub last_error: Option<String>,
     /// Milliseconds since the epoch. `None` for jobs that predate the column.
     pub last_attempt_at: Option<i64>,
     /// When a queued job is due, in milliseconds since the epoch.
     pub run_after: i64,
+    /// The release the job works on, when it names one.
+    pub release: Option<i64>,
+    pub release_artist: Option<String>,
+    pub release_title: Option<String>,
 }
 
 /// The job table, failed first (they are the ones worth reading), then running, then queued.
 pub fn job_rows(conn: &Connection) -> Result<Vec<JobRow>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT id, kind, state, attempts, last_error, last_attempt_at, run_after FROM jobs
-         ORDER BY CASE state WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
-                  CASE WHEN state = 'queued' THEN run_after ELSE -COALESCE(last_attempt_at, 0) END,
-                  id DESC",
+        "SELECT j.id, j.kind, j.state, j.attempts, j.max_attempts, j.origin, j.last_error,
+                j.last_attempt_at, j.run_after, j.release_id, r.artist, r.title
+         FROM jobs j LEFT JOIN releases r ON r.id = j.release_id
+         ORDER BY CASE j.state WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
+                  CASE WHEN j.state = 'queued' THEN j.run_after ELSE -COALESCE(j.last_attempt_at, 0) END,
+                  j.id DESC",
     )?;
     let rows = statement
         .query_map([], |row| {
@@ -152,13 +160,111 @@ pub fn job_rows(conn: &Connection) -> Result<Vec<JobRow>, StoreError> {
                 kind: row.get(1)?,
                 state: row.get(2)?,
                 attempts: u32::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
-                last_error: row.get(4)?,
-                last_attempt_at: row.get(5)?,
-                run_after: row.get(6)?,
+                max_attempts: u32::try_from(row.get::<_, i64>(4)?).unwrap_or(u32::MAX),
+                origin: row.get(5)?,
+                last_error: row.get(6)?,
+                last_attempt_at: row.get(7)?,
+                run_after: row.get(8)?,
+                release: row.get(9)?,
+                release_artist: row.get(10)?,
+                release_title: row.get(11)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+/// Jobs that are the same problem: one release, one kind, one failure reason. The Jobs page groups these instead of
+/// listing every row, so 900 failures from one bad request read as one line, not 900.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobGroup {
+    pub state: String,
+    pub kind: String,
+    /// The common origin, or `mixed` when the group holds more than one.
+    pub origin: String,
+    pub release: Option<i64>,
+    pub release_artist: Option<String>,
+    pub release_title: Option<String>,
+    pub count: u32,
+    /// The furthest attempt reached, and the budget it had.
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub last_error: Option<String>,
+    /// The latest attempt in the group, in milliseconds since the epoch.
+    pub last_attempt_at: Option<i64>,
+    /// When the earliest queued job is due, in milliseconds since the epoch.
+    pub run_after: i64,
+}
+
+/// The queue as the Jobs page reads it: totals for the filters, and one row per problem.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Jobs {
+    pub total: u32,
+    pub failed: u32,
+    pub running: u32,
+    pub queued: u32,
+    pub groups: Vec<JobGroup>,
+}
+
+/// Groups the queue by release and kind: one row per problem a user can act on, not one per failed attempt. The
+/// reason shown is the latest attempt's, because that is the one that still applies.
+pub fn job_groups(conn: &Connection) -> Result<Jobs, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "WITH ranked AS (
+             SELECT j.state, j.kind, j.origin, j.release_id, j.last_error,
+                    COUNT(*) OVER w AS n,
+                    MIN(j.origin) OVER w AS min_origin,
+                    MAX(j.origin) OVER w AS max_origin,
+                    MAX(j.attempts) OVER w AS attempts,
+                    MAX(j.max_attempts) OVER w AS max_attempts,
+                    MIN(j.run_after) OVER w AS run_after,
+                    MAX(j.last_attempt_at) OVER w AS last_attempt_at,
+                    ROW_NUMBER() OVER (w ORDER BY COALESCE(j.last_attempt_at, 0) DESC, j.id DESC) AS rn
+             FROM jobs j
+             WINDOW w AS (PARTITION BY j.state, j.kind, j.release_id)
+         )
+         SELECT r.state, r.kind,
+                CASE WHEN r.min_origin = r.max_origin THEN r.min_origin ELSE 'mixed' END,
+                r.release_id, rel.artist, rel.title,
+                r.n, r.attempts, r.max_attempts, r.last_error, r.last_attempt_at, r.run_after
+         FROM ranked r LEFT JOIN releases rel ON rel.id = r.release_id
+         WHERE r.rn = 1
+         ORDER BY CASE r.state WHEN 'failed' THEN 0 WHEN 'running' THEN 1 ELSE 2 END,
+                  CASE WHEN r.state = 'queued' THEN r.run_after
+                       ELSE -COALESCE(r.last_attempt_at, 0) END,
+                  r.n DESC, r.kind, r.release_id",
+    )?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok(JobGroup {
+                state: row.get(0)?,
+                kind: row.get(1)?,
+                origin: row.get(2)?,
+                release: row.get(3)?,
+                release_artist: row.get(4)?,
+                release_title: row.get(5)?,
+                count: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(u32::MAX),
+                attempts: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(u32::MAX),
+                max_attempts: u32::try_from(row.get::<_, i64>(8)?).unwrap_or(u32::MAX),
+                last_error: row.get(9)?,
+                last_attempt_at: row.get(10)?,
+                run_after: row.get(11)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let sum = |state: &str| {
+        rows.iter()
+            .filter(|group| group.state == state)
+            .map(|group| group.count)
+            .sum()
+    };
+    Ok(Jobs {
+        total: sum("failed") + sum("running") + sum("queued"),
+        failed: sum("failed"),
+        running: sum("running"),
+        queued: sum("queued"),
+        groups: rows,
+    })
 }
 
 /// The last `lines` lines of a file, or `None` when it does not exist. Reads the whole file: the log is trimmed by
@@ -241,10 +347,12 @@ fn render(
     for job in jobs {
         let _ = writeln!(
             out,
-            "- {} {} (attempt {}){}",
+            "- [{}] {} {} (attempt {}/{}){}",
+            job.origin,
             job.kind,
             job.state,
             job.attempts,
+            job.max_attempts,
             job.last_error
                 .as_ref()
                 .map(|error| format!(": {error}"))

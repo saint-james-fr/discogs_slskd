@@ -254,7 +254,9 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       enrichment: { total: 0, withGenres: 0, withCover: 0, withDiscogs: 0 },
       failures: [],
     }),
-    getDiagnostics: () => ({ ok: true, checks: [], jobs: [] }),
+    getDiagnostics: () => ({ ok: true, checks: [] }),
+    getJobs: () => ({ total: 0, failed: 0, running: 0, queued: 0, groups: [] }),
+    clearFailedJobs: () => 0,
     getLive: () => ({
       activity: {
         searching: 0,

@@ -2,7 +2,7 @@
 //! attach to a report.
 
 use dss_core::App;
-use dss_core::doctor::{Health, JobRow, bundle, health, job_rows};
+use dss_core::doctor::{Health, Jobs, bundle, health, job_groups};
 use dss_core::stats::Statistics;
 use serde::Serialize;
 use specta::Type;
@@ -145,38 +145,56 @@ pub(super) struct CheckDto {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct JobRowDto {
-    pub id: u32,
-    pub kind: String,
+pub(super) struct JobGroupDto {
     pub state: String,
+    pub kind: String,
+    /// The common origin, or `mixed` when the group holds more than one.
+    pub origin: String,
+    pub release: Option<u32>,
+    pub release_artist: Option<String>,
+    pub release_title: Option<String>,
+    pub count: u32,
     pub attempts: u32,
+    pub max_attempts: u32,
     pub last_error: Option<String>,
-    /// Milliseconds since the epoch; absent for jobs that ran before the app recorded it.
+    /// Milliseconds since the epoch.
     pub last_attempt_at: Option<f64>,
-    /// When a queued job is due, in milliseconds since the epoch.
+    /// When the earliest queued job is due, in milliseconds since the epoch.
     pub run_after: f64,
 }
 
-/// The doctor's checks and the job table: what the Diagnostics page reads.
+/// The queue as the Jobs page reads it.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct JobsView {
+    pub total: u32,
+    pub failed: u32,
+    pub running: u32,
+    pub queued: u32,
+    pub groups: Vec<JobGroupDto>,
+}
+
+/// What a repair rewrote, split by the part a user sees: the rows fixed and the labels that changed.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RepairDto {
+    pub releases: u32,
+    pub statuses: u32,
+}
+
+/// The doctor's checks: what the Diagnostics page reads.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DiagnosticsView {
     pub ok: bool,
     pub checks: Vec<CheckDto>,
-    pub jobs: Vec<JobRowDto>,
 }
 
-/// Runs the integrity checks and lists the jobs.
+/// Runs the integrity checks.
 #[tauri::command]
 #[specta::specta]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
-)]
 pub(super) async fn get_diagnostics(app: State<'_, App>) -> Result<DiagnosticsView, CommandError> {
-    let (report, jobs): (Health, Vec<JobRow>) = app
-        .read(|conn| Ok((health(conn)?, job_rows(conn)?)))
-        .await?;
+    let report: Health = app.read(health).await?;
     Ok(DiagnosticsView {
         ok: report.ok(),
         checks: report
@@ -190,27 +208,64 @@ pub(super) async fn get_diagnostics(app: State<'_, App>) -> Result<DiagnosticsVi
                 ok: check.ok,
             })
             .collect(),
-        jobs: jobs
-            .into_iter()
-            .map(|job| JobRowDto {
-                id: u32::try_from(job.id).unwrap_or(u32::MAX),
-                kind: job.kind,
-                state: job.state,
-                attempts: job.attempts,
-                last_error: job.last_error,
-                last_attempt_at: job.last_attempt_at.map(|at| at as f64),
-                run_after: job.run_after as f64,
-            })
-            .collect(),
     })
+}
+
+/// The background queue as the Jobs page lists it: totals for the filters, and one row per release/kind/reason
+/// problem rather than one row per job.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_jobs(app: State<'_, App>) -> Result<JobsView, CommandError> {
+    let jobs: Jobs = app.read(job_groups).await?;
+    Ok(JobsView {
+        total: jobs.total,
+        failed: jobs.failed,
+        running: jobs.running,
+        queued: jobs.queued,
+        groups: jobs.groups.into_iter().map(group_dto).collect(),
+    })
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
+fn group_dto(group: dss_core::doctor::JobGroup) -> JobGroupDto {
+    JobGroupDto {
+        state: group.state,
+        kind: group.kind,
+        origin: group.origin,
+        release: group
+            .release
+            .map(|id| u32::try_from(id).unwrap_or(u32::MAX)),
+        release_artist: group.release_artist,
+        release_title: group.release_title,
+        count: group.count,
+        attempts: group.attempts,
+        max_attempts: group.max_attempts,
+        last_error: group.last_error,
+        last_attempt_at: group.last_attempt_at.map(|at| at as f64),
+        run_after: group.run_after as f64,
+    }
+}
+
+/// Deletes failed jobs. Queued and running work is untouched: this only clears the failed history a monitor shows.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn clear_failed_jobs(app: State<'_, App>) -> Result<u32, CommandError> {
+    Ok(app.clear_failed_jobs().await?)
 }
 
 /// Rewrites the stored rollups the library list reads. Derived data only: no track, source or file is touched, and
 /// only releases whose rollup disagrees are written.
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn repair_rollups(app: State<'_, App>) -> Result<u32, CommandError> {
-    Ok(app.repair_rollups().await?)
+pub(super) async fn repair_rollups(app: State<'_, App>) -> Result<RepairDto, CommandError> {
+    let repaired = app.repair_rollups().await?;
+    Ok(RepairDto {
+        releases: repaired.releases,
+        statuses: repaired.statuses,
+    })
 }
 
 /// Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to

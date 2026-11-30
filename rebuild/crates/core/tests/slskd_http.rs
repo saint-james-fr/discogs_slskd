@@ -386,9 +386,10 @@ async fn enqueue_and_poll_a_download_batch() {
     let server = MockServer::start().await;
     let remote_path = "Music\\peer\\Album\\01.flac";
     let batch_id = "transfer-1";
+    // The real failure this guards: slskd answered a batch without its `id`, and the app treated a successful
+    // enqueue as unreadable. It polls with the id it generated, so the field is not required.
     let enqueue = serde_json::json!({
         "batch": {
-            "id": batch_id,
             "transfers": [{ "filename": remote_path, "state": "Queued", "bytesTransferred": 0 }]
         },
         "failures": []

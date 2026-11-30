@@ -36,6 +36,12 @@ export const handlingQuery = queryOptions({
   queryFn: () => commands.getHandling(),
 });
 
+/** The background queue. `release_changed` is also sent when a job is claimed or finishes, so this stays live. */
+export const jobsQuery = queryOptions({
+  queryKey: ["jobs"] as const,
+  queryFn: () => commands.getJobs(),
+});
+
 /**
  * The rail's library counts, and nothing else: one read with no filters and no rows (`limit: 0`), so the facets answer
  * "how many in the collection, how many on the wantlist" without a second command. Same key shape as a list, so a

@@ -8,6 +8,14 @@ use super::handle::Committed;
 use crate::app::App;
 use crate::store::StoreError;
 
+/// What a repair rewrote. `statuses` counts the releases whose status changed, which is the part a user notices:
+/// the counts behind a row are invisible, its label is not.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Repaired {
+    pub releases: u32,
+    pub statuses: u32,
+}
+
 /// Columns that must agree with the tracks, transfers and sources behind them, with the status those counts derive.
 const COUNT_MISMATCH: &str = "track_count <> (SELECT COUNT(*) FROM tracks t WHERE t.release_id = releases.id)
     OR wanted_count <> (SELECT COUNT(*) FROM tracks t WHERE t.release_id = releases.id AND t.wanted = 1)
@@ -40,12 +48,12 @@ pub(crate) fn mismatched_rollups(conn: &Connection) -> Result<Vec<ReleaseId>, St
     Ok(ids)
 }
 
-/// Rewrites the stored rollup and status of every release that disagrees, and returns those releases. The caller
-/// owns the transaction: a half-repaired store would be worse than the drift.
-fn repair_rollups(conn: &Connection) -> Result<Vec<ReleaseId>, StoreError> {
+/// Rewrites the stored rollup and status of every release that disagrees, and returns those releases with how many
+/// of them changed status. The caller owns the transaction: a half-repaired store would be worse than the drift.
+fn repair_rollups(conn: &Connection) -> Result<(Vec<ReleaseId>, u32), StoreError> {
     let ids = mismatched_rollups(conn)?;
     if ids.is_empty() {
-        return Ok(ids);
+        return Ok((ids, 0));
     }
     conn.execute(
         &format!(
@@ -63,24 +71,30 @@ fn repair_rollups(conn: &Connection) -> Result<Vec<ReleaseId>, StoreError> {
         ),
         [],
     )?;
+    // Counted with the counts already in step, so it is exactly the rows the next statement relabels.
+    let statuses: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM releases WHERE status <> ({DERIVED_STATUS})"),
+        [],
+        |row| row.get(0),
+    )?;
     conn.execute(
         &format!(
             "UPDATE releases SET status = ({DERIVED_STATUS}) WHERE status <> ({DERIVED_STATUS})"
         ),
         [],
     )?;
-    Ok(ids)
+    Ok((ids, u32::try_from(statuses).unwrap_or(u32::MAX)))
 }
 
 impl App {
     /// Recomputes the rollups the library list reads. The repair is derived data only, so it is safe to run at any
     /// time; it announces each release it changed once the transaction committed.
-    pub async fn repair_rollups(&self) -> Result<u32, StoreError> {
+    pub async fn repair_rollups(&self) -> Result<Repaired, StoreError> {
         let announcer = self.announcer();
         self.writer()
             .call(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let repaired = repair_rollups(&tx)?;
+                let (repaired, statuses) = repair_rollups(&tx)?;
                 tx.commit()?;
                 for release in &repaired {
                     announcer.committed(Committed {
@@ -89,7 +103,10 @@ impl App {
                         enqueued: false,
                     });
                 }
-                Ok(u32::try_from(repaired.len()).unwrap_or(u32::MAX))
+                Ok(Repaired {
+                    releases: u32::try_from(repaired.len()).unwrap_or(u32::MAX),
+                    statuses,
+                })
             })
             .await
             .map_err(StoreError::from)?

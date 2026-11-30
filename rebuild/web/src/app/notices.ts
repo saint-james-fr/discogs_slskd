@@ -3,7 +3,7 @@ import type { Router } from "vue-router";
 
 import { events, type Notice } from "@/shared/ipc";
 
-import { engineStatusQuery, needsYouQuery, releaseKeys } from "./queries";
+import { engineStatusQuery, jobsQuery, needsYouQuery, releaseKeys } from "./queries";
 
 /**
  * Where a menu item asks the window to go (story 2.3). The menu is not a page, so it cannot be a route: it asks for
@@ -25,8 +25,9 @@ const menuDestination = (page: string): { name: string } | undefined => {
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
     case "release_changed":
-      // A release's state change is what makes a Needs you lane appear or clear.
-      return [releaseKeys.detail(notice.release), needsYouQuery.queryKey];
+      // A release's state change is what makes a Needs you lane appear or clear. The queue is claimed and
+      // finished alongside release changes, so its page reads the same notice instead of polling.
+      return [releaseKeys.detail(notice.release), needsYouQuery.queryKey, jobsQuery.queryKey];
     case "engine_changed":
       return [engineStatusQuery.queryKey];
     case "ranking_changed":

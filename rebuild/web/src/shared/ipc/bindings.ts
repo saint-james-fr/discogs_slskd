@@ -85,13 +85,20 @@ export const commands = {
 	getAuto: (options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("get_auto", undefined, options),
 	/**  The counts the Statistics page shows. */
 	getStatistics: (options?: InvokeOptions) => __TAURI_INVOKE<StatisticsView>("get_statistics", undefined, options),
-	/**  Runs the integrity checks and lists the jobs. */
+	/**  Runs the integrity checks. */
 	getDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticsView>("get_diagnostics", undefined, options),
+	/**
+	 *  The background queue as the Jobs page lists it: totals for the filters, and one row per release/kind/reason
+	 *  problem rather than one row per job.
+	 */
+	getJobs: (options?: InvokeOptions) => __TAURI_INVOKE<JobsView>("get_jobs", undefined, options),
+	/**  Deletes failed jobs. Queued and running work is untouched: this only clears the failed history a monitor shows. */
+	clearFailedJobs: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_failed_jobs", undefined, options),
 	/**
 	 *  Rewrites the stored rollups the library list reads. Derived data only: no track, source or file is touched, and
 	 *  only releases whose rollup disagrees are written.
 	 */
-	repairRollups: (options?: InvokeOptions) => __TAURI_INVOKE<number>("repair_rollups", undefined, options),
+	repairRollups: (options?: InvokeOptions) => __TAURI_INVOKE<RepairDto>("repair_rollups", undefined, options),
 	/**
 	 *  What the app is doing right now and what it has been doing. `areas` and `level` filter the feed; an empty `areas`
 	 *  means every area.
@@ -346,11 +353,10 @@ export type Count<T> = {
 /**  `start` names the decade by its first year: 1990 is 1990–1999. */
 export type DecadeDto = { kind: "of"; start: number } | { kind: "unknown" };
 
-/**  The doctor's checks and the job table: what the Diagnostics page reads. */
+/**  The doctor's checks: what the Diagnostics page reads. */
 export type DiagnosticsView = {
 	ok: boolean,
 	checks: CheckDto[],
-	jobs: JobRowDto[],
 };
 
 /**  One duplicate group, as the settings page lists it. */
@@ -526,16 +532,31 @@ export type ImportedDto = {
 	envFound: boolean,
 };
 
-export type JobRowDto = {
-	id: number,
-	kind: string,
+export type JobGroupDto = {
 	state: string,
+	kind: string,
+	/**  The common origin, or `mixed` when the group holds more than one. */
+	origin: string,
+	release: number | null,
+	releaseArtist: string | null,
+	releaseTitle: string | null,
+	count: number,
 	attempts: number,
+	maxAttempts: number,
 	lastError: string | null,
-	/**  Milliseconds since the epoch; absent for jobs that ran before the app recorded it. */
+	/**  Milliseconds since the epoch. */
 	lastAttemptAt: number | null,
-	/**  When a queued job is due, in milliseconds since the epoch. */
+	/**  When the earliest queued job is due, in milliseconds since the epoch. */
 	runAfter: number | null,
+};
+
+/**  The queue as the Jobs page reads it. */
+export type JobsView = {
+	total: number,
+	failed: number,
+	running: number,
+	queued: number,
+	groups: JobGroupDto[],
 };
 
 /**  One lane entry: the release, why it is here, and the track when the reason is about one. */
@@ -773,6 +794,12 @@ export type RenameReportDto = {
 	failed: string[],
 };
 
+/**  What a repair rewrote, split by the part a user sees: the rows fixed and the labels that changed. */
+export type RepairDto = {
+	releases: number,
+	statuses: number,
+};
+
 /**  What the danger zone needs to say before anything is pressed: how much is running. */
 export type RunningDto = {
 	hunts: number,
@@ -982,7 +1009,9 @@ export type MockCommandHandlers = {
     getAuto: () => AutoView | Promise<AutoView>,
     getStatistics: () => StatisticsView | Promise<StatisticsView>,
     getDiagnostics: () => DiagnosticsView | Promise<DiagnosticsView>,
-    repairRollups: () => number | Promise<number>,
+    getJobs: () => JobsView | Promise<JobsView>,
+    clearFailedJobs: () => number | Promise<number>,
+    repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
     writeDiagnostics: () => string | Promise<string>,
     findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
@@ -1073,6 +1102,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_auto": return mockCommandHandler(mockHandlers.getAuto, "get_auto", args);
             case "get_statistics": return mockCommandHandler(mockHandlers.getStatistics, "get_statistics", args);
             case "get_diagnostics": return mockCommandHandler(mockHandlers.getDiagnostics, "get_diagnostics", args);
+            case "get_jobs": return mockCommandHandler(mockHandlers.getJobs, "get_jobs", args);
+            case "clear_failed_jobs": return mockCommandHandler(mockHandlers.clearFailedJobs, "clear_failed_jobs", args);
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);

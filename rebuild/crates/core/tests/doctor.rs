@@ -64,7 +64,7 @@ fn a_rollup_that_disagrees_with_its_tracks_is_caught() {
     let rollup = report
         .checks
         .iter()
-        .find(|check| check.name == "rollup agrees with tracks")
+        .find(|check| check.name == "Track counts")
         .unwrap();
     assert!(!rollup.ok);
     assert!(rollup.detail.contains('1'), "it names how many disagree");
@@ -91,7 +91,7 @@ fn a_hunt_with_nothing_missing_is_caught() {
     let stuck = report
         .checks
         .iter()
-        .find(|check| check.name == "no hunt with nothing missing")
+        .find(|check| check.name == "Hunts")
         .unwrap();
     assert!(!stuck.ok, "{:?}", report.checks);
 }

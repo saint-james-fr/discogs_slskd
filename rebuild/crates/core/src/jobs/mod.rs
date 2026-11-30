@@ -86,3 +86,13 @@ impl JobError {
         text
     }
 }
+
+impl crate::App {
+    /// Deletes failed jobs. History only: queued and running work is untouched.
+    pub async fn clear_failed_jobs(&self) -> Result<u32, crate::store::StoreError> {
+        self.writer()
+            .call(|conn| queue::clear_failed(conn))
+            .await
+            .map_err(crate::store::StoreError::from)?
+    }
+}

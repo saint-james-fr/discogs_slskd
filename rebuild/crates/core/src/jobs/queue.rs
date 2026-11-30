@@ -316,6 +316,13 @@ pub fn release(conn: &Connection, runs: &[(JobId, u32)]) -> Result<(), StoreErro
     Ok(())
 }
 
+/// Deletes the failed jobs. History only: queued and running work is untouched, so a clean queue can be watched
+/// from empty after a burst of old failures.
+pub(crate) fn clear_failed(conn: &Connection) -> Result<u32, StoreError> {
+    let removed = conn.execute("DELETE FROM jobs WHERE state = 'failed'", [])?;
+    Ok(u32::try_from(removed).unwrap_or(u32::MAX))
+}
+
 fn fail(
     conn: &Connection,
     id: JobId,
