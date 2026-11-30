@@ -42,11 +42,21 @@ pub(super) struct DuplicateDto {
 pub(super) async fn library_health(
     app: State<'_, App>,
     handle: AppHandle,
+    release: Option<u32>,
 ) -> Result<HealthDto, CommandError> {
     let delete_log_path = delete_log_path(&handle)?.to_string_lossy().into_owned();
+    let scoped = release.map(|id| ReleaseId(i64::from(id)));
     let (tracks, missing) = app
-        .read(|conn| {
+        .read(move |conn| {
             let tracks = filed_tracks(conn)?;
+            // One release is the release page's "check these files": the same audit, over one album folder.
+            let tracks = match scoped {
+                Some(id) => tracks
+                    .into_iter()
+                    .filter(|track| track.release == id)
+                    .collect(),
+                None => tracks,
+            };
             let missing = dss_core::library::tools::missing_tracks_by_release(conn)?;
             Ok::<_, dss_core::store::StoreError>((tracks, missing))
         })

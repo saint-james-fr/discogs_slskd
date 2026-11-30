@@ -126,7 +126,7 @@ export const commands = {
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
 	/**  Runs the three-way audit and scans every release folder: the diagnosis behind the health page. */
-	libraryHealth: (options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", undefined, options),
+	libraryHealth: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", { release }, options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
@@ -1053,7 +1053,7 @@ export type MockCommandHandlers = {
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
-    libraryHealth: () => HealthDto | Promise<HealthDto>,
+    libraryHealth: (args: { release: number | null }) => HealthDto | Promise<HealthDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,

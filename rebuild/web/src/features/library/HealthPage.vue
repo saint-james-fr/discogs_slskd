@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import {
   commands,
@@ -17,15 +18,47 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 import { reportMarkdown } from "./report";
 
+const route = useRoute();
+const router = useRouter();
+
+/**
+ * One release is the release page's "check these files": the same scan, over one album folder. The route seeds it so
+ * the action is a link rather than a second findings screen; the header button always scans everything.
+ */
+const fromRoute = (): number | null => {
+  const value = route.query.release;
+  const text = Array.isArray(value) ? value[0] : value;
+  if (typeof text !== "string") {
+    return null;
+  }
+  const id = Number(text);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const scope = ref<number | null>(fromRoute());
+
 const health = useQuery({
   queryKey: ["library-health"] as const,
-  queryFn: () => commands.libraryHealth(),
+  queryFn: () => commands.libraryHealth(scope.value),
   enabled: false,
+});
+
+onMounted(() => {
+  if (scope.value !== null) {
+    void health.refetch();
+  }
 });
 
 const view = computed(() => health.data.value);
 
 const refresh = () => {
+  void health.refetch();
+};
+
+/** The header action means the library, not the one release the route asked for. */
+const scanAll = () => {
+  scope.value = null;
+  void router.replace({ query: {} });
   void health.refetch();
 };
 
@@ -297,7 +330,7 @@ const confirmDelete = (path: string) => {
         <UiButton :disabled="currentReport === undefined" :busy="save.isPending.value" @click="saveReport">
           Save report
         </UiButton>
-        <UiButton :busy="health.isFetching.value" @click="refresh">Scan the library</UiButton>
+        <UiButton :busy="health.isFetching.value" @click="scanAll">Scan the library</UiButton>
       </template>
     </UiPageHeader>
 
@@ -324,6 +357,10 @@ const confirmDelete = (path: string) => {
       </ul>
 
       <!-- The numbers above are the scan's. Saying how much has changed since keeps them honest without a rescan. -->
+      <p v-if="scope !== null" class="note" role="status">
+        Showing one release. Scan the library to check the rest.
+      </p>
+
       <p v-if="fixedSinceScan > 0" class="note" role="status">
         {{ fixedSinceScan }} fixed since the scan; scan again to verify.
       </p>

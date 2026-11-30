@@ -79,6 +79,20 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(libraryHealth).toHaveBeenCalledTimes(1);
 });
 
+it("scans one release when the release page links here, and widens on request", async () => {
+  const libraryHealth = vi.fn(() => health());
+  mockApp({ getSettings: () => onboarded, libraryHealth });
+  await renderApp("/library/health?release=1");
+
+  // No click: the route asked for one release, so the scan runs on arrival.
+  expect(libraryHealth).toHaveBeenCalledWith({ release: 1 });
+  expect(await screen.findByRole("table", { name: "Findings" })).toBeTruthy();
+  expect(screen.getByText(/Showing one release/)).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Scan the library" }));
+  expect(libraryHealth).toHaveBeenLastCalledWith({ release: null });
+});
+
 it("renames every name mismatch in one go, and never rescans for it", async () => {
   const libraryHealth = vi.fn(() => health());
   const renameTracks = vi.fn((args: { rows: BatchRowDto[] }) => ({

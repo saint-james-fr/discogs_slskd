@@ -117,6 +117,16 @@ const cells = (table: HTMLElement) =>
         .map((cell) => cell.textContent.trim()),
     );
 
+it("sends you to the health page scoped to this release", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  const { router } = await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Check files" }));
+
+  expect(router.currentRoute.value.name).toBe("library-health");
+  expect(router.currentRoute.value.query.release).toBe("7");
+});
+
 it("shows the catalog entry and the tracklist with each track's state", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
