@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 
 import { type EngineStatusDto, events } from "@/shared/ipc";
 
+import { manualState, resetManualState } from "@/features/manual/manual-store";
 import { engineReady, mockApp, page, renderApp, row } from "./testing";
 
 it("opens the library with ⌘1 by physical key, so it works on AZERTY too, and ignores key repeat", async () => {
@@ -93,4 +94,22 @@ it("counts a Soulseek status it cannot read, and the page says so", async () => 
   await waitFor(() => {
     expect(screen.getByRole("link", { name: /Soulseek/ }).textContent).toContain("1");
   });
+});
+
+it("marks Active hunts and Manual search while work is running for them", async () => {
+  mockApp({
+    listReleases: () => page([row({ status: "hunting", hunting: true })]),
+    getRelease: () => null,
+  });
+  manualState.searching = true;
+  try {
+    await renderApp("/help");
+    const rail = await screen.findByRole("navigation", { name: "Main" });
+    await waitFor(() => {
+      expect(within(rail).getByRole("link", { name: /Active hunts/ }).textContent).toContain("Active now");
+      expect(within(rail).getByRole("link", { name: /Manual search/ }).textContent).toContain("Active now");
+    });
+  } finally {
+    resetManualState();
+  }
 });

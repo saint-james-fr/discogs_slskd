@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
+import { manualState } from "@/features/manual/manual-store";
 import { engineView as viewOfEngine, issueCount } from "./engine-issue";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
@@ -70,9 +71,18 @@ const library = computed((): NavLeaf[] => {
   ];
 });
 
+/** The two statuses the Active hunts page lists: a release still looking, or one with sources waiting to be taken. */
+const huntIsLive = computed(() => {
+  const statuses = railCounts.data.value?.facets.statuses ?? [];
+  return statuses.some(
+    (facet) => (facet.value === "hunting" || facet.value === "candidates_found") && facet.count > 0,
+  );
+});
+
 const hunt = computed((): NavLeaf[] => [
-  { label: "Active hunts", to: { name: "hunts" } },
-  { label: "Manual search", to: { name: "manual-search" } },
+  { label: "Active hunts", to: { name: "hunts" }, live: huntIsLive.value },
+  // The manual page owns its own running flag; the rail reads it rather than polling a second source.
+  { label: "Manual search", to: { name: "manual-search" }, live: manualState.searching },
   { label: "Transfers", to: { name: "transfers" } },
   { label: "Handling", to: { name: "handling" }, count: handling.data.value?.length ?? 0 },
   { label: "Auto", to: { name: "auto" } },

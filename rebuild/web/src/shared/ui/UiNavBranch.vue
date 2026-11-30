@@ -5,6 +5,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import type { IconName } from "./icons";
 import UiCount from "./UiCount.vue";
 import UiIcon from "./UiIcon.vue";
+import UiVisuallyHidden from "./UiVisuallyHidden.vue";
 
 /** One destination inside a branch: its own count, because "Collection 170" and "Wantlist 4" are two lists. */
 export type NavLeaf = {
@@ -13,6 +14,8 @@ export type NavLeaf = {
   count?: number;
   /** Right-hand text instead of a count, for a stage that is a state rather than a number ("Paused"). */
   note?: string;
+  /** Work is running for this destination now: a moving mark at the end of the row. */
+  live?: boolean;
 };
 
 defineProps<{
@@ -52,6 +55,8 @@ watch(open, () => undefined);
         <span class="leaf-label">{{ leaf.label }}</span>
         <span v-if="leaf.note" class="leaf-note">{{ leaf.note }}</span>
         <UiCount v-else-if="leaf.count !== undefined && leaf.count > 0" :value="leaf.count" />
+        <span v-if="leaf.live" class="live" aria-hidden="true" />
+        <UiVisuallyHidden v-if="leaf.live">Active now</UiVisuallyHidden>
       </RouterLink>
     </div>
   </section>
@@ -149,5 +154,38 @@ watch(open, () => undefined);
 .leaf-note {
   color: var(--color-fg-3);
   font-size: var(--font-size-caption);
+}
+
+/* A search or a hunt is running for this destination: a small accent dot that breathes, quiet enough to sit beside a
+   count. Reduced motion keeps the dot and drops the pulse. */
+.live {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent);
+  animation: live-pulse var(--duration-pulse) var(--ease-out) infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--color-focus-halo);
+    opacity: 1;
+  }
+
+  70% {
+    box-shadow: 0 0 0 var(--space-xs) transparent;
+    opacity: var(--opacity-dimmed);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live {
+    animation: none;
+  }
 }
 </style>
