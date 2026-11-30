@@ -8,6 +8,7 @@ import { computed } from "vue";
 
 import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
@@ -65,6 +66,10 @@ const apply = () => {
 };
 
 const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.value) : undefined));
+
+const runningLabel = computed(() =>
+  enrich.variables.value === true ? "Applying the changes" : "Reading the library",
+);
 </script>
 
 <template>
@@ -82,16 +87,24 @@ const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.val
     <UiSettingsGroup>
       <UiSettingsRow
         label="1 · Write the report"
-        description="Reads every filed file's tags against Discogs and lists the lower-quality copies it would delete. Nothing is written to your music."
+        description="Reads every filed file's tags against Discogs and lists the lower-quality copies it would delete. You get a markdown report; nothing is written to your music."
       >
         <UiButton size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(false)">
           Write the report
         </UiButton>
       </UiSettingsRow>
 
-      <UiSettingsRow v-if="enrichLine" layout="stacked">
+      <!-- One call that can take minutes over a share: say it is working, for how long, and that it is safe to wait. -->
+      <UiSettingsRow v-if="enrich.isPending.value" layout="stacked">
+        <UiProgress :label="runningLabel" />
+        <p class="path">
+          Tags and folders are read over the share, one by one. A big library takes a few minutes; nothing is
+          written to your music until the second step.
+        </p>
+      </UiSettingsRow>
+      <UiSettingsRow v-else-if="enrichLine" layout="stacked">
         <p class="status" role="status">{{ enrichLine }}</p>
-        <p class="path">{{ enrich.data.value?.reportPath }}</p>
+        <p class="path">Report: {{ enrich.data.value?.reportPath }}</p>
       </UiSettingsRow>
 
       <UiSettingsRow

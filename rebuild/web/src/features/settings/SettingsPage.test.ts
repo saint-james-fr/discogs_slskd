@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
+import type { EnrichReportDto } from "@/shared/ipc";
 
 it("repaints the store after the user moved the library folder", async () => {
   const repointPreview = vi.fn(() => 42);
@@ -108,7 +109,36 @@ it("writes a report before anything is retagged or deleted", async () => {
     expect(within(page).getByText(/2 releases, 9 tag changes, 4 files to delete/)).toBeTruthy();
   });
   // The path is shown so the user knows what to open.
-  expect(screen.getByText("/data/library-cleanup-report.md")).toBeTruthy();
+  expect(screen.getByText(/Report: \/data\/library-cleanup-report\.md/)).toBeTruthy();
+});
+
+it("says what it is doing while the pass runs, then where the report landed", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const enrichLibrary = vi.fn(async (): Promise<EnrichReportDto> => {
+    await gate;
+    return {
+      releases: 2,
+      tagChanges: 9,
+      deletions: 4,
+      reportPath: "/data/library-cleanup-report.md",
+      tagged: 0,
+      deleted: 0,
+      failed: [],
+    };
+  });
+  mockApp({ getSettings: () => onboarded, enrichLibrary });
+  await renderApp("/settings?section=tools");
+
+  // The pass is one call that can take minutes: it must look alive, and say what it is doing.
+  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+  expect(await screen.findByRole("progressbar", { name: "Reading the library" })).toBeTruthy();
+  expect(screen.getByText(/A big library takes a few minutes/)).toBeTruthy();
+
+  release();
+  expect(await screen.findByText(/Report: \/data\/library-cleanup-report\.md/)).toBeTruthy();
 });
 
 it("names what applying will do, using the report's own numbers", async () => {

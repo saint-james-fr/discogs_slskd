@@ -115,6 +115,26 @@ onUnmounted(() => {
   clearTimeout(previewTimer);
 });
 
+const repointPickError = ref<string>();
+
+const chooseRepoint = async (which: "old" | "new") => {
+  repointPickError.value = undefined;
+  try {
+    const picked = await pickFolder(
+      which === "old" ? "Choose the old library root" : "Choose the new library root",
+    );
+    if (picked !== undefined) {
+      if (which === "old") {
+        repointFrom.value = picked;
+      } else {
+        repointTo.value = picked;
+      }
+    }
+  } catch (error) {
+    repointPickError.value = `The folder picker did not open: ${errorMessage(error)}`;
+  }
+};
+
 const previewLine = computed(() => {
   const count = repointPreview.data.value;
   if (count === undefined) {
@@ -199,9 +219,20 @@ const repointLine = computed(() => {
         layout="stacked"
       >
         <div class="repoint-fields">
-          <UiTextField v-model="repointFrom" label="Old root" size="sm" placeholder="/old/library" />
-          <UiTextField v-model="repointTo" label="New root" size="sm" placeholder="/new/library" />
+          <div class="folder">
+            <UiTextField v-model="repointFrom" label="Old root" size="sm" placeholder="/old/library" />
+            <UiButton size="sm" @click="chooseRepoint('old')">
+              Choose… <UiVisuallyHidden>the old library root</UiVisuallyHidden>
+            </UiButton>
+          </div>
+          <div class="folder">
+            <UiTextField v-model="repointTo" label="New root" size="sm" placeholder="/new/library" />
+            <UiButton size="sm" @click="chooseRepoint('new')">
+              Choose… <UiVisuallyHidden>the new library root</UiVisuallyHidden>
+            </UiButton>
+          </div>
         </div>
+        <p v-if="repointPickError" class="error" role="alert">{{ repointPickError }}</p>
         <p v-if="previewLine" class="note" role="status">{{ previewLine }}</p>
         <p v-if="repointLine" class="status" role="status">{{ repointLine }}</p>
         <div class="form-actions">

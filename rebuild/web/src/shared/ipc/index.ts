@@ -9,6 +9,7 @@ export type {
   CommandError,
   ConnectionDto,
   EngineStatusDto,
+  EnrichReportDto,
   EntryDto,
   DecadeDto,
   FoldersDto,
