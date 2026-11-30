@@ -142,13 +142,13 @@ const {
               This install signs in as {{ swapping }}. Saving {{ username.trim() }} signs {{ swapping }} out
               of the app.
             </p>
-            <div>
+            <div class="form-actions">
               <UiButton variant="danger" size="sm" :busy="saveAccount.isPending.value" @click="save(true)">
                 Replace {{ swapping }}
               </UiButton>
             </div>
           </div>
-          <div v-else>
+          <div v-else class="form-actions">
             <UiButton
               type="submit"
               variant="primary"
@@ -187,7 +187,7 @@ const {
             autocomplete="off"
             :error="connect.message()"
           />
-          <div>
+          <div class="form-actions">
             <UiButton
               type="submit"
               variant="primary"
@@ -257,6 +257,12 @@ const {
 .confirm {
   display: grid;
   gap: var(--space-md);
+}
+
+/* A form's action is still a row action: it sits at the trailing edge. */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .confirm p {

@@ -111,7 +111,7 @@ const unchanged = computed(
               hide-label
               :placeholder="field.placeholder"
             />
-            <UiButton @click="choose(field.key, field.label)">
+            <UiButton size="sm" @click="choose(field.key, field.label)">
               Choose… <UiVisuallyHidden>the {{ field.label.toLowerCase() }} folder</UiVisuallyHidden>
             </UiButton>
           </div>

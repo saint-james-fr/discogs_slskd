@@ -183,8 +183,10 @@ const repointLine = computed(() => {
           >
             Write the report
           </UiButton>
+          <!-- It also deletes lower-quality duplicate copies, so it is the danger variant despite being the main
+               action of this group. -->
           <UiButton
-            variant="primary"
+            variant="danger"
             size="sm"
             :busy="enrich.isPending.value"
             @click="enrich.mutate({ apply: true, rename: renameFiles })"
@@ -196,7 +198,6 @@ const repointLine = computed(() => {
       <UiSettingsRow
         label="Filename handling"
         description="Off by default: renaming moves the file, so external playlists, cue sheets, or DJ libraries holding the old path stop resolving it."
-        layout="stacked"
       >
         <UiCheckbox
           :model-value="renameFiles"
@@ -251,8 +252,9 @@ const repointLine = computed(() => {
           <UiTextField v-model="repointFrom" label="Old root" size="sm" placeholder="/old/library" />
           <UiTextField v-model="repointTo" label="New root" size="sm" placeholder="/new/library" />
         </div>
-        <div>
+        <div class="form-actions">
           <UiButton
+            variant="primary"
             size="sm"
             :disabled="repointFrom === '' || repointTo === ''"
             :busy="repoint.isPending.value"
@@ -297,6 +299,12 @@ const repointLine = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
+}
+
+/* A form's action is still a row action: it sits at the trailing edge. */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .findings {

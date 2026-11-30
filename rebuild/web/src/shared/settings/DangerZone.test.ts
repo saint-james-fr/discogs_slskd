@@ -11,11 +11,19 @@ it("offers nothing to stop when nothing is running", async () => {
   const zone = await screen.findByRole("region", { name: "Danger zone" });
   const clear = await within(zone).findByRole("button", { name: "Clear search queue" });
   expect(clear.hasAttribute("disabled")).toBe(true);
+  // Stopping work is destructive: every one of these is the danger variant, not a neutral button.
+  expect(clear.getAttribute("data-variant")).toBe("danger");
   const downloads = within(zone).getByRole("button", { name: "Cancel all downloads" });
   expect(downloads.hasAttribute("disabled")).toBe(true);
+  expect(downloads.getAttribute("data-variant")).toBe("danger");
   // The stages are already off, but "stop all automation" still clears the queue, so it stays available.
   const automation = within(zone).getByRole("button", { name: "Stop all automation" });
   expect(automation.hasAttribute("disabled")).toBe(false);
+  expect(automation.getAttribute("data-variant")).toBe("danger");
+  // And each action is the row's trailing control, vertically centered with its copy.
+  for (const button of [clear, downloads, automation]) {
+    expect(button.closest("[data-layout]")?.getAttribute("data-layout")).toBe("inline");
+  }
 });
 
 it("asks before clearing the hunts, and says what it stopped", async () => {

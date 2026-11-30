@@ -255,6 +255,7 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
 .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-sm);
 }
 

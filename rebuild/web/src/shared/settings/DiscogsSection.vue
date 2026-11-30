@@ -77,7 +77,7 @@ const submit = () => {
               placeholder="Paste your Discogs personal access token"
               :error="connect.message()"
             />
-            <div>
+            <div class="form-actions">
               <UiButton
                 type="submit"
                 variant="primary"
@@ -127,6 +127,12 @@ const submit = () => {
 .connect {
   display: grid;
   gap: var(--space-md);
+}
+
+/* A form's action is still a row action: it sits at the trailing edge. */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .error {

@@ -178,16 +178,20 @@ const jobSummary = computed(() => {
                 <UiPill :tone="check.ok ? 'ok' : 'bad'">{{ check.ok ? "OK" : "Attention" }}</UiPill>
                 <span class="check-name">{{ check.name }}</span>
                 <span class="check-detail">{{ check.detail }}</span>
+                <!-- The one action a failing check has, on the row it belongs to and at its trailing edge. -->
+                <UiButton
+                  v-if="!check.ok && check.id === 'rollup'"
+                  variant="primary"
+                  size="sm"
+                  icon="refresh"
+                  :busy="repair.isPending.value"
+                  @click="repair.mutate()"
+                >
+                  Repair rollups
+                </UiButton>
               </div>
               <!-- A failing check says what it means and what can be done, instead of leaving the reader stuck. -->
-              <template v-if="!check.ok">
-                <p class="check-hint">{{ check.hint }}</p>
-                <div v-if="check.id === 'rollup'" class="check-action">
-                  <UiButton size="sm" icon="refresh" :busy="repair.isPending.value" @click="repair.mutate()">
-                    Repair rollups
-                  </UiButton>
-                </div>
-              </template>
+              <p v-if="!check.ok" class="check-hint">{{ check.hint }}</p>
             </li>
           </ul>
           <p v-if="repairLine" class="status" role="status">{{ repairLine }}</p>
@@ -294,14 +298,22 @@ const jobSummary = computed(() => {
 .check-line,
 .job-line {
   display: grid;
-  grid-template-columns: 6rem minmax(0, 14rem) minmax(0, 1fr);
-  align-items: baseline;
   gap: var(--space-md);
 }
 
-/* The explanation and the repair action line up under the check's name, clear of the pill column. */
+/* A failing check can carry its own action at the trailing edge; the job line is label, kind, time. */
+.check-line {
+  grid-template-columns: 6rem minmax(0, 14rem) minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.job-line {
+  grid-template-columns: 6rem minmax(0, 14rem) minmax(0, 1fr);
+  align-items: baseline;
+}
+
+/* The explanation lines up under the check's name, clear of the pill column. */
 .check-hint,
-.check-action,
 .job-error {
   margin-inline-start: calc(6rem + var(--space-md));
 }
@@ -310,10 +322,6 @@ const jobSummary = computed(() => {
   margin-block: var(--space-2xs) 0;
   color: var(--color-fg-2);
   line-height: var(--line-height-callout);
-}
-
-.check-action {
-  margin-block: var(--space-sm) 0;
 }
 
 .check-name,

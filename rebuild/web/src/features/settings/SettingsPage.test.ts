@@ -182,7 +182,10 @@ it("says what it actually did once the pass runs", async () => {
   mockApp({ getSettings: () => onboarded, enrichLibrary });
   await renderApp("/settings?section=tools");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Retag and clean up" }));
+  const cleanup = await screen.findByRole("button", { name: "Retag and clean up" });
+  // It deletes lower-quality duplicate copies, so it must read as destructive.
+  expect(cleanup.getAttribute("data-variant")).toBe("danger");
+  await userEvent.click(cleanup);
 
   expect(enrichLibrary).toHaveBeenCalledWith({ apply: true, rename: false });
   const page = screen.getByRole("region", { name: "Settings" });

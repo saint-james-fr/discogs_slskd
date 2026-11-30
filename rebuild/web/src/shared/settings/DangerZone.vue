@@ -100,20 +100,24 @@ const busy = computed(
         label="Clear search queue"
         description="Cancels waiting searches and returns hunting releases to not hunted."
         hint="Sources already discovered are preserved, so re-hunting later does not lose them."
-        layout="stacked"
       >
         <template #meta>
           <UiPill :tone="view.hunts === 0 ? 'neutral' : 'accent'">{{ view.hunts }} hunting</UiPill>
         </template>
         <template v-if="confirming !== 'hunts'">
-          <UiButton size="sm" :disabled="view.hunts === 0 || busy" @click="confirming = 'hunts'">
+          <UiButton
+            variant="danger"
+            size="sm"
+            :disabled="view.hunts === 0 || busy"
+            @click="confirming = 'hunts'"
+          >
             Clear search queue
           </UiButton>
         </template>
         <div v-else class="confirm">
           <p>Clear {{ view.hunts }} hunts now?</p>
           <UiButton variant="danger" size="sm" :busy="busy" @click="clearHunts.mutate()">Yes, clear</UiButton>
-          <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+          <UiButton variant="plain" size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
         </div>
       </UiSettingsRow>
 
@@ -121,7 +125,6 @@ const busy = computed(
         label="Cancel all downloads"
         description="Cancels every active transfer in Soulseek and returns those tracks to missing so they can be queued again."
         hint="Finished files already in your library are untouched."
-        layout="stacked"
       >
         <template #meta>
           <UiPill :tone="view.transfers === 0 ? 'neutral' : 'accent'">
@@ -129,7 +132,12 @@ const busy = computed(
           </UiPill>
         </template>
         <template v-if="confirming !== 'downloads'">
-          <UiButton size="sm" :disabled="view.transfers === 0 || busy" @click="confirming = 'downloads'">
+          <UiButton
+            variant="danger"
+            size="sm"
+            :disabled="view.transfers === 0 || busy"
+            @click="confirming = 'downloads'"
+          >
             Cancel all downloads
           </UiButton>
         </template>
@@ -138,7 +146,7 @@ const busy = computed(
           <UiButton variant="danger" size="sm" :busy="busy" @click="cancelDownloads.mutate()">
             Yes, cancel
           </UiButton>
-          <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+          <UiButton variant="plain" size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
         </div>
       </UiSettingsRow>
 
@@ -146,7 +154,6 @@ const busy = computed(
         label="Stop all automation"
         description="Turns off both Auto search and Auto download and clears the search queue in one step."
         :hint="`Currently: Auto search ${view.autoSearch ? 'on' : 'off'} · Auto download ${view.autoTransfer ? 'on' : 'off'}.`"
-        layout="stacked"
       >
         <div v-if="confirming !== 'automation'" class="auto-stop">
           <UiCheckbox
@@ -156,7 +163,7 @@ const busy = computed(
             @update:model-value="(on) => (alsoDownloads = on === true)"
           />
           <div>
-            <UiButton size="sm" :disabled="busy" @click="confirming = 'automation'">
+            <UiButton variant="danger" size="sm" :disabled="busy" @click="confirming = 'automation'">
               Stop all automation
             </UiButton>
           </div>
@@ -166,7 +173,7 @@ const busy = computed(
           <UiButton variant="danger" size="sm" :busy="busy" @click="stopAutomation.mutate()">
             Yes, stop
           </UiButton>
-          <UiButton size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+          <UiButton variant="plain" size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
         </div>
       </UiSettingsRow>
     </UiSettingsGroup>
@@ -201,14 +208,16 @@ const busy = computed(
 }
 
 .auto-stop {
-  display: grid;
-  gap: var(--space-md);
-}
-
-.confirm {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-md);
+}
+
+/* The confirmation is a compact block in the row's action column: question, then its two answers. */
+.confirm {
+  display: grid;
+  justify-items: end;
   gap: var(--space-sm);
 }
 
