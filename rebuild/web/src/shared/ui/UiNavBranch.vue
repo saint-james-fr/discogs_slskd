@@ -55,7 +55,9 @@ watch(open, () => undefined);
         <span class="leaf-label">{{ leaf.label }}</span>
         <span v-if="leaf.note" class="leaf-note">{{ leaf.note }}</span>
         <UiCount v-else-if="leaf.count !== undefined && leaf.count > 0" :value="leaf.count" />
-        <span v-if="leaf.live" class="live" aria-hidden="true" />
+        <span v-if="leaf.live" class="live" aria-hidden="true">
+          <UiIcon name="activity" size="sm" />
+        </span>
         <UiVisuallyHidden v-if="leaf.live">Active now</UiVisuallyHidden>
       </RouterLink>
     </div>
@@ -156,30 +158,23 @@ watch(open, () => undefined);
   font-size: var(--font-size-caption);
 }
 
-/* A search or a hunt is running for this destination: a small accent dot that breathes, quiet enough to sit beside a
-   count. Reduced motion keeps the dot and drops the pulse. */
+/* A search or a hunt is running for this destination: a small accent mark that breathes, quiet enough to sit beside a
+   count. Reduced motion keeps the mark and drops the pulse. */
 .live {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-accent);
+  display: inline-flex;
+  flex: none;
+  color: var(--color-accent);
   animation: live-pulse var(--duration-pulse) var(--ease-out) infinite;
 }
 
 @keyframes live-pulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--color-focus-halo);
-    opacity: 1;
-  }
-
-  70% {
-    box-shadow: 0 0 0 var(--space-xs) transparent;
-    opacity: var(--opacity-dimmed);
-  }
-
+  0%,
   100% {
-    box-shadow: 0 0 0 0 transparent;
     opacity: 1;
+  }
+
+  50% {
+    opacity: var(--opacity-dimmed);
   }
 }
 
