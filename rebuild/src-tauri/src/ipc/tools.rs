@@ -1,4 +1,5 @@
-//! Library tools over IPC (14.3): what duplicates exist, what a retag-and-rename pass would do, and running it.
+//! Library tools over IPC (14.3): what duplicates exist, the health audit, and the cleanup pass that tags
+//! and deletes.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -12,8 +13,7 @@ use dss_core::library::LocalFileError;
 use dss_core::library::audit::{AuditClass, audit_from_disk};
 use dss_core::library::report::missing_but_present;
 use dss_core::library::tools::{
-    FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, rename_all,
-    scan_folder,
+    FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, scan_folder,
 };
 use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{FileTagWriter, StdLibraryFs};
@@ -34,19 +34,6 @@ pub(super) struct DuplicateDto {
     /// Paired only because their names carry the same title with a performer credit and their lengths agree, rather
     /// than because the library key is literally the same. The page says so, because it is the weaker claim.
     pub credited_variant: bool,
-}
-
-/// What a retag-and-rename pass would do, or did.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct RenameReportDto {
-    pub would_move: u32,
-    pub already_named: u32,
-    /// The files that would move, so the page can show a few before anything happens.
-    pub examples: Vec<String>,
-    /// Set once a real pass ran: what actually moved, and what failed.
-    pub moved: u32,
-    pub failed: Vec<String>,
 }
 
 /// Duplicate copies in the library: two files for one track.
@@ -308,48 +295,6 @@ pub(super) async fn refresh_tracklist(
         .map_err(|error| tracklist_error(&error))
 }
 
-/// Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
-/// files to move.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn retag_and_rename(
-    app: State<'_, App>,
-    apply: bool,
-) -> Result<RenameReportDto, CommandError> {
-    let tracks = app.read(filed_tracks).await?;
-    Ok(report(&tracks, apply))
-}
-
-fn report(tracks: &[FiledTrack], apply: bool) -> RenameReportDto {
-    let plans: Vec<(&FiledTrack, Plan)> = tracks
-        .iter()
-        .map(|track| (track, plan_for(track, &album_folder(track))))
-        .collect();
-    let would_move: Vec<&FiledTrack> = plans
-        .iter()
-        .filter(|(_, plan)| matches!(plan, Plan::Move { .. }))
-        .map(|(track, _)| *track)
-        .collect();
-    let mut report = RenameReportDto {
-        would_move: u32::try_from(would_move.len()).unwrap_or(u32::MAX),
-        already_named: u32::try_from(tracks.len().saturating_sub(would_move.len()))
-            .unwrap_or(u32::MAX),
-        examples: would_move
-            .iter()
-            .take(5)
-            .map(|track| track.path.display().to_string())
-            .collect(),
-        moved: 0,
-        failed: Vec::new(),
-    };
-    if apply {
-        let done = rename_all(&StdLibraryFs, &plans, false);
-        report.moved = done.moved;
-        report.failed = done.failed;
-    }
-    report
-}
-
 /// Files a file the folder already holds into the missing track its name points at.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -497,13 +442,9 @@ pub(super) struct EnrichReportDto {
     pub deletions: u32,
     /// Where the markdown report landed; the page offers to open it.
     pub report_path: String,
-    /// Where the append-only rename log lives. Every path the pass moved is a row in it, so an app holding the old
-    /// path (Rekordbox) can be reconciled afterwards.
-    pub rename_log_path: String,
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
-    pub moved: u32,
     /// Files the folder holds for tracks the index calls missing; each can be filed from the page.
     pub missing_on_disk: Vec<MissingOnDiskDto>,
     pub failed: Vec<String>,
@@ -515,14 +456,6 @@ fn report_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
         message: error.to_string(),
     })?;
     Ok(data_dir.join("library-cleanup-report.md"))
-}
-
-/// Where the rename log lives: beside the report, and append-only across runs.
-fn rename_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
-    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    Ok(data_dir.join(dss_core::library::rename_log::FILE))
 }
 
 /// Where deletions are logged: beside the rename log, append-only.
@@ -537,15 +470,14 @@ fn delete_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
 ///
 /// `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
 /// deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
-/// formality. The file work runs off the command thread: the library is an SMB share and the pass touches thousands
-/// of files.
+/// formality. It never moves a file. The file work runs off the command thread: the library is an SMB share and the
+/// pass touches thousands of files.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub(super) async fn enrich_library(
     app: State<'_, App>,
     handle: AppHandle,
     apply: bool,
-    rename: bool,
 ) -> Result<EnrichReportDto, CommandError> {
     let out = report_path(&handle)?;
     let tracks = app.read(filed_tracks).await?;
@@ -589,10 +521,8 @@ pub(super) async fn enrich_library(
         )
         .unwrap_or(u32::MAX),
         report_path: out.to_string_lossy().into_owned(),
-        rename_log_path: rename_log_path(&handle)?.to_string_lossy().into_owned(),
         tagged: 0,
         deleted: 0,
-        moved: 0,
         missing_on_disk: planned
             .releases
             .iter()
@@ -626,57 +556,19 @@ pub(super) async fn enrich_library(
         .flat_map(|release| release.candidates.clone())
         .collect();
 
-    let (applied, _planned_moves) = tokio::task::spawn_blocking(move || {
+    let applied = tokio::task::spawn_blocking(move || {
         let plans: Vec<(&FiledTrack, Plan)> = tracks
             .iter()
             .map(|track| (track, plan_for(track, &album_folder(track))))
             .collect();
-        let applied = apply_all(
-            &StdLibraryFs,
-            &FileTagWriter,
-            &plans,
-            &candidates,
-            &listed,
-            if rename {
-                dss_core::library::tools::Renaming::Yes
-            } else {
-                dss_core::library::tools::Renaming::Never
-            },
-        );
-        let planned: u32 = u32::try_from(
-            plans
-                .iter()
-                .filter(|(_, plan)| matches!(plan, Plan::Move { .. }))
-                .count(),
-        )
-        .unwrap_or(u32::MAX);
-        (applied, planned)
+        apply_all(&StdLibraryFs, &FileTagWriter, &plans, &candidates, &listed)
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the pass stopped: {error}"),
     })?;
 
-    // The log records the moves that really happened, which is what another app needs to follow a path.
-    let log_path = rename_log_path(&handle)?;
-    let now = app.clock().now().0;
-    let rows: Vec<dss_core::library::rename_log::RenameRow> = applied
-        .renamed
-        .iter()
-        .map(|(from, to)| dss_core::library::rename_log::RenameRow {
-            at: 0,
-            from: from.clone(),
-            to: to.clone(),
-        })
-        .collect();
-    dss_core::library::rename_log::append(&log_path, &rows, now).map_err(|error| {
-        CommandError::Internal {
-            message: format!("writing {}: {error}", log_path.display()),
-        }
-    })?;
-
-    // One writer call, after the files have settled, so a row never points at a file that is gone. The renames are
-    // the ones that really happened, not the planned set.
+    // One writer call, after the files have settled, so a row never points at a file that is gone.
     let deleted: Vec<_> = planned
         .releases
         .iter()
@@ -684,19 +576,14 @@ pub(super) async fn enrich_library(
         .filter(|candidate| !candidate.path.exists())
         .cloned()
         .collect();
-    app.settle_library_rows(
-        applied.renamed.clone(),
-        deleted,
-        applied.tagged_files.clone(),
-    )
-    .await
-    .map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
+    app.settle_library_rows(deleted, applied.tagged_files.clone())
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?;
 
     dto.tagged = applied.tagged;
     dto.deleted = applied.deleted;
-    dto.moved = applied.moved;
     dto.failed = applied.failed;
     Ok(dto)
 }

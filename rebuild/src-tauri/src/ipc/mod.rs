@@ -103,7 +103,6 @@ pub fn builder() -> Builder<Wry> {
             tools::refresh_tracklist,
             tools::rename_track,
             tools::write_track_tags,
-            tools::retag_and_rename,
             tools::enrich_library,
             tools::repoint_library_root,
             settings::save_auto_scope,

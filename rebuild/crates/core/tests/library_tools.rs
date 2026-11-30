@@ -12,9 +12,8 @@ use domain::FileId;
 use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
-    CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, Renaming, album_folder,
-    apply_all, duplicates, filed_tracks, plan_for, rename_all, repointed, same_track_name,
-    scan_folder,
+    CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, album_folder, apply_all,
+    duplicates, filed_tracks, plan_for, repointed, same_track_name, scan_folder,
 };
 use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
@@ -121,41 +120,6 @@ fn a_track_named_from_the_peer_file_is_renamed() {
     assert!(
         !name.contains("2005"),
         "the peer's decorations are gone: {name}"
-    );
-}
-
-#[test]
-fn a_dry_run_counts_without_moving_anything() {
-    let messy = track(1, 1, "/lib/Album/messy name.flac", "Paper Girl");
-    let folder = album_folder(&messy);
-    let plan = plan_for(&messy, &folder);
-    let plans = [(&messy, plan)];
-
-    let dry = rename_all(&StdLibraryFs, &plans, true);
-
-    assert_eq!(dry.moved, 1, "it says what it would do");
-    assert!(dry.failed.is_empty());
-    // Nothing was touched: the fake path never existed, so a real rename would have failed.
-    assert!(!Path::new(&messy.path).exists());
-}
-
-#[test]
-fn a_real_pass_reports_a_failure_instead_of_stopping() {
-    let one = track(1, 1, "/nonexistent/Album/a.flac", "Paper Girl");
-    let two = track(1, 2, "/nonexistent/Album/b.flac", "Microscopic");
-    let plans = [
-        (&one, plan_for(&one, &album_folder(&one))),
-        (&two, plan_for(&two, &album_folder(&two))),
-    ];
-
-    let done = rename_all(&StdLibraryFs, &plans, false);
-
-    assert_eq!(done.failed.len(), 2, "both were tried");
-    assert_eq!(done.moved, 0);
-    assert!(
-        done.failed[0].contains("nonexistent"),
-        "the failure names the file: {:?}",
-        done.failed
     );
 }
 
@@ -534,7 +498,7 @@ fn a_same_length_file_with_a_different_name_is_not_a_candidate() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// `apply_all` writes tags, deletes only what the report listed, then moves.
+/// `apply_all` writes tags and deletes only what the report listed.
 fn apply_fixture() -> (PathBuf, FiledTrack, FolderScan) {
     let dir = std::env::temp_dir().join(format!("dss-apply-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
@@ -557,7 +521,6 @@ fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
-        Renaming::Never,
     );
 
     assert_eq!(applied.deleted, 0, "nothing was deleted");
@@ -586,7 +549,6 @@ fn apply_deletes_exactly_the_listed_candidate() {
         &plans,
         &scan.candidates,
         &listed,
-        Renaming::Never,
     );
 
     assert_eq!(applied.deleted, 1);
@@ -609,7 +571,6 @@ fn apply_writes_the_tags_before_it_anything_else() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
-        Renaming::Never,
     );
 
     assert_eq!(
@@ -653,7 +614,7 @@ fn a_deleted_duplicate_row_points_at_the_file_that_survived() {
         kept: kept.clone(),
         why: CopyReason::LossyCopy,
     }];
-    let changed = dss_core::library::tools::settle_rows(&conn, &[], &deleted, &[], 0).unwrap();
+    let changed = dss_core::library::tools::settle_rows(&conn, &deleted, &[], 0).unwrap();
 
     assert_eq!(changed, 1);
     let tracks = filed_tracks(&conn).unwrap();
@@ -731,10 +692,9 @@ fn a_duration_match_alone_no_longer_pairs_two_different_tracks() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
-/// The whole point of `Renaming::Never`: a tagging pass must not move a file, because every other app holding the
-/// old path stops resolving it.
+/// A tagging pass must not move a file: every other app holding the old path stops resolving it.
 #[test]
-fn a_pass_that_does_not_rename_leaves_every_path_exactly_as_it_was() {
+fn a_pass_leaves_every_path_exactly_as_it_was() {
     let dir = std::env::temp_dir().join(format!("dss-norename-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
@@ -754,17 +714,14 @@ fn a_pass_that_does_not_rename_leaves_every_path_exactly_as_it_was() {
     );
     let plans = [(&track, plan)];
 
-    let applied = apply_all(
+    let _applied = apply_all(
         &StdLibraryFs,
         &FileTagWriter,
         &plans,
         &[],
         &std::collections::HashSet::new(),
-        Renaming::Never,
     );
 
-    assert_eq!(applied.moved, 0, "nothing moved");
-    assert!(applied.renamed.is_empty(), "and nothing was logged");
     assert!(messy.exists(), "the file is still at its old path");
     let after = std::fs::read_dir(&dir)
         .unwrap()
@@ -776,33 +733,6 @@ fn a_pass_that_does_not_rename_leaves_every_path_exactly_as_it_was() {
 }
 
 #[test]
-fn a_pass_that_does_rename_records_where_the_file_went() {
-    let dir = std::env::temp_dir().join(format!("dss-yesrename-{}", std::process::id()));
-    drop(std::fs::remove_dir_all(&dir));
-    std::fs::create_dir_all(&dir).unwrap();
-    let messy = audio(&dir, "01 - Broadcast - Paper Girl (2005).flac", 3);
-
-    let track = track(1, 1, messy.to_str().unwrap(), "Paper Girl");
-    let plans = [(&track, plan_for(&track, &dir))];
-
-    let applied = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &std::collections::HashSet::new(),
-        Renaming::Yes,
-    );
-
-    assert_eq!(applied.moved, 1);
-    assert_eq!(applied.renamed.len(), 1, "the move is recorded for the log");
-    assert!(!messy.exists(), "the old path is gone");
-    drop(std::fs::remove_dir_all(&dir));
-}
-
-/// A second pass over a file the first one already wrote must not rewrite it. Reading is cheap, rewriting a 40 MB
-/// file is not, and the library has thousands of them: a re-run that writes everything costs another night.
-#[test]
 fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     let dir = std::env::temp_dir().join(format!("dss-unchanged-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
@@ -812,14 +742,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     let plans = [(&track, Plan::Leave)];
     let listed = std::collections::HashSet::new();
 
-    let first = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &listed,
-        Renaming::Never,
-    );
+    let first = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed);
     assert_eq!(first.tagged, 1, "the first pass writes the file");
     assert_eq!(first.unchanged, 0);
 
@@ -829,14 +752,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     perms.set_readonly(true);
     std::fs::set_permissions(&path, perms).unwrap();
 
-    let second = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &listed,
-        Renaming::Never,
-    );
+    let second = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed);
 
     let mut perms = std::fs::metadata(&path).unwrap().permissions();
     #[expect(

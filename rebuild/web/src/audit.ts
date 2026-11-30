@@ -243,7 +243,6 @@ mockCommands({
   stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),
   repointLibraryRoot: () => 0,
   repairRollups: () => ({ releases: 0, statuses: 0 }),
-  retagAndRename: () => ({ wouldMove: 0, alreadyNamed: 0, examples: [], moved: 0, failed: [] }),
   findDuplicates: () => [],
   listReleases: ({ request }) => seededList(request),
   getRelease: ({ releaseId }) => releaseView(releaseId),

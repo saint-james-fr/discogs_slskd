@@ -126,19 +126,14 @@ export const commands = {
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
 	/**
-	 *  Plans the rename pass, and runs it when `apply` is set. The dry run is the default, so a caller has to ask for
-	 *  files to move.
-	 */
-	retagAndRename: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RenameReportDto>("retag_and_rename", { apply }, options),
-	/**
 	 *  Runs the tag-and-cleanup pass over the real library.
 	 * 
 	 *  `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
 	 *  deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
-	 *  formality. The file work runs off the command thread: the library is an SMB share and the pass touches thousands
-	 *  of files.
+	 *  formality. It never moves a file. The file work runs off the command thread: the library is an SMB share and the
+	 *  pass touches thousands of files.
 	 */
-	enrichLibrary: (apply: boolean, rename: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply, rename }, options),
+	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
 	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
@@ -391,15 +386,9 @@ export type EnrichReportDto = {
 	deletions: number,
 	/**  Where the markdown report landed; the page offers to open it. */
 	reportPath: string,
-	/**
-	 *  Where the append-only rename log lives. Every path the pass moved is a row in it, so an app holding the old
-	 *  path (Rekordbox) can be reconciled afterwards.
-	 */
-	renameLogPath: string,
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
-	moved: number,
 	/**  Files the folder holds for tracks the index calls missing; each can be filed from the page. */
 	missingOnDisk: MissingOnDiskDto[],
 	failed: string[],
@@ -783,17 +772,6 @@ export type ReleaseView = {
 	timeline: TimelineRowDto[],
 };
 
-/**  What a retag-and-rename pass would do, or did. */
-export type RenameReportDto = {
-	wouldMove: number,
-	alreadyNamed: number,
-	/**  The files that would move, so the page can show a few before anything happens. */
-	examples: string[],
-	/**  Set once a real pass ran: what actually moved, and what failed. */
-	moved: number,
-	failed: string[],
-};
-
 /**  What a repair rewrote, split by the part a user sees: the rows fixed and the labels that changed. */
 export type RepairDto = {
 	releases: number,
@@ -1022,8 +1000,7 @@ export type MockCommandHandlers = {
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
-    retagAndRename: (args: { apply: boolean }) => RenameReportDto | Promise<RenameReportDto>,
-    enrichLibrary: (args: { apply: boolean; rename: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
+    enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
@@ -1115,7 +1092,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
-            case "retag_and_rename": return mockCommandHandler(mockHandlers.retagAndRename, "retag_and_rename", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
