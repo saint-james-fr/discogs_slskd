@@ -267,6 +267,17 @@ mockCommands({
     ],
     filedTracks: 12_408,
     failedTransfers: 4,
+    searched: 1_295,
+    genres: [
+      { genre: "Electronic", inLibrary: 420, total: 610 },
+      { genre: "Rock", inLibrary: 260, total: 340 },
+      { genre: "Jazz", inLibrary: 80, total: 150 },
+    ],
+    enrichment: { total: 1695, withGenres: 1500, withCover: 1620, withDiscogs: 1695 },
+    failures: [
+      { reason: "peer_offline", releases: 2 },
+      { reason: "queue_timeout", releases: 1 },
+    ],
   }),
   getDiagnostics: () => ({
     ok: false,

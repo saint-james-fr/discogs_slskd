@@ -37,12 +37,41 @@ pub(super) struct ScopeRow {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct GenreRowDto {
+    pub genre: String,
+    pub in_library: u32,
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnrichmentDto {
+    pub total: u32,
+    pub with_genres: u32,
+    pub with_cover: u32,
+    pub with_discogs: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct FailureRowDto {
+    pub reason: String,
+    pub releases: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct StatisticsView {
     pub accounting: AccountingDto,
     pub funnel: Vec<FunnelRow>,
     pub by_scope: Vec<ScopeRow>,
     pub filed_tracks: u32,
     pub failed_transfers: u32,
+    /// Releases whose release search has run at least once.
+    pub searched: u32,
+    pub genres: Vec<GenreRowDto>,
+    pub enrichment: EnrichmentDto,
+    pub failures: Vec<FailureRowDto>,
 }
 
 /// The counts the Statistics page shows.
@@ -77,6 +106,30 @@ pub(super) async fn get_statistics(app: State<'_, App>) -> Result<StatisticsView
             .collect(),
         filed_tracks: stats.quality.iter().map(|row| row.files).sum(),
         failed_transfers: stats.failed_transfers,
+        searched: stats.searched,
+        genres: stats
+            .genres
+            .into_iter()
+            .map(|row| GenreRowDto {
+                genre: row.genre,
+                in_library: row.in_library,
+                total: row.total,
+            })
+            .collect(),
+        enrichment: EnrichmentDto {
+            total: stats.enrichment.total,
+            with_genres: stats.enrichment.with_genres,
+            with_cover: stats.enrichment.with_cover,
+            with_discogs: stats.enrichment.with_discogs,
+        },
+        failures: stats
+            .failures
+            .into_iter()
+            .map(|row| FailureRowDto {
+                reason: row.reason,
+                releases: row.releases,
+            })
+            .collect(),
     })
 }
 

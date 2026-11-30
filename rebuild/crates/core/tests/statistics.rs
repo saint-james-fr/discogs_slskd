@@ -2,8 +2,11 @@
 //! exactly one accounting bucket.
 #![cfg(test)]
 
-use domain::{Release, ReleaseBuilder, ReleaseId, ReleaseStatus, Scope, Timestamp};
-use dss_core::stats::{Accounting, statistics};
+use domain::{
+    Catalog, DiscogsId, FailureReason, Release, ReleaseBuilder, ReleaseId, ReleaseStatus, Scope,
+    Timestamp, TransferState,
+};
+use dss_core::stats::{Accounting, FailureStat, GenreStat, statistics};
 use dss_core::store::open_in_memory;
 use dss_core::testing::save_release;
 use rusqlite::Connection;
@@ -115,6 +118,72 @@ fn an_empty_library_has_no_releases_and_no_buckets() {
 }
 
 #[test]
+fn a_searched_release_with_nothing_to_take_is_no_source_not_never_hunted() {
+    let conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .last_search(0)
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+
+    let stats = statistics(&conn).unwrap();
+    assert_eq!(stats.searched, 1);
+    assert_eq!(stats.accounting.not_hunted, 0);
+    assert_eq!(
+        stats.accounting.searched_no_match, 1,
+        "the search ran; nothing to take is the app's outcome, not a release nobody hunted"
+    );
+    assert!(stats.accounting.sums());
+}
+
+#[test]
+fn the_snapshot_carries_genres_enrichment_and_failure_reasons() {
+    let conn = open_in_memory().unwrap();
+    let catalog = Catalog {
+        artist: "Broadcast".into(),
+        title: "Tender Buttons".into(),
+        genres: vec!["Electronic".into()],
+        cover_url: Some("https://img.discogs.com/cover.jpg".into()),
+        ..Catalog::default()
+    };
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .discogs(DiscogsId(1))
+        .catalog(catalog)
+        .tracks(&["1", "2"])
+        .transfer(
+            "t1",
+            "1",
+            "peer",
+            TransferState::Failed(FailureReason::PeerOffline),
+        )
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+
+    let stats = statistics(&conn).unwrap();
+    assert_eq!(
+        stats.genres,
+        [GenreStat {
+            genre: "Electronic".into(),
+            in_library: 0,
+            total: 1
+        }]
+    );
+    assert_eq!(stats.enrichment.total, 1);
+    assert_eq!(stats.enrichment.with_genres, 1);
+    assert_eq!(stats.enrichment.with_cover, 1);
+    assert_eq!(stats.enrichment.with_discogs, 1);
+    assert_eq!(
+        stats.failures,
+        [FailureStat {
+            reason: "peer_offline".into(),
+            releases: 1
+        }]
+    );
+}
+
+#[test]
 fn the_accounting_survives_a_library_with_every_status() {
     // One release per status, so nothing is left out of the buckets by accident.
     let conn = open_in_memory().unwrap();
@@ -139,7 +208,7 @@ fn the_accounting_survives_a_library_with_every_status() {
         ReleaseBuilder::new(next())
             .tracks(&["1"])
             .hunting(Timestamp(0))
-            .transfer("t", "1", "peer", domain::TransferState::Requested)
+            .transfer("t", "1", "peer", TransferState::Requested)
             .build()
             .unwrap(), // transferring
         ReleaseBuilder::new(next())

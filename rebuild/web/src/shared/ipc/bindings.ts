@@ -392,6 +392,13 @@ export type EnrichReportDto = {
 	failed: string[],
 };
 
+export type EnrichmentDto = {
+	total: number,
+	withGenres: number,
+	withCover: number,
+	withDiscogs: number,
+};
+
 export type EntryDto = {
 	/**  Milliseconds since the epoch, as a string: a `f64` would lose exactness and Specta refuses `i64`. */
 	at: string,
@@ -422,6 +429,11 @@ export type FacetsDto = {
 	decades: Count<DecadeDto>[],
 };
 
+export type FailureRowDto = {
+	reason: string,
+	releases: number,
+};
+
 export type FoldersDto = {
 	downloads: string,
 	incomplete: string,
@@ -433,6 +445,12 @@ export type FoundByDto = { kind: "release_search" } | { kind: "track_search"; po
 export type FunnelRow = {
 	status: string,
 	count: number,
+};
+
+export type GenreRowDto = {
+	genre: string,
+	inLibrary: number,
+	total: number,
 };
 
 export type HandlingRow = {
@@ -805,6 +823,11 @@ export type StatisticsView = {
 	byScope: ScopeRow[],
 	filedTracks: number,
 	failedTransfers: number,
+	/**  Releases whose release search has run at least once. */
+	searched: number,
+	genres: GenreRowDto[],
+	enrichment: EnrichmentDto,
+	failures: FailureRowDto[],
 };
 
 export type StatusDto = "no_tracks" | "complete" | "nothing_wanted" | "transferring" | "candidates_found" | "hunting" | "not_hunted";

@@ -21,6 +21,10 @@ const stats = (overrides: Partial<StatisticsView> = {}): StatisticsView => ({
   byScope: [{ scope: "collection", count: 1695 }],
   filedTracks: 12_345,
   failedTransfers: 3,
+  searched: 1_295,
+  genres: [{ genre: "Electronic", inLibrary: 300, total: 500 }],
+  enrichment: { total: 1695, withGenres: 1500, withCover: 1600, withDiscogs: 1695 },
+  failures: [{ reason: "peer_offline", releases: 2 }],
   ...overrides,
 });
 
@@ -52,6 +56,25 @@ it("names each status in the funnel the way the library does", async () => {
   const rows = within(funnel).getAllByRole("listitem");
   expect(rows[0]?.textContent).toContain("Complete");
   expect(rows[1]?.textContent).toContain("Never hunted");
+});
+
+it("shows genre completion, enrichment coverage and failure reasons", async () => {
+  mockApp({ getStatistics: (): StatisticsView => stats() });
+  await renderApp("/statistics");
+
+  const genres = await screen.findByRole("list", { name: "By genre" });
+  const genre = within(genres).getAllByRole("listitem")[0];
+  expect(genre?.textContent).toContain("Electronic");
+  expect(genre?.textContent).toContain("60% of 500");
+
+  const enrichment = screen.getByRole("list", { name: "Discogs enrichment" });
+  expect(within(enrichment).getByText("Genres and styles")).toBeTruthy();
+  expect(within(enrichment).getByText("Cover art")).toBeTruthy();
+  // 1600 of 1695 is 94%.
+  expect(within(enrichment).getByText("94%")).toBeTruthy();
+
+  const failures = screen.getByRole("list", { name: "Failed downloads" });
+  expect(within(failures).getByText("Peer offline")).toBeTruthy();
 });
 
 it("an empty library has nothing to divide by", async () => {

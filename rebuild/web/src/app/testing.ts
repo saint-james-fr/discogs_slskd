@@ -249,6 +249,10 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       byScope: [],
       filedTracks: 0,
       failedTransfers: 0,
+      searched: 0,
+      genres: [],
+      enrichment: { total: 0, withGenres: 0, withCover: 0, withDiscogs: 0 },
+      failures: [],
     }),
     getDiagnostics: () => ({ ok: true, checks: [], jobs: [] }),
     getLive: () => ({

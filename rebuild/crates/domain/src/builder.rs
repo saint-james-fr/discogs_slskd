@@ -2,7 +2,7 @@ use crate::release::{
     Catalog, HuntState, InvariantViolation, Release, Scope, Track, TrackOutcome, Transfer,
     TransferState,
 };
-use crate::source::{FoundBy, QueryMemory, Source, SourceFile};
+use crate::source::{FoundBy, LastSearch, QueryMemory, Source, SourceFile};
 use crate::values::{DiscogsId, FileId, Position, ReleaseId, Timestamp};
 
 /// Builds release states for tests. `build` checks the invariants, so tests can't start from a state the app
@@ -55,6 +55,16 @@ impl ReleaseBuilder {
 
     pub fn added_at(mut self, at: Timestamp) -> Self {
         self.release.added_at = Some(at);
+        self
+    }
+
+    /// A release search that ran and found `found` sources: what makes a release "hunted" even when nothing was taken.
+    pub fn last_search(mut self, found: u32) -> Self {
+        self.release.last_search = Some(LastSearch {
+            at: Timestamp(1),
+            query: "artist album".into(),
+            found,
+        });
         self
     }
 
