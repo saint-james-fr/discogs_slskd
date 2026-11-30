@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import { commands, errorMessage, type HealthRowDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -15,28 +15,75 @@ const health = useQuery({
 });
 
 const view = computed(() => health.data.value);
-const summary = computed(() => view.value?.summary);
 
 const refresh = () => {
   void health.refetch();
 };
 
+/**
+ * A fix settles its row in place. The scan reads every filed file over the share, so asking it to redo 15k of them to
+ * drop one row makes the cheapest action the most expensive one. `settled` keeps the summary arithmetic right without
+ * a rescan: a fixed name or tag row is an agreeing row.
+ */
+const settled = ref<Record<string, number>>({});
+const fixed = ref<string[]>([]);
+const filed = ref<string[]>([]);
+const deleted = ref<string[]>([]);
+
+const markFixed = (row: HealthRowDto) => {
+  fixed.value = [...fixed.value, row.path];
+  settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
+};
+
+const rows = computed(() => (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)));
+const missingOnDisk = computed(() =>
+  (view.value?.missingOnDisk ?? []).filter((row) => !filed.value.includes(row.path)),
+);
+const untracked = computed(() =>
+  (view.value?.untracked ?? []).filter((row) => !deleted.value.includes(row.path)),
+);
+
+const summary = computed(() => {
+  const base = view.value?.summary;
+  if (base === undefined) {
+    return undefined;
+  }
+  const gone = (cls: string) => settled.value[cls] ?? 0;
+  return {
+    ...base,
+    agree: base.agree + gone("name_wrong") + gone("tag_wrong") + gone("no_title_tag"),
+    nameWrong: base.nameWrong - gone("name_wrong"),
+    tagWrong: base.tagWrong - gone("tag_wrong"),
+    noTitleTag: base.noTitleTag - gone("no_title_tag"),
+  };
+});
+
+const fixedSinceScan = computed(() => fixed.value.length + filed.value.length + deleted.value.length);
+
 const rename = useMutation({
   mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
-  onSuccess: refresh,
+  onSuccess: (_path, row) => {
+    markFixed(row);
+  },
 });
 const tag = useMutation({
   mutationFn: (row: HealthRowDto) => commands.writeTrackTags(row.release, row.position),
-  onSuccess: refresh,
+  onSuccess: (_result, row) => {
+    markFixed(row);
+  },
 });
 const fileIt = useMutation({
   mutationFn: (row: { release: number; position: string; path: string }) =>
     commands.fileLocalFile(row.release, row.position, row.path),
-  onSuccess: refresh,
+  onSuccess: (_result, row) => {
+    filed.value = [...filed.value, row.path];
+  },
 });
 const remove = useMutation({
   mutationFn: (path: string) => commands.deleteUntracked(path),
-  onSuccess: refresh,
+  onSuccess: (_result, path) => {
+    deleted.value = [...deleted.value, path];
+  },
 });
 const check = useMutation({
   mutationFn: (release: number) => commands.checkTracklist(release),
@@ -112,10 +159,15 @@ const confirmDelete = (path: string) => {
         </li>
       </ul>
 
+      <!-- The numbers above are the scan's. Saying how much has changed since keeps them honest without a rescan. -->
+      <p v-if="fixedSinceScan > 0" class="note" role="status">
+        {{ fixedSinceScan }} fixed since the scan; scan again to verify.
+      </p>
+
       <p v-if="failure" class="failure" role="alert">{{ errorMessage(failure) }}</p>
 
       <h2 id="findings-title">Findings</h2>
-      <p v-if="view.rows.length === 0" class="note">Every filed file agrees.</p>
+      <p v-if="rows.length === 0" class="note">Every filed file agrees.</p>
       <table v-else class="findings" aria-labelledby="findings-title">
         <thead>
           <tr>
@@ -129,7 +181,7 @@ const confirmDelete = (path: string) => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in view.rows" :key="row.path">
+          <tr v-for="row in rows" :key="row.path">
             <td>{{ row.artist }} — {{ row.album }}</td>
             <td>{{ row.position }}</td>
             <td>{{ row.stored }}</td>
@@ -154,9 +206,9 @@ const confirmDelete = (path: string) => {
       </table>
 
       <h2 id="missing-title">Files the folder holds for missing tracks</h2>
-      <p v-if="view.missingOnDisk.length === 0" class="note">None.</p>
+      <p v-if="missingOnDisk.length === 0" class="note">None.</p>
       <ul v-else class="rows" aria-labelledby="missing-title">
-        <li v-for="row in view.missingOnDisk" :key="row.path">
+        <li v-for="row in missingOnDisk" :key="row.path">
           <span>{{ row.title }}</span>
           <span class="note">{{ row.position }} · {{ row.path }}</span>
           <UiButton size="sm" :busy="fileIt.isPending.value" @click="fileIt.mutate(row)">File it</UiButton>
@@ -167,9 +219,9 @@ const confirmDelete = (path: string) => {
       <p class="note">
         Deletions are logged to {{ view.deleteLogPath }} so another app can drop the same paths.
       </p>
-      <p v-if="view.untracked.length === 0" class="note">None.</p>
+      <p v-if="untracked.length === 0" class="note">None.</p>
       <ul v-else class="rows" aria-labelledby="untracked-title">
-        <li v-for="row in view.untracked" :key="row.path">
+        <li v-for="row in untracked" :key="row.path">
           <span class="file">{{ row.path }}</span>
           <UiButton size="sm" :busy="remove.isPending.value" @click="confirmDelete(row.path)"
             >Delete</UiButton

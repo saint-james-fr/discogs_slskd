@@ -63,9 +63,14 @@ it("scans, then renames a name and writes a tag", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
   expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
+  expect(screen.queryByText("Old Name.flac")).toBeNull();
+  // A fixed row leaves the page in place: one scan, not one scan per fix.
+  expect(libraryHealth).toHaveBeenCalledTimes(1);
 
   await userEvent.click(screen.getByRole("button", { name: "Write tag" }));
   expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
+  expect(screen.queryByRole("table", { name: "Findings" })).toBeNull();
+  expect(libraryHealth).toHaveBeenCalledTimes(1);
 });
 
 it("files a missing-on-disk file and deletes an untracked one", async () => {
