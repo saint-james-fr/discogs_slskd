@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Library tools: the bulk pass over filed music, and nothing else. Duplicates are listed on Library health, per-row
- * fixes live there too, and Repoint sits beside the folder it points at.
+ * Library tools: the bulk pass over filed music, and nothing else. Two steps, in order — read, then apply — because
+ * the second one writes tags and deletes copies, and the report is the only place those deletions are listed.
  */
 import { useMutation } from "@tanstack/vue-query";
 import { computed } from "vue";
@@ -15,16 +15,54 @@ const enrich = useMutation({
   mutationFn: (apply: boolean) => commands.enrichLibrary(apply),
 });
 
+const plural = (count: number, one: string, many: string): string =>
+  `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/** The dry run's numbers, only while they are still the plan: after an apply the fields mean what was done. */
+const planned = computed(() => (enrich.variables.value === false ? enrich.data.value : undefined));
+
 const enrichLine = computed(() => {
   const result = enrich.data.value;
   if (result === undefined) {
     return undefined;
   }
   if (result.tagged > 0 || result.deleted > 0) {
-    return `Retagged ${String(result.tagged)}, deleted ${String(result.deleted)}, ${String(result.failed.length)} failed.`;
+    return `Retagged ${plural(result.tagged, "file", "files")}, deleted ${plural(result.deleted, "copy", "copies")}, ${String(result.failed.length)} failed.`;
   }
   return `${String(result.releases)} releases, ${String(result.tagChanges)} tag changes, ${String(result.deletions)} files to delete.`;
 });
+
+/** The button names the consequence, so "what will happen if I click" is answered before the click. */
+const applyLabel = computed(() => {
+  const plan = planned.value;
+  if (plan === undefined) {
+    return "Retag and delete copies";
+  }
+  if (plan.tagChanges === 0 && plan.deletions === 0) {
+    return "Nothing to apply";
+  }
+  if (plan.deletions === 0) {
+    return `Retag ${plural(plan.tagChanges, "file", "files")}`;
+  }
+  if (plan.tagChanges === 0) {
+    return `Delete ${plural(plan.deletions, "copy", "copies")}`;
+  }
+  return `Retag ${plural(plan.tagChanges, "file", "files")} and delete ${plural(plan.deletions, "copy", "copies")}`;
+});
+
+const apply = () => {
+  const plan = planned.value;
+  const detail =
+    plan === undefined
+      ? "This retags the files and deletes the lower-quality duplicate copies the pass finds. Write the report first to see exactly which files would change."
+      : `This retags ${plural(plan.tagChanges, "file", "files")} and deletes ${plural(plan.deletions, "copy", "copies")}.`;
+  const confirmed = window.confirm(
+    `${detail}\n\nDeleted copies leave your library for good; the report lists every one.\n\nApply?`,
+  );
+  if (confirmed) {
+    enrich.mutate(true);
+  }
+};
 
 const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.value) : undefined));
 </script>
@@ -34,35 +72,42 @@ const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.val
     <header class="section-head">
       <h2 id="tools-title">Library tools</h2>
       <p class="section-note">
-        Bulk maintenance over files darksoulseek filed into your library. Dry runs and reports change nothing
-        on disk.
+        Bulk maintenance over the files darksoulseek filed. Read the report first, then apply — nothing on
+        disk changes until you do.
       </p>
     </header>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <UiSettingsGroup
-      title="Clean up"
-      title-id="enrich-title"
-      description="Writes Discogs album, artist, style, label, and catalog number tags into filed audio, and removes lower-quality duplicate copies when a better format sits in the same folder. It never moves a file."
-    >
+    <UiSettingsGroup>
       <UiSettingsRow
-        label="Cleanup pass"
-        description="Write a dry-run report first to review proposed tag updates and deletions before applying them."
+        label="1 · Write the report"
+        description="Reads every filed file's tags against Discogs and lists the lower-quality copies it would delete. Nothing is written to your music."
       >
-        <div class="actions">
-          <UiButton size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(false)">
-            Write the report
-          </UiButton>
-          <!-- It deletes lower-quality duplicate copies, so it is the danger variant despite being the main action. -->
-          <UiButton variant="danger" size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(true)">
-            Retag and clean up
-          </UiButton>
-        </div>
+        <UiButton size="sm" :busy="enrich.isPending.value" @click="enrich.mutate(false)">
+          Write the report
+        </UiButton>
       </UiSettingsRow>
-      <UiSettingsRow v-if="enrich.data.value" layout="stacked">
-        <p v-if="enrichLine" class="status" role="status">{{ enrichLine }}</p>
-        <p class="muted">{{ enrich.data.value.reportPath }}</p>
+
+      <UiSettingsRow v-if="enrichLine" layout="stacked">
+        <p class="status" role="status">{{ enrichLine }}</p>
+        <p class="path">{{ enrich.data.value?.reportPath }}</p>
+      </UiSettingsRow>
+
+      <UiSettingsRow
+        label="2 · Apply"
+        description="Writes those tags and deletes those copies. It only deletes copies its own pass finds, and it never moves a file."
+      >
+        <!-- It deletes files from the library, so the danger variant is the honest one. -->
+        <UiButton
+          variant="danger"
+          size="sm"
+          :busy="enrich.isPending.value"
+          :disabled="planned !== undefined && planned.tagChanges === 0 && planned.deletions === 0"
+          @click="apply"
+        >
+          {{ applyLabel }}
+        </UiButton>
       </UiSettingsRow>
     </UiSettingsGroup>
   </section>
@@ -95,16 +140,11 @@ const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.val
   line-height: var(--line-height-callout);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.muted {
+.path {
   margin: 0;
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
+  overflow-wrap: anywhere;
 }
 
 .status {

@@ -111,6 +111,25 @@ it("writes a report before anything is retagged or deleted", async () => {
   expect(screen.getByText("/data/library-cleanup-report.md")).toBeTruthy();
 });
 
+it("names what applying will do, using the report's own numbers", async () => {
+  const enrichLibrary = vi.fn(() => ({
+    releases: 2,
+    tagChanges: 9,
+    deletions: 4,
+    reportPath: "/data/library-cleanup-report.md",
+    tagged: 0,
+    deleted: 0,
+    failed: [],
+  }));
+  mockApp({ getSettings: () => onboarded, enrichLibrary });
+  await renderApp("/settings?section=tools");
+
+  // Before a report, the action says what it does; after one, it says exactly what it will do.
+  expect(await screen.findByRole("button", { name: "Retag and delete copies" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Write the report" }));
+  expect(await screen.findByRole("button", { name: "Retag 9 files and delete 4 copies" })).toBeTruthy();
+});
+
 it("says what it actually did once the pass runs", async () => {
   const enrichLibrary = vi.fn(() => ({
     releases: 2,
@@ -124,7 +143,8 @@ it("says what it actually did once the pass runs", async () => {
   mockApp({ getSettings: () => onboarded, enrichLibrary });
   await renderApp("/settings?section=tools");
 
-  const cleanup = await screen.findByRole("button", { name: "Retag and clean up" });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const cleanup = await screen.findByRole("button", { name: "Retag and delete copies" });
   // It deletes lower-quality duplicate copies, so it must read as destructive.
   expect(cleanup.getAttribute("data-variant")).toBe("danger");
   await userEvent.click(cleanup);
@@ -132,6 +152,6 @@ it("says what it actually did once the pass runs", async () => {
   expect(enrichLibrary).toHaveBeenCalledWith({ apply: true });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
-    expect(within(page).getByText(/Retagged 9, deleted 4, 0 failed/)).toBeTruthy();
+    expect(within(page).getByText(/Retagged 9 files, deleted 4 copies, 0 failed/)).toBeTruthy();
   });
 });
