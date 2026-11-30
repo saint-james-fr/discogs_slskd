@@ -163,6 +163,24 @@ const releaseView = (id: number): ReleaseView => {
       },
       { kind: "compacted", at: 1_699_000_000_000, attempts: 4, line: "4 earlier searches" },
     ],
+    failures: [
+      {
+        at: 1_700_000_000_000,
+        track: "A2",
+        kind: "request_transfers",
+        origin: "user",
+        attempts: 2,
+        reason: "slskd refused: the Id field must be a positive integer",
+      },
+      {
+        at: 1_699_999_000_000,
+        track: null,
+        kind: "release_search",
+        origin: "auto",
+        attempts: 5,
+        reason: "slskd refused: The Id field must be a positive integer",
+      },
+    ],
   };
 };
 
@@ -329,6 +347,7 @@ mockCommands({
     groups: [
       {
         state: "failed",
+        severity: "warning",
         kind: "request_transfers",
         origin: "user",
         release: 2,
@@ -344,6 +363,7 @@ mockCommands({
       },
       {
         state: "failed",
+        severity: "warning",
         kind: "request_transfers",
         origin: "auto",
         release: 3,
@@ -359,6 +379,7 @@ mockCommands({
       },
       {
         state: "failed",
+        severity: "warning",
         kind: "track_search",
         origin: "auto",
         release: 5,
@@ -374,6 +395,7 @@ mockCommands({
       },
       {
         state: "running",
+        severity: "none",
         kind: "release_search",
         origin: "user",
         release: 7,
@@ -388,6 +410,7 @@ mockCommands({
       },
       {
         state: "running",
+        severity: "none",
         kind: "file_track",
         origin: "auto",
         release: 9,
@@ -402,6 +425,7 @@ mockCommands({
       },
       {
         state: "queued",
+        severity: "none",
         kind: "track_search",
         origin: "auto",
         release: 11,
@@ -416,6 +440,7 @@ mockCommands({
       },
       {
         state: "queued",
+        severity: "none",
         kind: "discogs_sync",
         origin: "background",
         release: null,

@@ -532,8 +532,22 @@ export type ImportedDto = {
 	envFound: boolean,
 };
 
+/**  One failed job, as the release page shows it. */
+export type JobFailureDto = {
+	/**  Milliseconds since the Unix epoch. */
+	at: number | null,
+	/**  The track position when the job was about one. */
+	track: string | null,
+	kind: string,
+	origin: string,
+	attempts: number,
+	reason: string,
+};
+
 export type JobGroupDto = {
 	state: string,
+	/**  `warning` for an expected hunt outcome, `error` for anything the app could not do. */
+	severity: string,
 	kind: string,
 	/**  The common origin, or `mixed` when the group holds more than one. */
 	origin: string,
@@ -781,6 +795,11 @@ export type ReleaseView = {
 	activeTransfers: ActiveTransferDto[],
 	/**  The release's timeline (S6), newest first, with old runs already compacted by the rule in the domain. */
 	timeline: TimelineRowDto[],
+	/**
+	 *  Jobs that gave up on this release, newest first, with the track and the reason. Kept after the Jobs monitor is
+	 *  cleared, so a release never forgets why a track did not arrive.
+	 */
+	failures: JobFailureDto[],
 };
 
 /**  What a retag-and-rename pass would do, or did. */

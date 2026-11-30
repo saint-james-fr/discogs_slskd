@@ -1,6 +1,7 @@
 //! The durable job runtime: one table, one claim query, one runner. Job kinds' behavior lives with the
 //! capability that owns them; this module only schedules.
 
+pub(crate) mod failures;
 mod kinds;
 pub(crate) mod queue;
 mod runner;
@@ -10,8 +11,10 @@ use std::time::Duration;
 
 use domain::JobPayload;
 
+pub use failures::{JobFailure, RELEASE_LIMIT, for_release as failures_for_release};
 pub use queue::Window;
 pub use queue::{Claim, Gates};
+
 pub(crate) use queue::{enqueue, withdraw};
 pub use runner::{JobExecutor, Runner, RunnerConfig};
 

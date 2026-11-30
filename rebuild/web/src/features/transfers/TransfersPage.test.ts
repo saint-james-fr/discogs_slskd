@@ -39,6 +39,7 @@ const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfe
   lastSearch: null,
   activeTransfers: transfers,
   timeline: [],
+  failures: [],
 });
 
 it("lists the files moving first", async () => {

@@ -147,6 +147,8 @@ pub(super) struct CheckDto {
 #[serde(rename_all = "camelCase")]
 pub(super) struct JobGroupDto {
     pub state: String,
+    /// `warning` for an expected hunt outcome, `error` for anything the app could not do.
+    pub severity: String,
     pub kind: String,
     /// The common origin, or `mixed` when the group holds more than one.
     pub origin: String,
@@ -233,6 +235,7 @@ pub(super) async fn get_jobs(app: State<'_, App>) -> Result<JobsView, CommandErr
 fn group_dto(group: dss_core::doctor::JobGroup) -> JobGroupDto {
     JobGroupDto {
         state: group.state,
+        severity: group.severity.to_owned(),
         kind: group.kind,
         origin: group.origin,
         release: group

@@ -39,6 +39,23 @@ pub(super) struct ReleaseView {
     pub active_transfers: Vec<ActiveTransferDto>,
     /// The release's timeline (S6), newest first, with old runs already compacted by the rule in the domain.
     pub timeline: Vec<TimelineRowDto>,
+    /// Jobs that gave up on this release, newest first, with the track and the reason. Kept after the Jobs monitor is
+    /// cleared, so a release never forgets why a track did not arrive.
+    pub failures: Vec<JobFailureDto>,
+}
+
+/// One failed job, as the release page shows it.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct JobFailureDto {
+    /// Milliseconds since the Unix epoch.
+    pub at: f64,
+    /// The track position when the job was about one.
+    pub track: Option<String>,
+    pub kind: String,
+    pub origin: String,
+    pub attempts: u32,
+    pub reason: String,
 }
 
 /// One timeline row: a whole entry, or a run of old attempts standing in for itself.
@@ -170,6 +187,10 @@ impl From<HandleError> for CommandError {
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
 pub(super) async fn get_release(
     app: State<'_, App>,
     release_id: u32,
@@ -242,6 +263,18 @@ pub(super) async fn get_release(
             })
             .collect(),
         timeline,
+        failures: detail
+            .failures
+            .iter()
+            .map(|failure| JobFailureDto {
+                at: failure.at.0 as f64,
+                track: failure.track.as_ref().map(|position| position.0.clone()),
+                kind: failure.kind.clone(),
+                origin: failure.origin.clone(),
+                attempts: failure.attempts,
+                reason: failure.reason.clone(),
+            })
+            .collect(),
     }))
 }
 

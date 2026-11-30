@@ -7,6 +7,7 @@ import { events, type JobGroupDto, type JobsView } from "@/shared/ipc";
 
 const group = (overrides: Partial<JobGroupDto> = {}): JobGroupDto => ({
   state: "failed",
+  severity: "error",
   kind: "request_transfers",
   origin: "auto",
   release: 7,
@@ -201,4 +202,25 @@ it("clears failed history only after confirmation", async () => {
   } finally {
     confirm.mockRestore();
   }
+});
+
+it("calls an expected hunt outcome a warning, not an error", async () => {
+  mockApp({
+    getJobs: () =>
+      view([
+        group({
+          severity: "warning",
+          count: 957,
+          lastError: "no source can download the wanted tracks",
+        }),
+        group({ severity: "error", kind: "file_track", count: 2, lastError: "ffmpeg failed" }),
+      ]),
+  });
+  await renderApp("/settings?section=jobs");
+
+  const jobs = await screen.findByRole("list", { name: "Jobs" });
+  expect(within(jobs).getByText("Warning")).toBeTruthy();
+  expect(within(jobs).getByText("Error")).toBeTruthy();
+  expect(screen.getByText(/expected hunt outcomes/)).toBeTruthy();
+  expect(screen.getByText(/2 are errors/)).toBeTruthy();
 });

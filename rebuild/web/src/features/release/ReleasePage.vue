@@ -18,6 +18,7 @@ import { releaseState } from "@/shared/release-status";
 import { transferLine } from "@/shared/transfer-text";
 
 import { trackState } from "./candidate-text";
+import ReleaseFailures from "./ReleaseFailures.vue";
 import RemoveRelease from "./RemoveRelease.vue";
 import SourcesPanel from "./SourcesPanel.vue";
 import type { SourceScope } from "./source-scope";
@@ -729,6 +730,7 @@ const huntLine = computed(() => {
           </li>
         </ol>
       </template>
+      <ReleaseFailures v-if="view.failures.length > 0" :failures="view.failures" />
       <SourcesPanel
         :open="sourcesOpen"
         :scope="sourcesScope"

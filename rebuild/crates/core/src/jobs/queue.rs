@@ -282,6 +282,7 @@ pub fn finish(
                     ":now": now.0,
                 },
             )?;
+            after_failure(conn, id, now);
         }
         Err(error @ JobError::Permanent(_)) => fail(conn, id, attempt, &error.describe(), now)?,
     }
@@ -318,7 +319,7 @@ pub fn release(conn: &Connection, runs: &[(JobId, u32)]) -> Result<(), StoreErro
 
 /// Deletes the failed jobs. History only: queued and running work is untouched, so a clean queue can be watched
 /// from empty after a burst of old failures.
-pub(crate) fn clear_failed(conn: &Connection) -> Result<u32, StoreError> {
+pub fn clear_failed(conn: &Connection) -> Result<u32, StoreError> {
     let removed = conn.execute("DELETE FROM jobs WHERE state = 'failed'", [])?;
     Ok(u32::try_from(removed).unwrap_or(u32::MAX))
 }
@@ -335,7 +336,19 @@ fn fail(
          WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
         (id.0, attempt, reason, now.0),
     )?;
+    after_failure(conn, id, now);
     Ok(())
+}
+
+/// Keeps the durable record and rotates the monitor. Neither may undo the fact that the job is failed, so a failure
+/// here is logged rather than returned.
+fn after_failure(conn: &Connection, id: JobId, now: Timestamp) {
+    if let Err(error) = super::failures::record(conn, id, now) {
+        tracing::warn!(%error, "could not keep a durable record of a failed job");
+    }
+    if let Err(error) = super::failures::prune(conn) {
+        tracing::warn!(%error, "could not rotate the failed job monitor");
+    }
 }
 
 /// 10.2: a failed track whose wait has ended gets one automatic retry, as a track search that asks the peers

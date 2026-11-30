@@ -12,6 +12,7 @@ export type {
   DuplicateDto,
   FoldersDto,
   HealthRowDto,
+  JobFailureDto,
   JobGroupDto,
   JobsView,
   LetterDto,

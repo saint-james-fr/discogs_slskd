@@ -58,6 +58,7 @@ const view: ReleaseView = {
   lastSearch: null,
   activeTransfers: [],
   timeline: [],
+  failures: [],
 };
 
 const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
@@ -773,4 +774,27 @@ it("removes a release only after the user confirms, then returns to the list", a
   } finally {
     confirm.mockRestore();
   }
+});
+
+it("keeps a failed track's reason on the release after the Jobs list is cleared", async () => {
+  const withFailure: ReleaseView = {
+    ...view,
+    failures: [
+      {
+        at: 1_700_000_000_000,
+        track: "A2",
+        kind: "request_transfers",
+        origin: "user",
+        attempts: 2,
+        reason: "slskd refused: the Id field must be a positive integer",
+      },
+    ],
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => withFailure });
+  await renderApp("/release/7");
+
+  const failures = await screen.findByRole("list", { name: "Job failures" });
+  expect(failures.textContent).toContain("Track A2");
+  expect(failures.textContent).toContain("Request transfers");
+  expect(failures.textContent).toContain("the Id field must be a positive integer");
 });

@@ -179,6 +179,8 @@ pub fn job_rows(conn: &Connection) -> Result<Vec<JobRow>, StoreError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobGroup {
     pub state: String,
+    /// `warning` for an expected hunt outcome (no source, no peer), `error` for anything the app could not do.
+    pub severity: &'static str,
     pub kind: String,
     /// The common origin, or `mixed` when the group holds more than one.
     pub origin: String,
@@ -236,8 +238,11 @@ pub fn job_groups(conn: &Connection) -> Result<Jobs, StoreError> {
     )?;
     let rows = statement
         .query_map([], |row| {
+            let state: String = row.get(0)?;
+            let last_error: Option<String> = row.get(9)?;
             Ok(JobGroup {
-                state: row.get(0)?,
+                severity: severity_of(&state, last_error.as_deref()),
+                state,
                 kind: row.get(1)?,
                 origin: row.get(2)?,
                 release: row.get(3)?,
@@ -246,7 +251,7 @@ pub fn job_groups(conn: &Connection) -> Result<Jobs, StoreError> {
                 count: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(u32::MAX),
                 attempts: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(u32::MAX),
                 max_attempts: u32::try_from(row.get::<_, i64>(8)?).unwrap_or(u32::MAX),
-                last_error: row.get(9)?,
+                last_error,
                 last_attempt_at: row.get(10)?,
                 run_after: row.get(11)?,
             })
@@ -265,6 +270,35 @@ pub fn job_groups(conn: &Connection) -> Result<Jobs, StoreError> {
         queued: sum("queued"),
         groups: rows,
     })
+}
+
+/// A hunt that found nothing is not the same as a job that broke. These are the refusals that mean "there is
+/// nothing to take", which the release timeline already carries; the monitor shows them as warnings.
+const EXPECTED_FAILURES: [&str; 6] = [
+    "no source can download the wanted tracks",
+    "no peer answered",
+    "appears to be offline",
+    "user is offline",
+    "not sharing",
+    "queue timed out",
+];
+
+fn severity_of(state: &str, error: Option<&str>) -> &'static str {
+    if state != "failed" {
+        return "none";
+    }
+    let Some(error) = error else {
+        return "error";
+    };
+    let error = error.to_ascii_lowercase();
+    if EXPECTED_FAILURES
+        .iter()
+        .any(|needle| error.contains(needle))
+    {
+        "warning"
+    } else {
+        "error"
+    }
 }
 
 /// The last `lines` lines of a file, or `None` when it does not exist. Reads the whole file: the log is trimmed by

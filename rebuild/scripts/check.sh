@@ -4,6 +4,11 @@
 #   scripts/check.sh changed  only the Rust or web steps touched since HEAD
 set -uo pipefail
 
+# `dss-core` is its own dev-dependency with the `testing` feature, so Cargo holds two variants of it. Incremental
+# artifacts have been observed linking the wrong variant (fields present in source reported missing). The gate is
+# not the place to save seconds: build it without incremental so every step sees the same source.
+export CARGO_INCREMENTAL=0
+
 cd "$(dirname "$0")/.."
 mode="${1:-all}"
 
@@ -42,7 +47,10 @@ web_run() { (cd web && yarn -s "$@"); }
 bindings_fresh() {
   local fresh status=0
   fresh="$(mktemp)"
-  if ! cargo run -q -p darksoulseek --bin export-bindings -- "$fresh"; then
+  # `dss-core` is its own dev-dependency with the `testing` feature, so Cargo holds two variants of it. With
+  # incremental compilation on, the bin can link a stale variant and report fields that exist in source as missing.
+  # Codegen this one command without incremental so the freshness check is honest.
+  if ! CARGO_INCREMENTAL=0 cargo run -q -p darksoulseek --bin export-bindings -- "$fresh"; then
     status=1
   elif ! diff -u web/src/shared/ipc/bindings.ts "$fresh"; then
     echo "Stale bindings: run \`just bindings\`."

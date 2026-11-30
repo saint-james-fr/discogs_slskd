@@ -10,6 +10,7 @@ use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
 use super::store::load_release;
+use crate::jobs::{JobFailure, RELEASE_LIMIT, failures_for_release};
 use crate::settings::read_ranking;
 use crate::store::StoreError;
 
@@ -58,6 +59,8 @@ pub struct ReleaseDetail {
     pub last_search: Option<LastSearch>,
     /// Transfers still running on Soulseek (story 6.1, 6.3).
     pub active_transfers: Vec<ActiveTransfer>,
+    /// Jobs that gave up on this release, with the reason and the track. Kept after the Jobs monitor is cleared.
+    pub failures: Vec<JobFailure>,
 }
 
 /// One row on the release or transfers page while a download is active.
@@ -159,6 +162,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         .filter(|transfer| transfer.state.is_active())
         .map(active_transfer)
         .collect();
+    let failures = failures_for_release(conn, id, RELEASE_LIMIT)?;
     Ok(Some(ReleaseDetail {
         summary: ReleaseSummary {
             id: release.id,
@@ -179,6 +183,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         comparison,
         last_search: release.last_search,
         active_transfers,
+        failures,
     }))
 }
 

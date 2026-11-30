@@ -2,9 +2,13 @@
 source: crates/core/src/store/migrations.rs
 expression: "schema.join(\";\\n\\n\")"
 ---
+CREATE INDEX job_failures_by_release ON job_failures (release_id, at DESC);
+
 CREATE INDEX jobs_claimable ON jobs (priority, run_after, id) WHERE state = 'queued';
 
 CREATE UNIQUE INDEX jobs_dedupe ON jobs (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed';
+
+CREATE INDEX jobs_failed_by_attempt ON jobs (last_attempt_at) WHERE state = 'failed';
 
 CREATE INDEX jobs_running_by_group ON jobs (slot_group) WHERE state = 'running';
 
@@ -37,6 +41,18 @@ CREATE INDEX transfers_by_release ON transfers (release_id, ordinal);
 
 CREATE UNIQUE INDEX transfers_one_active_per_track ON transfers (release_id, position)
     WHERE state IN ('requested', 'queued_at_peer', 'in_progress');
+
+CREATE TABLE job_failures (
+    id         INTEGER PRIMARY KEY,
+    release_id INTEGER REFERENCES releases (id) ON DELETE CASCADE,
+    -- The track position when the job was about one (a track search, a file, a transfer request).
+    track      TEXT,
+    kind       TEXT NOT NULL,
+    origin     TEXT NOT NULL CHECK (origin IN ('user', 'auto', 'background')),
+    attempts   INTEGER NOT NULL CHECK (attempts >= 1),
+    reason     TEXT NOT NULL,
+    at         INTEGER NOT NULL
+) STRICT;
 
 CREATE TABLE jobs (
     id           INTEGER PRIMARY KEY,

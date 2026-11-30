@@ -9,6 +9,7 @@ import { RouterLink } from "vue-router";
 
 import { jobsQuery } from "@/app/queries";
 import { commands, errorMessage, type JobGroupDto } from "@/shared/ipc";
+import { jobKindLabel, jobOriginLabel } from "@/shared/job-text";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
@@ -23,24 +24,6 @@ const STATE: Record<JobState, { label: string; tone: PillTone }> = {
   failed: { label: "Failed", tone: "bad" },
   running: { label: "Running", tone: "accent" },
   queued: { label: "Queued", tone: "neutral" },
-};
-
-const KIND_LABELS: Record<string, string> = {
-  cancel_transfers: "Cancel transfers",
-  cover_art: "Write cover art",
-  discogs_sync: "Sync Discogs",
-  fetch_release: "Fetch tracklist",
-  file_track: "File track",
-  release_search: "Search release",
-  request_transfers: "Request transfers",
-  track_search: "Search track",
-};
-
-const ORIGIN_LABELS: Record<string, string> = {
-  auto: "Auto",
-  background: "Background",
-  mixed: "Mixed origins",
-  user: "You",
 };
 
 /** Problems per page. Ten is enough to see what is wrong, small enough to keep the next ten one click away. */
@@ -84,16 +67,12 @@ const isState = (state: string): state is JobState =>
 
 const typedGroups = computed(() => groups.value.filter((group): group is TypedGroup => isState(group.state)));
 
-const jobKind = (kind: string): string => {
-  const known = KIND_LABELS[kind];
-  if (known !== undefined) {
-    return known;
-  }
-  const words = kind.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+/** A failed job that is an expected hunt outcome reads as a warning; anything else is an error. */
+const rowTone = (group: TypedGroup): PillTone =>
+  group.state === "failed" ? (group.severity === "warning" ? "warn" : "bad") : STATE[group.state].tone;
 
-const originLabel = (origin: string): string => ORIGIN_LABELS[origin] ?? origin;
+const rowLabel = (group: TypedGroup): string =>
+  group.state === "failed" ? (group.severity === "warning" ? "Warning" : "Error") : STATE[group.state].label;
 
 const releaseLabel = (artist: string | null, title: string | null): string => {
   if (artist !== null && title !== null) {
@@ -111,9 +90,10 @@ const matches = (group: JobGroupDto): boolean => {
     return true;
   }
   return [
-    jobKind(group.kind),
-    originLabel(group.origin),
+    jobKindLabel(group.kind),
+    jobOriginLabel(group.origin),
     group.state,
+    group.severity,
     group.release === null ? "Not tied to a release" : releaseLabel(group.releaseArtist, group.releaseTitle),
     group.lastError,
   ]
@@ -126,6 +106,19 @@ const shown = computed(() => visible.value.slice(0, limit.value));
 const remaining = computed(() => Math.max(0, visible.value.length - limit.value));
 
 /** The one fact worth putting above the list: how many releases are actually failing. */
+/** How many failed jobs are expected hunt outcomes versus real errors, for the line above the list. */
+const failedWarnings = computed(() =>
+  groups.value
+    .filter((group) => group.state === "failed" && group.severity === "warning")
+    .reduce((total, group) => total + group.count, 0),
+);
+
+const failedErrors = computed(() =>
+  groups.value
+    .filter((group) => group.state === "failed" && group.severity !== "warning")
+    .reduce((total, group) => total + group.count, 0),
+);
+
 const failedReleases = computed(() => {
   const found = new Map<string, { release: number | null; label: string }>();
   for (const group of groups.value) {
@@ -208,7 +201,8 @@ const confirmClear = () => {
   const failed = count("failed");
   const confirmed = window.confirm(
     `Delete ${failed.toLocaleString()} failed job ${failed === 1 ? "record" : "records"}?\n\n` +
-      "Running and queued work is untouched, and nothing in your library is deleted.",
+      "Running and queued work is untouched, and nothing in your library is deleted. " +
+      "Each release keeps its own failure history, with the reason, on its page.",
   );
   if (confirmed) {
     clear.mutate();
@@ -224,7 +218,8 @@ const busy = computed(() => jobs.isFetching.value);
       <h2 id="jobs-title">Jobs</h2>
       <p class="section-note">
         Background work the app has queued, is running, or has given up on. One row is one problem — a release
-        and a kind of work — not one row per attempt, and only the ten most recent show at a time.
+        and a kind of work — not one row per attempt, and only the ten most recent show at a time. The monitor
+        keeps the last 100 failures; clearing it does not clear a release's own failure history.
       </p>
     </header>
 
@@ -261,6 +256,10 @@ const busy = computed(() => jobs.isFetching.value);
         Clear failed jobs
       </UiButton>
     </div>
+    <p v-if="failedWarnings > 0" class="focus-sub">
+      {{ failedWarnings }} are expected hunt outcomes (warnings); {{ failedErrors }}
+      {{ failedErrors === 1 ? "is an error" : "are errors" }}.
+    </p>
     <p v-if="clearLine" class="status" role="status">{{ clearLine }}</p>
     <p v-if="clearError" class="error" role="alert">{{ clearError }}</p>
 
@@ -296,10 +295,10 @@ const busy = computed(() => jobs.isFetching.value);
           :data-state="group.state"
         >
           <div class="job-head">
-            <UiPill :tone="STATE[group.state].tone">{{ STATE[group.state].label }}</UiPill>
-            <span class="job-kind">{{ jobKind(group.kind) }}</span>
+            <UiPill :tone="rowTone(group)">{{ rowLabel(group) }}</UiPill>
+            <span class="job-kind">{{ jobKindLabel(group.kind) }}</span>
             <span v-if="group.count > 1" class="job-count">× {{ group.count }}</span>
-            <span class="job-origin">{{ originLabel(group.origin) }}</span>
+            <span class="job-origin">{{ jobOriginLabel(group.origin) }}</span>
             <span class="job-time">{{ timeLine(group) }}</span>
           </div>
           <div class="job-sub">
@@ -313,7 +312,7 @@ const busy = computed(() => jobs.isFetching.value);
             <span v-else class="job-release muted">Not tied to a release</span>
             <span class="job-attempt">{{ attemptLine(group) }}</span>
           </div>
-          <div v-if="group.lastError" class="reason">
+          <div v-if="group.lastError" class="reason" :data-severity="group.severity">
             <span class="reason-label">Latest reason</span>
             <!-- The whole error, wrapped: a truncated reason is not a diagnostic. -->
             <p class="reason-text" :title="group.lastError">{{ group.lastError }}</p>
@@ -403,6 +402,13 @@ const busy = computed(() => jobs.isFetching.value);
 .focus strong {
   color: var(--color-bad);
   font-weight: var(--font-weight-semibold);
+}
+
+.focus-sub {
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .focus a {
@@ -502,12 +508,21 @@ a.job-release:hover {
   background-color: var(--color-bad-soft);
 }
 
+/* An expected hunt outcome is said quietly: a warning, not a red failure block. */
+.reason[data-severity="warning"] {
+  background-color: var(--color-warn-soft);
+}
+
 .reason-label {
   color: var(--color-bad);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
+}
+
+.reason[data-severity="warning"] .reason-label {
+  color: var(--color-warn);
 }
 
 /* Wrapped and selectable: a reason is read and often pasted into a report. */
