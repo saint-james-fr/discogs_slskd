@@ -191,6 +191,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     cancelAllDownloads: () => stopped(),
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
+    repointPreview: () => 0,
     enrichLibrary: () => ({
       releases: 0,
       tagChanges: 0,
@@ -198,7 +199,6 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       reportPath: "/tmp/library-cleanup-report.md",
       tagged: 0,
       deleted: 0,
-      missingOnDisk: [],
       failed: [],
     }),
     fileLocalFile: () => null,
@@ -221,6 +221,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       missingOnDisk: [],
       untracked: [],
       extraCopies: [],
+      duplicates: [],
       deleteLogPath: "/tmp/library-deletes.tsv",
     }),
     checkTracklist: () => ({
@@ -232,7 +233,6 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       onlyOnDiscogs: [],
     }),
     refreshTracklist: () => null,
-    findDuplicates: () => [],
     getStatistics: () => ({
       accounting: {
         inLibrary: 0,

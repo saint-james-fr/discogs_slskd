@@ -242,8 +242,8 @@ mockCommands({
   cancelAllDownloads: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
   stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),
   repointLibraryRoot: () => 0,
+  repointPreview: () => 0,
   repairRollups: () => ({ releases: 0, statuses: 0 }),
-  findDuplicates: () => [],
   listReleases: ({ request }) => seededList(request),
   getRelease: ({ releaseId }) => releaseView(releaseId),
   getStatistics: () => ({

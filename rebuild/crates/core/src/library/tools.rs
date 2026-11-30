@@ -570,6 +570,11 @@ pub fn scan_releases(fs: &dyn LibraryFs, tracks: &[FiledTrack]) -> Vec<FolderSca
 /// Rewrites every filed path from `from` to `to`. The files are assumed already moved; this makes the store agree.
 /// Returns how many rows changed.
 pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
+    // An empty root matches every path, and an empty replacement makes every one of them relative: refuse both
+    // rather than rewrite the whole library into nonsense.
+    if from.as_os_str().is_empty() || to.as_os_str().is_empty() {
+        return Ok(0);
+    }
     let mut statement =
         conn.prepare("SELECT release_id, filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
     let rows: Vec<(i64, String)> = statement
@@ -587,6 +592,24 @@ pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, S
         updated = updated.saturating_add(1);
     }
     Ok(updated)
+}
+
+/// How many filed paths sit under `from`: what repointing it would rewrite. Read-only, so the page can say the
+/// number before the button is live.
+pub fn repoint_count(conn: &Connection, from: &Path) -> Result<u32, StoreError> {
+    if from.as_os_str().is_empty() {
+        return Ok(0);
+    }
+    let mut statement =
+        conn.prepare("SELECT filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
+    let paths = statement.query_map([], |row| row.get::<_, String>(0))?;
+    let mut count = 0_u32;
+    for path in paths {
+        if Path::new(&path?).starts_with(from) {
+            count = count.saturating_add(1);
+        }
+    }
+    Ok(count)
 }
 
 /// Every filed path rewritten to sit under `from`'s replacement: what repointing the root does to the store.
@@ -836,6 +859,12 @@ impl crate::App {
             .call(move |conn| settle_rows(conn, &deleted, &tagged, now))
             .await
             .map_err(StoreError::from)?
+    }
+
+    /// How many filed paths a repoint would rewrite: the preview the Folders page shows before the button is live.
+    pub async fn repoint_count(&self, from: &Path) -> Result<u32, StoreError> {
+        let from = from.to_path_buf();
+        self.read(move |conn| repoint_count(conn, &from)).await
     }
 
     /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the

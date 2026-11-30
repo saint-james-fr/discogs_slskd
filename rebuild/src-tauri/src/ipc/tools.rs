@@ -1,8 +1,8 @@
-//! Library tools over IPC (14.3): what duplicates exist, the health audit, and the cleanup pass that tags
-//! and deletes.
+//! Library tools over IPC (14.3): the health audit and its per-row fixes, and the cleanup pass that tags and
+//! deletes.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use domain::{Position, ReleaseId};
@@ -36,24 +36,6 @@ pub(super) struct DuplicateDto {
     pub credited_variant: bool,
 }
 
-/// Duplicate copies in the library: two files for one track.
-#[tauri::command]
-#[specta::specta]
-pub(super) async fn find_duplicates(
-    app: State<'_, App>,
-) -> Result<Vec<DuplicateDto>, CommandError> {
-    let tracks = app.read(filed_tracks).await?;
-    Ok(duplicates(&tracks)
-        .into_iter()
-        .map(|group| DuplicateDto {
-            title: group.title,
-            release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
-            copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
-            credited_variant: group.credited_variant,
-        })
-        .collect())
-}
-
 /// Runs the three-way audit and scans every release folder: the diagnosis behind the health page.
 #[tauri::command]
 #[specta::specta]
@@ -71,6 +53,7 @@ pub(super) async fn library_health(
         .await?;
     let result = tokio::task::spawn_blocking(move || {
         let report = audit_from_disk(&tracks);
+        let duplicate_groups = duplicates(&tracks);
         let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
         for track in &tracks {
             by_folder
@@ -107,13 +90,19 @@ pub(super) async fn library_health(
                 extra_copies.push((release, extra));
             }
         }
-        (report, missing_on_disk, untracked, extra_copies)
+        (
+            report,
+            missing_on_disk,
+            untracked,
+            extra_copies,
+            duplicate_groups,
+        )
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the library scan stopped: {error}"),
     })?;
-    let (report, missing_on_disk, untracked, extra_copies) = result;
+    let (report, missing_on_disk, untracked, extra_copies, duplicate_groups) = result;
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
     Ok(HealthDto {
         summary: HealthSummaryDto {
@@ -168,6 +157,15 @@ pub(super) async fn library_health(
                 indexed: u32::try_from(extra.indexed).unwrap_or(u32::MAX),
                 on_disk: u32::try_from(extra.on_disk).unwrap_or(u32::MAX),
                 untracked: u32::try_from(extra.untracked).unwrap_or(u32::MAX),
+            })
+            .collect(),
+        duplicates: duplicate_groups
+            .into_iter()
+            .map(|group| DuplicateDto {
+                title: group.title,
+                release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
+                copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
+                credited_variant: group.credited_variant,
             })
             .collect(),
         delete_log_path,
@@ -332,6 +330,16 @@ fn local_error(error: &LocalFileError) -> CommandError {
     }
 }
 
+/// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn repoint_preview(
+    app: State<'_, App>,
+    from: String,
+) -> Result<u32, CommandError> {
+    Ok(app.repoint_count(Path::new(&from)).await?)
+}
+
 /// Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 /// user moved the folder); this only makes the store agree.
 #[tauri::command(rename_all = "camelCase")]
@@ -416,6 +424,8 @@ pub(super) struct HealthDto {
     pub missing_on_disk: Vec<MissingOnDiskDto>,
     pub untracked: Vec<UntrackedDto>,
     pub extra_copies: Vec<ExtraCopyDto>,
+    /// Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call.
+    pub duplicates: Vec<DuplicateDto>,
     /// Where deletions are logged, so another app (Rekordbox) can drop the same paths.
     pub delete_log_path: String,
 }
@@ -445,8 +455,6 @@ pub(super) struct EnrichReportDto {
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
-    /// Files the folder holds for tracks the index calls missing; each can be filed from the page.
-    pub missing_on_disk: Vec<MissingOnDiskDto>,
     pub failed: Vec<String>,
 }
 
@@ -523,21 +531,6 @@ pub(super) async fn enrich_library(
         report_path: out.to_string_lossy().into_owned(),
         tagged: 0,
         deleted: 0,
-        missing_on_disk: planned
-            .releases
-            .iter()
-            .flat_map(|release| {
-                release
-                    .missing_on_disk
-                    .iter()
-                    .map(|entry| MissingOnDiskDto {
-                        release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
-                        position: entry.position.clone(),
-                        title: entry.title.clone(),
-                        path: entry.path.to_string_lossy().into_owned(),
-                    })
-            })
-            .collect(),
         failed: Vec::new(),
     };
     if !apply {

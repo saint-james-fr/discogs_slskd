@@ -259,6 +259,21 @@ const confirmDelete = (path: string) => {
       <p v-if="refreshTracklist.isSuccess.value" role="status">
         Tracklist refreshed: files followed their titles to the new positions.
       </p>
+
+      <h2 id="duplicates-title">Duplicate copies</h2>
+      <p class="note">
+        One track, more than one filed file. Read-only: which copy to keep is your call, not the app's.
+      </p>
+      <p v-if="view.duplicates.length === 0" class="note">No track is filed twice.</p>
+      <ul v-else class="rows" aria-labelledby="duplicates-title">
+        <li v-for="group in view.duplicates" :key="`${group.release}-${group.title}`">
+          <span>{{ group.title }}</span>
+          <span class="note">
+            {{ group.copies }} copies
+            <template v-if="group.creditedVariant"> · paired by name and length</template>
+          </span>
+        </li>
+      </ul>
     </template>
   </section>
 </template>

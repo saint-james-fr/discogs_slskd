@@ -109,8 +109,6 @@ export const commands = {
 	 *  open the folder rather than pasting a wall of text.
 	 */
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
-	/**  Duplicate copies in the library: two files for one track. */
-	findDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DuplicateDto[]>("find_duplicates", undefined, options),
 	/**  Files a file the folder already holds into the missing track its name points at. */
 	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
 	/**  Deletes a library file no track points at. */
@@ -139,6 +137,8 @@ export const commands = {
 	 *  user moved the folder); this only makes the store agree.
 	 */
 	repointLibraryRoot: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_library_root", { from, to }, options),
+	/**  How many filed paths a repoint would rewrite, so the page can say it before the button becomes live. */
+	repointPreview: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_preview", { from }, options),
 	/**  Saves the auto stages' library filter (story 7.2). */
 	saveAutoScope: (scope: AutoScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_auto_scope", { scope }, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
@@ -389,8 +389,6 @@ export type EnrichReportDto = {
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
-	/**  Files the folder holds for tracks the index calls missing; each can be filed from the page. */
-	missingOnDisk: MissingOnDiskDto[],
 	failed: string[],
 };
 
@@ -475,6 +473,8 @@ export type HealthDto = {
 	missingOnDisk: MissingOnDiskDto[],
 	untracked: UntrackedDto[],
 	extraCopies: ExtraCopyDto[],
+	/**  Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call. */
+	duplicates: DuplicateDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
 	deleteLogPath: string,
 };
@@ -992,7 +992,6 @@ export type MockCommandHandlers = {
     repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
     writeDiagnostics: () => string | Promise<string>,
-    findDuplicates: () => DuplicateDto[] | Promise<DuplicateDto[]>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     libraryHealth: () => HealthDto | Promise<HealthDto>,
@@ -1002,6 +1001,7 @@ export type MockCommandHandlers = {
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
+    repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
     runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
@@ -1084,7 +1084,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
-            case "find_duplicates": return mockCommandHandler(mockHandlers.findDuplicates, "find_duplicates", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "library_health": return mockCommandHandler(mockHandlers.libraryHealth, "library_health", args);
@@ -1094,6 +1093,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
+            case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
             case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);

@@ -3,30 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
-import type { DuplicateDto } from "@/shared/ipc";
-
-it("reads the library before changing anything", async () => {
-  const findDuplicates = vi.fn((): DuplicateDto[] => [
-    { title: "Paper Girl", release: 1, copies: 2, creditedVariant: false },
-  ]);
-  mockApp({ getSettings: () => onboarded, findDuplicates });
-  await renderApp("/settings?section=tools");
-
-  // Nothing runs until asked: the page is a set of actions, not a pass.
-  expect(findDuplicates).not.toHaveBeenCalled();
-
-  await userEvent.click(await screen.findByRole("button", { name: "Find duplicates" }));
-  const found = await screen.findByRole("list", { name: "Duplicate copies" });
-  expect(within(found).getByText("Paper Girl")).toBeTruthy();
-  expect(found.textContent).toContain("2 copies");
-});
 
 it("repaints the store after the user moved the library folder", async () => {
+  const repointPreview = vi.fn(() => 42);
   const repointLibraryRoot = vi.fn(() => 42);
-  mockApp({ getSettings: () => onboarded, repointLibraryRoot });
-  await renderApp("/settings?section=tools");
+  mockApp({ getSettings: () => onboarded, repointPreview, repointLibraryRoot });
+  await renderApp("/settings?section=folders");
 
+  // The count comes before the button, so a typo in the old root is caught while typing.
   await userEvent.type(await screen.findByRole("textbox", { name: "Old root" }), "/old/lib");
+  expect(await screen.findByText(/42 filed paths start with that root/)).toBeTruthy();
+  expect(repointPreview).toHaveBeenLastCalledWith({ from: "/old/lib" });
+
   await userEvent.type(screen.getByRole("textbox", { name: "New root" }), "/new/lib");
   await userEvent.click(screen.getByRole("button", { name: "Repoint" }));
 
@@ -107,7 +95,6 @@ it("writes a report before anything is retagged or deleted", async () => {
     reportPath: "/data/library-cleanup-report.md",
     tagged: 0,
     deleted: 0,
-    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -132,7 +119,6 @@ it("says what it actually did once the pass runs", async () => {
     reportPath: "/data/library-cleanup-report.md",
     tagged: 9,
     deleted: 4,
-    missingOnDisk: [],
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -147,31 +133,5 @@ it("says what it actually did once the pass runs", async () => {
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
     expect(within(page).getByText(/Retagged 9, deleted 4, 0 failed/)).toBeTruthy();
-  });
-});
-
-it("files a file the folder holds for a missing track", async () => {
-  const enrichLibrary = vi.fn(() => ({
-    releases: 1,
-    tagChanges: 0,
-    deletions: 0,
-    reportPath: "/data/library-cleanup-report.md",
-    tagged: 0,
-    deleted: 0,
-    missingOnDisk: [{ release: 7, position: "A2", title: "Two", path: "/lib/G - H/02 Two.flac" }],
-    failed: [],
-  }));
-  const fileLocalFile = vi.fn(() => null);
-  mockApp({ getSettings: () => onboarded, enrichLibrary, fileLocalFile });
-  await renderApp("/settings?section=tools");
-
-  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
-  const list = await screen.findByRole("list", { name: "Files the folder holds for missing tracks" });
-  expect(within(list).getByText("Two")).toBeTruthy();
-  await userEvent.click(within(list).getByRole("button", { name: "File it" }));
-  expect(fileLocalFile).toHaveBeenCalledWith({
-    release: 7,
-    position: "A2",
-    path: "/lib/G - H/02 Two.flac",
   });
 });

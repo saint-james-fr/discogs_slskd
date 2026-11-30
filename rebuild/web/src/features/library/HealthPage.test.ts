@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/vue";
+import { screen, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -45,6 +45,7 @@ const health = () => ({
   missingOnDisk: [{ release: 1, position: "A3", title: "Three", path: "/lib/Album/03 Three.flac" }],
   untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
   extraCopies: [{ release: 1, folder: "/lib/Album", indexed: 3, onDisk: 10, untracked: 7 }],
+  duplicates: [{ release: 1, title: "Paper Girl", copies: 2, creditedVariant: false }],
   deleteLogPath: "/tmp/library-deletes.tsv",
 });
 
@@ -60,6 +61,10 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(await screen.findByRole("table", { name: "Findings" })).toBeTruthy();
   expect(screen.getByText("Name wrong")).toBeTruthy();
   expect(screen.getByText("Old Name.flac")).toBeTruthy();
+  // Duplicates are listed here, read-only: the reader decides which copy to keep.
+  const copies = await screen.findByRole("list", { name: "Duplicate copies" });
+  expect(within(copies).getByText("Paper Girl")).toBeTruthy();
+  expect(copies.textContent).toContain("2 copies");
 
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
   expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
