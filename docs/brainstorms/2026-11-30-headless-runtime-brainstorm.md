@@ -338,7 +338,13 @@ store: connect gets `invalidate_all`, then `repair_rollups` returned `{releases:
 the variant reaches IPC, SSE and the web mapper (`settingsQuery` + `autoQuery`). The testkit's onboarding forgets its
 own setup notices so a journey test still asserts only what its steps caused.
 
-Left in P2: lookup progress over SSE, and the SPA transport swap.
+The SPA runs from the daemon: `--assets <dir>` serves the built bundle (hashed assets immutable, the shell
+no-cache, a client-side route falls back to the shell, an unknown `/api` path is a JSON 404, and nothing outside the
+folder is reachable). `transport.ts` decides per call: inside Tauri it uses IPC, in a browser it POSTs to `/api/<name>`
+and listens to `/events` with `EventSource`; a browser without a session gets the login page before any query runs.
+Verified: `GET /` 200, a wrong password 401, the right one 204 with a cookie, then `get_app_info` 200.
+
+Left in P2: lookup progress over SSE. Then P3.
 
 ## Shared seams (what to extract)
 
@@ -440,6 +446,8 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | Every command over HTTP (67 generated routes + 3 hand-written) | `bcbde20` | done |
 | SSE notice stream (`/events`) | `49534b2` | done |
 | `SettingsChanged` notice, from the settings chokepoint to the web mapper | `436865e` | done |
+| SPA served by the daemon; the bundle speaks HTTP when no shell is present | `8536d97` | done |
+| The login page the browser build needs | `40f7230` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
