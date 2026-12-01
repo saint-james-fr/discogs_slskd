@@ -48,7 +48,7 @@ pub(crate) type DaemonApi = Api<HttpDiscogs, EngineSlskd<HttpSlskd>, HttpConnect
 pub(crate) struct Ctx {
     pub(crate) api: Arc<DaemonApi>,
     pub(crate) auth: Arc<Auth>,
-    pub(crate) events: broadcast::Sender<Value>,
+    pub(crate) events: broadcast::Sender<events::Streamed>,
     /// The built SPA, when the operator pointed the daemon at one.
     pub(crate) assets: Option<std::path::PathBuf>,
 }
@@ -57,7 +57,7 @@ impl Ctx {
     pub(crate) fn new(
         api: DaemonApi,
         auth: Arc<Auth>,
-        events: broadcast::Sender<Value>,
+        events: broadcast::Sender<events::Streamed>,
         assets: Option<std::path::PathBuf>,
     ) -> Self {
         Self {
@@ -286,11 +286,11 @@ fn camel(snake: &str) -> String {
 /// behind is told to reset rather than being handed a gap.
 async fn events(State(ctx): State<Ctx>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let live = BroadcastStream::new(ctx.events.subscribe()).map(|received| {
-        let value = match received {
-            Ok(value) => value,
-            Err(_) => events::invalidate_all(),
-        };
-        Ok(Event::default().event("notice").data(value.to_string()))
+        let streamed =
+            received.unwrap_or_else(|_| events::Streamed::notice(events::invalidate_all()));
+        Ok(Event::default()
+            .event(streamed.name)
+            .data(streamed.data.to_string()))
     });
     let hello = stream::once(async {
         Ok(Event::default()
@@ -323,6 +323,7 @@ async fn lookup(
     body: axum::body::Bytes,
 ) -> Result<Json<LookupDto>, ApiError> {
     let body = decode(&body)?;
+    let events = ctx.events.clone();
     let out = dss_api::manual::lookup_soulseek(
         &ctx.api,
         take(&body, "request_id")?,
@@ -330,7 +331,17 @@ async fn lookup(
         take(&body, "title")?,
         take(&body, "track")?,
         take(&body, "discogs_release")?,
-        |_progress| {},
+        |progress| {
+            // The page filters by request id, so a second client's search never lands in this one's list.
+            if let Ok(data) = serde_json::to_value(progress) {
+                events
+                    .send(events::Streamed {
+                        name: "lookup-progress",
+                        data,
+                    })
+                    .ok();
+            }
+        },
     )
     .await?;
     Ok(Json(out))
