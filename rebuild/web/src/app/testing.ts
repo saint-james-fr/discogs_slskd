@@ -193,6 +193,9 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     repointLibraryRoot: () => 0,
     repointPreview: () => 0,
     cancelCleanup: () => undefined,
+    listLibraryReports: () => [],
+    clearLibraryReports: () => 0,
+    saveReportCopy: () => "",
     renameTracks: () => ({ done: [], failed: [], logError: null }),
     fileTracks: () => ({ done: [], failed: [], logError: null }),
     saveLibraryReport: () => ({
@@ -204,6 +207,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       tagChanges: 0,
       deletions: 0,
       reportPath: "/tmp/library-cleanup-report.md",
+      jsonPath: "/tmp/library-cleanup-report.json",
       tagged: 0,
       deleted: 0,
       canceled: false,

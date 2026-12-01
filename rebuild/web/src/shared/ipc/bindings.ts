@@ -158,6 +158,15 @@ export const commands = {
 	 *  `canceled: true`, so the page does not pretend a report exists.
 	 */
 	cancelCleanup: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_cleanup", undefined, options),
+	/**  Every cleanup report on disk, newest first. */
+	listLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<ReportFileDto[]>("list_library_reports", undefined, options),
+	/**  Deletes every cleanup report, both formats, and says how many runs that was. */
+	clearLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_library_reports", undefined, options),
+	/**
+	 *  Copies one report to where the user chose to save it. The source is built from the run's timestamp, never from a
+	 *  path the page supplies, so this cannot read anything outside the reports folder.
+	 */
+	saveReportCopy: (id: string, format: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_report_copy", { id, format, destination }, options),
 	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
@@ -440,8 +449,10 @@ export type EnrichReportDto = {
 	releases: number,
 	tagChanges: number,
 	deletions: number,
-	/**  Where the markdown report landed; the page offers to open it. */
+	/**  Where the markdown report landed; the page lists it with the JSON beside it. */
 	reportPath: string,
+	/**  The same run as JSON, for a script or a model. */
+	jsonPath: string,
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
@@ -855,6 +866,18 @@ export type RepairDto = {
 	statuses: number,
 };
 
+/**  One run's two files, as the Past reports list shows them. */
+export type ReportFileDto = {
+	/**  The run's key: the timestamp, as the digits in its file name. Opaque to the page, checked before use. */
+	id: string,
+	/**  Milliseconds since the epoch, for the list's date. */
+	at: number | null,
+	markdown: string,
+	json: string,
+	markdownBytes: number,
+	jsonBytes: number,
+};
+
 /**  Where the two halves landed. The page shows them so the user knows what to open. */
 export type ReportPathsDto = {
 	markdown: string,
@@ -1087,6 +1110,9 @@ export type MockCommandHandlers = {
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     cancelCleanup: () => void | Promise<void>,
+    listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
+    clearLibraryReports: () => number | Promise<number>,
+    saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
@@ -1183,6 +1209,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
+            case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
+            case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
+            case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);

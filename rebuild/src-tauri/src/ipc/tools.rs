@@ -474,6 +474,153 @@ pub(super) fn cancel_cleanup(app: State<'_, App>) {
     app.cancel_cleanup();
 }
 
+/// One run's two files, as the Past reports list shows them.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ReportFileDto {
+    /// The run's key: the timestamp, as the digits in its file name. Opaque to the page, checked before use.
+    pub id: String,
+    /// Milliseconds since the epoch, for the list's date.
+    pub at: f64,
+    pub markdown: String,
+    pub json: String,
+    pub markdown_bytes: u32,
+    pub json_bytes: u32,
+}
+
+/// Every cleanup report on disk, newest first.
+#[tauri::command]
+#[specta::specta]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+)]
+pub(super) async fn list_library_reports(
+    handle: AppHandle,
+) -> Result<Vec<ReportFileDto>, CommandError> {
+    let dir = reports_dir(&handle).await?;
+    let mut reports = Vec::new();
+    let mut entries = tokio::fs::read_dir(&dir)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("reading {}: {error}", dir.display()),
+        })?;
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?
+    {
+        let path = entry.path();
+        let Some(at) = report_at(&path, "md") else {
+            continue;
+        };
+        let json = dir.join(format!("cleanup-{at}.json"));
+        // A half-written pair cannot be saved or read, so a run with no JSON is not listed.
+        if !tokio::fs::try_exists(&json).await.unwrap_or(false) {
+            continue;
+        }
+        let size = async |path: &Path| tokio::fs::metadata(path).await.map_or(0, |meta| meta.len());
+        reports.push(ReportFileDto {
+            id: at.to_string(),
+            at: at as f64,
+            markdown: path.to_string_lossy().into_owned(),
+            json: json.to_string_lossy().into_owned(),
+            markdown_bytes: u32::try_from(size(&path).await).unwrap_or(u32::MAX),
+            json_bytes: u32::try_from(size(&json).await).unwrap_or(u32::MAX),
+        });
+    }
+    reports.sort_by_key(|report| std::cmp::Reverse(report.id.parse::<i64>().unwrap_or(0)));
+    Ok(reports)
+}
+
+/// Deletes every cleanup report, both formats, and says how many runs that was.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn clear_library_reports(handle: AppHandle) -> Result<u32, CommandError> {
+    let dir = reports_dir(&handle).await?;
+    let mut runs = 0_u32;
+    let mut entries = tokio::fs::read_dir(&dir)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("reading {}: {error}", dir.display()),
+        })?;
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?
+    {
+        let path = entry.path();
+        let markdown = report_at(&path, "md").is_some();
+        let json = report_at(&path, "json").is_some();
+        if !markdown && !json {
+            continue;
+        }
+        tokio::fs::remove_file(&path)
+            .await
+            .map_err(|error| CommandError::Internal {
+                message: format!("removing {}: {error}", path.display()),
+            })?;
+        if markdown {
+            runs = runs.saturating_add(1);
+        }
+    }
+    Ok(runs)
+}
+
+/// Copies one report to where the user chose to save it. The source is built from the run's timestamp, never from a
+/// path the page supplies, so this cannot read anything outside the reports folder.
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn save_report_copy(
+    handle: AppHandle,
+    id: String,
+    format: String,
+    destination: String,
+) -> Result<String, CommandError> {
+    // The id is the only part of the source path the page supplies: digits only, so `..` and separators cannot
+    // reach anything outside the reports folder.
+    if id.is_empty() || id.len() > 20 || !id.chars().all(|character| character.is_ascii_digit()) {
+        return Err(CommandError::Invalid {
+            message: "that report id is not one of ours".to_owned(),
+        });
+    }
+    let extension = match format.as_str() {
+        "md" => "md",
+        "json" => "json",
+        other => {
+            return Err(CommandError::Invalid {
+                message: format!("unknown report format: {other}"),
+            });
+        }
+    };
+    let source = reports_dir(&handle)
+        .await?
+        .join(format!("cleanup-{id}.{extension}"));
+    if !tokio::fs::try_exists(&source).await.unwrap_or(false) {
+        return Err(CommandError::Invalid {
+            message: "that report is no longer there".to_owned(),
+        });
+    }
+    let destination = PathBuf::from(destination);
+    if let Some(parent) = destination.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| CommandError::Internal {
+                message: format!("creating {}: {error}", parent.display()),
+            })?;
+    }
+    tokio::fs::copy(&source, &destination)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("copying to {}: {error}", destination.display()),
+        })?;
+    Ok(destination.to_string_lossy().into_owned())
+}
+
 /// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -594,8 +741,10 @@ pub(super) struct EnrichReportDto {
     pub releases: u32,
     pub tag_changes: u32,
     pub deletions: u32,
-    /// Where the markdown report landed; the page offers to open it.
+    /// Where the markdown report landed; the page lists it with the JSON beside it.
     pub report_path: String,
+    /// The same run as JSON, for a script or a model.
+    pub json_path: String,
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
@@ -605,11 +754,31 @@ pub(super) struct EnrichReportDto {
 }
 
 /// Where the dry-run report lives: beside the app's other output, not in the music tree and not in the repo.
-fn report_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
-    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    Ok(data_dir.join("library-cleanup-report.md"))
+/// Where cleanup reports accumulate, one markdown and one JSON per run: `<data>/reports/cleanup-<ms>.md|json`.
+async fn reports_dir(handle: &AppHandle) -> Result<PathBuf, CommandError> {
+    let dir = crate::mode::data_dir(handle)
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?
+        .join("reports");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("creating {}: {error}", dir.display()),
+        })?;
+    Ok(dir)
+}
+
+/// The run's timestamp from `cleanup-<ms>.<ext>`. Anything else in the folder is not ours and is ignored.
+fn report_at(path: &Path, extension: &str) -> Option<i64> {
+    if path.extension()?.to_str()? != extension {
+        return None;
+    }
+    path.file_stem()?
+        .to_str()?
+        .strip_prefix("cleanup-")?
+        .parse()
+        .ok()
 }
 
 /// Where deletions are logged: beside the rename log, append-only.
@@ -642,7 +811,7 @@ pub(super) async fn enrich_library(
     handle: AppHandle,
     apply: bool,
 ) -> Result<EnrichReportDto, CommandError> {
-    let out = report_path(&handle)?;
+    let reports = reports_dir(&handle).await?;
     let tracks = app.read(filed_tracks).await?;
     let missing = app
         .read(dss_core::library::tools::missing_tracks_by_release)
@@ -674,6 +843,7 @@ pub(super) async fn enrich_library(
             tag_changes: 0,
             deletions: 0,
             report_path: String::new(),
+            json_path: String::new(),
             tagged: 0,
             deleted: 0,
             canceled: true,
@@ -681,11 +851,23 @@ pub(super) async fn enrich_library(
         });
     };
 
+    // Both halves of one run share a timestamp: a script picks the JSON, a person reads the markdown beside it.
+    let at = app.clock().now().0;
+    let markdown_path = reports.join(format!("cleanup-{at}.md"));
+    let json_path = reports.join(format!("cleanup-{at}.json"));
     let markdown = planned.to_markdown();
-    tokio::fs::write(&out, &markdown)
+    let json = serde_json::to_string_pretty(&planned).map_err(|error| CommandError::Internal {
+        message: format!("rendering the report as JSON: {error}"),
+    })?;
+    tokio::fs::write(&markdown_path, &markdown)
         .await
         .map_err(|error| CommandError::Internal {
-            message: format!("writing {}: {error}", out.display()),
+            message: format!("writing {}: {error}", markdown_path.display()),
+        })?;
+    tokio::fs::write(&json_path, json)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("writing {}: {error}", json_path.display()),
         })?;
 
     let mut dto = EnrichReportDto {
@@ -706,7 +888,8 @@ pub(super) async fn enrich_library(
                 .sum::<usize>(),
         )
         .unwrap_or(u32::MAX),
-        report_path: out.to_string_lossy().into_owned(),
+        report_path: markdown_path.to_string_lossy().into_owned(),
+        json_path: json_path.to_string_lossy().into_owned(),
         tagged: 0,
         deleted: 0,
         canceled: false,

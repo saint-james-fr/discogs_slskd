@@ -3,7 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
+import { pickSavePath } from "@/shared/ipc/native";
 import type { EnrichReportDto } from "@/shared/ipc";
+
+vi.mock("@/shared/ipc/native", () => ({
+  openInBrowser: vi.fn(),
+  pickFolder: vi.fn(),
+  pickSavePath: vi.fn(),
+}));
 
 it("repaints the store after the user moved the library folder", async () => {
   const repointPreview = vi.fn(() => 42);
@@ -94,6 +101,7 @@ it("writes a report before anything is retagged or deleted", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
+    jsonPath: "/data/library-cleanup-report.json",
     tagged: 0,
     deleted: 0,
     canceled: false,
@@ -125,6 +133,7 @@ it("says what it is doing while the pass runs, then where the report landed", as
       tagChanges: 9,
       deletions: 4,
       reportPath: "/data/library-cleanup-report.md",
+      jsonPath: "/data/library-cleanup-report.json",
       tagged: 0,
       deleted: 0,
       canceled: false,
@@ -141,6 +150,40 @@ it("says what it is doing while the pass runs, then where the report landed", as
 
   release();
   expect(await screen.findByText(/Report: \/data\/library-cleanup-report\.md/)).toBeTruthy();
+});
+
+it("lists past reports, saves one where the user chooses, and clears them all", async () => {
+  const listLibraryReports = vi.fn(() => [
+    {
+      id: "1798761600000",
+      at: 1798761600000,
+      markdown: "/data/reports/cleanup-1798761600000.md",
+      json: "/data/reports/cleanup-1798761600000.json",
+      markdownBytes: 12_000,
+      jsonBytes: 34_000,
+    },
+  ]);
+  const saveReportCopy = vi.fn(() => "/Users/me/report.md");
+  const clearLibraryReports = vi.fn(() => 1);
+  vi.mocked(pickSavePath).mockResolvedValue("/Users/me/report.md");
+  mockApp({ getSettings: () => onboarded, listLibraryReports, saveReportCopy, clearLibraryReports });
+  await renderApp("/settings?section=tools");
+
+  // The pair is listed with its size, so a run is a row rather than a file nobody can find.
+  expect(await screen.findByText(/12 KB markdown · 33 KB JSON/)).toBeTruthy();
+
+  await userEvent.click(await screen.findByRole("button", { name: "Markdown" }));
+  expect(saveReportCopy).toHaveBeenCalledWith({
+    id: "1798761600000",
+    format: "md",
+    destination: "/Users/me/report.md",
+  });
+  expect(await screen.findByText(/Saved to \/Users\/me\/report\.md/)).toBeTruthy();
+
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+  expect(clearLibraryReports).toHaveBeenCalled();
+  expect(await screen.findByText(/Cleared 1 report/)).toBeTruthy();
 });
 
 it("stops the pass on request and says nothing was written", async () => {
@@ -164,6 +207,7 @@ it("stops the pass on request and says nothing was written", async () => {
     tagChanges: 0,
     deletions: 0,
     reportPath: "",
+    jsonPath: "",
     tagged: 0,
     deleted: 0,
     canceled: true,
@@ -179,6 +223,7 @@ it("names what applying will do, using the report's own numbers", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
+    jsonPath: "/data/library-cleanup-report.json",
     tagged: 0,
     deleted: 0,
     canceled: false,
@@ -199,6 +244,7 @@ it("says what it actually did once the pass runs", async () => {
     tagChanges: 9,
     deletions: 4,
     reportPath: "/data/library-cleanup-report.md",
+    jsonPath: "/data/library-cleanup-report.json",
     tagged: 9,
     deleted: 4,
     canceled: false,

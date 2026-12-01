@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core APIs, the folder picker, and opening Discogs release pages in the browser.",
+  "description": "The main window: core APIs, the folder and save pickers, and opening Discogs release pages in the browser.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:allow-open",
+    "dialog:allow-save",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://www.discogs.com/release/*" }]

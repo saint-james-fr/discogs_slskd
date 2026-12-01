@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use serde::{Serialize, Serializer};
+
 use domain::ReleaseId;
 
 use super::tags::{TagPatch, patch_for_track};
@@ -16,15 +18,40 @@ use super::tools::{
 };
 
 /// One file's tag change, as the report shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TagChange {
     pub path: PathBuf,
     /// `(field, current, proposed)` — current is `None` when the file carries nothing.
+    #[serde(serialize_with = "fields_as_objects")]
     pub fields: Vec<(&'static str, Option<String>, String)>,
 }
 
+/// The JSON shape of a tag change: `{ "field": …, "current": …, "proposed": … }`, so a script or a model reads it
+/// without knowing this struct's layout.
+fn fields_as_objects<S: Serializer>(
+    fields: &[(&'static str, Option<String>, String)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct FieldJson<'a> {
+        field: &'a str,
+        current: Option<&'a str>,
+        proposed: &'a str,
+    }
+
+    let objects: Vec<FieldJson<'_>> = fields
+        .iter()
+        .map(|(field, current, proposed)| FieldJson {
+            field,
+            current: current.as_deref(),
+            proposed,
+        })
+        .collect();
+    objects.serialize(serializer)
+}
+
 /// One release's entry.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ReleaseReport {
     pub artist: String,
     pub title: String,
@@ -36,7 +63,7 @@ pub struct ReleaseReport {
 }
 
 /// Everything one dry run found.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RunReport {
     pub releases: Vec<ReleaseReport>,
     pub files_scanned: usize,
@@ -244,7 +271,7 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
 }
 
 /// A track the database calls missing, with the file in its folder that looks like it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MissingButPresent {
     pub release: ReleaseId,
     pub position: String,
@@ -497,6 +524,27 @@ mod tests {
 
     use super::*;
     use crate::library::tools::{CopyReason, ExtraCopyFolder};
+
+    #[test]
+    fn the_json_plan_has_one_object_per_field() {
+        let change = TagChange {
+            path: PathBuf::from("/lib/Album/a.flac"),
+            fields: vec![
+                ("ALBUM", Some("Old".to_owned()), "New".to_owned()),
+                ("GENRE", None, "House".to_owned()),
+            ],
+        };
+
+        let json = serde_json::to_value(&change).expect("a tag change serializes");
+
+        assert_eq!(json["fields"][0]["field"], "ALBUM");
+        assert_eq!(json["fields"][0]["current"], "Old");
+        assert_eq!(json["fields"][0]["proposed"], "New");
+        assert!(
+            json["fields"][1]["current"].is_null(),
+            "an absent tag is null"
+        );
+    }
 
     #[test]
     fn a_canceled_pass_returns_no_report() {
