@@ -85,6 +85,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         Arc::new(auth),
         notices.clone(),
         config.assets.clone(),
+        config.trusted_proxies.clone(),
     ));
 
     let cancel = CancellationToken::new();
@@ -131,12 +132,16 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     write_state(&paths, config.bind)?;
     info!(bind = %config.bind, "serving");
 
-    let server = axum::serve(listener, router)
-        .with_graceful_shutdown({
-            let cancel = cancel.clone();
-            async move { cancel.cancelled().await }
-        })
-        .into_future();
+    // Peer addresses are needed so a forwarded scheme is believed only from the networks asked for.
+    let server = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown({
+        let cancel = cancel.clone();
+        async move { cancel.cancelled().await }
+    })
+    .into_future();
     tokio::pin!(server);
     let mut served = false;
     tokio::select! {

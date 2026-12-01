@@ -17,6 +17,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   --bind      where to listen (serve only; default 127.0.0.1:8080)
   --assets    the built web folder to serve (serve only)
   --insecure  accept that a non-loopback bind sends the password in cleartext
+  --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto only from this network (repeatable)
   -h, --help  this text";
 
 /// Loopback by default: the daemon answers a login, but it is still one person's tool on one person's box.
@@ -30,6 +31,8 @@ pub(crate) struct Serve {
     pub(crate) assets: Option<PathBuf>,
     /// A non-loopback bind without a TLS proxy is refused unless this names the risk.
     pub(crate) insecure: bool,
+    /// The networks whose `X-Forwarded-Proto` is believed. Empty: none.
+    pub(crate) trusted_proxies: Vec<crate::cidr::Cidr>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +77,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
     let mut bind: Option<SocketAddr> = None;
     let mut assets: Option<PathBuf> = None;
     let mut insecure = false;
+    let mut trusted_proxies = Vec::new();
     let mut command: Option<String> = None;
     let mut dest: Option<PathBuf> = None;
     let mut args = args;
@@ -97,6 +101,14 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
                 assets = Some(PathBuf::from(value));
             }
             "--insecure" => insecure = true,
+            "--trust-proxy-cidr" => {
+                let value = args.next().ok_or("--trust-proxy-cidr needs a network")?;
+                trusted_proxies.push(
+                    value
+                        .parse()
+                        .map_err(|reason| format!("--trust-proxy-cidr: {reason}"))?,
+                );
+            }
             flag if flag.starts_with('-') => return Err(format!("unknown flag `{flag}`")),
             positional => {
                 if command.is_none() {
@@ -118,6 +130,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             bind: bind.unwrap_or(DEFAULT_BIND),
             assets,
             insecure,
+            trusted_proxies,
         })),
         "status" | "doctor" | "passwd" | "health" | "backup" => {
             if bind.is_some() {
@@ -128,6 +141,9 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             }
             if insecure {
                 return Err("--insecure only applies to serve".to_owned());
+            }
+            if !trusted_proxies.is_empty() {
+                return Err("--trust-proxy-cidr only applies to serve".to_owned());
             }
             Ok(match command {
                 "status" => Mode::Status { data_dir },

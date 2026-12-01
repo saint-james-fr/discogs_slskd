@@ -38,6 +38,9 @@ services:
       - --assets
       - /app/web
       - --insecure
+      # Behind a TLS proxy on this compose network, add its subnet so the session cookie is marked Secure:
+      # - --trust-proxy-cidr
+      # - 172.16.0.0/12
     healthcheck:
       test: ["CMD", "darksoulseekd", "health", "--data-dir", "/data"]
       interval: 30s

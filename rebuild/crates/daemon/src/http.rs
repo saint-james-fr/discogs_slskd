@@ -11,7 +11,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -38,6 +38,7 @@ use tokio_stream::wrappers::BroadcastStream;
 
 use crate::assets;
 use crate::auth::{Auth, Login};
+use crate::cidr::Cidr;
 use crate::events;
 
 /// The daemon's command surface: the same `Api` the desktop manages, with the real clients.
@@ -51,6 +52,8 @@ pub(crate) struct Ctx {
     pub(crate) events: broadcast::Sender<events::Streamed>,
     /// The built SPA, when the operator pointed the daemon at one.
     pub(crate) assets: Option<std::path::PathBuf>,
+    /// The networks whose `X-Forwarded-Proto` may be believed.
+    pub(crate) trusted_proxies: Vec<Cidr>,
 }
 
 impl Ctx {
@@ -59,12 +62,14 @@ impl Ctx {
         auth: Arc<Auth>,
         events: broadcast::Sender<events::Streamed>,
         assets: Option<std::path::PathBuf>,
+        trusted_proxies: Vec<Cidr>,
     ) -> Self {
         Self {
             api: Arc::new(api),
             auth,
             events,
             assets,
+            trusted_proxies,
         }
     }
 }
@@ -191,15 +196,23 @@ struct Credentials {
 
 async fn login(
     State(ctx): State<Ctx>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(credentials): Json<Credentials>,
 ) -> Response {
     match ctx.auth.login(&credentials.password) {
         Ok(Login::Accepted(token)) => {
-            let secure = headers
-                .get("x-forwarded-proto")
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https"));
+            // `Secure` only when the browser's connection is TLS, and only when the header comes from a proxy this
+            // deployment named: any other peer can claim whatever it likes about the scheme.
+            let trusted = ctx
+                .trusted_proxies
+                .iter()
+                .any(|network| network.contains(peer.ip()));
+            let secure = trusted
+                && headers
+                    .get("x-forwarded-proto")
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https"));
             let mut cookie = format!("session={token}; HttpOnly; SameSite=Strict; Path=/");
             if secure {
                 cookie.push_str("; Secure");

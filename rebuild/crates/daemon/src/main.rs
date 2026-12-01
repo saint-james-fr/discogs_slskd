@@ -6,6 +6,7 @@ mod args;
 mod assets;
 mod auth;
 mod backup;
+mod cidr;
 mod events;
 mod health;
 mod http;
