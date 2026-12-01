@@ -30,6 +30,9 @@ if (inBrowser() && !(await signedIn())) {
       }),
   }).mount("#app");
 } else {
+  window.addEventListener("session-expired", () => {
+    window.location.reload();
+  });
   const { queryClient, router } = mount();
   // Listening before the first query runs, so no change between that fetch and the listener goes unseen. The router
   // is passed in because the menu asks for a page through this same notice stream.

@@ -12,8 +12,6 @@ export type ManualFields = {
 };
 
 /** release: whole folders. track: one file, even inside an album. */
-export type SearchMode = "release" | "track";
-
 export const emptyFields = (): ManualFields => ({ artist: "", title: "", track: "" });
 
 /** The words sent to Soulseek: every filled field, in order, whitespace collapsed. */
@@ -22,10 +20,6 @@ export const wordsOf = (fields: ManualFields): string =>
     .map((part) => part.trim())
     .filter((part) => part !== "")
     .join(" ");
-
-/** A track field is what makes the search a track search; nothing else needs choosing. */
-export const modeOf = (fields: ManualFields): SearchMode =>
-  fields.track.trim() === "" ? "release" : "track";
 
 /** Whether a search can start: at least one of the three fields says something. */
 export const canSearch = (fields: ManualFields): boolean => wordsOf(fields) !== "";

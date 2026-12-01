@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AutoView } from "@/shared/ipc";
 
-import { WEEKDAYS, clockTime, minutesOf, pausedText, stagesLine, stagesOff, windowLine } from "./auto-text";
+import { WEEKDAYS, clockTime, pausedText, stagesLine, stagesOff, windowLine } from "./auto-text";
 
 const schedule = (overrides: Partial<AutoView["schedule"]> = {}) => ({
   startMinute: 60,
@@ -55,10 +55,9 @@ describe("auto page text", () => {
     expect(windowLine(schedule({ days: never }))).toBe("Automation never runs on its own.");
   });
 
-  it("round-trips a time through the input format", () => {
+  it("formats a clock time", () => {
     expect(clockTime(0)).toBe("00:00");
     expect(clockTime(23 * 60 + 59)).toBe("23:59");
-    expect(minutesOf("08:30")).toBe(8 * 60 + 30);
     expect(WEEKDAYS).toHaveLength(7);
   });
 

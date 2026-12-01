@@ -21,7 +21,6 @@ const menuDestination = (page: string): { name: string } | undefined => {
     case "library":
     case "statistics":
     case "help":
-    case "settings":
       return { name: page };
     default:
       return undefined;

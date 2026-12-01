@@ -17,13 +17,6 @@ export const clockTime = (minutes: number) => {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 };
 
-/** "Minutes from midnight" from a `<input type="time">` value, which is `HH:MM`. */
-export const minutesOf = (value: string) => {
-  const [hour = "0", minute = "0"] = value.split(":");
-  const parsed = Number(hour) * 60 + Number(minute);
-  return Number.isFinite(parsed) ? parsed : 0;
-};
-
 /**
  * The end of a window: 00:00 *is* the day's end, so it shows as "24:00" — otherwise a 22:00–00:00 window reads
  * backwards, and the whole day (00:00–00:00) reads as a zero-length one.

@@ -53,10 +53,17 @@ const saveLine = ref<string>();
 const saveError = ref<string>();
 
 const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
-  const destination = await pickSavePath(
-    format === "md" ? "Save the report as Markdown" : "Save the report as JSON",
-    format === "md" ? "library-report.md" : "library-report.json",
-  );
+  saveError.value = undefined;
+  let destination: string | undefined;
+  try {
+    destination = await pickSavePath(
+      format === "md" ? "Save the report as Markdown" : "Save the report as JSON",
+      format === "md" ? "library-report.md" : "library-report.json",
+    );
+  } catch (error) {
+    saveError.value = errorMessage(error);
+    return;
+  }
   if (destination === undefined) {
     return;
   }

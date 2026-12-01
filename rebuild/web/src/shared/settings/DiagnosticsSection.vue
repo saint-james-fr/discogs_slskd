@@ -227,14 +227,8 @@ const repairError = computed(() => {
   font-weight: var(--font-weight-medium);
 }
 
-.check-detail,
-.note {
+.check-detail {
   color: var(--color-fg-3);
-}
-
-.note {
-  margin: 0;
-  font-size: var(--font-size-callout);
 }
 
 .status {

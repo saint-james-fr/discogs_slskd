@@ -406,22 +406,6 @@ const error = computed(() => {
   line-height: var(--line-height-callout);
 }
 
-.pass {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-md);
-  padding-block-start: var(--space-md);
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.pass-line {
-  margin: 0;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);

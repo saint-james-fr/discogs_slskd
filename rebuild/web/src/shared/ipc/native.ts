@@ -1,17 +1,39 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+import { inShell } from "./transport";
+
+/** A shell-only action, in a browser: the page shows this sentence instead of an unhandled rejection. */
+class NoShell extends Error {
+  constructor(what: string) {
+    super(`${what} needs the desktop app. In a browser, type the path instead.`);
+    this.name = "NoShell";
+  }
+}
+
 /** The system folder picker. `undefined` when the user cancels. */
 export const pickFolder = async (title: string): Promise<string | undefined> => {
+  if (!inShell()) {
+    throw new NoShell("Choosing a folder");
+  }
   const picked = await open({ directory: true, multiple: false, title });
   return picked ?? undefined;
 };
 
 /** The system save panel. `undefined` when the user cancels. */
 export const pickSavePath = async (title: string, defaultPath: string): Promise<string | undefined> => {
+  if (!inShell()) {
+    throw new NoShell("Choosing where to save");
+  }
   const picked = await save({ title, defaultPath });
   return picked ?? undefined;
 };
 
-/** Opens a Discogs release page in the default browser; the capability allows nothing else. */
-export const openInBrowser = (url: string) => openUrl(url);
+/** Opens a page in the user's browser: the shell's opener, or a new tab when this is already a browser. */
+export const openInBrowser = async (url: string): Promise<void> => {
+  if (!inShell()) {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  await openUrl(url);
+};

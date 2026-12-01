@@ -3,7 +3,9 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { signOut } from "@/app/auth";
 import { settingsQuery } from "@/app/queries";
+import { inShell } from "@/shared/ipc/transport";
 import ConnectionsPanel from "@/shared/settings/ConnectionsPanel.vue";
 import DangerZone from "@/shared/settings/DangerZone.vue";
 import DiagnosticsSection from "@/shared/settings/DiagnosticsSection.vue";
@@ -56,6 +58,11 @@ const open = computed((): SectionKey => {
 const show = (key: SectionKey) => {
   void router.push({ query: { ...route.query, section: key } });
 };
+
+/** Only a browser has a session to end; the desktop window has no login. */
+const onSignOut = () => {
+  void signOut();
+};
 </script>
 
 <template>
@@ -92,6 +99,7 @@ const show = (key: SectionKey) => {
         >
           {{ section.label }}
         </button>
+        <button v-if="!inShell()" type="button" class="subnav-item" @click="onSignOut">Sign out</button>
       </nav>
 
       <div class="panels">
@@ -174,31 +182,5 @@ const show = (key: SectionKey) => {
   display: grid;
   gap: var(--space-2xl);
   min-width: 0;
-}
-
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
 }
 </style>

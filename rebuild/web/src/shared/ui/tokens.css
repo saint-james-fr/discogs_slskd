@@ -145,12 +145,3 @@
   --duration-fast: 150ms;
   --duration-pulse: 1400ms;
 }
-
-/* No attribute follows the system. Settings (M5) sets it to force one appearance. */
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-}

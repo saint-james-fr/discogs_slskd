@@ -93,24 +93,4 @@ const retryOne = useMutation({
 .list li + li {
   border-block-start: 1px solid var(--color-line);
 }
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-.rec-title,
-.rec-meta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rec-meta {
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
-}
 </style>

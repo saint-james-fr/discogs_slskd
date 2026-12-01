@@ -19,7 +19,10 @@ export type { InvokeOptions } from "@tauri-apps/api/core";
 export type { Event, EventCallback, EventTarget } from "@tauri-apps/api/event";
 
 /** Decided per call, not at import: a test installs its mock before anything renders. */
-const inTauri = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const inShell = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** Set once a request has answered: a 401 before that is the bootstrap check, not an expiry. */
+let established = false;
 
 /** What both transports reject with, so `errorMessage` reads either. */
 type WireError = { code?: string; message?: string };
@@ -44,21 +47,26 @@ const httpInvoke = async <T>(name: string, args?: InvokeArgs): Promise<T> => {
   }
   const response = await fetch(`/api/${name}`, init);
   if (!response.ok) {
+    if (response.status === 401 && established) {
+      // The session expired under a running page: the shell asks for the password again.
+      window.dispatchEvent(new Event("session-expired"));
+    }
     const body = (await response.json().catch((): WireError => ({}))) as WireError;
     throw new CommandFailure(body.code ?? "internal", body.message ?? response.statusText);
   }
+  established = true;
   return (await response.json()) as T;
 };
 
 export const invoke = <T>(name: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> =>
-  inTauri() ? tauriInvoke<T>(name, args, options) : httpInvoke<T>(name, args);
+  inShell() ? tauriInvoke<T>(name, args, options) : httpInvoke<T>(name, args);
 
 /** One stream per page, opened on the first `listen`. The server sends `invalidate_all` on every connect. */
 const handlers = new Map<string, Set<(event: tauriEvent.Event<unknown>) => void>>();
 let stream: EventSource | null = null;
 
 const ensureStream = () => {
-  if (stream !== null || inTauri()) {
+  if (stream !== null || inShell()) {
     return;
   }
   stream = new EventSource("/events");
@@ -73,7 +81,7 @@ const ensureStream = () => {
 };
 
 export const listen = <T>(name: string, callback: tauriEvent.EventCallback<T>): Promise<() => void> => {
-  if (inTauri()) {
+  if (inShell()) {
     return tauriEvent.listen<T>(name, callback);
   }
   ensureStream();
@@ -89,7 +97,7 @@ export const listen = <T>(name: string, callback: tauriEvent.EventCallback<T>): 
 };
 
 export const once = <T>(name: string, callback: tauriEvent.EventCallback<T>): Promise<() => void> => {
-  if (inTauri()) {
+  if (inShell()) {
     return tauriEvent.once<T>(name, callback);
   }
   let unlisten: (() => void) | undefined;
@@ -106,7 +114,7 @@ export const once = <T>(name: string, callback: tauriEvent.EventCallback<T>): Pr
 
 /** The browser is a listener, not a source: nothing in the app emits, and pretending would hide the difference. */
 export const emit = (name: string, payload?: unknown): Promise<void> => {
-  if (inTauri()) {
+  if (inShell()) {
     return tauriEvent.emit(name, payload);
   }
   return Promise.reject(
@@ -121,7 +129,7 @@ export const emitTo = (
   name: string,
   payload?: unknown,
 ): Promise<void> => {
-  if (inTauri()) {
+  if (inShell()) {
     return tauriEvent.emitTo(target, name, payload);
   }
   return emit(`${typeof target === "string" ? target : target.kind}:${name}`, payload);
