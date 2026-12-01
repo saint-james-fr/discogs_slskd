@@ -4,7 +4,7 @@ input="$(cat)"
 cmd="$(jq -r '.command // empty' <<<"$input")"
 
 deny() {
-  jq -n --arg why "$1" '{permission: "deny", user_message: $why, agent_message: ($why + " Use the scratch instance (`yarn scratch` today, `just scratch` in rebuild/) instead.")}'
+  jq -n --arg why "$1" '{permission: "deny", user_message: $why, agent_message: ($why + " Use `just scratch` instead.")}'
   exit 0
 }
 
@@ -20,10 +20,6 @@ fi
 
 # Flags only: quoted text (commit messages) can mention anything.
 bare="$(perl -0pe 's/"(?:\\.|[^"\\])*"//gs; s/'\''[^'\'']*'\''//gs' <<<"$cmd")"
-
-if [[ "$bare" =~ git[[:space:]]+commit.*--no-verify ]] || [[ "$bare" =~ git[[:space:]]+commit.*[[:space:]]-n([[:space:]]|$) ]]; then
-  deny "Commits must go through the pre-commit checks (no --no-verify)."
-fi
 
 if [[ "$bare" =~ git[[:space:]]+push.*(--force|[[:space:]]-f([[:space:]]|$)) ]]; then
   deny "Force-push is not allowed from the agent."

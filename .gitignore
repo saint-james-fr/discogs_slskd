@@ -1,19 +1,25 @@
-node_modules/
-dist/
-build-info.json
-tools/versio
-data/
+.DS_Store
 .env
 *.csv
-.DS_Store
-
-# The test fixture is a trimmed export, committed on purpose so the suite runs on a fresh clone.
-!tests/fixtures/*.csv
-
-# Packaged app output.
+data/
+target/
+.dev/
+dist/
+web/dist/
+src-tauri/gen/
+build-info.json
+node_modules/
+tools/versio
+/app.db
+/app.db-*
+/server.log
+/server.log.*
+/migration-state.json
+.redis-runtime
+.slskd-runtime
+/.versio-paused
 /release/
 
-# impeccable ephemeral output (see impeccable README)
 .impeccable/config.local.json
 .impeccable/hook.cache.json
 .impeccable/hook.pending.json
@@ -31,16 +37,3 @@ data/
 .impeccable/live/pending-manual-edits.json
 .impeccable/live/deferred-svelte-component-accepts.json
 .impeccable/live/*.png
-/.versio-paused
-
-# Runtime markers written beside .env by the one-time migrations.
-.redis-runtime
-.slskd-runtime
-
-# Runtime state written at the repo root when the API or a script runs from here. It belongs in the data dir
-# (`DARKSOULSEEK_DATA`/`DB_PATH`), not in git.
-/app.db
-/app.db-*
-/server.log
-/server.log.*
-/migration-state.json

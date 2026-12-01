@@ -1,12 +1,12 @@
 ---
 description: Design tokens and primitives for the rebuild's web UI
-globs: rebuild/web/src/**/*.vue,rebuild/web/src/**/*.css
+globs: web/src/**/*.vue,web/src/**/*.css
 alwaysApply: false
 ---
 
 # rebuild — design tokens and primitives
 
-The reference is `rebuild/docs/design-system.md`. Read its token tables before styling anything.
+The reference is `docs/design-system.md`. Read its token tables before styling anything.
 
 - Raw values (colors, sizes, radii, shadows, weights, z-index, timings) exist only in `web/src/shared/ui/tokens.css`.
   Stylelint fails a literal anywhere else, and bans `rgb()`, `color-mix()`, `light-dark()` and hex outside it.

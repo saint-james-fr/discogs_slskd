@@ -1,6 +1,6 @@
 ---
 description: Vue UI work reproduces the Electron app's appearance before simplifying it
-globs: rebuild/web/src/**/*.vue,rebuild/web/src/**/*.css,rebuild/docs/design-system.md
+globs: web/src/**/*.vue,web/src/**/*.css,docs/design-system.md
 alwaysApply: false
 ---
 

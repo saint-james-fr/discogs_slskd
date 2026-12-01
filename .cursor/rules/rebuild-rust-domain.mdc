@@ -1,6 +1,6 @@
 ---
 description: Rules for the pure domain crate of the rebuild
-globs: rebuild/crates/domain/**
+globs: crates/domain/**
 alwaysApply: false
 ---
 

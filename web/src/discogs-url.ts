@@ -1,1 +1,0 @@
-export const discogsReleaseUrl = (releaseId: number): string => `https://www.discogs.com/release/${releaseId}`;

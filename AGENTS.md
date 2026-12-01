@@ -1,107 +1,106 @@
 # AGENTS.md
 
-Read this before changing anything. The README explains *how to run it*; this file explains *what will break*.
+darksoulseek — Rust + Tauri + Vue. Legacy Electron/Node code was removed from `main` (branch **`electronjs`**).
 
-**Working under `rebuild/`?** That is the Rust + Tauri + Vue rebuild; read `rebuild/AGENTS.md` instead. This file is about today's Node app.
+Domain language: [`GLOSSARY.md`](GLOSSARY.md).
+
+Design docs (read before a non-trivial change): `docs/brainstorms/2026-11-17-architecture-brainstorm.md`,
+`…-testing-brainstorm.md`, `…-tooling-and-agent-harness-brainstorm.md`, and the plan
+`docs/plans/2026-11-17-feat-rust-tauri-rebuild-plan.md`.
 
 ## Commands
 
 ```bash
-nvm use             # Node 26 (.nvmrc). Yarn 1 refuses any other major.
-yarn install        # yarn, not npm
-yarn test           # vitest. No external services needed: the store is SQLite.
-yarn test:critical  # import → search → download integration. Run before commit.
-yarn typecheck      # tsc + vue-tsc. Run before you say done.
-yarn scratch        # throwaway app on :3311 (API :3310) with a fake slskd and its own DB. Use this, not the live app.
-yarn hooks:install  # optional: git pre-commit runs test:critical + typecheck
-yarn dev            # no-op: the rebuild is the app now. See rebuild/AGENTS.md.
-yarn dev:legacy     # the legacy server :3000 + vite :5173. Uses the real data/ and .env — see the scratch rule.
-yarn build          # bumps version via versio (local tags), writes build-info, bundles app.
-yarn verify:release # test:critical + typecheck + bundle build + packaged-server boot smoke (run before dist).
-yarn dist:mac       # verify is not automatic here — run verify:release first unless using dist:mac:archive.
-yarn dist:mac:archive # verify:release, dist:mac, verify app in release/mac-arm64, sync zip to Drive.
-yarn dist:win       # Windows payload (cross-built x64), verify, package, boot check, sync zip to Drive.
-yarn build:all      # both archives, mac first, Drive upload, then install:mac.
-yarn install:mac    # copy release/mac-arm64 into /Applications (also run at end of build:all).
+just check          # the commit gate: fmt, clippy, nextest, boundaries, deny, machete, bindings, route parity, web, sizes
+just check-changed  # same, limited to the Rust or web side you touched (the Cursor stop hook runs this)
+just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
+just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
+just test <filter>  # one test or a group, Rust and web
+just scenario <n>   # one World scenario with its release timeline
+just corpus         # the real-data corpus: matcher ground truth, filed ratchet, generated journey matrices
+just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
+just scratch        # isolated app with fakes and its own data dir (from M0-U7)
+                    # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
+just dev-desktop [flags]  # the app, on a store and folders of its own: .dev/desktop, seeded from the live store on first run
+just dev-web     [flags]  # the browser build on 127.0.0.1:5180 with reload (Vite HMR, daemon restarts on Rust changes),
+                          # .dev/web, slskd in Docker on 5030
+just dev-reset   [mode]   # wipe .dev (all, or one mode's); the next run seeds from the live store again
+                          # agents default to --scratch-db and --scratch-library (or `just scratch`); --real-db /
+                          # --real-library only when the user asks. Also: --fresh-db, --assets, --dry-run. An unstated
+                          # axis follows the store. Dev badges the store and library; orange = live paths.
+just bench          # the release-build budgets (claim, list, transfers, auto); minutes, not seconds
+just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
+just smoke-image    # build the container image and prove login, SSE and restart survival on it
+just verify-release # check + bench + contract + release-symbols + advisories
 ```
 
-Packaging needs [versio](https://github.com/chaaz/versio) on PATH or `tools/versio` (downloaded macOS binary from releases). Each `yarn build` patches `package.json`, moves `versio-prev`, and tags the commit locally—no push.
+One-offs, deliberately not recipes (they are this machine's, or a release day's):
 
-**Before any release handoff:** run `yarn verify:release` and, after `dist:mac`, `yarn verify:packaged-boot --app release/mac-arm64/darksoulseek.app`. `dist:mac:archive` runs both. Do not install or upload until they pass.
-
-**Two binaries are per-target, and each lives in its own `dist/` folder.** `dist/slskd-<target>/` and
-`dist/ffmpeg-<target>/`, because a shared folder is whichever platform built last — a Mach-O ffmpeg inside the
-Windows zip builds fine and breaks on the user's machine. `scripts/verify-release-target.ts` gates on the magic
-number, so a cross-platform mix-up fails the build rather than the user. Adding a platform means a target in
-`fetch-slskd.ts`, a `fetch-ffmpeg-*` path, and an `electron-builder.<platform>.json` that appends its two
-`extraResources` entries to the shared base config.
-
-`yarn test` needs nothing running. The live stream, download telemetry and peer clocks are SQLite tables in the same process, so no daemon has to be up.
-
-## The one invariant that is not obvious
-
-**Acquisition rank** (coverage → tier, not tier alone) drives bulk download, resolution rank-1, contested top, and modal `recommendation`. Legacy tier-first `compareRankable` still applies without a stored tracklist.
-
-**Every SQL write must announce itself.** The browser has no polling; it listens on one socket and the server pushes what changed. A write that skips the emit is invisible until the user reloads.
-
-- After any `INSERT`/`UPDATE`/`DELETE` on `releases`, `downloads`, `searches`, `candidates`, `batches`, `batch_releases`, `library_files` or `activity_log`, call `emitChange(...)` from `src/live/events.ts`.
-- **Emit after the transaction commits**, never inside `withTransaction`. A listener must not see a change that is later rolled back.
-- Emit **once per logical change**, not per statement. A settle that writes five rows emits one `release` event.
-- `logActivity` emits its own `activity` event. Do not emit a second one for the log line.
-- Never add `setInterval`/`useIntervalFn` polling for data the socket already delivers. Add an event instead.
-
-Full rule: `.cursor/rules/live-updates-events.mdc`.
-
-### Volume / folder offline
-
-Before poll-time code marks a download **failed** because a file path is missing, `readVolumeReachability` must be OK (`src/downloads/volume-reachability.ts`). If any configured root (downloads, incomplete, library) is unreadable, do not run `coverCompletedRows`, `settleRelease`, or `failOverRelease` from `pollDownloads`; block new queues with `requireReachableVolumes`. On recovery (or startup `recover()` when paths are readable), run `healVolumeOutage` — same spirit as pausing the telemetry writer when the store cannot be written.
-
-**slskd batch 404:** `getBatch` 404 is debounced (`batch-404-debounce.ts`, 3 polls) before rows get `This transfer was lost`; a successful fetch clears the counter.
-
-## Layers
-
-```
-web/src/          Vue 3, script setup, Composition API
-src/app.ts        Fastify routes (no ORM; node:sqlite prepared statements)
-src/<domain>/     One folder per capability; each owns its SQL
-src/db/schema.ts  Schema + startup repairs, runs on every boot
-src/live/         SQLite journal -> WebSocket
-tests/            Vitest; `yarn test:critical` — see tests/README.md; fakes in tests/helpers/
+```bash
+scripts/fetch-slskd.sh darwin-arm64                    # the pinned sidecar into dist/
+web/node_modules/.bin/tauri build --bundles app        # the macOS bundle (after fetch-slskd)
+npx tsx scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek.app
+cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only   # the real sidecar, 10x
+cargo run -q -p dss-core --example job_watch -- "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"
+scripts/check-release-symbols.sh                       # also run by verify-release
 ```
 
-Dependencies flow one way: `web` may import **types** from `src`, never runtime code. `src/app.ts` takes its collaborators through `BuildAppOptions` so tests inject fakes (`fake-slskd.ts`, `memory-telemetry.ts`, `memory-clock.ts`).
+Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 
-- **`node:sqlite` only.** `DatabaseSync`, synchronous, prepared statements. No ORM, no async DB layer. **Schema** still uses `CREATE TABLE IF NOT EXISTS` plus idempotent `ALTER TABLE` guarded by `PRAGMA table_info`. **Install upgrades** use version-gated scripts in `src/migrations/` (ledger: `migration-state.json` in the data dir).
-- **SQLite is the only store.** Offline-peer skips (`peer_skips`), download telemetry (`download_telemetry`) and the live-event journal (`live_events`) are tables in `app.db`; there is no external daemon. The journal trims every 100 inserts, not on each one — see `scripts/bench-live-events-options.ts`.
-- **slskd is the only network dependency that matters.** Every call goes through `src/slskd/client.ts` so tests can substitute `fake-slskd.ts`. Never `fetch` slskd from a route or a component.
+`target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
+`opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.
 
-## Conventions this codebase enforces
+`.cargo/config.toml` turns incremental off: `dss-core` is its own dev-dependency with the `testing` feature,
+so Cargo holds two variants of it, and incremental has left the wrong one in `target/`. Never share `target/` between
+checkouts or concurrent sessions for the same reason. If a compile error claims a field or an enum variant that
+plainly exists in source (`variant not found in Input`), the artifact is stale: run `cargo clean -p domain -p
+dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 
-- `const` arrow functions, named exports. No `enum` (use `as const` maps), no `interface` for non-class shapes (use `type`).
-- Imports at the top of the module. No inline imports.
-- `switch` over a union ends in a `default` with a `never` check.
-- Settings live in the `settings` table (`key`/`value` TEXT), read fresh at use time — see `src/settings/*.ts`. Read the row every time rather than capturing it at boot, so a change applies without a restart. Follow `match-settings.ts` as the template.
-- `.env` holds what the engine and the server need at process start. Everything else can move to `settings`. `src/config.ts` is the single reader of `process.env`.
+## Invariants
 
-## The library can be a network share
+- **`release::handle` is the only writer of release state.** It runs load → `decide` → save on the writer thread, in
+  one transaction, and sends `Notice::ReleaseChanged` after commit. Nothing else writes tracks, sources or transfers.
+- **`decide` is pure** (`crates/domain`): no I/O, no async, no clock. Time comes in through `Context.now`.
+- **Follow-up work is `Decision.jobs`**, enqueued in the same transaction as the state change. No in-memory
+  dispatch after commit.
+- **States are enums with data per variant**, never flags plus optional fields. `CHECK` constraints mirror them.
+- **No real I/O by default.** Real adapters are built only in `src-tauri`; tests and scratch use fakes.
+- **No wall-clock time and no sleeps** outside `core::clock` and the job runner (clippy enforces it).
+- **Tests arrange state through behavior** (`World`, builders), never with SQL, except store and legacy tests.
+  Those reach the store and queue through `dss_core::testing` and `domain`'s `ReleaseBuilder`, both behind a
+  `testing` feature that only dev-dependencies enable. Nothing else in `dss-core` is public for tests' sake.
 
-`LIBRARY_DIR` and the slskd folders are often an SMB mount, where one `stat` or `readdir` costs 20 ms on a good minute and a full second on a bad one. Anything that touches those paths on a request path or a poll tick must:
+## Where things go
 
-- **Leave the thread.** `node:fs/promises`, not `readdirSync`/`existsSync`/`statSync`. A synchronous call parks the event loop, and every HTTP request waits with it. A `sample` during a stall showed 81% of samples inside `fs::ExistsSync`.
-- **Bound its concurrency.** This is the part that bites. Making a fan-out async is not enough and can be *worse*: the sync version was serial by accident, so converting it to unbounded `Promise.all` queued hundreds of stats and made a slow share slower than before (4 of 120 health probes blocked, against 0 of 120 for the serial original). Use a small fixed limit — see `EXISTS_CONCURRENCY` in `src/downloads/disk-guard.ts`.
-- **Take a cached answer** where a few seconds of staleness is harmless — `defaultPathExists` remembers both hits and misses, and `missingFileShouldFail` gives a volume 2 minutes before a row is called lost.
+| Change | Goes in |
+|--------|---------|
+| A new rule ("when X, do Y") | `decide` + a table test in `crates/domain` |
+| A new kind of I/O | a `JobPayload` variant + its job in the owning `core` module |
+| A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
+| A new screen | `web/src/features/<name>/` |
+| A user journey test | `crates/core/tests/scenarios/<journey>.rs` with `dss_testkit::World`; a new fake goes in `crates/testkit` |
+| A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `just corpus` |
+| A new refusal reason or download state | one generated case that produces it, and its entry in the corpus manifest |
+| A new setting | the typed `Settings` struct |
+| A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
+| A new enum column | a `text_column!` in `core::release::columns` + the matching `CHECK` list |
 
-When you make a function async, grep every caller. Nine call sites in this codebase silently dropped the promise after `settleRelease` and `removeIfEmpty` changed shape, including a `guard()` that let a queue run on a full disk. `tsc` does not flag a floating promise.
+## Conventions
 
-## Testing
-
-- 15 test files read `tests/fixtures/collection.csv`, a trimmed Discogs export. Assert on **properties** of that file (counts derived from parsing it), not on literal row counts — hardcoded numbers break the moment the fixture is trimmed.
-- Tests that need a big collection seed their own rows rather than assuming the fixture is large.
-- Tests run in parallel. Nothing is shared between files except the fixtures, so there is no dedicated serial project any more.
-- A route test builds the app with `buildApp(db, { config, telemetry })` and calls `app.inject` — no real network, no real server.
+- Rust: `thiserror` where code matches on the error, `anyhow` only in `src-tauri` startup; `#[expect(lint, reason)]`,
+  never `#[allow]`; newtype IDs; exhaustive matches (no wildcard arms on our enums).
+- TypeScript: `type`, not `interface`; no `enum` (use `as const` maps); exhaustive switches; no polling.
+- Comments only for constraints the code can't show.
+- **Commits: conventional commits** (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, optional scope), one commit per
+  finished unit. Run `just check` when the user asks to commit or ship.
 
 ## Do not
 
-- Do not commit `.env`, `*.csv` at the repo root, or `data/`. Only `tests/fixtures/*.csv` is exempt.
-- Do not send the slskd API key or a Discogs token to the browser. `GET /api/settings` returns booleans (`slskdConfigured`, `discogsConfigured`) for this reason.
-- Do not make the server bind beyond `127.0.0.1` by default; it has no authentication.
+- Do not touch the live app: `~/Library/Application Support/darksoulseek`, `data/app.db` if you pointed dev at it, port 3847, the user's slskd.
+- Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in the OS keychain (release desktop) or `<data>/secrets.json` at 0600 (daemon and debug builds).
+- The desktop binds nothing beyond 127.0.0.1, and its debug HTTP bridge exists only in debug builds. The daemon is the deliberate exception: its bind is documented in `deploy/README.md`, and a non-loopback bind is refused unless `--insecure` names the risk.
+- Do not commit `.env`, `data/`, or CSV files.
+- **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:
+  the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,
+  because `verify-release` would otherwise start a Docker slskd as a side effect of a release gate. The user lifts and
+  re-imposes this; when in doubt, do not.

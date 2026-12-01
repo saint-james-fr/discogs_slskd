@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "jsx": "preserve",
-    "types": ["node", "vite/client"]
-  },
-  "include": ["web/src/**/*.ts", "web/src/**/*.vue"]
-}

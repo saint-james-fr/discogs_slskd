@@ -1,7 +1,0 @@
-{
-  "extends": "./electron-builder.json",
-  "extraResources": [
-    { "from": "dist/slskd-darwin-arm64", "to": "slskd" },
-    { "from": "dist/ffmpeg-darwin-arm64", "to": "ffmpeg" }
-  ]
-}

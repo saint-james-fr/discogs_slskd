@@ -8,14 +8,14 @@ on:
     tags: ["v*"]
   pull_request:
     paths:
-      - rebuild/Dockerfile
-      - rebuild/deploy/**
-      - rebuild/crates/**
-      - rebuild/Cargo.toml
-      - rebuild/Cargo.lock
-      - rebuild/web/**
-      - rebuild/src-tauri/Cargo.toml
-      - rebuild/scripts/smoke-image.sh
+      - Dockerfile
+      - deploy/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - web/**
+      - src-tauri/Cargo.toml
+      - scripts/smoke-image.sh
       - .github/workflows/image.yml
   workflow_dispatch:
 
@@ -37,11 +37,11 @@ jobs:
       - name: Build the image for the smoke
         uses: docker/build-push-action@v6
         with:
-          context: rebuild
+          context: .
           load: true
           tags: darksoulseek:smoke
       - name: Run the container smoke
-        run: IMAGE=darksoulseek:smoke rebuild/scripts/smoke-image.sh
+        run: IMAGE=darksoulseek:smoke scripts/smoke-image.sh
 
   publish:
     name: publish
@@ -68,7 +68,7 @@ jobs:
             type=sha
       - uses: docker/build-push-action@v6
         with:
-          context: rebuild
+          context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

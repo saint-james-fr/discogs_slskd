@@ -1,16 +1,16 @@
 ---
 description: How to write tests in the rebuild
-globs: rebuild/crates/**/tests/**,rebuild/crates/**/*.rs,rebuild/web/src/**/*.test.ts
+globs: crates/**/tests/**,crates/domain/**,crates/testkit/**,web/src/**/*.test.ts
 alwaysApply: false
 ---
 
 # rebuild — testing
 
-- Domain rules: table tests (state built with `ReleaseBuilder`, one `Input`, assert on `Decision`).
-- Invariants (one file per track, unticked never queued, below-floor never auto-queued…): `proptest` sequences.
-- Journeys: the `World` harness in `crates/testkit`, scenarios in `crates/core/tests/scenarios/` (one module per journey). Reach a state by acting (`w.user()…`,
-  `w.slskd.peer(…)`, `w.run_until_idle()`, `w.advance(…)`); assert on `w.view(..)`, `w.notices()`, `w.history(..)`.
-- Never arrange with SQL outside store and legacy tests. Never `sleep`; time moves with `w.advance`.
-- `insta` snapshots only for user-facing text, never for whole state dumps.
-- Web: test features with Testing Library queries (roles, labels) and the typed IPC mock; no real timers.
-- `just scenario <name>` prints the timeline of a scenario when debugging.
+`AGENTS.md` states the global rules (no SQL arrangement, no sleep). This file is **patterns and tooling**.
+
+- **Domain rules** — table tests: `ReleaseBuilder` → one `Input` → assert on `Decision`.
+- **Invariants** — `proptest` sequences in `crates/domain/tests/properties.rs`.
+- **Journeys** — `dss_testkit::World`, scenarios in `crates/core/tests/scenarios/`; act with `w.user()`, `w.slskd.peer()`, `w.run_until_idle()`, `w.advance()`; assert `w.view`, `w.notices()`, `w.history()`.
+- **`insta`** — user-facing copy only, not full state dumps.
+- **Web** — Testing Library (roles/labels) + typed IPC mock; no real timers.
+- **Debug** — `just scenario <name>` prints the release timeline.

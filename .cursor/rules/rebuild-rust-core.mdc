@@ -1,6 +1,6 @@
 ---
 description: Rules for dss-core (handle, jobs, store, adapters) in the rebuild
-globs: rebuild/crates/core/**
+globs: crates/core/**
 alwaysApply: false
 ---
 

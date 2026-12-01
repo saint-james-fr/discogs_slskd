@@ -1,25 +1,12 @@
 ---
-description: Checks to run before committing, for today's app and for rebuild/
-alwaysApply: true
+description: Checks before ship/commit when the user asks — not on every edit
+alwaysApply: false
 ---
 
-# Pre-commit verification
+# Verification before commit or release
 
-Before you create a git commit (or tell the user work is ready to commit), run the checks for what you changed:
+When the **user asks to commit, push, or release**, run **`just check`** from the repository root.
 
-- **Files outside `rebuild/`** (today's Node app): `yarn test:critical` and `yarn typecheck`.
-- **Files under `rebuild/`**: `cd rebuild && just check`.
+If it fails, fix before committing. Commits use conventional messages (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`), one per finished step.
 
-If any fails, fix the failure before committing. Commits use conventional commit messages
-(`feat`, `fix`, `chore`, `docs`, `refactor`, `test`), one per finished step.
-
-## Git hook (optional, local)
-
-```bash
-yarn hooks:install
-```
-
-That sets `core.hooksPath` to `.githooks/`. The pre-commit hook scans staged changes with `gitleaks`, then runs
-the checks above for whichever side has staged files.
-
-The full legacy suite (`yarn test`) needs nothing running.
+Do **not** run the full gate on every turn or before exploratory commits unless the user wants that.

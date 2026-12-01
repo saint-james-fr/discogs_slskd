@@ -1,15 +1,15 @@
 ---
-description: Run verify:release before any packaged mac build or release handoff
+description: Run verify-release before any packaged build or release handoff
 alwaysApply: true
 ---
 
 # Release verification
 
-When the user asks to **build**, **release**, **dist**, **package**, or **copy a zip** (`yarn dist:mac`, `yarn dist:mac:archive`, or equivalent):
+When the user asks to **build**, **release**, **package**, or **ship** the desktop app:
 
-1. Run `yarn verify:release` first (or ensure it ran successfully in the same session). It runs `test:critical`, `typecheck`, builds bundles, and smoke-starts the packaged server until `GET /api/health` returns 200 within 25s.
-2. **`yarn dist:mac` does not copy to Google Drive.** Only `yarn dist:mac:archive` syncs the newest `release/darksoulseek-*-arm64-mac.zip` to Google Drive (`…/PERSO/DEV/darksoulseek`, or `DARKSOULSEEK_ARCHIVE_DIR`). If the user wants a release handoff, Drive backup, or “ship the zip”, run **`yarn dist:mac:archive`** — not `dist:mac` alone.
-3. `dist:mac:archive` runs `verify:release`, `dist:mac`, `verify-packaged-boot --app=release/mac-arm64/darksoulseek.app`, then copies the zip. Do **not** commit, replace `/Applications`, or copy to Google Drive until those checks pass.
-4. After install or archive, confirm success: `ls` the Drive folder shows a zip matching `package.json` version, or health on `:3847` after installing the `.app`.
+1. Run **`just verify-release`** first (or ensure it passed in the same session). It runs `just check`, benches, the slskd contract suite (when allowed), symbol checks, and advisories.
+2. Desktop bundle: `web/node_modules/.bin/tauri build` after `scripts/fetch-slskd.sh` for the target (see `AGENTS.md`).
+3. Packaged smoke: `npx tsx scripts/verify-packaged-boot.ts` on the built `.app` (macOS).
+4. Do **not** install to `/Applications` or copy archives until those steps pass.
 
-If boot verification fails, fix startup (e.g. work that blocks `app.listen` before health) before shipping another build.
+The legacy Electron release flow (`yarn dist:mac`) no longer exists on `main`; use the Tauri paths above.

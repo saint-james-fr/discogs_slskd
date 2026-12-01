@@ -1,0 +1,20 @@
+---
+description: Web structure, tokens, and screen references
+globs: web/src/**,docs/design-system.md
+alwaysApply: false
+---
+
+# rebuild — web
+
+`AGENTS.md` covers `features/` layout, Vue Query, Pinia, `shared/ipc`, and notice-driven cache updates.
+
+## Styling (lint-enforced)
+
+- Raw values live only in `web/src/shared/ui/tokens.css`; features write layout (`display`, `grid-*`, `gap`, padding, widths).
+- Compose `shared/ui` primitives; new visuals → primitive or `variant`/`size`/`tone`, not feature-local paint.
+- Every `var(--…)` must exist in `tokens.css` or the same component file; no `var(--x, fallback)`.
+- New token: `tokens.css` + `docs/design-system.md` table in the same commit.
+
+## Screens
+
+Draft HTML under `docs/research/drafts/` (`01-shell` … `10-library-maintenance-*`, `release-rebuild/`). Port column grammar, density, and chrome from the draft for that route before inventing layout.

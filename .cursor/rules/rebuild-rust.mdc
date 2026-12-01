@@ -1,0 +1,34 @@
+---
+description: Rust workspace layout and where edits belong
+globs: crates/**,src-tauri/**
+alwaysApply: false
+---
+
+# rebuild — Rust workspace
+
+`AGENTS.md` holds invariants (`handle`, pure `decide`, fakes by default). This file is **crate boundaries** and **placement** only.
+
+## Crates
+
+| Crate | Role |
+|-------|------|
+| `domain` | Pure `decide`, types, `ReleaseBuilder` |
+| `dss-core` | Store, writer thread, jobs, ports (slskd, collection, library, …) |
+| `dss-api` | Transport-agnostic commands + DTOs the UI consumes |
+| `dss-runtime` | Shared paths, job/notice loops for desktop and daemon |
+| `dss-daemon` | Headless `darksoulseekd` (HTTP, deploy) |
+| `dss-testkit` | `World`, fakes, scenario helpers |
+| `src-tauri` | Desktop shell: real adapters, keychain, thin specta commands |
+
+**Dependency flow:** `domain` → `core` → `api` → `{src-tauri, daemon}`, with `runtime` shared by both shells. No Tauri types in `core`, `api`, `runtime`, or `daemon`.
+
+## Where to edit
+
+- **domain** — rule change: `decide` + table test (property if an invariant breaks). Box large enum variants.
+- **core** — capability modules own SQL; `store/` opens DB, migrations, writer thread only; jobs stay idempotent (`dedupe_key`, `serial_key`); typed JSON at adapter edges.
+- **api** — orchestrate `App`, return DTOs; no new acquisition rules here.
+- **runtime** — shared supervision and notice forwarding; no route/UI specifics.
+- **daemon** — HTTP surface and ops (backup, status); business logic stays in `api`/`core`.
+- **src-tauri** — only composition root for real I/O; parse args, call `api`/`core`, map `CommandError`; run `just bindings` after specta changes; secrets never cross IPC.
+
+`anyhow` only in shell startup; libraries use `thiserror`. See `rust-skills` for async/error idioms clippy does not spell out.

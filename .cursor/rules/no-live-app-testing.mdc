@@ -1,49 +1,18 @@
-# Testing: use the scratch instance, never the live app
+---
+description: Default to scratch data and library; live install only when the user asks
+alwaysApply: true
+---
 
-`yarn scratch` boots a throwaway copy of the app with its own database, its own fake slskd and its own
-folders. Nothing it does can reach the real app, the real `data/app.db`, the real slskd, or the real library.
+# Safe runs (default)
 
-## The scratch instance
-
-```bash
-yarn scratch            # UI on :3311, API on :3310, fake slskd behind it
-yarn scratch --reset    # wipe data/scratch first, then import the fixture
-yarn scratch --no-ui    # API only, for curl
-```
-
-- UI <http://127.0.0.1:3311> · API <http://127.0.0.1:3310> · control <http://127.0.0.1:3312>
-- Data lives in `data/scratch/` (gitignored). Re-running **keeps** what you built there; use `--reset` to start over.
-- A fresh instance imports `tests/fixtures/collection.csv` (170 releases).
-- Ports 3310/3311/3312 are reserved for it. If one is busy the script refuses to start rather than half-booting.
-
-### Making peers misbehave
-
-The fake slskd exposes five peers and a control endpoint, so a failure can be staged without editing code:
+Agents run against **isolated data**, not the installed app:
 
 ```bash
-curl -s localhost:3312 | jq                       # current peer state
-curl -s -XPOST localhost:3312/ctl -d '{"bannedPeers":["peer-mp3"]}'        # accepts, then rejects every file
-curl -s -XPOST localhost:3312/ctl -d '{"offlinePeers":["peer-flac"]}'      # search omits it, batch POST 404s
-curl -s -XPOST localhost:3312/ctl -d '{"holdPeers":{"peer-flac":"stalled"}}' # starts, moves no bytes
-curl -s -XPOST localhost:3312/ctl -d '{"holdPeers":{"peer-flac":"queued"}}'  # waits at the peer forever
-curl -s -XPOST localhost:3312/ctl -d '{"failingFiles":["Music\\X\\02 Track.flac"]}'
-curl -s -XPOST localhost:3312/ctl -d '{"peers":["peer-flac"],"bannedPeers":[],"offlinePeers":[],"holdPeers":{}}'  # reset
+just scratch                              # fakes + scratch store (preferred for exploration)
+just dev-desktop --scratch-db --scratch-library
+just dev-web --scratch-db --scratch-library
 ```
 
-`peer-flac` serves FLAC, `peer-mp3` MP3 320, `peer-partial` one track only, `peer-banned` rejects,
-`peer-offline` never answers. That combination reaches contested, below-floor, incomplete-album and
-download-failed without waiting on real peers.
+Plain `just dev-desktop` / `just dev-web` use **`.dev/`** (seeded once from the machine, not the live install). Use **`--real-db`**, **`--real-library`**, or paths under live Application Support **only when the user explicitly asks**.
 
-### Driving it
-
-- HTTP: `curl` the API directly, or `app.inject` in a test.
-- Browser: point the browser tool at `http://127.0.0.1:3311`, never :3847.
-- The API is unauthenticated; the fake slskd only speaks to localhost.
-
-## Never
-
-- Do not run `yarn dev`, `yarn start` or the installed app to check UI work. `yarn dev` uses the real `data/`
-  and, with the real `.env`, the real slskd. Use `yarn scratch`.
-- Do not reset, migrate, seed or read `data/app.db` (or `~/Library/Application Support/darksoulseek`). If a
-  scenario needs real data, copy the file into `data/scratch/` yourself and say so.
-- Do not point any script at `:3847`, `:3000`, or the user's slskd.
+Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. `beforeShellExecution` enforces this; use `just scratch` instead.

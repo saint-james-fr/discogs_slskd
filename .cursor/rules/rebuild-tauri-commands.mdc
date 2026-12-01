@@ -1,6 +1,6 @@
 ---
 description: Rules for the Tauri composition root in the rebuild
-globs: rebuild/src-tauri/**
+globs: src-tauri/**
 alwaysApply: false
 ---
 
