@@ -5,7 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// The log file the diagnostics bundle reads. The writer never rotates it; rotation is the shell's job.
+use crate::Posture;
+
+/// The log file the diagnostics bundle reads. The daemon rotates it daily (`darksoulseek.<date>.log`); the desktop
+/// writes the plain name.
 pub const LOG_FILE: &str = "darksoulseek.log";
 
 /// The folder the old Node app kept its data in, beside this app's data directory.
@@ -21,6 +24,7 @@ const DB: &str = "app.db";
 pub struct Paths {
     data_dir: PathBuf,
     legacy_db: Option<PathBuf>,
+    posture: Posture,
 }
 
 impl Paths {
@@ -34,6 +38,7 @@ impl Paths {
         Self {
             data_dir,
             legacy_db,
+            posture: Posture::Desktop,
         }
     }
 
@@ -43,7 +48,20 @@ impl Paths {
         Self {
             data_dir: data_dir.into(),
             legacy_db: None,
+            posture: Posture::Daemon,
         }
+    }
+
+    /// Which installation these paths belong to. The two never share a store, and some settings only make sense in
+    /// one of them (the daemon has no bundled engine and no legacy import).
+    #[must_use]
+    pub fn posture(&self) -> Posture {
+        self.posture
+    }
+
+    #[must_use]
+    pub fn is_daemon(&self) -> bool {
+        self.posture == Posture::Daemon
     }
 
     #[must_use]
@@ -62,10 +80,33 @@ impl Paths {
         self.data_dir.join(DB)
     }
 
+    /// The live log: the newest rotated file when the shell rotates (the daemon), the plain name otherwise.
     #[must_use]
     pub fn log(&self) -> PathBuf {
-        self.data_dir.join(LOG_FILE)
+        let newest = std::fs::read_dir(&self.data_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| is_log(path))
+            .max_by_key(|path| {
+                std::fs::metadata(path)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+            });
+        newest.unwrap_or_else(|| self.data_dir.join(LOG_FILE))
     }
+}
+
+fn is_log(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    name.starts_with("darksoulseek")
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("log"))
 }
 
 #[cfg(test)]
@@ -81,6 +122,24 @@ mod tests {
             Some(Path::new(
                 "/home/u/Library/Application Support/darksoulseek/app.db"
             ))
+        );
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the log files a shell would have written"
+    )]
+    #[test]
+    fn the_live_log_is_the_newest_rotated_one() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("darksoulseek.2026-11-30.log"), "old").unwrap();
+        std::fs::write(dir.path().join("darksoulseek.2026-12-01.log"), "new").unwrap();
+        std::fs::write(dir.path().join("other.log"), "not ours").unwrap();
+
+        let paths = Paths::daemon(dir.path());
+        assert_eq!(
+            paths.log().file_name().unwrap(),
+            "darksoulseek.2026-12-01.log"
         );
     }
 

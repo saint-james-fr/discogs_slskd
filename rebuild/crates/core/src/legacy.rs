@@ -44,8 +44,6 @@ pub struct Imported {
 
 /// The old app's statuses, named so the mapping below can be read.
 const DOWNLOADED: &str = "downloaded";
-const FAILED: &str = "failed";
-const NO_GOOD_MATCH: &str = "no_good_match";
 
 /// One release as the old app holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -341,13 +339,6 @@ pub fn tier_name(legacy: &str) -> Option<&'static str> {
 #[must_use]
 pub fn legacy_says_downloaded(release: &LegacyRelease) -> bool {
     release.status == DOWNLOADED
-}
-
-/// Whether a legacy status says the app gave up. The new release is left `not_hunted` instead: the sources and history
-/// that made it fail do not exist here, so claiming it failed would be a lie with nothing behind it.
-#[must_use]
-pub fn legacy_says_exhausted(release: &LegacyRelease) -> bool {
-    matches!(release.status.as_str(), FAILED | NO_GOOD_MATCH)
 }
 
 /// One entry of the old app's stored `tracklist` column, before this app decides what it means.

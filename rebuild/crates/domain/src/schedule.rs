@@ -8,8 +8,6 @@ use crate::values::Timestamp;
 
 /// Milliseconds in a day: the width of a window and the size of the walk.
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
-/// Milliseconds in a week.
-pub const WEEK_MS: i64 = 7 * DAY_MS;
 
 /// A weekday, Monday first, as the settings table names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

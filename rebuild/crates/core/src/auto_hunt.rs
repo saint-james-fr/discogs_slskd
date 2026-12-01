@@ -81,13 +81,6 @@ impl App {
     }
 }
 
-/// A release the auto stages may act on, with the action they would take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AutoAction {
-    Hunt(domain::ReleaseId),
-    DownloadBest(domain::ReleaseId),
-}
-
 /// What a pass would start now, and why it would start nothing. Pure planning applied to the store's rows, so the
 /// page can say "2 hunts, 1 download" without starting either.
 #[derive(Debug, Clone, PartialEq, Eq)]

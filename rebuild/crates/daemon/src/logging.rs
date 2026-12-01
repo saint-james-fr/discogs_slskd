@@ -9,15 +9,12 @@ use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::writer::MakeWriterExt as _;
 
-/// Kept for symmetry with a buffered writer; today the file is written straight through.
-pub(crate) struct Guard;
-
 /// Subscribes the process: stderr always, the data dir's log file when there is one.
-pub(crate) fn init(data_dir: Option<&Path>) -> Guard {
+pub(crate) fn init(data_dir: Option<&Path>) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let Some(dir) = data_dir else {
         tracing_subscriber::fmt().with_env_filter(filter).init();
-        return Guard;
+        return;
     };
     match RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
@@ -31,13 +28,11 @@ pub(crate) fn init(data_dir: Option<&Path>) -> Guard {
                 .with_env_filter(filter)
                 .with_writer(std::io::stderr.and(appender))
                 .init();
-            Guard
         }
         Err(error) => {
             // A log file is not worth refusing to start over; stderr still has everything.
             tracing_subscriber::fmt().with_env_filter(filter).init();
             let _written = writeln!(std::io::stderr(), "could not open the log file: {error}");
-            Guard
         }
     }
 }

@@ -67,6 +67,13 @@ pub async fn use_external_engine<D, S, C: Connect>(
 }
 
 pub async fn use_bundled_engine<D, S, C>(api: &Api<D, S, C>) -> Result<SettingsDto, CommandError> {
+    // The image ships the daemon alone: there is no slskd binary to supervise. The desktop still has one.
+    if api.paths.is_daemon() {
+        return Err(CommandError::Unavailable {
+            message: "This server has no bundled engine. Point Settings at your own slskd instead."
+                .to_owned(),
+        });
+    }
     Ok(settings_dto(api.app.use_bundled_engine().await?))
 }
 

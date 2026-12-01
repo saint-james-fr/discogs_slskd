@@ -553,22 +553,6 @@ fn extension(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-/// Every release folder in `tracks`, scanned once each.
-#[must_use]
-pub fn scan_releases(fs: &dyn LibraryFs, tracks: &[FiledTrack]) -> Vec<FolderScan> {
-    let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
-    for track in tracks {
-        by_folder
-            .entry(album_folder(track))
-            .or_default()
-            .push(track);
-    }
-    by_folder
-        .into_iter()
-        .map(|(folder, known)| scan_folder(fs, &folder, &known))
-        .collect()
-}
-
 /// Rewrites every filed path from `from` to `to`. The files are assumed already moved; this makes the store agree.
 /// Returns how many rows changed.
 pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {

@@ -24,7 +24,7 @@ use dss_runtime::Paths;
 fn main() -> anyhow::Result<()> {
     // Parsed first so the log file lands in the data dir the command names.
     let mode = args::parse(std::env::args().skip(1));
-    let _logging = logging::init(mode.as_ref().ok().and_then(args::Mode::data_dir));
+    logging::init(mode.as_ref().ok().and_then(args::Mode::data_dir));
 
     match mode {
         Ok(args::Mode::Serve(config)) => serve::run(config),

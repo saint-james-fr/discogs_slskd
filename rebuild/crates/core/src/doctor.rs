@@ -4,7 +4,6 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use domain::ReleaseId;
 use rusqlite::Connection;
 
 use crate::release::repair::mismatched_rollups;
@@ -421,10 +420,4 @@ fn database_bytes(data_dir: &Path) -> u64 {
 /// writes (the shell is not allowed to call `fs::write`).
 pub fn write_bundle(text: &str, path: &Path) -> Result<(), crate::library::LibraryError> {
     crate::library::write_text_file(path, text)
-}
-
-/// A release the doctor can name in a report, so a finding is actionable.
-#[must_use]
-pub fn describe_release(id: ReleaseId) -> String {
-    format!("release {}", id.0)
 }

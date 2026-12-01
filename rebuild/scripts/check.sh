@@ -78,6 +78,7 @@ if $rust; then
   step "cargo-deny" cargo deny --log-level error check bans licenses sources
   step "cargo-machete" cargo machete
   step "ipc bindings fresh" bindings_fresh
+  step "command routes match" scripts/check-route-parity.sh
 fi
 
 if $web; then

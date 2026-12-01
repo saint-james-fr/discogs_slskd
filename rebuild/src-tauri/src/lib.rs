@@ -140,7 +140,6 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let paths = Paths::desktop(data_dir.clone());
     let db_path = paths.db();
     info!(db = %db_path.display(), "opening store");
-    handle.manage(paths.clone());
 
     let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -148,12 +147,7 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
         .with_readers(Readers::new(&db_path));
     handle.manage(app.clone());
     let discogs = Arc::new(mode::discogs(clock)?);
-    handle.manage(Arc::clone(&discogs));
     let engine = Arc::new(mode::engine());
-    // Managed so a manual lookup can ask Soulseek while the user waits: it runs outside the job queue.
-    handle.manage(Arc::clone(&engine));
-    handle.manage(mode::connect(&engine));
-    handle.manage(PortChecker::new());
     // The same surface the daemon's HTTP routes will call; a Tauri command is a wrapper over it.
     handle.manage(dss_api::Api {
         app: app.clone(),

@@ -859,7 +859,6 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-specta",
- "tempfile",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
