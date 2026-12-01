@@ -183,9 +183,10 @@ pub fn cover_tracklist(titles: &[&str], paths: &[&str]) -> Vec<Option<usize>> {
                 }
                 let fits = title_keys[index]
                     .iter()
-                    .filter_map(|wanted| words_after(key, wanted))
-                    .min()
-                    .is_some_and(|words| words <= max_note);
+                    .filter_map(|wanted| words_around(key, wanted))
+                    // The title must start the name (a note may follow) or end it (an artist or album may lead).
+                    // A title that floats in the middle — "if" in "sure be cool if you did" — is another track.
+                    .any(|(before, after)| (before == 0 && after <= max_note) || after == 0);
                 let shorter = best.is_none_or(|best| lengths[file] < lengths[best]);
                 if fits && shorter {
                     best = Some(file);
@@ -308,13 +309,13 @@ fn relaxed(key: &str) -> String {
         .join(" ")
 }
 
-/// How many words follow `wanted` in `key` when it appears there as whole words; the fewest over every
-/// occurrence. `None` when it does not appear.
-fn words_after(key: &str, wanted: &str) -> Option<usize> {
+/// How many words lie before and after `wanted` in `key` when it appears there as whole words; the placement
+/// with the fewest words after. `None` when it does not appear.
+fn words_around(key: &str, wanted: &str) -> Option<(usize, usize)> {
     if wanted.is_empty() {
         return None;
     }
-    let mut best: Option<usize> = None;
+    let mut best: Option<(usize, usize)> = None;
     let mut from = 0;
     while let Some(found) = key[from..].find(wanted) {
         let at = from + found;
@@ -322,8 +323,11 @@ fn words_after(key: &str, wanted: &str) -> Option<usize> {
         let starts_word = at == 0 || key.as_bytes()[at - 1] == b' ';
         let ends_word = end == key.len() || key.as_bytes()[end] == b' ';
         if starts_word && ends_word {
-            let words = key[end..].split_whitespace().count();
-            best = Some(best.map_or(words, |best| best.min(words)));
+            let words = (
+                key[..at].split_whitespace().count(),
+                key[end..].split_whitespace().count(),
+            );
+            best = Some(best.map_or(words, |best| if words.1 < best.1 { words } else { best }));
         }
         from = at
             + key
@@ -443,5 +447,41 @@ mod verified_tests {
             None,
             Some(Duration::from_secs(200)),
         ));
+    }
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::cover_tracklist;
+
+    #[test]
+    fn a_title_in_the_middle_of_a_longer_name_is_not_that_track() {
+        // The reported false positive: "If..." (after the trailing note, just "if") sat two words from the end of a
+        // country song's name, and the tail was read as a note.
+        let covered = cover_tracklist(
+            &["If... (The Tube Edit)"],
+            &["Music\\April\\29 - Sure Be Cool If You Did.mp3"],
+        );
+        assert_eq!(covered, vec![None]);
+    }
+
+    #[test]
+    fn a_title_with_a_note_or_a_lead_still_matches() {
+        assert_eq!(
+            cover_tracklist(
+                &["If... (The Tube Edit)"],
+                &["Music\\April\\04 - If (The Tube Edit).mp3"],
+            ),
+            vec![Some(0)],
+            "the title starts the name, a note follows"
+        );
+        assert_eq!(
+            cover_tracklist(
+                &["If... (The Tube Edit)"],
+                &["Music\\April\\April - If (The Tube Edit).mp3"],
+            ),
+            vec![Some(0)],
+            "the artist leads, the title ends the name"
+        );
     }
 }
