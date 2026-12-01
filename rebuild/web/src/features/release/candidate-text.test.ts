@@ -28,7 +28,7 @@ it("names the transfer that is moving before an old retry state", () => {
   const exhausted = track({ retryAttempts: 7, nextRetryAt: null });
 
   expect(trackState(exhausted, "pick", [requesting("turkbro")])).toEqual({
-    label: "Requesting from turkbro",
+    label: "Requesting",
     tone: "info",
   });
 
@@ -39,7 +39,7 @@ it("names the transfer that is moving before an old retry state", () => {
     bytesPerSecond: 1_000,
   };
   expect(trackState(exhausted, "pick", [downloading])).toEqual({
-    label: "Downloading from rblammo",
+    label: "Downloading",
     tone: "accent",
   });
 });

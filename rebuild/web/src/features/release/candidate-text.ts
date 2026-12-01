@@ -24,25 +24,25 @@ export const trackState = (
   if (transfer !== undefined) {
     switch (transfer.state.kind) {
       case "requested":
-        return { label: `Requesting from ${transfer.peer}`, tone: "info" };
+        return { label: "Requesting", tone: "info" };
       case "queued_at_peer":
-        return { label: `Queued at ${transfer.peer}`, tone: "info" };
+        return { label: "Queued", tone: "info" };
       case "in_progress":
-        return { label: `Downloading from ${transfer.peer}`, tone: "accent" };
+        return { label: "Downloading", tone: "accent" };
       default: {
         const unhandled: never = transfer.state;
         return unhandled;
       }
     }
   }
-  // P8/10.2: what the hunt loop and the retry budget are actually doing, before what candidates hold. Today's
-  // app names these states on the row ("searching", "next try in 3 h"), so the row says the same thing.
+  // P8/10.2: what the hunt loop and the retry budget are actually doing. The source column already names the
+  // peer, so the state stays short enough to fit its cell.
   if (track.retryAttempts !== null) {
     if (track.nextRetryAt === null) {
       return { label: `Gave up after ${String(track.retryAttempts)} tries`, tone: "bad" };
     }
     return {
-      label: `Retry ${String(track.retryAttempts)} of 5 · ${whenLine(track.nextRetryAt)}`,
+      label: `Retry ${String(track.retryAttempts)}/5 · ${whenLine(track.nextRetryAt)}`,
       tone: "warn",
     };
   }
@@ -66,20 +66,20 @@ export const trackState = (
   }
 };
 
-/** "next in 30 min", "next in 3 h", "next in 2 days": a wait said the way a person plans around it. */
+/** "in 30 min", "in 3 h", "in 2 days": a wait said the way a person plans around it. */
 const whenLine = (at: number, now: number = Date.now()): string => {
   const minutes = Math.max(0, Math.round((at - now) / 60_000));
   if (minutes < 1) {
-    return "next try now";
+    return "now";
   }
   if (minutes < 60) {
-    return `next try in ${String(minutes)} min`;
+    return `in ${String(minutes)} min`;
   }
   const hours = Math.round(minutes / 60);
   if (hours < 48) {
-    return `next try in ${String(hours)} h`;
+    return `in ${String(hours)} h`;
   }
-  return `next try in ${String(Math.round(hours / 24))} days`;
+  return `in ${String(Math.round(hours / 24))} days`;
 };
 
 /** The S2 size check, said as what it found. */

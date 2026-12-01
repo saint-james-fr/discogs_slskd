@@ -85,10 +85,17 @@ const transfers = computed(
 
 const missing = computed(() => view.tracks.filter((track) => track.wanted && !track.filed));
 
+const summaryLine = computed(
+  () =>
+    `${String(view.candidates.length)} ${view.candidates.length === 1 ? "source" : "sources"} · ` +
+    `${String(composedPicks.value.length)} of ${String(missing.value.length)} missing ` +
+    (missing.value.length === 1 ? "track" : "tracks"),
+);
+
 const columns = computed(() => (showAll.value ? view.candidates : view.candidates.slice(0, 4)));
 
 const gridStyle = computed(() => ({
-  gridTemplateColumns: `minmax(9rem, 1fr) repeat(${String(Math.max(columns.value.length, 1))}, 3.5rem)`,
+  gridTemplateColumns: `minmax(10rem, 18rem) repeat(${String(Math.max(columns.value.length, 1))}, 7rem)`,
 }));
 
 const indexOf = (position: string) => view.tracks.findIndex((track) => track.position === position);
@@ -215,6 +222,22 @@ const reset = () => {
   overrides.value = new Map();
 };
 
+/** A column is too narrow for the full sentence; the title keeps it. */
+const checkLabel = (candidate: CandidateDto) => {
+  switch (candidate.check) {
+    case "clean":
+      return "Sizes fit";
+    case "unverified":
+      return "Unchecked";
+    case "suspect":
+      return "Suspect";
+    default: {
+      const unhandled: never = candidate.check;
+      return unhandled;
+    }
+  }
+};
+
 const coverage = (candidate: CandidateDto) =>
   view.tracks.filter((track, index) => track.wanted && cellFile(candidate, index) !== null).length;
 
@@ -225,7 +248,7 @@ const openFolder = (candidate: CandidateDto) => {
   const selected = new Set<string>();
   view.tracks.forEach((track, trackIndex) => {
     const file = candidate.tracks[trackIndex] ?? null;
-    if (file && track.wanted && !track.filed) {
+    if (file && track.wanted && !track.filed && !transfers.value.has(track.position)) {
       selected.add(file.path);
     }
   });
@@ -338,10 +361,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
       <header class="pane-head">
         <div>
           <h2>Sources</h2>
-          <p class="summary">
-            {{ view.candidates.length }} {{ view.candidates.length === 1 ? "source" : "sources" }} ·
-            {{ composedPicks.length }}/{{ missing.length }} tracks to get
-          </p>
+          <p class="summary">{{ summaryLine }}</p>
         </div>
         <UiButton variant="plain" size="sm" icon="x" @click="emit('close')"> Close sources </UiButton>
       </header>
@@ -363,7 +383,9 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
               <span class="tier">{{ tierLabel[candidate.tier] }}</span>
             </button>
             <span class="coverage">{{ coverage(candidate) }}/{{ coverageTotal }}</span>
-            <UiPill :tone="sizeCheck(candidate).tone">{{ sizeCheck(candidate).label }}</UiPill>
+            <span class="check" :data-tone="sizeCheck(candidate).tone" :title="sizeCheck(candidate).label">
+              {{ checkLabel(candidate) }}
+            </span>
           </div>
         </div>
 
@@ -379,6 +401,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
             <span class="position muted">{{ track.position }}</span>
             <span class="track-title" :title="track.title">{{ track.title }}</span>
             <span v-if="track.filed" class="muted small">In library</span>
+            <span v-else-if="!track.wanted" class="muted small">Not wanted</span>
             <span v-else-if="transfers.has(track.position)" class="muted small">Moving</span>
           </span>
           <button
@@ -446,7 +469,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
               :model-value="selectedFiles.has(row.file.path)"
               :label="`Queue ${row.track.position} from this source`"
               hide-label
-              :disabled="row.track.filed || !row.track.wanted"
+              :disabled="row.track.filed || !row.track.wanted || transfers.has(row.track.position)"
               @update:model-value="toggleFile(row.file.path)"
             />
             <span class="position muted">{{ row.track.position }}</span>
@@ -542,13 +565,16 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   display: grid;
   gap: var(--space-2xs);
   justify-items: center;
+  width: 100%;
   min-width: 0;
+  overflow: hidden;
   text-align: center;
 }
 
 .peer {
   display: grid;
   gap: var(--space-2xs);
+  min-width: 0;
   max-width: 100%;
   padding: 0;
   border: 0;
@@ -566,9 +592,23 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 }
 
 .tier,
-.coverage {
+.coverage,
+.check {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--color-fg-3);
   font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.check[data-tone="ok"] {
+  color: var(--color-ok);
+}
+
+.check[data-tone="bad"] {
+  color: var(--color-bad);
 }
 
 .burned-peer {
@@ -603,6 +643,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 .cell {
   display: grid;
+  justify-self: center;
   place-items: center;
   gap: 0;
   width: var(--size-control-md);

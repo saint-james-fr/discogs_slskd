@@ -92,11 +92,11 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   await renderApp("/release/7");
   const pane = await openSources();
 
-  expect(within(pane).getByText("2 sources · 1/1 tracks to get")).toBeTruthy();
+  expect(within(pane).getByText("2 sources · 1 of 1 missing track")).toBeTruthy();
   expect(within(header(pane, 0)).getByText("1/2")).toBeTruthy();
   expect(within(header(pane, 0)).getByText("Sizes fit")).toBeTruthy();
   expect(within(header(pane, 1)).getByText("2/2")).toBeTruthy();
-  expect(within(header(pane, 1)).getByText("2 files look transcoded")).toBeTruthy();
+  expect(within(header(pane, 1)).getByText("Suspect")).toBeTruthy();
 
   // Best first: the plan's A2 pick is ringed, and every cell says whether that source has the file.
   const chosen = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
@@ -170,7 +170,7 @@ it("compares a contested release's candidates side by side", async () => {
   await renderApp("/release/7");
   const pane = await openSources();
 
-  expect(within(pane).getByText("3 sources · 0/3 tracks to get")).toBeTruthy();
+  expect(within(pane).getByText("3 sources · 0 of 3 missing tracks")).toBeTruthy();
   expect(sourceColumns(pane)).toHaveLength(3);
   expect(within(header(pane, 0)).getByText("2/3")).toBeTruthy();
   expect(within(header(pane, 1)).getByText("1/3")).toBeTruthy();

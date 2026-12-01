@@ -107,9 +107,19 @@ const vinylPick = sourceFile(3, "flac");
 
 /** One release with a mixed tracklist, so the release page shows every per-track state at once. */
 const releaseView = (id: number): ReleaseView => {
-  const found = seededRows().find((each) => each.id === id) ?? seededRows()[0];
+  // The page is seeded for /release/7 whatever the list calls id 7: the audit is about this release's surface.
+  const found = row({
+    id,
+    artist: "Broadcast",
+    title: "Tender Buttons",
+    year: 2005,
+    status: "candidates_found",
+    hunting: true,
+    wanted: 3,
+    filed: 1,
+  });
   return {
-    release: found ?? row(),
+    release: found,
     genres: ["Electronic", "House"],
     styles: ["Deep House", "Techno"],
     label: "Warp Records",

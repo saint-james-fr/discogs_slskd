@@ -48,11 +48,7 @@ it("says what a missing track's hunt and retry are doing, and offers Search now"
 
   const tracklist = await screen.findByRole("list", { name: "Tracklist" });
   const states = trackCells(tracklist).map((row) => row.state);
-  expect(states).toEqual([
-    "Searched 2× · next try in 15 min",
-    "Retry 2 of 5 · next try in 1 h",
-    "Gave up after 5 tries",
-  ]);
+  expect(states).toEqual(["Searched 2× · in 15 min", "Retry 2/5 · in 1 h", "Gave up after 5 tries"]);
   expect(within(tracklist).getAllByRole("button", { name: /Search now/ }).length).toBe(1);
 });
 
@@ -219,7 +215,7 @@ it("queues the plan's picks from the release page", async () => {
   };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
-  expect(await screen.findByText("Requesting from vinyl-keeper")).toBeTruthy();
+  expect(await screen.findByText("Requesting")).toBeTruthy();
 });
 
 it("says why a queued search is waiting", async () => {

@@ -88,6 +88,9 @@ const source = (track: TrackRow) => {
   if (track.filed) {
     return "In library";
   }
+  if (!track.wanted) {
+    return "—";
+  }
   const transfer = transfers.value.get(track.position);
   if (transfer) {
     return transfer.peer;
@@ -97,7 +100,7 @@ const source = (track: TrackRow) => {
 
 /** Other peers that also hold this track; a `+2` is the hint that a choice exists. */
 const others = (track: TrackRow) => {
-  if (track.filed) {
+  if (track.filed || !track.wanted) {
     return 0;
   }
   const index = rowIndex(track.position);
@@ -222,7 +225,7 @@ const duration = (track: TrackRow) => {
             <span class="duration muted small">{{ duration(track) }}</span>
           </span>
           <button
-            v-if="hasSources(index) && !track.filed"
+            v-if="hasSources(index) && !track.filed && track.wanted"
             class="quality cell-button"
             :aria-label="`Sources and quality for ${track.position}`"
             @click="openSources(track, index)"
@@ -234,7 +237,7 @@ const duration = (track: TrackRow) => {
           </button>
           <span v-else class="quality muted small">{{ quality(track) }}</span>
           <button
-            v-if="hasSources(index) && !track.filed"
+            v-if="hasSources(index) && !track.filed && track.wanted"
             class="source cell-button"
             :aria-label="`Sources for ${track.position}`"
             @click="openSources(track, index)"
@@ -301,7 +304,7 @@ h2 {
 .rows li {
   display: grid;
   grid-template-columns:
-    var(--size-icon-md) 3.5rem minmax(0, 1fr) 7.5rem minmax(7rem, 11rem) 9rem
+    var(--size-icon-md) 3.5rem minmax(0, 1fr) 7.5rem minmax(7rem, 11rem) 10rem
     7.5rem;
   align-items: center;
   gap: var(--space-md);

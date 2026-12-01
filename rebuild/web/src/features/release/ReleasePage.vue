@@ -133,6 +133,21 @@ const huntMissing = useMutation({
 
 const skipped = computed(() => view.value?.release.status === "nothing_wanted");
 const hunting = computed(() => view.value?.release.hunting ?? false);
+
+/** The pill says what the release is doing now: a hunt outranks "sources found". */
+const pageState = computed(() => {
+  const current = view.value;
+  if (!current) {
+    return { label: "", tone: "neutral" as const };
+  }
+  if (
+    current.release.hunting &&
+    (current.release.status === "candidates_found" || current.release.status === "not_hunted")
+  ) {
+    return { label: "Hunting", tone: "info" as const };
+  }
+  return releaseState(current.release);
+});
 const belowFloorCount = computed(
   () => view.value?.plan.leftOut.filter((left) => left.why === "below_floor").length ?? 0,
 );
@@ -450,9 +465,7 @@ const errors = computed(() =>
           />
         </template>
         <template #status>
-          <UiPill :tone="releaseState(view.release).tone">
-            {{ releaseState(view.release).label }}
-          </UiPill>
+          <UiPill :tone="pageState.tone">{{ pageState.label }}</UiPill>
         </template>
         <template #actions>
           <UiButton

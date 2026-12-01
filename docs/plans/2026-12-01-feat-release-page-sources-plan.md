@@ -1,7 +1,7 @@
 # Release page: tracklist, sources and cherry-pick
 
 **Branch:** `feat/release-page` · **Worktree:** `apps/discogs_slskd-release` · **Base:** `migrate_to_rust` @ `08ac574`
-**Status:** design agreed 2026-12-01. P0-P4 implemented; P5 (polish, audit) is next.
+**Status:** design agreed 2026-12-01. P0-P5 implemented.
 
 ## Why this page is being reworked
 
@@ -296,7 +296,7 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 | P2 read model | `6b75e9d` | `ReleaseDetail.plan`, per-source files, IPC DTOs, scenario |
 | P3 page | `7d3d552` | header action + menu, strip, truthful tracklist, History |
 | P4 pane | this commit | matrix, expandable folder, overrides, legacy sheet removed |
-| P5 polish | — | keyboard/ARIA, audit screenshots, copy pass |
+| P5 polish | this commit | state labels, pane header fit, audit screenshots, narrow tracklist |
 
 ### P1 — Domain: plan and picks
 
