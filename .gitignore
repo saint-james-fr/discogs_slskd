@@ -9,7 +9,6 @@ web/dist/
 src-tauri/gen/
 build-info.json
 node_modules/
-tools/versio
 /app.db
 /app.db-*
 /server.log
@@ -17,5 +16,4 @@ tools/versio
 /migration-state.json
 .redis-runtime
 .slskd-runtime
-/.versio-paused
 /release/

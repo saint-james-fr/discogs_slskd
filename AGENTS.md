@@ -4,7 +4,7 @@ darksoulseek — Rust + Tauri + Vue. Legacy Electron/Node code was removed from 
 
 Domain language: [`GLOSSARY.md`](GLOSSARY.md).
 
-Design: `docs/design-system.md`, `docs/traceability.md`. Recent plans under `docs/plans/`; brainstorms under `docs/brainstorms/`.
+Design: `docs/design-system.md`. Active plans in `docs/plans/`; brainstorms in `docs/brainstorms/`.
 
 ## Commands
 

@@ -1,7 +1,7 @@
 # Hunt for better — complete releases, quality upgrades
 
 **Status:** design / planning (2026-12-01)  
-**Tracks:** reopen [`re-search-low-quality`](../../rebuild/docs/traceability.md) (dropped S3); closes release-page open question in [`2026-12-01-rebuild-release-page-brainstorm.md`](../brainstorms/2026-12-01-rebuild-release-page-brainstorm.md).
+**Tracks:** reopen re-search-low-quality (dropped S3).
 
 ## Problem
 
@@ -194,7 +194,7 @@ Later: setting *“Auto-upgrade complete releases below floor”* with cap/concu
 - Tracklist + sources pane “beats library” UX.
 - Tests mirroring `ReleasePageActions.test.ts`.
 
-### Phase 5 — Docs & traceability
+### Phase 5 — Docs
 
 - Restore trace row `re-search-low-quality` → **covered**.
 - Help topic: “Hunt for better” under Hunting & quality.
@@ -223,8 +223,7 @@ Later: setting *“Auto-upgrade complete releases below floor”* with cap/concu
 
 ## References
 
-- `rebuild/crates/domain/src/decide.rs` — `hunt`, `end_hunt_when_nothing_is_missing`
-- `rebuild/crates/domain/src/acquire.rs` — `plan_gaps`, `best_picks`, filing
-- `rebuild/crates/domain/src/search/rank.rs` — `TierOrder`, `RankRules`
-- `rebuild/web/src/features/release/ReleaseMetrics.vue` — hunt tile
-- `rebuild/docs/traceability.md` — `re-search-low-quality`, second-source after complete deferred
+- `crates/domain/src/decide.rs` — `hunt`, `end_hunt_when_nothing_is_missing`
+- `crates/domain/src/acquire.rs` — `plan_gaps`, `best_picks`, filing
+- `crates/domain/src/search/rank.rs` — `TierOrder`, `RankRules`
+- `web/src/features/release/ReleaseMetrics.vue` — hunt tile
