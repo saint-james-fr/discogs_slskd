@@ -37,7 +37,7 @@ it("returns to a list with its filters and sort, not a reset list", async () => 
   expect(router.currentRoute.value.query).toMatchObject({ genre: "House", sort: "year" });
 });
 
-it("says on the Soulseek page when it is connecting, and drops the count once it connects", async () => {
+it("turns the engine light orange while it connects and green once it is signed in", async () => {
   let status: EngineStatusDto = {
     ready: false,
     severity: "pending",
@@ -45,20 +45,22 @@ it("says on the Soulseek page when it is connecting, and drops the count once it
     listenPort: 50300,
   };
   mockApp({ listReleases: () => page([row()]), getEngineStatus: () => status });
-  await renderApp("/soulseek");
+  await renderApp("/library");
 
-  expect(await screen.findByText("Starting Soulseek…")).toBeTruthy();
+  const starting = await screen.findByRole("link", { name: "Soulseek engine: Starting" });
+  // The first paint has no status yet; the core's own sentence arrives with the query.
+  await waitFor(() => {
+    expect(starting.getAttribute("title")).toBe("Starting Soulseek…");
+  });
 
   status = engineReady;
   await events.notice.emit({ kind: "engine_changed" });
 
-  await waitFor(() => {
-    expect(screen.queryByText("Starting Soulseek…")).toBeNull();
-  });
-  expect(screen.getByRole("link", { name: /Soulseek/ }).textContent).not.toContain("1");
+  const connected = await screen.findByRole("link", { name: "Soulseek engine: Connected" });
+  expect(connected.getAttribute("title")).toBe("Soulseek is connected and signed in.");
 });
 
-it("keeps a failed engine on its own page, counted in the rail, not over the list", async () => {
+it("turns it red with the reason, over no page of its own", async () => {
   mockApp({
     listReleases: () => page([row()]),
     getEngineStatus: () => ({
@@ -70,30 +72,36 @@ it("keeps a failed engine on its own page, counted in the rail, not over the lis
   });
   await renderApp("/library");
 
-  const rail = await screen.findByRole("link", { name: /Soulseek/ });
-  await waitFor(() => {
-    expect(rail.textContent).toContain("1");
-  });
+  const offline = await screen.findByRole("link", { name: "Soulseek engine: Offline" });
+  expect(offline.getAttribute("title")).toContain("Port 50300 is already in use");
   // Nothing sits over the page the reader is on: the list is whole and no alert is raised.
   await screen.findByRole("heading", { name: "Collection" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("counts a Soulseek status it cannot read, and the page says so", async () => {
+it("turns it red when the status cannot be read", async () => {
   mockApp({
     listReleases: () => page([row()]),
     getEngineStatus: () => {
       throw new Error("store closed");
     },
   });
-  await renderApp("/soulseek");
+  await renderApp("/library");
 
-  expect(
-    await screen.findByRole("heading", { name: "The app could not read the Soulseek status" }),
-  ).toBeTruthy();
+  const offline = await screen.findByRole("link", { name: "Soulseek engine: Offline" });
+  expect(offline.getAttribute("title")).toBe("The app could not read the Soulseek status.");
+});
+
+it("opens the Soulseek settings from the engine light", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { router } = await renderApp("/library");
+
+  await userEvent.click(await screen.findByRole("link", { name: "Soulseek engine: Connected" }));
+
   await waitFor(() => {
-    expect(screen.getByRole("link", { name: /Soulseek/ }).textContent).toContain("1");
+    expect(router.currentRoute.value.name).toBe("settings");
   });
+  expect(router.currentRoute.value.query).toMatchObject({ section: "soulseek" });
 });
 
 it("marks Active hunts and Manual search while work is running for them", async () => {

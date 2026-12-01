@@ -5,7 +5,6 @@ import { createRouter, type RouterHistory } from "vue-router";
 import AutoPage from "@/features/auto/AutoPage.vue";
 import StatisticsPage from "@/features/diagnostics/StatisticsPage.vue";
 import HelpPage from "@/features/help/HelpPage.vue";
-import SoulseekPage from "@/features/health/SoulseekPage.vue";
 import SettingsPage from "@/features/settings/SettingsPage.vue";
 import LibraryList from "@/features/library/LibraryList.vue";
 import OtherPage from "@/features/library/OtherPage.vue";
@@ -68,7 +67,6 @@ export const createAppRouter = (client: QueryClient, history: RouterHistory) => 
           { path: "auto", name: "auto", component: AutoPage },
           { path: "search", name: "manual-search", component: ManualSearchPage },
           { path: "statistics", name: "statistics", component: StatisticsPage },
-          { path: "soulseek", name: "soulseek", component: SoulseekPage },
           // Diagnostics is a Settings section, as in the draft; the old address still lands somewhere useful.
           { path: "diagnostics", redirect: { name: "settings", query: { section: "diagnostics" } } },
           { path: "help", name: "help", component: HelpPage },

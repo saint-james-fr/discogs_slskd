@@ -2,6 +2,7 @@
 import { useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
+import { engineLight } from "@/app/engine-light";
 import { engineStatusQuery } from "@/app/queries";
 import { commands, errorMessage, type SettingsDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -90,6 +91,7 @@ const connectExternal = () => {
 };
 
 const engine = useQuery(engineStatusQuery);
+const light = computed(() => engineLight(engine.data.value, engine.isError.value));
 const port = computed(() => engine.data.value?.listenPort ?? 50300);
 
 const {
@@ -108,6 +110,12 @@ const {
         Choose how darksoulseek connects to the Soulseek network and verify your inbound peer port.
       </p>
     </header>
+
+    <!-- The rail's dot leads here, so the reason it is not green is stated where it can be fixed. -->
+    <p class="engine-line" :data-state="light.state">
+      <span class="engine-dot" aria-hidden="true" />
+      {{ light.title }}
+    </p>
 
     <UiSettingsGroup title="Engine" title-id="engine-group-title">
       <UiSettingsRow
@@ -227,6 +235,35 @@ const {
 </template>
 
 <style scoped>
+.engine-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-2);
+}
+
+.engine-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-fg-3);
+}
+
+.engine-line[data-state="ok"] .engine-dot {
+  background-color: var(--color-ok);
+}
+
+.engine-line[data-state="warn"] .engine-dot {
+  background-color: var(--color-warn);
+}
+
+.engine-line[data-state="bad"] .engine-dot {
+  background-color: var(--color-bad);
+}
+
 .section {
   display: grid;
   gap: var(--space-lg);
