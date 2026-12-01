@@ -1,18 +1,12 @@
 # Design system
 
-The rebuild keeps today's design language: a macOS-native utility, 13px body text, quiet chrome, accent color
-only on what you can act on. **The Electron app is the visual reference, not a starting point to redesign.** A
-screen is ported by reproducing its layout, density, row grammar and chrome, then simplifying only where the new
-workflow genuinely needs it (a track state that did not exist, an action that moved). A screen that looks like a
-different, cheaper app is a regression, not a redesign. The target is today's look made explicit: **tokens** for
-every raw value, **primitives** for every repeated control, and features that only lay primitives out.
+macOS-native utility: 13px body text, quiet chrome, accent only on actionable controls. **Tokens** hold every raw
+value; **primitives** in `web/src/shared/ui/` own paint; features only lay them out.
 
-Concretely, before writing a screen: open its draft in `docs/research/drafts/` (and the live page in the Electron
-app when it is running), and match — spacing rhythm, row height, type sizes, which things are visible at rest,
-where actions sit. Architecture (composables, feature boundaries, query keys) is free to be modern; **appearance
-is parity**.
+Before changing a screen: read the matching feature under `web/src/features/` and this document — match spacing,
+row height, and what is visible at rest. A cheaper-looking screen is a regression.
 
-There is no gallery tool. This document and the code in `web/src/shared/ui/` are the reference.
+This document and `web/src/shared/ui/` are the reference.
 
 ## Rules
 

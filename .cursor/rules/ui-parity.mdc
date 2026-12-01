@@ -1,35 +1,13 @@
 ---
-description: Vue UI work reproduces the Electron app's appearance before simplifying it
+description: UI matches design-system density and tokens; no one-off styling
 globs: web/src/**/*.vue,web/src/**/*.css,docs/design-system.md
 alwaysApply: false
 ---
 
-# UI parity with the Electron app
+# UI
 
-The user's instruction (2026-11-18): **UI work is judged against the Electron app, and a cheaper-looking screen is a
-regression.** Simplify and adapt to new workflows — that is wanted — but the result must still read as the same
-macOS-native utility, at the same density.
-
-## Before writing a screen
-
-1. Open the screen's draft in `docs/research/drafts/` (`01-shell`, `02-collection`, `03-review`, `04-needs-you`,
-   `05-transfers`, `06-first-run`, `07-settings`, `08-search`, `09-diagnostics`) and, when it is running, the live
-   Electron page.
-2. Note what is visible **at rest**: which columns, which counts, where the actions sit, the row height, the
-   sidebar's grouping. Port that first.
-3. Only then change what the new workflow requires (new track states, an action that moved, a control that no
-   longer exists). Every change should be explainable as "the workflow needs this", never "this was easier".
-
-## Appearance rules
-
-- 13px body text, quiet chrome; accent color only on what the user can act on.
-- The list rows keep today's grammar: cover, artist/title, the state column, one primary action.
-- Density is part of the design: do not add air, larger headings, cards, or empty padding to make it "cleaner".
-- Primitives own their CSS; a feature lays them out. A missing look is a new primitive or variant, not a one-off.
-- Both appearances (`light-dark()`) for every differing color.
-- No new navigation structure, no icon set swap, no accent color change without asking.
-
-## What is still free
-
-Composables, feature boundaries, query keys, IPC shape, test structure — modern practice is wanted there. This rule
-is about what the user sees.
+- 13px body, quiet chrome; accent on actionable controls only.
+- List row grammar: cover, artist/title, state, one primary action; no cardified “cleanup” layouts.
+- Primitives own CSS; features layout only (`shared/ui`, `tokens.css`).
+- `light-dark()` for every color that differs by theme.
+- Reference: `docs/design-system.md` and neighboring features in `web/src/features/`.

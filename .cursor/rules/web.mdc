@@ -17,4 +17,4 @@ alwaysApply: false
 
 ## Screens
 
-Draft HTML under `docs/research/drafts/` (`01-shell` … `10-library-maintenance-*`, `release-rebuild/`). Port column grammar, density, and chrome from the draft for that route before inventing layout.
+Match `docs/design-system.md` and existing features in the same area before inventing layout.

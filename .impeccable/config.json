@@ -1,6 +1,0 @@
-{
-  "detector": {
-    "exclude": ["docs/research/drafts/**", "release/**", "dist/**", "node_modules/**"],
-    "extensions": [{ "ext": ".vue", "engine": "html" }]
-  }
-}
