@@ -653,10 +653,15 @@ pub(crate) fn transfer_observed(
             }
             // A mix of single-track sources cannot complete the release, and the ladder's track searches only add
             // more single files. With no full-folder source left, ask the network for a release again: that is what
-            // finds another peer holding the whole record.
-            if !next.sources.iter().any(|source| {
-                source.found_by == FoundBy::ReleaseSearch && source.rejected_at.is_none()
-            }) {
+            // finds another peer holding the whole record. A folder holding none of the missing tracks is no such
+            // source, however many bytes it shares.
+            let folder_left = rank_sources(&next, ctx.ranking, &ctx.peers)
+                .iter()
+                .any(|ranked| {
+                    ranked.source.found_by == FoundBy::ReleaseSearch
+                        && ranked.covers_wanted(&next.tracks) > 0
+                });
+            if !folder_left {
                 jobs.push(JobPayload::ReleaseSearch {
                     release: release.id,
                 });

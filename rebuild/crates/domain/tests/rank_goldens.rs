@@ -617,7 +617,7 @@ fn with_the_tracklist_a_full_lower_tier_leads_and_nothing_is_contested() {
 #[test]
 fn a_short_top_against_a_peer_that_covers_more_wanted_tracks_is_contested() {
     // New Order, "Fine Time": the FLAC holds A, an untagged pair holds the B side, and a 320 folder of four
-    // unrelated files covers nothing — so it is not contested on coverage.
+    // unrelated files is not a source of the release at all — so it neither ranks nor makes the choice contested.
     let titled = |peer, tier, files, titles: &[&'static str]| Seed {
         titles: Some(titles.to_vec()),
         ..seed(peer, tier, files)
@@ -649,8 +649,19 @@ fn a_short_top_against_a_peer_that_covers_more_wanted_tracks_is_contested() {
     }
     let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
     let peers: Vec<&str> = ranked.iter().map(|s| s.source.peer.0.as_str()).collect();
-    assert_eq!(peers, ["early", "happily", "sekhu"]);
+    assert_eq!(peers, ["early", "happily"]);
     assert!(!is_contested(&ranked, &r.tracks));
+}
+
+#[test]
+fn a_folder_holding_none_of_the_tracks_is_not_a_source() {
+    // The release search that found this folder searched a common word ("April"); the folder is another album
+    // with the same name. It holds no track of the release, so no report may show it as a source.
+    let mut junk = seed("april-wine", QualityTier::Flac, 2);
+    junk.titles = Some(vec!["Power Play", "Sign of the Gypsy Queen"]);
+    let r = release(2, &[junk, seed("april-if", QualityTier::Flac, 2)]);
+
+    assert_eq!(default_order(&r), ["april-if"]);
 }
 
 /// The order with peer memory applied, which is what `decide` passes in production.

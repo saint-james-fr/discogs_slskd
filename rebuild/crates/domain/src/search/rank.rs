@@ -154,7 +154,8 @@ pub(crate) struct TrackOrder {
     queue_length: u32,
 }
 
-/// Every source of the release, best first. Order: below the floor last, then suspect sources (none are kept
+/// Every source of the release, best first. A folder that holds none of the tracks is not a source at all and
+/// never appears here (`holds_a_track`). Order: below the floor last, then suspect sources (none are kept
 /// when found, but a tracklist edit can change the length a file is checked against); then tracks covered (with a
 /// tracklist); tier in the user's order; size check (clean before unverified); a partial copy after the fuller
 /// folder of the same tier; match score; peer speed, free slot, shortest queue.
@@ -168,6 +169,7 @@ pub fn rank_sources<'a>(
         .iter()
         .filter(|source| source.rejected_at.is_none())
         .filter(|source| !peers.offline_skipped.contains(&source.peer))
+        .filter(|source| holds_a_track(release, source))
         .map(|source| assess(release, source, rules))
         .collect();
 
@@ -312,6 +314,17 @@ fn assess<'a>(release: &Release, source: &'a Source, rules: RankRules) -> Ranked
         tracks,
         partial: false,
     }
+}
+
+/// Whether this source carries at least one of the release's tracks. A search on a common name ("April") also
+/// returns every other album called April: a folder holding none of the tracks is not a source of this release,
+/// so no report, plan or source limit counts it. Without a tracklist there is nothing to check a folder against,
+/// and every search result stays a source until Discogs says what the release is.
+pub fn holds_a_track(release: &Release, source: &Source) -> bool {
+    release.tracks.is_empty()
+        || tracks_held(&release.tracks, source)
+            .iter()
+            .any(Option::is_some)
 }
 
 /// A release search's folder is mapped by title; a track search's file is the track it was searched for.

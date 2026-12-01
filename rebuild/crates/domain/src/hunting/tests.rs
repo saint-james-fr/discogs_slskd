@@ -138,6 +138,48 @@ pub(crate) fn release_search_keeps_clean_sources_and_searches_uncovered_tracks()
 }
 
 #[test]
+fn a_release_search_keeps_no_folder_that_holds_none_of_the_tracks() {
+    // A search on a common word ("April") comes back with every other album that shares it: April Wine holds none
+    // of this release's tracks, so it is not a source and the count of found sources must not include it.
+    let release = hunting(&["A1", "A2"]).build().unwrap();
+    let junk = source(
+        "april-wine",
+        "Music\\April Wine\\Power Play",
+        vec![
+            flac("Music\\April Wine\\Power Play", "Power Play"),
+            flac("Music\\April Wine\\Power Play", "Sign Of The Gypsy Queen"),
+        ],
+    );
+    let input = finished(
+        SearchTarget::Release,
+        "April If",
+        false,
+        vec![junk, album("good", &["Track A1"])],
+    );
+
+    let d = decide(&release, input, &now_ctx()).unwrap();
+
+    assert_eq!(peers(&d.release), ["good"]);
+    assert_eq!(d.release.last_search.map(|search| search.found), Some(1));
+    assert_eq!(
+        d.history,
+        [History::Searched {
+            track: None,
+            query: "April If".into(),
+            found: 1,
+            hidden: 0
+        }]
+    );
+    assert_eq!(
+        d.jobs,
+        [JobPayload::TrackSearch {
+            release: release.id,
+            track: "A2".into()
+        }]
+    );
+}
+
+#[test]
 fn a_release_search_after_a_failed_source_downloads_again_when_the_user_asked_for_it() {
     let mut release = hunting(&["A1", "A2"]).build().unwrap();
     release.download_requested_at = Some(Timestamp(500));

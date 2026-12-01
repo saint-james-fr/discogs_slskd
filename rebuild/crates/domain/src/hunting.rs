@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::input::{FinishedSearch, SearchTarget};
 use crate::release::{HuntState, Release, TrackHunt};
-use crate::search::{is_suspect, rank_sources};
+use crate::search::{holds_a_track, is_suspect, rank_sources};
 use crate::source::{FoundBy, LastSearch, QueryMemory, ShareKey, Source, share_key};
 use crate::values::{PeerName, Position, Timestamp};
 
@@ -76,7 +76,9 @@ pub(crate) fn search_finished(
             found_by: found_by.clone(),
             ..source.clone()
         };
-        if !fits_track(release, &source) {
+        // A folder that holds none of the release's tracks answers a different question than the one asked: it is
+        // not a source, and it is not "hidden" either — the count of found sources must not include it.
+        if !holds_a_track(release, &source) || !fits_track(release, &source) {
             continue;
         }
         if is_suspect(release, &source) {

@@ -784,10 +784,12 @@ pub(crate) fn a_download_with_nothing_missing_says_so() {
 
 #[test]
 pub(crate) fn a_folder_without_the_track_names_the_track() {
-    // A release search maps files to tracks by title; a folder that does not name track 1 covers nothing.
+    // A release search maps files to tracks by title. The folder is a source of the release (it holds track 2),
+    // but it holds no file for track 1, which is the one still missing.
     let mut release = release_with_source_on(
         ReleaseBuilder::new(ReleaseId(1))
-            .tracks(&["1"])
+            .tracks(&["1", "2"])
+            .unwanted("2")
             .build()
             .unwrap(),
     );

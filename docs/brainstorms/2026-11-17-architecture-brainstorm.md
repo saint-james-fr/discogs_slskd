@@ -184,7 +184,7 @@ The "what happens after X" logic lives **inside `decide`**, returned with the ne
 
 | Input | Decision (inside `decide`) |
 |-------|----------------------------|
-| `SearchFinished(results)` | Store sources. Rank per wanted track (acquisition rank, S2 filter, S7 reputation, P9 duplicate gate). If the release's "search → transfer" stage is on (P11) or the user asked: job `RequestTransfers`. Wanted tracks with no source: job `TrackSearch` now (P8). |
+| `SearchFinished(results)` | Store the results that hold at least one of the release's tracks; a folder that carries none of them is not a source (a search on a common name also returns other albums called that). Rank per wanted track (acquisition rank, S2 filter, S7 reputation, P9 duplicate gate). If the release's "search → transfer" stage is on (P11) or the user asked: job `RequestTransfers`. Wanted tracks with no source: job `TrackSearch` now (P8). |
 | `TransferObserved(Failed(reason))` | Mark source rejected; a `PeerSignal` (S7/S4b). Next source → job `RequestTransfers`. None left → track stays `Missing` with `next_try_at` on the backoff ladder; `needs_you` set if only below-floor sources exist. |
 | `TransferObserved(Completed)` | Job `FileTrack`. |
 | `FileFiled` / `FileChecked(failed)` | Track `Filed`, or source rejected and failover as above. |

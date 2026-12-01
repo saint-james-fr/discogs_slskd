@@ -25,8 +25,8 @@ pub use query::{
 };
 pub(crate) use rank::is_suspect;
 pub use rank::{
-    AssessedFile, RankRules, RankedSource, TierOrder, expected_file_count, is_contested,
-    is_incomplete, rank_sources,
+    AssessedFile, RankRules, RankedSource, TierOrder, expected_file_count, holds_a_track,
+    is_contested, is_incomplete, rank_sources,
 };
 pub use text::{fold, normalize_for_match, strip_discogs_suffix, without_discogs_numbers};
 pub use tracks::{cover_tracklist, library_stem, loose_track_key, track_key, verified_match};

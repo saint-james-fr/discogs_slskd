@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use domain::schedule::Weekday;
 use domain::{ReleaseStatus, Schedule};
-use dss_testkit::{FakePeer, World, release};
+use dss_testkit::{FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
 const TRACKS: [&str; 2] = ["Paper Girl", "Microscopic"];
+/// The same two tracks as Discogs lists them, so a peer sharing `TRACKS` really holds the release.
+const POSITIONS: [(&str, &str); 2] = [("A1", "Paper Girl"), ("B1", "Microscopic")];
 
 /// Scenarios start at 2026-01-01T00:00:00Z, a Thursday. A window from 01:00 to 08:00 is closed then.
 fn closed_now() -> Schedule {
@@ -19,7 +21,7 @@ fn closed_now() -> Schedule {
 fn a_closed_schedule_window_holds_back_everything_but_user_work() {
     let mut w = World::new();
     w.user().save_schedule(closed_now()).unwrap();
-    let id = w.sync(&release(1, "Broadcast - Tender Buttons", &TRACKS));
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
 
     // A background hunt (what the auto stages would ask for) waits for the window.
     w.user()
@@ -36,7 +38,7 @@ fn a_closed_schedule_window_holds_back_everything_but_user_work() {
     );
 
     // A release a job would search is held back; the user's own click is not.
-    let other = w.sync(&release(2, "Broadcast - Haha Sound", &TRACKS));
+    let other = w.sync(&release_tracks(2, "Broadcast - Haha Sound", &POSITIONS));
     w.user().hunt(other).unwrap();
     w.run_until_idle();
     assert_eq!(
@@ -53,7 +55,7 @@ fn schedule_window_respected() {
     w.user().save_schedule(closed_now()).unwrap();
     w.slskd()
         .add_peer(FakePeer::new("p").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(1, "Broadcast - Tender Buttons", &TRACKS));
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
 
     // Automatic hunts (auto stage) are non-user work, and wait outside the window.
     w.user()
@@ -95,7 +97,7 @@ fn no_schedule_means_automation_always_runs() {
     let mut w = World::new();
     w.slskd()
         .add_peer(FakePeer::new("p").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(1, "Broadcast - Tender Buttons", &TRACKS));
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
 
     w.user()
         .save_preferences(dss_core::settings::Preferences {
@@ -119,7 +121,7 @@ fn a_window_with_no_weekday_never_opens() {
     w.user().save_schedule(never).unwrap();
     w.slskd()
         .add_peer(FakePeer::new("p").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
-    let id = w.sync(&release(1, "Broadcast - Tender Buttons", &TRACKS));
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
 
     w.user()
         .save_preferences(dss_core::settings::Preferences {
