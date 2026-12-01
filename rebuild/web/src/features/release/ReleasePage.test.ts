@@ -47,8 +47,12 @@ it("says what a missing track's hunt and retry are doing, and offers Search now"
   await renderApp("/release/7");
 
   const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  // The pill is the state; the count and the wait sit under the track's name.
   const states = trackCells(tracklist).map((row) => row.state);
-  expect(states).toEqual(["Searched 2× · in 15 min", "Retry 2/5 · in 1 h", "Gave up after 5 tries"]);
+  expect(states).toEqual(["Hunting", "Retrying", "Gave up"]);
+  expect(within(tracklist).getByText(/Searched 2×, next in 15 min/)).toBeTruthy();
+  expect(within(tracklist).getByText(/Retry 2\/5, next in 1 h/)).toBeTruthy();
+  expect(within(tracklist).getByText(/Gave up after 5 tries/)).toBeTruthy();
   expect(within(tracklist).getAllByRole("button", { name: /Search now/ }).length).toBe(1);
 });
 

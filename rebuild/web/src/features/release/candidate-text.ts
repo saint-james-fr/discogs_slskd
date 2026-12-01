@@ -38,19 +38,13 @@ export const trackState = (
   // P8/10.2: what the hunt loop and the retry budget are actually doing. The source column already names the
   // peer, so the state stays short enough to fit its cell.
   if (track.retryAttempts !== null) {
-    if (track.nextRetryAt === null) {
-      return { label: `Gave up after ${String(track.retryAttempts)} tries`, tone: "bad" };
-    }
-    return {
-      label: `Retry ${String(track.retryAttempts)}/5 · ${whenLine(track.nextRetryAt)}`,
-      tone: "warn",
-    };
+    // The pill is the state; the count and the wait are the row's detail line, where they fit.
+    return track.nextRetryAt === null
+      ? { label: "Gave up", tone: "bad" }
+      : { label: "Retrying", tone: "warn" };
   }
   if (track.huntMisses !== null && track.nextSearchAt !== null) {
-    return {
-      label: `Searched ${String(track.huntMisses)}× · ${whenLine(track.nextSearchAt)}`,
-      tone: "info",
-    };
+    return { label: "Hunting", tone: "info" };
   }
   switch (availability) {
     case "below-floor":
@@ -64,6 +58,34 @@ export const trackState = (
       return unhandled;
     }
   }
+};
+
+/**
+ * What a waiting row knows besides its state: how many tries the hunt or the retry ladder has spent, and when the next
+ * one is due. It sits under the track's name — a pill is a word, not a sentence.
+ */
+export const trackDetail = (
+  track: TrackRow,
+  activeTransfers: readonly ActiveTransferDto[] = [],
+  now: number = Date.now(),
+): string | undefined => {
+  if (track.filed || !track.wanted) {
+    return undefined;
+  }
+  if (activeTransfers.some((active) => active.position === track.position)) {
+    return undefined;
+  }
+  if (track.retryAttempts !== null) {
+    if (track.nextRetryAt === null) {
+      const noun = track.retryAttempts === 1 ? "try" : "tries";
+      return `Gave up after ${String(track.retryAttempts)} ${noun}`;
+    }
+    return `Retry ${String(track.retryAttempts)}/5, next ${whenLine(track.nextRetryAt, now)}`;
+  }
+  if (track.huntMisses !== null && track.nextSearchAt !== null) {
+    return `Searched ${String(track.huntMisses)}×, next ${whenLine(track.nextSearchAt, now)}`;
+  }
+  return undefined;
 };
 
 /** "in 30 min", "in 3 h", "in 2 days": a wait said the way a person plans around it. */

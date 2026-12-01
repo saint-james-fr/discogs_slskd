@@ -16,7 +16,7 @@ import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 
-import { trackState } from "./candidate-text";
+import { trackDetail, trackState } from "./candidate-text";
 import { fileQuality } from "./file-quality";
 import { belowFloorPicks } from "./take-anyway";
 
@@ -152,6 +152,19 @@ const search = (position: string) => {
   });
 };
 
+/** The line under the name: how long it is, and what the hunt or the retry ladder is doing. */
+const subtitle = (track: TrackRow) => {
+  const parts: string[] = [];
+  if (track.durationSeconds !== null) {
+    parts.push(duration(track));
+  }
+  const detail = trackDetail(track, view.activeTransfers);
+  if (detail !== undefined) {
+    parts.push(detail);
+  }
+  return parts.join(" · ");
+};
+
 const duration = (track: TrackRow) => {
   if (track.durationSeconds === null) {
     return "—";
@@ -191,9 +204,7 @@ const duration = (track: TrackRow) => {
             <span class="position muted">{{ track.position }}</span>
             <span class="title" :title="track.title">
               <span class="name">{{ track.title }}</span>
-              <span v-if="track.durationSeconds !== null" class="duration muted small">{{
-                duration(track)
-              }}</span>
+              <span v-if="subtitle(track)" class="sub muted small">{{ subtitle(track) }}</span>
             </span>
             <button
               v-if="hasSources(index) && !track.filed && track.wanted"
@@ -328,11 +339,18 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+/* Name and detail share a line when they fit; the detail drops under the name when the column is narrow. */
 .title {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-sm);
+  gap: var(--space-2xs) var(--space-sm);
   min-width: 0;
+}
+
+.sub {
+  flex: none;
+  white-space: nowrap;
 }
 
 .name {
