@@ -4,6 +4,7 @@
 mod admin;
 mod args;
 mod auth;
+mod events;
 mod http;
 mod port;
 mod serve;

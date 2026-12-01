@@ -8,11 +8,13 @@
     reason = "the HTTP edge parses untyped command arguments, the way the IPC edge does"
 )]
 
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, middleware};
@@ -28,10 +30,14 @@ use dss_api::{Api, CommandError};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, HttpConnect};
 use dss_core::slskd::HttpSlskd;
+use futures_util::stream::{self, Stream, StreamExt as _};
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
 
 use crate::auth::{Auth, Login};
+use crate::events;
 
 /// The daemon's command surface: the same `Api` the desktop manages, with the real clients.
 pub(crate) type DaemonApi = Api<HttpDiscogs, EngineSlskd<HttpSlskd>, HttpConnect>;
@@ -41,13 +47,15 @@ pub(crate) type DaemonApi = Api<HttpDiscogs, EngineSlskd<HttpSlskd>, HttpConnect
 pub(crate) struct Ctx {
     pub(crate) api: Arc<DaemonApi>,
     pub(crate) auth: Arc<Auth>,
+    pub(crate) events: broadcast::Sender<Value>,
 }
 
 impl Ctx {
-    pub(crate) fn new(api: DaemonApi, auth: Arc<Auth>) -> Self {
+    pub(crate) fn new(api: DaemonApi, auth: Arc<Auth>, events: broadcast::Sender<Value>) -> Self {
         Self {
             api: Arc::new(api),
             auth,
+            events,
         }
     }
 }
@@ -113,7 +121,8 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
     let protected = generated_routes()
         .route("/api/get_app_info", post(app_info))
         .route("/api/lookup_soulseek", post(lookup))
-        .route("/api/logout", post(logout));
+        .route("/api/logout", post(logout))
+        .route("/events", get(events));
     axum::Router::new()
         .route("/healthz", get(healthz))
         .route("/login", post(login))
@@ -255,6 +264,24 @@ fn camel(snake: &str) -> String {
         }
     }
     out
+}
+
+/// The notice stream. Connects with "invalidate everything", then forwards each notice; a subscriber that falls
+/// behind is told to reset rather than being handed a gap.
+async fn events(State(ctx): State<Ctx>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let live = BroadcastStream::new(ctx.events.subscribe()).map(|received| {
+        let value = match received {
+            Ok(value) => value,
+            Err(_) => events::invalidate_all(),
+        };
+        Ok(Event::default().event("notice").data(value.to_string()))
+    });
+    let hello = stream::once(async {
+        Ok(Event::default()
+            .event("notice")
+            .data(events::invalidate_all().to_string()))
+    });
+    Sse::new(hello.chain(live)).keep_alive(KeepAlive::default())
 }
 
 /// Decodes a command body: an empty body is "no arguments", anything else must be JSON.

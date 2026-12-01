@@ -12,13 +12,14 @@ use dss_core::secrets::SecretStore;
 use dss_core::store::{Readers, Writer, open};
 use dss_core::{App, Executor};
 use dss_runtime::secrets::FileSecrets;
-use dss_runtime::{Paths, Posture, Sink};
+use dss_runtime::{Paths, Posture};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::args;
 use crate::auth::Auth;
+use crate::events::{self, BroadcastSink};
 use crate::http::{self, Ctx, DaemonApi};
 use crate::port::UncheckedPort;
 
@@ -62,7 +63,8 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         connect: HttpConnect,
         port: Arc::new(UncheckedPort),
     };
-    let router = http::router(Ctx::new(api, Arc::new(auth)));
+    let notices = events::channel();
+    let router = http::router(Ctx::new(api, Arc::new(auth), notices.clone()));
 
     let cancel = CancellationToken::new();
     // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode
@@ -75,7 +77,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     let tasks: Vec<dss_runtime::Task> = vec![
         Box::pin(dss_runtime::forward(
             app.clone(),
-            Arc::new(LogSink),
+            Arc::new(BroadcastSink::new(notices.clone())),
             cancel.clone(),
         )),
         Box::pin({
@@ -128,19 +130,6 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     }
     supervisor.await.context("joining the background tasks")?;
     Ok(())
-}
-
-/// The daemon's notice sink until the SSE hub arrives: a debug line, so `RUST_LOG=debug` shows the stream.
-struct LogSink;
-
-impl Sink for LogSink {
-    fn notice(&self, notice: dss_core::Notice) {
-        tracing::debug!(?notice, "notice");
-    }
-
-    fn lost(&self) {
-        warn!("the notice bridge lagged");
-    }
 }
 
 /// The state file the CLI reads to find a running daemon. It will hold the API token once auth lands, so it is
