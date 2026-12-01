@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Runs the fast suite. Quiet when green; on failure prints the step's last lines.
-#   scripts/check.sh all      every step (release / explicit commit gate)
-#   scripts/check.sh changed  scoped to paths touched since HEAD (local iteration)
-#   scripts/check.sh staged   scoped to staged paths (git pre-commit)
+# Usage: check.sh all | changed | staged
 set -uo pipefail
 
 # `dss-core` is its own dev-dependency with the `testing` feature, so Cargo holds two variants of it. Incremental

@@ -1,9 +1,8 @@
 # Git hooks (optional)
 
-Off by default. Enable locally:
-
 ```bash
-just hooks-on
+git config core.hooksPath .githooks   # on
+git config --local --unset-all core.hooksPath   # off
 ```
 
-Pre-commit runs **gitleaks** (if installed) and **`just check-staged`** (scoped to staged Rust/web paths — not the full gate). Disable with `just hooks-off`.
+Pre-commit: gitleaks (if installed) + `just check-staged`.

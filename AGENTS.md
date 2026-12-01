@@ -11,11 +11,9 @@ Design docs (read before a non-trivial change): `docs/brainstorms/2026-11-17-arc
 ## Commands
 
 ```bash
-just check-changed  # default while editing: touched crates + vitest --changed
-just check-staged   # scoped to staged files
-just check          # full gate — before push, release, or when you mean “everything”
-just hooks-on       # optional: enable .githooks (gitleaks + check-staged on commit)
-just hooks-off      # disable git hooks again
+just check-changed
+just check-staged
+just check
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # one test or a group, Rust and web
