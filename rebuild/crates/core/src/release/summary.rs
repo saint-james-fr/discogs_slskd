@@ -4,7 +4,8 @@ use crate::peers::{read_peer_filters, store_now};
 use domain::search::{RankedSource, SourceCheck, comparison_columns, is_contested, rank_sources};
 use domain::{
     Catalog, DEFAULT_QUEUE_WAIT_MS, DiscogsId, FoundBy, History, LastSearch, PeerName, Position,
-    QualityTier, ReleaseId, Rollup, Scope, Timestamp, Track, Transfer, TransferState, moves_on_at,
+    QualityTier, ReleaseId, Rollup, Scope, SourceFile, Timestamp, Track, Transfer, TransferState,
+    moves_on_at,
 };
 use rusqlite::{Connection, Row};
 
@@ -52,6 +53,8 @@ pub struct ReleaseDetail {
     pub tracks: Vec<Track>,
     /// In acquisition-rank order: the first is the one to take.
     pub candidates: Vec<Candidate>,
+    /// What the page's Download would queue: best file per wanted, missing track.
+    pub plan: domain::GapPlan,
     /// The best candidate is incomplete and another tier holds nearly as much (8.3).
     pub contested: bool,
     /// When contested, the candidates to compare side by side, as indexes into `candidates`; empty otherwise.
@@ -87,6 +90,10 @@ pub struct Candidate {
     pub files: u32,
     /// For each track of the release, whether this source holds it.
     pub covers: Vec<bool>,
+    /// For each track, the file this source would supply, or `None`. Aligned with `covers`.
+    pub tracks: Vec<Option<SourceFile>>,
+    /// Files in the folder that match no track of the release.
+    pub extras: u32,
     /// For each track, whether the file's own name is an exact title match rather than a fuzzy note.
     pub verified: Vec<bool>,
     pub below_floor: bool,
@@ -142,7 +149,11 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     )?)?;
     let now = store_now(conn)?;
     let peers = read_peer_filters(conn, now)?;
-    let ranked = rank_sources(&release, read_ranking(conn)?, &peers);
+    let ranking = read_ranking(conn)?;
+    let ranked = rank_sources(&release, ranking, &peers);
+    // The page's plan comes from the same ranking and file mapping as the candidate list, so the two cannot
+    // disagree about which peer supplies a track.
+    let plan = domain::plan_ranked(&release, &ranked, ranking, &peers);
     let contested = is_contested(&ranked, &release.tracks);
     let comparison = if contested {
         comparison_columns(&ranked)
@@ -179,6 +190,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         added_at: release.added_at,
         tracks: release.tracks,
         candidates,
+        plan,
         contested,
         comparison,
         last_search: release.last_search,
@@ -210,6 +222,12 @@ fn candidate(
     release: &domain::Release,
 ) -> Candidate {
     let source = ranked.source;
+    let tracks: Vec<Option<SourceFile>> = ranked
+        .tracks
+        .iter()
+        .map(|file| file.and_then(|index| source.files.get(index).cloned()))
+        .collect();
+    let matched = tracks.iter().flatten().count();
     Candidate {
         peer: source.peer.clone(),
         directory: source.directory.clone(),
@@ -219,6 +237,8 @@ fn candidate(
         flagged_files: ranked.verdict.flagged_files,
         files: u32::try_from(source.files.len()).unwrap_or(u32::MAX),
         covers: ranked.tracks.iter().map(Option::is_some).collect(),
+        tracks,
+        extras: u32::try_from(source.files.len().saturating_sub(matched)).unwrap_or(u32::MAX),
         verified: ranked
             .tracks
             .iter()

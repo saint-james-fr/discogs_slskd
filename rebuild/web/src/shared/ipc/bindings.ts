@@ -28,6 +28,8 @@ export const commands = {
 	downloadBest: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best", { releaseId }, options),
 	/**  Queue downloads for these positions from the best source. */
 	downloadTracks: (releaseId: number, positions: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("download_tracks", { releaseId, positions }, options),
+	/**  The page's Download: the exact files it showed. `whole_release` records that the user asked for the album. */
+	downloadPicks: (releaseId: number, picks: PickDto[], wholeRelease: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_picks", { releaseId, picks, wholeRelease }, options),
 	/**
 	 *  "Search now" on one missing track: its search runs whatever wait it had (P8). A user click, so it also
 	 *  bypasses the automation window.
@@ -105,10 +107,19 @@ export const commands = {
 	 */
 	getLive: (areas: string[], level: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LiveView>("get_live", { areas, level, limit }, options),
 	/**
-	 *  Writes the library report the page just built. Both files live beside the app's other output, never in the music
-	 *  tree, and the JSON is output only: nothing here reads it back.
+	 *  Writes the health report the page just built. The page builds both strings from the scan it is showing, so the
+	 *  report is what the user sees (including the rows a fix removed) rather than a second, staler scan.
 	 */
 	saveLibraryReport: (markdown: string, json: string, options?: InvokeOptions) => __TAURI_INVOKE<ReportPathsDto>("save_library_report", { markdown, json }, options),
+	/**  Every report on disk, newest first. */
+	listLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<ReportFileDto[]>("list_library_reports", undefined, options),
+	/**  Deletes every report, both kinds and both formats, and says how many runs that was. */
+	clearLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_library_reports", undefined, options),
+	/**
+	 *  Copies one report to where the user chose to save it. The source is built from the report's own id, which must
+	 *  parse as one of ours, so the page cannot aim this at a file outside the reports folder.
+	 */
+	saveReportCopy: (id: string, format: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_report_copy", { id, format, destination }, options),
 	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
@@ -153,6 +164,11 @@ export const commands = {
 	 *  pass touches thousands of files.
 	 */
 	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
+	/**
+	 *  Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
+	 *  `canceled: true`, so the page does not pretend a report exists.
+	 */
+	cancelCleanup: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_cleanup", undefined, options),
 	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
@@ -341,6 +357,10 @@ export type CandidateDto = {
 	files: number,
 	/**  For each track of the release, in tracklist order, whether this candidate holds it. */
 	covers: boolean[],
+	/**  For each track, the file this source would supply, or null. Aligned with `covers`. */
+	tracks: (SourceFileDto | null)[],
+	/**  Files in the folder that match no track of the release. */
+	extras: number,
 	/**  For each track, whether the file name is an exact title match rather than a fuzzy note. */
 	verified: boolean[],
 	belowFloor: boolean,
@@ -435,11 +455,15 @@ export type EnrichReportDto = {
 	releases: number,
 	tagChanges: number,
 	deletions: number,
-	/**  Where the markdown report landed; the page offers to open it. */
+	/**  Where the markdown report landed; the page lists it with the JSON beside it. */
 	reportPath: string,
+	/**  The same run as JSON, for a script or a model. */
+	jsonPath: string,
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
+	/**  The user stopped the pass before it read the library; nothing was written and no report exists. */
+	canceled: boolean,
 	failed: string[],
 };
 
@@ -631,6 +655,13 @@ export type LastSearchDto = {
 	found: number,
 };
 
+export type LeftOutDto = {
+	position: string,
+	why: LeftOutReasonDto,
+};
+
+export type LeftOutReasonDto = "no_source" | "below_floor";
+
 /**  What there is to bring over, as the page shows it. */
 export type LegacyStatusDto = {
 	found: boolean,
@@ -775,10 +806,26 @@ export type PaletteHitDto = { kind: "release"; release: number; artist: string; 
 /**  Why automation is not starting anything, as the page names it. */
 export type PausedDto = "both_stages_off" | "disk_full" | "volume_offline";
 
+/**  One track's chosen file, sent back by the page. The plan showed the file; this is the same pick. */
+export type PickDto = {
+	position: string,
+	peer: string,
+	remotePath: string,
+};
+
 export type PickedTrackDto = {
 	position: string,
 	title: string,
 	durationSeconds: number | null,
+};
+
+/**  The plan the release page shows and its Download queue carries out. */
+export type PlanDto = {
+	picks: TrackPickDto[],
+	/**  Wanted, missing tracks the plan leaves out, and why. */
+	leftOut: LeftOutDto[],
+	/**  Sum of the picked files' sizes, in bytes. */
+	totalBytes: number | null,
 };
 
 export type PortCheckDto = {
@@ -828,6 +875,8 @@ export type ReleaseView = {
 	tracks: TrackRow[],
 	/**  In acquisition-rank order: the first is the one to take. */
 	candidates: CandidateDto[],
+	/**  What the page's Download would queue: the best file for each wanted, missing track. */
+	plan: PlanDto,
 	/**  The best candidate misses tracks and another tier holds clearly more (8.3). */
 	contested: boolean,
 	/**  When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise. */
@@ -850,7 +899,21 @@ export type RepairDto = {
 	statuses: number,
 };
 
-/**  Where the two halves landed. The page shows them so the user knows what to open. */
+/**  One run's two files, as the Past reports list shows them. */
+export type ReportFileDto = {
+	/**  `<kind>-<ms>`: the file's stem, checked before the save command uses it. */
+	id: string,
+	/**  `cleanup` or `health`. */
+	kind: string,
+	/**  Milliseconds since the epoch, for the list's date. */
+	at: number | null,
+	markdown: string,
+	json: string,
+	markdownBytes: number,
+	jsonBytes: number,
+};
+
+/**  Where the two halves of one run landed. */
 export type ReportPathsDto = {
 	markdown: string,
 	json: string,
@@ -912,6 +975,19 @@ export type SortDto = "artist" | "artist_desc" | "title" | "title_desc" | "year"
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
 export type SourceCheckDto = "clean" | "unverified" | "suspect";
 
+/**  One file of a source, as the page shows it: what the peer says it is, not what the folder is called. */
+export type SourceFileDto = {
+	/**  The peer's full path; what a transfer asks for. */
+	path: string,
+	/**  Bytes. A number on the wire: the webview cannot carry a 64-bit integer. */
+	size: number | null,
+	extension: string,
+	bitRate: number | null,
+	bitDepth: number | null,
+	sampleRate: number | null,
+	lengthSecs: number | null,
+};
+
 export type StatisticsView = {
 	accounting: AccountingDto,
 	funnel: FunnelRow[],
@@ -969,6 +1045,15 @@ what: string;
 line: string } | { kind: "compacted"; 
 /**  Milliseconds since the Unix epoch. */
 at: number | null; attempts: number; line: string };
+
+export type TrackPickDto = {
+	position: string,
+	peer: string,
+	directory: string,
+	remotePath: string,
+	file: SourceFileDto,
+	verified: boolean,
+};
 
 export type TrackRow = {
 	position: string,
@@ -1051,6 +1136,7 @@ export type MockCommandHandlers = {
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
+    downloadPicks: (args: { releaseId: number; picks: PickDto[]; wholeRelease: boolean }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
@@ -1070,6 +1156,9 @@ export type MockCommandHandlers = {
     repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
     saveLibraryReport: (args: { markdown: string; json: string }) => ReportPathsDto | Promise<ReportPathsDto>,
+    listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
+    clearLibraryReports: () => number | Promise<number>,
+    saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
     writeDiagnostics: () => string | Promise<string>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
@@ -1081,6 +1170,7 @@ export type MockCommandHandlers = {
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
+    cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
@@ -1146,6 +1236,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
+            case "download_picks": return mockCommandHandler(mockHandlers.downloadPicks, "download_picks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);
@@ -1165,6 +1256,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
             case "save_library_report": return mockCommandHandler(mockHandlers.saveLibraryReport, "save_library_report", args);
+            case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
+            case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
+            case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
@@ -1176,6 +1270,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
+            case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);

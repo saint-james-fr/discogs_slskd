@@ -1,7 +1,7 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
 
 use dss_api::library::ListRequest;
-use dss_api::release::{HandlingRow, ReleaseView};
+use dss_api::release::{HandlingRow, PickDto, ReleaseView};
 use tauri::State;
 
 use super::CommandError;
@@ -77,6 +77,18 @@ pub(super) async fn download_tracks(
     positions: Vec<String>,
 ) -> Result<(), CommandError> {
     dss_api::release::download_tracks(&api, release_id, positions).await
+}
+
+/// The page's Download: the exact files it showed. `whole_release` records that the user asked for the album.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn download_picks(
+    api: State<'_, Api>,
+    release_id: u32,
+    picks: Vec<PickDto>,
+    whole_release: bool,
+) -> Result<(), CommandError> {
+    dss_api::release::download_picks(&api, release_id, picks, whole_release).await
 }
 
 /// "Search now" on one missing track: its search runs whatever wait it had (P8). A user click, so it also

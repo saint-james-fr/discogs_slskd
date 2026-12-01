@@ -323,7 +323,7 @@ impl User<'_> {
     ) -> Result<(), HandleError> {
         self.world.handle(
             release,
-            Input::QueueMix {
+            Input::DownloadPicks {
                 picks: picks
                     .iter()
                     .map(|(position, peer, path)| MixPick {
@@ -332,6 +332,7 @@ impl User<'_> {
                         remote_path: path.as_ref().to_owned(),
                     })
                     .collect(),
+                whole_release: false,
             },
             Origin::User,
         )

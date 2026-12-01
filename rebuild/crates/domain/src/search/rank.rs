@@ -124,6 +124,37 @@ impl RankedSource<'_> {
             .filter(|(index, _)| self.tracks.get(*index).is_some_and(Option::is_some))
             .count()
     }
+
+    /// The rank that decides which source to take **for one track**. Folder coverage and fullness answer "which
+    /// folder", not "which file": a partial FLAC can supply one track while the rest comes from a complete MP3.
+    /// Everything else keeps the order `rank_sources` uses, including suspect last.
+    pub(crate) fn track_order(&self, rules: RankRules, peers: &PeerFilters) -> TrackOrder {
+        TrackOrder {
+            non_sharer: peers.non_sharer.contains(&self.source.peer),
+            suspect: self.verdict.check == SourceCheck::Suspect,
+            tier: rules.tier_order.rank(self.tier),
+            check: self.verdict.check,
+            reputation: peers.reputation_tier(&self.source.peer),
+            match_score: Reverse(self.source.match_score),
+            upload_speed: Reverse(self.source.upload_speed),
+            no_free_slot: !self.source.free_slot,
+            queue_length: self.source.queue_length,
+        }
+    }
+}
+
+/// The Comparable part of [`RankedSource::track_order`], one field per rule in priority order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TrackOrder {
+    non_sharer: bool,
+    suspect: bool,
+    tier: usize,
+    check: SourceCheck,
+    reputation: u32,
+    match_score: Reverse<u16>,
+    upload_speed: Reverse<u64>,
+    no_free_slot: bool,
+    queue_length: u32,
 }
 
 /// Every source of the release, best first. Order: below the floor last, then suspect sources (none are kept

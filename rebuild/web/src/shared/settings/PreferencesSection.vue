@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import QualityBadge from "@/shared/QualityBadge.vue";
 import { commands, type PreferencesDto } from "@/shared/ipc";
-import { TIERS, tierLabel } from "@/shared/quality-tier";
+import { TIERS, qualityBand, tierLabel } from "@/shared/quality-tier";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
@@ -91,7 +92,11 @@ const autoTransfer = computed({
     >
       <ol class="tiers" aria-labelledby="tier-order-title" aria-describedby="tier-order-help">
         <li v-for="(tier, index) in preferences.tierOrder" :key="tier" class="tier">
-          <span class="tier-name">{{ tierLabel[tier] }}</span>
+          <span class="tier-name"
+            ><QualityBadge
+              :tier="tier"
+              :band="qualityBand(preferences.tierOrder, tier, preferences.qualityFloor)"
+          /></span>
           <UiIconButton
             icon="chevron-up"
             size="sm"

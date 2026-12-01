@@ -57,6 +57,12 @@
   --color-info-soft: light-dark(#edf1f8, #192132);
   --color-info-line: light-dark(#c6d2e7, #35486c);
 
+  /* Quality bands: a badge is green above the user's floor, yellow at it, orange below it. Orange is distinct from
+     both the ok green and the warn yellow, so the three read apart; the label still names the format. */
+  --color-quality-below: light-dark(#9a4b0f, #f6ad6b);
+  --color-quality-below-soft: light-dark(#fdf1e6, #2c1d12);
+  --color-quality-below-line: light-dark(#f2d2b8, #5c3a24);
+
   --color-focus: var(--color-accent);
   --color-focus-halo: color-mix(in srgb, var(--color-accent) 28%, transparent);
   --color-invalid-halo: color-mix(in srgb, var(--color-bad) 28%, transparent);

@@ -60,9 +60,13 @@ pub enum Input {
     DownloadTracks {
         positions: Vec<Position>,
     },
-    /// One track from each named peer (story 6.5). Paths must match the source on that peer.
-    QueueMix {
+    /// Download exactly these files: the release page's plan, a cherry-pick, or one source's folder. Paths must
+    /// match the source on that peer.
+    DownloadPicks {
         picks: Vec<MixPick>,
+        /// The user asked for the whole release, not a subset: if a source fails, a later search may hand the
+        /// release to another one without asking again.
+        whole_release: bool,
     },
     /// A transfer monitor observation or a job reporting slskd state.
     TransferObserved {

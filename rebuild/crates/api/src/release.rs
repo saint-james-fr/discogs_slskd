@@ -7,11 +7,11 @@ use domain::{
 };
 use dss_core::jobs::Origin;
 use dss_core::release::{self, ActiveTransfer, Candidate};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::library::{ListRequest, ReleaseRow, list_query, release_row};
-use crate::settings::{QualityTierDto, quality_tier_dto};
+use super::library::{ListRequest, ReleaseRow, list_query, release_row};
+use super::settings::{QualityTierDto, quality_tier_dto};
 use crate::{Api, CommandError};
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -28,6 +28,8 @@ pub struct ReleaseView {
     pub tracks: Vec<TrackRow>,
     /// In acquisition-rank order: the first is the one to take.
     pub candidates: Vec<CandidateDto>,
+    /// What the page's Download would queue: the best file for each wanted, missing track.
+    pub plan: PlanDto,
     /// The best candidate misses tracks and another tier holds clearly more (8.3).
     pub contested: bool,
     /// When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise.
@@ -108,6 +110,10 @@ pub struct CandidateDto {
     pub files: u32,
     /// For each track of the release, in tracklist order, whether this candidate holds it.
     pub covers: Vec<bool>,
+    /// For each track, the file this source would supply, or null. Aligned with `covers`.
+    pub tracks: Vec<Option<SourceFileDto>>,
+    /// Files in the folder that match no track of the release.
+    pub extras: u32,
     /// For each track, whether the file name is an exact title match rather than a fuzzy note.
     pub verified: Vec<bool>,
     pub below_floor: bool,
@@ -119,6 +125,76 @@ pub struct CandidateDto {
     /// Bytes per second, as the peer reports it (saturates at 4 GB/s).
     pub upload_speed: u32,
     pub queue_length: u32,
+}
+
+/// One track's chosen file, sent back by the page. The plan showed the file; this is the same pick.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PickDto {
+    pub position: String,
+    pub peer: String,
+    pub remote_path: String,
+}
+
+impl PickDto {
+    fn to_mix_pick(&self) -> domain::MixPick {
+        domain::MixPick {
+            position: Position(self.position.clone()),
+            peer: domain::PeerName(self.peer.clone()),
+            remote_path: self.remote_path.clone(),
+        }
+    }
+}
+
+/// One file of a source, as the page shows it: what the peer says it is, not what the folder is called.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceFileDto {
+    /// The peer's full path; what a transfer asks for.
+    pub path: String,
+    /// Bytes. A number on the wire: the webview cannot carry a 64-bit integer.
+    pub size: f64,
+    pub extension: String,
+    pub bit_rate: Option<u32>,
+    pub bit_depth: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub length_secs: Option<u32>,
+}
+
+/// The plan the release page shows and its Download queue carries out.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanDto {
+    pub picks: Vec<TrackPickDto>,
+    /// Wanted, missing tracks the plan leaves out, and why.
+    pub left_out: Vec<LeftOutDto>,
+    /// Sum of the picked files' sizes, in bytes.
+    pub total_bytes: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackPickDto {
+    pub position: String,
+    pub peer: String,
+    pub directory: String,
+    pub remote_path: String,
+    pub file: SourceFileDto,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOutDto {
+    pub position: String,
+    pub why: LeftOutReasonDto,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftOutReasonDto {
+    NoSource,
+    BelowFloor,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -230,6 +306,7 @@ pub async fn get_release<D, S, C>(
             .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
         tracks: detail.tracks.iter().map(track_row).collect(),
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
+        plan: plan_dto(&detail.plan),
         contested: detail.contested,
         comparison: detail
             .comparison
@@ -331,6 +408,26 @@ pub async fn download_tracks<D, S, C>(
                     .iter()
                     .map(|position| Position::from(position.as_str()))
                     .collect(),
+            },
+            Origin::User,
+        )
+        .await?)
+}
+
+/// The page's Download: the exact files it showed. `whole_release` records that the user asked for the album.
+pub async fn download_picks<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    picks: Vec<PickDto>,
+    whole_release: bool,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(
+            id,
+            Input::DownloadPicks {
+                picks: picks.iter().map(PickDto::to_mix_pick).collect(),
+                whole_release,
             },
             Origin::User,
         )
@@ -486,6 +583,55 @@ fn track_row(track: &Track) -> TrackRow {
     }
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a file or album larger than 2^53 bytes cannot exist"
+)]
+fn bytes_as_number(bytes: u64) -> f64 {
+    bytes as f64
+}
+
+fn source_file_dto(file: &domain::SourceFile) -> SourceFileDto {
+    SourceFileDto {
+        path: file.path.clone(),
+        size: bytes_as_number(file.size),
+        extension: file.extension.clone(),
+        bit_rate: file.bit_rate,
+        bit_depth: file.bit_depth,
+        sample_rate: file.sample_rate,
+        length_secs: file.length_secs,
+    }
+}
+
+fn plan_dto(plan: &domain::GapPlan) -> PlanDto {
+    PlanDto {
+        picks: plan
+            .picks
+            .iter()
+            .map(|pick| TrackPickDto {
+                position: pick.position.0.clone(),
+                peer: pick.peer.0.clone(),
+                directory: pick.directory.clone(),
+                remote_path: pick.remote_path.clone(),
+                file: source_file_dto(&pick.file),
+                verified: pick.verified,
+            })
+            .collect(),
+        left_out: plan
+            .left_out
+            .iter()
+            .map(|left| LeftOutDto {
+                position: left.position.0.clone(),
+                why: match left.reason {
+                    domain::LeftOutReason::NoSource => LeftOutReasonDto::NoSource,
+                    domain::LeftOutReason::BelowFloor => LeftOutReasonDto::BelowFloor,
+                },
+            })
+            .collect(),
+        total_bytes: bytes_as_number(plan.total_bytes),
+    }
+}
+
 fn candidate_dto(candidate: &Candidate) -> CandidateDto {
     CandidateDto {
         peer: candidate.peer.0.clone(),
@@ -506,6 +652,12 @@ fn candidate_dto(candidate: &Candidate) -> CandidateDto {
         files: candidate.files,
         queue_burns: candidate.queue_burns,
         covers: candidate.covers.clone(),
+        tracks: candidate
+            .tracks
+            .iter()
+            .map(|file| file.as_ref().map(source_file_dto))
+            .collect(),
+        extras: candidate.extras,
         verified: candidate.verified.clone(),
         below_floor: candidate.below_floor,
         partial: candidate.partial,

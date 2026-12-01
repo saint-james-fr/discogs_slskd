@@ -27,8 +27,8 @@ const requesting = (peer: string): ActiveTransferDto => ({
 it("names the transfer that is moving before an old retry state", () => {
   const exhausted = track({ retryAttempts: 7, nextRetryAt: null });
 
-  expect(trackState(exhausted, 0, [], [requesting("turkbro")])).toEqual({
-    label: "Requesting from turkbro",
+  expect(trackState(exhausted, "pick", [requesting("turkbro")])).toEqual({
+    label: "Requesting",
     tone: "info",
   });
 
@@ -38,15 +38,21 @@ it("names the transfer that is moving before an old retry state", () => {
     state: { kind: "in_progress", bytes: 1_000 },
     bytesPerSecond: 1_000,
   };
-  expect(trackState(exhausted, 0, [], [downloading])).toEqual({
-    label: "Downloading from rblammo",
+  expect(trackState(exhausted, "pick", [downloading])).toEqual({
+    label: "Downloading",
     tone: "accent",
   });
 });
 
 it("still says gave up when nothing is moving", () => {
-  expect(trackState(track({ retryAttempts: 7, nextRetryAt: null }), 0, [])).toEqual({
+  expect(trackState(track({ retryAttempts: 7, nextRetryAt: null }), "pick")).toEqual({
     label: "Gave up after 7 tries",
     tone: "bad",
   });
+});
+
+it("says what is available when a source exists and nothing is moving", () => {
+  expect(trackState(track(), "pick")).toEqual({ label: "Not in library", tone: "neutral" });
+  expect(trackState(track(), "below-floor")).toEqual({ label: "Below floor only", tone: "warn" });
+  expect(trackState(track(), "no-source")).toEqual({ label: "No source", tone: "warn" });
 });

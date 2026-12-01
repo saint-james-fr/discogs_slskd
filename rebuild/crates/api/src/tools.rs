@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
@@ -435,6 +436,12 @@ fn local_error(error: &LocalFileError) -> CommandError {
     }
 }
 
+/// Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
+/// `canceled: true`, so the page does not pretend a report exists.
+pub fn cancel_cleanup<D, S, C>(api: &Api<D, S, C>) {
+    api.app.cancel_cleanup();
+}
+
 /// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
 pub async fn repoint_preview<D, S, C>(
     app: &Api<D, S, C>,
@@ -551,19 +558,19 @@ pub struct EnrichReportDto {
     pub releases: u32,
     pub tag_changes: u32,
     pub deletions: u32,
-    /// Where the markdown report landed; the page offers to open it.
+    /// Where the markdown report landed; the page lists it with the JSON beside it.
     pub report_path: String,
+    /// The same run as JSON, for a script or a model.
+    pub json_path: String,
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
+    /// The user stopped the pass before it read the library; nothing was written and no report exists.
+    pub canceled: bool,
     pub failed: Vec<String>,
 }
 
 /// Where the dry-run report lives: beside the app's other output, not in the music tree and not in the repo.
-fn report_path(paths: &Paths) -> PathBuf {
-    paths.data_dir().join("library-cleanup-report.md")
-}
-
 /// Where deletions are logged: beside the rename log, append-only.
 /// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
 /// a playlist) can follow to find a file that moved.
@@ -585,28 +592,53 @@ pub async fn enrich_library<D, S, C>(
     app: &Api<D, S, C>,
     apply: bool,
 ) -> Result<EnrichReportDto, CommandError> {
-    let out = report_path(&app.paths);
     let tracks = app.read(filed_tracks).await?;
     let missing = app
         .read(dss_core::library::tools::missing_tracks_by_release)
         .await?;
 
     // The dry run's work — reading every file's tags and listing every folder — is blocking I/O.
+    let canceled = app.start_cleanup();
     let planned = tokio::task::spawn_blocking({
         let tracks = tracks.clone();
-        move || dss_core::library::report::build_report_from_disk(&StdLibraryFs, &tracks, &missing)
+        let canceled = Arc::clone(&canceled);
+        move || {
+            dss_core::library::report::build_report_from_disk(
+                &StdLibraryFs,
+                &tracks,
+                &missing,
+                || canceled.load(std::sync::atomic::Ordering::Relaxed),
+            )
+        }
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the library scan stopped: {error}"),
     })?;
 
+    // Stopped by the page: nothing was read to the end, so nothing is written and no report is claimed.
+    let Some(planned) = planned else {
+        return Ok(EnrichReportDto {
+            releases: 0,
+            tag_changes: 0,
+            deletions: 0,
+            report_path: String::new(),
+            json_path: String::new(),
+            tagged: 0,
+            deleted: 0,
+            canceled: true,
+            failed: Vec::new(),
+        });
+    };
+
+    // Both halves of one run share a timestamp: a script picks the JSON, a person reads the markdown beside it.
+    let at = app.clock().now().0;
     let markdown = planned.to_markdown();
-    tokio::fs::write(&out, &markdown)
-        .await
-        .map_err(|error| CommandError::Internal {
-            message: format!("writing {}: {error}", out.display()),
-        })?;
+    let json = serde_json::to_string_pretty(&planned).map_err(|error| CommandError::Internal {
+        message: format!("rendering the report as JSON: {error}"),
+    })?;
+    let written =
+        crate::report::write_report_pair(&app.paths, "cleanup", at, markdown, json).await?;
 
     let mut dto = EnrichReportDto {
         releases: u32::try_from(planned.releases.len()).unwrap_or(u32::MAX),
@@ -626,9 +658,11 @@ pub async fn enrich_library<D, S, C>(
                 .sum::<usize>(),
         )
         .unwrap_or(u32::MAX),
-        report_path: out.to_string_lossy().into_owned(),
+        report_path: written.markdown,
+        json_path: written.json,
         tagged: 0,
         deleted: 0,
+        canceled: false,
         failed: Vec::new(),
     };
     if !apply {

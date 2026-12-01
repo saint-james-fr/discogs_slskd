@@ -3,18 +3,88 @@
  * Library tools: the bulk pass over filed music, and nothing else. Two steps, in order — read, then apply — because
  * the second one writes tags and deletes copies, and the report is the only place those deletions are listed.
  */
-import { useMutation } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { computed, ref, watch } from "vue";
 
-import { commands, errorMessage } from "@/shared/ipc";
+import { commands, errorMessage, pickSavePath, type ReportFileDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
+const client = useQueryClient();
+
+const reports = useQuery({
+  queryKey: ["library-reports"] as const,
+  queryFn: () => commands.listLibraryReports(),
+});
+
 const enrich = useMutation({
   mutationFn: (apply: boolean) => commands.enrichLibrary(apply),
+  // A run writes a new pair, so the list below is stale the moment it lands.
+  onSuccess: () => {
+    void client.invalidateQueries({ queryKey: ["library-reports"] });
+  },
 });
+
+const clear = useMutation({
+  mutationFn: () => commands.clearLibraryReports(),
+  onSuccess: () => {
+    void client.invalidateQueries({ queryKey: ["library-reports"] });
+  },
+});
+
+const clearLine = computed(() =>
+  clear.data.value === undefined ? undefined : `Cleared ${plural(clear.data.value, "report", "reports")}.`,
+);
+
+const clearAll = () => {
+  const count = reports.data.value?.length ?? 0;
+  const confirmed = window.confirm(
+    `Delete ${plural(count, "report", "reports")}? Both files of every run are removed from the app's data folder.`,
+  );
+  if (confirmed) {
+    clear.mutate();
+  }
+};
+
+const saving = ref<string>();
+const saveLine = ref<string>();
+const saveError = ref<string>();
+
+const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
+  const destination = await pickSavePath(
+    format === "md" ? "Save the report as Markdown" : "Save the report as JSON",
+    format === "md" ? "library-report.md" : "library-report.json",
+  );
+  if (destination === undefined) {
+    return;
+  }
+  saving.value = `${report.id}-${format}`;
+  saveLine.value = undefined;
+  saveError.value = undefined;
+  try {
+    saveLine.value = `Saved to ${await commands.saveReportCopy(report.id, format, destination)}`;
+  } catch (error) {
+    saveError.value = errorMessage(error);
+  } finally {
+    saving.value = undefined;
+  }
+};
+
+/** "Dec 1, 01:15": the list never prints raw milliseconds. */
+const when = (at: number | null): string =>
+  at === null
+    ? "Unknown time"
+    : new Date(at).toLocaleString(undefined, {
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        month: "short",
+      });
+
+const bytes = (size: number): string =>
+  size < 1024 ? `${String(size)} B` : `${String(Math.round(size / 1024))} KB`;
 
 const plural = (count: number, one: string, many: string): string =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -26,6 +96,9 @@ const enrichLine = computed(() => {
   const result = enrich.data.value;
   if (result === undefined) {
     return undefined;
+  }
+  if (result.canceled) {
+    return "Stopped before the end. Nothing was written.";
   }
   if (result.tagged > 0 || result.deleted > 0) {
     return `Retagged ${plural(result.tagged, "file", "files")}, deleted ${plural(result.deleted, "copy", "copies")}, ${String(result.failed.length)} failed.`;
@@ -70,6 +143,23 @@ const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.val
 const runningLabel = computed(() =>
   enrich.variables.value === true ? "Applying the changes" : "Reading the library",
 );
+
+/** Stop is offered for the dry run only: once step 2 starts writing, a stop would leave the pass half-applied. */
+const stopping = ref(false);
+
+watch(
+  () => enrich.isPending.value,
+  (pending) => {
+    if (!pending) {
+      stopping.value = false;
+    }
+  },
+);
+
+const stop = () => {
+  stopping.value = true;
+  void commands.cancelCleanup();
+};
 </script>
 
 <template>
@@ -97,14 +187,19 @@ const runningLabel = computed(() =>
       <!-- One call that can take minutes over a share: say it is working, for how long, and that it is safe to wait. -->
       <UiSettingsRow v-if="enrich.isPending.value" layout="stacked">
         <UiProgress :label="runningLabel" />
-        <p class="path">
-          Tags and folders are read over the share, one by one. A big library takes a few minutes; nothing is
-          written to your music until the second step.
-        </p>
+        <div class="running">
+          <p class="path">
+            Tags and folders are read over the share, one by one. A big library takes a few minutes; nothing
+            is written to your music until the second step.
+          </p>
+          <UiButton v-if="enrich.variables.value === false" size="sm" :disabled="stopping" @click="stop">
+            {{ stopping ? "Stopping…" : "Stop" }}
+          </UiButton>
+        </div>
       </UiSettingsRow>
       <UiSettingsRow v-else-if="enrichLine" layout="stacked">
         <p class="status" role="status">{{ enrichLine }}</p>
-        <p class="path">Report: {{ enrich.data.value?.reportPath }}</p>
+        <p v-if="!enrich.data.value?.canceled" class="path">Report: {{ enrich.data.value?.reportPath }}</p>
       </UiSettingsRow>
 
       <UiSettingsRow
@@ -122,6 +217,53 @@ const runningLabel = computed(() =>
           {{ applyLabel }}
         </UiButton>
       </UiSettingsRow>
+    </UiSettingsGroup>
+
+    <UiSettingsGroup
+      title="Past reports"
+      title-id="reports-title"
+      description="Health checks and cleanup passes, one markdown and one JSON each, in the app's data folder. Read the markdown; hand the JSON to a script or a model."
+    >
+      <template #header>
+        <UiButton
+          v-if="(reports.data.value ?? []).length > 0"
+          size="sm"
+          :busy="clear.isPending.value"
+          @click="clearAll"
+        >
+          Clear all
+        </UiButton>
+      </template>
+
+      <UiSettingsRow v-if="reports.isPending.value" layout="stacked">
+        <p class="path">Reading the reports folder…</p>
+      </UiSettingsRow>
+      <UiSettingsRow v-else-if="(reports.data.value ?? []).length === 0" layout="stacked">
+        <p class="path">No reports yet. Write one above and it appears here, markdown and JSON.</p>
+      </UiSettingsRow>
+      <template v-else>
+        <UiSettingsRow
+          v-for="report in reports.data.value ?? []"
+          :key="report.id"
+          :label="`${report.kind === 'health' ? 'Health' : 'Cleanup'} · ${when(report.at)}`"
+          :description="`${bytes(report.markdownBytes)} markdown · ${bytes(report.jsonBytes)} JSON`"
+        >
+          <div class="report-actions">
+            <UiButton size="sm" :busy="saving === `${report.id}-md`" @click="saveOne(report, 'md')">
+              Markdown
+            </UiButton>
+            <UiButton size="sm" :busy="saving === `${report.id}-json`" @click="saveOne(report, 'json')">
+              JSON
+            </UiButton>
+          </div>
+        </UiSettingsRow>
+      </template>
+
+      <template v-if="clearLine || saveLine || saveError" #footer>
+        <p v-if="clearLine" class="status" role="status">{{ clearLine }}</p>
+        <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
+        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
+      </template>
     </UiSettingsGroup>
   </section>
 </template>
@@ -151,6 +293,20 @@ const runningLabel = computed(() =>
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.running {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
 }
 
 .path {

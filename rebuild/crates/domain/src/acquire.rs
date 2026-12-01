@@ -7,11 +7,61 @@ use std::collections::HashSet;
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
-use crate::peer::PeerSignal;
+use crate::peer::{PeerFilters, PeerSignal};
 use crate::release::{FailureReason, Release, TrackOutcome, Transfer, TransferState};
-use crate::search::{rank_sources, verified_match};
+use crate::search::{RankRules, rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, TransferId};
+
+/// Why a wanted, missing track has no source in the release page's plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftOutReason {
+    /// No ranked source holds a file for it.
+    NoSource,
+    /// Sources hold it, but every one of them is below the quality floor.
+    BelowFloor,
+}
+
+/// A wanted, missing track the plan leaves out, and why the page has to say so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    pub position: Position,
+    pub reason: LeftOutReason,
+}
+
+/// One track's pick as the page shows it: the peer, the file and whether the name is an exact match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanPick {
+    pub position: Position,
+    pub peer: PeerName,
+    pub directory: String,
+    pub remote_path: String,
+    pub file: SourceFile,
+    pub verified: bool,
+}
+
+impl PlanPick {
+    /// The input that queues this pick.
+    pub fn to_mix_pick(&self) -> MixPick {
+        MixPick {
+            position: self.position.clone(),
+            peer: self.peer.clone(),
+            remote_path: self.remote_path.clone(),
+        }
+    }
+}
+
+/// The release page's plan: the best file for each wanted, missing track, above the floor.
+///
+/// Per track, not per folder. `DownloadBest` prefers one source that covers everything; the page lets a partial
+/// FLAC supply the tracks it has while a complete MP3 supplies the rest, because that is what "best quality" means
+/// once the user is choosing a file rather than a folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GapPlan {
+    pub picks: Vec<PlanPick>,
+    pub left_out: Vec<LeftOut>,
+    pub total_bytes: u64,
+}
 
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
     release
@@ -112,6 +162,92 @@ pub(crate) fn download_tracks(
     queue_mix(release, &picks, ctx)
 }
 
+/// The page's Download: the exact files it showed. `whole_release` records that the user asked for the album, so
+/// a later search may hand the release to another source — the distinction `download_best` makes and a
+/// cherry-picked track deliberately does not.
+pub(crate) fn download_picks(
+    release: &Release,
+    picks: &[MixPick],
+    whole_release: bool,
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    let mut decision = queue_mix(release, picks, ctx)?;
+    if whole_release {
+        decision.release.download_requested_at = Some(ctx.now);
+    }
+    Ok(decision)
+}
+
+/// The release page's plan: what its Download will queue, computed from the ranking it already holds.
+///
+/// Per track, not per folder: the best tier each track can get, with the same suspicion and reputation rules as
+/// `rank_sources`. A track no source at or above the floor holds is left out with its reason.
+pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> GapPlan {
+    let ranked = rank_sources(release, rules, peers);
+    plan_ranked(release, &ranked, rules, peers)
+}
+
+/// The same plan over an already-ranked source list, so a page read ranks once.
+pub fn plan_ranked(
+    release: &Release,
+    ranked: &[crate::search::RankedSource<'_>],
+    rules: RankRules,
+    peers: &PeerFilters,
+) -> GapPlan {
+    let mut plan = GapPlan::default();
+    for (index, track) in release.tracks.iter().enumerate() {
+        if !track.wanted || track.outcome.is_filed() {
+            continue;
+        }
+        if release
+            .active_transfers_for(&track.position)
+            .next()
+            .is_some()
+        {
+            continue;
+        }
+        let best = ranked
+            .iter()
+            .filter(|source| !source.below_floor)
+            .filter(|source| source.tracks.get(index).is_some_and(Option::is_some))
+            .min_by_key(|source| source.track_order(rules, peers));
+        let Some(source) = best else {
+            let reason = if ranked
+                .iter()
+                .any(|source| source.tracks.get(index).is_some_and(Option::is_some))
+            {
+                LeftOutReason::BelowFloor
+            } else {
+                LeftOutReason::NoSource
+            };
+            plan.left_out.push(LeftOut {
+                position: track.position.clone(),
+                reason,
+            });
+            continue;
+        };
+        let Some(file) = file_at(release, source, &track.position) else {
+            continue;
+        };
+        plan.total_bytes += file.size;
+        plan.picks.push(PlanPick {
+            position: track.position.clone(),
+            peer: source.source.peer.clone(),
+            directory: source.source.directory.clone(),
+            remote_path: file.path.clone(),
+            file: file.clone(),
+            verified: verified_match(
+                &file.path,
+                &track.title,
+                Some(&release.catalog.artist),
+                file.length_secs,
+                track.duration,
+            ),
+        });
+    }
+    plan
+}
+
 /// The source for each wanted, missing track: one source when it covers them all, otherwise the best per track.
 ///
 /// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
@@ -165,25 +301,8 @@ fn best_picks(
         return Err(Rejected::BelowQualityFloor);
     }
 
-    let pick_from = |ranked: &crate::search::RankedSource<'_>, track: &Position| {
-        let file = file_at(release, ranked, track)?;
-        let row = release.track(track)?;
-        if verified_only
-            && !verified_match(
-                &file.path,
-                &row.title,
-                Some(&release.catalog.artist),
-                file.length_secs,
-                row.duration,
-            )
-        {
-            return None;
-        }
-        Some(MixPick {
-            position: track.clone(),
-            peer: ranked.source.peer.clone(),
-            remote_path: file.path.clone(),
-        })
+    let pick_from = |candidate: &crate::search::RankedSource<'_>, track: &Position| {
+        pick_for(release, candidate, track, verified_only).map(|(pick, _)| pick)
     };
 
     // Fewest peers first: the best source that holds every selected track wins the whole album, when every one of
@@ -231,6 +350,37 @@ fn file_at<'r>(
         .position(|row| &row.position == position)?;
     let file_index = ranked.tracks.get(index).copied().flatten()?;
     ranked.source.files.get(file_index)
+}
+
+/// The pick a source would supply for a track, with the peer's own size. `verified_only` is the automation's rule;
+/// the page shows the file, so it can take a fuzzy match and say so.
+fn pick_for(
+    release: &Release,
+    ranked: &crate::search::RankedSource<'_>,
+    position: &Position,
+    verified_only: bool,
+) -> Option<(MixPick, u64)> {
+    let file = file_at(release, ranked, position)?;
+    if verified_only {
+        let row = release.track(position)?;
+        if !verified_match(
+            &file.path,
+            &row.title,
+            Some(&release.catalog.artist),
+            file.length_secs,
+            row.duration,
+        ) {
+            return None;
+        }
+    }
+    Some((
+        MixPick {
+            position: position.clone(),
+            peer: ranked.source.peer.clone(),
+            remote_path: file.path.clone(),
+        },
+        file.size,
+    ))
 }
 
 /// Why nothing could be picked: a folder that does not hold the track, or a file the matcher does not trust.

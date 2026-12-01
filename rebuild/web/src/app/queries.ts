@@ -1,6 +1,8 @@
-import { QueryClient, queryOptions } from "@tanstack/vue-query";
+import { QueryClient, queryOptions, useQuery } from "@tanstack/vue-query";
+import { computed } from "vue";
 
-import { commands, type ListRequest } from "@/shared/ipc";
+import { commands, type ListRequest, type QualityTierDto } from "@/shared/ipc";
+import { TIERS, qualityBand, type QualityBand } from "@/shared/quality-tier";
 export const releaseKeys = {
   lists: () => ["releases", "list"] as const,
   list: (request: ListRequest) => ["releases", "list", request] as const,
@@ -12,6 +14,22 @@ export const settingsQuery = queryOptions({
   queryKey: ["settings"] as const,
   queryFn: () => commands.getSettings(),
 });
+
+/**
+ * The floor and the user's tier order, read once per page from the cached settings. Badge colors are relative to
+ * the floor, so every quality badge on a page must answer from the same order.
+ */
+export const useQualityBands = () => {
+  const settings = useQuery(settingsQuery);
+  const tierOrder = computed(() => settings.data.value?.preferences.tierOrder ?? TIERS);
+  return {
+    tierOrder,
+    bandFor: (tier: QualityTierDto): QualityBand => {
+      const preferences = settings.data.value?.preferences;
+      return qualityBand(preferences?.tierOrder ?? TIERS, tier, preferences?.qualityFloor ?? null);
+    },
+  };
+};
 
 /**
  * `engine_changed` is the only push this query gets, and it fires on a *change*. An engine that reached `ready` before

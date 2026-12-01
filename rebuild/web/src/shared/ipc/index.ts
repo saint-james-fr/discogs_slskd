@@ -23,6 +23,8 @@ export type {
   MatchDto,
   PaletteHitDto,
   PickedTrackDto,
+  PickDto,
+  PlanDto,
   ListRequest,
   LookupDto,
   AutoView,
@@ -33,6 +35,7 @@ export type {
   Notice,
   PreferencesDto,
   QualityTierDto,
+  ReportFileDto,
   ReleaseRow,
   ReleaseView,
   RunningDto,
@@ -41,13 +44,16 @@ export type {
   SettingsDto,
   SortDto,
   SourceCheckDto,
+  SourceFileDto,
   StatusDto,
   StoppedDto,
   SuggestionDto,
+  TimelineRowDto,
+  TrackPickDto,
   TrackRow,
   TransferStateDto,
 } from "./bindings";
-export { openInBrowser, pickFolder } from "./native";
+export { openInBrowser, pickFolder, pickSavePath } from "./native";
 
 /** What a failed command says, for showing next to the control that sent it. */
 export const errorMessage = (error: unknown): string => {

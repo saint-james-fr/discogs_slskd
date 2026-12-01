@@ -24,6 +24,7 @@ use dss_api::legacy::LegacyStatusDto;
 use dss_api::library::ListRequest;
 use dss_api::maintenance::AppInfoDto;
 use dss_api::manual::LookupDto;
+use dss_api::release::PickDto;
 use dss_api::settings::{AutoScopeDto, FoldersDto, PreferencesDto};
 use dss_api::tools::BatchRowDto;
 use dss_api::{Api, CommandError};
@@ -385,6 +386,12 @@ async fn lookup(
     Ok(Json(out))
 }
 
+/// The cleanup stop is synchronous: it flips a flag, so the running pass sees it at its next file.
+async fn cancel_cleanup(api: &DaemonApi) -> Result<(), CommandError> {
+    dss_api::tools::cancel_cleanup(api);
+    Ok(())
+}
+
 /// Two commands in `dss-api` are synchronous; the macro only calls `async` functions.
 async fn get_engine_status(api: &DaemonApi) -> Result<EngineStatusDto, CommandError> {
     Ok(dss_api::engine::get_engine_status(api))
@@ -461,6 +468,7 @@ commands! {
     "remove_release" => dss_api::release::remove_release, (release_id: u32),
     "download_best" => dss_api::release::download_best, (release_id: u32),
     "download_tracks" => dss_api::release::download_tracks, (release_id: u32, positions: Vec<String>),
+    "download_picks" => dss_api::release::download_picks, (release_id: u32, picks: Vec<PickDto>, whole_release: bool),
     "search_track_now" => dss_api::release::search_track_now, (release_id: u32, position: String),
     "cancel_transfers" => dss_api::release::cancel_transfers, (release_id: u32),
     "cancel_transfer" => dss_api::release::cancel_transfer, (release_id: u32, position: String),
@@ -470,6 +478,9 @@ commands! {
     "hunt_matching" => dss_api::release::hunt_matching, (request: ListRequest),
     "hunt_selected" => dss_api::release::hunt_selected, (release_ids: Vec<u32>),
     "save_library_report" => dss_api::report::save_library_report, (markdown: String, json: String),
+    "list_library_reports" => dss_api::report::list_library_reports, (),
+    "clear_library_reports" => dss_api::report::clear_library_reports, (),
+    "save_report_copy" => dss_api::report::save_report_copy, (id: String, format: String, destination: String),
     "get_settings" => dss_api::settings::get_settings, (),
     "save_folders" => dss_api::settings::save_folders, (folders: FoldersDto),
     "connect_discogs" => dss_api::settings::connect_discogs, (token: String),
@@ -490,4 +501,5 @@ commands! {
     "repoint_preview" => dss_api::tools::repoint_preview, (from: String),
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
     "enrich_library" => dss_api::tools::enrich_library, (apply: bool),
+    "cancel_cleanup" => cancel_cleanup, (),
 }

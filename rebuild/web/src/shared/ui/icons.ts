@@ -67,6 +67,8 @@ export const ICON_PATHS = {
   sort: ["M7 4v16", "M3 16l4 4 4-4", "M17 20V4", "M13 8l4-4 4 4"],
   // A select's own arrow pair, drawn in place of the browser's (the control is styled, the arrow should match).
   "chevron-up-down": ["M8 9l4-4 4 4", "M16 15l-4 4-4-4"],
+  // The pan grip: a horizontal double arrow. It is an affordance, not a button, so a reader can drag the matrix.
+  "move-horizontal": ["M3 12h18", "M7 8l-4 4 4 4", "M17 8l4 4-4 4"],
   help: [CIRCLE, "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"],
   chart: ["M3 20h18", "M7 16V10", "M12 16V6", "M17 16v-4"],
   // Full release: vinyl disc.

@@ -109,6 +109,18 @@ pub(super) async fn file_local_file(
     dss_api::tools::file_local_file(&api, release, position, path).await
 }
 
+/// Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
+/// `canceled: true`, so the page does not pretend a report exists.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Tauri command receives its state by value; this one only borrows it"
+)]
+#[tauri::command]
+#[specta::specta]
+pub(super) fn cancel_cleanup(api: State<'_, Api>) {
+    dss_api::tools::cancel_cleanup(&api);
+}
+
 /// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

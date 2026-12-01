@@ -128,7 +128,9 @@ fn table_test_for(input: &Input) -> fn() {
         Input::DownloadTracks { .. } => {
             crate::acquire::tests::cherry_pick_queues_only_the_positions_asked
         }
-        Input::QueueMix { .. } => crate::acquire::tests::mix_queues_tracks_from_two_peers,
+        Input::DownloadPicks { .. } => {
+            crate::acquire::tests::plan::download_picks_queues_the_files_and_marks_the_release
+        }
         Input::TransferObserved { .. } => crate::acquire::tests::a_completed_transfer_queues_filing,
         Input::TrackFiled { .. } => crate::acquire::tests::filing_marks_the_track,
         Input::LocalFileFiled { .. } => crate::acquire::tests::a_local_file_filing_marks_the_track,
@@ -177,12 +179,13 @@ fn every_input_variant_has_a_table_test() {
         Input::DownloadTracks {
             positions: vec!["1".into()],
         },
-        Input::QueueMix {
+        Input::DownloadPicks {
             picks: vec![crate::input::MixPick {
                 position: "1".into(),
                 peer: "keeper".into(),
                 remote_path: "Music\\Artist\\Album\\0 Track 1.flac".into(),
             }],
+            whole_release: false,
         },
         Input::TransferObserved {
             transfer: "1:1".into(),
