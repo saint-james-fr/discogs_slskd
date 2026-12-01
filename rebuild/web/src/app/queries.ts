@@ -1,4 +1,5 @@
 import { QueryClient, queryOptions, useQuery } from "@tanstack/vue-query";
+import { computed } from "vue";
 
 import { commands, type ListRequest, type QualityTierDto } from "@/shared/ipc";
 import { TIERS, qualityBand, type QualityBand } from "@/shared/quality-tier";
@@ -20,7 +21,9 @@ export const settingsQuery = queryOptions({
  */
 export const useQualityBands = () => {
   const settings = useQuery(settingsQuery);
+  const tierOrder = computed(() => settings.data.value?.preferences.tierOrder ?? TIERS);
   return {
+    tierOrder,
     bandFor: (tier: QualityTierDto): QualityBand => {
       const preferences = settings.data.value?.preferences;
       return qualityBand(preferences?.tierOrder ?? TIERS, tier, preferences?.qualityFloor ?? null);

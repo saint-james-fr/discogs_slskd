@@ -107,15 +107,16 @@ it("lists candidates best first, with what each holds and why one ranks low", as
 
   expect(within(pane).getByText("2 sources · 1 of 1 missing track")).toBeTruthy();
   expect(sourceRows(pane)).toHaveLength(2);
-  expect(peerNames(pane)).toEqual(["vinyl-keeper", "mp3-sharer"]);
-  expect(metaText(sourceRow(pane, 0))).toBe("1/2");
-  expect(badgeText(sourceRow(pane, 0))).toBe("FLAC");
-  expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes fit");
-  expect(metaText(sourceRow(pane, 1))).toBe("2/2");
-  expect(badgeText(sourceRow(pane, 1))).toBe("MP3 320");
-  expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes look transcoded");
+  // Coverage leads: mp3-sharer has both tracks, vinyl-keeper one; the plan's A2 pick is still ringed.
+  expect(peerNames(pane)).toEqual(["mp3-sharer", "vinyl-keeper"]);
+  expect(metaText(sourceRow(pane, 0))).toBe("2/2");
+  expect(badgeText(sourceRow(pane, 0))).toBe("MP3 320");
+  expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes look transcoded");
+  expect(metaText(sourceRow(pane, 1))).toBe("1/2");
+  expect(badgeText(sourceRow(pane, 1))).toBe("FLAC");
+  expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes fit");
 
-  // Best first: the plan's A2 pick is ringed, and every dot says whether that source has the file.
+  // The plan's A2 pick is ringed, and every dot says whether that source has the file.
   const chosen = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
   expect(chosen.classList.contains("has-file")).toBe(true);
   expect(chosen.classList.contains("chosen")).toBe(true);
@@ -191,15 +192,15 @@ it("compares a contested release's candidates side by side", async () => {
 
   expect(within(pane).getByText("3 sources · 0 of 3 missing tracks")).toBeTruthy();
   expect(sourceRows(pane)).toHaveLength(3);
-  expect(peerNames(pane)).toEqual(["vinyl-keeper", "flac-twin", "mp3-sharer"]);
-  expect(metaText(sourceRow(pane, 0))).toBe("2/3");
-  expect(badgeText(sourceRow(pane, 0))).toBe("FLAC");
+  expect(peerNames(pane)).toEqual(["mp3-sharer", "vinyl-keeper", "flac-twin"]);
+  expect(metaText(sourceRow(pane, 0))).toBe("3/3");
+  expect(badgeText(sourceRow(pane, 0))).toBe("MP3 320");
   expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes fit");
-  expect(metaText(sourceRow(pane, 1))).toBe("1/3");
+  expect(metaText(sourceRow(pane, 1))).toBe("2/3");
   expect(badgeText(sourceRow(pane, 1))).toBe("FLAC");
   expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes fit");
-  expect(metaText(sourceRow(pane, 2))).toBe("3/3");
-  expect(badgeText(sourceRow(pane, 2))).toBe("MP3 320");
+  expect(metaText(sourceRow(pane, 2))).toBe("1/3");
+  expect(badgeText(sourceRow(pane, 2))).toBe("FLAC");
   expect(sizeTitle(sourceRow(pane, 2))).toBe("Sizes fit");
 
   // Side by side is the rows now: has-file vs disabled, with no separate compare table.
@@ -282,7 +283,6 @@ it("queues a source folder's checked files without claiming the whole release", 
   await userEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(toggle.getAttribute("aria-label")).toMatch(/vinyl-keeper.*hide its files/);
-  expect(within(pane).getByRole("heading", { level: 3, name: "vinyl-keeper" })).toBeTruthy();
   expect(within(pane).getByRole("region", { name: "vinyl-keeper files" })).toBeTruthy();
   const includeA2 = within(pane).getByRole<HTMLInputElement>("checkbox", {
     name: "Include A2 from this source",
@@ -292,27 +292,15 @@ it("queues a source folder's checked files without claiming the whole release", 
   });
   expect(includeA2.checked).toBe(true);
   expect(includeB1.checked).toBe(true);
-  expect(within(pane).getByText("2 other files are not in this tracklist.")).toBeTruthy();
-  expect(within(pane).getByRole("button", { name: "Download all" })).toBeTruthy();
+  expect(within(pane).getByText("2 files not in the tracklist.")).toBeTruthy();
 
-  // Only Download N and Download all act on a folder; the old bulk controls are gone.
+  // Only Download N acts on a folder; the old bulk controls are gone.
   expect(within(pane).queryByRole("button", { name: /Select missing/ })).toBeNull();
   expect(within(pane).queryByRole("button", { name: /^Queue/ })).toBeNull();
   expect(within(pane).queryByRole("button", { name: /Hide folder/ })).toBeNull();
   expect(within(pane).queryByRole("button", { name: /Download this source/ })).toBeNull();
 
-  // Download all is one click even while every file is ticked: no select-all dance.
-  await userEvent.click(within(pane).getByRole("button", { name: "Download all" }));
-  expect(downloadPicks).toHaveBeenCalledWith({
-    releaseId: 7,
-    picks: [
-      { position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath },
-      { position: "B1", peer: "vinyl-keeper", remotePath: b1Pick.remotePath },
-    ],
-    wholeRelease: false,
-  });
-
-  downloadPicks.mockClear();
+  // Every file starts ticked: Download 2 is one click, no select-all dance.
   await userEvent.click(within(pane).getByRole("button", { name: "Download 2" }));
   expect(downloadPicks).toHaveBeenCalledWith({
     releaseId: 7,
@@ -327,13 +315,10 @@ it("queues a source folder's checked files without claiming the whole release", 
   await userEvent.click(includeB1);
   expect(includeB1.checked).toBe(false);
   expect(within(pane).getByRole("button", { name: "Download 1" })).toBeTruthy();
-  await userEvent.click(within(pane).getByRole("button", { name: "Download all" }));
+  await userEvent.click(within(pane).getByRole("button", { name: "Download 1" }));
   expect(downloadPicks).toHaveBeenCalledWith({
     releaseId: 7,
-    picks: [
-      { position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath },
-      { position: "B1", peer: "vinyl-keeper", remotePath: b1Pick.remotePath },
-    ],
+    picks: [{ position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath }],
     wholeRelease: false,
   });
 });

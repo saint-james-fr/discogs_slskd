@@ -207,6 +207,7 @@ const releaseView = (id: number): ReleaseView => {
     },
   );
   const mp3 = sourceOf("mp3-complete", "Music\\Broadcast\\Tender Buttons [mp3]", "mp3_320", ALL_TRACKS, {
+    belowFloor: true,
     check: "unverified",
     freeSlot: false,
     queueLength: 12,
@@ -261,6 +262,7 @@ const releaseView = (id: number): ReleaseView => {
     "Music\\Broadcast\\Tender Buttons [320]",
     "mp3_320",
     [2, 3, 4, 6, 7, 9, 10],
+    { belowFloor: true },
   );
   const digger = sourceOf("digger", "Music\\Broadcast\\Tender Buttons [dig]", "flac", [0, 5, 11, 19], {
     uploadSpeed: 800_000,

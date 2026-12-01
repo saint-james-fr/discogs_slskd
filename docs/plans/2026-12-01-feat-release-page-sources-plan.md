@@ -129,26 +129,27 @@ Columns: **pick · # · Track (title, duration) · Quality · Source · State ·
 
 A right drawer (44rem, full width under ~900px), opened from the strip, a track row, or a deep link.
 
-1. **Header:** `Sources · 3 · 12/12` and close.
-2. **Plan line:** `Best file per track, above your floor · 9 verified, 1 fuzzy match`, plus the composition
-   when it spans peers.
+1. **Header:** the summary itself is the title (`12 sources · 16 of 17 missing tracks`); close is an icon.
+2. **Legend:** four illustrated keys (pick / has / missing / below floor), no tutorial sentence. A horizontal pan
+   grip and the themed scrollbar carry the drag affordance without copy.
 3. **Source rows, one per source.** Many sources are a list that scrolls, not more columns. A sticky track
    strip across the top carries one small position per track; each source row has a chevron, the peer with its
    quality badge (the peer ellipsizes, the badge does not), a coverage count and a one-mark size check, then one dot
    per track.
-   - Dot: `●` file present, `○` no file, amber `○` below the floor. The plan's pick carries a ring, and the user's
+   - Dot: `●` file present, `○` no file, orange `○` below the floor. The plan's pick carries a ring, and the user's
      re-point a filled background.
    - Clicking a dot assigns that track to that source; clicking it again clears the override. The footer recomposes
      immediately.
    - The chevron opens the source's folder; there is no separate "Hide folder" control.
-   - The row's title carries the directory and availability; the folder header repeats them. The size check is one
-     icon (green check / gray question / orange alert) whose title says "Sizes fit", "Sizes not checked" or "Sizes
-     look transcoded".
-4. **Folder:** every file the source holds, aligned with the tracklist — position, file name, quality, size,
-   verified, size check, `in library` — with the missing ones ticked; filed and unticked tracks stay visible but
-   dimmed, so the folder reads as the source's own tracklist. Two actions, both always there: **Download all** (the
-   source's available files, no ticking needed) and **Download n** (the ticked subset). No "Select missing", no
-   "Queue". Files not matched to a track are summarised and not queueable.
+   - The row's title carries the directory and availability. The size check is one icon (green check / gray
+     question / orange alert) whose title says "Sizes fit", "Sizes not checked" or "Sizes look transcoded".
+   - Rows sort for browsing: coverage, then above-floor/formats in the user's order, then the size check. The
+     engine's acquisition rank still decides the plan; the chosen rings show it.
+4. **Folder:** every file the source holds, aligned with the tracklist — position, file name, quality badge, size,
+   one verification mark — with the available ones ticked and filed/unwanted ones dimmed. The header is only the
+   source's size check, missing count, size and **Download n**; every available file starts ticked, so one click
+   takes the folder. No source name, directory, `Download all`, "Select missing" or "Queue". Files not matched to a
+   track are summarised and not queueable.
 5. **Footer:** `Download 10 · 9 best, 1 chosen · 412 MB` with **Download** and **Reset to best**. Download sends
    every pick in the current composition (best + overrides) as one `DownloadPicks` command, so the engine cannot
    re-plan around what the user saw.
@@ -265,8 +266,8 @@ One command for every download on this page:
 download_picks(release_id, picks: Vec<PickDto>, whole_release: bool)
 ```
 
-- `PickDto = { position, peer, remote_path }`; the web builds it from the plan plus overrides, or from a
-  source's files for *Download all*.
+- `PickDto = { position, peer, remote_path }`; the web builds it from the plan plus overrides, or from the
+  ticked files of a source folder.
 - Maps to `Input::DownloadPicks { picks, whole_release }` (today's `QueueMix`, renamed and extended).
 - `queue_mix` already validates that the peer holds the path for the position, clears rejection for a manual
   retry, skips filed or already-transferring tracks, and rejects the rest with `SourceChanged`. Keep that.
@@ -304,7 +305,8 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 | P2 read model | `6b75e9d` | `ReleaseDetail.plan`, per-source files, IPC DTOs, scenario |
 | P3 page | `7d3d552` | header action + menu, strip, truthful tracklist, History |
 | P4 pane | this commit | source rows with a dot per track, chevron folder, overrides, legacy sheet removed |
-| P5 polish | this commit | transposed pane for many sources, pan + pinned source column, always-on Download all, audit screenshots at 20 tracks |
+| P5 polish | this commit | transposed pane for many sources, pan + pinned source column, audit screenshots at 20 tracks |
+| P6 polish | this commit | summary-led header + legend, pan grip, focus without a row tint, source sort, compact folder with one Download n |
 
 ### P1 — Domain: plan and picks
 
@@ -337,10 +339,11 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 
 ### P4 — Sources pane and cherry-pick
 
-- Drawer (focus in/return, Escape, no scrim), plan line, source rows with one dot per track, the chevron folder
-  with checkboxes, footer, *Download n* / *Download all*, *Reset to best*, *Take anyway*. Replace `SourcesPanel.vue`,
+- Drawer (focus in/return, Escape, no scrim), summary + legend, source rows with one dot per track, the chevron
+  folder with checkboxes, footer, *Download n*, *Reset to best*, *Take anyway*. Replace `SourcesPanel.vue`,
   `ComparisonView.vue` and `CandidatesTable.vue`.
-- `download_picks` IPC command, bindings, mock; `SourceChanged` handling.
+- `download_picks` IPC command, bindings, mock; `SourceChanged` handling. The folder's available files start
+  ticked so *Download n* is the only folder action.
 - Tests (vitest): clicking a cell changes the footer and the payload; reset restores the plan; whole-release
   flag on the primary only; Show folder tick-all sends the same composition; the pane opens focused on the
   row that was clicked.

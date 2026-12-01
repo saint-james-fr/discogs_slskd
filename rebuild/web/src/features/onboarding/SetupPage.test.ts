@@ -431,7 +431,7 @@ it("moves a format up the order candidates rank by", async () => {
     within(order)
       .getAllByRole("listitem")
       .map((item) => item.textContent.trim()),
-  ).toEqual(["WAV", "FLAC", "ALAC", "MP3 320", "MP3 < 320", "Any other format"]);
+  ).toEqual(["WAV", "FLAC", "ALAC", "MP3 320", "Low MP3", "Any other format"]);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move WAV up" }).disabled).toBe(true);
 
   await userEvent.click(screen.getByRole("button", { name: "Move FLAC up" }));

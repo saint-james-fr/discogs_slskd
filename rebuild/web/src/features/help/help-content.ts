@@ -146,7 +146,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "How are search results ranked?",
     paragraphs: [
       "darksoulseek ranks folders by Discogs track coverage first, then by your Format order. A folder that matches 8 of 8 tracks in MP3 320 beats a folder that only matches 1 track in FLAC.",
-      "When two sources cover the same tracks, your Format order (WAV, FLAC, ALAC, MP3 320, MP3 < 320, Any other format — customizable in Settings → Quality) breaks the tie.",
+      "When two sources cover the same tracks, your Format order (WAV, FLAC, ALAC, MP3 320, Low MP3, Any other format — customizable in Settings → Quality) breaks the tie.",
     ],
     links: [{ label: "Quality settings", to: { name: "settings", query: { section: "quality" } } }],
     keywords: "rank order flac wav mp3 alac coverage tier",

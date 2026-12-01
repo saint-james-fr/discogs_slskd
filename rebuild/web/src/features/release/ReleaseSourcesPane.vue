@@ -4,14 +4,14 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useQualityBands } from "@/app/queries";
 import QualityBadge from "@/shared/QualityBadge.vue";
 import type { CandidateDto, PickDto, ReleaseView, TrackPickDto } from "@/shared/ipc";
-import { tierLabel, tierOfFile } from "@/shared/quality-tier";
-import type { IconName } from "@/shared/ui/icons";
+import { tierLabel, tierOfFile, tierRank } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
-import UiPill from "@/shared/ui/UiPill.vue";
+import UiIconButton from "@/shared/ui/UiIconButton.vue";
 
 import { availability } from "./candidate-text";
+import { CHECK_ORDER, fileCheck, sizeMark } from "./source-marks";
 import { fileQuality } from "./file-quality";
 import type { SourceScope } from "./source-scope";
 
@@ -121,7 +121,7 @@ const transfers = computed(
   () => new Map(view.activeTransfers.map((transfer) => [transfer.position, transfer])),
 );
 
-const { bandFor } = useQualityBands();
+const { bandFor, tierOrder } = useQualityBands();
 
 const missing = computed(() => view.tracks.filter((track) => track.wanted && !track.filed));
 const wantedTotal = computed(() => view.tracks.filter((track) => track.wanted).length);
@@ -266,30 +266,32 @@ const reset = () => {
   overrides.value = new Map();
 };
 
-/** The size check as one mark: green check, gray "not checked", orange alert; the label carries the words. */
-type SizeMark = { icon: IconName; tone: "ok" | "muted" | "below"; label: string };
-
-const sizeMark = (candidate: CandidateDto): SizeMark => {
-  switch (candidate.check) {
-    case "clean":
-      return { icon: "check", tone: "ok", label: "Sizes fit" };
-    case "unverified":
-      return { icon: "help", tone: "muted", label: "Sizes not checked" };
-    case "suspect":
-      return {
-        icon: "alert",
-        tone: "below",
-        label: "Sizes look transcoded",
-      };
-    default: {
-      const unhandled: never = candidate.check;
-      return unhandled;
-    }
-  }
-};
-
 const coverage = (candidate: CandidateDto) =>
   view.tracks.filter((track, index) => track.wanted && cellFile(candidate, index) !== null).length;
+
+/**
+ * The list is for browsing, so it leads with the complete tracklist: coverage, then above-floor sources, then the
+ * user's format order, then the size check. The server's acquisition rank still decides what "best" means; the
+ * chosen rings show that plan, not this order.
+ */
+const orderedCandidates = computed(() => {
+  const order = tierOrder.value;
+  return [...view.candidates].sort((a, b) => {
+    const byCoverage = coverage(b) - coverage(a);
+    if (byCoverage !== 0) {
+      return byCoverage;
+    }
+    const byFloor = Number(a.belowFloor) - Number(b.belowFloor);
+    if (byFloor !== 0) {
+      return byFloor;
+    }
+    const byTier = tierRank(order, a.tier) - tierRank(order, b.tier);
+    if (byTier !== 0) {
+      return byTier;
+    }
+    return CHECK_ORDER[a.check] - CHECK_ORDER[b.check];
+  });
+});
 
 /** One line for the toggle's name: the visual row says the same things, but its pieces are separate elements. */
 const sourceLabel = (candidate: CandidateDto) =>
@@ -341,13 +343,6 @@ const downloadSelection = (candidate: CandidateDto) => {
   }
 };
 
-const downloadWholeSource = (candidate: CandidateDto) => {
-  const picks = available(candidate).map((row) => row.pick);
-  if (picks.length > 0) {
-    emit("download", picks, picks.length === missing.value.length);
-  }
-};
-
 const toggleSource = (candidate: CandidateDto) => {
   if (expandedKey.value === keyOf(candidate)) {
     expandedKey.value = null;
@@ -387,21 +382,19 @@ const folderBytes = (candidate: CandidateDto) =>
       @keydown.esc.stop="emit('close')"
     >
       <header class="pane-head">
-        <div>
-          <h2>Sources</h2>
-          <p class="summary">{{ summaryLine }}</p>
-        </div>
-        <UiButton variant="plain" size="sm" icon="x" @click="emit('close')">Close sources</UiButton>
+        <h2 class="summary">{{ summaryLine }}</h2>
+        <UiIconButton icon="x" label="Close sources" @click="emit('close')" />
       </header>
 
-      <p class="plan-line">
-        Best file per track, above your floor. A dot chooses that track's source; a ring marks the pick, and
-        an amber dot is below your floor.
+      <p class="legend">
+        <span class="legend-item"><span class="legend-dot pick" aria-hidden="true" />Pick</span>
+        <span class="legend-item"><span class="legend-dot has" aria-hidden="true" />Has</span>
+        <span class="legend-item"><span class="legend-dot missing" aria-hidden="true" />Missing</span>
+        <span class="legend-item"><span class="legend-dot floor" aria-hidden="true" />Below floor</span>
+        <span v-if="view.tracks.length > 12" class="pan-grip" title="Drag or scroll the track list sideways">
+          <UiIcon name="move-horizontal" size="sm" />
+        </span>
       </p>
-      <p v-if="view.tracks.length > 12" class="pan-hint muted small">
-        Drag the track strip sideways, or scroll, to see the rest of the tracks.
-      </p>
-
       <div
         ref="scroller"
         class="sources-scroll"
@@ -424,13 +417,8 @@ const folderBytes = (candidate: CandidateDto) =>
           </span>
         </div>
 
-        <template v-for="candidate in view.candidates" :key="keyOf(candidate)">
-          <div
-            class="source-row"
-            :style="gridStyle"
-            :data-expanded="expandedKey === keyOf(candidate)"
-            :data-below-floor="candidate.belowFloor"
-          >
+        <template v-for="candidate in orderedCandidates" :key="keyOf(candidate)">
+          <div class="source-row" :style="gridStyle">
             <button
               class="source-toggle"
               :aria-expanded="expandedKey === keyOf(candidate)"
@@ -443,7 +431,11 @@ const folderBytes = (candidate: CandidateDto) =>
               </span>
               <span class="identity">
                 <span class="name-line">
-                  <span class="peer" :class="{ 'burned-peer': candidate.queueBurns > 0 }">
+                  <span
+                    class="peer"
+                    :class="{ 'burned-peer': candidate.queueBurns > 0 }"
+                    :title="candidate.peer"
+                  >
                     {{ candidate.peer }}
                   </span>
                   <QualityBadge :tier="candidate.tier" :band="bandFor(candidate.tier)" />
@@ -451,7 +443,7 @@ const folderBytes = (candidate: CandidateDto) =>
                 <span class="meta">
                   <span class="coverage">{{ coverage(candidate) }}/{{ wantedTotal }}</span>
                   <span
-                    class="size-mark"
+                    class="mark size-mark"
                     :data-tone="sizeMark(candidate).tone"
                     :title="sizeMark(candidate).label"
                   >
@@ -491,33 +483,26 @@ const folderBytes = (candidate: CandidateDto) =>
             :aria-label="`${candidate.peer} files`"
           >
             <header class="folder-head">
-              <div class="folder-title">
-                <h3>{{ candidate.peer }}</h3>
-                <p class="muted small">
-                  {{ availability(candidate) }} · {{ available(candidate).length }} missing ·
-                  {{ sizeLine(folderBytes(candidate)) }}
-                </p>
-                <p class="muted small directory">{{ candidate.directory }}</p>
-              </div>
-              <div class="folder-actions">
-                <UiButton
-                  variant="plain"
-                  size="sm"
-                  :disabled="available(candidate).length === 0"
-                  @click="downloadWholeSource(candidate)"
+              <p class="folder-meta">
+                <span
+                  class="mark size-mark"
+                  :data-tone="sizeMark(candidate).tone"
+                  :title="sizeMark(candidate).label"
                 >
-                  Download all
-                </UiButton>
-                <UiButton
-                  variant="primary"
-                  size="sm"
-                  icon="download"
-                  :disabled="selectedPicks(candidate).length === 0"
-                  @click="downloadSelection(candidate)"
-                >
-                  Download {{ selectedPicks(candidate).length }}
-                </UiButton>
-              </div>
+                  <UiIcon :name="sizeMark(candidate).icon" size="sm" :label="sizeMark(candidate).label" />
+                </span>
+                <span>{{ available(candidate).length }} missing</span>
+                <span>{{ sizeLine(folderBytes(candidate)) }}</span>
+              </p>
+              <UiButton
+                variant="primary"
+                size="sm"
+                icon="download"
+                :disabled="selectedPicks(candidate).length === 0"
+                @click="downloadSelection(candidate)"
+              >
+                Download {{ selectedPicks(candidate).length }}
+              </UiButton>
             </header>
             <ul class="files">
               <li v-for="row in folderRows" :key="row.file.path" :data-dim="!rowEnabled(row.track)">
@@ -536,15 +521,22 @@ const folderBytes = (candidate: CandidateDto) =>
                   :band="bandFor(tierOfFile(row.file))"
                 />
                 <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
-                <UiPill v-if="row.track.filed" tone="ok">In library</UiPill>
-                <UiPill v-else-if="!row.track.wanted" tone="neutral">Not wanted</UiPill>
-                <UiPill v-else-if="!candidate.verified[row.index]" tone="warn">Fuzzy match</UiPill>
-                <UiPill v-else tone="ok">Verified</UiPill>
+                <span
+                  class="mark file-check"
+                  :data-tone="fileCheck(candidate, row).tone"
+                  :title="fileCheck(candidate, row).label"
+                >
+                  <UiIcon
+                    :name="fileCheck(candidate, row).icon"
+                    size="sm"
+                    :label="fileCheck(candidate, row).label"
+                  />
+                </span>
               </li>
             </ul>
             <p v-if="candidate.extras > 0" class="muted small">
               {{ candidate.extras }}
-              {{ candidate.extras === 1 ? "other file is" : "other files are" }} not in this tracklist.
+              {{ candidate.extras === 1 ? "file" : "files" }} not in the tracklist.
             </p>
           </section>
         </template>
@@ -590,23 +582,69 @@ const folderBytes = (candidate: CandidateDto) =>
 
 .pane-head {
   display: flex;
-  align-items: start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
 }
 
-.pane-head h2 {
+.summary {
   margin: 0;
-  font-size: var(--font-size-title-2);
-  line-height: var(--line-height-title-2);
+  color: var(--color-fg);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body);
 }
 
-.summary,
-.plan-line,
 .footer-line {
   margin: 0;
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
+}
+
+/* A legend is the affordance now: the symbols, four short words, no tutorial paragraph. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.pan-grip {
+  display: inline-flex;
+  margin-inline-start: auto;
+  color: var(--color-fg-3);
+}
+
+.legend-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border: var(--border-hairline) solid var(--color-hairline-strong);
+  border-radius: var(--radius-pill);
+}
+
+.legend-dot.has {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+}
+
+.legend-dot.pick {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+}
+
+.legend-dot.floor {
+  border-color: var(--color-quality-below);
 }
 
 .sources-scroll {
@@ -616,16 +654,33 @@ const folderBytes = (candidate: CandidateDto) =>
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-color: var(--color-hairline-strong) transparent;
+  scrollbar-width: thin;
   cursor: grab;
+}
+
+/* Keep the pan affordance visible instead of explaining the gesture: theme the scrollbar, no hint sentence. */
+.sources-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.sources-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sources-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-pill);
+  background: var(--color-hairline-strong);
+}
+
+.sources-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--color-fg-3);
 }
 
 .sources-scroll[data-dragging="true"] {
   cursor: grabbing;
   user-select: none;
-}
-
-.pan-hint {
-  margin: 0;
 }
 
 /* The track strip stays at the top while the source rows scroll under it. */
@@ -679,10 +734,6 @@ const folderBytes = (candidate: CandidateDto) =>
   border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
-.source-row[data-expanded="true"] {
-  background-color: var(--color-panel-2);
-}
-
 .source-toggle {
   position: sticky;
   z-index: var(--sticky-layer);
@@ -699,10 +750,6 @@ const folderBytes = (candidate: CandidateDto) =>
   font: inherit;
   text-align: start;
   cursor: pointer;
-}
-
-.source-row[data-expanded="true"] .source-toggle {
-  background-color: var(--color-panel-2);
 }
 
 /* The chevron turns rather than swapping glyphs: one state, one continuous motion. */
@@ -737,6 +784,12 @@ const folderBytes = (candidate: CandidateDto) =>
   white-space: nowrap;
 }
 
+/* The open source is the bold name and the turned chevron; the folder below is the body. No row tint, so panning
+   the matrix cannot leave a half-drawn highlight behind. */
+.source-toggle[aria-expanded="true"] .peer {
+  font-weight: var(--font-weight-semibold);
+}
+
 .burned-peer {
   color: var(--color-warn);
 }
@@ -754,20 +807,20 @@ const folderBytes = (candidate: CandidateDto) =>
   font-variant-numeric: tabular-nums;
 }
 
-.size-mark {
+.mark {
   display: inline-flex;
   align-items: center;
 }
 
-.size-mark[data-tone="ok"] {
+.mark[data-tone="ok"] {
   color: var(--color-ok);
 }
 
-.size-mark[data-tone="muted"] {
+.mark[data-tone="muted"] {
   color: var(--color-fg-3);
 }
 
-.size-mark[data-tone="below"] {
+.mark[data-tone="below"] {
   color: var(--color-quality-below);
 }
 
@@ -818,7 +871,7 @@ const folderBytes = (candidate: CandidateDto) =>
 }
 
 .below-floor .dot {
-  border-color: var(--color-warn);
+  border-color: var(--color-quality-below);
   background-color: transparent;
 }
 
@@ -848,9 +901,9 @@ const folderBytes = (candidate: CandidateDto) =>
   inset-inline-start: 0;
   width: 100%;
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
   margin-block: var(--space-xs) var(--space-md);
-  padding: var(--space-md);
+  padding: var(--space-sm);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background-color: var(--color-panel-2);
@@ -858,47 +911,27 @@ const folderBytes = (candidate: CandidateDto) =>
 
 .folder-head {
   display: flex;
-  align-items: start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
 }
 
-.folder-title {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.folder-title h3 {
-  margin: 0;
-  font-size: var(--font-size-title-3);
-  line-height: var(--line-height-title-3);
-}
-
-.folder-title p {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.directory {
-  color: var(--color-fg-3);
-}
-
-.folder-actions {
+.folder-meta {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
 }
 
 .files {
   display: grid;
-  gap: var(--space-2xs);
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+  font-size: var(--font-size-callout);
 }
 
 .files li[data-dim="true"] {
@@ -907,15 +940,16 @@ const folderBytes = (candidate: CandidateDto) =>
 
 .files li {
   display: grid;
-  grid-template-columns: var(--size-icon-md) 3rem minmax(0, 1fr) 6rem 4rem auto;
+  grid-template-columns: var(--size-icon-md) 2.5rem minmax(0, 1fr) 6rem 4rem auto;
   align-items: center;
   gap: var(--space-sm);
-  padding-block: var(--space-2xs);
+  min-height: var(--size-row-compact);
   border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
 .file-name {
   overflow: hidden;
+  font-size: var(--font-size-callout);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
