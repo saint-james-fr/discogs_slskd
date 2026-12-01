@@ -474,6 +474,7 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | Rotated log file beside the store (`/data/darksoulseek.log`) | `6bcdce3` | done |
 | `--trust-proxy-cidr`: `Secure` only from a proxy the deployment names | `7a3133b` | done |
 | Deployment guide (`deploy/README.md`) | `3dac04a` | done |
+| Base update merged (`migrate_to_rust` @ `77a38b1`): release plan/source picks, reports folder, cleanup stop | `8f779ec` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
