@@ -169,8 +169,10 @@ pub fn rank_sources<'a>(
         .iter()
         .filter(|source| source.rejected_at.is_none())
         .filter(|source| !peers.offline_skipped.contains(&source.peer))
-        .filter(|source| holds_a_track(release, source))
         .map(|source| assess(release, source, rules))
+        // `assess` already mapped the folder onto the tracklist: a folder that carries none of the tracks is not a
+        // source of this release (a search on a common name also returns other albums called that).
+        .filter(|ranked| holds_a_track_in(release, &ranked.tracks))
         .collect();
 
     let mut fullest: HashMap<QualityTier, usize> = HashMap::new();
@@ -316,15 +318,18 @@ fn assess<'a>(release: &Release, source: &'a Source, rules: RankRules) -> Ranked
     }
 }
 
-/// Whether this source carries at least one of the release's tracks. A search on a common name ("April") also
-/// returns every other album called April: a folder holding none of the tracks is not a source of this release,
-/// so no report, plan or source limit counts it. Without a tracklist there is nothing to check a folder against,
-/// and every search result stays a source until Discogs says what the release is.
-pub fn holds_a_track(release: &Release, source: &Source) -> bool {
-    release.tracks.is_empty()
-        || tracks_held(&release.tracks, source)
-            .iter()
-            .any(Option::is_some)
+/// Whether this source carries at least one of the release's tracks, mapping its files now. See
+/// [`holds_a_track_in`].
+pub(crate) fn holds_a_track(release: &Release, source: &Source) -> bool {
+    holds_a_track_in(release, &tracks_held(&release.tracks, source))
+}
+
+/// Whether a source holding the files at these track indices carries at least one track of the release. A search
+/// on a common name ("April") also returns every other album called April: a folder holding none of the tracks is
+/// not a source of this release, so no report, plan or source limit counts it. Without a tracklist there is
+/// nothing to check a folder against, and every search result stays a source until Discogs says what the release is.
+fn holds_a_track_in(release: &Release, held: &[Option<usize>]) -> bool {
+    release.tracks.is_empty() || held.iter().any(Option::is_some)
 }
 
 /// A release search's folder is mapped by title; a track search's file is the track it was searched for.

@@ -85,6 +85,13 @@ fn peers(release: &Release) -> Vec<&str> {
 #[test]
 pub(crate) fn release_search_keeps_clean_sources_and_searches_uncovered_tracks() {
     let release = hunting(&["A1", "A2", "A3"]).build().unwrap();
+    // A search on a common word ("April") comes back with every other album that shares it: April Wine holds none
+    // of this release's tracks, so it is not a source and it is not "hidden" either — found stays 1.
+    let junk = source(
+        "april-wine",
+        "Music\\April Wine\\Power Play",
+        vec![flac("Music\\April Wine\\Power Play", "Power Play")],
+    );
     let fake = source(
         "fake",
         "Music\\fake",
@@ -98,7 +105,7 @@ pub(crate) fn release_search_keeps_clean_sources_and_searches_uncovered_tracks()
         SearchTarget::Release,
         "Artist Album",
         false,
-        vec![album("good", &["Track A1", "Track A2"]), fake],
+        vec![album("good", &["Track A1", "Track A2"]), junk, fake],
     );
 
     let d = decide(&release, input, &now_ctx()).unwrap();
@@ -133,48 +140,6 @@ pub(crate) fn release_search_keeps_clean_sources_and_searches_uncovered_tracks()
         [JobPayload::TrackSearch {
             release: release.id,
             track: "A3".into()
-        }]
-    );
-}
-
-#[test]
-fn a_release_search_keeps_no_folder_that_holds_none_of_the_tracks() {
-    // A search on a common word ("April") comes back with every other album that shares it: April Wine holds none
-    // of this release's tracks, so it is not a source and the count of found sources must not include it.
-    let release = hunting(&["A1", "A2"]).build().unwrap();
-    let junk = source(
-        "april-wine",
-        "Music\\April Wine\\Power Play",
-        vec![
-            flac("Music\\April Wine\\Power Play", "Power Play"),
-            flac("Music\\April Wine\\Power Play", "Sign Of The Gypsy Queen"),
-        ],
-    );
-    let input = finished(
-        SearchTarget::Release,
-        "April If",
-        false,
-        vec![junk, album("good", &["Track A1"])],
-    );
-
-    let d = decide(&release, input, &now_ctx()).unwrap();
-
-    assert_eq!(peers(&d.release), ["good"]);
-    assert_eq!(d.release.last_search.map(|search| search.found), Some(1));
-    assert_eq!(
-        d.history,
-        [History::Searched {
-            track: None,
-            query: "April If".into(),
-            found: 1,
-            hidden: 0
-        }]
-    );
-    assert_eq!(
-        d.jobs,
-        [JobPayload::TrackSearch {
-            release: release.id,
-            track: "A2".into()
         }]
     );
 }
@@ -710,5 +675,34 @@ fn a_track_search_keeps_one_share_of_the_same_file() {
         1,
         "one share, not three rows: {:?}",
         peers(&d.release)
+    );
+}
+
+#[test]
+fn a_peer_re_sharing_one_file_under_many_names_does_not_use_up_the_other_peers_room() {
+    // `MAX_SOURCES` folder names for the same file are one source; if each consumed a slot, twenty re-shares
+    // would stop the loop before another peer's file for that track could be kept at all.
+    let release = hunting(&["A1"]).build().unwrap();
+    let re_shared: Vec<Source> = (1..=MAX_SOURCES)
+        .map(|n| {
+            let directory = format!("Music\\peer\\share-{n}");
+            source("peer", &directory, vec![flac(&directory, "Track A1")])
+        })
+        .collect();
+    let other = source(
+        "other",
+        "Music\\other",
+        vec![flac("Music\\other", "Track A1")],
+    );
+    let mut sources = re_shared;
+    sources.push(other);
+    let input = finished(SearchTarget::Track("A1".into()), "q", false, sources);
+
+    let d = decide(&release, input, &now_ctx()).unwrap();
+
+    assert_eq!(
+        peers(&d.release),
+        ["peer", "other"],
+        "the duplicate share is one row and the other peer still fits"
     );
 }

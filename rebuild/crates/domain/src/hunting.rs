@@ -245,7 +245,8 @@ fn held_paths(release: &Release) -> HashSet<(PeerName, String)> {
 }
 
 /// In acquisition-rank order: the best release-search folder of each peer, at most `MAX_SOURCES` of them, and
-/// the best `MAX_SOURCES` track-search files of each track.
+/// the best `MAX_SOURCES` track-search shares of each track. A place is taken by a kept share only, so a peer
+/// re-sharing one file under many folder names cannot crowd out another peer's file for that track.
 fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
     let mut peers = HashSet::new();
     let mut shares: HashSet<ShareKey> = HashSet::new();
@@ -253,23 +254,29 @@ fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
     let mut release_sources = 0;
     let mut kept = Vec::new();
     for ranked in rank_sources(release, ctx.ranking, &ctx.peers) {
+        // A source counts against a limit only when it is kept: a peer re-sharing one file under twenty folder
+        // names is one source, and the nineteen duplicates must not use up the other peers' room for that track.
         let within_limits = match &ranked.source.found_by {
             FoundBy::ReleaseSearch => {
-                release_sources < MAX_SOURCES && peers.insert(&ranked.source.peer)
+                release_sources < MAX_SOURCES && !peers.contains(&ranked.source.peer)
             }
             FoundBy::TrackSearch(position) => {
-                let count = per_track.entry(position).or_default();
-                *count += 1;
-                *count <= MAX_SOURCES
+                per_track.get(position).copied().unwrap_or_default() < MAX_SOURCES
             }
         };
-        let keep = within_limits && shares.insert(share_key(ranked.source));
-        if keep {
-            if ranked.source.found_by == FoundBy::ReleaseSearch {
-                release_sources += 1;
-            }
-            kept.push(ranked.source.clone());
+        if !within_limits || !shares.insert(share_key(ranked.source)) {
+            continue;
         }
+        match &ranked.source.found_by {
+            FoundBy::ReleaseSearch => {
+                release_sources += 1;
+                peers.insert(&ranked.source.peer);
+            }
+            FoundBy::TrackSearch(position) => {
+                *per_track.entry(position).or_default() += 1;
+            }
+        }
+        kept.push(ranked.source.clone());
     }
     kept
 }
