@@ -270,20 +270,20 @@ const coverage = (candidate: CandidateDto) =>
   view.tracks.filter((track, index) => track.wanted && cellFile(candidate, index) !== null).length;
 
 /**
- * The list is for browsing, so it leads with the complete tracklist: coverage, then above-floor sources, then the
- * user's format order, then the size check. The server's acquisition rank still decides what "best" means; the
- * chosen rings show that plan, not this order.
+ * The list is for browsing, and the floor is a gate: every above-floor source comes first, then the complete
+ * tracklist, the user's format order, and the size check. Below-floor sources are always at the bottom, however
+ * complete. The server's acquisition rank still decides what "best" means; the chosen rings show that plan.
  */
 const orderedCandidates = computed(() => {
   const order = tierOrder.value;
   return [...view.candidates].sort((a, b) => {
-    const byCoverage = coverage(b) - coverage(a);
-    if (byCoverage !== 0) {
-      return byCoverage;
-    }
     const byFloor = Number(a.belowFloor) - Number(b.belowFloor);
     if (byFloor !== 0) {
       return byFloor;
+    }
+    const byCoverage = coverage(b) - coverage(a);
+    if (byCoverage !== 0) {
+      return byCoverage;
     }
     const byTier = tierRank(order, a.tier) - tierRank(order, b.tier);
     if (byTier !== 0) {

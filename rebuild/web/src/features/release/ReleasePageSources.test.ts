@@ -107,14 +107,14 @@ it("lists candidates best first, with what each holds and why one ranks low", as
 
   expect(within(pane).getByText("2 sources · 1 of 1 missing track")).toBeTruthy();
   expect(sourceRows(pane)).toHaveLength(2);
-  // Coverage leads: mp3-sharer has both tracks, vinyl-keeper one; the plan's A2 pick is still ringed.
-  expect(peerNames(pane)).toEqual(["mp3-sharer", "vinyl-keeper"]);
-  expect(metaText(sourceRow(pane, 0))).toBe("2/2");
-  expect(badgeText(sourceRow(pane, 0))).toBe("MP3 320");
-  expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes look transcoded");
-  expect(metaText(sourceRow(pane, 1))).toBe("1/2");
-  expect(badgeText(sourceRow(pane, 1))).toBe("FLAC");
-  expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes fit");
+  // The floor is a gate: the above-floor vinyl-keeper leads the complete-but-below-floor mp3-sharer.
+  expect(peerNames(pane)).toEqual(["vinyl-keeper", "mp3-sharer"]);
+  expect(metaText(sourceRow(pane, 0))).toBe("1/2");
+  expect(badgeText(sourceRow(pane, 0))).toBe("FLAC");
+  expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes fit");
+  expect(metaText(sourceRow(pane, 1))).toBe("2/2");
+  expect(badgeText(sourceRow(pane, 1))).toBe("MP3 320");
+  expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes look transcoded");
 
   // The plan's A2 pick is ringed, and every dot says whether that source has the file.
   const chosen = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
@@ -173,6 +173,7 @@ it("compares a contested release's candidates side by side", async () => {
         candidate({
           peer: "mp3-sharer",
           tier: "mp3_320",
+          belowFloor: true,
           covers: [true, true, true],
           files: 4,
           tracks: [
@@ -192,15 +193,15 @@ it("compares a contested release's candidates side by side", async () => {
 
   expect(within(pane).getByText("3 sources · 0 of 3 missing tracks")).toBeTruthy();
   expect(sourceRows(pane)).toHaveLength(3);
-  expect(peerNames(pane)).toEqual(["mp3-sharer", "vinyl-keeper", "flac-twin"]);
-  expect(metaText(sourceRow(pane, 0))).toBe("3/3");
-  expect(badgeText(sourceRow(pane, 0))).toBe("MP3 320");
+  expect(peerNames(pane)).toEqual(["vinyl-keeper", "flac-twin", "mp3-sharer"]);
+  expect(metaText(sourceRow(pane, 0))).toBe("2/3");
+  expect(badgeText(sourceRow(pane, 0))).toBe("FLAC");
   expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes fit");
-  expect(metaText(sourceRow(pane, 1))).toBe("2/3");
+  expect(metaText(sourceRow(pane, 1))).toBe("1/3");
   expect(badgeText(sourceRow(pane, 1))).toBe("FLAC");
   expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes fit");
-  expect(metaText(sourceRow(pane, 2))).toBe("1/3");
-  expect(badgeText(sourceRow(pane, 2))).toBe("FLAC");
+  expect(metaText(sourceRow(pane, 2))).toBe("3/3");
+  expect(badgeText(sourceRow(pane, 2))).toBe("MP3 320");
   expect(sizeTitle(sourceRow(pane, 2))).toBe("Sizes fit");
 
   // Side by side is the rows now: has-file vs disabled, with no separate compare table.

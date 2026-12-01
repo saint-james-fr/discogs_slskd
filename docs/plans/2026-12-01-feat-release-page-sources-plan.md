@@ -143,8 +143,9 @@ A right drawer (44rem, full width under ~900px), opened from the strip, a track 
    - The chevron opens the source's folder; there is no separate "Hide folder" control.
    - The row's title carries the directory and availability. The size check is one icon (green check / gray
      question / orange alert) whose title says "Sizes fit", "Sizes not checked" or "Sizes look transcoded".
-   - Rows sort for browsing: coverage, then above-floor/formats in the user's order, then the size check. The
-     engine's acquisition rank still decides the plan; the chosen rings show it.
+   - Rows sort for browsing: above the floor first, always; then coverage, formats in the user's order, the size
+     check. Below-floor sources sit at the bottom however complete. The engine's acquisition rank still decides the
+     plan; the chosen rings show it.
 4. **Folder:** every file the source holds, aligned with the tracklist — position, file name, quality badge, size,
    one verification mark — with the available ones ticked and filed/unwanted ones dimmed. The header is only the
    source's size check, missing count, size and **Download n**; every available file starts ticked, so one click
