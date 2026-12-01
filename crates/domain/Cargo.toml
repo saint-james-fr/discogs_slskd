@@ -5,17 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-# `ReleaseBuilder`, for tests here, in core and in testkit. Not part of the production API.
-testing = []
-
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
 unicode-normalization = "0.1"
 
 [dev-dependencies]
-domain = { path = ".", features = ["testing"] }
 proptest.workspace = true
 
 [lints]

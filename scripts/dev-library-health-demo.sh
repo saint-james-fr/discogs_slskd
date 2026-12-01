@@ -37,7 +37,7 @@ rm -f "$data/app.db" "$data/app.db-wal" "$data/app.db-shm"
 "$daemon" migrate --data-dir "$data" >/dev/null
 
 say "seeding the demo library (Broadcast — Tender Buttons)"
-cargo run -q -p dss-core --example seed_library_health_demo --features testing -- "$data" "$library_dir"
+cargo run -q -p dss-core --example seed_library_health_demo -- "$data" "$library_dir"
 
 python3 - "$data/app.db" "$library_dir" "$downloads" "$incomplete" <<'PY'
 import json

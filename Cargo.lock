@@ -1086,7 +1086,6 @@ dependencies = [
 name = "domain"
 version = "0.1.0"
 dependencies = [
- "domain",
  "proptest",
  "serde",
  "thiserror 2.0.21",
@@ -1120,7 +1119,6 @@ name = "dss-core"
 version = "0.5.3"
 dependencies = [
  "domain",
- "dss-core",
  "dss-testkit",
  "fs2",
  "getrandom 0.3.4",

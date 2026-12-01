@@ -1,7 +1,7 @@
 //! A fake library and store for trying Library Health — no live data, no imports.
 //!
 //! ```bash
-//! cargo run -p dss-core --example seed_library_health_demo --features testing -- \
+//! cargo run -p dss-core --example seed_library_health_demo -- \
 //!   /path/to/data /path/to/library
 //! ```
 

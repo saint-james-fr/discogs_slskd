@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
-# Usage: check.sh all | changed | staged
+# Usage: check.sh all | changed
 set -uo pipefail
-
-# `dss-core` is its own dev-dependency with the `testing` feature, so Cargo holds two variants of it. Incremental
-# artifacts have been observed linking the wrong variant (fields present in source reported missing). The gate is
-# not the place to save seconds: build it without incremental so every step sees the same source.
-export CARGO_INCREMENTAL=0
 
 cd "$(dirname "$0")/.."
 mode="${1:-all}"
 quick=false
-[[ "$mode" == "changed" || "$mode" == "staged" ]] && quick=true
+[[ "$mode" == "changed" ]] && quick=true
 
 changed="$(mktemp)"
 log="$(mktemp)"
 trap 'rm -f "$changed" "$log"' EXIT
 
-if [[ "$mode" == "staged" ]]; then
-  {
-    git diff --cached --name-only --diff-filter=ACMR -- .
-    git diff --cached --name-only --diff-filter=ACMR
-  } | sort -u >"$changed"
-elif [[ "$mode" == "changed" ]]; then
+if [[ "$mode" == "changed" ]]; then
   {
     git diff --name-only HEAD -- .
     git ls-files --others --exclude-standard -- .
@@ -61,7 +51,7 @@ web_run() { (cd web && yarn -s "$@"); }
 bindings_fresh() {
   local fresh status=0
   fresh="$(mktemp)"
-  if ! CARGO_INCREMENTAL=0 cargo run -q -p darksoulseek --bin export-bindings -- "$fresh"; then
+  if ! cargo run -q -p darksoulseek --bin export-bindings -- "$fresh"; then
     status=1
   elif ! diff -u web/src/shared/ipc/bindings.ts "$fresh"; then
     echo "Stale bindings: run \`just bindings\`."

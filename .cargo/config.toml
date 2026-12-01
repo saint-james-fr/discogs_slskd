@@ -1,5 +1,2 @@
-# `dss-core` is its own dev-dependency with the `testing` feature, so Cargo holds two variants of it. With
-# incremental compilation, a change can leave the wrong variant in `target/` and the app then reports fields that
-# exist in source as missing. Correctness beats a faster rebuild here.
-[build]
-incremental = false
+# Test helpers (`dss_core::testing`, `ReleaseBuilder`) compile under `debug_assertions` only, so dev
+# builds share one `dss-core` artifact and incremental compilation is safe again.

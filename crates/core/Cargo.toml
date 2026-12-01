@@ -5,10 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-# Direct store and queue access (`dss_core::testing`) and `ReleaseBuilder`, for tests only.
-testing = ["domain/testing"]
-
 [dependencies]
 domain.workspace = true
 fs2 = "0.4"
@@ -26,7 +22,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-dss-core = { path = ".", features = ["testing"] }
 dss-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
@@ -36,7 +31,6 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [[example]]
 name = "seed_library_health_demo"
-required-features = ["testing"]
 
 [lints]
 workspace = true

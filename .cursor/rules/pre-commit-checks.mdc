@@ -5,10 +5,8 @@ alwaysApply: false
 
 # Verification before commit or release
 
-**While iterating:** `just check-changed` (touched crates and web tests only) or `just test <filter>` for one case.
+**While iterating:** `just check-changed` or `just test <filter>`.
 
-**Before commit (if the user asks):** `just check-staged` on what is staged, or `just check-changed` on the working tree.
+**Before push or release:** `just check` or `just verify-release`.
 
-**Before push or release:** `just check` (full gate) or `just verify-release`.
-
-Do **not** run `just check` on every agent turn or exploratory edit unless the user asks.
+Do **not** run `just check` on every agent turn unless the user asks.

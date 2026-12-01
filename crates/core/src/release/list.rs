@@ -276,7 +276,7 @@ pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retry
 
 /// Releases the auto stages see: the filter's rows (paging aside), with the status and scope `plan` decides on.
 #[cfg_attr(
-    not(feature = "testing"),
+    not(debug_assertions),
     expect(
         unreachable_pub,
         reason = "pub so `dss_core::testing` can re-export it"

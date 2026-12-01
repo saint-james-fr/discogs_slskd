@@ -6,9 +6,6 @@ check:
 check-changed:
     scripts/check.sh changed
 
-check-staged:
-    scripts/check.sh staged
-
 fix:
     cargo fmt --all
     cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged --quiet -- -D warnings || true

@@ -12,7 +12,6 @@ Design docs (read before a non-trivial change): `docs/brainstorms/2026-11-17-arc
 
 ```bash
 just check-changed
-just check-staged
 just check
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
@@ -51,11 +50,10 @@ Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 `target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
 `opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.
 
-`.cargo/config.toml` turns incremental off: `dss-core` is its own dev-dependency with the `testing` feature,
-so Cargo holds two variants of it, and incremental has left the wrong one in `target/`. Never share `target/` between
-checkouts or concurrent sessions for the same reason. If a compile error claims a field or an enum variant that
-plainly exists in source (`variant not found in Input`), the artifact is stale: run `cargo clean -p domain -p
-dss-core -p dss-testkit` and rebuild, rather than `just clean`.
+Test-only APIs (`dss_core::testing`, `domain::ReleaseBuilder`) compile under `debug_assertions` so dev builds
+share one `dss-core` artifact and incremental compilation stays safe. Never share `target/` between checkouts or
+concurrent sessions. If a compile error claims a field or an enum variant that plainly exists in source, the artifact
+is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 
 ## Invariants
 
@@ -68,8 +66,8 @@ dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 - **No real I/O by default.** Real adapters are built only in `src-tauri`; tests and scratch use fakes.
 - **No wall-clock time and no sleeps** outside `core::clock` and the job runner (clippy enforces it).
 - **Tests arrange state through behavior** (`World`, builders), never with SQL, except store and legacy tests.
-  Those reach the store and queue through `dss_core::testing` and `domain`'s `ReleaseBuilder`, both behind a
-  `testing` feature that only dev-dependencies enable. Nothing else in `dss-core` is public for tests' sake.
+  Those reach the store and queue through `dss_core::testing` and `domain`'s `ReleaseBuilder`, both behind
+  `debug_assertions` (dev/test builds only). Nothing else in `dss-core` is public for tests' sake.
 
 ## Where things go
 

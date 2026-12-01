@@ -18,7 +18,7 @@ pub use handle::HandleError;
 pub use list::{AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, SortKey, list_releases};
 pub use needs_you::{NeedsYouCounts, NeedsYouEntry, counts as needs_you_counts, needs_you};
 pub use palette::{Hit, palette};
-#[cfg(feature = "testing")]
+#[cfg(debug_assertions)]
 pub use summary::list_summaries;
 pub use summary::{
     ActiveTransfer, Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary, SearchActivity,

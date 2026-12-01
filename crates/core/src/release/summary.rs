@@ -120,7 +120,7 @@ pub(super) static SUMMARY_COLUMNS: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// Every release, artist order. Tests only; the app pages through `list_releases`.
-#[cfg(feature = "testing")]
+#[cfg(debug_assertions)]
 pub fn list_summaries(conn: &Connection) -> Result<Vec<ReleaseSummary>, StoreError> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT {} FROM releases r

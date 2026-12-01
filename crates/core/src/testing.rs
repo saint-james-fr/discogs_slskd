@@ -1,4 +1,4 @@
-//! Doors into the store for tests only (`testing` feature). Production code changes state through
+//! Doors into the store for tests only (`debug_assertions`). Production code changes state through
 //! `App::handle` alone; these let tests set up and inspect rows directly.
 
 use rusqlite::Connection;

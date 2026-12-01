@@ -2,7 +2,7 @@
 
 mod acquire;
 pub mod auto_plan;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(any(test, debug_assertions))]
 mod builder;
 mod decide;
 mod decision;
@@ -25,7 +25,7 @@ mod values;
 
 pub use acquire::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_gaps, plan_ranked};
 pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
-#[cfg(any(test, feature = "testing"))]
+#[cfg(any(test, debug_assertions))]
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{

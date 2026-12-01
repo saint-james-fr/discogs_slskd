@@ -1,5 +1,5 @@
 #![cfg_attr(
-    not(feature = "testing"),
+    not(debug_assertions),
     expect(
         unreachable_pub,
         reason = "pub so `dss_core::testing` can re-export it"
