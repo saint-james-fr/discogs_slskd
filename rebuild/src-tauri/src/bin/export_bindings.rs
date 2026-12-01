@@ -3,6 +3,10 @@
 use anyhow::Context as _;
 use specta_typescript::Typescript;
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the exporter is the one writer of the bindings file"
+)]
 fn main() -> anyhow::Result<()> {
     let path = std::env::args()
         .nth(1)
@@ -14,5 +18,15 @@ fn main() -> anyhow::Result<()> {
             ),
             &path,
         )
-        .with_context(|| format!("exporting bindings to {path}"))
+        .with_context(|| format!("exporting bindings to {path}"))?;
+    // The generated prelude names Tauri directly. Point it at the transport seam instead, so the same bindings run
+    // over IPC today and over HTTP later. `just check` fails when this and a fresh export disagree.
+    let generated = std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?;
+    let patched = generated
+        .replace("from \"@tauri-apps/api/core\"", "from \"./transport\"")
+        .replace("from \"@tauri-apps/api/event\"", "from \"./transport\"")
+        .replace("from \"@tauri-apps/api/mocks\"", "from \"./transport\"")
+        .replace("from `@tauri-apps/api/mocks`", "from `./transport`");
+    std::fs::write(&path, patched).with_context(|| format!("writing {path}"))?;
+    Ok(())
 }
