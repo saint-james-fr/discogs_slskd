@@ -1,0 +1,418 @@
+/* A drawer, not a dialog: the page behind stays alive and no scrim steals its clicks. */
+.pane {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  width: min(44rem, 100vw);
+  padding: var(--space-xl);
+  gap: var(--space-md);
+  border-inline-start: var(--border-hairline) solid var(--color-hairline);
+  background-color: var(--color-panel);
+  box-shadow: var(--shadow-overlay);
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.summary {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body);
+}
+
+.footer-line {
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+/* A legend is the affordance now: the symbols, four short words, no tutorial paragraph. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.pan-grip {
+  display: inline-flex;
+  margin-inline-start: auto;
+  color: var(--color-fg-3);
+}
+
+.legend-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border: var(--border-hairline) solid var(--color-hairline-strong);
+  border-radius: var(--radius-pill);
+}
+
+.legend-dot.has {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+}
+
+.legend-dot.pick {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+
+  /* The ring sits outside the dot's box and would touch the word: keep the gap after it, not through it. */
+  margin-inline-end: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+}
+
+.legend-dot.floor {
+  border-color: var(--color-quality-below);
+}
+
+.sources-scroll {
+  --sticky-layer: 1;
+
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--color-hairline-strong) transparent;
+  scrollbar-width: thin;
+  cursor: grab;
+}
+
+/* Keep the pan affordance visible instead of explaining the gesture: theme the scrollbar, no hint sentence. */
+.sources-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.sources-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sources-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-pill);
+  background: var(--color-hairline-strong);
+}
+
+.sources-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--color-fg-3);
+}
+
+.sources-scroll[data-dragging="true"] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* The track strip stays at the top while the source rows scroll under it. */
+.track-strip {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: grid;
+  align-items: center;
+  column-gap: var(--space-xs);
+  padding-block: var(--space-2xs);
+  background-color: var(--color-panel);
+}
+
+/* The source column stays while the tracks pan: the dots would otherwise scroll out from under their names. */
+.track-meta {
+  position: sticky;
+  z-index: calc(var(--sticky-layer) + 1);
+  inset-inline-start: 0;
+  background-color: var(--color-panel);
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.track-mark {
+  width: 100%;
+  overflow: hidden;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.track-mark[data-dim="true"] {
+  opacity: var(--opacity-dimmed);
+}
+
+.track-mark[data-focused="true"] {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* One source per row: many sources are a list, not more columns. */
+.source-row {
+  display: grid;
+  align-items: center;
+  column-gap: var(--space-xs);
+  min-height: var(--size-row);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
+}
+
+.source-toggle {
+  position: sticky;
+  z-index: var(--sticky-layer);
+  inset-inline-start: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-2xs) 0;
+  border: 0;
+  background-color: var(--color-panel);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The chevron turns rather than swapping glyphs: one state, one continuous motion. */
+.chevron {
+  display: inline-flex;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.source-toggle[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
+}
+
+.identity {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.peer {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The open source is the bold name and the turned chevron; the folder below is the body. No row tint, so panning
+   the matrix cannot leave a half-drawn highlight behind. */
+.source-toggle[aria-expanded="true"] .peer {
+  font-weight: var(--font-weight-semibold);
+}
+
+.burned-peer {
+  color: var(--color-warn);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.coverage {
+  font-variant-numeric: tabular-nums;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mark[data-tone="ok"] {
+  color: var(--color-ok);
+}
+
+.mark[data-tone="muted"] {
+  color: var(--color-fg-3);
+}
+
+.mark[data-tone="below"] {
+  color: var(--color-quality-below);
+}
+
+.cell {
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: var(--border-hairline) solid transparent;
+  border-radius: var(--radius-pill);
+  background: none;
+  cursor: pointer;
+}
+
+.cell:disabled {
+  cursor: default;
+  opacity: var(--opacity-dimmed);
+}
+
+.cell.focused {
+  background-color: var(--color-panel-3);
+}
+
+.chosen {
+  border-color: var(--color-accent);
+}
+
+.overridden {
+  background-color: var(--color-accent-soft);
+}
+
+.dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: var(--radius-pill);
+  border: var(--border-hairline) solid var(--color-hairline-strong);
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.has-file .dot {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+}
+
+.track-mark[data-unpicked="true"] {
+  color: var(--color-fg-3);
+  text-decoration: line-through;
+}
+
+.below-floor .dot {
+  border-color: var(--color-quality-below);
+  background-color: transparent;
+}
+
+/* Taken out of the download: the dot goes, so the column reads as "nothing picked here". The cell keeps its click. */
+.cell.unpicked .dot {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+/* The chosen dot sits a touch larger; the override a touch larger again, so a click answers visibly. */
+.cell.chosen .dot {
+  transform: scale(1.08);
+}
+
+.cell.overridden .dot {
+  transform: scale(1.15);
+}
+
+/* Hover motion is pointer-gated so a tap does not leave a dot stuck large. */
+@media (hover: hover) and (pointer: fine) {
+  .cell:hover .dot {
+    transform: scale(1.22);
+  }
+}
+
+.cell:active .dot {
+  transform: scale(0.9);
+}
+
+/* A source's folder: the same files, ticked, under the row that owns them. */
+.folder {
+  position: sticky;
+  inset-inline-start: 0;
+  width: 100%;
+  display: grid;
+  gap: var(--space-xs);
+  margin-block: var(--space-xs) var(--space-md);
+  padding: var(--space-sm);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel-2);
+}
+
+.folder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.folder-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.files {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-callout);
+}
+
+.files li[data-dim="true"] {
+  opacity: var(--opacity-dimmed);
+}
+
+.files li {
+  display: grid;
+  grid-template-columns: var(--size-icon-md) 2.5rem minmax(0, 1fr) 6rem 4rem auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--size-row-compact);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
+}
+
+.file-name {
+  overflow: hidden;
+  font-size: var(--font-size-callout);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block-start: var(--space-md);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
+}
+
+.foot-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
