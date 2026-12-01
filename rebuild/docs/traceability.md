@@ -85,7 +85,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `normalize` | 5 | Golden | M2 | Name normalization for matching. **Covered:** `search_goldens::{discogs_suffix, normalize_for_matching}`, `search_props`. |
 | `packaged-data-dir` | 7 | Scenario | M6 | Data directory and health in the packaged smoke test. `.env` writing goes. |
 | `paths-events` | 5 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals` (volumes gate before fail-over). |
-| `perf-improvements` | 9 | Bench | M1, M4 | Library list over 50k releases **covered** (`listing_stays_fast`); the auto pass **covered:** `auto_bench` (planning under 5 ms and the scope query under 50 ms on release builds, `just bench-auto`). |
+| `perf-improvements` | 9 | Bench | M1, M4 | Library list over 50k releases **covered** (`listing_stays_fast`); the auto pass **covered:** `auto_bench` (planning under 5 ms and the scope query under 50 ms on release builds, `just bench` runs it with the other budgets). |
 | `queue-skip-filed-tracks` | 4 | Invariant | M3 | **covered:** `cherry_pick_queues_only_wanted`, `cherry_pick_skips_unselected_wanted_tracks`, domain acquire tables. |
 | `re-search-low-quality` | 2 | Delete | — | Quality upgrades after filing are dropped (S3); continuous hunting (P8) covers releases still missing tracks. |
 | `reconcile-completed` | 6 | Golden | M3 | **deferred:** poll-time twin match (loose size/format) not in Rust acquire path yet. |

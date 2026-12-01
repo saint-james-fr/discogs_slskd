@@ -1,105 +1,65 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Whole fast suite: the commit gate.
+# The commit gate: fmt, clippy, nextest, boundaries, deny, machete, bindings, route parity, web, sizes.
 check:
     scripts/check.sh all
 
-# Same checks, limited to the Rust or web side touched since HEAD.
+# The same checks, limited to the Rust or web side touched since HEAD.
 check-changed:
     scripts/check.sh changed
 
-# Format and apply automatic lint fixes.
+# Format and apply the automatic lint fixes.
 fix:
     cargo fmt --all
     cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged --quiet -- -D warnings || true
     cd web && yarn -s fix
 
-# Drop target/ (debug deps + incremental). Rebuilds on the next check.
+# Drop target/ (safe; the next check rebuilds it). Use when target/ grows past ~15G.
 clean:
     cargo clean
 
-# The container smoke: builds the image and proves login, SSE and restart survival on it.
-smoke-image:
-    scripts/smoke-image.sh
-
-# The real-data corpus: the matcher ground truth, the filed ratchet, and every generated journey matrix.
-corpus:
-    cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage
-
-# Run tests matching a filter (Rust and web).
+# One test or a group, Rust and web.
 test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
     cd web && yarn -s vitest run --passWithNoTests {{ filter }}
 
-# Run one World scenario and print its release timeline.
+# One World scenario, with its release timeline.
 scenario name:
     cargo nextest run -p dss-core --no-tests=fail --success-output immediate {{ name }}
 
-# What the job queue is doing: counts per kind and state, then the most recent failures with their reason.
-# Reads the store read-only, so a running app keeps writing. Run it in a shell loop to watch.
-# The path is quoted inside the recipe, so a space in it is fine; use $HOME, which expands inside quotes.
-#   just jobs                                        # the scratch store
-#   just jobs "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"
-jobs db="data/scratch/app.db":
-    cargo run -q -p dss-core --example job_watch -- "{{ db }}"
+# The real-data corpus: matcher ground truth, filed ratchet, generated journey matrices.
+corpus:
+    cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage
 
-# The app in dev: Tauri starts Vite (`beforeDevCommand`), waits for it, builds and launches the window, and stops
-# Vite on exit. This is the one command. Against the real data dir and .env.
+# The app in dev: Tauri starts Vite, waits, builds and launches the window. The real data dir and .env.
 dev:
     web/node_modules/.bin/tauri dev
 
-# Isolated app instance: fakes, seeded store in data/scratch, never the live app's data.
-# `just scratch manual` leaves onboarding to you (Discogs token: fake-discogs-token); start from `rm -rf data/scratch`.
-# Any Soulseek account works. Peers and the engine are steered on http://127.0.0.1:5279 (GET / lists the routes).
+# Isolated app: fakes, its own store, never the live data. `manual` leaves onboarding to you; port 5279 steers it.
 scratch onboarding="auto":
     DSS_SCRATCH_ONBOARDING={{ onboarding }} web/node_modules/.bin/tauri dev --features scratch
 
-# Regenerate the TypeScript IPC bindings from src-tauri/src/ipc/.
+# Regenerate the TypeScript bindings from src-tauri/src/ipc/ (`just check` fails when this is stale).
 bindings:
     cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 
-# The claim query against its release-build budget (5 ms with 50k jobs); debug builds only check 50 ms.
-bench-claim:
+# The release-build budgets: claim query, library list, transfer poll, auto pass. Minutes, not seconds.
+bench:
     cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
+    cargo test -q -p dss-core --release --test library_list listing_stays_fast
+    cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling
+    cargo test -q -p dss-core --release --test auto_bench
 
-# The library list over 50k releases against its release-build budget (50 ms per query with facets).
-bench-list:
-    cargo test -q -p dss-core --release --test library_list listing_stays_fast -- --nocapture
-
-# One poll wave (200 transfers) through `handle` must finish within the 3 s poll budget on release builds.
-bench-transfers:
-    cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling -- --nocapture
-
-# An auto pass over 50k releases: planning, and the scope query the app's loop reads (budget: 5 ms, 50 ms in release).
-bench-auto:
-    cargo test -q -p dss-core --release --test auto_bench -- --nocapture
-
-# Release gate: fast suite, contract suite, legacy fixtures, packaged smoke (grows with M2 and M6).
-verify-release: check bench-claim bench-list bench-transfers bench-auto test-contract release-symbols
-
-# Scratch-only surfaces must not appear in the default-feature release binary.
-release-symbols:
-    scripts/check-release-symbols.sh
-    cargo deny check advisories
-
-# Build the desktop app bundle for this machine. Needs `fetch-slskd` first: the sidecar is a resource, and a resource
-# path that does not exist fails the bundle rather than shipping an app with no engine. The web build runs as part of
-# `tauri build` (`beforeBuildCommand`).
-dist: fetch-slskd
-    web/node_modules/.bin/tauri build --bundles app
-
-# Packaged smoke: boot the built app against a scratch store, touching no real data.
-verify-packaged-boot app="target/release/bundle/macos/darksoulseek.app":
-    npx tsx scripts/verify-packaged-boot.ts {{ app }}
-
-# Download the pinned slskd for a target into dist/slskd-<target>/ (checksum-verified).
-fetch-slskd target="darwin-arm64":
-    scripts/fetch-slskd.sh {{ target }}
-
-# The slskd contract suite: FakeSlskd's cases against the pinned slskd in Docker, logged out.
+# The slskd contract suite against the pinned slskd in Docker. The script refuses unless DSS_ALLOW_NETWORK_TESTS=1.
 test-contract:
     scripts/test-contract.sh
 
-# The real slskd under the sidecar: start/stop 10x, dies with the app, crash restart, stale reap.
-test-engine: fetch-slskd
-    cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only --no-tests=fail
+# The container smoke: build the image and prove login, SSE and restart survival on it.
+smoke-image:
+    scripts/smoke-image.sh
+
+# Everything a release needs: the gate, the budgets, the contract suite, the release-symbol check and advisories.
+verify-release: check bench
+    scripts/test-contract.sh
+    scripts/check-release-symbols.sh
+    cargo deny check advisories

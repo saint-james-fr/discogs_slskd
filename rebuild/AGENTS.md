@@ -10,15 +10,32 @@ Design docs (read before a non-trivial change): `../docs/brainstorms/2026-11-17-
 ## Commands
 
 ```bash
-just check          # the commit gate: fmt, clippy -D warnings, nextest, boundaries, deny, machete, vue-tsc, lint, vitest, sizes
+just check          # the commit gate: fmt, clippy, nextest, boundaries, deny, machete, bindings, route parity, web, sizes
 just check-changed  # same, limited to the Rust or web side you touched (the Cursor stop hook runs this)
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # one test or a group, Rust and web
 just scenario <n>   # one World scenario with its release timeline
 just corpus         # the real-data corpus: matcher ground truth, filed ratchet, generated journey matrices
+just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
 just scratch        # isolated app with fakes and its own data dir (from M0-U7)
                     # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
+just dev            # the app against the real data dir and .env
+just bench          # the release-build budgets (claim, list, transfers, auto); minutes, not seconds
+just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
+just smoke-image    # build the container image and prove login, SSE and restart survival on it
+just verify-release # check + bench + contract + release-symbols + advisories
+```
+
+One-offs, deliberately not recipes (they are this machine's, or a release day's):
+
+```bash
+scripts/fetch-slskd.sh darwin-arm64                    # the pinned sidecar into dist/
+web/node_modules/.bin/tauri build --bundles app        # the macOS bundle (after fetch-slskd)
+npx tsx scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek.app
+cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only   # the real sidecar, 10x
+cargo run -q -p dss-core --example job_watch -- "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"
+scripts/check-release-symbols.sh                       # also run by verify-release
 ```
 
 Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.

@@ -1,4 +1,8 @@
 ---
+
+> **Dated record (2026-11-17).** The commands named below are the ones that existed then; they have since been
+> trimmed to the recipes in `rebuild/AGENTS.md` (`just bench` covers the benches, one-off builds are shell commands).
+
 title: "darksoulseek rebuild in Rust + Tauri + Vue - Plan"
 type: feat
 date: 2026-11-17
