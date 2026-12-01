@@ -29,7 +29,7 @@ Delete **HealthPage** UX (cards, wide tables, Save report). Implement **Maintena
 
 Same share, duplicated I/O, two entry points. Unify the **scan**; keep **row vs bulk** as safety modes, not two apps.
 
-## Product shape (rebuild UI)
+## Product shape (UI)
 
 | Piece | Decision |
 |-------|----------|
@@ -56,7 +56,7 @@ Same share, duplicated I/O, two entry points. Unify the **scan**; keep **row vs 
 - **Entry:** Library → **Maintenance** (`library-maintenance` route).
 - **Release check:** Same page with `?release=` (from Release page).
 - **Reports:** `kind: maintenance` only in UI; auto-save on **completed** scan; **Past reports** on hub.
-- **Legacy files:** List **maintenance-*** only (rebuild never shipped health/cleanup product).
+- **Legacy files:** List **maintenance-*** only (this app never shipped separate health/cleanup products).
 - **Settings:** Remove enrich scan/apply; keep folder tools; **Open Maintenance** link.
 
 ## Resolved questions

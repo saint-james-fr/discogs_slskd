@@ -20,7 +20,7 @@ The release page still shows a **Hunt** tile on complete releases (brainstorm ta
 3. **Stop without regret.** I stop upgrading; library stays as-is; sources I found remain; Auto does not resume upgrading unless I turned that on.
 4. **No silent downgrades.** Automation never replaces a file with a worse tier; only explicit **Take anyway** crosses the floor (unchanged rule).
 
-## Product principles (fit the rebuild)
+## Product principles
 
 | Principle | Implication |
 |-----------|-------------|
@@ -30,7 +30,7 @@ The release page still shows a **Hunt** tile on complete releases (brainstorm ta
 | **Complete stays complete** | Rollup `complete` remains true while upgrading; we add **activity** (hunting + upgrade), not a regression to `not_hunted` |
 | **Filed means on disk** | Replacing a file is a **filing** policy (replace in place), not a second parallel ` (2)` copy unless the user chooses keep-both (later) |
 
-## Experience (rebuild UI)
+## Experience (UI)
 
 ### Hunt metrics tile — two modes
 

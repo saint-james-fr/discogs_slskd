@@ -1,4 +1,4 @@
-/* The only file with raw design values. Every token is documented in rebuild/docs/design-system.md;
+/* The only file with raw design values. Every token is documented in docs/design-system.md;
    add a token there and here together, when the first component uses it. Colors that differ between
    appearances are `light-dark(light, dark)` pairs. */
 

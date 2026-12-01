@@ -79,7 +79,7 @@ pub(crate) async fn run(
     run_engine(app, host, HttpConnect, &engine, cancel).await;
 }
 
-/// A dev build runs the slskd `just fetch-slskd` put in `rebuild/dist/`; a packaged one carries its own (M6).
+/// A dev build runs the slskd from `just fetch-slskd` into `dist/`; a packaged one carries its own sidecar.
 fn slskd_binary(handle: &AppHandle) -> PathBuf {
     if cfg!(debug_assertions) {
         let target = if cfg!(target_arch = "aarch64") {

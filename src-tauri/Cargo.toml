@@ -18,7 +18,7 @@ name = "export-bindings"
 path = "src/bin/export_bindings.rs"
 
 [features]
-# Isolated instance: its own data dir under rebuild/data/scratch, seeded releases, no real ports.
+# Isolated instance: its own data dir under data/scratch, seeded releases, no real ports.
 scratch = ["dep:dss-testkit"]
 
 [build-dependencies]

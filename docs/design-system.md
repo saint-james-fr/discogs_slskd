@@ -132,7 +132,7 @@ floor" — color is never the only signal. With no floor nothing is held back, s
 | `--color-invalid-halo` | bad 28% | The same halo on a field with an error |
 
 Today has five focus styles (a neutral grey ring for buttons, accent rings for rail links and chips, a grey halo
-for inputs). The rebuild has one, in the accent color, like macOS.
+for inputs). The app has one, in the accent color, like macOS.
 
 ### Type
 
@@ -186,7 +186,7 @@ elsewhere it rounds to 8 or 12. Today's 14px rounds to 12 or 16.
 | `--size-drag-zone` | 50px | Window drag area at the top | `--shell-drag-h` |
 
 Today's list column widths (`--col-*`) are layout, so they move to the list feature that uses them. Today's
-coarse-pointer overrides (32/36px controls on touch screens) are dropped: the rebuild is a desktop app.
+coarse-pointer overrides (32/36px controls on touch screens) are dropped: this is a desktop app.
 
 ### Strokes and opacity
 

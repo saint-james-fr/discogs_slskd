@@ -8,7 +8,7 @@
 //! Each search is appended to `offers/live.jsonl` as soon as it lands, so a capture that dies halfway keeps what it
 //! has. Re-running truncates and starts over; the sample is deterministic for a given store and `--seed`.
 //!
-//! Usage, from `rebuild/` (the key is read from the environment, never from an argument):
+//! Usage, from the repo root (the key is read from the environment, never from an argument):
 //!
 //! ```text
 //! DSS_RECORD_CORPUS=1 \

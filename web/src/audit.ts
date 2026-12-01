@@ -1,5 +1,5 @@
 /**
- * Browser harness for the UI audit: renders any page of the rebuild with seeded data, no Tauri.
+ * Browser harness for the UI audit: renders any page with seeded data, no Tauri.
  *
  * `mockCommands` installs handlers through Tauri's `mockIPC`, which only needs `window.__TAURI_INTERNALS__` — plain
  * JS, so the real components, routes and query layer all run unchanged in a browser. That is the point: what this

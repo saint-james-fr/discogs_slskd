@@ -19,7 +19,7 @@ One library scan → one DTO → **Maintenance** UI (`UiTabRow` lanes + row fixe
 | D5 | Settings: enrich removed; **Open Maintenance** link on Library files |
 | D6 | Apply uses report from last completed scan (same deletion gate as `enrich_library`) |
 
-## Phase 1 — Core: one scan (`rebuild/crates/`)
+## Phase 1 — Core: one scan (`crates/`)
 
 **Outcome:** `build_maintenance_from_disk` (name TBD) runs **one** pass: tag reads + `audit_from_disk` inputs + folder scans + `build_run_report` plan — reuse `build_report_from_disk` internals where possible instead of calling health then enrich separately.
 
@@ -72,9 +72,9 @@ One library scan → one DTO → **Maintenance** UI (`UiTabRow` lanes + row fixe
 
 | Check | Command / action |
 |-------|------------------|
-| Critical paths | `cd rebuild && just check` or targeted `cargo test` + `yarn test:critical` if web-only slice |
+| Critical paths | `just check` or targeted `cargo test` / `cd web && yarn test` if web-only slice |
 | Demo UI | `just dev-health-demo`, scan, all tabs, rename/tag/file/delete, plan apply on fixture |
-| Typecheck | `cd rebuild/web && yarn typecheck` |
+| Typecheck | `cd web && yarn typecheck` |
 
 **Done when:** one scan on demo &lt;10s; six fixture issues visible across tabs; report file appears; apply gated; Settings has no second scan.
 

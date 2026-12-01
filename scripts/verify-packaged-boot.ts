@@ -1,7 +1,7 @@
 /**
- * Packaged smoke for the rebuild: launch the built `.app` and prove it starts.
+ * Packaged smoke: launch the built `.app` and prove it starts.
  *
- * There is no HTTP server to poll — the rebuild is a Tauri window talking IPC — so "it booted" is checked differently:
+ * There is no HTTP server to poll — a Tauri window talking IPC — so "it booted" is checked differently:
  * the app is started against a scratch data directory, and the run is judged by whether it opens its store and writes
  * its log. A window that crashed on a missing migration, an unreachable sidecar or a panicking setup never gets that
  * far.

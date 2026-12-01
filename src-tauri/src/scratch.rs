@@ -1,4 +1,4 @@
-//! `just scratch`: fakes instead of the real adapters, in `rebuild/data/scratch`. The first launch onboards
+//! `just scratch`: fakes instead of the real adapters, in `data/scratch`. The first launch onboards
 //! through the real commands, so the library fills through a real sync against `FakeDiscogs`.
 
 use std::future::Future;

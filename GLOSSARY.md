@@ -1,6 +1,6 @@
 # darksoulseek (rebuild)
 
-The Rust + Tauri + Vue desktop app that mirrors a Discogs collection in SQLite, searches Soulseek through slskd, queues downloads, and files finished music into a library folder. This glossary is **product and domain language for `rebuild/`** — not legacy Node, not implementation types.
+The Rust + Tauri + Vue desktop app that mirrors a Discogs collection in SQLite, searches Soulseek through slskd, queues downloads, and files finished music into a library folder. This glossary is **product and domain language** for the app — not implementation types.
 
 ## Core catalog
 
