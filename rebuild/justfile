@@ -18,6 +18,10 @@ fix:
 clean:
     cargo clean
 
+# The container smoke: builds the image and proves login, SSE and restart survival on it.
+smoke-image:
+    scripts/smoke-image.sh
+
 # The real-data corpus: the matcher ground truth, the filed ratchet, and every generated journey matrix.
 corpus:
     cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage

@@ -1,0 +1,62 @@
+# Two services, one shared folder layout. Copy this file next to the folders below and `docker compose up -d`.
+#
+# The rule that cannot be checked from inside: the daemon and slskd must see the same downloads at the same path.
+# slskd writes /downloads/…; the daemon moves that file into /library/…. Same host dir → same container path.
+#
+#   ./config      /data       the store, secrets, the password hash, daemon.json — local disk, never NFS/SMB
+#   ./library     /library    the tagged library
+#   ./downloads   /downloads  finished downloads, shared with slskd
+#   ./incomplete  /incomplete slskd's partial files, shared with slskd
+#   ./slskd       /app        slskd's own state
+#
+# Set a password BEFORE the port is published:
+#   docker compose run --rm darksoulseek passwd --data-dir /data
+services:
+  darksoulseek:
+    image: ghcr.io/OWNER/darksoulseek:latest
+    # For a local build: docker compose build
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    user: "1000:1000"
+    restart: unless-stopped
+    volumes:
+      - ./config:/data
+      - ./library:/library
+      - ./downloads:/downloads
+      - ./incomplete:/incomplete
+    ports:
+      # Loopback only. A LAN deployment puts a TLS proxy in front; publishing 0.0.0.0:8080 without one sends the
+      # password in cleartext.
+      - "127.0.0.1:8080:8080"
+    command:
+      - serve
+      - --data-dir
+      - /data
+      - --bind
+      - 0.0.0.0:8080
+      - --assets
+      - /app/web
+      - --insecure
+    healthcheck:
+      test: ["CMD", "darksoulseekd", "health", "--data-dir", "/data"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+
+  slskd:
+    image: slskd/slskd:latest
+    restart: unless-stopped
+    environment:
+      - SLSKD_SLSK_USERNAME=${SLSKD_USER:?set SLSKD_USER in .env}
+      - SLSKD_SLSK_PASSWORD=${SLSKD_PASS:?set SLSKD_PASS in .env}
+      - SLSKD_API_KEY=${SLSKD_API_KEY:?set SLSKD_API_KEY in .env}
+      - SLSKD_DOWNLOADS_DIR=/downloads
+      - SLSKD_INCOMPLETE_DIR=/incomplete
+    volumes:
+      - ./slskd:/app
+      - ./downloads:/downloads
+      - ./incomplete:/incomplete
+    ports:
+      # Soulseek peers, forwarded on the router to this host.
+      - "50300:50300"
