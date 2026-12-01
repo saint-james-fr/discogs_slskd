@@ -158,6 +158,7 @@ it("expands a folder to its tracklist and takes one track from it", async () => 
 
   await userEvent.click(within(results).getByRole("button", { name: "Show the tracklist" }));
 
+  expect(within(results).getByText("Music\\Broadcast\\Tender Buttons")).toBeTruthy();
   expect(within(results).getByText("Paper Girl")).toBeTruthy();
   expect(within(results).getByText("Black Cat")).toBeTruthy();
   expect(within(results).getAllByRole("img", { name: "Found in this folder" }).length).toBe(2);

@@ -7,6 +7,7 @@ import QualityBadge from "@/shared/QualityBadge.vue";
 import type { CatalogDto, PickedTrackDto, SuggestionDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 
@@ -132,6 +133,10 @@ const onRowClick = (event: MouseEvent) => {
     <p v-if="failure !== null" class="note bad" role="alert">{{ failure }}</p>
 
     <div v-if="expanded" class="details">
+      <p class="folder">
+        <UiIcon name="folder" size="sm" />
+        <span class="folder-path" :title="suggestion.directory">{{ suggestion.directory }}</span>
+      </p>
       <ul class="tracks" :aria-label="`Tracks in ${suggestion.name}`">
         <li v-for="(track, index) in tracks" :key="`${track.position}-${track.title}`">
           <span class="position">{{ track.position }}</span>
@@ -269,6 +274,22 @@ const onRowClick = (event: MouseEvent) => {
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-sm);
   background-color: var(--color-panel);
+}
+
+/* The row says the folder's own name; the whole path is what tells two rips of one album apart. */
+.folder {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.folder-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .tracks {
