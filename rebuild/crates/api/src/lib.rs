@@ -10,6 +10,7 @@ mod errors;
 pub mod legacy;
 pub mod library;
 pub mod maintenance;
+pub mod manual;
 pub mod needs_you;
 pub mod palette;
 pub mod release;

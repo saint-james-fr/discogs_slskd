@@ -818,7 +818,6 @@ name = "darksoulseek"
 version = "0.5.3"
 dependencies = [
  "anyhow",
- "domain",
  "dss-api",
  "dss-core",
  "dss-runtime",
