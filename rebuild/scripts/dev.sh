@@ -141,12 +141,6 @@ fi
 if [[ "$library" == real && -n "$live_open" ]]; then
     say "warning: the live app has the library open; only one app should file into it"
 fi
-if [[ "$mode" == web && "$db" == real ]]; then
-    posture="$(cat "$live/posture" 2>/dev/null || true)"
-    if [[ "$posture" != daemon ]]; then
-        die "the daemon cannot open your live store (it belongs to the ${posture:-desktop} app: $live/posture); use --scratch-db for a per-run copy, or just dev-desktop --real-db for the live store"
-    fi
-fi
 
 # One folder for the run when either axis is throwaway: the store, the folders, or both live in it.
 root=""
@@ -295,6 +289,11 @@ if [[ -n "$base" ]]; then
     mkdir -p "$library_dir" "$downloads" "$incomplete"
 fi
 
+previous_posture=""
+if [[ "$db" == real ]]; then
+    previous_posture="$(cat "$live/posture" 2>/dev/null || true)"
+fi
+
 say "preparing the $mode dev set"
 if [[ "$db" == fresh ]]; then
     mkdir -p "$data"
@@ -359,6 +358,11 @@ cleanup() {
     if [[ -n "$container" ]] && docker ps -a --format '{{.Names}}' | grep -qx "$container"; then
         say "removing the slskd container"
         docker rm -f "$container" >/dev/null 2>&1 || true
+    fi
+    # The marker names the last owner; an installed build from before the lock reads it and would refuse a folder
+    # a dev run took over. Put back what the user's own app expects.
+    if [[ "$db" == real && -n "$previous_posture" ]]; then
+        printf '%s\n' "$previous_posture" >"$live/posture" 2>/dev/null || true
     fi
     if [[ -n "$root" ]]; then
         if [[ "${KEEP:-0}" == "1" ]]; then

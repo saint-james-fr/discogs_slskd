@@ -5,6 +5,10 @@ machine that stays on, reached from a browser. The Tauri app is the *desktop* po
 the desktop always owns its own data folder and talks to its own process. Running both on one machine is not
 supported: two data folders are two libraries.
 
+Each posture locks its data folder while it runs (`posture.lock`) and writes a `posture` marker naming itself. The
+other refuses a folder that is **in use** right now and takes it over once it is free, so quitting one app is enough
+to let the other use the same store; the marker only says which app ran last.
+
 ```
 ./config      →  /data        app.db, secrets.json, daemon.json, password, logs, backups   (local disk only)
 ./library     →  /library     the tagged library

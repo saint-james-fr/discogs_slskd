@@ -1,20 +1,27 @@
-//! Which kind of installation owns a data directory.
+//! Which kind of installation owns a data directory, and for as long as someone is using it.
 //!
-//! The desktop app and the daemon are two products that must never share a store: two job runners, two transfer
-//! monitors and two engine supervisors on one database produce doubled work, not a corrupt one. Rather than build a
-//! lock, each installation stamps the folder on first run and the other refuses it with a message that says which
-//! app already lives there.
+//! The desktop app and the daemon are two products that must never share a store at the same time: two job runners,
+//! two transfer monitors and two engine supervisors on one database produce doubled work, not a corrupt one. Each
+//! installation therefore locks the folder while it runs, and the other refuses it with a message that says which
+//! app has it.
+//!
+//! The lock is a file lock, so it goes away with the process — a quit, a crash or a `kill -9` all free the folder.
+//! That is the point: the marker alone used to refuse a folder forever, even with nobody running, and a store could
+//! never change hands. The marker is still written, because it names the last owner in the message and for a human
+//! reading the folder; the lock is what decides.
 
 use std::fmt;
-use std::fs;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr;
 
 use thiserror::Error;
 
-/// The file that records who owns the data directory.
+/// The file that records which app ran last, for the refusal message and for a person reading the folder.
 const FILE: &str = "posture";
+/// The file the running app locks. Separate from the marker, so rewriting the marker never drops the lock.
+const LOCK: &str = "posture.lock";
 
 /// The two long-lived installations. The CLI is not one: it opens the store for one transaction and exits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,46 +60,68 @@ impl FromStr for Posture {
 #[derive(Debug, Error)]
 pub enum PostureError {
     #[error(
-        "this data folder belongs to the {found} app; the {wanted} app needs a folder of its own. \
-         Point it somewhere else (for example with --data-dir) rather than sharing this one."
+        "the {found} app is using this data folder right now; quit it first. \
+         The {wanted} app needs it to itself while it runs."
     )]
     Taken { wanted: Posture, found: Posture },
-    #[error(
-        "the file {path} names an app type this version does not know ({found:?}). \
-         Delete it only if you know no other installation uses this folder."
-    )]
-    Unrecognized { path: PathBuf, found: String },
     #[error("reading or writing the data folder: {0}")]
     Io(#[from] io::Error),
 }
 
-/// Claims `data_dir` for `wanted`, or refuses it when another posture already owns it.
+/// A held claim: the folder belongs to `posture` until this is dropped or the process exits.
+#[derive(Debug)]
+pub struct Owner {
+    posture: Posture,
+    /// Held open, and locked, for the life of the claim: dropping it releases the folder.
+    _lock: File,
+}
+
+impl Owner {
+    #[must_use]
+    pub const fn posture(&self) -> Posture {
+        self.posture
+    }
+}
+
+/// Claims `data_dir` for `wanted` and holds it until the returned [`Owner`] is dropped.
 ///
-/// A folder with no marker is claimed silently: that is an installation from before the marker existed, and the
-/// app that is starting is the only one it can belong to.
+/// A folder another app is *running* on is refused. A folder whose marker names another app but that nobody is
+/// using is taken over: the marker records history, the lock records the present. A folder with no marker at all is
+/// claimed silently, which is also how an installation from before the marker existed is adopted.
 #[expect(
     clippy::disallowed_methods,
     reason = "the posture marker is startup state, written once before the store exists"
 )]
-pub fn claim(data_dir: &Path, wanted: Posture) -> Result<(), PostureError> {
+pub fn claim(data_dir: &Path, wanted: Posture) -> Result<Owner, PostureError> {
     fs::create_dir_all(data_dir)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data_dir.join(LOCK))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            let found = read_marker(data_dir)?.unwrap_or(wanted);
+            return Err(PostureError::Taken { wanted, found });
+        }
+        Err(TryLockError::Error(error)) => return Err(PostureError::Io(error)),
+    }
+    // The lock is ours, so no other app is using the folder; a marker left behind is only history.
+    fs::write(data_dir.join(FILE), wanted.as_str())?;
+    Ok(Owner {
+        posture: wanted,
+        _lock: lock,
+    })
+}
+
+/// The posture the marker names, or `None` when there is no marker (or it names something this version does not
+/// know, which is another app's business).
+fn read_marker(data_dir: &Path) -> Result<Option<Posture>, PostureError> {
     let path = data_dir.join(FILE);
     match fs::read_to_string(&path) {
-        Ok(found) => {
-            let found = found.trim();
-            match Posture::from_str(found) {
-                Ok(found) if found == wanted => Ok(()),
-                Ok(found) => Err(PostureError::Taken { wanted, found }),
-                Err(()) => Err(PostureError::Unrecognized {
-                    path,
-                    found: found.to_owned(),
-                }),
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            fs::write(&path, wanted.as_str())?;
-            Ok(())
-        }
+        Ok(found) => Ok(found.trim().parse().ok()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(PostureError::Io(error)),
     }
 }
@@ -106,8 +135,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("data");
 
-        claim(&data_dir, Posture::Daemon).expect("a new folder is free");
+        let owner = claim(&data_dir, Posture::Daemon).expect("a new folder is free");
 
+        assert_eq!(owner.posture(), Posture::Daemon);
         assert_eq!(
             fs::read_to_string(data_dir.join(FILE)).unwrap(),
             "daemon",
@@ -116,16 +146,9 @@ mod tests {
     }
 
     #[test]
-    fn claiming_the_same_posture_twice_is_fine() {
+    fn a_folder_another_app_is_using_is_refused_and_named() {
         let dir = tempfile::tempdir().unwrap();
-        claim(dir.path(), Posture::Desktop).unwrap();
-        claim(dir.path(), Posture::Desktop).expect("a restart is not a conflict");
-    }
-
-    #[test]
-    fn the_other_posture_is_refused_and_named() {
-        let dir = tempfile::tempdir().unwrap();
-        claim(dir.path(), Posture::Desktop).unwrap();
+        let _desktop = claim(dir.path(), Posture::Desktop).unwrap();
 
         let refused = claim(dir.path(), Posture::Daemon);
         let Err(PostureError::Taken { wanted, found }) = refused else {
@@ -137,22 +160,58 @@ mod tests {
             PostureError::Taken { wanted, found }
                 .to_string()
                 .contains("desktop"),
-            "the message says which app owns the folder"
+            "the message says which app has the folder"
         );
+    }
+
+    #[test]
+    fn two_instances_of_one_posture_are_still_two_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        let _first = claim(dir.path(), Posture::Desktop).unwrap();
+
+        assert!(matches!(
+            claim(dir.path(), Posture::Desktop),
+            Err(PostureError::Taken { .. })
+        ));
+    }
+
+    #[test]
+    fn a_quit_app_frees_the_folder_for_the_other_posture() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let _desktop = claim(dir.path(), Posture::Desktop).unwrap();
+        }
+
+        let owner = claim(dir.path(), Posture::Daemon).expect("the desktop app is gone");
+
+        assert_eq!(owner.posture(), Posture::Daemon);
+        assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), "daemon");
     }
 
     #[test]
     #[expect(
         clippy::disallowed_methods,
-        reason = "the test plants a marker no real app would write"
+        reason = "the test plants a marker left by an app that is not running"
     )]
-    fn an_unreadable_marker_is_an_error_not_a_guess() {
+    fn a_marker_from_a_crashed_run_is_taken_over() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(FILE), "something else").unwrap();
+        fs::write(dir.path().join(FILE), "desktop").unwrap();
 
-        assert!(matches!(
-            claim(dir.path(), Posture::Desktop),
-            Err(PostureError::Unrecognized { .. })
-        ));
+        let owner = claim(dir.path(), Posture::Daemon).expect("nobody holds the folder");
+
+        assert_eq!(owner.posture(), Posture::Daemon);
+        assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), "daemon");
+    }
+
+    #[test]
+    fn two_folders_do_not_see_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let one = dir.path().join("one");
+        let two = dir.path().join("two");
+
+        let _desktop = claim(&one, Posture::Desktop).unwrap();
+        let _daemon = claim(&two, Posture::Daemon).expect("another folder is another store");
+
+        assert_eq!(read_marker(&two).unwrap(), Some(Posture::Daemon));
     }
 }

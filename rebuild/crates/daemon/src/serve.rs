@@ -33,7 +33,8 @@ pub(crate) fn run(config: args::Serve) -> anyhow::Result<()> {
 }
 
 async fn serve(config: args::Serve) -> anyhow::Result<()> {
-    dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
+    // Held until the process exits: the folder belongs to this daemon while it runs, and to nobody after.
+    let _owner = dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
         .context("claiming the data folder")?;
     // The store, the secrets, the password hash and the log all live here: nobody else needs to read the folder.
     #[cfg(unix)]

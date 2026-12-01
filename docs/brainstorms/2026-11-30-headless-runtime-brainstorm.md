@@ -60,7 +60,7 @@ not by an invariant the code can prove:
 
 | Runaway configuration | Mechanism | Cost |
 |---|---|---|
-| Desktop and daemon on one data dir | a `posture` marker written on first run; the other posture refuses and says why | ~50 lines + tests, not 15 |
+| Desktop and daemon on one data dir | a lock on the data folder, held while the app runs, plus a `posture` marker for the message and for people; the other posture refuses while it is held and takes over once it is free | ~70 lines + tests |
 | A second daemon on the same port | the listener bind is atomic; the second exits | free once a port exists (P1) |
 | A second desktop | Tauri's single-instance plugin — **new dependency**, must be scoped to a data dir or skipped when `DSS_DATA_DIR` is set, or the packaged-boot smoke (which launches a second instance on purpose) breaks | 1–2 d including the bypass |
 | Two postures, **different data dirs**, one machine | nothing: the marker cannot see it, and both bundled engines collide on slskd 5230/5231 and Soulseek 50300 | documented rule: **one machine, one engine** |

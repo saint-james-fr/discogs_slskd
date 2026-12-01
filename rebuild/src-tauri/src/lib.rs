@@ -133,10 +133,13 @@ fn init_tracing(data_dir: &Path) {
 /// cancelled and awaited, so the bundled slskd gets its graceful stop.
 fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     // Before the store is opened: a folder that belongs to the daemon is not ours to migrate or write.
-    if let Err(failure) = dss_runtime::posture::claim(&data_dir, dss_runtime::Posture::Desktop) {
-        error!(%failure, "the data folder belongs to another installation");
-        return Err(failure).context("claiming the data folder");
-    }
+    let owner = dss_runtime::posture::claim(&data_dir, dss_runtime::Posture::Desktop)
+        .inspect_err(
+            |failure| error!(%failure, "the data folder is in use by another installation"),
+        )
+        .context("claiming the data folder")?;
+    // Managed, so the claim outlives this setup call: the folder belongs to this app while it runs.
+    handle.manage(owner);
 
     let paths = Paths::desktop(data_dir.clone());
     let db_path = paths.db();
