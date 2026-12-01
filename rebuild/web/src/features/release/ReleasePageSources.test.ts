@@ -147,7 +147,7 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   ]);
 });
 
-it("compares a contested release's candidates side by side", async () => {
+it("shows a contested release's sources in ranking order", async () => {
   mockApp({
     getRelease: () => ({
       ...view,
@@ -184,8 +184,6 @@ it("compares a contested release's candidates side by side", async () => {
           verified: [true, true, true],
         }),
       ],
-      contested: true,
-      comparison: [0, 2],
     }),
   });
   await renderApp("/release/7");

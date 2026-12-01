@@ -129,14 +129,6 @@ export const engineReady: EngineStatusDto = {
 export const needsYouEmpty: NeedsYouView = {
   rows: [],
   badge: 0,
-  cantFile: 0,
-  contested: 0,
-  incompleteAlbum: 0,
-  outOfRetries: 0,
-  searchStopped: 0,
-  underYourFloor: 0,
-  unverified: 0,
-  notFoundYet: 0,
 };
 
 /** The auto stages with nothing waiting: the default for a test that is not about them. */

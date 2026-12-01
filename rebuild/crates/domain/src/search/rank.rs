@@ -20,9 +20,6 @@ const INCOMPLETE_PERCENT: usize = 80;
 const MIN_EXPECTED_FILES: usize = 3;
 /// Another tier holding this share of the top source's files (or more) makes the choice the user's, in percent.
 const CONTESTED_MARGIN_PERCENT: usize = 120;
-/// Sources the comparison puts side by side.
-const COMPARISON_COLUMNS: usize = 3;
-
 /// Tiers best first. Settings can put WAV and FLAC (or any tiers) in another order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TierOrder([QualityTier; 6]);
@@ -264,30 +261,6 @@ pub fn is_contested(ranked: &[RankedSource<'_>], tracks: &[Track]) -> bool {
             other.source.files.len() * 100 >= top_files * CONTESTED_MARGIN_PERCENT
         }
     })
-}
-
-/// Up to three sources to compare, best first, skipping one that repeats the tier, file count and covered
-/// tracks of a source already shown.
-pub fn comparison_columns<'r, 'a>(ranked: &'r [RankedSource<'a>]) -> Vec<&'r RankedSource<'a>> {
-    let mut picked: Vec<&RankedSource<'a>> = Vec::new();
-    for source in ranked {
-        if picked.len() == COMPARISON_COLUMNS {
-            break;
-        }
-        let repeats = picked.iter().any(|shown| {
-            shown.tier == source.tier
-                && shown.source.files.len() == source.source.files.len()
-                && covered_mask(shown) == covered_mask(source)
-        });
-        if !repeats {
-            picked.push(source);
-        }
-    }
-    picked
-}
-
-fn covered_mask(source: &RankedSource<'_>) -> Vec<bool> {
-    source.tracks.iter().map(Option::is_some).collect()
 }
 
 fn assess<'a>(release: &Release, source: &'a Source, rules: RankRules) -> RankedSource<'a> {

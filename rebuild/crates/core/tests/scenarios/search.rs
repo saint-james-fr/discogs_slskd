@@ -247,10 +247,7 @@ fn a_contested_release_compares_distinct_sources() {
     w.user().hunt(id).unwrap();
     w.run_until_idle();
 
-    let view = w.view(id);
     assert_eq!(peers(&w, id), ["flac-b", "mp3-extra", "flac-a"]);
-    assert!(view.contested);
-    assert_eq!(view.comparison, [0, 1, 2]);
 }
 
 /// The tier order is a setting; changing it reorders sources already found, without searching again.

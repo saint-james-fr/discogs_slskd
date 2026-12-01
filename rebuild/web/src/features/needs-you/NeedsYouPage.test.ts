@@ -25,7 +25,6 @@ it("keeps the filter line to one row, and says so below it when nothing matches"
           },
         ],
         badge: 1,
-        underYourFloor: 1,
       }),
   });
   await renderApp("/needs-you?lane=under_your_floor");
@@ -68,8 +67,6 @@ it("gives each lane its own address, its own title and its own count", async () 
           },
         ],
         badge: 2,
-        underYourFloor: 2,
-        notFoundYet: 1,
       }),
   });
   const { router } = await renderApp("/needs-you");
@@ -112,8 +109,6 @@ it("opens a named lane straight from the address, and says when it does not ring
           },
         ],
         badge: 1,
-        underYourFloor: 1,
-        notFoundYet: 1,
       }),
   });
   const { router } = await renderApp("/needs-you/not_found_yet");
@@ -146,7 +141,6 @@ it("gives an empty lane the lane's own words rather than a generic line", async 
           },
         ],
         badge: 1,
-        cantFile: 1,
       }),
   });
   await renderApp("/needs-you/contested");
@@ -173,7 +167,6 @@ it("lists a release in the tab that counts it", async () => {
           },
         ],
         badge: 1,
-        incompleteAlbum: 1,
       }),
   });
   await renderApp("/needs-you/incomplete_album");
@@ -208,7 +201,6 @@ it("lets the No source lane retry, pause or skip without opening the release", a
             lanes: [{ lane: "not_found_yet", track: "A1" }],
           },
         ],
-        notFoundYet: 1,
       }),
     searchTrackNow: ({ position }: { position: string }) => {
       calls.push(`hunt ${position}`);

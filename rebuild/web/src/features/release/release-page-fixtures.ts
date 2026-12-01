@@ -50,8 +50,6 @@ export const view: ReleaseView = {
   ],
   candidates: [],
   plan: { picks: [], leftOut: [], totalBytes: 0 },
-  contested: false,
-  comparison: [],
   lastSearch: null,
   activeTransfers: [],
   timeline: [],

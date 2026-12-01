@@ -313,8 +313,6 @@ const releaseView = (id: number): ReleaseView => {
       totalBytes: picks.reduce((total, pick) => total + (pick.file.size ?? 0), 0),
     },
     candidates,
-    contested: true,
-    comparison: [0, 1, 2],
     lastSearch: { at: 1_700_000_000_000, query: "broadcast tender buttons", found: 12 },
     activeTransfers: [
       {
@@ -389,14 +387,6 @@ mockCommands({
       },
     ],
     badge: 2,
-    cantFile: 0,
-    contested: 1,
-    incompleteAlbum: 0,
-    outOfRetries: 0,
-    searchStopped: 0,
-    underYourFloor: 1,
-    unverified: 0,
-    notFoundYet: 1,
   }),
   getAuto: () => ({
     searchOn: true,

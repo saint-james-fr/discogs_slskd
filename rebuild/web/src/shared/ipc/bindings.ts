@@ -773,17 +773,11 @@ export type NeedsYouRow = {
 /**  The badge counts and the lanes, from one read of the same entries. One count per lane, and the badge. */
 export type NeedsYouView = {
 	rows: NeedsYouRow[],
-	/**  Counts toward the sidebar badge: a decision waits. */
+	/**
+	 *  Counts toward the sidebar badge: a decision waits. The per-lane counts are the rows' own business: the rail
+	 *  counts them, so the two cannot disagree.
+	 */
 	badge: number,
-	cantFile: number,
-	contested: number,
-	incompleteAlbum: number,
-	outOfRetries: number,
-	searchStopped: number,
-	underYourFloor: number,
-	unverified: number,
-	/**  Information only: listed, but the app keeps hunting. */
-	notFoundYet: number,
 };
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
@@ -877,10 +871,6 @@ export type ReleaseView = {
 	candidates: CandidateDto[],
 	/**  What the page's Download would queue: the best file for each wanted, missing track. */
 	plan: PlanDto,
-	/**  The best candidate misses tracks and another tier holds clearly more (8.3). */
-	contested: boolean,
-	/**  When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise. */
-	comparison: number[],
 	lastSearch: LastSearchDto | null,
 	/**  Downloads still running on Soulseek (story 6.1). */
 	activeTransfers: ActiveTransferDto[],

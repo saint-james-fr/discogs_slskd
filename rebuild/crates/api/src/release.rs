@@ -30,10 +30,6 @@ pub struct ReleaseView {
     pub candidates: Vec<CandidateDto>,
     /// What the page's Download would queue: the best file for each wanted, missing track.
     pub plan: PlanDto,
-    /// The best candidate misses tracks and another tier holds clearly more (8.3).
-    pub contested: bool,
-    /// When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise.
-    pub comparison: Vec<u32>,
     pub last_search: Option<LastSearchDto>,
     /// Downloads still running on Soulseek (story 6.1).
     pub active_transfers: Vec<ActiveTransferDto>,
@@ -307,12 +303,6 @@ pub async fn get_release<D, S, C>(
         tracks: detail.tracks.iter().map(track_row).collect(),
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
         plan: plan_dto(&detail.plan),
-        contested: detail.contested,
-        comparison: detail
-            .comparison
-            .iter()
-            .map(|index| u32::try_from(*index).unwrap_or(u32::MAX))
-            .collect(),
         last_search: detail.last_search.map(last_search_dto),
         active_transfers: detail
             .active_transfers

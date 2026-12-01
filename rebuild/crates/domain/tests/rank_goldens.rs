@@ -11,8 +11,8 @@
 #![cfg(test)]
 
 use domain::search::{
-    FileCheck, RankRules, SourceCheck, TierOrder, check_file, check_source, comparison_columns,
-    expected_file_count, is_contested, is_incomplete, rank_sources,
+    FileCheck, RankRules, SourceCheck, TierOrder, check_file, check_source, expected_file_count,
+    is_contested, is_incomplete, rank_sources,
 };
 use domain::{
     FoundBy, QualityTier, Release, ReleaseBuilder, ReleaseId, Source, SourceFile, Timestamp,
@@ -651,35 +651,6 @@ fn a_short_top_against_a_peer_that_covers_more_wanted_tracks_is_contested() {
     let peers: Vec<&str> = ranked.iter().map(|s| s.source.peer.0.as_str()).collect();
     assert_eq!(peers, ["early", "happily", "sekhu"]);
     assert!(!is_contested(&ranked, &r.tracks));
-}
-
-#[test]
-fn comparison_columns_skip_a_repeat_of_an_earlier_folder() {
-    let titled = |peer, tier, titles: &[&'static str]| Seed {
-        titles: Some(titles.to_vec()),
-        ..seed(peer, tier, titles.len())
-    };
-    let all: Vec<&str> = vec![
-        "Track 1", "Track 2", "Track 3", "Track 4", "Track 5", "Track 6", "Track 7", "Track 8",
-    ];
-    let r = release(
-        8,
-        &[
-            titled("wav", QualityTier::Wav, &["Track 2"]),
-            Seed {
-                speed: 500,
-                ..titled("flac-a", QualityTier::Flac, &all)
-            },
-            titled("flac-b", QualityTier::Flac, &all),
-            titled("mp3", QualityTier::Mp3High, &all[..7]),
-        ],
-    );
-    let ranked = rank_sources(&r, RankRules::DEFAULT, &domain::PeerFilters::default());
-    let picked: Vec<&str> = comparison_columns(&ranked)
-        .iter()
-        .map(|s| s.source.peer.0.as_str())
-        .collect();
-    assert_eq!(picked, ["flac-a", "mp3", "wav"]);
 }
 
 /// The order with peer memory applied, which is what `decide` passes in production.

@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use crate::peers::{read_peer_filters, store_now};
-use domain::search::{RankedSource, SourceCheck, comparison_columns, is_contested, rank_sources};
+use domain::search::{RankedSource, SourceCheck, rank_sources};
 use domain::{
     Catalog, DEFAULT_QUEUE_WAIT_MS, DiscogsId, FoundBy, History, LastSearch, PeerName, Position,
     QualityTier, ReleaseId, Rollup, Scope, SourceFile, Timestamp, Track, Transfer, TransferState,
@@ -55,10 +55,6 @@ pub struct ReleaseDetail {
     pub candidates: Vec<Candidate>,
     /// What the page's Download would queue: best file per wanted, missing track.
     pub plan: domain::GapPlan,
-    /// The best candidate is incomplete and another tier holds nearly as much (8.3).
-    pub contested: bool,
-    /// When contested, the candidates to compare side by side, as indexes into `candidates`; empty otherwise.
-    pub comparison: Vec<usize>,
     pub last_search: Option<LastSearch>,
     /// Transfers still running on Soulseek (story 6.1, 6.3).
     pub active_transfers: Vec<ActiveTransfer>,
@@ -154,15 +150,6 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     // The page's plan comes from the same ranking and file mapping as the candidate list, so the two cannot
     // disagree about which peer supplies a track.
     let plan = domain::plan_ranked(&release, &ranked, ranking, &peers);
-    let contested = is_contested(&ranked, &release.tracks);
-    let comparison = if contested {
-        comparison_columns(&ranked)
-            .iter()
-            .map(|source| source.rank - 1)
-            .collect()
-    } else {
-        Vec::new()
-    };
     let candidates = ranked
         .iter()
         .map(|ranked| candidate(ranked, &peers, &release))
@@ -191,8 +178,6 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         tracks: release.tracks,
         candidates,
         plan,
-        contested,
-        comparison,
         last_search: release.last_search,
         active_transfers,
         failures,

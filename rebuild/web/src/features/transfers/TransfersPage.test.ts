@@ -35,8 +35,6 @@ const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfe
   tracks: [],
   candidates: [],
   plan: { picks: [], leftOut: [], totalBytes: 0 },
-  contested: false,
-  comparison: [],
   lastSearch: null,
   activeTransfers: transfers,
   timeline: [],

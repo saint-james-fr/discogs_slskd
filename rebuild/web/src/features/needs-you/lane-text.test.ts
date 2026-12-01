@@ -16,14 +16,6 @@ import {
 const view = (overrides: Partial<NeedsYouView> = {}): NeedsYouView => ({
   rows: [],
   badge: 0,
-  cantFile: 0,
-  contested: 0,
-  incompleteAlbum: 0,
-  outOfRetries: 0,
-  searchStopped: 0,
-  underYourFloor: 0,
-  unverified: 0,
-  notFoundYet: 0,
   ...overrides,
 });
 
@@ -40,7 +32,6 @@ describe("needs you lanes", () => {
           lanes: [{ lane: "under_your_floor", track: "A2" }],
         },
       ],
-      underYourFloor: 1,
       badge: 1,
     });
 
@@ -146,8 +137,6 @@ describe("needs you lanes", () => {
           ],
         },
       ],
-      cantFile: 1,
-      contested: 1,
       badge: 1,
     });
 
@@ -267,16 +256,6 @@ describe("needs you lanes", () => {
     expect(LANE_ORDER.map((lane) => countForLane(counted, lane))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
   });
 
-  it("offers no tab for a lane whose counter has no row behind it", () => {
-    // The reported bug: the counters said 1 while every row list was empty, so the tab had a number to click
-    // and the page under it had nothing.
-    const countedOnly = view({ incompleteAlbum: 1, badge: 1 });
-
-    expect(presentLanes(countedOnly)).toEqual([]);
-    expect(countForLane(countedOnly, "incomplete_album")).toBe(0);
-    expect(isLaneName(defaultLane(countedOnly))).toBe(true);
-  });
-
   it("lists an album-level lane that names no track", () => {
     const short = view({
       rows: [
@@ -319,8 +298,6 @@ describe("needs you lanes", () => {
       ],
     });
     expect(defaultLane(two)).toBe("contested");
-    // Counters alone land nowhere: a lane with no row is a count with nothing behind it.
-    expect(defaultLane(view({ notFoundYet: 1, contested: 2 }))).toBe("contested");
     expect(isLaneName(defaultLane(view()))).toBe(true);
   });
 });

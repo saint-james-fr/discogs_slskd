@@ -57,14 +57,6 @@ it("shows how many releases are waiting on the user", async () => {
     getNeedsYou: () => ({
       rows: [],
       badge: 2,
-      cantFile: 0,
-      contested: 0,
-      incompleteAlbum: 0,
-      outOfRetries: 0,
-      searchStopped: 0,
-      underYourFloor: 2,
-      unverified: 0,
-      notFoundYet: 0,
     }),
   });
   await renderApp("/help");

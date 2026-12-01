@@ -333,60 +333,6 @@ fn filed_positions(release: &Release) -> Vec<(Position, TrackOutcome)> {
         .collect()
 }
 
-/// Every action `next_action` offers must be one `decide` accepts. This is the rule the UI needs: it can render a
-/// button from the release alone, and a click can never be refused. Run over random releases, including ones with
-/// sources and retries.
-#[test]
-fn an_offered_action_is_one_decide_accepts() {
-    use domain::search::{RankRules, rank_sources};
-    use domain::{NextActionKind, next_action};
-
-    let mut runner = proptest::test_runner::TestRunner::default();
-    runner
-        .run(&release_strategy(), |release| {
-            let ctx = Context {
-                now: Timestamp(1_000),
-                ranking: RankRules::DEFAULT,
-                ..Context::default()
-            };
-            let ranked = rank_sources(&release, ctx.ranking, &ctx.peers);
-            let offered = next_action(&release, &ranked);
-
-            // The input a click on that action sends, if any.
-            let input = match offered.action {
-                NextActionKind::Hunt => Some(Input::HuntRelease),
-                NextActionKind::StopHunt => Some(Input::StopHunt),
-                NextActionKind::DownloadBest => Some(Input::DownloadBest),
-                NextActionKind::TakeAnyway => Some(Input::DownloadBestAnyway),
-                NextActionKind::Cancel => Some(Input::CancelTransfers),
-                // Nothing the invariant can send: compare and review are pages, retry re-searches one track, and
-                // `None` has no button.
-                NextActionKind::Compare
-                | NextActionKind::Review
-                | NextActionKind::Retry
-                | NextActionKind::None => None,
-            };
-            let Some(input) = input else {
-                return Ok(());
-            };
-
-            let verb = format!("{:?}", offered.action);
-            if let Err(refusal) = decide(&release, input.clone(), &ctx) {
-                return Err(TestCaseError::fail(format!(
-                    "the release offers {verb} ({:?}) but decide refused {input:?}: {refusal}",
-                    offered.label
-                )));
-            }
-            // A button with no word is a button nobody can press knowingly.
-            prop_assert!(
-                !offered.label.is_empty(),
-                "{verb} offers a button with no label"
-            );
-            Ok(())
-        })
-        .unwrap();
-}
-
 #[test]
 fn nothing_downloads_without_a_click() {
     let release = ReleaseBuilder::new(ReleaseId(1))

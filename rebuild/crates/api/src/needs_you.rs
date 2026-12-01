@@ -34,17 +34,9 @@ pub struct NeedsYouRow {
 #[serde(rename_all = "camelCase")]
 pub struct NeedsYouView {
     pub rows: Vec<NeedsYouRow>,
-    /// Counts toward the sidebar badge: a decision waits.
+    /// Counts toward the sidebar badge: a decision waits. The per-lane counts are the rows' own business: the rail
+    /// counts them, so the two cannot disagree.
     pub badge: u32,
-    pub cant_file: u32,
-    pub contested: u32,
-    pub incomplete_album: u32,
-    pub out_of_retries: u32,
-    pub search_stopped: u32,
-    pub under_your_floor: u32,
-    pub unverified: u32,
-    /// Information only: listed, but the app keeps hunting.
-    pub not_found_yet: u32,
 }
 
 impl NeedsYouRow {
@@ -92,13 +84,5 @@ pub async fn get_needs_you<D, S, C>(api: &Api<D, S, C>) -> Result<NeedsYouView, 
     Ok(NeedsYouView {
         rows: entries.into_iter().map(NeedsYouRow::of).collect(),
         badge: counted.badge,
-        cant_file: counted.cant_file,
-        contested: counted.contested,
-        incomplete_album: counted.incomplete_album,
-        out_of_retries: counted.out_of_retries,
-        search_stopped: counted.search_stopped,
-        under_your_floor: counted.under_your_floor,
-        unverified: counted.unverified,
-        not_found_yet: counted.not_found_yet,
     })
 }
