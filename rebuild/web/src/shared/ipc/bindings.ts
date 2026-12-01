@@ -105,10 +105,19 @@ export const commands = {
 	 */
 	getLive: (areas: string[], level: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LiveView>("get_live", { areas, level, limit }, options),
 	/**
-	 *  Writes the library report the page just built. Both files live beside the app's other output, never in the music
-	 *  tree, and the JSON is output only: nothing here reads it back.
+	 *  Writes the health report the page just built. The page builds both strings from the scan it is showing, so the
+	 *  report is what the user sees (including the rows a fix removed) rather than a second, staler scan.
 	 */
 	saveLibraryReport: (markdown: string, json: string, options?: InvokeOptions) => __TAURI_INVOKE<ReportPathsDto>("save_library_report", { markdown, json }, options),
+	/**  Every report on disk, newest first. */
+	listLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<ReportFileDto[]>("list_library_reports", undefined, options),
+	/**  Deletes every report, both kinds and both formats, and says how many runs that was. */
+	clearLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_library_reports", undefined, options),
+	/**
+	 *  Copies one report to where the user chose to save it. The source is built from the report's own id, which must
+	 *  parse as one of ours, so the page cannot aim this at a file outside the reports folder.
+	 */
+	saveReportCopy: (id: string, format: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_report_copy", { id, format, destination }, options),
 	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
@@ -158,15 +167,6 @@ export const commands = {
 	 *  `canceled: true`, so the page does not pretend a report exists.
 	 */
 	cancelCleanup: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_cleanup", undefined, options),
-	/**  Every cleanup report on disk, newest first. */
-	listLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<ReportFileDto[]>("list_library_reports", undefined, options),
-	/**  Deletes every cleanup report, both formats, and says how many runs that was. */
-	clearLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_library_reports", undefined, options),
-	/**
-	 *  Copies one report to where the user chose to save it. The source is built from the run's timestamp, never from a
-	 *  path the page supplies, so this cannot read anything outside the reports folder.
-	 */
-	saveReportCopy: (id: string, format: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_report_copy", { id, format, destination }, options),
 	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
@@ -868,8 +868,10 @@ export type RepairDto = {
 
 /**  One run's two files, as the Past reports list shows them. */
 export type ReportFileDto = {
-	/**  The run's key: the timestamp, as the digits in its file name. Opaque to the page, checked before use. */
+	/**  `<kind>-<ms>`: the file's stem, checked before the save command uses it. */
 	id: string,
+	/**  `cleanup` or `health`. */
+	kind: string,
 	/**  Milliseconds since the epoch, for the list's date. */
 	at: number | null,
 	markdown: string,
@@ -878,7 +880,7 @@ export type ReportFileDto = {
 	jsonBytes: number,
 };
 
-/**  Where the two halves landed. The page shows them so the user knows what to open. */
+/**  Where the two halves of one run landed. */
 export type ReportPathsDto = {
 	markdown: string,
 	json: string,
@@ -1098,6 +1100,9 @@ export type MockCommandHandlers = {
     repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
     saveLibraryReport: (args: { markdown: string; json: string }) => ReportPathsDto | Promise<ReportPathsDto>,
+    listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
+    clearLibraryReports: () => number | Promise<number>,
+    saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
     writeDiagnostics: () => string | Promise<string>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
@@ -1110,9 +1115,6 @@ export type MockCommandHandlers = {
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     cancelCleanup: () => void | Promise<void>,
-    listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
-    clearLibraryReports: () => number | Promise<number>,
-    saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
@@ -1197,6 +1199,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
             case "save_library_report": return mockCommandHandler(mockHandlers.saveLibraryReport, "save_library_report", args);
+            case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
+            case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
+            case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
@@ -1209,9 +1214,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
-            case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
-            case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
-            case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);

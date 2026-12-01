@@ -155,12 +155,22 @@ it("says what it is doing while the pass runs, then where the report landed", as
 it("lists past reports, saves one where the user chooses, and clears them all", async () => {
   const listLibraryReports = vi.fn(() => [
     {
-      id: "1798761600000",
+      id: "cleanup-1798761600000",
+      kind: "cleanup",
       at: 1798761600000,
       markdown: "/data/reports/cleanup-1798761600000.md",
       json: "/data/reports/cleanup-1798761600000.json",
       markdownBytes: 12_000,
       jsonBytes: 34_000,
+    },
+    {
+      id: "health-1798765200000",
+      kind: "health",
+      at: 1798765200000,
+      markdown: "/data/reports/health-1798765200000.md",
+      json: "/data/reports/health-1798765200000.json",
+      markdownBytes: 2_000,
+      jsonBytes: 5_000,
     },
   ]);
   const saveReportCopy = vi.fn(() => "/Users/me/report.md");
@@ -169,12 +179,20 @@ it("lists past reports, saves one where the user chooses, and clears them all", 
   mockApp({ getSettings: () => onboarded, listLibraryReports, saveReportCopy, clearLibraryReports });
   await renderApp("/settings?section=tools");
 
-  // The pair is listed with its size, so a run is a row rather than a file nobody can find.
+  // Both tools share the list, and each row says which one it came from, with its size.
   expect(await screen.findByText(/12 KB markdown · 33 KB JSON/)).toBeTruthy();
+  expect(screen.getByText(/Health ·/)).toBeTruthy();
+  expect(screen.getByText(/Cleanup ·/)).toBeTruthy();
 
-  await userEvent.click(await screen.findByRole("button", { name: "Markdown" }));
+  // Both rows carry the pair of buttons; the first is the newest run.
+  const markdownButtons = await screen.findAllByRole("button", { name: "Markdown" });
+  const newest = markdownButtons[0];
+  if (newest === undefined) {
+    throw new Error("the list has a row");
+  }
+  await userEvent.click(newest);
   expect(saveReportCopy).toHaveBeenCalledWith({
-    id: "1798761600000",
+    id: "cleanup-1798761600000",
     format: "md",
     destination: "/Users/me/report.md",
   });

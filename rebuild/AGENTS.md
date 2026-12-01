@@ -26,6 +26,12 @@ Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 `target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
 `opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.
 
+`rebuild/.cargo/config.toml` turns incremental off: `dss-core` is its own dev-dependency with the `testing` feature,
+so Cargo holds two variants of it, and incremental has left the wrong one in `target/`. Never share `target/` between
+checkouts or concurrent sessions for the same reason. If a compile error claims a field or an enum variant that
+plainly exists in source (`variant not found in Input`), the artifact is stale: run `cargo clean -p domain -p
+dss-core -p dss-testkit` and rebuild, rather than `just clean`.
+
 ## Invariants
 
 - **`release::handle` is the only writer of release state.** It runs load → `decide` → save on the writer thread, in

@@ -222,7 +222,7 @@ const stop = () => {
     <UiSettingsGroup
       title="Past reports"
       title-id="reports-title"
-      description="One markdown and one JSON per run, in the app's data folder. Read the markdown; hand the JSON to a script or a model."
+      description="Health checks and cleanup passes, one markdown and one JSON each, in the app's data folder. Read the markdown; hand the JSON to a script or a model."
     >
       <template #header>
         <UiButton
@@ -245,7 +245,7 @@ const stop = () => {
         <UiSettingsRow
           v-for="report in reports.data.value ?? []"
           :key="report.id"
-          :label="when(report.at)"
+          :label="`${report.kind === 'health' ? 'Health' : 'Cleanup'} · ${when(report.at)}`"
           :description="`${bytes(report.markdownBytes)} markdown · ${bytes(report.jsonBytes)} JSON`"
         >
           <div class="report-actions">
