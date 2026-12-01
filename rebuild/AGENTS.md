@@ -3,6 +3,8 @@
 The Rust + Tauri + Vue rebuild of darksoulseek. Today's Node app lives in the repository root and has its own
 `AGENTS.md`; nothing here imports from it, and nothing there imports from here.
 
+Domain language: [`GLOSSARY.md`](GLOSSARY.md) (product terms for the rebuild app).
+
 Design docs (read before a non-trivial change): `../docs/brainstorms/2026-11-17-architecture-brainstorm.md`,
 `…-testing-brainstorm.md`, `…-tooling-and-agent-harness-brainstorm.md`, and the plan
 `../docs/plans/2026-11-17-feat-rust-tauri-rebuild-plan.md`.
