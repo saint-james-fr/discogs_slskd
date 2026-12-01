@@ -1105,6 +1105,12 @@ dependencies = [
 [[package]]
 name = "dss-runtime"
 version = "0.5.3"
+dependencies = [
+ "dss-core",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
 
 [[package]]
 name = "dss-testkit"

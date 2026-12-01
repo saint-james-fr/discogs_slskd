@@ -23,24 +23,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
-use dss_core::auto_hunt::LiveAuto;
 use dss_core::clock::{Clock, SystemClock};
-use dss_core::jobs::Origin;
-use dss_core::jobs::RunnerConfig;
-use dss_core::slskd::Slskd;
 use dss_core::store::{Readers, Writer, open};
-use dss_core::transfer::{POLL_INTERVAL, tick as transfer_monitor_tick};
-
-/// How often the auto stages take a turn. Slower than the transfer monitor: it only enqueues, and a pass that
-/// finds nothing to do costs one read.
-const AUTO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 use dss_core::{App, Executor, Notice as CoreNotice};
 use dss_runtime::{LOG_FILE, Paths};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_specta::Event as _;
-use tokio::sync::broadcast::error::RecvError;
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -152,41 +141,46 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let lifecycle = Lifecycle::default();
     let cancel = lifecycle.cancel.clone();
     let task_handle = handle.clone();
-    // The auto loop gets its own clone of the app and the cancel token, so it can share the supervisor.
-    let app_for_auto = app.clone();
-    let auto_cancel = cancel.clone();
-    let supervisor = tauri::async_runtime::spawn(async move {
-        let mut tasks = JoinSet::new();
-        tasks.spawn(bridge_notices(
-            task_handle.clone(),
-            app.clone(),
-            cancel.clone(),
-        ));
-        let engine_monitor = Arc::clone(&engine);
-        // The tasks take an owned copy: the closure outlives this function's borrow of the data directory.
-        let tasks_data_dir = data_dir.clone();
-        tasks.spawn(mode::run(
+
+    let notices: Arc<dyn dss_runtime::Sink> = Arc::new(WebviewSink {
+        handle: task_handle.clone(),
+    });
+    let prepare = {
+        let app = app.clone();
+        let discogs = Arc::clone(&discogs);
+        let data_dir = data_dir.clone();
+        async move {
+            mode::prepare(&app, &discogs, &data_dir)
+                .await
+                .unwrap_or_else(|failure| {
+                    error!(%failure, "preparing the app failed");
+                    false
+                })
+        }
+    };
+    let tasks: Vec<dss_runtime::Task> = vec![
+        Box::pin(dss_runtime::forward(app.clone(), notices, cancel.clone())),
+        Box::pin(mode::run(
             app.clone(),
             task_handle,
-            engine,
-            tasks_data_dir.clone(),
+            Arc::clone(&engine),
+            data_dir,
             cancel.clone(),
-        ));
-        tasks.spawn(run_jobs(
+        )),
+        Box::pin(dss_runtime::run_jobs(
             app.clone(),
-            discogs,
             executor,
-            tasks_data_dir,
             cancel.clone(),
-        ));
-        tasks.spawn(run_transfer_monitor(app, engine_monitor, cancel.clone()));
-        tasks.spawn(run_auto(app_for_auto, auto_cancel));
-        while let Some(done) = tasks.join_next().await {
-            if let Err(failure) = done {
-                error!(%failure, "a background task stopped");
-            }
-        }
-    });
+            prepare,
+        )),
+        Box::pin(dss_runtime::run_transfer_monitor(
+            app.clone(),
+            Arc::clone(&engine),
+            cancel.clone(),
+        )),
+        Box::pin(dss_runtime::run_auto(app, cancel.clone())),
+    ];
+    let supervisor = tauri::async_runtime::spawn(dss_runtime::supervise(tasks));
     *lifecycle
         .tasks
         .lock()
@@ -195,6 +189,45 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Forwards core notices to the webview. A lagging bridge tells the UI to refetch everything.
+struct WebviewSink {
+    handle: AppHandle,
+}
+
+impl dss_runtime::Sink for WebviewSink {
+    fn notice(&self, notice: CoreNotice) {
+        let notice = match notice {
+            // The webview refetches the release either way; its search activity is part of the row.
+            CoreNotice::ReleaseChanged(id) | CoreNotice::JobsChanged(id) => match ipc::ipc_id(id) {
+                Ok(release) => ipc::Notice::ReleaseChanged { release },
+                Err(failure) => {
+                    error!(
+                        ?failure,
+                        "a release id does not fit the IPC id; refreshing everything"
+                    );
+                    ipc::Notice::InvalidateAll
+                }
+            },
+            CoreNotice::EngineChanged => ipc::Notice::EngineChanged,
+            CoreNotice::RankingChanged => ipc::Notice::RankingChanged,
+        };
+        self.emit(&notice);
+    }
+
+    fn lost(&self) {
+        self.emit(&ipc::Notice::InvalidateAll);
+    }
+}
+
+impl WebviewSink {
+    fn emit(&self, notice: &ipc::Notice) {
+        if let Err(failure) = notice.emit(&self.handle) {
+            warn!(%failure, "could not send a notice to the webview");
+        }
+    }
+}
+
+/// Cancels every background task and waits for the supervisor, so the bundled slskd gets its graceful stop.
 fn shut_down(handle: &AppHandle) {
     let Some(lifecycle) = handle.try_state::<Lifecycle>() else {
         return;
@@ -209,98 +242,5 @@ fn shut_down(handle: &AppHandle) {
         && let Err(failure) = tauri::async_runtime::block_on(supervisor)
     {
         warn!(%failure, "background tasks did not stop cleanly");
-    }
-}
-
-/// Prepares the mode (scratch onboards itself), queues the launch sync, then runs jobs until shutdown.
-async fn run_transfer_monitor<S: Slskd>(app: App, slskd: Arc<S>, cancel: CancellationToken) {
-    let mut interval = tokio::time::interval(POLL_INTERVAL);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            () = cancel.cancelled() => return,
-            _ = interval.tick() => {
-                if let Err(failure) = transfer_monitor_tick(&app, &*slskd, Origin::Background).await {
-                    warn!(%failure, "transfer monitor tick failed");
-                }
-            }
-        }
-    }
-}
-
-/// The auto stages' turn: a pass at a steady interval, which reads the stages, the window and the disk each time.
-/// Nothing here reaches slskd directly; a pass only enqueues jobs, and the schedule window gates those in the claim.
-async fn run_auto(app: App, cancel: CancellationToken) {
-    let mut interval = tokio::time::interval(AUTO_INTERVAL);
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            () = cancel.cancelled() => return,
-            _ = interval.tick() => {
-                let settings = match app.read(dss_core::settings::current_settings).await {
-                    Ok(settings) => settings,
-                    Err(failure) => {
-                        warn!(%failure, "reading settings for the auto stages failed");
-                        continue;
-                    }
-                };
-                if let Err(failure) = app.auto_pass(&LiveAuto::new(settings)).await {
-                    warn!(%failure, "an auto pass failed");
-                }
-            }
-        }
-    }
-}
-
-async fn run_jobs(
-    app: App,
-    discogs: Arc<AppDiscogs>,
-    executor: Arc<Executor<AppDiscogs, AppEngine>>,
-    data_dir: PathBuf,
-    cancel: CancellationToken,
-) {
-    let just_onboarded = mode::prepare(&app, &discogs, &data_dir)
-        .await
-        .unwrap_or_else(|failure| {
-            error!(%failure, "preparing the app failed");
-            false
-        });
-    // Onboarding has just queued the full sync; an incremental one on top would only repeat it.
-    if !just_onboarded && let Err(failure) = app.on_launch().await {
-        error!(%failure, "queuing the launch sync failed");
-    }
-    let runner = app.runner(executor, RunnerConfig::default());
-    if let Err(failure) = runner.run(cancel).await {
-        error!(%failure, "the job runner stopped");
-    }
-}
-
-/// Forwards core notices to the webview. A lagging bridge tells the UI to refetch everything.
-async fn bridge_notices(handle: AppHandle, app: App, cancel: CancellationToken) {
-    let mut notices = app.subscribe();
-    loop {
-        let notice = tokio::select! {
-            () = cancel.cancelled() => return,
-            received = notices.recv() => match received {
-                // The webview refetches the release either way; its search activity is part of the row.
-                Ok(CoreNotice::ReleaseChanged(id) | CoreNotice::JobsChanged(id)) => match ipc::ipc_id(id) {
-                    Ok(release) => ipc::Notice::ReleaseChanged { release },
-                    Err(failure) => {
-                        error!(?failure, "a release id does not fit the IPC id; refreshing everything");
-                        ipc::Notice::InvalidateAll
-                    }
-                },
-                Ok(CoreNotice::EngineChanged) => ipc::Notice::EngineChanged,
-                Ok(CoreNotice::RankingChanged) => ipc::Notice::RankingChanged,
-                Err(RecvError::Lagged(missed)) => {
-                    warn!(missed, "notice bridge lagged");
-                    ipc::Notice::InvalidateAll
-                }
-                Err(RecvError::Closed) => return,
-            },
-        };
-        if let Err(failure) = notice.emit(&handle) {
-            warn!(%failure, "could not send a notice to the webview");
-        }
     }
 }
