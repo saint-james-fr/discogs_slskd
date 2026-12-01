@@ -15,6 +15,7 @@ pub mod palette;
 pub mod release;
 pub mod report;
 pub mod settings;
+pub mod tools;
 
 use std::future::Future;
 use std::pin::Pin;
