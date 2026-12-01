@@ -1104,6 +1104,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "dss-daemon"
+version = "0.5.3"
+dependencies = [
+ "anyhow",
+ "axum",
+ "dss-core",
+ "dss-runtime",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "dss-runtime"
 version = "0.5.3"
 dependencies = [

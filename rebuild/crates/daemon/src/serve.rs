@@ -1,0 +1,200 @@
+//! The daemon: one process owning the store, running the same loops as the desktop app, answering HTTP.
+
+use std::future::IntoFuture as _;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::Context as _;
+use dss_core::clock::{Clock, SystemClock};
+use dss_core::collection::HttpDiscogs;
+use dss_core::engine::{EngineSlskd, Host, HttpConnect, run_engine};
+use dss_core::secrets::SecretStore;
+use dss_core::store::{Readers, Writer, open};
+use dss_core::{App, Executor};
+use dss_runtime::secrets::FileSecrets;
+use dss_runtime::{Paths, Posture, Sink};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
+
+use crate::args;
+
+pub(crate) fn run(config: args::Serve) -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("starting the tokio runtime")?;
+    runtime.block_on(serve(config))
+}
+
+async fn serve(config: args::Serve) -> anyhow::Result<()> {
+    dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
+        .context("claiming the data folder")?;
+    let paths = Paths::daemon(&config.data_dir);
+    let (writer, _thread) = Writer::spawn(open(&paths.db()).context("opening the store")?)
+        .context("starting the store writer")?;
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let secrets: Arc<dyn SecretStore> = Arc::new(FileSecrets::new(paths.data_dir()));
+    let app = App::new(writer, Arc::clone(&clock), secrets).with_readers(Readers::new(&paths.db()));
+
+    let discogs = Arc::new(HttpDiscogs::production(clock).context("building the Discogs client")?);
+    let engine = Arc::new(EngineSlskd::default());
+    let executor = Arc::new(Executor::new(
+        app.clone(),
+        Arc::clone(&discogs),
+        Arc::clone(&engine),
+    ));
+
+    let cancel = CancellationToken::new();
+    // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode
+    // ignores the host, and the supervisor still watches the engine it names.
+    let host = Host {
+        binary: paths.data_dir().join("slskd"),
+        app_dir: paths.data_dir().join("slskd"),
+        parent: std::process::id(),
+    };
+    let tasks: Vec<dss_runtime::Task> = vec![
+        Box::pin(dss_runtime::forward(
+            app.clone(),
+            Arc::new(LogSink),
+            cancel.clone(),
+        )),
+        Box::pin({
+            let app = app.clone();
+            let engine = Arc::clone(&engine);
+            let cancel = cancel.clone();
+            async move {
+                run_engine(app, host, HttpConnect, &engine, cancel).await;
+            }
+        }),
+        Box::pin(dss_runtime::run_jobs(
+            app.clone(),
+            executor,
+            cancel.clone(),
+            async { false },
+        )),
+        Box::pin(dss_runtime::run_transfer_monitor(
+            app.clone(),
+            Arc::clone(&engine),
+            cancel.clone(),
+        )),
+        Box::pin(dss_runtime::run_auto(app, cancel.clone())),
+    ];
+    let supervisor = tokio::spawn(dss_runtime::supervise(tasks));
+
+    let listener = TcpListener::bind(config.bind)
+        .await
+        .with_context(|| format!("binding {}", config.bind))?;
+    write_state(&paths, config.bind)?;
+    info!(bind = %config.bind, "serving");
+
+    let server = axum::serve(listener, router())
+        .with_graceful_shutdown({
+            let cancel = cancel.clone();
+            async move { cancel.cancelled().await }
+        })
+        .into_future();
+    tokio::pin!(server);
+    let mut served = false;
+    tokio::select! {
+        result = &mut server => {
+            served = true;
+            result.context("serving")?;
+        }
+        () = shutdown_signal() => info!("signal received, stopping"),
+    }
+    cancel.cancel();
+    if !served {
+        server.await.context("serving")?;
+    }
+    supervisor.await.context("joining the background tasks")?;
+    Ok(())
+}
+
+fn router() -> axum::Router {
+    axum::Router::new().route("/healthz", axum::routing::get(healthz))
+}
+
+/// What a container healthcheck and a proxy ask: is this process able to answer at all. It says nothing about the
+/// store or the engine, which the diagnostics page reads.
+async fn healthz() -> axum::Json<Health> {
+    axum::Json(Health {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+    })
+}
+
+#[derive(serde::Serialize)]
+struct Health {
+    status: &'static str,
+    version: &'static str,
+}
+
+/// The daemon's notice sink until the SSE hub arrives: a debug line, so `RUST_LOG=debug` shows the stream.
+struct LogSink;
+
+impl Sink for LogSink {
+    fn notice(&self, notice: dss_core::Notice) {
+        tracing::debug!(?notice, "notice");
+    }
+
+    fn lost(&self) {
+        warn!("the notice bridge lagged");
+    }
+}
+
+/// The state file the CLI reads to find a running daemon. It will hold the API token once auth lands, so it is
+/// owner-only from the start.
+fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
+    #[derive(serde::Serialize)]
+    struct State<'a> {
+        pid: u32,
+        bind: SocketAddr,
+        version: &'a str,
+    }
+
+    let body = serde_json::to_vec_pretty(&State {
+        pid: std::process::id(),
+        bind,
+        version: env!("CARGO_PKG_VERSION"),
+    })?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(paths.data_dir().join("daemon.json"))
+        .context("writing the daemon state file")?;
+    std::io::Write::write_all(&mut file, &body).context("writing the daemon state file")?;
+    Ok(())
+}
+
+/// Resolves on Ctrl-C or SIGTERM. A container sends the second; a person watching a terminal sends the first.
+async fn shutdown_signal() {
+    let interrupt = async {
+        tokio::signal::ctrl_c().await.ok();
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            // No SIGTERM handler is unusual but not fatal: Ctrl-C still works, and a container's stop timeout
+            // escalates to SIGKILL anyway.
+            Err(error) => {
+                tracing::error!(%error, "no SIGTERM handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = interrupt => {}
+        () = terminate => {}
+    }
+}
