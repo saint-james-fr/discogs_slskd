@@ -414,6 +414,8 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | `darksoulseekd`: args, posture, `daemon.json`, `/healthz`, graceful SIGTERM | `3de0476` | done |
 | CLI admin commands: `status`, `doctor` (exit 1 when a check fails) | `0368fb8` | done |
 | `dss-api` crate: `Api<D, S, C>`, `CommandError`, error mappings; `auto` moved | `553d82f` | done |
+| More modules onto the Api: library, palette, needs-you | `bb38f5a` | done |
+| More modules onto the Api: diagnostics, legacy, report | `c53b6dc` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
@@ -422,8 +424,7 @@ P1 status: the daemon skeleton and the file secret store are done. Verified by r
 the live store — `status` prints 2,819 releases / 1,319 in library / 6,285 filed, and `doctor` reports the known 133
 rollup disagreements and exits 1.
 
-The command split has started: `dss-api` holds `Api<D, S, C>` and `CommandError`, and the `auto` module is migrated as
-the pattern — body in `dss-api`, three-line Tauri wrapper in `src-tauri`, and `just bindings` produced a byte-identical
-file. The remaining modules (`release`, `library`, `manual`, `settings`, `tools`, `diagnostics`, `maintenance`,
-`legacy`, `engine`, `needs_you`, `palette`, `report`) follow the same shape; `manual`/`engine`/`settings` also need
-their adapter states folded into `Api`.
+The command split is seven of twelve modules in: `auto`, `library`, `palette`, `needs_you`, `diagnostics`, `legacy`
+and `report` now live in `dss-api` with three-line Tauri wrappers, and every migration so far left `bindings.ts`
+byte-identical. `Api` holds the app, paths, Discogs and engine clients, so `settings` and `engine` need no new fields;
+`manual` still needs a progress sink, and `maintenance` needs the port checker behind a small trait.
