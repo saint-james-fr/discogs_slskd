@@ -10,6 +10,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   serve       run the headless app (the default)
   status      print the release counts of a stopped store
   doctor      run the integrity checks; exits non-zero when one fails
+  health      ask the running daemon's /healthz; exits non-zero when it is not green
   passwd      set the login password (reads it from stdin)
   --data-dir  the folder holding app.db (required)
   --bind      where to listen (serve only; default 127.0.0.1:8080)
@@ -35,6 +36,7 @@ pub(crate) enum Mode {
     Serve(Serve),
     Status { data_dir: PathBuf },
     Doctor { data_dir: PathBuf },
+    Health { data_dir: PathBuf },
     Passwd { data_dir: PathBuf },
     Help,
 }
@@ -84,7 +86,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             assets,
             insecure,
         })),
-        "status" | "doctor" | "passwd" => {
+        "status" | "doctor" | "passwd" | "health" => {
             if bind.is_some() {
                 return Err("--bind only applies to serve".to_owned());
             }
@@ -97,6 +99,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             Ok(match command {
                 "status" => Mode::Status { data_dir },
                 "doctor" => Mode::Doctor { data_dir },
+                "health" => Mode::Health { data_dir },
                 _ => Mode::Passwd { data_dir },
             })
         }
