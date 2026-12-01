@@ -329,7 +329,7 @@ For hosts that will not run a container: the same binary as a `systemd` unit —
 | # | Extraction | Where | Size |
 |---|---|---|---|
 | 1 | `Runtime::start(paths, adapters) -> { app, cancel, tasks }`: writer, readers, executor, job runner, transfer monitor, auto loop | out of `src-tauri/src/lib.rs` | 4–5 d |
-| 2 | `Paths` instead of `AppHandle`: 8 of 67 handlers — 7 resolve a path, `lookup_soulseek` only emits progress | `src-tauri/src/ipc/*` | 1–2 d |
+| 2 | `Paths` instead of `AppHandle`: done for the 8 path handlers; `get_app_info` reads the bundle version and `lookup_soulseek` emits progress, so both keep the handle | `src-tauri/src/ipc/*` | 1–2 d |
 | 3 | Command bodies split from transport: `fn(&App, …, &Paths) -> Result<Dto, CommandError>`; Tauri and axum handlers become wrappers; parity test between the Tauri list and the router | `ipc/*` | 1–1.5 wk |
 | 4 | Notice sinks: webview emit (exists), SSE hub, CLI printer | `ipc/mod.rs`, `core::app` | 2–3 d |
 | 5 | **Transport seam**: `invoke`/`listen`/`mockCommands` behind one module, and the bindings generator changed to emit it | `web/src/shared/ipc`, `src-tauri/src/bin/export_bindings.rs` | 4–6 d |
