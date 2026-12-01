@@ -4,9 +4,10 @@
 use dss_core::App;
 use dss_core::doctor::{Health, Jobs, bundle, health, job_groups};
 use dss_core::stats::Statistics;
+use dss_runtime::Paths;
 use serde::Serialize;
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::State;
 
 use super::CommandError;
 
@@ -277,19 +278,16 @@ pub(super) async fn repair_rollups(app: State<'_, App>) -> Result<RepairDto, Com
 #[specta::specta]
 pub(super) async fn write_diagnostics(
     app: State<'_, App>,
-    handle: AppHandle,
+    paths: State<'_, Paths>,
 ) -> Result<String, CommandError> {
-    let data_dir = crate::mode::data_dir(&handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
     // Captured by value: the read closure must be `'static`, and these paths outlive the query either way.
-    let bundle_dir = data_dir.clone();
-    let log_path = data_dir.join(crate::LOG_FILE);
-    let slskd_log_path = data_dir.join("slskd").join("slskd.log");
+    let bundle_dir = paths.data_dir().to_path_buf();
+    let log_path = paths.log();
+    let slskd_log_path = bundle_dir.join("slskd").join("slskd.log");
     let text = app
         .read(move |conn| bundle(conn, &bundle_dir, &log_path, &slskd_log_path))
         .await?;
-    let out = data_dir.join("diagnostics.txt");
+    let out = paths.data_dir().join("diagnostics.txt");
     dss_core::doctor::write_bundle(&text, &out).map_err(|error| CommandError::Internal {
         message: format!("writing {}: {error}", out.display()),
     })?;

@@ -35,6 +35,7 @@ use dss_core::transfer::{POLL_INTERVAL, tick as transfer_monitor_tick};
 /// finds nothing to do costs one read.
 const AUTO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 use dss_core::{App, Executor, Notice as CoreNotice};
+use dss_runtime::{LOG_FILE, Paths};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_specta::Event as _;
@@ -92,9 +93,6 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// One log file the diagnostics bundle can read. `never` rotates it, so the tail is a plain read of one path.
-const LOG_FILE: &str = "darksoulseek.log";
-
 /// The data directory, created and resolved. `setup` calls this so tracing has somewhere to write.
 fn prepare_data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
     let data_dir = mode::data_dir(handle)?;
@@ -128,8 +126,10 @@ fn init_tracing(data_dir: &Path) {
 /// Startup order: migrations → writer → reads → background tasks (notices, engine, runner). On exit every task is
 /// cancelled and awaited, so the bundled slskd gets its graceful stop.
 fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
-    let db_path = data_dir.join("app.db");
+    let paths = Paths::desktop(data_dir.clone());
+    let db_path = paths.db();
     info!(db = %db_path.display(), "opening store");
+    handle.manage(paths);
 
     let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);

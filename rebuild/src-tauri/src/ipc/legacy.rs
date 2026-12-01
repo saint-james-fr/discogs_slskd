@@ -3,24 +3,21 @@
 
 use dss_core::App;
 use dss_core::legacy::{self, LegacyStatus};
+use dss_runtime::Paths;
 use serde::Serialize;
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::State;
 
 use super::CommandError;
 
-const LEGACY_FOLDER: &str = "darksoulseek";
-const LEGACY_DB: &str = "app.db";
-
-/// Where the old app kept its database: beside this app's own data directory, under the name it has always had.
-fn legacy_db(handle: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
-    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    let parent = data_dir.parent().ok_or_else(|| CommandError::Internal {
-        message: format!("{} has no parent to look beside", data_dir.display()),
-    })?;
-    Ok(parent.join(LEGACY_FOLDER).join(LEGACY_DB))
+/// Where the old app kept its database, when this posture may import from it at all.
+fn legacy_db(paths: &Paths) -> Result<std::path::PathBuf, CommandError> {
+    paths
+        .legacy_db()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| CommandError::Internal {
+            message: "This installation has no old desktop app to import from.".to_owned(),
+        })
 }
 
 /// What there is to bring over, as the page shows it.
@@ -48,8 +45,10 @@ impl From<LegacyStatus> for LegacyStatusDto {
 /// something. Reading a database that is not there is not an error.
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn get_legacy_status(handle: AppHandle) -> Result<LegacyStatusDto, CommandError> {
-    Ok(legacy::status(&legacy_db(&handle)?)?.into())
+pub(super) async fn get_legacy_status(
+    paths: State<'_, Paths>,
+) -> Result<LegacyStatusDto, CommandError> {
+    Ok(legacy::status(&legacy_db(&paths)?)?.into())
 }
 
 /// What the import did, in numbers rather than a "done" the page cannot show.
@@ -75,9 +74,9 @@ pub(super) struct ImportedDto {
 #[specta::specta]
 pub(super) async fn import_legacy(
     app: State<'_, App>,
-    handle: AppHandle,
+    paths: State<'_, Paths>,
 ) -> Result<ImportedDto, CommandError> {
-    let legacy = legacy_db(&handle)?;
+    let legacy = legacy_db(&paths)?;
     let env_found = legacy::legacy_env_path(&legacy).is_file();
     let outcome = app.import_from(&legacy).await?;
     Ok(ImportedDto {

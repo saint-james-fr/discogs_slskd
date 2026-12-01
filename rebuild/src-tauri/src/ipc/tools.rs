@@ -17,9 +17,10 @@ use dss_core::library::tools::{
 };
 use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{FileTagWriter, StdLibraryFs};
+use dss_runtime::Paths;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::State;
 
 use super::CommandError;
 
@@ -41,10 +42,10 @@ pub(super) struct DuplicateDto {
 #[specta::specta]
 pub(super) async fn library_health(
     app: State<'_, App>,
-    handle: AppHandle,
+    paths: State<'_, Paths>,
     release: Option<u32>,
 ) -> Result<HealthDto, CommandError> {
-    let delete_log_path = delete_log_path(&handle)?.to_string_lossy().into_owned();
+    let delete_log_path = delete_log_path(&paths).to_string_lossy().into_owned();
     let scoped = release.map(|id| ReleaseId(i64::from(id)));
     let (tracks, missing) = app
         .read(move |conn| {
@@ -243,7 +244,7 @@ pub(super) struct BatchResultDto {
 #[specta::specta]
 pub(super) async fn rename_tracks(
     app: State<'_, App>,
-    handle: AppHandle,
+    paths: State<'_, Paths>,
     rows: Vec<BatchRowDto>,
 ) -> Result<BatchResultDto, CommandError> {
     let mut result = BatchResultDto::default();
@@ -274,7 +275,7 @@ pub(super) async fn rename_tracks(
         }
     }
     let now = app.clock().now().0;
-    let log_path = rename_log_path(&handle)?;
+    let log_path = rename_log_path(&paths);
     if let Err(error) = dss_core::library::rename_log::append(&log_path, &moved, now) {
         result.log_error = Some(format!("writing {}: {error}", log_path.display()));
     }
@@ -335,10 +336,10 @@ pub(super) async fn write_track_tags(
 #[specta::specta]
 pub(super) async fn delete_untracked(
     app: State<'_, App>,
-    handle: AppHandle,
+    paths: State<'_, Paths>,
     path: String,
 ) -> Result<(), CommandError> {
-    let log = delete_log_path(&handle)?;
+    let log = delete_log_path(&paths);
     app.delete_untracked(PathBuf::from(path), &log)
         .await
         .map_err(|error| local_error(&error))
@@ -591,28 +592,19 @@ pub(super) struct EnrichReportDto {
 }
 
 /// Where the dry-run report lives: beside the app's other output, not in the music tree and not in the repo.
-fn report_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
-    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    Ok(data_dir.join("library-cleanup-report.md"))
+fn report_path(paths: &Paths) -> PathBuf {
+    paths.data_dir().join("library-cleanup-report.md")
 }
 
 /// Where deletions are logged: beside the rename log, append-only.
 /// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
 /// a playlist) can follow to find a file that moved.
-fn rename_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
-    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    Ok(data_dir.join(dss_core::library::rename_log::FILE))
+fn rename_log_path(paths: &Paths) -> PathBuf {
+    paths.data_dir().join(dss_core::library::rename_log::FILE)
 }
 
-fn delete_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
-    let data_dir = crate::mode::data_dir(handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    Ok(data_dir.join(dss_core::library::delete_log::FILE))
+fn delete_log_path(paths: &Paths) -> PathBuf {
+    paths.data_dir().join(dss_core::library::delete_log::FILE)
 }
 
 /// Runs the tag-and-cleanup pass over the real library.
@@ -625,10 +617,10 @@ fn delete_log_path(handle: &AppHandle) -> Result<PathBuf, CommandError> {
 #[specta::specta]
 pub(super) async fn enrich_library(
     app: State<'_, App>,
-    handle: AppHandle,
+    paths: State<'_, Paths>,
     apply: bool,
 ) -> Result<EnrichReportDto, CommandError> {
-    let out = report_path(&handle)?;
+    let out = report_path(&paths);
     let tracks = app.read(filed_tracks).await?;
     let missing = app
         .read(dss_core::library::tools::missing_tracks_by_release)

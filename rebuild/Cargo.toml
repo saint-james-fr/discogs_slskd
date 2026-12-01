@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/core", "crates/testkit", "src-tauri"]
+members = ["crates/domain", "crates/core", "crates/runtime", "crates/testkit", "src-tauri"]
 
 [workspace.package]
 edition = "2024"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 domain = { path = "crates/domain" }
 dss-core = { path = "crates/core" }
+dss-runtime = { path = "crates/runtime" }
 dss-testkit = { path = "crates/testkit" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

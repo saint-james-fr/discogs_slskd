@@ -3,9 +3,10 @@
 //! The page builds both strings from the scan it is showing, so the report is what the user sees (including the rows
 //! a fix removed) rather than a second, staler scan. The command only writes them beside the app's other output.
 
+use dss_runtime::Paths;
 use serde::Serialize;
 use specta::Type;
-use tauri::AppHandle;
+use tauri::State;
 
 use super::CommandError;
 
@@ -22,15 +23,12 @@ pub(super) struct ReportPathsDto {
 #[tauri::command]
 #[specta::specta]
 pub(super) async fn save_library_report(
-    handle: AppHandle,
+    paths: State<'_, Paths>,
     markdown: String,
     json: String,
 ) -> Result<ReportPathsDto, CommandError> {
-    let dir = crate::mode::data_dir(&handle).map_err(|error| CommandError::Internal {
-        message: error.to_string(),
-    })?;
-    let markdown_path = dir.join("library-report.md");
-    let json_path = dir.join("library-report.json");
+    let markdown_path = paths.data_dir().join("library-report.md");
+    let json_path = paths.data_dir().join("library-report.json");
     tokio::fs::write(&markdown_path, markdown)
         .await
         .map_err(|error| CommandError::Internal {
