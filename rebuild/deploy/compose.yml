@@ -28,15 +28,15 @@ services:
       - ./downloads:/downloads
       - ./incomplete:/incomplete
     ports:
-      # Loopback only. A LAN deployment puts a TLS proxy in front; publishing 0.0.0.0:8080 without one sends the
+      # Loopback only. A LAN deployment puts a TLS proxy in front; publishing 0.0.0.0:6767 without one sends the
       # password in cleartext.
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:6767:6767"
     command:
       - serve
       - --data-dir
       - /data
       - --bind
-      - 0.0.0.0:8080
+      - 0.0.0.0:6767
       - --assets
       - /app/web
       - --insecure

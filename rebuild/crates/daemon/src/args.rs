@@ -14,7 +14,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   health      ask the running daemon's /healthz; exits non-zero when it is not green
   passwd      create the account (reads the password from stdin; --username, default admin)
   --data-dir  the folder holding app.db (required)
-  --bind      where to listen (serve only; default 127.0.0.1:8080)
+  --bind      where to listen (serve only; default 127.0.0.1:6767)
   --assets    the built web folder to serve (serve only)
   --insecure  accept that a non-loopback bind sends the password in cleartext
   --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto only from this network (repeatable)
@@ -22,7 +22,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   -h, --help  this text";
 
 /// Loopback by default: the daemon answers a login, but it is still one person's tool on one person's box.
-pub(crate) const DEFAULT_BIND: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
+pub(crate) const DEFAULT_BIND: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 6767);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Serve {
@@ -182,7 +182,7 @@ mod tests {
         };
         assert_eq!(serve.data_dir, PathBuf::from("/data"));
         assert_eq!(serve.bind, DEFAULT_BIND);
-        assert_eq!(DEFAULT_BIND.to_string(), "127.0.0.1:8080");
+        assert_eq!(DEFAULT_BIND.to_string(), "127.0.0.1:6767");
     }
 
     #[test]

@@ -193,7 +193,7 @@ services:
       - ./library:/library
       - ./downloads:/downloads
       - ./incomplete:/incomplete
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:6767:6767"]
     restart: unless-stopped
 
   slskd:
@@ -221,7 +221,7 @@ Rules that decide whether it works, and that no amount of code can paper over:
   path, filing breaks silently. Same host dir → same container path, always.
 - `/data` is a bind mount on **local disk** (never NFS/SMB — WAL); `/library` may be a network mount.
 - `user:` / PUID-PGID must own the three mounted directories, or the first write fails with EACCES.
-- The daemon binds `0.0.0.0:8080` inside the compose network, published to loopback. TLS comes from a proxy in
+- The daemon binds `0.0.0.0:6767` inside the compose network, published to loopback. TLS comes from a proxy in
   front (Traefik/Caddy, possibly in the same compose); the daemon trusts the proxy's network, and only that network
   (`--trust-proxy-cidr`), never "any peer".
 - **The CLI on the server is `docker exec`.** `docker exec darksoulseek darksoulseekd status --data-dir /data` — same
@@ -277,7 +277,7 @@ Inside the container everything lives under `/data`, which compose mounts from `
 
 ### Behind TLS
 
-A proxy service (Traefik, Caddy, nginx) terminates TLS and forwards to `darksoulseek:8080` on the compose network. The
+A proxy service (Traefik, Caddy, nginx) terminates TLS and forwards to `darksoulseek:6767` on the compose network. The
 daemon trusts `X-Forwarded-Proto` only from that network (`--trust-proxy-cidr`), so the session cookie is `Secure` and
 redirects use `https`. The container binds `0.0.0.0` inside the network and the published port is loopback-only
 unless the operator publishes it more widely — which is the one place a plaintext password could leak, and the reason
@@ -309,7 +309,7 @@ unless the operator publishes it more widely — which is the one place a plaint
 
 For hosts that will not run a container: the same binary as a `systemd` unit — `User=darksoulseek`,
 `StateDirectory=darksoulseek`, `ExecStart=/usr/local/bin/darksoulseekd --data-dir /var/lib/darksoulseek --bind
-127.0.0.1:8080`, `Restart=on-failure`, `ProtectSystem=strict`, `ReadWritePaths` for the data dir and the folders,
+127.0.0.1:6767`, `Restart=on-failure`, `ProtectSystem=strict`, `ReadWritePaths` for the data dir and the folders,
 `ProtectHome`, `PrivateTmp`, `NoNewPrivileges`. Optional, and the last thing to build.
 
 ### Artifact and CI

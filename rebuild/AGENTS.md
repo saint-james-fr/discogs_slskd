@@ -21,6 +21,7 @@ just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails whe
 just scratch        # isolated app with fakes and its own data dir (from M0-U7)
                     # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
 just dev            # the app against the real data dir and .env
+just demo           # the browser demo on 127.0.0.1:6767 (copy of the live store, own folders, slskd container)
 just bench          # the release-build budgets (claim, list, transfers, auto); minutes, not seconds
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it

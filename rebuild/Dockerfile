@@ -34,10 +34,10 @@ COPY --from=web /web/dist /app/web
 # WAL mode.
 VOLUME ["/data"]
 USER 1000:1000
-EXPOSE 8080
+EXPOSE 6767
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["darksoulseekd", "health", "--data-dir", "/data"]
 # `--insecure` because the container must listen on the compose network; the published port is loopback-only. A LAN
 # deployment puts a TLS proxy in front and drops the flag by binding 127.0.0.1 instead.
 ENTRYPOINT ["darksoulseekd"]
-CMD ["serve", "--data-dir", "/data", "--bind", "0.0.0.0:8080", "--assets", "/app/web", "--insecure"]
+CMD ["serve", "--data-dir", "/data", "--bind", "0.0.0.0:6767", "--assets", "/app/web", "--insecure"]

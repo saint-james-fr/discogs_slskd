@@ -38,7 +38,7 @@ printf '%s\n' "$password" | docker run --rm -i --user 1000:1000 -v "$volume:/dat
 
 say "starting the daemon"
 docker run -d --name "$container" --user 1000:1000 \
-    -p "127.0.0.1:$port:8080" -v "$volume:/data" "$image" >/dev/null
+    -p "127.0.0.1:$port:6767" -v "$volume:/data" "$image" >/dev/null
 
 say "waiting for health"
 for _ in $(seq 1 60); do

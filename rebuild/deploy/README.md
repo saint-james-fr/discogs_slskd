@@ -36,7 +36,7 @@ path on either side breaks filing silently.
    On a fresh box you trust, the browser can create it instead — the login page offers **Create account** until one
    exists. Do not expose the port before that: the first account can be claimed by whoever reaches it first.
 4. `docker compose up -d`; both services start. `/healthz` is green when the daemon is ready.
-5. Open `http://127.0.0.1:8080`, log in, and finish onboarding **with the container paths**:
+5. Open `http://127.0.0.1:6767`, log in, and finish onboarding **with the container paths**:
    folders `/library`, `/downloads`, `/incomplete`; the Discogs token; the slskd URL `http://slskd:5030` and the
    `SLSKD_API_KEY` from `.env`.
 6. Forward TCP 50300 on the router to this host. Until that is open, searches return nothing.

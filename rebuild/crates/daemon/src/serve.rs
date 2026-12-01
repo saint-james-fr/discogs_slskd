@@ -234,15 +234,15 @@ mod tests {
 
     #[test]
     fn the_loopback_is_the_only_address_a_password_may_cross_in_cleartext() {
-        assert!(check_bind("127.0.0.1:8080".parse().unwrap(), false).is_ok());
-        assert!(check_bind("[::1]:8080".parse().unwrap(), false).is_ok());
+        assert!(check_bind("127.0.0.1:6767".parse().unwrap(), false).is_ok());
+        assert!(check_bind("[::1]:6767".parse().unwrap(), false).is_ok());
     }
 
     #[test]
     fn a_public_address_is_refused_until_the_risk_is_named() {
-        let refused = check_bind("0.0.0.0:8080".parse().unwrap(), false).expect_err("refused");
+        let refused = check_bind("0.0.0.0:6767".parse().unwrap(), false).expect_err("refused");
         assert!(refused.contains("cleartext"), "{refused}");
         assert!(refused.contains("--insecure"), "{refused}");
-        assert!(check_bind("0.0.0.0:8080".parse().unwrap(), true).is_ok());
+        assert!(check_bind("0.0.0.0:6767".parse().unwrap(), true).is_ok());
     }
 }
