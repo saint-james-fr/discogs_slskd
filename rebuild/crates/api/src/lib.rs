@@ -12,6 +12,7 @@ pub mod library;
 pub mod maintenance;
 pub mod needs_you;
 pub mod palette;
+pub mod release;
 pub mod report;
 pub mod settings;
 
@@ -35,6 +36,14 @@ pub struct Api<D, S, C> {
     pub engine: Arc<S>,
     pub connect: C,
     pub port: Arc<dyn Ports>,
+}
+
+impl<D, S, C> std::ops::Deref for Api<D, S, C> {
+    type Target = App;
+
+    fn deref(&self) -> &Self::Target {
+        &self.app
+    }
 }
 
 /// What the app asks about the inbound port. A trait because `just scratch` answers without the internet, and the
