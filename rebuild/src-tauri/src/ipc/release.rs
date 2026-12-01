@@ -8,7 +8,7 @@ use domain::{
 use dss_core::App;
 use dss_core::jobs::Origin;
 use dss_core::release::{self, ActiveTransfer, Candidate, HandleError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
@@ -127,6 +127,25 @@ pub(super) struct CandidateDto {
     /// Bytes per second, as the peer reports it (saturates at 4 GB/s).
     pub upload_speed: u32,
     pub queue_length: u32,
+}
+
+/// One track's chosen file, sent back by the page. The plan showed the file; this is the same pick.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PickDto {
+    pub position: String,
+    pub peer: String,
+    pub remote_path: String,
+}
+
+impl PickDto {
+    fn to_mix_pick(&self) -> domain::MixPick {
+        domain::MixPick {
+            position: Position(self.position.clone()),
+            peer: domain::PeerName(self.peer.clone()),
+            remote_path: self.remote_path.clone(),
+        }
+    }
 }
 
 /// One file of a source, as the page shows it: what the peer says it is, not what the folder is called.
@@ -411,6 +430,28 @@ pub(super) async fn download_tracks(
                     .iter()
                     .map(|position| Position::from(position.as_str()))
                     .collect(),
+            },
+            Origin::User,
+        )
+        .await?)
+}
+
+/// The page's Download: the exact files it showed. `whole_release` records that the user asked for the album.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn download_picks(
+    app: State<'_, App>,
+    release_id: u32,
+    picks: Vec<PickDto>,
+    whole_release: bool,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(
+            id,
+            Input::DownloadPicks {
+                picks: picks.iter().map(PickDto::to_mix_pick).collect(),
+                whole_release,
             },
             Origin::User,
         )

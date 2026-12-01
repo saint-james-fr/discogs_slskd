@@ -3,11 +3,13 @@ import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 type Pill = { label: string; tone: PillTone };
 
-/** A track's row: in the library, not wanted, or which candidates hold it (P5). */
+/** Why the plan has nothing for a track. The source and quality columns say what exists; this says why not. */
+export type TrackAvailability = "pick" | "below-floor" | "no-source";
+
+/** A track's row state: work state only. Where the file would come from is the source column's job. */
 export const trackState = (
   track: TrackRow,
-  index: number,
-  candidates: readonly CandidateDto[],
+  availability: TrackAvailability = "pick",
   activeTransfers: readonly ActiveTransferDto[] = [],
 ): Pill => {
   if (track.filed) {
@@ -50,16 +52,18 @@ export const trackState = (
       tone: "info",
     };
   }
-  if (candidates[0]?.covers[index]) {
-    return { label: "Top source has it", tone: "accent" };
+  switch (availability) {
+    case "below-floor":
+      return { label: "Below floor only", tone: "warn" };
+    case "no-source":
+      return { label: "No source", tone: "warn" };
+    case "pick":
+      return { label: "Not in library", tone: "neutral" };
+    default: {
+      const unhandled: never = availability;
+      return unhandled;
+    }
   }
-  if (candidates.some((candidate) => candidate.covers[index])) {
-    return { label: "Another source has it", tone: "info" };
-  }
-  if (candidates.length > 0) {
-    return { label: "No source has it", tone: "warn" };
-  }
-  return { label: "Wanted", tone: "accent" };
 };
 
 /** "next in 30 min", "next in 3 h", "next in 2 days": a wait said the way a person plans around it. */

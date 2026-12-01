@@ -88,6 +88,23 @@ const track = (position: string, title: string, overrides: Partial<TrackRow> = {
   ...overrides,
 });
 
+const TENDER_TITLES = ["Paper Girl", "Microscopic", "Black Cat", "Where Youth and Laughter Go"];
+
+const sourceFile = (
+  index: number,
+  extension: string,
+): NonNullable<ReleaseView["candidates"][number]["tracks"][number]> => ({
+  path: `Music\\Broadcast\\Tender Buttons\\0${String(index + 1)} ${TENDER_TITLES[index] ?? "Track"}.${extension}`,
+  size: extension === "flac" ? 28_000_000 : 9_600_000,
+  extension,
+  bitRate: extension === "flac" ? null : 320_000,
+  bitDepth: extension === "flac" ? 16 : null,
+  sampleRate: extension === "flac" ? 44_100 : null,
+  lengthSecs: 200,
+});
+
+const vinylPick = sourceFile(3, "flac");
+
 /** One release with a mixed tracklist, so the release page shows every per-track state at once. */
 const releaseView = (id: number): ReleaseView => {
   const found = seededRows().find((each) => each.id === id) ?? seededRows()[0];
@@ -106,7 +123,20 @@ const releaseView = (id: number): ReleaseView => {
       track("B1", "Black Cat", { wanted: false }),
       track("B2", "Where Youth and Laughter Go", { retryAttempts: 2, nextRetryAt: 1_700_000_900_000 }),
     ],
-    plan: { picks: [], leftOut: [], totalBytes: 0 },
+    plan: {
+      picks: [
+        {
+          position: "B2",
+          peer: "vinyl-keeper",
+          directory: "Music\\Broadcast\\Tender Buttons",
+          remotePath: vinylPick.path,
+          file: vinylPick,
+          verified: true,
+        },
+      ],
+      leftOut: [],
+      totalBytes: 28_000_000,
+    },
     candidates: [
       {
         peer: "vinyl-keeper",
@@ -117,7 +147,7 @@ const releaseView = (id: number): ReleaseView => {
         flaggedFiles: 0,
         files: 4,
         covers: [true, true, true, true],
-        tracks: [null, null, null, null],
+        tracks: [sourceFile(0, "flac"), sourceFile(1, "flac"), sourceFile(2, "flac"), vinylPick],
         extras: 0,
         verified: [true, true, true, true],
         belowFloor: false,
@@ -136,7 +166,7 @@ const releaseView = (id: number): ReleaseView => {
         flaggedFiles: 1,
         files: 4,
         covers: [true, true, false, true],
-        tracks: [null, null, null, null],
+        tracks: [sourceFile(0, "mp3"), sourceFile(1, "mp3"), null, sourceFile(3, "mp3")],
         extras: 0,
         verified: [true, true, false, true],
         belowFloor: true,

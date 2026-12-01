@@ -28,6 +28,8 @@ export const commands = {
 	downloadBest: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best", { releaseId }, options),
 	/**  Queue downloads for these positions from the best source. */
 	downloadTracks: (releaseId: number, positions: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("download_tracks", { releaseId, positions }, options),
+	/**  The page's Download: the exact files it showed. `whole_release` records that the user asked for the album. */
+	downloadPicks: (releaseId: number, picks: PickDto[], wholeRelease: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_picks", { releaseId, picks, wholeRelease }, options),
 	/**
 	 *  "Search now" on one missing track: its search runs whatever wait it had (P8). A user click, so it also
 	 *  bypasses the automation window.
@@ -802,6 +804,13 @@ export type PaletteHitDto = { kind: "release"; release: number; artist: string; 
 /**  Why automation is not starting anything, as the page names it. */
 export type PausedDto = "both_stages_off" | "disk_full" | "volume_offline";
 
+/**  One track's chosen file, sent back by the page. The plan showed the file; this is the same pick. */
+export type PickDto = {
+	position: string,
+	peer: string,
+	remotePath: string,
+};
+
 export type PickedTrackDto = {
 	position: string,
 	title: string,
@@ -1125,6 +1134,7 @@ export type MockCommandHandlers = {
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
+    downloadPicks: (args: { releaseId: number; picks: PickDto[]; wholeRelease: boolean }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
@@ -1224,6 +1234,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
+            case "download_picks": return mockCommandHandler(mockHandlers.downloadPicks, "download_picks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);

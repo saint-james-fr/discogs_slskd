@@ -4,7 +4,15 @@ import { expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
-import { type CandidateDto, events, openInBrowser, type ReleaseView, type TrackRow } from "@/shared/ipc";
+import {
+  type CandidateDto,
+  events,
+  openInBrowser,
+  type ReleaseView,
+  type SourceFileDto,
+  type TrackPickDto,
+  type TrackRow,
+} from "@/shared/ipc";
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
 
@@ -83,6 +91,52 @@ const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
   ...overrides,
 });
 
+/** A file as the peer described it: `fileQuality` turns this into the tracklist's Quality cell. */
+const sourceFile = (overrides: Partial<SourceFileDto> = {}): SourceFileDto => ({
+  path: "Music\\Broadcast\\Tender Buttons\\02 Corporeal.flac",
+  size: 20_000_000,
+  extension: "flac",
+  bitRate: 900_000,
+  bitDepth: 16,
+  sampleRate: 44_100,
+  lengthSecs: 65,
+  ...overrides,
+});
+
+/** A plan pick for one track, which the tracklist's Quality/Source cells and row Download read. */
+const pick = (position: string, title: string, overrides: Partial<TrackPickDto> = {}): TrackPickDto => {
+  const directory = "Music\\Broadcast\\Tender Buttons";
+  const remotePath = `${directory}\\${position} ${title}.flac`;
+  return {
+    position,
+    peer: "vinyl-keeper",
+    directory,
+    remotePath,
+    file: sourceFile({ path: remotePath }),
+    verified: true,
+    ...overrides,
+  };
+};
+
+const a2Pick = pick("A2", "Corporeal");
+const b1Pick = pick("B1", "Interlude");
+
+/** One candidate holding A2, so that row's source/quality cells are the way into the sources panel. */
+const candidateWithA2 = () =>
+  candidate({
+    covers: [false, true, false],
+    files: 1,
+    tracks: [null, sourceFile({ path: a2Pick.remotePath }), null],
+    verified: [false, true, false],
+  });
+
+/** The release with a source and a plan pick for A2, so Quality and Source read as the plan's file and peer. */
+const plannedView: ReleaseView = {
+  ...view,
+  candidates: [candidateWithA2()],
+  plan: { picks: [a2Pick], leftOut: [], totalBytes: 20_000_000 },
+};
+
 /**
  * Each track row's cells by their column class, so adding a column (the gap checkbox) does not silently shift
  * every assertion.
@@ -96,8 +150,20 @@ const text = (row: Element, selector: string) => {
   return cell.textContent.trim();
 };
 
+/** The cover strip is the one way into the sources modal now. */
 const openSources = async () => {
-  await userEvent.click(await screen.findByRole("button", { name: "Review sources" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Sources · / }));
+};
+
+/** The header's one action is the primary; everything else lives under More, only while it is open. */
+const openMenu = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "More" }));
+  return screen.getByRole("menu");
+};
+
+const clickMenuItem = async (name: string) => {
+  const menu = await openMenu();
+  await userEvent.click(within(menu).getByRole("button", { name }));
 };
 
 const trackCells = (tracklist: HTMLElement) =>
@@ -106,9 +172,10 @@ const trackCells = (tracklist: HTMLElement) =>
     .map((row) => ({
       picked: row.querySelector(".pick input") !== null,
       position: text(row, ".position"),
-      title: text(row, ".title"),
-      state: text(row, ".state"),
+      title: text(row, ".name"),
+      quality: text(row, ".quality"),
       source: text(row, ".source"),
+      state: text(row, ".state"),
     }));
 
 const cells = (table: HTMLElement) =>
@@ -125,24 +192,26 @@ it("sends you to the health page scoped to this release", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   const { router } = await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Check files" }));
+  await clickMenuItem("Check files");
 
   expect(router.currentRoute.value.name).toBe("library-health");
   expect(router.currentRoute.value.query.release).toBe("7");
 });
 
 it("shows the catalog entry and the tracklist with each track's state", async () => {
-  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
   await renderApp("/release/7");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
   expect(screen.getByText("Warp Records")).toBeTruthy();
   expect(screen.getByText("WARP 123")).toBeTruthy();
   const tracklist = screen.getByRole("list", { name: "Tracklist" });
-  expect(trackCells(tracklist).map((row) => [row.position, row.title, row.state, row.source])).toEqual([
-    ["A1", "Michael A Grammar", "In library", "In library"],
-    ["A2", "Corporeal", "Wanted", "No source yet"],
-    ["B1", "Interlude", "Not wanted", "—"],
+  expect(
+    trackCells(tracklist).map((row) => [row.position, row.title, row.quality, row.source, row.state]),
+  ).toEqual([
+    ["A1", "Michael A Grammar", "—", "In library", "In library"],
+    ["A2", "Corporeal", "FLAC 16/44", "vinyl-keeper", "Not in library"],
+    ["B1", "Interlude", "—", "—", "Not wanted"],
   ]);
 });
 
@@ -178,31 +247,41 @@ it("says what a missing track's hunt and retry are doing, and offers Search now"
 });
 
 it("counts the missing tracks, selects them, and queues only what is picked", async () => {
-  const downloadTracks = vi.fn(() => null);
+  const downloadPicks = vi.fn(() => null);
+  // Two gaps and a pick for each: selecting one must not drag the other along.
+  const twoGaps: ReleaseView = {
+    ...view,
+    tracks: view.tracks.map((track) => (track.position === "B1" ? { ...track, wanted: true } : track)),
+    plan: { picks: [a2Pick, b1Pick], leftOut: [], totalBytes: 40_000_000 },
+  };
   mockApp({
     getSettings: () => onboarded,
-    getRelease: () => view,
-    downloadTracks,
+    getRelease: () => twoGaps,
+    downloadPicks,
   });
   await renderApp("/release/7");
 
   const band = await screen.findByRole("group", { name: "Missing tracks" });
-  expect(within(band).getByText(/still missing/).textContent).toContain("1");
-  expect(within(band).getByText(/still missing/).textContent).toContain("track is");
+  expect(within(band).getByText(/still missing/).textContent).toContain("2");
+  expect(within(band).getByText(/still missing/).textContent).toContain("tracks are");
 
-  // A2 is the only gap here; its checkbox is the way to pick it.
+  // A2 is one of the two gaps; its checkbox is the way to pick it.
   const tracklist = screen.getByRole("list", { name: "Tracklist" });
   await userEvent.click(within(tracklist).getByRole("checkbox", { name: "Queue Corporeal" }));
 
   await userEvent.click(within(band).getByRole("button", { name: "Download 1 selected" }));
-  expect(downloadTracks).toHaveBeenCalledWith({ releaseId: 7, positions: ["A2"] });
+  expect(downloadPicks).toHaveBeenCalledWith({
+    releaseId: 7,
+    picks: [{ position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath }],
+    wholeRelease: false,
+  });
 });
 
 it("opens the release on Discogs in the browser", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
+  await clickMenuItem("Open on Discogs");
 
   expect(openInBrowser).toHaveBeenCalledWith("https://www.discogs.com/release/1001");
 });
@@ -286,7 +365,7 @@ it("says why the browser did not open", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
+  await clickMenuItem("Open on Discogs");
 
   expect((await screen.findByRole("alert")).textContent).toContain("no default browser");
 });
@@ -323,22 +402,25 @@ it("is named while it loads, keeps Library marked in the rail, and moves focus w
   });
 });
 
-it("queues download best from the release page", async () => {
+it("queues the plan's picks from the release page", async () => {
+  const downloadPicks = vi.fn(() => null);
   let current: ReleaseView = {
-    ...view,
+    ...plannedView,
     release: { ...view.release, status: "candidates_found", hunting: true },
-    candidates: [candidate()],
   };
   mockApp({
     getRelease: () => current,
-    downloadBest: ({ releaseId }) => {
-      expect(releaseId).toBe(7);
-      return null;
-    },
+    downloadPicks,
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Download found" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Download 1" }));
+  expect(downloadPicks).toHaveBeenCalledWith({
+    releaseId: 7,
+    picks: [{ position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath }],
+    wholeRelease: true,
+  });
+
   current = {
     ...current,
     activeTransfers: [
@@ -352,7 +434,7 @@ it("queues download best from the release page", async () => {
   };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
-  expect(await screen.findByText(/A2 from vinyl-keeper/)).toBeTruthy();
+  expect(await screen.findByText("Requesting from vinyl-keeper")).toBeTruthy();
 });
 
 it("hunts the release and leaves stopping to the decision lanes", async () => {
@@ -386,7 +468,10 @@ it("hunts the release and leaves stopping to the decision lanes", async () => {
   await waitFor(() => {
     expect(calls).toEqual(["hunt 7"]);
   });
-  expect(releaseButton("Stop hunting")).toBeNull();
+  // Stopping is a lane decision, so it lives in More while a hunt is running.
+  const menu = await openMenu();
+  expect(within(menu).getByRole("button", { name: "Stop hunting" })).toBeTruthy();
+  expect(within(menu).queryByRole("button", { name: "Hunt" })).toBeNull();
 });
 
 it("skips a release", async () => {
@@ -403,7 +488,7 @@ it("skips a release", async () => {
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Skip" }));
+  await clickMenuItem("Skip");
   expect(calls).toEqual(["skip"]);
 });
 
@@ -447,7 +532,13 @@ it("forces every missing track's search from the release header", async () => {
 });
 
 it("offers no hunt when nothing wanted is missing", async () => {
-  mockApp({ getRelease: () => ({ ...view, release: { ...view.release, status: "complete" } }) });
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      tracks: view.tracks.map((track) => ({ ...track, filed: true })),
+      release: { ...view.release, status: "complete" },
+    }),
+  });
   await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
@@ -474,15 +565,14 @@ it("says why a queued search is waiting", async () => {
 });
 
 it("opens one track's sources and downloads just that track", async () => {
-  const downloadTracks = vi.fn(() => null);
+  const downloadPicks = vi.fn(() => null);
   mockApp({
     getSettings: () => onboarded,
     getRelease: () => ({
-      ...view,
+      ...plannedView,
       release: { ...view.release, status: "candidates_found", hunting: true },
-      candidates: [candidate()],
     }),
-    downloadTracks,
+    downloadPicks,
   });
   await renderApp("/release/7");
 
@@ -491,7 +581,11 @@ it("opens one track's sources and downloads just that track", async () => {
   expect(within(panel).getByText("vinyl-keeper")).toBeTruthy();
 
   await userEvent.click(within(panel).getByRole("button", { name: "Download" }));
-  expect(downloadTracks).toHaveBeenCalledWith({ releaseId: 7, positions: ["A2"] });
+  expect(downloadPicks).toHaveBeenCalledWith({
+    releaseId: 7,
+    picks: [{ position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath }],
+    wholeRelease: false,
+  });
 });
 
 it("lists candidates best first, with what each holds and why one ranks low", async () => {
@@ -541,7 +635,7 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "In library",
-    "Top source has it",
+    "Not in library",
     "Not wanted",
   ]);
 });
@@ -578,9 +672,9 @@ it("compares a contested release's candidates side by side", async () => {
   ]);
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
-    "Top source has it",
-    "Top source has it",
-    "Another source has it",
+    "Not in library",
+    "Not in library",
+    "Not in library",
   ]);
 });
 
@@ -602,7 +696,9 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
   });
   await renderApp("/release/7");
 
-  const timeline = await screen.findByRole("list", { name: "Timeline" });
+  // The history is collapsed until asked for; the summary says how many rows are inside.
+  await userEvent.click(await screen.findByText(/History/));
+  const timeline = await screen.findByRole("list", { name: "History" });
   const rows = within(timeline).getAllByRole("listitem");
   expect(rows).toHaveLength(2);
   expect(rows[0]?.textContent).toContain("hunting");
@@ -612,12 +708,27 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
 
 it("offers to cancel while a download runs, and only then", async () => {
   const cancelTransfers = vi.fn(() => null);
-  mockApp({ getSettings: () => onboarded, getRelease: () => view, cancelTransfers });
+  let current: ReleaseView = view;
+  mockApp({ getSettings: () => onboarded, getRelease: () => current, cancelTransfers });
   await renderApp("/release/7");
 
   // `view` has no active transfers, so there is nothing to cancel.
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Cancel downloads" })).toBeNull();
+
+  current = {
+    ...view,
+    activeTransfers: [
+      { position: "A2", peer: "vinyl-keeper", state: { kind: "requested" }, bytesPerSecond: null },
+    ],
+  };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  // It becomes the primary action, and the menu offers it too.
+  expect(await screen.findByRole("button", { name: "Cancel downloads" })).toBeTruthy();
+  const menu = await openMenu();
+  await userEvent.click(within(menu).getByRole("button", { name: "Cancel downloads" }));
+  expect(cancelTransfers).toHaveBeenCalledWith({ releaseId: 7 });
 });
 
 const otherView: ReleaseView = {
@@ -630,12 +741,18 @@ it("offers no re-pick on a collection release, which is the one Discogs says it 
   await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  expect(screen.queryByRole("heading", { name: "Not the release you meant?" })).toBeNull();
+  const menu = await openMenu();
+  expect(within(menu).queryByRole("button", { name: "Not the release you meant?" })).toBeNull();
+  expect(within(menu).queryByRole("button", { name: "Enrich with Discogs" })).toBeNull();
 });
 
 it("offers to re-pick a release that came from a manual search", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => otherView });
   await renderApp("/release/7");
+
+  // There is no automatic panel any more: the picker opens from the menu.
+  expect(screen.queryByRole("heading", { name: "Not the release you meant?" })).toBeNull();
+  await clickMenuItem("Not the release you meant?");
 
   expect(await screen.findByRole("heading", { name: "Not the release you meant?" })).toBeTruthy();
 });
@@ -663,7 +780,7 @@ it("re-picks another pressing and reloads the release", async () => {
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Pick another release" }));
+  await clickMenuItem("Not the release you meant?");
   // The box starts with what the release is called, so the user does not have to retype it.
   const box: HTMLInputElement = screen.getByRole("textbox", { name: "Artist and title" });
   expect(box.value).toBe("Broadcast Tender Buttons");
@@ -680,7 +797,7 @@ it("re-picks another pressing and reloads the release", async () => {
   });
 });
 
-it("looks up an unlinked Other release as soon as it opens", async () => {
+it("enriches an unlinked Other release from the menu", async () => {
   const unlinked: ReleaseView = { ...otherView, discogsUrl: null };
   const searchDiscogs = vi.fn(() => [
     {
@@ -703,12 +820,14 @@ it("looks up an unlinked Other release as soon as it opens", async () => {
   });
   await renderApp("/release/7");
 
-  // The lookup runs on open, but the matches stay behind the Enrich button; the page is not a results page.
+  // No lookup on open: the panel appears only when the menu item is used.
+  expect(screen.queryByRole("heading", { name: "Enrich with Discogs" })).toBeNull();
+  await clickMenuItem("Enrich with Discogs");
   expect(await screen.findByRole("heading", { name: "Enrich with Discogs" })).toBeTruthy();
-  await waitFor(() => {
-    expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
-  });
-  await userEvent.click(await screen.findByRole("button", { name: "Enrich (1)" }));
+  expect(searchDiscogs).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
   await userEvent.click(within(alternatives).getByRole("button", { name: "Use metadata" }));
 
@@ -738,7 +857,7 @@ it("says why a pick that is already in the library was not kept here", async () 
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Pick another release" }));
+  await clickMenuItem("Not the release you meant?");
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
   await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
@@ -774,12 +893,12 @@ it("removes a release only after the user confirms, then returns to the list", a
     mockApp({ getSettings: () => onboarded, getRelease: () => view, removeRelease });
     const { router } = await renderApp("/release/7");
 
-    await userEvent.click(await screen.findByRole("button", { name: "Remove from the app" }));
+    await clickMenuItem("Remove from the app");
     expect(removeRelease).not.toHaveBeenCalled();
     expect(router.currentRoute.value.name).toBe("release");
 
     confirm.mockReturnValue(true);
-    await userEvent.click(screen.getByRole("button", { name: "Remove from the app" }));
+    await clickMenuItem("Remove from the app");
     await waitFor(() => {
       expect(removeRelease).toHaveBeenCalledWith({ releaseId: 7 });
       expect(router.currentRoute.value.name).toBe("library");

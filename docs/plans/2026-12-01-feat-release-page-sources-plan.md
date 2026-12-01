@@ -310,9 +310,10 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 
 ### P3 — Page shell and tracklist truth
 
-- Header: one primary action per state + `⋯`; strip; tracklist columns from the plan; the review/compare/
-  candidates sections leave the page path; timeline + failures move into History; Remove joins `⋯`.
-- Delete `SourcesPanel.vue` and `ComparisonView.vue`; `CandidatesTable.vue` is superseded by the pane.
+- Header: one primary action per state + `⋯`; strip; tracklist columns from the plan; timeline + failures move
+  into a collapsed History; Remove joins `⋯`.
+- The legacy `SourcesPanel.vue` stays behind the strip for this pass, so the page does not lose its sources
+  surface before the pane exists. P4 replaces it (and `ComparisonView.vue`/`CandidatesTable.vue`).
 - Tests: `ReleasePage.test.ts` rewritten around the strip, the primary action per state, and the row's
   quality/source; no duplicate "Review sources" affordance; `TrackRow` states no longer say "Top source".
 - **Done when:** `just check`; the page renders from mocks; a 1280 screenshot replaces `tour-2-release.png`.
@@ -320,7 +321,8 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 ### P4 — Sources pane and cherry-pick
 
 - Drawer (focus in/return, Escape, no scrim), plan line, matrix with overrides, Show folder with checkboxes,
-  footer, *Download this source*, *Reset to best*, *Take anyway*.
+  footer, *Download this source*, *Reset to best*, *Take anyway*. Replace `SourcesPanel.vue`,
+  `ComparisonView.vue` and `CandidatesTable.vue`.
 - `download_picks` IPC command, bindings, mock; `SourceChanged` handling.
 - Tests (vitest): clicking a cell changes the footer and the payload; reset restores the plan; whole-release
   flag on the primary only; Show folder tick-all sends the same composition; the pane opens focused on the
