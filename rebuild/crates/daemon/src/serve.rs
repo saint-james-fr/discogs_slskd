@@ -67,8 +67,8 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
 
     let auth = Auth::new(paths.data_dir());
     anyhow::ensure!(
-        auth.has_password(),
-        "no password set: run `darksoulseekd passwd --data-dir {}` first",
+        auth.is_configured(),
+        "no account yet: open the daemon in a browser to create one, or run `darksoulseekd passwd --data-dir {}`",
         paths.data_dir().display()
     );
     let api = DaemonApi {

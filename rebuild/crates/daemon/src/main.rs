@@ -44,13 +44,14 @@ fn main() -> anyhow::Result<()> {
             println!("healthy at {bind}");
             Ok(())
         }
-        Ok(args::Mode::Passwd { data_dir }) => {
+        Ok(args::Mode::Passwd { data_dir, username }) => {
             std::fs::create_dir_all(&data_dir)?;
             let auth = auth::Auth::new(&data_dir);
             let mut password = String::new();
             std::io::stdin().read_line(&mut password)?;
-            auth.set_password(password.trim_end())?;
-            println!("password set for {}", data_dir.display());
+            let username = username.unwrap_or_else(|| auth::DEFAULT_USERNAME.to_owned());
+            auth.set_account(&username, password.trim_end())?;
+            println!("account `{username}` set for {}", data_dir.display());
             Ok(())
         }
         Ok(args::Mode::Doctor { data_dir }) => {

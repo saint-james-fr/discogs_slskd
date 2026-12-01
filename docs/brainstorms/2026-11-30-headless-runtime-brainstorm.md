@@ -124,12 +124,13 @@ Discogs token and the slskd key; the *login* is the daemon-only credential.)
 | Daemon | `127.0.0.1` or LAN | HTTP(S) + SSE | session cookie | log in once per browser |
 | CLI on the server | — | the store directly (read-only) | — | none |
 
-- **The login is a page, not a route.** `web/src/app/LoginView.vue` is mounted by `main.ts` when
-  `signedIn()` says the daemon wants a password, before any page query runs; the desktop never sees it. Sessions are
-  in memory (12 h TTL), so a restart logs every browser out.
-- **Password first, port second.** `darksoulseekd passwd --data-dir <PATH>` writes an argon2 hash (0600) and `serve`
-  refuses to start without one; there is no way to create a password over the network. `POST /login` is limited to
-  five attempts per five minutes.
+- **The login is a page, not a route.** `web/src/app/LoginView.vue` is mounted by `main.ts` when `signedIn()` says
+  the daemon has no session, before any page query runs; the desktop never sees it. It draws **Create account** while
+  no account exists and **Sign in** after; sessions are in memory (12 h TTL), so a restart logs every browser out.
+- **One account, named.** The login takes a username and a password (`admin` by default); the file is
+  `<data>/password`, JSON `{username, hash}`, argon2, 0600. `darksoulseekd passwd --data-dir <PATH>` creates it from
+  the CLI — the recommended order, before the port is published — and `POST /register` does the same from the browser
+  only while no account exists. `POST /login` is limited to five attempts per five minutes.
 - **Sessions** are an `HttpOnly`, `SameSite=Strict` cookie with a TTL; logout clears it; `Secure` only where TLS is
   real. `Origin`/`Sec-Fetch-Site` is checked on every mutating request, or the cookie is a free CSRF target.
 - **SSE rides the session cookie on the same origin**, so plain `EventSource` is enough.

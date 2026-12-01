@@ -12,12 +12,13 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   doctor      run the integrity checks; exits non-zero when one fails
   backup      snapshot the database and secrets (default: <data-dir>/backups)
   health      ask the running daemon's /healthz; exits non-zero when it is not green
-  passwd      set the login password (reads it from stdin)
+  passwd      create the account (reads the password from stdin; --username, default admin)
   --data-dir  the folder holding app.db (required)
   --bind      where to listen (serve only; default 127.0.0.1:8080)
   --assets    the built web folder to serve (serve only)
   --insecure  accept that a non-loopback bind sends the password in cleartext
   --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto only from this network (repeatable)
+  --username  the account passwd creates (default admin)
   -h, --help  this text";
 
 /// Loopback by default: the daemon answers a login, but it is still one person's tool on one person's box.
@@ -53,6 +54,7 @@ pub(crate) enum Mode {
     },
     Passwd {
         data_dir: PathBuf,
+        username: Option<String>,
     },
     Help,
 }
@@ -64,7 +66,7 @@ impl Mode {
             Self::Serve(config) => Some(&config.data_dir),
             Self::Status { data_dir }
             | Self::Doctor { data_dir }
-            | Self::Passwd { data_dir }
+            | Self::Passwd { data_dir, .. }
             | Self::Health { data_dir }
             | Self::Backup { data_dir, .. } => Some(data_dir),
             Self::Help => None,
@@ -78,6 +80,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
     let mut assets: Option<PathBuf> = None;
     let mut insecure = false;
     let mut trusted_proxies = Vec::new();
+    let mut username: Option<String> = None;
     let mut command: Option<String> = None;
     let mut dest: Option<PathBuf> = None;
     let mut args = args;
@@ -99,6 +102,10 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             "--assets" => {
                 let value = args.next().ok_or("--assets needs a path")?;
                 assets = Some(PathBuf::from(value));
+            }
+            "--username" => {
+                let value = args.next().ok_or("--username needs a name")?;
+                username = Some(value);
             }
             "--insecure" => insecure = true,
             "--trust-proxy-cidr" => {
@@ -145,12 +152,15 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             if !trusted_proxies.is_empty() {
                 return Err("--trust-proxy-cidr only applies to serve".to_owned());
             }
+            if username.is_some() && command != "passwd" {
+                return Err("--username only applies to passwd".to_owned());
+            }
             Ok(match command {
                 "status" => Mode::Status { data_dir },
                 "doctor" => Mode::Doctor { data_dir },
                 "health" => Mode::Health { data_dir },
                 "backup" => Mode::Backup { data_dir, dest },
-                _ => Mode::Passwd { data_dir },
+                _ => Mode::Passwd { data_dir, username },
             })
         }
         other => Err(format!("unknown command `{other}`")),

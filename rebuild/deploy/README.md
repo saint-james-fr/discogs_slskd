@@ -28,10 +28,13 @@ path on either side breaks filing silently.
    ```
 2. Point the image at your registry (or build locally): edit `image:` in `compose.yml`, or
    `docker compose build`.
-3. **Set the password before the port is ever published.** The login page refuses to create one over the network:
+3. **Create the account before the port is ever published.** The first account is the only one: after it exists the
+   login page only signs in, so create it while the box is still yours:
    ```sh
-   docker compose run --rm darksoulseek passwd --data-dir /data
+   docker compose run --rm darksoulseek passwd --data-dir /data   # username admin unless --username says otherwise
    ```
+   On a fresh box you trust, the browser can create it instead — the login page offers **Create account** until one
+   exists. Do not expose the port before that: the first account can be claimed by whoever reaches it first.
 4. `docker compose up -d`; both services start. `/healthz` is green when the daemon is ready.
 5. Open `http://127.0.0.1:8080`, log in, and finish onboarding **with the container paths**:
    folders `/library`, `/downloads`, `/incomplete`; the Discogs token; the slskd URL `http://slskd:5030` and the

@@ -1,8 +1,9 @@
 /**
- * The daemon's login, from the browser's side: the desktop window never sees it.
+ * The daemon's account, from the browser's side: the desktop window never sees it.
  *
- * There is one account and one password. The cookie the login sets is HttpOnly, so this module never reads it: it
- * asks the daemon instead, with a command the login gates.
+ * There is one account and one password. The first run creates it (sign up); after that the page only signs in. The
+ * cookie the daemon sets is HttpOnly, so this module never reads it: it asks the daemon instead, with a command the
+ * login gates.
  */
 import { commands } from "@/shared/ipc";
 import { inShell } from "@/shared/ipc/transport";
@@ -10,27 +11,35 @@ import { inShell } from "@/shared/ipc/transport";
 /** Whether this bundle is running without a Tauri shell around it. */
 export const inBrowser = (): boolean => !inShell();
 
-/** Whether the daemon would answer a command right now. A refused login is not an error: it is the answer. */
+/** What the login page needs to know before it draws a form. */
+export type AuthStatus = { configured: boolean; username: string | null };
+
+export const authStatus = async (): Promise<AuthStatus> => {
+  const response = await fetch("/auth/status");
+  if (!response.ok) {
+    throw new Error(`the daemon answered ${String(response.status)}`);
+  }
+  return (await response.json()) as AuthStatus;
+};
+
+/** Whether the daemon answers as this browser's session. Anything short of an answer is "not signed in". */
 export const signedIn = async (): Promise<boolean> => {
   try {
     await commands.getAppInfo();
     return true;
-  } catch (failure) {
-    return !isUnauthorized(failure);
+  } catch {
+    return false;
   }
 };
 
-const isUnauthorized = (failure: unknown): boolean =>
-  typeof failure === "object" && failure !== null && "code" in failure && failure.code === "unauthorized";
-
-/** What the login attempt did. */
+/** What a login attempt did. */
 type SignIn = "ok" | "wrong" | "throttled";
 
-export const signIn = async (password: string): Promise<SignIn> => {
+export const signIn = async (username: string, password: string): Promise<SignIn> => {
   const response = await fetch("/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ username, password }),
   });
   if (response.ok) {
     return "ok";
@@ -40,6 +49,27 @@ export const signIn = async (password: string): Promise<SignIn> => {
   }
   if (response.status === 401) {
     return "wrong";
+  }
+  throw new Error(`the daemon answered ${String(response.status)}`);
+};
+
+/** What creating the first account did. `taken` means a browser raced us: sign in instead. */
+type Register = "ok" | "taken" | "invalid";
+
+export const register = async (username: string, password: string): Promise<Register> => {
+  const response = await fetch("/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (response.ok) {
+    return "ok";
+  }
+  if (response.status === 409) {
+    return "taken";
+  }
+  if (response.status === 400) {
+    return "invalid";
   }
   throw new Error(`the daemon answered ${String(response.status)}`);
 };

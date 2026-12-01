@@ -38,7 +38,7 @@ use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::assets;
-use crate::auth::{Auth, Login};
+use crate::auth::{Auth, Login, Status};
 use crate::cidr::Cidr;
 use crate::events;
 
@@ -140,6 +140,8 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
         .route("/events", get(events));
     axum::Router::new()
         .route("/healthz", get(healthz))
+        .route("/auth/status", get(auth_status))
+        .route("/register", post(register))
         .route("/login", post(login))
         .merge(protected.layer(middleware::from_fn_with_state(ctx.clone(), require_session)))
         // An unknown command is a JSON 404, not the SPA shell.
@@ -192,7 +194,67 @@ struct Health {
 
 #[derive(Deserialize)]
 struct Credentials {
+    username: String,
     password: String,
+}
+
+/// Whether the first account exists yet: the login page draws "Create account" until it does.
+async fn auth_status(State(ctx): State<Ctx>) -> Json<Status> {
+    Json(ctx.auth.status())
+}
+
+/// First run: create the one account. Refused once it exists, so the network cannot take a configured box.
+async fn register(
+    State(ctx): State<Ctx>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+    Json(credentials): Json<Credentials>,
+) -> Response {
+    if !origin_ok(&headers) {
+        return ApiError::new(
+            StatusCode::FORBIDDEN,
+            "cross_origin",
+            "cross-origin requests are refused",
+        )
+        .into_response();
+    }
+    if ctx.auth.is_configured() {
+        return ApiError::new(
+            StatusCode::CONFLICT,
+            "configured",
+            "An account already exists. Sign in instead.",
+        )
+        .into_response();
+    }
+    if let Err(error) = ctx
+        .auth
+        .set_account(&credentials.username, &credentials.password)
+    {
+        return ApiError::invalid(error.to_string()).into_response();
+    }
+    match ctx.auth.login(&credentials.username, &credentials.password) {
+        Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
+        Ok(_) => ApiError::internal("the account was created but not signed in").into_response(),
+        Err(error) => ApiError::internal(error.to_string()).into_response(),
+    }
+}
+
+/// The cookie that carries a token, `Secure` only where TLS is real and the proxy is one this deployment named.
+fn signed_in(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap, token: &str) -> Response {
+    let trusted = ctx
+        .trusted_proxies
+        .iter()
+        .any(|network| network.contains(peer.ip()));
+    let secure = trusted
+        && headers
+            .get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https"));
+    let mut cookie = format!("session={token}; HttpOnly; SameSite=Strict; Path=/");
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    ([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response()
 }
 
 async fn login(
@@ -201,26 +263,11 @@ async fn login(
     headers: HeaderMap,
     Json(credentials): Json<Credentials>,
 ) -> Response {
-    match ctx.auth.login(&credentials.password) {
-        Ok(Login::Accepted(token)) => {
-            // `Secure` only when the browser's connection is TLS, and only when the header comes from a proxy this
-            // deployment named: any other peer can claim whatever it likes about the scheme.
-            let trusted = ctx
-                .trusted_proxies
-                .iter()
-                .any(|network| network.contains(peer.ip()));
-            let secure = trusted
-                && headers
-                    .get("x-forwarded-proto")
-                    .and_then(|value| value.to_str().ok())
-                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https"));
-            let mut cookie = format!("session={token}; HttpOnly; SameSite=Strict; Path=/");
-            if secure {
-                cookie.push_str("; Secure");
-            }
-            ([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response()
+    match ctx.auth.login(&credentials.username, &credentials.password) {
+        Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
+        Ok(Login::WrongPassword) => {
+            ApiError::unauthorized("wrong name or password").into_response()
         }
-        Ok(Login::WrongPassword) => ApiError::unauthorized("wrong password").into_response(),
         Ok(Login::Throttled) => {
             ApiError::too_many_requests("too many attempts; wait a few minutes").into_response()
         }
@@ -261,19 +308,22 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
 /// A browser sends `Origin` on cross-origin requests, and `Sec-Fetch-Site` on all of them. A matching origin is the
 /// only one allowed; a request with neither is a local client (the CLI) or a same-origin navigation.
 fn same_origin(request: &Request) -> bool {
-    let host = request
-        .headers()
+    origin_ok(request.headers())
+}
+
+fn origin_ok(headers: &HeaderMap) -> bool {
+    let host = headers
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
-    if let Some(fetch_site) = request.headers().get("sec-fetch-site")
+    if let Some(fetch_site) = headers.get("sec-fetch-site")
         && let Ok(site) = fetch_site.to_str()
         && site != "same-origin"
         && site != "none"
     {
         return false;
     }
-    match request.headers().get(header::ORIGIN) {
+    match headers.get(header::ORIGIN) {
         None => true,
         Some(origin) => origin
             .to_str()
