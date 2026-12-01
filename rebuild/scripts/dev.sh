@@ -10,10 +10,13 @@
 #
 #   (nothing)          dev      dev      rebuild/.dev/<mode>/, seeded from your live store on first run
 #   --scratch-db       scratch  scratch  a temp folder for this run, removed on exit
+#   --fresh-db         fresh    scratch  an empty store (migrated, no seed) for a real onboarding
 #   --scratch-library  dev      scratch
 #   --real-db          real     real     your live data folder and the folders it names
 #   --real-library     dev      real
-#   --dry-run                            print what the two axes resolve to, and stop
+#   --assets                            build web/dist too (the daemon's own page on 6767); otherwise
+#                                       only when it is missing, since Vite serves the dev UI
+#   --dry-run                           print what the two axes resolve to, and stop
 #
 # A scratch library needs a store of its own (writing the folder paths into your live store would leave the real
 # app pointing at temp folders), so --real-db refuses it. --real-library with a dev or scratch store is allowed
@@ -69,12 +72,14 @@ PASSWORD="admin"
 container="darksoulseek-dev-web-$$"
 db=""
 library=""
+assets=""
 dry_run=""
 
 flag_name() {
     case "$1:$2" in
     store:scratch) printf -- '--scratch-db' ;;
     store:real) printf -- '--real-db' ;;
+    store:fresh) printf -- '--fresh-db' ;;
     library:scratch) printf -- '--scratch-library' ;;
     library:real) printf -- '--real-library' ;;
     esac
@@ -97,9 +102,11 @@ library_flag() {
 while (($#)); do
     case "$1" in
     --scratch-db) store_flag scratch ;;
+    --fresh-db) store_flag fresh ;;
     --real-db) store_flag real ;;
     --scratch-library) library_flag scratch ;;
     --real-library) library_flag real ;;
+    --assets) assets=1 ;;
     --dry-run) dry_run=1 ;;
     -h | --help) usage ;;
     *) die "unknown flag '$1' (try --help)" ;;
@@ -111,14 +118,28 @@ db="${db:-dev}"
 if [[ -z "$library" ]]; then
     case "$db" in
     real) library=real ;;
-    scratch) library=scratch ;;
+    scratch | fresh) library=scratch ;;
     *) library=dev ;;
     esac
 fi
 
 [[ -f "$live/app.db" ]] || die "no live store at $live (set DSS_LIVE_DATA to the folder holding app.db)"
+if [[ -n "$assets" && "$mode" != web ]]; then
+    die "--assets is for dev-web: the desktop serves its own UI"
+fi
 if [[ "$library" == scratch && "$db" == real ]]; then
     die "a scratch library needs a store of its own: add --scratch-db so the folder paths are not written into your live store"
+fi
+# One app on one store: the live store's own app may already be open, and a second writer doubles every job.
+live_open=""
+if lsof -nP -t "$live/app.db" >/dev/null 2>&1; then
+    live_open=1
+fi
+if [[ "$db" == real && -n "$live_open" ]]; then
+    die "your live store is open (quit the running app first); or use --scratch-db for a copy of it"
+fi
+if [[ "$library" == real && -n "$live_open" ]]; then
+    say "warning: the live app has the library open; only one app should file into it"
 fi
 if [[ "$mode" == web && "$db" == real ]]; then
     posture="$(cat "$live/posture" 2>/dev/null || true)"
@@ -129,14 +150,14 @@ fi
 
 # One folder for the run when either axis is throwaway: the store, the folders, or both live in it.
 root=""
-if [[ "$db" == scratch || "$library" == scratch ]]; then
+if [[ "$db" == scratch || "$db" == fresh || "$library" == scratch ]]; then
     tmp="${TMPDIR:-/tmp}"
     root="$(mktemp -d "${tmp%/}/darksoulseek-$mode.XXXXXX")"
 fi
 case "$db" in
 real) data="$live" ;;
 dev) data="$dev/$mode/data" ;;
-scratch) data="$root/data" ;;
+scratch | fresh) data="$root/data" ;;
 esac
 base=""
 case "$library" in
@@ -232,6 +253,7 @@ show_plan() {
     case "$db" in
     dev) store_note="seeded from your live store on first run" ;;
     scratch) store_note="a per-run copy, removed on exit" ;;
+    fresh) store_note="empty and migrated, removed on exit" ;;
     real) store_note="LIVE, the store the real app writes" ;;
     esac
     case "$library" in
@@ -240,12 +262,15 @@ show_plan() {
     real) library_note="LIVE, the folders your real app names" ;;
     esac
     say "mode     $mode"
+    local word
+    word="$(case "$db" in real) printf live ;; *) printf '%s' "$db" ;; esac)/$(case "$library" in real) printf live ;; *) printf '%s' "$library" ;; esac)"
     say "store    $db ($store_note)"
     say "         $data"
     say "library  $library ($library_note)"
     say "         $library_dir"
     say "         downloads $downloads"
     say "         incomplete $incomplete"
+    say "badge    DEV · store ${word%/*} · library ${word#*/}"
 }
 
 if [[ "$library" == real ]]; then
@@ -256,6 +281,9 @@ if [[ "$library" == real ]]; then
         [[ -d "$folder" ]] || die "the live folder $folder is not reachable; mount it or use --scratch-library"
     done
 fi
+
+# Read by `get_app_info`: the shell badges a dev run and names its store and library.
+export DSS_DEV_STATUS="{\"mode\":\"$mode\",\"store\":\"$db\",\"library\":\"$library\"}"
 
 if [[ -n "$dry_run" ]]; then
     show_plan
@@ -268,7 +296,17 @@ if [[ -n "$base" ]]; then
 fi
 
 say "preparing the $mode dev set"
-if [[ "$db" != real ]]; then
+if [[ "$db" == fresh ]]; then
+    mkdir -p "$data"
+    cargo build -q -p dss-daemon
+    "$daemon" migrate --data-dir "$data" >/dev/null
+    # The store is empty; the credentials are not. A fresh run still signs in to Discogs and Soulseek.
+    if [[ -f "$live/secrets.json" ]]; then
+        cp "$live/secrets.json" "$data/secrets.json"
+        chmod 600 "$data/secrets.json"
+    fi
+fi
+if [[ "$db" == dev || "$db" == scratch ]]; then
     if [[ ! -f "$data/app.db" ]]; then
         mkdir -p "$data"
         say "seeding the store from $live"
@@ -278,9 +316,11 @@ if [[ "$db" != real ]]; then
             chmod 600 "$data/secrets.json"
         fi
     fi
+fi
+if [[ "$db" != real ]]; then
     if [[ "$library" == real ]]; then
         point_folders_from_live "$data/app.db"
-        say "warning: the store is a copy, the folders are real; downloads and filed files land in $library_dir"
+        say "warning: the folders are real; downloads and filed files land in $library_dir"
     else
         point_folders "$data/app.db" "$library_dir" "$downloads" "$incomplete"
     fi
@@ -357,9 +397,12 @@ for port in "$PORT" "$VITE_PORT" "$SLSKD_PORT" "$SLSKD_WEB_PORT"; do
     fi
 done
 
-say "building the daemon and the web bundle"
+say "building the daemon"
 cargo build -q -p dss-daemon
-(cd web && yarn -s build >/dev/null)
+if [[ -n "$assets" || ! -d web/dist ]]; then
+    say "building the web bundle (the daemon's own page)"
+    (cd web && yarn -s build >/dev/null)
+fi
 
 point_engine "$data/app.db" "$SLSKD_PORT"
 
@@ -369,6 +412,11 @@ if [[ ! -f "$data/password" ]]; then
 fi
 
 account="$(sqlite3 "$data/app.db" "select value from settings where key='soulseek.username'")"
+if [[ -z "$account" && "$db" == fresh ]]; then
+    # A fresh store has no account yet; the engine still signs in with the live one, or nothing could search.
+    account="$(sqlite3 "$live/app.db" "select value from settings where key='soulseek.username'")"
+    say "the fresh store has no Soulseek account; slskd signs in with the live one ($account)"
+fi
 [[ -n "$account" ]] || die "the store has no Soulseek username to sign slskd in with"
 password="$(secret "$data/secrets.json" soulseek-password)"
 [[ -n "$password" ]] || die "the store has no Soulseek password; connect Soulseek in the app once (or seed from a live store that has one)"
@@ -398,7 +446,11 @@ curl -fsS -o /dev/null -H "X-API-Key: $key" "http://127.0.0.1:$SLSKD_PORT/api/v0
     die "slskd did not answer on $SLSKD_PORT; docker logs $container"
 
 start_daemon() {
-    "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" --assets web/dist &
+    if [[ -d web/dist ]]; then
+        "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" --assets web/dist &
+    else
+        "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" &
+    fi
     daemon_pid=$!
     for _ in $(seq 1 60); do
         if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/healthz" 2>/dev/null; then

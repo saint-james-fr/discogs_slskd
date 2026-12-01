@@ -113,3 +113,26 @@ it("marks Active hunts and Manual search while work is running for them", async 
     resetManualState();
   }
 });
+
+it("badges a dev run's store and library, and turns loud on the live ones", async () => {
+  mockApp({
+    listReleases: () => page([row()]),
+    getAppInfo: () => ({
+      version: "3.4.0",
+      dataDir: "/tmp/dev-store",
+      dev: { mode: "web", store: "dev", library: "real" },
+    }),
+  });
+  await renderApp("/library");
+
+  const badge = await screen.findByText("DEV · store dev · library live");
+  expect(badge.getAttribute("data-live")).toBe("true");
+  expect(badge.getAttribute("title")).toBe("web run · /tmp/dev-store");
+});
+
+it("shows no dev badge in the app the user launched", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+  expect(screen.queryByText(/^DEV · /)).toBeNull();
+});

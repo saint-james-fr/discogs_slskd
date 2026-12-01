@@ -10,6 +10,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   serve       run the headless app (the default)
   status      print the release counts of a stopped store
   doctor      run the integrity checks; exits non-zero when one fails
+  migrate     bring a store (or a new folder) up to the current schema, without starting the app
   backup      snapshot the database and secrets (default: <data-dir>/backups)
   health      ask the running daemon's /healthz; exits non-zero when it is not green
   passwd      create the account (reads the password from stdin; --username, default admin)
@@ -45,6 +46,9 @@ pub(crate) enum Mode {
     Doctor {
         data_dir: PathBuf,
     },
+    Migrate {
+        data_dir: PathBuf,
+    },
     Backup {
         data_dir: PathBuf,
         dest: Option<PathBuf>,
@@ -66,6 +70,7 @@ impl Mode {
             Self::Serve(config) => Some(&config.data_dir),
             Self::Status { data_dir }
             | Self::Doctor { data_dir }
+            | Self::Migrate { data_dir }
             | Self::Passwd { data_dir, .. }
             | Self::Health { data_dir }
             | Self::Backup { data_dir, .. } => Some(data_dir),
@@ -139,7 +144,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             insecure,
             trusted_proxies,
         })),
-        "status" | "doctor" | "passwd" | "health" | "backup" => {
+        "status" | "doctor" | "migrate" | "passwd" | "health" | "backup" => {
             if bind.is_some() {
                 return Err("--bind only applies to serve".to_owned());
             }
@@ -158,6 +163,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             Ok(match command {
                 "status" => Mode::Status { data_dir },
                 "doctor" => Mode::Doctor { data_dir },
+                "migrate" => Mode::Migrate { data_dir },
                 "health" => Mode::Health { data_dir },
                 "backup" => Mode::Backup { data_dir, dest },
                 _ => Mode::Passwd { data_dir, username },
@@ -213,6 +219,12 @@ mod tests {
         assert_eq!(
             parse_words(&["doctor", "--data-dir", "/data"]).unwrap(),
             Mode::Doctor {
+                data_dir: PathBuf::from("/data")
+            }
+        );
+        assert_eq!(
+            parse_words(&["migrate", "--data-dir", "/data"]).unwrap(),
+            Mode::Migrate {
                 data_dir: PathBuf::from("/data")
             }
         );

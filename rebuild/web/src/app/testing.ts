@@ -177,7 +177,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     getHandling: () => [],
     getConnections: () => connectionsOk,
     getRunning: () => nothingRunning,
-    getAppInfo: () => ({ version: "3.4.0" }),
+    getAppInfo: () => ({ version: "3.4.0", dataDir: "/tmp/store", dev: null }),
     getLegacyStatus: () => ({ found: false, releases: 0, files: 0, hasEnv: false }),
     clearSearchQueue: () => stopped(),
     cancelAllDownloads: () => stopped(),

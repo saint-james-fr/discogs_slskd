@@ -416,11 +416,12 @@ fn decode(body: &axum::body::Bytes) -> Result<Value, ApiError> {
         .map_err(|error| ApiError::invalid(format!("the arguments are not JSON: {error}")))
 }
 
-/// The build, for the Help page. The daemon's version is its own crate, not a bundle's.
-async fn app_info() -> Json<AppInfoDto> {
-    Json(dss_api::maintenance::get_app_info(env!(
-        "CARGO_PKG_VERSION"
-    )))
+/// The build, for the Help page and the dev badge. The daemon's version is its own crate, not a bundle's.
+async fn app_info(State(ctx): State<Ctx>) -> Json<AppInfoDto> {
+    Json(dss_api::maintenance::get_app_info(
+        env!("CARGO_PKG_VERSION"),
+        ctx.api.paths.data_dir(),
+    ))
 }
 
 /// The manual search. Each partial answer is pushed as a `lookup-progress` event while the final one comes back

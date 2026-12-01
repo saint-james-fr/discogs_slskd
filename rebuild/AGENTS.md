@@ -25,9 +25,11 @@ just dev-desktop [flags]  # the app, on a store and folders of its own: rebuild/
 just dev-web     [flags]  # the browser build on 127.0.0.1:5180 with reload (Vite HMR, the daemon restarted on Rust
                           # changes), rebuild/.dev/web, slskd in Docker on 5030
 just dev-reset   [mode]   # wipe rebuild/.dev (all, or one mode's); the next run seeds from the live store again
-                          # both dev flows: --scratch-db / --scratch-library for a per-run temp set, --real-db /
-                          # --real-library for the live ones, --dry-run to print the pair. An unstated axis follows
-                          # the store, so --scratch-db alone is a copy of the live store with temp folders.
+                          # both dev flows: --scratch-db / --scratch-library for a per-run temp set, --fresh-db for
+                          # an empty store (real onboarding), --real-db / --real-library for the live ones, --assets
+                          # to build the bundle the daemon serves, --dry-run to print the pair. An unstated axis
+                          # follows the store, so --scratch-db alone is a copy of the live store with temp folders.
+                          # A dev window badges its store and library, and turns orange on the live ones.
 just bench          # the release-build budgets (claim, list, transfers, auto); minutes, not seconds
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it

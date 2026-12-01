@@ -54,6 +54,7 @@ pub(super) async fn get_connections(
     clippy::needless_pass_by_value,
     reason = "Tauri hands commands their state by value"
 )]
-pub(super) fn get_app_info(handle: tauri::AppHandle) -> AppInfoDto {
-    dss_api::maintenance::get_app_info(&handle.package_info().version.to_string())
+pub(super) fn get_app_info(handle: tauri::AppHandle, api: State<'_, Api>) -> AppInfoDto {
+    let version = handle.package_info().version.to_string();
+    dss_api::maintenance::get_app_info(&version, api.paths.data_dir())
 }

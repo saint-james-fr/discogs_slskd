@@ -39,6 +39,18 @@ fn main() -> anyhow::Result<()> {
             println!("wrote {}", folder.display());
             Ok(())
         }
+        Ok(args::Mode::Migrate { data_dir }) => {
+            std::fs::create_dir_all(&data_dir)?;
+            let paths = Paths::daemon(&data_dir);
+            // Opening the store runs the migrations, which is the whole command.
+            dss_core::store::open(&paths.db())?;
+            println!(
+                "{} is at schema v{}",
+                paths.db().display(),
+                dss_core::store::LATEST_VERSION
+            );
+            Ok(())
+        }
         Ok(args::Mode::Health { data_dir }) => {
             let bind = health::check(&data_dir)?;
             println!("healthy at {bind}");

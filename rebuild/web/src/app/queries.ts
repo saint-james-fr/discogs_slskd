@@ -10,6 +10,16 @@ export const releaseKeys = {
   detail: (id: number) => ["releases", "detail", id] as const,
 };
 
+/**
+ * The build and, when a dev flow started this app, the two axes it resolved. Static for the life of the process, so
+ * one read per session is enough.
+ */
+export const appInfoQuery = queryOptions({
+  queryKey: ["app-info"] as const,
+  queryFn: () => commands.getAppInfo(),
+  staleTime: Infinity,
+});
+
 export const settingsQuery = queryOptions({
   queryKey: ["settings"] as const,
   queryFn: () => commands.getSettings(),

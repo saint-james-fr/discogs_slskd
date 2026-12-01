@@ -278,11 +278,21 @@ export type ActivityDto = {
 };
 
 /**
- *  The build, for a bug report and the Help page's aside. The caller supplies the version: the desktop reads its
- *  package info, the daemon its own crate version.
+ *  The build, for a bug report, the Help page's aside and the dev badge. The caller supplies the version: the
+ *  desktop reads its package info, the daemon its own crate version.
  */
 export type AppInfoDto = {
 	version: string,
+	/**
+	 *  The folder this run keeps its store in. The dev badge's tooltip names it, so an open window always says
+	 *  which store it is on.
+	 */
+	dataDir: string,
+	/**
+	 *  Set only when a dev flow started this app (`scripts/dev.sh` exports `DSS_DEV_STATUS`). Null for the app
+	 *  the user launched themselves, which is the badge's signal not to show at all.
+	 */
+	dev: DevInfoDto | null,
 };
 
 /**  A pass the user asked for, and what it did. */
@@ -418,6 +428,13 @@ export type Count<T> = {
 
 /**  `start` names the decade by its first year: 1990 is 1990–1999. */
 export type DecadeDto = { kind: "of"; start: number } | { kind: "unknown" };
+
+/**  What a dev run resolved: the store and the library, each `dev`, `scratch`, `fresh` or `real` (the live ones). */
+export type DevInfoDto = {
+	mode: string,
+	store: string,
+	library: string,
+};
 
 /**  The doctor's checks: what the Diagnostics page reads. */
 export type DiagnosticsView = {

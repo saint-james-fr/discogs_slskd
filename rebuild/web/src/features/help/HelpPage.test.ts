@@ -23,7 +23,7 @@ it("shows the 4-step workflow overview and links into each part of the app", asy
 });
 
 it("displays the app logo, build version, and diagnostics action", async () => {
-  mockApp({ getAppInfo: () => ({ version: "3.4.0" }) });
+  mockApp({ getAppInfo: () => ({ version: "3.4.0", dataDir: "/tmp/store", dev: null }) });
   await renderApp("/help");
 
   const aside = await screen.findByRole("complementary", { name: "About this app" });

@@ -414,7 +414,7 @@ mockCommands({
     { name: "Folders", link: "ok", detail: "Downloads, incomplete and library all readable." },
   ],
   getRunning: () => ({ hunts: 2, transfers: 1, autoSearch: true, autoTransfer: false }),
-  getAppInfo: () => ({ version: "0.1.0" }),
+  getAppInfo: () => ({ version: "0.1.0", dataDir: "/tmp/store", dev: null }),
   clearSearchQueue: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
   cancelAllDownloads: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
   stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),

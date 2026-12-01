@@ -12,7 +12,7 @@ import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 
 import { listLink } from "./list-memory";
-import { engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
+import { appInfoQuery, engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
 
 const route = useRoute();
@@ -44,9 +44,29 @@ const shortcuts = computed((): readonly { shortcut: string; to: RouteLocationRaw
   { shortcut: "Meta+8", to: { name: "settings" } },
 ]);
 
+const appInfo = useQuery(appInfoQuery);
 const railCounts = useQuery(railCountsQuery);
 const needsYouData = useQuery(needsYouQuery);
 const handling = useQuery(handlingQuery);
+
+/**
+ * The dev flows' badge: which store and library this run is on. `real` reads as "live" and turns the badge loud,
+ * because a dev window on the live store or the live folders must never look like the app you use.
+ */
+const devBadge = computed(() => {
+  const info = appInfo.data.value;
+  if (!info?.dev) {
+    return null;
+  }
+  const word = (axis: string) => (axis === "real" ? "live" : axis);
+  const store = word(info.dev.store);
+  const library = word(info.dev.library);
+  return {
+    text: `DEV · store ${store} · library ${library}`,
+    live: store === "live" || library === "live",
+    title: `${info.dev.mode} run · ${info.dataDir}`,
+  };
+});
 
 /**
  * The rail, grouped the way the reference app groups it: three branches you work in, then the ones about the app.
@@ -187,6 +207,9 @@ onBeforeUnmount(() => {
           @click="navigate"
         />
       </RouterLink>
+      <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
+        {{ devBadge.text }}
+      </p>
     </nav>
     <main class="content" tabindex="-1">
       <RouterView />
@@ -215,6 +238,25 @@ onBeforeUnmount(() => {
   border-inline-end: var(--border-hairline) solid var(--color-line);
   background-color: var(--color-chrome);
   overflow-y: auto;
+}
+
+/* A dev run says which store and folders it is on; the live ones turn it orange. */
+.dev-badge {
+  margin: 0;
+  padding: var(--space-2xs) var(--space-sm);
+  border: var(--border-hairline) dashed var(--color-line);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  letter-spacing: var(--tracking-caps);
+  text-align: center;
+}
+
+.dev-badge[data-live="true"] {
+  border-color: var(--color-quality-below-line);
+  background-color: var(--color-quality-below-soft);
+  color: var(--color-quality-below);
 }
 
 .foot {
