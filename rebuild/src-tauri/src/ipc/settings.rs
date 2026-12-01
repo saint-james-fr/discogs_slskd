@@ -7,7 +7,7 @@ use std::sync::Arc;
 use domain::QualityTier;
 use domain::search::TierOrder;
 use dss_core::App;
-use dss_core::settings::{EngineMode, Folders, Preferences, SettingsError, SettingsView};
+use dss_core::settings::{EngineMode, Folders, Preferences, SettingsView};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
@@ -76,30 +76,6 @@ pub(super) enum QualityTierDto {
     Mp3High,
     Mp3Low,
     Other,
-}
-
-impl From<SettingsError> for CommandError {
-    fn from(error: SettingsError) -> Self {
-        let message = error.to_string();
-        match error {
-            SettingsError::FolderNotAbsolute(_)
-            | SettingsError::TokenRequired
-            | SettingsError::TokenRejected
-            | SettingsError::FoldersMissing
-            | SettingsError::DiscogsMissing
-            | SettingsError::SoulseekMissing
-            | SettingsError::UsernameRequired
-            | SettingsError::PasswordRequired
-            | SettingsError::AccountSwapNeedsConfirm { .. }
-            | SettingsError::EngineUrlInvalid
-            | SettingsError::EngineKeyRequired
-            | SettingsError::EngineKeyRejected => Self::Invalid { message },
-            SettingsError::DiscogsUnavailable(_) | SettingsError::EngineUnavailable(_) => {
-                Self::Unavailable { message }
-            }
-            SettingsError::Secret(_) | SettingsError::Store(_) => Self::Internal { message },
-        }
-    }
 }
 
 #[tauri::command]

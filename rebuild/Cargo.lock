@@ -819,6 +819,7 @@ version = "0.5.3"
 dependencies = [
  "anyhow",
  "domain",
+ "dss-api",
  "dss-core",
  "dss-runtime",
  "dss-testkit",
@@ -1075,6 +1076,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "dss-api"
+version = "0.5.3"
+dependencies = [
+ "domain",
+ "dss-core",
+ "dss-runtime",
+ "serde",
+ "specta",
 ]
 
 [[package]]

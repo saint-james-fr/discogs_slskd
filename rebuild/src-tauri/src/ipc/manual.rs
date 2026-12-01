@@ -9,7 +9,6 @@ use std::sync::Arc;
 use domain::lookup::CatalogLink;
 use domain::{DiscogsId, Position};
 use dss_core::App;
-use dss_core::manual::ManualError;
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, State};
@@ -50,34 +49,6 @@ pub(super) struct CatalogDto {
     pub thumb_url: Option<String>,
     /// What the folder should hold: the release's tracklist, or the one track that was asked for.
     pub tracks: Vec<PickedTrackDto>,
-}
-
-impl From<ManualError> for CommandError {
-    fn from(error: ManualError) -> Self {
-        match error {
-            ManualError::NoToken => Self::Invalid {
-                message: "Connect Discogs in Settings first".to_owned(),
-            },
-            ManualError::Discogs(error) => Self::Unavailable {
-                message: error.to_string(),
-            },
-            // Not a failure the user has to fix: the release they picked is already theirs.
-            ManualError::AlreadyHeld { release } => Self::Invalid {
-                message: format!(
-                    "That release is already in your library (release {}).",
-                    release.0
-                ),
-            },
-            ManualError::UnknownSearch | ManualError::UnknownSuggestion => Self::Invalid {
-                message: error.to_string(),
-            },
-            ManualError::Store(error) => Self::from(error),
-            ManualError::Release(error) => Self::Internal {
-                message: error.to_string(),
-            },
-            ManualError::Tags(message) => Self::Internal { message },
-        }
-    }
 }
 
 /// Releases Discogs matches for these words, best first. Used by the link autocomplete and "not the release you

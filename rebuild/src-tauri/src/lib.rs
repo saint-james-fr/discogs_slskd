@@ -140,7 +140,7 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let paths = Paths::desktop(data_dir.clone());
     let db_path = paths.db();
     info!(db = %db_path.display(), "opening store");
-    handle.manage(paths);
+    handle.manage(paths.clone());
 
     let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -154,6 +154,14 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     handle.manage(Arc::clone(&engine));
     handle.manage(mode::connect(&engine));
     handle.manage(PortChecker::new());
+    // The same surface the daemon's HTTP routes will call; a Tauri command is a wrapper over it.
+    handle.manage(dss_api::Api {
+        app: app.clone(),
+        paths: paths.clone(),
+        discogs: Arc::clone(&discogs),
+        engine: Arc::clone(&engine),
+        connect: mode::connect(&engine),
+    });
     let executor = Arc::new(Executor::new(
         app.clone(),
         Arc::clone(&discogs),

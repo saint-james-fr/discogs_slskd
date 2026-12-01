@@ -2,7 +2,6 @@
 //! `web/src/shared/ipc/bindings.ts`; `just check` fails when the two differ.
 
 use domain::ReleaseId;
-use dss_core::store::StoreError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::Wry;
@@ -41,29 +40,10 @@ pub enum Notice {
     InvalidateAll,
 }
 
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(tag = "code", rename_all = "snake_case")]
-pub enum CommandError {
-    /// The user can fix it: a field, a missing step, a refused token.
-    Invalid {
-        message: String,
-    },
-    /// Something outside the app (Discogs) didn't answer; trying again later may work.
-    Unavailable {
-        message: String,
-    },
-    Internal {
-        message: String,
-    },
-}
+pub use dss_api::CommandError;
 
-impl From<StoreError> for CommandError {
-    fn from(error: StoreError) -> Self {
-        Self::Internal {
-            message: error.to_string(),
-        }
-    }
-}
+/// What every Tauri command takes: the same surface the daemon's HTTP routes call.
+pub(crate) type Api = dss_api::Api<crate::AppDiscogs, crate::AppEngine, crate::AppConnect>;
 
 pub fn builder() -> Builder<Wry> {
     Builder::<Wry>::new()

@@ -7,7 +7,7 @@ use domain::{
 };
 use dss_core::App;
 use dss_core::jobs::Origin;
-use dss_core::release::{self, ActiveTransfer, Candidate, HandleError};
+use dss_core::release::{self, ActiveTransfer, Candidate};
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -173,16 +173,6 @@ pub(super) struct LastSearchDto {
     pub query: String,
     /// Sources kept after the size check.
     pub found: u32,
-}
-
-impl From<HandleError> for CommandError {
-    fn from(error: HandleError) -> Self {
-        let message = error.to_string();
-        match error {
-            HandleError::Rejected(_) | HandleError::UnknownRelease(_) => Self::Invalid { message },
-            HandleError::Store(_) => Self::Internal { message },
-        }
-    }
 }
 
 #[tauri::command(rename_all = "camelCase")]

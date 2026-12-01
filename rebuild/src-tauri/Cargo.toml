@@ -27,6 +27,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 domain.workspace = true
+dss-api.workspace = true
 dss-core.workspace = true
 dss-runtime.workspace = true
 dss-testkit = { workspace = true, optional = true }
