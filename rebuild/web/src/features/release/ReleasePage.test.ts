@@ -6,7 +6,7 @@ import { createWebHashHistory } from "vue-router";
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
 import { events, type ReleaseView, type TrackRow } from "@/shared/ipc";
 
-import { a2Pick, b1Pick, plannedView, trackCells, view } from "./release-page-fixtures";
+import { a2Pick, plannedView, trackCells, view } from "./release-page-fixtures";
 
 it("shows the catalog entry and the tracklist with each track's state", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
@@ -52,37 +52,6 @@ it("says what a missing track's hunt and retry are doing, and offers Search now"
   expect(within(tracklist).getAllByRole("button", { name: /Search now/ }).length).toBe(1);
 });
 
-it("counts the missing tracks, selects them, and queues only what is picked", async () => {
-  const downloadPicks = vi.fn(() => null);
-  // Two gaps and a pick for each: selecting one must not drag the other along.
-  const twoGaps: ReleaseView = {
-    ...view,
-    tracks: view.tracks.map((track) => (track.position === "B1" ? { ...track, wanted: true } : track)),
-    plan: { picks: [a2Pick, b1Pick], leftOut: [], totalBytes: 40_000_000 },
-  };
-  mockApp({
-    getSettings: () => onboarded,
-    getRelease: () => twoGaps,
-    downloadPicks,
-  });
-  await renderApp("/release/7");
-
-  const band = await screen.findByRole("group", { name: "Missing tracks" });
-  expect(within(band).getByText(/still missing/).textContent).toContain("2");
-  expect(within(band).getByText(/still missing/).textContent).toContain("tracks are");
-
-  // A2 is one of the two gaps; its checkbox is the way to pick it.
-  const tracklist = screen.getByRole("list", { name: "Tracklist" });
-  await userEvent.click(within(tracklist).getByRole("checkbox", { name: "Queue Corporeal" }));
-
-  await userEvent.click(within(band).getByRole("button", { name: "Download 1 selected" }));
-  expect(downloadPicks).toHaveBeenCalledWith({
-    releaseId: 7,
-    picks: [{ position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath }],
-    wholeRelease: false,
-  });
-});
-
 it("says so when the release is gone", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => null });
   await renderApp("/release/7");
@@ -97,7 +66,7 @@ it("shows the cover art, and a placeholder when Discogs has none", async () => {
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
   const header =
-    plain.router.currentRoute.value.name === "release" ? document.querySelector(".page-header") : null;
+    plain.router.currentRoute.value.name === "release" ? document.querySelector(".identity") : null;
   expect(header?.querySelector(".placeholder")).toBeTruthy();
   expect(header?.querySelector("img")).toBeNull();
 });
@@ -108,7 +77,7 @@ it("draws the release's own cover in the header when there is one", async () => 
   await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  const header = document.querySelector(".page-header");
+  const header = document.querySelector(".identity");
   const image = header?.querySelector("img");
   expect(image?.getAttribute("src")).toBe("https://img.discogs.com/cover.jpg");
   expect(image?.getAttribute("alt")).toBe("Cover of Tender Buttons");

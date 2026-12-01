@@ -85,6 +85,9 @@ it("says when nothing has been found", () => {
   expect(coverageSummary({ release: hunting, tracks, candidates: [], plan: plan([]) })).toEqual({
     line: "No sources yet",
     tone: "neutral",
+    covered: 0,
+    total: 3,
+    missing: ["1", "2", "3"],
   });
 });
 
@@ -97,22 +100,36 @@ it("names the one source and its quality", () => {
       candidates: [keeper],
       plan: plan(["keeper", "keeper", "keeper"]),
     }),
-  ).toEqual({ line: "1 source · 3/3 · keeper · FLAC", tone: "neutral" });
+  ).toEqual({
+    line: "1 source · keeper · FLAC 16/44",
+    tone: "neutral",
+    covered: 3,
+    total: 3,
+    missing: [],
+  });
 });
 
 it("reads the mix when the plan spans peers", () => {
   const flac = candidate("vinyl-keeper", "Music\\vinyl-keeper", [0, 1]);
   const mp3 = candidate("mp3-sharer", "Music\\mp3-sharer", [0, 1, 2], { tier: "mp3_320" });
+  const picks = plan(["vinyl-keeper", "vinyl-keeper", "mp3-sharer"]);
+  // The third pick takes the 320 file, so the sentence reads it as a 320 — not as the folder it came from.
+  picks.picks = picks.picks.map((pick, index) =>
+    index === 2 ? { ...pick, file: { ...pick.file, extension: "mp3", bitRate: 320, bitDepth: null } } : pick,
+  );
   expect(
     coverageSummary({
       release: hunting,
       tracks,
       candidates: [mp3, flac],
-      plan: plan(["vinyl-keeper", "vinyl-keeper", "mp3-sharer"]),
+      plan: picks,
     }),
   ).toEqual({
-    line: "2 sources · 3/3 · 2 from vinyl-keeper (FLAC), 1 from mp3-sharer (MP3 320)",
+    line: "2 sources · 2 from vinyl-keeper (FLAC 16/44), 1 from mp3-sharer (MP3 320)",
     tone: "neutral",
+    covered: 3,
+    total: 3,
+    missing: [],
   });
 });
 
@@ -120,14 +137,17 @@ it("counts a wanted track no source holds and warns", () => {
   const keeper = candidate("keeper", "Music\\keeper", [0, 1]);
   expect(
     coverageSummary({ release: hunting, tracks, candidates: [keeper], plan: plan(["keeper", "keeper"]) }),
-  ).toEqual({ line: "1 source · 2/3 · 1 has no source", tone: "warn" });
+  ).toEqual({ line: "1 source · 3 has no source", tone: "warn", covered: 2, total: 3, missing: ["3"] });
 });
 
 it("says when every source is below the floor", () => {
   const keeper = candidate("keeper", "Music\\keeper", [0, 1, 2], { belowFloor: true });
   expect(coverageSummary({ release: hunting, tracks, candidates: [keeper], plan: plan([], 3) })).toEqual({
-    line: "1 source · 0/3 above your floor",
+    line: "No source above your floor",
     tone: "warn",
+    covered: 3,
+    total: 3,
+    missing: [],
   });
 });
 
@@ -140,5 +160,24 @@ it("ignores unticked tracks and says a hunt is on", () => {
       candidates: [keeper],
       plan: plan(["keeper", "keeper"]),
     }),
-  ).toEqual({ line: "1 source · 2/2 · keeper · FLAC · hunting", tone: "neutral" });
+  ).toEqual({
+    line: "1 source · keeper · FLAC 16/44",
+    tone: "neutral",
+    covered: 2,
+    total: 2,
+    missing: [],
+  });
+});
+
+it("reads a pick at its own file's tier, not the folder's", () => {
+  const wavFolder = candidate("keeper", "Music\\keeper", [0, 1, 2], { tier: "wav" });
+  const aiff = {
+    ...plan(["keeper", "keeper", "keeper"]),
+    picks: plan(["keeper", "keeper", "keeper"]).picks.map((pick) => ({
+      ...pick,
+      file: { ...pick.file, extension: "aiff" },
+    })),
+  };
+  const summary = coverageSummary({ release: hunting, tracks, candidates: [wavFolder], plan: aiff });
+  expect(summary.line).toBe("1 source · keeper · AIFF 16/44");
 });

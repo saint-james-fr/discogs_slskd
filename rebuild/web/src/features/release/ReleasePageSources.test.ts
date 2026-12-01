@@ -136,9 +136,8 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   expect(screen.queryByRole("table", { name: "All sources" })).toBeNull();
   expect(within(pane).queryAllByRole("columnheader")).toHaveLength(0);
 
-  expect(
-    screen.getByText("Last hunt: “broadcast tender buttons” found 2 new sources; 2 stored in all."),
-  ).toBeTruthy();
+  // The search is anchored in the sources card: when it ran, and what it asked for.
+  expect(screen.getByText(/Last search .+ · “broadcast tender buttons”/)).toBeTruthy();
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "In library",
@@ -387,7 +386,7 @@ it("closes the pane on Escape and returns focus to the opener", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
   await renderApp("/release/7");
 
-  const opener = await screen.findByRole("button", { name: /^Sources · / });
+  const opener = await screen.findByRole("button", { name: "Open sources" });
   await userEvent.click(opener);
   const pane = await screen.findByRole("complementary", { name: "Sources" });
   await waitFor(() => {

@@ -1,8 +1,18 @@
 import type { CandidateDto, PlanDto, ReleaseRow, TrackRow } from "@/shared/ipc";
-import { tierLabel } from "@/shared/quality-tier";
+
+import { fileQuality } from "./file-quality";
 
 type CoverageTone = "neutral" | "warn";
-export type CoverageSummary = { line: string; tone: CoverageTone };
+export type CoverageSummary = {
+  /** The one sentence under the figure: how many folders, where they take it from, what is still missing. */
+  line: string;
+  tone: CoverageTone;
+  /** Wanted tracks at least one source holds, out of the wanted ones. */
+  covered: number;
+  total: number;
+  /** The positions no source holds, in tracklist order. */
+  missing: string[];
+};
 
 type Input = {
   release: Pick<ReleaseRow, "hunting">;
@@ -11,19 +21,14 @@ type Input = {
   plan: PlanDto;
 };
 
-/** How a peer's copy reads in the strip: the folder's tier, not one file's. */
-const peerTier = (candidates: readonly CandidateDto[], peer: string, directory: string) => {
-  const candidate =
-    candidates.find((each) => each.peer === peer && each.directory === directory) ??
-    candidates.find((each) => each.peer === peer);
-  return candidate ? tierLabel[candidate.tier] : "unknown format";
-};
+/** A pick reads at the quality of the file it takes, so the sentence and the tracklist's badge cannot disagree. */
+const pickQuality = (pick: PlanDto["picks"][number]) => fileQuality(pick.file);
 
 /** `10 from vinyl-keeper (FLAC), 2 from mp3-sharer (MP3 320)`, capped at two peers. */
-const composition = (candidates: readonly CandidateDto[], plan: PlanDto) => {
+const composition = (plan: PlanDto) => {
   const groups = new Map<string, { peer: string; tier: string; count: number }>();
   for (const pick of plan.picks) {
-    const tier = peerTier(candidates, pick.peer, pick.directory);
+    const tier = pickQuality(pick);
     const key = `${pick.peer}\u0000${tier}`;
     const group = groups.get(key);
     if (group) {
@@ -41,58 +46,72 @@ const composition = (candidates: readonly CandidateDto[], plan: PlanDto) => {
 };
 
 /**
- * The strip's one sentence: how many folders, how much of the album they hold, and where the plan takes it from.
- * It counts wanted tracks only — an unticked row must not make a release look incomplete.
+ * The sources card's summary: how many folders a wanted track has, and where the plan takes it from. It counts
+ * wanted tracks only — an unticked row must not make a release look incomplete.
  */
-export const coverageSummary = ({ release, tracks, candidates, plan }: Input): CoverageSummary => {
+export const coverageSummary = ({ tracks, candidates, plan }: Input): CoverageSummary => {
   const wanted = tracks.map((track, index) => ({ track, index })).filter(({ track }) => track.wanted);
-  if (wanted.length === 0) {
-    return { line: "Nothing wanted", tone: "neutral" };
-  }
-  if (candidates.length === 0) {
-    return { line: "No sources yet", tone: "neutral" };
-  }
-
+  const total = wanted.length;
   const covered = wanted.filter(({ index }) =>
     candidates.some((candidate) => (candidate.tracks[index] ?? null) !== null),
   ).length;
-  const total = wanted.length;
-  const missing = total - covered;
-  const belowFloor = plan.leftOut.filter((left) => left.why === "below_floor").length;
-  const head = candidates.length === 1 ? "1 source" : `${String(candidates.length)} sources`;
-  const suffix = release.hunting ? " · hunting" : "";
-  const took = composition(candidates, plan);
+  const missing = wanted
+    .filter(({ index }) => !candidates.some((candidate) => (candidate.tracks[index] ?? null) !== null))
+    .map(({ track }) => track.position);
 
-  if (covered === 0) {
-    return { line: `${head} · 0/${String(total)} · no source${suffix}`, tone: "warn" };
+  if (total === 0) {
+    return { line: "Nothing wanted", tone: "neutral", covered: 0, total: 0, missing: [] };
   }
+  const head = candidates.length === 1 ? "1 source" : `${String(candidates.length)} sources`;
+  if (candidates.length === 0) {
+    return { line: "No sources yet", tone: "neutral", covered: 0, total, missing };
+  }
+
+  const belowFloor = plan.leftOut.filter((left) => left.why === "below_floor").length;
+  const took = composition(plan);
   if (plan.picks.length === 0 && belowFloor > 0) {
-    return { line: `${head} · 0/${String(total)} above your floor${suffix}`, tone: "warn" };
+    return {
+      line: "No source above your floor",
+      tone: "warn",
+      covered,
+      total,
+      missing,
+    };
   }
-  if (candidates.length === 1 && missing === 0 && belowFloor === 0) {
+  if (candidates.length === 1 && missing.length === 0 && belowFloor === 0) {
     const only = candidates[0];
-    if (only) {
+    const tiers = new Set(plan.picks.map(pickQuality));
+    const tier = tiers.size === 1 ? [...tiers][0] : undefined;
+    if (only && tier !== undefined) {
       return {
-        line: `${head} · ${String(total)}/${String(total)} · ${only.peer} · ${tierLabel[only.tier]}${suffix}`,
+        line: `${head} · ${only.peer} · ${tier}`,
         tone: "neutral",
+        covered,
+        total,
+        missing,
       };
     }
   }
 
   const facts: string[] = [];
-  if (missing > 0) {
-    facts.push(`${String(missing)} ${missing === 1 ? "has" : "have"} no source`);
+  if (missing.length === 1) {
+    facts.push(`${missing[0] ?? ""} has no source`);
+  } else if (missing.length > 1) {
+    facts.push(`${missing.join(", ")} have no source`);
   }
   if (belowFloor > 0) {
     facts.push(`${String(belowFloor)} only below your floor`);
   }
-  const line = [`${head} · ${String(covered)}/${String(total)}`];
+  const line = [head];
   if (took !== "" && candidates.length > 1) {
     line.push(took);
   }
   line.push(...facts);
   return {
-    line: `${line.join(" · ")}${suffix}`,
-    tone: missing > 0 || belowFloor > 0 ? "warn" : "neutral",
+    line: line.join(" · "),
+    tone: missing.length > 0 || belowFloor > 0 ? "warn" : "neutral",
+    covered,
+    total,
+    missing,
   };
 };

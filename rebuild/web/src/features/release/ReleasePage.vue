@@ -18,7 +18,6 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import type { IconName } from "@/shared/ui/icons";
-import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -101,10 +100,6 @@ const queuePicks = (picks: PickDto[], wholeRelease: boolean, one?: string) => {
 const downloadAll = () => {
   const picks = view.value?.plan.picks ?? [];
   queuePicks(picks.map(toPick), true);
-};
-
-const downloadSelected = (picks: TrackPickDto[]) => {
-  queuePicks(picks.map(toPick), false);
 };
 
 const downloadPick = (pick: TrackPickDto) => {
@@ -237,8 +232,8 @@ const runPrimary = () => {
 
 const menuOpen = ref(false);
 
-/** Searches don't fail: a queued one waits for a slot or for Soulseek, and says which. */
-const searchLine = computed(() => {
+/** A running or waiting search is the page's current work: it sits beside the action it will feed. */
+const activityLine = computed(() => {
   const current = view.value;
   if (!current) {
     return undefined;
@@ -255,17 +250,6 @@ const searchLine = computed(() => {
       }
       return "Search queued; it starts when a search slot is free.";
     case "idle":
-      if (current.lastSearch) {
-        const { query, found } = current.lastSearch;
-        const held = current.candidates.length;
-        if (found === 0 && held > 0) {
-          return `Last hunt: “${query}” found no new sources; ${String(held)} from earlier hunts remain.`;
-        }
-        if (held === 0) {
-          return `Last hunt: “${query}” found nothing.`;
-        }
-        return `Last hunt: “${query}” found ${String(found)} new ${found === 1 ? "source" : "sources"}; ${String(held)} stored in all.`;
-      }
       return undefined;
     default: {
       const unhandled: never = current.release.search;
@@ -273,6 +257,26 @@ const searchLine = computed(() => {
     }
   }
 });
+
+/** The last search, anchored in the sources card: when it ran and what it asked for. History has the counts. */
+const lastSearchMeta = computed(() => {
+  const search = view.value?.lastSearch;
+  if (!search) {
+    return undefined;
+  }
+  const when = new Date(search.at ?? Date.now()).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `Last search ${when} · “${search.query}”`;
+});
+
+/** What the actions panel says when one action would not fit: a sentence, not an empty card. */
+const noPrimaryLine = computed(() =>
+  view.value?.release.status === "no_tracks" ? "No tracklist to hunt yet." : "Nothing left to download.",
+);
 
 const backToLibrary = () => {
   if (typeof router.options.history.state.back === "string") {
@@ -324,7 +328,6 @@ const details = computed(() => {
     return [];
   }
   return [
-    { term: "Artist", value: current.release.artist },
     { term: "Year", value: current.release.year?.toString() },
     { term: "Label", value: current.label },
     { term: "Catalog number", value: current.catalogNumber },
@@ -441,9 +444,12 @@ const errors = computed(() =>
         >Back to Library</UiButton
       >
     </div>
-    <UiSkeleton v-if="release.isPending.value" shape="text" :lines="6" />
+    <div v-if="release.isPending.value" class="sheet">
+      <div class="card"><UiSkeleton shape="row" :lines="3" /></div>
+      <div class="card"><UiSkeleton shape="row" :lines="1" /></div>
+    </div>
     <UiEmptyState
-      v-else-if="release.isError.value"
+      v-else-if="release.isError.value && !view"
       icon="alert"
       role="alert"
       title="Could not load this release"
@@ -456,20 +462,34 @@ const errors = computed(() =>
       body="It may have been removed since this page was opened."
     />
     <template v-else>
-      <UiPageHeader :title="view.release.title" title-id="release-title">
-        <template #leading>
-          <UiCover
-            :url="view.coverUrl ?? view.release.thumbUrl"
-            size="lg"
-            :alt="`Cover of ${view.release.title}`"
-          />
-        </template>
-        <template #status>
-          <UiPill :tone="pageState.tone">{{ pageState.label }}</UiPill>
-        </template>
-        <template #actions>
+      <div class="sheet">
+        <article class="card identity" aria-labelledby="release-title">
+          <div class="identity-head">
+            <UiCover
+              :url="view.coverUrl ?? view.release.thumbUrl"
+              size="lg"
+              :alt="`Cover of ${view.release.title}`"
+            />
+            <div class="identity-text">
+              <h1 id="release-title" class="title">{{ view.release.title }}</h1>
+              <UiPill :tone="pageState.tone">{{ pageState.label }}</UiPill>
+            </div>
+          </div>
+          <div class="facts-col">
+            <p class="artist">{{ view.release.artist }}</p>
+            <dl v-if="details.length > 0" class="facts">
+              <template v-for="detail in details" :key="detail.term">
+                <dt>{{ detail.term }}</dt>
+                <dd>{{ detail.value }}</dd>
+              </template>
+            </dl>
+          </div>
+        </article>
+
+        <aside class="card actions" aria-label="Actions">
           <UiButton
             v-if="primary.kind !== 'none'"
+            class="primary"
             variant="primary"
             :icon="primaryIcon"
             :busy="primaryBusy"
@@ -477,6 +497,7 @@ const errors = computed(() =>
           >
             {{ primary.label }}
           </UiButton>
+          <p v-else class="quiet">{{ noPrimaryLine }}</p>
           <div class="more" @keydown.esc="menuOpen = false">
             <UiButton
               variant="plain"
@@ -605,16 +626,23 @@ const errors = computed(() =>
               </UiButton>
             </div>
           </div>
-        </template>
-      </UiPageHeader>
-      <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
-      <p v-if="searchLine" role="status">{{ searchLine }}</p>
+          <p v-if="activityLine" class="activity">
+            <span class="activity-dot" aria-hidden="true" />
+            {{ activityLine }}
+          </p>
+          <p v-for="message in errors" :key="message" class="error" role="alert">{{ message }}</p>
+        </aside>
+      </div>
+
       <ReleaseCoverage
-        v-if="view.tracks.length > 0"
+        v-if="
+          view.tracks.length > 0 && (view.candidates.length > 0 || view.tracks.some((track) => track.wanted))
+        "
         :release="view.release"
         :tracks="view.tracks"
         :candidates="view.candidates"
         :plan="view.plan"
+        :meta="lastSearchMeta"
         @open="openReleaseSources"
       />
 
@@ -687,19 +715,10 @@ const errors = computed(() =>
         <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
       </div>
 
-      <dl class="details">
-        <template v-for="detail in details" :key="detail.term">
-          <dt>{{ detail.term }}</dt>
-          <dd>{{ detail.value }}</dd>
-        </template>
-      </dl>
-
       <ReleaseTracklist
         :view="view"
         :downloading-track="downloadingTrack"
-        :downloading="queue.isPending.value || downloadAwaitingNotice"
         @download="downloadPick"
-        @download-selected="downloadSelected"
         @take-anyway="takeAnyway"
         @open-sources="openTrackSources"
       />
@@ -728,7 +747,135 @@ const errors = computed(() =>
 <style scoped>
 .release {
   display: grid;
+  max-inline-size: 76rem;
+  gap: var(--space-xl);
+}
+
+/* The identity card and the actions share the top row: half the page each, and the rest of the page below. */
+.sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-lg);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+  padding: var(--space-lg);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel);
+}
+
+/* Image and title on the left, artist through styles on the right. */
+.identity {
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 0.9fr);
+  align-items: center;
+  column-gap: var(--space-2xl);
+}
+
+.identity-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.identity-text {
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: start;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-title-1);
+  line-height: var(--line-height-title-1);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.facts-col {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.artist {
+  margin: 0;
+  font-size: var(--font-size-title-2);
+  line-height: var(--line-height-title-2);
+  font-weight: var(--font-weight-medium);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-2xs) var(--space-xl);
+  margin: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.facts dt {
+  color: var(--color-fg-2);
+}
+
+.facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.actions .primary {
+  width: 100%;
+}
+
+.quiet {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-fg-2);
+}
+
+.activity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-2);
+}
+
+.activity-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent);
+}
+
+.error {
+  margin: 0;
+  font-size: var(--font-size-callout);
+  color: var(--color-bad);
+}
+
+/* One column when half a page each would be too narrow for the facts. */
+@media (width <= 1100px) {
+  .sheet,
+  .identity {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .back {
@@ -739,6 +886,11 @@ const errors = computed(() =>
 /* The secondary actions sit in a menu under one button: the header has one action, not nine. */
 .more {
   position: relative;
+}
+
+/* The menu row is as wide as its button, not the card. */
+.actions .more {
+  align-self: start;
 }
 
 .menu-scrim {
@@ -835,11 +987,5 @@ const errors = computed(() =>
 
 .rec-meta {
   color: var(--color-fg-3);
-}
-
-.details {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-xs) var(--space-xl);
 }
 </style>

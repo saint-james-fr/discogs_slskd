@@ -215,9 +215,9 @@ const text = (row: Element, selector: string) => {
   return cell.textContent.trim();
 };
 
-/** The cover strip is the one way into the sources pane. */
+/** The sources card is the one way into the sources pane. */
 export const openSources = async () => {
-  await userEvent.click(await screen.findByRole("button", { name: /^Sources · / }));
+  await userEvent.click(await screen.findByRole("button", { name: "Open sources" }));
   return screen.findByRole("complementary", { name: "Sources" });
 };
 
