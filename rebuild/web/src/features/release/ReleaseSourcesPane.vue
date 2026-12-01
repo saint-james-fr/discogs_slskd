@@ -140,9 +140,6 @@ const gridStyle = computed(() => ({
   gridTemplateColumns: `minmax(14rem, 15rem) repeat(${String(view.tracks.length)}, 1.75rem)`,
 }));
 
-/** Whether the user took this track out of the download: no pick, and no dot either. */
-const isUnpicked = (position: string) => unpicked.value.has(position);
-
 const overridden = (track: { position: string }, candidate: CandidateDto, index: number) => {
   const override = overrides.value.get(track.position);
   const file = cellFile(candidate, index);
@@ -436,8 +433,7 @@ const folderBytes = (candidate: CandidateDto) =>
             class="track-mark"
             :data-dim="!track.wanted || track.filed"
             :data-focused="scope.kind === 'track' && scope.position === track.position"
-            :data-unpicked="isUnpicked(track.position)"
-            :title="`${track.position} ${track.title}${isUnpicked(track.position) ? ' (not picked)' : ''}`"
+            :title="`${track.position} ${track.title}`"
           >
             {{ track.position }}
           </span>
@@ -488,7 +484,6 @@ const folderBytes = (candidate: CandidateDto) =>
                 overridden: overridden(track, candidate, index),
                 'below-floor': candidate.belowFloor && cellFile(candidate, index) !== null,
                 focused: scope.kind === 'track' && scope.position === track.position,
-                unpicked: isUnpicked(track.position),
               }"
               :disabled="!rowEnabled(track) || cellFile(candidate, index) === null"
               :aria-label="`${track.position} ${track.title}, from ${candidate.peer}${
@@ -497,7 +492,7 @@ const folderBytes = (candidate: CandidateDto) =>
                   : `: ${fileQuality(cellFile(candidate, index))}, ${
                       candidate.verified[index] ? 'verified' : 'fuzzy match'
                     }`
-              }${isUnpicked(track.position) ? ', not picked' : ''}`"
+              }`"
               @click="choose(track, candidate, index)"
             >
               <span class="dot" aria-hidden="true" />

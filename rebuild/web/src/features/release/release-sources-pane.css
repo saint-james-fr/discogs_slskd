@@ -307,19 +307,8 @@
   background-color: var(--color-accent);
 }
 
-.track-mark[data-unpicked="true"] {
-  color: var(--color-fg-3);
-  text-decoration: line-through;
-}
-
 .below-floor .dot {
   border-color: var(--color-quality-below);
-  background-color: transparent;
-}
-
-/* Taken out of the download: the dot goes, so the column reads as "nothing picked here". The cell keeps its click. */
-.cell.unpicked .dot {
-  border-color: transparent;
   background-color: transparent;
 }
 

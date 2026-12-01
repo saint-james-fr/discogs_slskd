@@ -283,14 +283,11 @@ it("unpicks a plan's file too, so a dot toggles off as well as on", async () => 
   // The plan picked this file; clicking it takes the track out of the download, not just the override.
   await userEvent.click(keeperA2);
   expect(keeperA2.classList.contains("chosen")).toBe(false);
-  expect(keeperA2.classList.contains("unpicked")).toBe(true);
-  expect(pane.querySelector('.track-mark[data-unpicked="true"]')?.textContent.trim()).toBe("A2");
   expect(within(pane).getByText("Download 1 · 1 best · 20 MB")).toBeTruthy();
 
   // A second click puts it back.
   await userEvent.click(keeperA2);
   expect(keeperA2.classList.contains("chosen")).toBe(true);
-  expect(keeperA2.classList.contains("unpicked")).toBe(false);
   expect(within(pane).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
 
   // Unpick again and the Download sends only the track that is still picked.
