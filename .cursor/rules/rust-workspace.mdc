@@ -4,7 +4,7 @@ globs: crates/**,src-tauri/**
 alwaysApply: false
 ---
 
-# rebuild — Rust workspace
+# Rust workspace
 
 `AGENTS.md` holds invariants (`handle`, pure `decide`, fakes by default). This file is **crate boundaries** and **placement** only.
 

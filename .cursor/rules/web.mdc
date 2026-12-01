@@ -4,7 +4,7 @@ globs: web/src/**,docs/design-system.md
 alwaysApply: false
 ---
 
-# rebuild — web
+# web
 
 `AGENTS.md` covers `features/` layout, Vue Query, Pinia, `shared/ipc`, and notice-driven cache updates.
 

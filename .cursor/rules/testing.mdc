@@ -1,10 +1,10 @@
 ---
-description: How to write tests in the rebuild
+description: How to write Rust and web tests
 globs: crates/**/tests/**,crates/domain/**,crates/testkit/**,web/src/**/*.test.ts
 alwaysApply: false
 ---
 
-# rebuild — testing
+# testing
 
 `AGENTS.md` states the global rules (no SQL arrangement, no sleep). This file is **patterns and tooling**.
 

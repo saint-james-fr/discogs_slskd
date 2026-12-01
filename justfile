@@ -1,12 +1,23 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# The commit gate: fmt, clippy, nextest, boundaries, deny, machete, bindings, route parity, web, sizes.
+# Full gate — before push, release, or when you want everything (deny, machete, all tests, sizes).
 check:
     scripts/check.sh all
 
-# The same checks, limited to the Rust or web side touched since HEAD.
+# Default while iterating: fmt + clippy + tests for touched crates / `vitest --changed` for web.
 check-changed:
     scripts/check.sh changed
+
+# What the git pre-commit hook runs (staged paths only).
+check-staged:
+    scripts/check.sh staged
+
+# Optional: gitleaks + `check-staged` on every commit (off by default for fast local commits).
+hooks-on:
+    git config core.hooksPath .githooks
+
+hooks-off:
+    git config --local --unset-all core.hooksPath 2>/dev/null || true
 
 # Format and apply the automatic lint fixes.
 fix:

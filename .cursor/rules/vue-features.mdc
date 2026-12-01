@@ -1,10 +1,10 @@
 ---
-description: Frontend structure and design-token rules for the rebuild
+description: Frontend structure and design-token rules for web/src
 globs: web/src/**
 alwaysApply: false
 ---
 
-# rebuild — `web/src`
+# `web/src`
 
 - Layout: `app/` (router, shell, providers), `features/<name>/` (views, composables, queries), `shared/` (`ui`
   primitives and tokens, `ipc`, utils). A feature never imports another feature.
@@ -13,5 +13,5 @@ alwaysApply: false
 - Cache invalidation lives in one module (`notice → query keys`), typed exhaustively over `Notice["kind"]`.
 - No polling (`setInterval` is banned): the backend sends notices.
 - Styling: tokens and primitives from `shared/ui` only; feature CSS is layout only. Details in the
-  `rebuild-design-tokens` rule and `docs/design-system.md`.
+  `design-tokens` rule and `docs/design-system.md`.
 - `type` not `interface`, no `enum`, exhaustive switches.

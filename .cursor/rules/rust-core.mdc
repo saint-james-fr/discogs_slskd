@@ -1,10 +1,10 @@
 ---
-description: Rules for dss-core (handle, jobs, store, adapters) in the rebuild
+description: Rules for dss-core (handle, jobs, store, adapters)
 globs: crates/core/**
 alwaysApply: false
 ---
 
-# rebuild — `crates/core` (`dss-core`)
+# `crates/core` (`dss-core`)
 
 - State changes go through `release::handle(release_id, input)` only: one transaction on the writer thread
   (load → `decide` → write changed rows + enqueue `jobs` + `peer_signals` + history), notice after commit.

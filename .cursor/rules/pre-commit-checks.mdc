@@ -5,8 +5,10 @@ alwaysApply: false
 
 # Verification before commit or release
 
-When the **user asks to commit, push, or release**, run **`just check`** from the repository root.
+**While iterating:** `just check-changed` (touched crates and web tests only) or `just test <filter>` for one case.
 
-If it fails, fix before committing. Commits use conventional messages (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`), one per finished step.
+**Before commit (if the user asks):** `just check-staged` on what is staged, or `just check-changed` on the working tree.
 
-Do **not** run the full gate on every turn or before exploratory commits unless the user wants that.
+**Before push or release:** `just check` (full gate) or `just verify-release`.
+
+Do **not** run `just check` on every agent turn or exploratory edit unless the user asks.

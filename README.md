@@ -7,7 +7,8 @@ The legacy Electron/Node app was removed from `main`; the last snapshot lives on
 ## Develop
 
 ```bash
-just check          # full gate (run before commit or release)
+just check-changed  # fast loop (touched crates / vitest --changed)
+just check          # full gate before push or release
 just dev-desktop    # Tauri app on an isolated dev store (see AGENTS.md)
 just dev-web        # browser + daemon reload, isolated dev store
 just scratch        # fakes only, never touches live data

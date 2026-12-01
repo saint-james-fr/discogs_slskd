@@ -1,10 +1,10 @@
 ---
-description: Rules for the Tauri composition root in the rebuild
+description: Rules for the Tauri composition root (src-tauri)
 globs: src-tauri/**
 alwaysApply: false
 ---
 
-# rebuild — `src-tauri`
+# `src-tauri`
 
 - Composition root: the only place real adapters are constructed (HTTP clients, filesystem, keychain, clock).
 - Commands are thin: parse arguments into typed values, call `dss-core`, map errors to `CommandError { code, detail }`.

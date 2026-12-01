@@ -1,10 +1,10 @@
 ---
-description: Rules for the pure domain crate of the rebuild
+description: Rules for the pure domain crate (decide, no I/O)
 globs: crates/domain/**
 alwaysApply: false
 ---
 
-# rebuild — `crates/domain`
+# `crates/domain`
 
 - Pure code only: no I/O, no async, no clock, no randomness. Allowed deps: `serde`, `thiserror` (checked by `just check`).
 - All acquisition rules are in `decide(&Release, Input, &Context) -> Decision`. Time is `ctx.now`.

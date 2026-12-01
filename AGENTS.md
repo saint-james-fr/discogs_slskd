@@ -11,8 +11,11 @@ Design docs (read before a non-trivial change): `docs/brainstorms/2026-11-17-arc
 ## Commands
 
 ```bash
-just check          # the commit gate: fmt, clippy, nextest, boundaries, deny, machete, bindings, route parity, web, sizes
-just check-changed  # same, limited to the Rust or web side you touched (the Cursor stop hook runs this)
+just check-changed  # default while editing: touched crates + vitest --changed
+just check-staged   # scoped to staged files
+just check          # full gate — before push, release, or when you mean “everything”
+just hooks-on       # optional: enable .githooks (gitleaks + check-staged on commit)
+just hooks-off      # disable git hooks again
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # one test or a group, Rust and web
@@ -92,7 +95,7 @@ dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 - TypeScript: `type`, not `interface`; no `enum` (use `as const` maps); exhaustive switches; no polling.
 - Comments only for constraints the code can't show.
 - **Commits: conventional commits** (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, optional scope), one commit per
-  finished unit. Run `just check` when the user asks to commit or ship.
+  finished unit. Use `just check-changed` while iterating; run `just check` before push or release.
 
 ## Do not
 

@@ -1,10 +1,10 @@
 ---
-description: Design tokens and primitives for the rebuild's web UI
+description: Design tokens and primitives for the web UI
 globs: web/src/**/*.vue,web/src/**/*.css
 alwaysApply: false
 ---
 
-# rebuild — design tokens and primitives
+# design tokens and primitives
 
 The reference is `docs/design-system.md`. Read its token tables before styling anything.
 

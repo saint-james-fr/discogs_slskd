@@ -7,4 +7,5 @@ if command -v gitleaks >/dev/null 2>&1; then
   gitleaks git --pre-commit --staged --redact --no-banner --log-level warn
 fi
 
-just check
+# Scoped gate only. Full suite: `just check` before push or release (see AGENTS.md).
+just check-staged
