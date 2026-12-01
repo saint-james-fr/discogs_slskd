@@ -346,6 +346,17 @@ Verified: `GET /` 200, a wrong password 401, the right one 204 with a cookie, th
 
 Left in P2: lookup progress over SSE. Then P3.
 
+P3 status: the daemon ships as `rebuild/Dockerfile` (web bundle, release binary, `debian:bookworm-slim`, uid 1000,
+`VOLUME /data`, healthcheck) with `rebuild/deploy/compose.yml` (daemon + slskd, identical mount paths, loopback
+published port). `scripts/smoke-image.sh` is the proof, and it passes locally: the password is set through the image's
+own CLI, the SPA is served, a command without a session is 401, the wrong password is 401, the right one is 204, the
+notice stream opens with `invalidate_all`, and after `docker restart` the session is gone while the password and the
+commands still work. `bind-safety` is in: a non-loopback bind is refused with the reason until `--insecure`.
+
+`backup` writes `<data>/backups/backup-<seconds>/{app.db,secrets.json,daemon.json}` (secrets 0600) via `VACUUM INTO`,
+safe while the daemon writes, and `serve` takes one automatically when the file's schema is older than the binary.
+Left in P3: log rotation, `--trust-proxy-cidr`, and the deploy docs.
+
 ## Shared seams (what to extract)
 
 | # | Extraction | Where | Size |
@@ -448,6 +459,11 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | `SettingsChanged` notice, from the settings chokepoint to the web mapper | `436865e` | done |
 | SPA served by the daemon; the bundle speaks HTTP when no shell is present | `8536d97` | done |
 | The login page the browser build needs | `40f7230` | done |
+| Lookup progress over SSE (`lookup-progress` events) | `e725816` | done |
+| Bind safety (cleartext LAN refused) + security headers | `5611261` | done |
+| `health` subcommand for the container healthcheck | `cdc96af` | done |
+| Image, compose file, container smoke and image CI | `bd1b499` | done |
+| `backup` subcommand and a snapshot before migrating | `f2bdf5e` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
