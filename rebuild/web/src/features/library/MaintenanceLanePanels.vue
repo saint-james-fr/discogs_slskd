@@ -1,0 +1,267 @@
+<script setup lang="ts">
+import UiButton from "@/shared/ui/UiButton.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
+
+import type { MaintenanceLane } from "./maintenance-lanes";
+import type { MaintenancePageContext } from "./use-maintenance-page";
+
+defineProps<{
+  lane: MaintenanceLane;
+  page: MaintenancePageContext;
+}>();
+
+const emit = defineEmits<{
+  renameAll: [];
+  fileAll: [];
+  applyBulk: [];
+  confirmDelete: [path: string];
+}>();
+</script>
+
+<template>
+  <div v-if="lane === 'names'" class="list-head">
+    <h2 id="findings-title">Name and tag fixes</h2>
+    <UiButton
+      v-if="page.nameCount.value > 0"
+      size="sm"
+      :disabled="page.running.value"
+      @click="emit('renameAll')"
+    >
+      Rename all {{ page.files(page.nameCount.value) }}
+    </UiButton>
+  </div>
+  <table
+    v-if="lane === 'names' && page.rows.value.length > 0"
+    class="findings"
+    aria-labelledby="findings-title"
+  >
+    <thead>
+      <tr>
+        <th scope="col">Release</th>
+        <th scope="col">Pos</th>
+        <th scope="col">Store title</th>
+        <th scope="col">Tag title</th>
+        <th scope="col">File</th>
+        <th scope="col">Class</th>
+        <th scope="col"><span class="visually-hidden">Fix</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="row in page.rows.value" :key="row.path">
+        <td>{{ row.artist }} — {{ row.album }}</td>
+        <td>{{ row.position }}</td>
+        <td>{{ row.stored }}</td>
+        <td>{{ row.tagTitle ?? "—" }}</td>
+        <td class="file">{{ row.file }}</td>
+        <td>
+          <UiPill :tone="page.classTone(row.class)">{{ page.classLabel(row.class) }}</UiPill>
+        </td>
+        <td class="fix">
+          <UiButton
+            v-if="page.isName(row)"
+            size="sm"
+            :busy="page.rename.isPending.value && page.rename.variables.value?.path === row.path"
+            @click="page.rename.mutate(row)"
+            >Rename</UiButton
+          >
+          <UiButton
+            v-else-if="page.isTag(row)"
+            size="sm"
+            :busy="page.tag.isPending.value && page.tag.variables.value?.path === row.path"
+            @click="page.tag.mutate(row)"
+            >Write tag</UiButton
+          >
+          <span v-else class="note">manual</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <template v-if="lane === 'missing'">
+    <h2 id="missing-title">Files the folder holds for missing tracks</h2>
+    <div class="list-head">
+      <p class="note">A file is on disk for a track the store still marks missing.</p>
+      <UiButton
+        v-if="page.rescuedCount.value > 1"
+        size="sm"
+        :disabled="page.running.value"
+        @click="emit('fileAll')"
+      >
+        File all {{ page.files(page.rescuedCount.value) }}
+      </UiButton>
+    </div>
+    <ul class="rows" aria-labelledby="missing-title">
+      <li v-for="row in page.missingOnDisk.value" :key="row.path">
+        <span>{{ row.title }}</span>
+        <span class="note">{{ row.position }} · {{ row.path }}</span>
+        <UiButton size="sm" :busy="page.filingPath.value === row.path" @click="page.fileIt.mutate(row)"
+          >File it</UiButton
+        >
+      </li>
+    </ul>
+  </template>
+
+  <template v-if="lane === 'untracked'">
+    <h2 id="untracked-title">Files no track points at</h2>
+    <p v-if="page.view.value" class="note">
+      Deletions are logged to {{ page.view.value.deleteLogPath }} so another app can drop the same paths.
+    </p>
+    <ul class="rows" aria-labelledby="untracked-title">
+      <li v-for="row in page.untracked.value" :key="row.path">
+        <span class="file">{{ row.path }}</span>
+        <UiButton size="sm" :busy="page.remove.isPending.value" @click="emit('confirmDelete', row.path)"
+          >Delete</UiButton
+        >
+      </li>
+    </ul>
+  </template>
+
+  <template v-if="lane === 'extra' && page.view.value">
+    <h2 id="extra-title">Folders holding more than the index knows</h2>
+    <ul class="rows" aria-labelledby="extra-title">
+      <li v-for="row in page.view.value.extraCopies" :key="row.folder">
+        <span class="file">{{ row.folder }}</span>
+        <span class="note"
+          >{{ row.onDisk }} on disk · {{ row.indexed }} tracked · {{ row.untracked }} untracked</span
+        >
+        <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)"
+          >Check tracklist</UiButton
+        >
+        <template
+          v-if="
+            page.check.data.value !== undefined &&
+            page.check.variables.value !== undefined &&
+            page.check.variables.value === row.release
+          "
+        >
+          <span class="note">
+            Store {{ page.check.data.value.stored }} · Discogs {{ page.check.data.value.discogs }}
+            <template v-if="!page.check.data.value.positionsMatch"> · positions differ</template>
+            <template v-if="!page.check.data.value.titlesMatch"> · titles differ</template>
+          </span>
+          <UiButton
+            v-if="!page.check.data.value.positionsMatch || !page.check.data.value.titlesMatch"
+            size="sm"
+            :busy="page.refreshTracklist.isPending.value"
+            @click="page.refreshTracklist.mutate(row.release)"
+            >Refresh tracklist</UiButton
+          >
+        </template>
+      </li>
+    </ul>
+    <p v-if="page.refreshTracklist.isSuccess.value" role="status">
+      Tracklist refreshed: files followed their titles to the new positions.
+    </p>
+  </template>
+
+  <template v-if="lane === 'dupes' && page.view.value">
+    <h2 id="duplicates-title">Duplicate copies</h2>
+    <p class="note">
+      One track, more than one filed file. Read-only: which copy to keep is your call, not the app's.
+    </p>
+    <ul class="rows" aria-labelledby="duplicates-title">
+      <li v-for="group in page.view.value.duplicates" :key="`${group.release}-${group.title}`">
+        <span>{{ group.title }}</span>
+        <span class="note">
+          {{ group.copies }} copies
+          <template v-if="group.creditedVariant"> · paired by name and length</template>
+        </span>
+      </li>
+    </ul>
+  </template>
+
+  <template v-if="lane === 'plan'">
+    <h2 id="plan-title">Bulk plan</h2>
+    <p class="note">
+      Deletions come only from the saved report JSON. Tag retags follow the same live rules as Settings
+      cleanup apply.
+    </p>
+    <UiSettingsGroup>
+      <UiSettingsRow
+        :label="page.applyLabel.value"
+        :description="
+          page.scanResult.value
+            ? `${page.scanResult.value.tagChanges} tag changes, ${page.scanResult.value.deletions} deletions in ${page.scanResult.value.jsonPath}`
+            : 'Run a scan first.'
+        "
+      >
+        <UiButton
+          size="sm"
+          variant="danger"
+          :disabled="page.laneCounts.value.plan === 0"
+          :busy="page.apply.isPending.value"
+          @click="emit('applyBulk')"
+        >
+          Apply bulk changes
+        </UiButton>
+      </UiSettingsRow>
+    </UiSettingsGroup>
+    <p v-if="page.apply.isSuccess.value" class="note" role="status">
+      Retagged {{ page.apply.data.value?.tagged }}, deleted {{ page.apply.data.value?.deleted }}.
+    </p>
+  </template>
+</template>
+
+<style scoped>
+.note {
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.findings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-callout);
+}
+
+.findings th,
+.findings td {
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: var(--border-hairline) solid var(--color-hairline);
+  text-align: left;
+  vertical-align: top;
+}
+
+.findings th {
+  color: var(--color-fg-3);
+  font-weight: var(--font-weight-medium);
+}
+
+.file {
+  word-break: break-all;
+}
+
+.rows {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  justify-content: space-between;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+</style>

@@ -10,6 +10,7 @@ pub mod engine;
 mod errors;
 pub mod legacy;
 pub mod library;
+pub mod library_maintenance;
 pub mod maintenance;
 pub mod manual;
 pub mod needs_you;

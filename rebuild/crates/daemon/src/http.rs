@@ -558,7 +558,8 @@ commands! {
     "save_preferences" => dss_api::settings::save_preferences, (preferences: PreferencesDto),
     "save_auto_scope" => dss_api::settings::save_auto_scope, (scope: AutoScopeDto),
     "finish_onboarding" => dss_api::settings::finish_onboarding, (),
-    "library_health" => dss_api::tools::library_health, (release: Option<u32>),
+    "library_maintenance" => dss_api::tools::library_maintenance, (release: Option<u32>),
+    "apply_library_maintenance" => dss_api::tools::apply_library_maintenance, (json_path: String),
     "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
     "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),
     "file_tracks" => dss_api::tools::file_tracks, (rows: Vec<BatchRowDto>),
@@ -569,6 +570,5 @@ commands! {
     "file_local_file" => dss_api::tools::file_local_file, (release: u32, position: String, path: String),
     "repoint_preview" => dss_api::tools::repoint_preview, (from: String),
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
-    "enrich_library" => dss_api::tools::enrich_library, (apply: bool),
     "cancel_cleanup" => cancel_cleanup, (),
 }

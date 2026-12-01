@@ -328,7 +328,7 @@ const openLibraryFolder = async (path: string) => {
 };
 
 const checkFiles = () => {
-  void router.push({ name: "library-health", query: { release: String(releaseId) } });
+  void router.push({ name: "library-maintenance", query: { release: String(releaseId) } });
 };
 
 const remove = useMutation({ mutationFn: () => commands.removeRelease(releaseId) });

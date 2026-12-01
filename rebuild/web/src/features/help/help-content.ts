@@ -91,7 +91,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
       "The sidebar is split into three working areas — Library, Hunt, and Needs you — plus Statistics, Help, Settings, and Soulseek status at the bottom.",
     ],
     bullets: [
-      "Library (Collection, Wantlist, Other, Health): browse your synced Discogs records and audit filed audio files.",
+      "Library (Collection, Wantlist, Other, Maintenance): browse your synced Discogs records and maintain filed audio.",
       "Hunt (Active hunts, Manual search, Transfers, Handling, Auto): monitor running searches, type custom Soulseek queries, watch downloads, review automatic retries, and configure unattended automation.",
       "Needs you: the inbox for releases that require a human decision — broken writes, disagreeing sources, incomplete albums, exhausted retries, below-floor copies, or fuzzy matches.",
       "Soulseek engine (bottom of the sidebar): a green / orange / red light for the connection. It opens Settings → Soulseek, where the engine, its account and the fixes live.",
@@ -284,18 +284,18 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     keywords: "move nas drive repoint root paths folders",
   },
   {
-    id: "library-health-vs-tools",
+    id: "library-maintenance",
     topic: "library",
-    question: "When should I use Library Health vs. Settings → Library tools?",
+    question: "What is Library Maintenance?",
     paragraphs: [
-      "Library Health is the audit: it lists every track whose store title, tag, or file name disagrees, the files a folder holds for missing tracks, the files no track points at, folders holding more than the index knows, and duplicate copies. It fixes one row at a time, and duplicates stay read-only — which copy to keep is your call.",
-      "Settings → Library tools is the bulk pass over the whole library: write a dry-run report, then retag the files and delete the lower-quality duplicate copies the report listed. It never moves a file; renaming lives on the health page, where each row is visible.",
+      "Maintenance is one scan of the filed library: row lanes for name and tag fixes, missing rescues, untracked files, extra files in a folder, and read-only duplicate copies. Each fix settles its row without a full rescan.",
+      "The same scan writes a maintenance report (markdown and JSON) and lists bulk tag retags and duplicate deletions. Apply bulk from the Plan lane uses that saved JSON — not a second disk pass. Past reports also appear under Settings → Library files.",
     ],
     links: [
-      { label: "Library Health", to: { name: "library-health" } },
-      { label: "Library tools", to: { name: "settings", query: { section: "tools" } } },
+      { label: "Maintenance", to: { name: "library-maintenance" } },
+      { label: "Library files", to: { name: "settings", query: { section: "tools" } } },
     ],
-    keywords: "health audit duplicates retag rename dj library batches",
+    keywords: "maintenance audit duplicates retag rename dj library batches",
   },
 
   // Settings & recovery

@@ -1,0 +1,499 @@
+import { useMutation, useQuery } from "@tanstack/vue-query";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter, type LocationQuery } from "vue-router";
+
+import {
+  commands,
+  errorMessage,
+  type BatchResultDto,
+  type BatchRowDto,
+  type HealthDto,
+  type HealthRowDto,
+  type MaintenanceDto,
+  type ReportFileDto,
+} from "@/shared/ipc";
+import type { SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import type { PillTone } from "@/shared/ui/UiPill.vue";
+import {
+  defaultMaintenanceLane,
+  maintenanceLaneQuery,
+  maintenanceTabItems,
+  queryForMaintenanceLane,
+  type MaintenanceLane,
+  type MaintenanceTabItem,
+} from "./maintenance-lanes";
+
+const releaseFromRoute = (routeQuery: LocationQuery): number | null => {
+  const raw = routeQuery.release;
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  if (text === null || text === undefined) {
+    return null;
+  }
+  const id = Number(text);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+export const useMaintenancePage = () => {
+  const route = useRoute();
+  const router = useRouter();
+  const scope = ref<number | null>(releaseFromRoute(route.query));
+
+  const maintenance = useQuery({
+    queryKey: computed(() => ["library-maintenance", scope.value] as const),
+    queryFn: () => commands.libraryMaintenance(scope.value),
+    enabled: false,
+  });
+
+  const scanResult = computed((): MaintenanceDto | undefined => maintenance.data.value);
+
+  const view = computed((): HealthDto | undefined => {
+    const data = maintenance.data.value;
+    if (data === undefined || data.canceled) {
+      return undefined;
+    }
+    return data.health;
+  });
+
+  const reports = useQuery({
+    queryKey: ["library-reports"] as const,
+    queryFn: () => commands.listLibraryReports(),
+  });
+
+  const maintenanceReports = computed((): ReportFileDto[] =>
+    (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
+  );
+
+  const actionLine = ref<string>();
+
+  const refresh = () => {
+    actionLine.value = undefined;
+    void maintenance.refetch();
+  };
+
+  const scanAll = () => {
+    scope.value = null;
+    actionLine.value = undefined;
+    const lane = maintenanceLaneQuery(route.query) ?? "names";
+    void router.replace({ name: "library-maintenance", query: queryForMaintenanceLane(lane, null) });
+    void maintenance.refetch();
+  };
+
+  onMounted(() => {
+    if (scope.value !== null) {
+      void maintenance.refetch();
+    }
+  });
+
+  const settled = ref<Record<string, number>>({});
+  const fixed = ref<string[]>([]);
+  const filed = ref<string[]>([]);
+  const deleted = ref<string[]>([]);
+
+  const markFixed = (row: HealthRowDto) => {
+    fixed.value = [...fixed.value, row.path];
+    settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
+  };
+
+  const rows = computed(() => (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)));
+  const missingOnDisk = computed(() =>
+    (view.value?.missingOnDisk ?? []).filter((row) => !filed.value.includes(row.path)),
+  );
+  const untracked = computed(() =>
+    (view.value?.untracked ?? []).filter((row) => !deleted.value.includes(row.path)),
+  );
+
+  const summary = computed(() => {
+    const base = view.value?.summary;
+    if (base === undefined) {
+      return undefined;
+    }
+    const gone = (cls: string) => settled.value[cls] ?? 0;
+    return {
+      ...base,
+      agree: base.agree + gone("name_wrong") + gone("tag_wrong") + gone("no_title_tag"),
+      nameWrong: base.nameWrong - gone("name_wrong"),
+      tagWrong: base.tagWrong - gone("tag_wrong"),
+      noTitleTag: base.noTitleTag - gone("no_title_tag"),
+    };
+  });
+
+  const fixedSinceScan = computed(() => fixed.value.length + filed.value.length + deleted.value.length);
+  const issueCount = computed(() => rows.value.length + missingOnDisk.value.length + untracked.value.length);
+
+  const laneCounts = computed((): Record<MaintenanceLane, number> => ({
+    names: rows.value.length,
+    missing: missingOnDisk.value.length,
+    untracked: untracked.value.length,
+    extra: view.value?.extraCopies.length ?? 0,
+    dupes: view.value?.duplicates.length ?? 0,
+    plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0),
+  }));
+
+  const tabItems = computed((): MaintenanceTabItem[] => maintenanceTabItems(laneCounts.value, scope.value));
+
+  const defaultLane = (): MaintenanceLane => defaultMaintenanceLane(tabItems.value);
+
+  const maybeLeaveLane = (section: MaintenanceLane, empty: boolean) => {
+    if (!empty || maintenanceLaneQuery(route.query) !== section) {
+      return;
+    }
+    const next = tabItems.value.find((tab) => !tab.disabled && tab.key !== section);
+    if (next === undefined) {
+      return;
+    }
+    void router.replace({
+      name: "library-maintenance",
+      query: queryForMaintenanceLane(next.key, scope.value),
+    });
+  };
+
+  const resolvedLane = computed((): MaintenanceLane | null => {
+    if (view.value === undefined) {
+      return null;
+    }
+    const named = maintenanceLaneQuery(route.query);
+    if (named !== undefined) {
+      const tab = tabItems.value.find((item) => item.key === named);
+      if (tab !== undefined && !tab.disabled) {
+        return named;
+      }
+    }
+    return defaultLane();
+  });
+
+  watch(
+    resolvedLane,
+    (lane) => {
+      if (lane === null || lane === maintenanceLaneQuery(route.query)) {
+        return;
+      }
+      void router.replace({
+        name: "library-maintenance",
+        query: queryForMaintenanceLane(lane, scope.value),
+      });
+    },
+    { immediate: true },
+  );
+
+  watch(resolvedLane, () => {
+    actionLine.value = undefined;
+  });
+
+  const summaryCells = computed((): SummaryCell[] => {
+    const value = summary.value;
+    if (value === undefined) {
+      return [];
+    }
+    const cells: SummaryCell[] = [
+      {
+        label: "To fix",
+        value: issueCount.value,
+        icon: "alert",
+        tone: issueCount.value > 0 ? "bad" : "ok",
+      },
+      { label: "Agree", value: value.agree, icon: "check" },
+    ];
+    const bulk = scanResult.value;
+    if (bulk !== undefined && bulk.tagChanges + bulk.deletions > 0) {
+      cells.push({
+        label: "Bulk",
+        value: bulk.tagChanges + bulk.deletions,
+        icon: "music",
+        to: { name: "library-maintenance", query: queryForMaintenanceLane("plan", scope.value) },
+      });
+    }
+    return cells;
+  });
+
+  const rename = useMutation({
+    mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
+    onSuccess: (path, row) => {
+      markFixed(row);
+      actionLine.value = `Renamed to ${path}`;
+      maybeLeaveLane("names", rows.value.length === 0);
+    },
+  });
+  const tag = useMutation({
+    mutationFn: (row: HealthRowDto) => commands.writeTrackTags(row.release, row.position),
+    onSuccess: (_result, row) => {
+      markFixed(row);
+      actionLine.value = `Wrote tags for ${row.stored} (${row.position}).`;
+      maybeLeaveLane("names", rows.value.length === 0);
+    },
+  });
+  const fileIt = useMutation({
+    mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
+      commands.fileLocalFile(row.release, row.position, row.path),
+    onSuccess: (_result, row) => {
+      filed.value = [...filed.value, row.path];
+      actionLine.value = `Filed ${row.title} (${row.position}).`;
+      maybeLeaveLane("missing", missingOnDisk.value.length === 0);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (path: string) => commands.deleteUntracked(path),
+    onSuccess: (_result, path) => {
+      deleted.value = [...deleted.value, path];
+      actionLine.value = "Deleted untracked file.";
+      maybeLeaveLane("untracked", untracked.value.length === 0);
+    },
+  });
+
+  const BATCH_CHUNK = 25;
+  const nameCount = computed(() => rows.value.filter((row) => isName(row)).length);
+  const rescuedCount = computed(() => missingOnDisk.value.length);
+  const filingPath = computed(() => (fileIt.isPending.value ? fileIt.variables.value?.path : undefined));
+
+  const running = ref(false);
+  const stopRequested = ref(false);
+  const progress = ref<string>();
+  const batchError = ref<string>();
+  const logError = ref<string>();
+
+  const files = (count: number): string => `${String(count)} ${count === 1 ? "file" : "files"}`;
+  const shouldStop = (): boolean => stopRequested.value;
+
+  const toBatchRow = (row: { release: number; position: string; path: string }): BatchRowDto => ({
+    release: row.release,
+    position: row.position,
+    path: row.path,
+  });
+
+  const runBatch = async <T extends { release: number; position: string; path: string }>(
+    kind: "rename" | "file",
+    targets: T[],
+    call: (rows: BatchRowDto[]) => Promise<BatchResultDto>,
+    settle: (row: T) => void,
+  ) => {
+    running.value = true;
+    stopRequested.value = false;
+    batchError.value = undefined;
+    logError.value = undefined;
+    let changed = 0;
+    let failed = 0;
+    const verb = kind === "rename" ? "Renaming" : "Filing";
+    progress.value = `${verb} ${files(targets.length)}…`;
+
+    for (let index = 0; index < targets.length; index += BATCH_CHUNK) {
+      if (shouldStop()) {
+        break;
+      }
+      const chunk = targets.slice(index, index + BATCH_CHUNK);
+      try {
+        const result = await call(chunk.map(toBatchRow));
+        for (const done of result.done) {
+          const row = chunk.find((each) => each.release === done.release && each.position === done.position);
+          if (row !== undefined) {
+            settle(row);
+          }
+        }
+        changed += result.done.length;
+        failed += result.failed.length;
+        if (result.logError !== null) {
+          logError.value = result.logError;
+        }
+        progress.value = `${verb} ${String(changed + failed)} of ${String(targets.length)}…`;
+      } catch (failure) {
+        batchError.value = errorMessage(failure);
+        break;
+      }
+    }
+
+    running.value = false;
+    progress.value =
+      kind === "rename"
+        ? `Renamed ${files(changed)}${failed > 0 ? `, ${files(failed)} failed` : ""}.`
+        : `Filed ${files(changed)}${failed > 0 ? `, ${files(failed)} failed` : ""}.`;
+    if (shouldStop()) {
+      progress.value += " Stopped before the end.";
+    }
+  };
+
+  const startRename = () => {
+    const targets = rows.value.filter((row) => isName(row));
+    if (targets.length === 0) {
+      return;
+    }
+    const ok = window.confirm(
+      `Rename ${files(targets.length)} to their Discogs titles?\n\nEvery app holding the old paths — Rekordbox, playlists, cue sheets — stops resolving them. Each move is logged so they can be reconciled.`,
+    );
+    if (!ok) {
+      return;
+    }
+    void runBatch(
+      "rename",
+      targets,
+      (batch) => commands.renameTracks(batch),
+      (row) => {
+        markFixed(row);
+      },
+    );
+  };
+
+  const startFileAll = () => {
+    const targets = missingOnDisk.value;
+    if (targets.length === 0) {
+      return;
+    }
+    void runBatch(
+      "file",
+      targets,
+      (batch) => commands.fileTracks(batch),
+      (row) => {
+        filed.value = [...filed.value, row.path];
+      },
+    );
+  };
+
+  const stop = () => {
+    stopRequested.value = true;
+  };
+
+  const check = useMutation({
+    mutationFn: (release: number) => commands.checkTracklist(release),
+  });
+  const refreshTracklist = useMutation({
+    mutationFn: (release: number) => commands.refreshTracklist(release),
+    onSuccess: refresh,
+  });
+
+  const scanStopping = ref(false);
+  watch(
+    () => maintenance.isFetching.value,
+    (pending) => {
+      if (!pending) {
+        scanStopping.value = false;
+        if (maintenance.data.value !== undefined) {
+          void reports.refetch();
+        }
+      }
+    },
+  );
+
+  const stopScan = () => {
+    scanStopping.value = true;
+    void commands.cancelCleanup();
+  };
+
+  const apply = useMutation({
+    mutationFn: (jsonPath: string) => commands.applyLibraryMaintenance(jsonPath),
+  });
+
+  const applyBulk = () => {
+    const jsonPath = scanResult.value?.jsonPath;
+    const tagChanges = scanResult.value?.tagChanges ?? 0;
+    const deletions = scanResult.value?.deletions ?? 0;
+    if (jsonPath === undefined || (tagChanges === 0 && deletions === 0)) {
+      return;
+    }
+    const confirmed = window.confirm(
+      `Retag files that still need Discogs tags (same rules as the cleanup pass), and delete ${String(deletions)} copies listed in the saved report.\n\nApply?`,
+    );
+    if (confirmed) {
+      apply.mutate(jsonPath);
+    }
+  };
+
+  const applyLabel = computed(() => {
+    const tagChanges = scanResult.value?.tagChanges ?? 0;
+    const deletions = scanResult.value?.deletions ?? 0;
+    if (tagChanges === 0 && deletions === 0) {
+      return "Nothing to apply";
+    }
+    if (deletions === 0) {
+      return `Retag ${String(tagChanges)} files`;
+    }
+    if (tagChanges === 0) {
+      return `Delete ${String(deletions)} copies`;
+    }
+    return `Retag ${String(tagChanges)} and delete ${String(deletions)}`;
+  });
+
+  const failure = computed(
+    () =>
+      maintenance.error.value ??
+      rename.error.value ??
+      tag.error.value ??
+      fileIt.error.value ??
+      remove.error.value ??
+      apply.error.value,
+  );
+
+  const confirmDelete = (path: string) => {
+    if (window.confirm(`Delete this file from the library?\n\n${path}`)) {
+      remove.mutate(path);
+    }
+  };
+
+  return {
+    maintenance,
+    reports,
+    scope,
+    view,
+    scanResult,
+    maintenanceReports,
+    actionLine,
+    refresh,
+    scanAll,
+    summaryCells,
+    fixedSinceScan,
+    resolvedLane,
+    tabItems,
+    laneCounts,
+    rows,
+    missingOnDisk,
+    untracked,
+    progress,
+    running,
+    batchError,
+    logError,
+    failure,
+    scanStopping,
+    stopScan,
+    rename,
+    tag,
+    fileIt,
+    remove,
+    filingPath,
+    nameCount,
+    rescuedCount,
+    startRename,
+    startFileAll,
+    stop,
+    check,
+    refreshTracklist,
+    apply,
+    applyBulk,
+    applyLabel,
+    confirmDelete,
+    errorMessage,
+    files,
+    classLabel,
+    classTone,
+    isName,
+    isTag,
+  };
+};
+
+export type MaintenancePageContext = ReturnType<typeof useMaintenancePage>;
+
+const isName = (row: HealthRowDto) => row.class === "name_wrong";
+const isTag = (row: HealthRowDto) => row.class === "tag_wrong" || row.class === "no_title_tag";
+
+const classLabel = (cls: string): string =>
+  cls.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+const classTone = (cls: string): PillTone => {
+  switch (cls) {
+    case "name_wrong":
+    case "tag_wrong":
+    case "no_title_tag":
+    case "title_wrong":
+      return "bad";
+    default:
+      return "warn";
+  }
+};

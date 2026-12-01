@@ -50,20 +50,29 @@ const health = () => ({
   deleteLogPath: "/tmp/library-deletes.tsv",
 });
 
-const openIssue = async (title: string | RegExp) => {
-  await userEvent.click(await screen.findByRole("button", { name: title }));
+const maintenance = () => ({
+  health: health(),
+  tagChanges: 0,
+  deletions: 0,
+  reportPath: "/data/maintenance.md",
+  jsonPath: "/data/maintenance.json",
+  canceled: false,
+});
+
+const openLane = async (name: string | RegExp) => {
+  await userEvent.click(await screen.findByRole("link", { name }));
 };
 
 it("scans, then renames a name and writes a tag", async () => {
-  const libraryHealth = vi.fn(() => health());
+  const libraryMaintenance = vi.fn(() => maintenance());
   const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
   const writeTrackTags = vi.fn(() => null);
-  mockApp({ getSettings: () => onboarded, libraryHealth, renameTrack, writeTrackTags });
-  await renderApp("/library/health");
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, renameTrack, writeTrackTags });
+  await renderApp("/library/maintenance");
 
-  expect(libraryHealth).not.toHaveBeenCalled();
+  expect(libraryMaintenance).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await openIssue(/Name and tag fixes/);
+  await openLane(/Names & tags/);
   const findings = await screen.findByRole("table", { name: /Name and tag fixes/ });
   expect(within(findings).getByText("Name Wrong")).toBeTruthy();
   expect(within(findings).getByText("Old Name.flac")).toBeTruthy();
@@ -71,35 +80,35 @@ it("scans, then renames a name and writes a tag", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
   expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
   expect(screen.queryByText("Old Name.flac")).toBeNull();
-  expect(libraryHealth).toHaveBeenCalledTimes(1);
+  expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await userEvent.click(await screen.findByRole("button", { name: "Write tag" }));
   expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
   expect(screen.queryByRole("table", { name: /Name and tag fixes/ })).toBeNull();
-  expect(libraryHealth).toHaveBeenCalledTimes(1);
+  expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
-  await openIssue(/Duplicate copies/);
+  await openLane(/Duplicates/);
   const copies = await screen.findByRole("list", { name: /Duplicate copies/ });
   expect(within(copies).getByText("Paper Girl")).toBeTruthy();
   expect(copies.textContent).toContain("2 copies");
 });
 
 it("scans one release when the release page links here, and widens on request", async () => {
-  const libraryHealth = vi.fn(() => health());
-  mockApp({ getSettings: () => onboarded, libraryHealth });
-  await renderApp("/library/health?release=1");
+  const libraryMaintenance = vi.fn(() => maintenance());
+  mockApp({ getSettings: () => onboarded, libraryMaintenance });
+  await renderApp("/library/maintenance?release=1");
 
-  expect(libraryHealth).toHaveBeenCalledWith({ release: 1 });
-  await openIssue(/Name and tag fixes/);
+  expect(libraryMaintenance).toHaveBeenCalledWith({ release: 1 });
+  await openLane(/Names & tags/);
   expect(await screen.findByRole("table", { name: /Name and tag fixes/ })).toBeTruthy();
   expect(screen.getByText(/Showing one release/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Scan the library" }));
-  expect(libraryHealth).toHaveBeenLastCalledWith({ release: null });
+  expect(libraryMaintenance).toHaveBeenLastCalledWith({ release: null });
 });
 
 it("renames every name mismatch in one go, and never rescans for it", async () => {
-  const libraryHealth = vi.fn(() => health());
+  const libraryMaintenance = vi.fn(() => maintenance());
   const renameTracks = vi.fn((args: { rows: BatchRowDto[] }) => ({
     done: args.rows.map((row) => ({
       release: row.release,
@@ -110,11 +119,11 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
     logError: null,
   }));
   vi.spyOn(window, "confirm").mockReturnValue(true);
-  mockApp({ getSettings: () => onboarded, libraryHealth, renameTracks });
-  await renderApp("/library/health");
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, renameTracks });
+  await renderApp("/library/maintenance");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await openIssue(/Name and tag fixes/);
+  await openLane(/Names & tags/);
   await screen.findByRole("table", { name: /Name and tag fixes/ });
   await userEvent.click(screen.getByRole("button", { name: "Rename all 1 file" }));
 
@@ -122,43 +131,20 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
     rows: [{ release: 1, position: "A1", path: "/lib/Album/Old Name.flac" }],
   });
   expect(screen.queryByText("Old Name.flac")).toBeNull();
-  expect(libraryHealth).toHaveBeenCalledTimes(1);
+  expect(libraryMaintenance).toHaveBeenCalledTimes(1);
   expect(await screen.findByText(/Renamed 1 file/)).toBeTruthy();
 });
 
-it("saves the report it is showing, as markdown and json", async () => {
-  const libraryHealth = vi.fn(() => health());
-  const saveLibraryReport = vi.fn<
-    (input: { markdown: string; json: string }) => { markdown: string; json: string }
-  >(() => ({
-    markdown: "/data/library-report.md",
-    json: "/data/library-report.json",
-  }));
-  mockApp({ getSettings: () => onboarded, libraryHealth, saveLibraryReport });
-  await renderApp("/library/health");
-
-  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await openIssue(/Name and tag fixes/);
-  await screen.findByRole("table", { name: /Name and tag fixes/ });
-  await userEvent.click(screen.getByRole("button", { name: "Save report" }));
-
-  expect(saveLibraryReport).toHaveBeenCalledTimes(1);
-  const saved = saveLibraryReport.mock.calls[0]?.[0];
-  expect(saved?.markdown).toContain("# Library report");
-  expect(saved?.json).toContain('"summary"');
-  expect(await screen.findByText(/Saved \/data\/library-report\.md/)).toBeTruthy();
-});
-
 it("files a missing-on-disk file and deletes an untracked one", async () => {
-  const libraryHealth = vi.fn(() => health());
+  const libraryMaintenance = vi.fn(() => maintenance());
   const fileLocalFile = vi.fn(() => null);
   const deleteUntracked = vi.fn(() => null);
   vi.spyOn(window, "confirm").mockReturnValue(true);
-  mockApp({ getSettings: () => onboarded, libraryHealth, fileLocalFile, deleteUntracked });
-  await renderApp("/library/health");
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, fileLocalFile, deleteUntracked });
+  await renderApp("/library/maintenance");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await openIssue(/Files for missing tracks/);
+  await openLane(/Rescue missing/);
   await userEvent.click(await screen.findByRole("button", { name: "File it" }));
   expect(fileLocalFile).toHaveBeenCalledWith({
     release: 1,
@@ -166,13 +152,13 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
     path: "/lib/Album/03 Three.flac",
   });
 
-  await openIssue(/Untracked files/);
+  await openLane(/Untracked/);
   await userEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(deleteUntracked).toHaveBeenCalledWith({ path: "/lib/Album/extra.flac" });
 });
 
 it("checks the tracklist against Discogs and refreshes it", async () => {
-  const libraryHealth = vi.fn(() => health());
+  const libraryMaintenance = vi.fn(() => maintenance());
   const checkTracklist = vi.fn(() => ({
     stored: 12,
     discogs: 6,
@@ -182,11 +168,11 @@ it("checks the tracklist against Discogs and refreshes it", async () => {
     onlyOnDiscogs: ["A1", "A2", "A3"],
   }));
   const refreshTracklist = vi.fn(() => null);
-  mockApp({ getSettings: () => onboarded, libraryHealth, checkTracklist, refreshTracklist });
-  await renderApp("/library/health");
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, checkTracklist, refreshTracklist });
+  await renderApp("/library/maintenance");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await openIssue(/Extra files in folder/);
+  await openLane(/Extra in folder/);
   await userEvent.click(await screen.findByRole("button", { name: "Check tracklist" }));
   expect(await screen.findByText(/Store 12 · Discogs 6/)).toBeTruthy();
   expect(checkTracklist).toHaveBeenCalledWith({ release: 1 });

@@ -1,20 +1,31 @@
-//! Library tools over IPC (14.3): the health audit and its per-row fixes, and the cleanup pass that tags and
-//! deletes.
+//! Library tools over IPC (14.3): maintenance scan, per-row fixes, and bulk apply from a saved report.
 
-use dss_api::tools::{BatchResultDto, BatchRowDto, EnrichReportDto, HealthDto, TracklistCheckDto};
+use dss_api::tools::{
+    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto, TracklistCheckDto,
+};
 use tauri::State;
 
 use super::CommandError;
 use crate::ipc::Api;
 
-/// Runs the three-way audit and scans every release folder: the diagnosis behind the health page.
-#[tauri::command]
+/// One maintenance scan: health findings and bulk plan, one saved report.
+#[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-pub(super) async fn library_health(
+pub(super) async fn library_maintenance(
     api: State<'_, Api>,
     release: Option<u32>,
-) -> Result<HealthDto, CommandError> {
-    dss_api::tools::library_health(&api, release).await
+) -> Result<MaintenanceDto, CommandError> {
+    dss_api::tools::library_maintenance(&api, release).await
+}
+
+/// Applies the bulk plan from a maintenance report JSON (no second scan).
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn apply_library_maintenance(
+    api: State<'_, Api>,
+    json_path: String,
+) -> Result<EnrichReportDto, CommandError> {
+    dss_api::tools::apply_library_maintenance(&api, json_path).await
 }
 
 /// Renames a filed track's file to its title and repoints the store.
@@ -141,19 +152,4 @@ pub(super) async fn repoint_library_root(
     to: String,
 ) -> Result<u32, CommandError> {
     dss_api::tools::repoint_library_root(&api, from, to).await
-}
-
-/// Runs the tag-and-cleanup pass over the real library.
-///
-/// `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
-/// deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
-/// formality. It never moves a file. The file work runs off the command thread: the library is an SMB share and the
-/// pass touches thousands of files.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn enrich_library(
-    api: State<'_, Api>,
-    apply: bool,
-) -> Result<EnrichReportDto, CommandError> {
-    dss_api::tools::enrich_library(&api, apply).await
 }

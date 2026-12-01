@@ -321,7 +321,7 @@ fn keep_rank(path: &Path) -> usize {
 const SAME_LENGTH_CROSS_FORMAT_SECS: u32 = 2;
 
 /// Why a file is a deletion candidate. Reported per file so a deletion can be justified afterwards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyReason {
     /// A lossy file whose track the folder also holds losslessly.
@@ -342,7 +342,7 @@ impl CopyReason {
 }
 
 /// One file the pass would delete, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct CopyCandidate {
     pub path: PathBuf,
     /// The file worth keeping.

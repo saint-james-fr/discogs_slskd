@@ -136,8 +136,10 @@ export const commands = {
 	fileTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("file_tracks", { rows }, options),
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
-	/**  Runs the three-way audit and scans every release folder: the diagnosis behind the health page. */
-	libraryHealth: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HealthDto>("library_health", { release }, options),
+	/**  One maintenance scan: health findings and bulk plan, one saved report. */
+	libraryMaintenance: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("library_maintenance", { release }, options),
+	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
+	applyLibraryMaintenance: (jsonPath: string, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath }, options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
@@ -155,15 +157,6 @@ export const commands = {
 	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
-	/**
-	 *  Runs the tag-and-cleanup pass over the real library.
-	 * 
-	 *  `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
-	 *  deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
-	 *  formality. It never moves a file. The file work runs off the command thread: the library is an SMB share and the
-	 *  pass touches thousands of files.
-	 */
-	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
 	/**
 	 *  Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
 	 *  `canceled: true`, so the page does not pretend a report exists.
@@ -755,6 +748,16 @@ export type LookupProgress = {
 	files: number,
 };
 
+/**  One maintenance scan: bulk plan dry-run, then row-level health findings, one saved report. */
+export type MaintenanceDto = {
+	health: HealthDto,
+	tagChanges: number,
+	deletions: number,
+	reportPath: string,
+	jsonPath: string,
+	canceled: boolean,
+};
+
 /**  One Discogs search hit, as the manual search page lists it. */
 export type MatchDto = {
 	/**  Discogs release ids are small enough for u32 (Specta refuses i64 in DTOs). */
@@ -1172,13 +1175,13 @@ export type MockCommandHandlers = {
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
-    libraryHealth: (args: { release: number | null }) => HealthDto | Promise<HealthDto>,
+    libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
+    applyLibraryMaintenance: (args: { jsonPath: string }) => EnrichReportDto | Promise<EnrichReportDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
-    enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
     cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     repointPreview: (args: { from: string }) => number | Promise<number>,
@@ -1272,13 +1275,13 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
-            case "library_health": return mockCommandHandler(mockHandlers.libraryHealth, "library_health", args);
+            case "library_maintenance": return mockCommandHandler(mockHandlers.libraryMaintenance, "library_maintenance", args);
+            case "apply_library_maintenance": return mockCommandHandler(mockHandlers.applyLibraryMaintenance, "apply_library_maintenance", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
-            case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);

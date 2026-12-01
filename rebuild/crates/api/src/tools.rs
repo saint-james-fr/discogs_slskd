@@ -1,26 +1,26 @@
-//! Library tools (14.3): the health audit and its per-row fixes, and the cleanup pass that tags and
-//! deletes.
+//! Library tools (14.3): maintenance scan payloads, per-row fixes, and tracklist tools.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
 use dss_core::collection::Discogs;
 use dss_core::library::LocalFileError;
+use dss_core::library::StdLibraryFs;
 use dss_core::library::audit::{AuditClass, audit_from_disk};
 use dss_core::library::report::missing_but_present;
-use dss_core::library::tools::{
-    FiledTrack, Plan, album_folder, apply_all, duplicates, filed_tracks, plan_for, scan_folder,
-};
+use dss_core::library::tools::{FiledTrack, album_folder, duplicates, filed_tracks, scan_folder};
 use dss_core::library::tracklist_check::TracklistError;
-use dss_core::library::{FileTagWriter, StdLibraryFs};
 use dss_runtime::Paths;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{Api, CommandError};
+
+pub use crate::library_maintenance::{
+    MaintenanceDto, apply_library_maintenance, library_maintenance,
+};
 
 /// One duplicate group, as the settings page lists it.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -35,82 +35,70 @@ pub struct DuplicateDto {
     pub credited_variant: bool,
 }
 
-/// Runs the three-way audit and scans every release folder: the diagnosis behind the health page.
-pub async fn library_health<D, S, C>(
-    app: &Api<D, S, C>,
-    release: Option<u32>,
-) -> Result<HealthDto, CommandError> {
-    let delete_log_path = delete_log_path(&app.paths).to_string_lossy().into_owned();
-    let scoped = release.map(|id| ReleaseId(i64::from(id)));
-    let (tracks, missing) = app
-        .read(move |conn| {
-            let tracks = filed_tracks(conn)?;
-            // One release is the release page's "check these files": the same audit, over one album folder.
-            let tracks = match scoped {
-                Some(id) => tracks
-                    .into_iter()
-                    .filter(|track| track.release == id)
-                    .collect(),
-                None => tracks,
-            };
-            let missing = dss_core::library::tools::missing_tracks_by_release(conn)?;
-            Ok::<_, dss_core::store::StoreError>((tracks, missing))
-        })
-        .await?;
-    let result = tokio::task::spawn_blocking(move || {
-        let report = audit_from_disk(&tracks);
-        let duplicate_groups = duplicates(&tracks);
-        let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
-        for track in &tracks {
-            by_folder
-                .entry(album_folder(track))
-                .or_default()
-                .push(track);
-        }
-        let mut missing_on_disk = Vec::new();
-        let mut untracked = Vec::new();
-        let mut extra_copies = Vec::new();
-        for (folder, known) in by_folder {
-            let Some(release) = known.first().map(|track| track.release) else {
+type HealthScanParts = (
+    dss_core::library::audit::AuditReport,
+    Vec<dss_core::library::report::MissingButPresent>,
+    Vec<(ReleaseId, PathBuf, PathBuf)>,
+    Vec<(ReleaseId, dss_core::library::tools::ExtraCopyFolder)>,
+    Vec<dss_core::library::tools::Duplicates>,
+);
+
+pub(crate) fn health_scan_parts(
+    tracks: &[FiledTrack],
+    missing: &HashMap<ReleaseId, Vec<(String, String)>>,
+) -> HealthScanParts {
+    let report = audit_from_disk(tracks);
+    let duplicate_groups = duplicates(tracks);
+    let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
+    for track in tracks {
+        by_folder
+            .entry(album_folder(track))
+            .or_default()
+            .push(track);
+    }
+    let mut missing_on_disk = Vec::new();
+    let mut untracked = Vec::new();
+    let mut extra_copies = Vec::new();
+    for (folder, known) in by_folder {
+        let Some(release) = known.first().map(|track| track.release) else {
+            continue;
+        };
+        let scan = scan_folder(&StdLibraryFs, &folder, &known);
+        let declared = missing.get(&release).cloned().unwrap_or_default();
+        let names: Vec<String> = scan
+            .untracked
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        let present = missing_but_present(release, &folder, &declared, &names);
+        let matched: HashSet<PathBuf> = present.iter().map(|entry| entry.path.clone()).collect();
+        missing_on_disk.extend(present);
+        for path in scan.untracked {
+            if matched.contains(&path) {
                 continue;
-            };
-            let scan = scan_folder(&StdLibraryFs, &folder, &known);
-            let declared = missing.get(&release).cloned().unwrap_or_default();
-            let names: Vec<String> = scan
-                .untracked
-                .iter()
-                .filter_map(|path| path.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
-                .collect();
-            let present = missing_but_present(release, &folder, &declared, &names);
-            let matched: HashSet<PathBuf> =
-                present.iter().map(|entry| entry.path.clone()).collect();
-            missing_on_disk.extend(present);
-            for path in scan.untracked {
-                if matched.contains(&path) {
-                    continue;
-                }
-                untracked.push((release, folder.clone(), path));
             }
-            if let Some(extra) = scan.extra_copies {
-                extra_copies.push((release, extra));
-            }
+            untracked.push((release, folder.clone(), path));
         }
-        (
-            report,
-            missing_on_disk,
-            untracked,
-            extra_copies,
-            duplicate_groups,
-        )
-    })
-    .await
-    .map_err(|error| CommandError::Internal {
-        message: format!("the library scan stopped: {error}"),
-    })?;
-    let (report, missing_on_disk, untracked, extra_copies, duplicate_groups) = result;
+        if let Some(extra) = scan.extra_copies {
+            extra_copies.push((release, extra));
+        }
+    }
+    (
+        report,
+        missing_on_disk,
+        untracked,
+        extra_copies,
+        duplicate_groups,
+    )
+}
+
+pub(crate) fn health_dto(
+    delete_log_path: String,
+    (report, missing_on_disk, untracked, extra_copies, duplicate_groups): HealthScanParts,
+) -> HealthDto {
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
-    Ok(HealthDto {
+    HealthDto {
         summary: HealthSummaryDto {
             filed: u32::try_from(report.filed).unwrap_or(u32::MAX),
             agree: u32::try_from(report.agree).unwrap_or(u32::MAX),
@@ -175,7 +163,28 @@ pub async fn library_health<D, S, C>(
             })
             .collect(),
         delete_log_path,
+    }
+}
+
+pub(crate) async fn filed_for_scope<D, S, C>(
+    app: &Api<D, S, C>,
+    release: Option<u32>,
+) -> Result<(Vec<FiledTrack>, HashMap<ReleaseId, Vec<(String, String)>>), CommandError> {
+    let scoped = release.map(|id| ReleaseId(i64::from(id)));
+    app.read(move |conn| {
+        let tracks = filed_tracks(conn)?;
+        let tracks = match scoped {
+            Some(id) => tracks
+                .into_iter()
+                .filter(|track| track.release == id)
+                .collect(),
+            None => tracks,
+        };
+        let missing = dss_core::library::tools::missing_tracks_by_release(conn)?;
+        Ok::<_, dss_core::store::StoreError>((tracks, missing))
     })
+    .await
+    .map_err(Into::into)
 }
 
 /// Renames a filed track's file to its title and repoints the store.
@@ -578,137 +587,6 @@ fn rename_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::rename_log::FILE)
 }
 
-fn delete_log_path(paths: &Paths) -> PathBuf {
+pub(crate) fn delete_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::delete_log::FILE)
-}
-
-/// Runs the tag-and-cleanup pass over the real library.
-///
-/// `apply: false` writes the report and changes nothing. `apply: true` re-derives the same plan and refuses any
-/// deletion the report on disk does not list, so reading the report is what authorises a deletion rather than a
-/// formality. It never moves a file. The file work runs off the command thread: the library is an SMB share and the
-/// pass touches thousands of files.
-pub async fn enrich_library<D, S, C>(
-    app: &Api<D, S, C>,
-    apply: bool,
-) -> Result<EnrichReportDto, CommandError> {
-    let tracks = app.read(filed_tracks).await?;
-    let missing = app
-        .read(dss_core::library::tools::missing_tracks_by_release)
-        .await?;
-
-    // The dry run's work — reading every file's tags and listing every folder — is blocking I/O.
-    let canceled = app.start_cleanup();
-    let planned = tokio::task::spawn_blocking({
-        let tracks = tracks.clone();
-        let canceled = Arc::clone(&canceled);
-        move || {
-            dss_core::library::report::build_report_from_disk(
-                &StdLibraryFs,
-                &tracks,
-                &missing,
-                || canceled.load(std::sync::atomic::Ordering::Relaxed),
-            )
-        }
-    })
-    .await
-    .map_err(|error| CommandError::Internal {
-        message: format!("the library scan stopped: {error}"),
-    })?;
-
-    // Stopped by the page: nothing was read to the end, so nothing is written and no report is claimed.
-    let Some(planned) = planned else {
-        return Ok(EnrichReportDto {
-            releases: 0,
-            tag_changes: 0,
-            deletions: 0,
-            report_path: String::new(),
-            json_path: String::new(),
-            tagged: 0,
-            deleted: 0,
-            canceled: true,
-            failed: Vec::new(),
-        });
-    };
-
-    // Both halves of one run share a timestamp: a script picks the JSON, a person reads the markdown beside it.
-    let at = app.clock().now().0;
-    let markdown = planned.to_markdown();
-    let json = serde_json::to_string_pretty(&planned).map_err(|error| CommandError::Internal {
-        message: format!("rendering the report as JSON: {error}"),
-    })?;
-    let written =
-        crate::report::write_report_pair(&app.paths, "cleanup", at, markdown, json).await?;
-
-    let mut dto = EnrichReportDto {
-        releases: u32::try_from(planned.releases.len()).unwrap_or(u32::MAX),
-        tag_changes: u32::try_from(
-            planned
-                .releases
-                .iter()
-                .map(|r| r.changes.len())
-                .sum::<usize>(),
-        )
-        .unwrap_or(u32::MAX),
-        deletions: u32::try_from(
-            planned
-                .releases
-                .iter()
-                .map(|r| r.candidates.len())
-                .sum::<usize>(),
-        )
-        .unwrap_or(u32::MAX),
-        report_path: written.markdown,
-        json_path: written.json,
-        tagged: 0,
-        deleted: 0,
-        canceled: false,
-        failed: Vec::new(),
-    };
-    if !apply {
-        return Ok(dto);
-    }
-
-    // The report on disk is the authority for what may be deleted. A file it does not name is refused in `apply_all`.
-    let listed: HashSet<PathBuf> = planned
-        .releases
-        .iter()
-        .flat_map(|release| release.candidates.iter().map(|c| c.path.clone()))
-        .collect();
-    let candidates: Vec<_> = planned
-        .releases
-        .iter()
-        .flat_map(|release| release.candidates.clone())
-        .collect();
-
-    let applied = tokio::task::spawn_blocking(move || {
-        let plans: Vec<(&FiledTrack, Plan)> = tracks
-            .iter()
-            .map(|track| (track, plan_for(track, &album_folder(track))))
-            .collect();
-        apply_all(&StdLibraryFs, &FileTagWriter, &plans, &candidates, &listed)
-    })
-    .await
-    .map_err(|error| CommandError::Internal {
-        message: format!("the pass stopped: {error}"),
-    })?;
-
-    // One writer call, after the files have settled, so a row never points at a file that is gone.
-    let deleted: Vec<_> = planned
-        .releases
-        .iter()
-        .flat_map(|release| release.candidates.iter())
-        .filter(|candidate| !candidate.path.exists())
-        .cloned()
-        .collect();
-    app.settle_library_rows(deleted, applied.tagged_files.clone())
-        .await
-        .map_err(|error| CommandError::Internal {
-            message: error.to_string(),
-        })?;
-
-    dto.tagged = applied.tagged;
-    dto.deleted = applied.deleted;
-    dto.failed = applied.failed;
-    Ok(dto)
 }

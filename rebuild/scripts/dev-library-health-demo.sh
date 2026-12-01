@@ -153,7 +153,7 @@ done
 
 say ""
 say "Library Health demo — isolated under $root"
-say "  UI:     http://127.0.0.1:$VITE_PORT/#/library/health"
+say "  UI:     http://127.0.0.1:$VITE_PORT/#/library/maintenance"
 say "  Login:  $USERNAME / $PASSWORD (if prompted)"
 say "  Store:  $data/app.db (not your live store)"
 say "  Files:  $library_dir"

@@ -4,8 +4,6 @@ import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
 import { pickSavePath } from "@/shared/ipc/native";
-import type { EnrichReportDto } from "@/shared/ipc";
-
 vi.mock("@/shared/ipc/native", () => ({
   openInBrowser: vi.fn(),
   pickFolder: vi.fn(),
@@ -95,71 +93,22 @@ it("keeps quality apart from the automation switches", async () => {
   expect(within(hunting).queryByRole("switch", { name: /Search for wanted releases/ })).toBeNull();
 });
 
-it("writes a report before anything is retagged or deleted", async () => {
-  const enrichLibrary = vi.fn(() => ({
-    releases: 2,
-    tagChanges: 9,
-    deletions: 4,
-    reportPath: "/data/library-cleanup-report.md",
-    jsonPath: "/data/library-cleanup-report.json",
-    tagged: 0,
-    deleted: 0,
-    canceled: false,
-    failed: [],
-  }));
-  mockApp({ getSettings: () => onboarded, enrichLibrary });
+it("links to Maintenance for scans and bulk apply", async () => {
+  mockApp({ getSettings: () => onboarded });
   await renderApp("/settings?section=tools");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
-
-  expect(enrichLibrary).toHaveBeenCalledWith({ apply: false });
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/2 releases, 9 tag changes, 4 files to delete/)).toBeTruthy();
-  });
-  // The path is shown so the user knows what to open.
-  expect(screen.getByText(/Report: \/data\/library-cleanup-report\.md/)).toBeTruthy();
+  const open = await screen.findByRole("link", { name: /Open Maintenance/i });
+  expect(open.getAttribute("href")).toContain("maintenance");
 });
 
-it("says what it is doing while the pass runs, then where the report landed", async () => {
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const enrichLibrary = vi.fn(async (): Promise<EnrichReportDto> => {
-    await gate;
-    return {
-      releases: 2,
-      tagChanges: 9,
-      deletions: 4,
-      reportPath: "/data/library-cleanup-report.md",
-      jsonPath: "/data/library-cleanup-report.json",
-      tagged: 0,
-      deleted: 0,
-      canceled: false,
-      failed: [],
-    };
-  });
-  mockApp({ getSettings: () => onboarded, enrichLibrary });
-  await renderApp("/settings?section=tools");
-
-  // The pass is one call that can take minutes: it must look alive, and say what it is doing.
-  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
-  expect(await screen.findByRole("progressbar", { name: "Reading the library" })).toBeTruthy();
-  expect(screen.getByText(/A big library takes a few minutes/)).toBeTruthy();
-
-  release();
-  expect(await screen.findByText(/Report: \/data\/library-cleanup-report\.md/)).toBeTruthy();
-});
-
-it("lists past reports, saves one where the user chooses, and clears them all", async () => {
+it("lists past maintenance reports, saves one where the user chooses, and clears them all", async () => {
   const listLibraryReports = vi.fn(() => [
     {
-      id: "cleanup-1798761600000",
-      kind: "cleanup",
+      id: "maintenance-1798761600000",
+      kind: "maintenance",
       at: 1798761600000,
-      markdown: "/data/reports/cleanup-1798761600000.md",
-      json: "/data/reports/cleanup-1798761600000.json",
+      markdown: "/data/reports/maintenance-1798761600000.md",
+      json: "/data/reports/maintenance-1798761600000.json",
       markdownBytes: 12_000,
       jsonBytes: 34_000,
     },
@@ -179,20 +128,13 @@ it("lists past reports, saves one where the user chooses, and clears them all", 
   mockApp({ getSettings: () => onboarded, listLibraryReports, saveReportCopy, clearLibraryReports });
   await renderApp("/settings?section=tools");
 
-  // Both tools share the list, and each row says which one it came from, with its size.
   expect(await screen.findByText(/12 KB markdown · 33 KB JSON/)).toBeTruthy();
-  expect(screen.getByText(/Health ·/)).toBeTruthy();
-  expect(screen.getByText(/Cleanup ·/)).toBeTruthy();
+  expect(screen.getByText(/Maintenance ·/)).toBeTruthy();
+  expect(screen.queryByText(/Health ·/)).toBeNull();
 
-  // Both rows carry the pair of buttons; the first is the newest run.
-  const markdownButtons = await screen.findAllByRole("button", { name: "Markdown" });
-  const newest = markdownButtons[0];
-  if (newest === undefined) {
-    throw new Error("the list has a row");
-  }
-  await userEvent.click(newest);
+  await userEvent.click(await screen.findByRole("button", { name: "Markdown" }));
   expect(saveReportCopy).toHaveBeenCalledWith({
-    id: "cleanup-1798761600000",
+    id: "maintenance-1798761600000",
     format: "md",
     destination: "/Users/me/report.md",
   });
@@ -202,84 +144,4 @@ it("lists past reports, saves one where the user chooses, and clears them all", 
   await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
   expect(clearLibraryReports).toHaveBeenCalled();
   expect(await screen.findByText(/Cleared 1 report/)).toBeTruthy();
-});
-
-it("stops the pass on request and says nothing was written", async () => {
-  let release: (value: EnrichReportDto) => void = () => {};
-  const enrichLibrary = vi.fn(
-    () =>
-      new Promise<EnrichReportDto>((resolve) => {
-        release = resolve;
-      }),
-  );
-  const cancelCleanup = vi.fn(() => undefined);
-  mockApp({ getSettings: () => onboarded, enrichLibrary, cancelCleanup });
-  await renderApp("/settings?section=tools");
-
-  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
-  expect(cancelCleanup).toHaveBeenCalled();
-
-  release({
-    releases: 0,
-    tagChanges: 0,
-    deletions: 0,
-    reportPath: "",
-    jsonPath: "",
-    tagged: 0,
-    deleted: 0,
-    canceled: true,
-    failed: [],
-  });
-  expect(await screen.findByText(/Stopped before the end/)).toBeTruthy();
-  expect(screen.queryByText(/Report:/)).toBeNull();
-});
-
-it("names what applying will do, using the report's own numbers", async () => {
-  const enrichLibrary = vi.fn(() => ({
-    releases: 2,
-    tagChanges: 9,
-    deletions: 4,
-    reportPath: "/data/library-cleanup-report.md",
-    jsonPath: "/data/library-cleanup-report.json",
-    tagged: 0,
-    deleted: 0,
-    canceled: false,
-    failed: [],
-  }));
-  mockApp({ getSettings: () => onboarded, enrichLibrary });
-  await renderApp("/settings?section=tools");
-
-  // Before a report, the action says what it does; after one, it says exactly what it will do.
-  expect(await screen.findByRole("button", { name: "Retag and delete copies" })).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Write the report" }));
-  expect(await screen.findByRole("button", { name: "Retag 9 files and delete 4 copies" })).toBeTruthy();
-});
-
-it("says what it actually did once the pass runs", async () => {
-  const enrichLibrary = vi.fn(() => ({
-    releases: 2,
-    tagChanges: 9,
-    deletions: 4,
-    reportPath: "/data/library-cleanup-report.md",
-    jsonPath: "/data/library-cleanup-report.json",
-    tagged: 9,
-    deleted: 4,
-    canceled: false,
-    failed: [],
-  }));
-  mockApp({ getSettings: () => onboarded, enrichLibrary });
-  await renderApp("/settings?section=tools");
-
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-  const cleanup = await screen.findByRole("button", { name: "Retag and delete copies" });
-  // It deletes lower-quality duplicate copies, so it must read as destructive.
-  expect(cleanup.getAttribute("data-variant")).toBe("danger");
-  await userEvent.click(cleanup);
-
-  expect(enrichLibrary).toHaveBeenCalledWith({ apply: true });
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/Retagged 9 files, deleted 4 copies, 0 failed/)).toBeTruthy();
-  });
 });

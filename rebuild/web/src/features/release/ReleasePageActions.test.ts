@@ -15,7 +15,7 @@ it("sends you to the health page scoped to this release", async () => {
 
   await clickMenuItem("Check files");
 
-  expect(router.currentRoute.value.name).toBe("library-health");
+  expect(router.currentRoute.value.name).toBe("library-maintenance");
   expect(router.currentRoute.value.query.release).toBe("7");
 });
 

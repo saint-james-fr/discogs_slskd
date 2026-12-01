@@ -1,0 +1,288 @@
+//! Unified library maintenance: one command writes the maintenance report pair and returns row-level health.
+//!
+//! The blocking pass still runs **`build_report_from_disk`** (tag reads for the bulk plan) and
+//! **`health_scan_parts`** (audit + folder scan) in sequence — shared tag caching belongs in `dss_core`
+//! (see `library/report.rs` + `library/audit.rs`), not here.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use dss_core::library::tools::{FiledTrack, Plan, album_folder, apply_all, filed_tracks, plan_for};
+use dss_core::library::{FileTagWriter, StdLibraryFs};
+use serde::de::{self, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+use specta::Type;
+use std::fmt;
+
+use crate::tools::{
+    EnrichReportDto, HealthDto, HealthSummaryDto, delete_log_path, filed_for_scope, health_dto,
+    health_scan_parts,
+};
+use crate::{Api, CommandError};
+
+/// One maintenance scan: bulk plan dry-run, then row-level health findings, one saved report.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceDto {
+    pub health: HealthDto,
+    pub tag_changes: u32,
+    pub deletions: u32,
+    pub report_path: String,
+    pub json_path: String,
+    pub canceled: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenanceReportWrite<'a> {
+    health: &'a HealthDto,
+    plan: &'a dss_core::library::report::RunReport,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenanceReportRead {
+    plan: MaintenancePlanRead,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenancePlanRead {
+    releases: Vec<MaintenanceReleaseRead>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenanceReleaseRead {
+    #[serde(
+        default,
+        rename = "changes",
+        deserialize_with = "deserialize_json_array_len"
+    )]
+    tag_changes: usize,
+    candidates: Vec<dss_core::library::tools::CopyCandidate>,
+}
+
+/// Count array entries without parsing tag-change shape (serde would need `TagChange: Deserialize`).
+fn deserialize_json_array_len<'de, D>(deserializer: D) -> Result<usize, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct LenVisitor;
+    impl<'de> Visitor<'de> for LenVisitor {
+        type Value = usize;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON array")
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            let mut len = 0usize;
+            while seq.next_element::<de::IgnoredAny>()?.is_some() {
+                len += 1;
+            }
+            Ok(len)
+        }
+    }
+
+    deserializer.deserialize_seq(LenVisitor)
+}
+
+fn read_maintenance_report(text: &str) -> Result<MaintenancePlanRead, CommandError> {
+    let file: MaintenanceReportRead =
+        serde_json::from_str(text).map_err(|error| CommandError::Internal {
+            message: format!("reading the maintenance report: {error}"),
+        })?;
+    Ok(file.plan)
+}
+
+fn counts_from_plan(plan: &MaintenancePlanRead) -> (u32, u32, u32) {
+    let releases = u32::try_from(plan.releases.len()).unwrap_or(u32::MAX);
+    let tag_changes = u32::try_from(
+        plan.releases
+            .iter()
+            .map(|release| release.tag_changes)
+            .sum::<usize>(),
+    )
+    .unwrap_or(u32::MAX);
+    let deletions = u32::try_from(
+        plan.releases
+            .iter()
+            .map(|release| release.candidates.len())
+            .sum::<usize>(),
+    )
+    .unwrap_or(u32::MAX);
+    (releases, tag_changes, deletions)
+}
+
+fn counts_from_run(plan: &dss_core::library::report::RunReport) -> (u32, u32) {
+    let tag_changes = u32::try_from(
+        plan.releases
+            .iter()
+            .map(|release| release.changes.len())
+            .sum::<usize>(),
+    )
+    .unwrap_or(u32::MAX);
+    let deletions = u32::try_from(
+        plan.releases
+            .iter()
+            .map(|release| release.candidates.len())
+            .sum::<usize>(),
+    )
+    .unwrap_or(u32::MAX);
+    (tag_changes, deletions)
+}
+
+fn candidates_from_plan(
+    plan: &MaintenancePlanRead,
+) -> Vec<dss_core::library::tools::CopyCandidate> {
+    plan.releases
+        .iter()
+        .flat_map(|release| release.candidates.clone())
+        .collect()
+}
+
+fn canceled_dto(delete_log_path: String) -> MaintenanceDto {
+    MaintenanceDto {
+        health: HealthDto {
+            summary: HealthSummaryDto {
+                filed: 0,
+                agree: 0,
+                name_wrong: 0,
+                title_wrong: 0,
+                tag_wrong: 0,
+                no_title_tag: 0,
+                disagree: 0,
+                missing_file: 0,
+                unreadable: 0,
+            },
+            rows: Vec::new(),
+            missing_on_disk: Vec::new(),
+            untracked: Vec::new(),
+            extra_copies: Vec::new(),
+            duplicates: Vec::new(),
+            delete_log_path,
+        },
+        tag_changes: 0,
+        deletions: 0,
+        report_path: String::new(),
+        json_path: String::new(),
+        canceled: true,
+    }
+}
+
+pub async fn library_maintenance<D, S, C>(
+    app: &Api<D, S, C>,
+    release: Option<u32>,
+) -> Result<MaintenanceDto, CommandError> {
+    let delete_log = delete_log_path(&app.paths).to_string_lossy().into_owned();
+    let (tracks, missing) = filed_for_scope(app, release).await?;
+    let canceled = app.start_cleanup();
+    let result = tokio::task::spawn_blocking({
+        let canceled = Arc::clone(&canceled);
+        let delete_log = delete_log.clone();
+        move || {
+            let planned = dss_core::library::report::build_report_from_disk(
+                &StdLibraryFs,
+                &tracks,
+                &missing,
+                || canceled.load(std::sync::atomic::Ordering::Relaxed),
+            );
+            if canceled.load(std::sync::atomic::Ordering::Relaxed) || planned.is_none() {
+                return None;
+            }
+            let planned = planned.unwrap_or_default();
+            let health = health_dto(delete_log, health_scan_parts(&tracks, &missing));
+            Some((health, planned))
+        }
+    })
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: format!("the library scan stopped: {error}"),
+    })?;
+    let Some((health, planned)) = result else {
+        return Ok(canceled_dto(
+            delete_log_path(&app.paths).to_string_lossy().into_owned(),
+        ));
+    };
+    let (tag_changes, deletions) = counts_from_run(&planned);
+    let at = app.clock().now().0;
+    let markdown = planned.to_markdown();
+    let json = serde_json::to_string_pretty(&MaintenanceReportWrite {
+        health: &health,
+        plan: &planned,
+    })
+    .map_err(|error| CommandError::Internal {
+        message: format!("rendering the maintenance report as JSON: {error}"),
+    })?;
+    let written =
+        crate::report::write_report_pair(&app.paths, "maintenance", at, markdown, json).await?;
+    Ok(MaintenanceDto {
+        health,
+        tag_changes,
+        deletions,
+        report_path: written.markdown,
+        json_path: written.json,
+        canceled: false,
+    })
+}
+
+/// Applies bulk tag retags (current filed tracks) and deletes only copies listed in the report JSON.
+pub async fn apply_library_maintenance<D, S, C>(
+    app: &Api<D, S, C>,
+    json_path: String,
+) -> Result<EnrichReportDto, CommandError> {
+    let tracks = app.read(filed_tracks).await?;
+    let text = tokio::fs::read_to_string(&json_path)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("reading {json_path}: {error}"),
+        })?;
+    let plan = read_maintenance_report(&text)?;
+    let (releases, tag_changes, deletions) = counts_from_plan(&plan);
+    let candidates = candidates_from_plan(&plan);
+    let listed: HashSet<PathBuf> = candidates.iter().map(|entry| entry.path.clone()).collect();
+    let candidates_for_apply = candidates.clone();
+    let applied = tokio::task::spawn_blocking(move || {
+        let plans: Vec<(&FiledTrack, Plan)> = tracks
+            .iter()
+            .map(|track| (track, plan_for(track, &album_folder(track))))
+            .collect();
+        apply_all(
+            &StdLibraryFs,
+            &FileTagWriter,
+            &plans,
+            &candidates_for_apply,
+            &listed,
+        )
+    })
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: format!("the pass stopped: {error}"),
+    })?;
+    let deleted: Vec<_> = candidates
+        .iter()
+        .filter(|candidate| !candidate.path.exists())
+        .cloned()
+        .collect();
+    app.settle_library_rows(deleted, applied.tagged_files.clone())
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?;
+    Ok(EnrichReportDto {
+        releases,
+        tag_changes,
+        deletions,
+        report_path: String::new(),
+        json_path,
+        tagged: applied.tagged,
+        deleted: applied.deleted,
+        canceled: false,
+        failed: applied.failed,
+    })
+}

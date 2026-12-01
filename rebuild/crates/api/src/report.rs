@@ -20,7 +20,7 @@ pub struct ReportPathsDto {
 }
 
 /// The two kinds of report, and the only ids the save command accepts.
-const KINDS: [&str; 2] = ["cleanup", "health"];
+const KINDS: [&str; 3] = ["cleanup", "health", "maintenance"];
 
 /// Where reports accumulate: `<data>/reports/<kind>-<ms>.md|json`.
 async fn reports_dir(paths: &Paths) -> Result<PathBuf, CommandError> {
