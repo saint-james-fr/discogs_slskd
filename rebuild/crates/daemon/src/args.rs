@@ -54,6 +54,21 @@ pub(crate) enum Mode {
     Help,
 }
 
+impl Mode {
+    /// The folder this command works on, when it names one: `--help` does not.
+    pub(crate) fn data_dir(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Serve(config) => Some(&config.data_dir),
+            Self::Status { data_dir }
+            | Self::Doctor { data_dir }
+            | Self::Passwd { data_dir }
+            | Self::Health { data_dir }
+            | Self::Backup { data_dir, .. } => Some(data_dir),
+            Self::Help => None,
+        }
+    }
+}
+
 pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> {
     let mut data_dir: Option<PathBuf> = None;
     let mut bind: Option<SocketAddr> = None;

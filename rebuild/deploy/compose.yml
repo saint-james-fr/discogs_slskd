@@ -43,6 +43,12 @@ services:
       interval: 30s
       timeout: 5s
       start_period: 20s
+    logging:
+      # `docker logs` is rotated by the engine; the daemon also keeps /data/darksoulseek.log, rotated daily.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
   slskd:
     image: slskd/slskd:latest
@@ -60,3 +66,8 @@ services:
     ports:
       # Soulseek peers, forwarded on the router to this host.
       - "50300:50300"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

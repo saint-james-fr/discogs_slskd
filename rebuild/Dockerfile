@@ -25,7 +25,8 @@ RUN apt-get update \
     && groupadd --gid 1000 darksoulseek \
     && useradd --uid 1000 --gid 1000 --home-dir /data --shell /usr/sbin/nologin darksoulseek \
     && mkdir -p /data /app/web \
-    && chown 1000:1000 /data
+    && chown 1000:1000 /data \
+    && chmod 700 /data
 COPY --from=build /src/target/release/darksoulseekd /usr/local/bin/darksoulseekd
 COPY --from=web /web/dist /app/web
 

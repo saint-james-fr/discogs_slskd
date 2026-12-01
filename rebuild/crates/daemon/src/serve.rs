@@ -15,7 +15,7 @@ use dss_runtime::secrets::FileSecrets;
 use dss_runtime::{Paths, Posture};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::args;
 use crate::auth::Auth;
@@ -35,6 +35,16 @@ pub(crate) fn run(config: args::Serve) -> anyhow::Result<()> {
 async fn serve(config: args::Serve) -> anyhow::Result<()> {
     dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
         .context("claiming the data folder")?;
+    // The store, the secrets, the password hash and the log all live here: nobody else needs to read the folder.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Err(error) =
+            std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))
+        {
+            warn!(%error, "could not restrict the data folder");
+        }
+    }
     let paths = Paths::daemon(&config.data_dir);
     if let Some(folder) = backup::before_migration(&paths.db(), &paths.data_dir().join("backups"))
         .context("backing up before migrating")?
