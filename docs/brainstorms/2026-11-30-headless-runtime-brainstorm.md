@@ -419,16 +419,17 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | More modules onto the Api: settings, engine, maintenance (+ `Ports` trait) | `e60db32` | done |
 | `release` onto the Api (16 commands) | `833fb45` | done |
 | `tools` onto the Api (12 commands; the Discogs client now comes from the Api) | `92738b8` | done |
+| `manual` onto the Api, with a progress sink instead of an `AppHandle` | `8d5c8ce` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
 
-P1 status: the daemon skeleton and the file secret store are done. Verified by running the binary against a copy of
+P1 is complete: the daemon skeleton, the file secret store and the command split are done. Verified by running the binary against a copy of
 the live store — `status` prints 2,819 releases / 1,319 in library / 6,285 filed, and `doctor` reports the known 133
 rollup disagreements and exits 1.
 
-The command split is twelve of thirteen modules in: `auto`, `library`, `palette`, `needs_you`, `diagnostics`, `legacy`,
-`report`, `settings`, `engine` and `maintenance` now live in `dss-api` with three-line Tauri wrappers, and every
-migration left `bindings.ts` byte-identical. `Api` also carries a `Ports` trait object now, so the port probe is a
-fake under scratch and a real probe in the app without the shared crate knowing. Left: `manual` — it needs a
-progress sink instead of an `AppHandle`, so the daemon can stream lookup progress over SSE later.
+The command split is complete: all thirteen modules live in `dss-api` with three-line Tauri wrappers, `Api` carries
+the app, paths, Discogs client, engine, connect and port probe, and every migration left `bindings.ts`
+byte-identical. `manual::lookup_soulseek` takes a progress callback now, so the desktop emits its event and the
+daemon will stream SSE from the same function. The Tauri crate no longer depends on `tokio`, `serde_json` or
+`domain` at all — it is a shell over `dss-api`.
