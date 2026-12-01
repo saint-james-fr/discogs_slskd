@@ -31,13 +31,9 @@ scenario name:
 corpus:
     cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage
 
-# The web build, running: a copy of the live store and credentials, its own folders, a slskd container, on 6767.
+# The web build on 5180 with reload: Vite HMR, the daemon restarted on Rust changes, a copy of the live store.
 web:
     scripts/web.sh
-
-# The same, with reload: Vite HMR for the UI on 5180, and the daemon rebuilt + restarted when Rust changes.
-web-dev:
-    DEV=1 scripts/web.sh
 
 # The app in dev: Tauri starts Vite, waits, builds and launches the window. The real data dir and .env.
 dev:

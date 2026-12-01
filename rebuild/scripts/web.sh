@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The web build, running: the live store's data and credentials, but its own DB copy, its own folders and a
-# throwaway slskd.
+# throwaway slskd. Vite serves the UI with HMR on 5180 and proxies the daemon; a Rust change rebuilds and restarts
+# the daemon. (The container still serves the built bundle: Dockerfile and deploy/compose.yml.)
 #
-#   just web              # http://127.0.0.1:6767, admin/admin (the built bundle)
-#   just web-dev          # http://127.0.0.1:5180, Vite HMR for the UI and a restart on Rust changes
+#   just web              # http://127.0.0.1:5180, admin/admin
 #   PORT=7000 just web    # another daemon port
 #   KEEP=1 just web       # keep the temp folder for debugging (the container still goes)
 #   DSS_LIVE_DATA=... just web   # another live data folder
@@ -172,54 +172,43 @@ for _ in $(seq 1 40); do
 done
 rm -f "$cookie"
 
-if [[ "${DEV:-0}" == "1" ]]; then
-    say "starting Vite with HMR on 5180 (API proxied to $PORT)"
-    (cd web && exec node_modules/.bin/vite --port 5180 --strictPort) >"$root/vite.log" 2>&1 &
-    vite_pid=$!
-    for _ in $(seq 1 60); do
-        if curl -fsS -o /dev/null "http://127.0.0.1:5180/" 2>/dev/null; then
-            break
-        fi
-        sleep 0.5
-    done
-
-    printf '\n  Dark Soulseek (web dev)\n'
-    printf '  UI       http://127.0.0.1:5180  (Vite HMR; API proxied to %s)\n' "$PORT"
-    printf '  login    %s / %s\n' "$USERNAME" "$PASSWORD"
-    printf '  data     %s\n' "$root"
-    printf '  engine   slskd container %s\n' "$container"
-    printf '\n  Rust changes rebuild and restart the daemon; Ctrl-C stops everything.\n\n'
-
-    # Poll the sources: no cargo-watch on every machine, and a second of latency is fine for a dev loop.
-    stamp="$root/stamp"
-    touch "$stamp"
-    while :; do
-        if ! kill -0 "$daemon_pid" 2>/dev/null; then
-            wait "$daemon_pid" 2>/dev/null || true
-            cargo build -q -p dss-daemon || { sleep 2; continue; }
-            start_daemon || true
-            touch "$stamp"
-            continue
-        fi
-        changed="$(find crates/daemon crates/api crates/core crates/runtime crates/domain crates/testkit Cargo.toml \
-            -name '*.rs' -newer "$stamp" -print -quit 2>/dev/null)"
-        if [[ -n "$changed" ]]; then
-            say "changed: ${changed#./} — rebuilding"
-            kill -TERM "$daemon_pid" 2>/dev/null || true
-            wait "$daemon_pid" 2>/dev/null || true
-            cargo build -q -p dss-daemon || { touch "$stamp"; sleep 2; continue; }
-            start_daemon || true
-            touch "$stamp"
-        fi
-        sleep 1
-    done
-fi
+say "starting Vite with HMR on 5180 (API proxied to $PORT)"
+(cd web && exec node_modules/.bin/vite --port 5180 --strictPort) >"$root/vite.log" 2>&1 &
+vite_pid=$!
+for _ in $(seq 1 60); do
+    if curl -fsS -o /dev/null "http://127.0.0.1:5180/" 2>/dev/null; then
+        break
+    fi
+    sleep 0.5
+done
 
 printf '\n  Dark Soulseek (web)\n'
-printf '  UI       http://127.0.0.1:%s\n' "$PORT"
+printf '  UI       http://127.0.0.1:5180  (Vite HMR; API proxied to %s)\n' "$PORT"
 printf '  login    %s / %s\n' "$USERNAME" "$PASSWORD"
 printf '  data     %s\n' "$root"
 printf '  engine   slskd container %s\n' "$container"
-printf '\n  Ctrl-C stops the daemon and removes the container and the data.\n\n'
+printf '\n  Rust changes rebuild and restart the daemon; Ctrl-C stops everything.\n\n'
 
-wait "$daemon_pid"
+# Poll the sources: no cargo-watch on every machine, and a second of latency is fine for a dev loop.
+stamp="$root/stamp"
+touch "$stamp"
+while :; do
+    if ! kill -0 "$daemon_pid" 2>/dev/null; then
+        wait "$daemon_pid" 2>/dev/null || true
+        cargo build -q -p dss-daemon || { sleep 2; continue; }
+        start_daemon || true
+        touch "$stamp"
+        continue
+    fi
+    changed="$(find crates/daemon crates/api crates/core crates/runtime crates/domain crates/testkit Cargo.toml \
+        -name '*.rs' -newer "$stamp" -print -quit 2>/dev/null)"
+    if [[ -n "$changed" ]]; then
+        say "changed: ${changed#./} — rebuilding"
+        kill -TERM "$daemon_pid" 2>/dev/null || true
+        wait "$daemon_pid" 2>/dev/null || true
+        cargo build -q -p dss-daemon || { touch "$stamp"; sleep 2; continue; }
+        start_daemon || true
+        touch "$stamp"
+    fi
+    sleep 1
+done
