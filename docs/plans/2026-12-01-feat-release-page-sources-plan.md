@@ -1,7 +1,7 @@
 # Release page: tracklist, sources and cherry-pick
 
 **Branch:** `feat/release-page` · **Worktree:** `apps/discogs_slskd-release` · **Base:** `migrate_to_rust` @ `08ac574`
-**Status:** design agreed 2026-12-01. No app code yet; this document is the pass-0 deliverable.
+**Status:** design agreed 2026-12-01. P0-P2 implemented; P3 is next.
 
 ## Why this page is being reworked
 
@@ -185,8 +185,8 @@ struct PlanDto {
     picks: Vec<TrackPickDto>,
     /// Wanted, missing tracks the plan leaves out, and why.
     left_out: Vec<LeftOutDto>,
-    /// Sum of the picked files' sizes.
-    total_bytes: u64,
+    /// Sum of the picked files' sizes, in bytes. A number on the wire (the webview cannot carry u64).
+    total_bytes: f64,
 }
 
 struct TrackPickDto {
@@ -202,7 +202,7 @@ struct LeftOutDto { position: String, why: LeftOutReasonDto } // "no_source" | "
 
 struct SourceFileDto {
     path: String,
-    size: u64,
+    size: f64,
     extension: String,
     bit_rate: Option<u32>,
     bit_depth: Option<u32>,

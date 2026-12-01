@@ -29,6 +29,28 @@ pub struct LeftOut {
     pub reason: LeftOutReason,
 }
 
+/// One track's pick as the page shows it: the peer, the file and whether the name is an exact match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanPick {
+    pub position: Position,
+    pub peer: PeerName,
+    pub directory: String,
+    pub remote_path: String,
+    pub file: SourceFile,
+    pub verified: bool,
+}
+
+impl PlanPick {
+    /// The input that queues this pick.
+    pub fn to_mix_pick(&self) -> MixPick {
+        MixPick {
+            position: self.position.clone(),
+            peer: self.peer.clone(),
+            remote_path: self.remote_path.clone(),
+        }
+    }
+}
+
 /// The release page's plan: the best file for each wanted, missing track, above the floor.
 ///
 /// Per track, not per folder. `DownloadBest` prefers one source that covers everything; the page lets a partial
@@ -36,7 +58,7 @@ pub struct LeftOut {
 /// once the user is choosing a file rather than a folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GapPlan {
-    pub picks: Vec<MixPick>,
+    pub picks: Vec<PlanPick>,
     pub left_out: Vec<LeftOut>,
     pub total_bytes: u64,
 }
@@ -156,13 +178,22 @@ pub(crate) fn download_picks(
     Ok(decision)
 }
 
-/// The release page's plan: what its Download will queue. Same ranking and file mapping as the candidate list, so
-/// the page cannot show a pick the engine would not make.
+/// The release page's plan: what its Download will queue, computed from the ranking it already holds.
 ///
 /// Per track, not per folder: the best tier each track can get, with the same suspicion and reputation rules as
 /// `rank_sources`. A track no source at or above the floor holds is left out with its reason.
 pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> GapPlan {
     let ranked = rank_sources(release, rules, peers);
+    plan_ranked(release, &ranked, rules, peers)
+}
+
+/// The same plan over an already-ranked source list, so a page read ranks once.
+pub fn plan_ranked(
+    release: &Release,
+    ranked: &[crate::search::RankedSource<'_>],
+    rules: RankRules,
+    peers: &PeerFilters,
+) -> GapPlan {
     let mut plan = GapPlan::default();
     for (index, track) in release.tracks.iter().enumerate() {
         if !track.wanted || track.outcome.is_filed() {
@@ -199,10 +230,19 @@ pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> Ga
             continue;
         };
         plan.total_bytes += file.size;
-        plan.picks.push(MixPick {
+        plan.picks.push(PlanPick {
             position: track.position.clone(),
             peer: source.source.peer.clone(),
+            directory: source.source.directory.clone(),
             remote_path: file.path.clone(),
+            file: file.clone(),
+            verified: verified_match(
+                &file.path,
+                &track.title,
+                Some(&release.catalog.artist),
+                file.length_secs,
+                track.duration,
+            ),
         });
     }
     plan

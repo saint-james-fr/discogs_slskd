@@ -360,3 +360,61 @@ fn truncated_file_fails_over() {
         "and the peer that sent the wrong file is no longer offered"
     );
 }
+
+#[test]
+fn the_plan_picks_the_best_file_per_track_and_runs_as_shown() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-partial").sharing_album(
+            TENDER_BUTTONS,
+            &TRACKS[..2],
+            "flac",
+        ));
+    w.slskd()
+        .add_peer(FakePeer::new("mp3-full").sharing_album(TENDER_BUTTONS, &TRACKS, "mp3"));
+    let id = w.sync(&tender_buttons());
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(
+        view.plan
+            .picks
+            .iter()
+            .map(|pick| (pick.position.0.as_str(), pick.peer.0.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("1", "flac-partial"),
+            ("2", "flac-partial"),
+            ("3", "mp3-full")
+        ],
+        "the partial FLAC supplies what it has; the complete MP3 supplies the rest"
+    );
+    assert!(view.plan.left_out.is_empty());
+    let partial = view
+        .candidates
+        .iter()
+        .find(|candidate| candidate.peer.0 == "flac-partial")
+        .expect("the partial folder is offered");
+    assert!(partial.tracks[0].is_some() && partial.tracks[2].is_none());
+    assert_eq!(partial.extras, 0);
+
+    // Queue exactly what the page shows: the plan is the payload.
+    let picks: Vec<(String, String, String)> = view
+        .plan
+        .picks
+        .iter()
+        .map(|pick| {
+            (
+                pick.position.0.clone(),
+                pick.peer.0.clone(),
+                pick.remote_path.clone(),
+            )
+        })
+        .collect();
+    w.user().queue_mix(id, &picks).unwrap();
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 3);
+}

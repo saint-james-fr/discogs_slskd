@@ -355,6 +355,10 @@ export type CandidateDto = {
 	files: number,
 	/**  For each track of the release, in tracklist order, whether this candidate holds it. */
 	covers: boolean[],
+	/**  For each track, the file this source would supply, or null. Aligned with `covers`. */
+	tracks: (SourceFileDto | null)[],
+	/**  Files in the folder that match no track of the release. */
+	extras: number,
 	/**  For each track, whether the file name is an exact title match rather than a fuzzy note. */
 	verified: boolean[],
 	belowFloor: boolean,
@@ -649,6 +653,13 @@ export type LastSearchDto = {
 	found: number,
 };
 
+export type LeftOutDto = {
+	position: string,
+	why: LeftOutReasonDto,
+};
+
+export type LeftOutReasonDto = "no_source" | "below_floor";
+
 /**  What there is to bring over, as the page shows it. */
 export type LegacyStatusDto = {
 	found: boolean,
@@ -797,6 +808,15 @@ export type PickedTrackDto = {
 	durationSeconds: number | null,
 };
 
+/**  The plan the release page shows and its Download queue carries out. */
+export type PlanDto = {
+	picks: TrackPickDto[],
+	/**  Wanted, missing tracks the plan leaves out, and why. */
+	leftOut: LeftOutDto[],
+	/**  Sum of the picked files' sizes, in bytes. */
+	totalBytes: number | null,
+};
+
 export type PortCheckDto = {
 	port: number,
 	reachable: boolean,
@@ -844,6 +864,8 @@ export type ReleaseView = {
 	tracks: TrackRow[],
 	/**  In acquisition-rank order: the first is the one to take. */
 	candidates: CandidateDto[],
+	/**  What the page's Download would queue: the best file for each wanted, missing track. */
+	plan: PlanDto,
 	/**  The best candidate misses tracks and another tier holds clearly more (8.3). */
 	contested: boolean,
 	/**  When contested, the candidates to compare side by side (indexes into `candidates`); empty otherwise. */
@@ -942,6 +964,19 @@ export type SortDto = "artist" | "artist_desc" | "title" | "title_desc" | "year"
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
 export type SourceCheckDto = "clean" | "unverified" | "suspect";
 
+/**  One file of a source, as the page shows it: what the peer says it is, not what the folder is called. */
+export type SourceFileDto = {
+	/**  The peer's full path; what a transfer asks for. */
+	path: string,
+	/**  Bytes. A number on the wire: the webview cannot carry a 64-bit integer. */
+	size: number | null,
+	extension: string,
+	bitRate: number | null,
+	bitDepth: number | null,
+	sampleRate: number | null,
+	lengthSecs: number | null,
+};
+
 export type StatisticsView = {
 	accounting: AccountingDto,
 	funnel: FunnelRow[],
@@ -999,6 +1034,15 @@ what: string;
 line: string } | { kind: "compacted"; 
 /**  Milliseconds since the Unix epoch. */
 at: number | null; attempts: number; line: string };
+
+export type TrackPickDto = {
+	position: string,
+	peer: string,
+	directory: string,
+	remotePath: string,
+	file: SourceFileDto,
+	verified: boolean,
+};
 
 export type TrackRow = {
 	position: string,

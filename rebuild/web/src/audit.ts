@@ -106,6 +106,7 @@ const releaseView = (id: number): ReleaseView => {
       track("B1", "Black Cat", { wanted: false }),
       track("B2", "Where Youth and Laughter Go", { retryAttempts: 2, nextRetryAt: 1_700_000_900_000 }),
     ],
+    plan: { picks: [], leftOut: [], totalBytes: 0 },
     candidates: [
       {
         peer: "vinyl-keeper",
@@ -116,6 +117,8 @@ const releaseView = (id: number): ReleaseView => {
         flaggedFiles: 0,
         files: 4,
         covers: [true, true, true, true],
+        tracks: [null, null, null, null],
+        extras: 0,
         verified: [true, true, true, true],
         belowFloor: false,
         partial: false,
@@ -133,6 +136,8 @@ const releaseView = (id: number): ReleaseView => {
         flaggedFiles: 1,
         files: 4,
         covers: [true, true, false, true],
+        tracks: [null, null, null, null],
+        extras: 0,
         verified: [true, true, false, true],
         belowFloor: true,
         partial: false,
