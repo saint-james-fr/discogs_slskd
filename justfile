@@ -49,12 +49,12 @@ bench:
     cargo test -q -p dss-core --release --test auto_bench
 
 test-contract:
-    scripts/test-contract.sh
+    deploy/test-contract.sh
 
 smoke-image:
-    scripts/smoke-image.sh
+    deploy/smoke-image.sh
 
 verify-release: check bench
-    scripts/test-contract.sh
+    deploy/test-contract.sh
     scripts/check-release-symbols.sh
     cargo deny check advisories

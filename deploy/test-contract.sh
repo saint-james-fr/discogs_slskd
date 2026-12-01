@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The slskd contract suite against the pinned slskd in Docker, logged out (no Soulseek account): the same cases
-# the fast suite runs against FakeSlskd. Nightly (.github/workflows/slskd-contract.yml) and in `just verify-release`,
+# the fast suite runs against FakeSlskd. Run via `just test-contract` or `just verify-release`;
 # not in `just check`.
 #
 # GUARDED. It pulls and runs a Docker image, so it is not something a stray recipe should start. Set
@@ -15,7 +15,7 @@ if [[ "${DSS_ALLOW_NETWORK_TESTS:-}" != "1" ]]; then
 fi
 
 # One pin for the sidecar and the contract suite.
-version=$(sed -n 's/^version="\(.*\)"$/\1/p' "$(dirname "$0")/fetch-slskd.sh")
+version=$(sed -n 's/^version="\(.*\)"$/\1/p' "$(dirname "$0")/../scripts/fetch-slskd.sh")
 image="slskd/slskd:${version}"
 name="dss-slskd-contract-$$"
 port="${DSS_SLSKD_CONTRACT_PORT:-5631}"

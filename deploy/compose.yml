@@ -19,7 +19,7 @@ services:
     # For a local build: docker compose build
     build:
       context: ..
-      dockerfile: Dockerfile
+      dockerfile: deploy/Dockerfile
     user: "1000:1000"
     restart: unless-stopped
     volumes:

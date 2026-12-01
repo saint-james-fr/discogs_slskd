@@ -12,7 +12,7 @@ use reqwest::Url;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-/// Set by `scripts/test-contract.sh` to the slskd it started.
+/// Set by `deploy/test-contract.sh` to the slskd it started.
 const URL: &str = "DSS_SLSKD_CONTRACT_URL";
 const KEY: &str = "DSS_SLSKD_CONTRACT_KEY";
 

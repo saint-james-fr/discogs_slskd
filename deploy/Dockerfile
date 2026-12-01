@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# The daemon and its SPA, in one image. Built with compose in the same folder (`deploy/compose.yml`).
+# Daemon + SPA image. Build context is the repo root (`docker build -f deploy/Dockerfile .`).
 
 # The web bundle. Yarn's lockfile decides the versions; the shell is one file.
 FROM node:24-bookworm-slim AS web

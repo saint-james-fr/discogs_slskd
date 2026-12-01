@@ -26,7 +26,7 @@ say() { printf '  %s\n' "$*"; }
 
 if [[ -z "${IMAGE:-}" ]]; then
     say "building $image"
-    docker build -q -t "$image" "$here" >/dev/null
+    docker build -q -f "$here/deploy/Dockerfile" -t "$image" "$here" >/dev/null
 fi
 
 cleanup

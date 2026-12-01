@@ -1,5 +1,9 @@
 # Running Dark Soulseek as a daemon
 
+This folder holds everything for the **headless container**: `Dockerfile`, `compose.yml`, `smoke-image.sh`,
+`test-contract.sh`, `.env.example`. Image build context is the **repo root** (`docker build -f deploy/Dockerfile .`;
+`just smoke-image` does that). `.dockerignore` at the repo root applies to that context.
+
 One process owns the store, runs the same loops as the desktop app and answers HTTP. It is the *server* posture: a
 machine that stays on, reached from a browser. The Tauri app is the *desktop* posture, and the two never connect —
 the desktop always owns its own data folder and talks to its own process. Running both on one machine is not
