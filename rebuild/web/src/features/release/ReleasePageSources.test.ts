@@ -271,6 +271,35 @@ it("lets a dot re-point one track and resets to the plan", async () => {
   ).toBe(true);
 });
 
+it("unpicks a plan's file too, so a dot toggles off as well as on", async () => {
+  const downloadPicks = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, getRelease: () => overrideView, downloadPicks });
+  await renderApp("/release/7");
+  const pane = await openSources();
+
+  const keeperA2 = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
+  expect(keeperA2.classList.contains("chosen")).toBe(true);
+
+  // The plan picked this file; clicking it takes the track out of the download, not just the override.
+  await userEvent.click(keeperA2);
+  expect(keeperA2.classList.contains("chosen")).toBe(false);
+  expect(within(pane).getByText("Download 1 · 1 best · 20 MB")).toBeTruthy();
+
+  // A second click puts it back.
+  await userEvent.click(keeperA2);
+  expect(keeperA2.classList.contains("chosen")).toBe(true);
+  expect(within(pane).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
+
+  // Unpick again and the Download sends only the track that is still picked.
+  await userEvent.click(keeperA2);
+  await userEvent.click(within(pane).getByRole("button", { name: "Download" }));
+  expect(downloadPicks).toHaveBeenCalledWith({
+    releaseId: 7,
+    picks: [{ position: "B1", peer: "vinyl-keeper", remotePath: b1Pick.remotePath }],
+    wholeRelease: false,
+  });
+});
+
 it("queues a source folder's checked files without claiming the whole release", async () => {
   const downloadPicks = vi.fn(() => null);
   mockApp({ getSettings: () => onboarded, getRelease: () => folderView, downloadPicks });

@@ -30,6 +30,8 @@ const emit = defineEmits<{
 type Override = { peer: string; directory: string; remotePath: string };
 
 const overrides = ref(new Map<string, Override>());
+/** Tracks the user took out of the download: the plan would pick one, they do not want it. */
+const unpicked = ref(new Set<string>());
 const expandedKey = ref<string | null>(null);
 const selectedFiles = ref(new Set<string>());
 const aside = ref<HTMLElement | null>(null);
@@ -156,9 +158,22 @@ const choose = (
   if (!file) {
     return;
   }
+  const current = composedPicks.value.find((pick) => pick.position === track.position);
+  if (current?.remotePath === file.path) {
+    // Unpick it: remember the exclusion, and forget any override that pointed here.
+    const withoutOverride = new Map(overrides.value);
+    withoutOverride.delete(track.position);
+    overrides.value = withoutOverride;
+    unpicked.value = new Set([...unpicked.value, track.position]);
+    return;
+  }
+  const stillUnpicked = new Set(unpicked.value);
+  stillUnpicked.delete(track.position);
+  unpicked.value = stillUnpicked;
   const next = new Map(overrides.value);
-  const existing = next.get(track.position);
-  if (existing?.remotePath === file.path) {
+  const plan = view.plan.picks.find((pick) => pick.position === track.position);
+  if (plan?.remotePath === file.path) {
+    // Clicking the plan's own file again is not an override: it is the default.
     next.delete(track.position);
   } else {
     next.set(track.position, {
@@ -195,6 +210,9 @@ const composedPicks = computed<TrackPickDto[]>(() => {
         continue;
       }
     }
+    if (unpicked.value.has(track.position)) {
+      continue;
+    }
     const pick = view.plan.picks.find((each) => each.position === track.position);
     if (pick) {
       picks.push(pick);
@@ -220,6 +238,9 @@ const wholeRelease = computed(
 const chosenCount = computed(
   () => composedPicks.value.filter((pick) => overrides.value.has(pick.position)).length,
 );
+
+/** Anything the user changed: a different file, or a track taken out. */
+const customised = computed(() => overrides.value.size + unpicked.value.size > 0);
 
 const totalBytes = computed(() =>
   composedPicks.value.reduce((total, pick) => total + (pick.file.size ?? 0), 0),
@@ -264,6 +285,7 @@ const download = () => {
 
 const reset = () => {
   overrides.value = new Map();
+  unpicked.value = new Set();
 };
 
 const coverage = (candidate: CandidateDto) =>
@@ -545,7 +567,7 @@ const folderBytes = (candidate: CandidateDto) =>
       <footer class="pane-foot">
         <p class="footer-line">{{ footerLine }}</p>
         <div class="foot-actions">
-          <UiButton variant="plain" size="sm" :disabled="chosenCount === 0" @click="reset">
+          <UiButton variant="plain" size="sm" :disabled="!customised" @click="reset">
             Reset to best
           </UiButton>
           <UiButton
