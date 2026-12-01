@@ -1,6 +1,7 @@
 //! `just scratch`: fakes instead of the real adapters, in `rebuild/data/scratch`. The first launch onboards
 //! through the real commands, so the library fills through a real sync against `FakeDiscogs`.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -116,7 +117,7 @@ impl PortChecker {
         clippy::unused_async,
         reason = "same signature as the app's port check"
     )]
-    pub(crate) async fn check(&self, port: u16) -> PortCheck {
+    pub(crate) async fn probe(&self, port: u16) -> PortCheck {
         PortCheck {
             reachable: true,
             detail: format!("Scratch: port {port} reads as reachable without asking the internet."),
@@ -214,4 +215,13 @@ fn library() -> Vec<DiscogsRelease> {
             }
         })
         .collect()
+}
+
+impl dss_api::Ports for PortChecker {
+    fn check<'a>(
+        &'a self,
+        port: u16,
+    ) -> std::pin::Pin<Box<dyn Future<Output = PortCheck> + Send + 'a>> {
+        Box::pin(self.probe(port))
+    }
 }

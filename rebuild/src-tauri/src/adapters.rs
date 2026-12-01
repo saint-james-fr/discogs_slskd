@@ -1,5 +1,6 @@
 //! The real adapters, for the app build. `scratch.rs` has the same functions over fakes.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -110,7 +111,7 @@ impl PortChecker {
         )
     }
 
-    pub(crate) async fn check(&self, port: u16) -> PortCheck {
+    pub(crate) async fn probe(&self, port: u16) -> PortCheck {
         match &self.0 {
             Some(probe) => probe.check(port).await,
             None => PortCheck {
@@ -132,4 +133,13 @@ pub(crate) async fn prepare(
     _data_dir: &Path,
 ) -> anyhow::Result<bool> {
     Ok(false)
+}
+
+impl dss_api::Ports for PortChecker {
+    fn check<'a>(
+        &'a self,
+        port: u16,
+    ) -> std::pin::Pin<Box<dyn Future<Output = PortCheck> + Send + 'a>> {
+        Box::pin(self.probe(port))
+    }
 }

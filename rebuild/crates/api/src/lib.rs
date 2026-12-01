@@ -5,16 +5,22 @@
 
 pub mod auto;
 pub mod diagnostics;
+pub mod engine;
 mod errors;
 pub mod legacy;
 pub mod library;
+pub mod maintenance;
 pub mod needs_you;
 pub mod palette;
 pub mod report;
+pub mod settings;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use dss_core::App;
+use dss_core::engine::PortCheck;
 use dss_core::store::StoreError;
 use dss_runtime::Paths;
 use serde::Serialize;
@@ -28,6 +34,13 @@ pub struct Api<D, S, C> {
     pub discogs: Arc<D>,
     pub engine: Arc<S>,
     pub connect: C,
+    pub port: Arc<dyn Ports>,
+}
+
+/// What the app asks about the inbound port. A trait because `just scratch` answers without the internet, and the
+/// daemon might never ask at all.
+pub trait Ports: Send + Sync + std::fmt::Debug + 'static {
+    fn check<'a>(&'a self, port: u16) -> Pin<Box<dyn Future<Output = PortCheck> + Send + 'a>>;
 }
 
 #[derive(Debug, Clone, Serialize, Type)]

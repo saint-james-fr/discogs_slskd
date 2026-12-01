@@ -16,8 +16,8 @@ use tauri_specta::Event as _;
 
 use super::CommandError;
 use super::release::SourceCheckDto;
-use super::settings::{QualityTierDto, quality_tier_dto};
 use crate::{AppDiscogs, AppEngine};
+use dss_api::settings::{QualityTierDto, quality_tier_dto};
 
 /// One Discogs search hit, as the manual search page lists it.
 #[derive(Debug, Clone, Serialize, Type)]

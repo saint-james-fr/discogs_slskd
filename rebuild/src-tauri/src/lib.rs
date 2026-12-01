@@ -161,6 +161,7 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
         discogs: Arc::clone(&discogs),
         engine: Arc::clone(&engine),
         connect: mode::connect(&engine),
+        port: Arc::new(PortChecker::new()),
     });
     let executor = Arc::new(Executor::new(
         app.clone(),
