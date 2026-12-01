@@ -636,3 +636,37 @@ fn a_hunt_that_ends_withdraws_its_searches() {
 
     assert_eq!(d.withdraw, search_jobs(&release));
 }
+
+#[test]
+fn a_track_search_keeps_one_share_of_the_same_file() {
+    let release = hunting(&["A1"]).build().unwrap();
+    // The reported shape: one peer, three folder names, one file each — the same track at the same quality, in
+    // three encodes a few kilobytes apart.
+    let folder = |name: &str, size: u64| {
+        let directory = format!("Music\\peer\\{name}");
+        let file = SourceFile {
+            size,
+            ..flac(&directory, "Track A1")
+        };
+        source("peer", &directory, vec![file])
+    };
+    let input = finished(
+        SearchTarget::Track("A1".into()),
+        "q",
+        false,
+        vec![
+            folder("April-If-2001", 21_756_425),
+            folder("April-If-2019", 21_747_088),
+            folder("April-If-2001-b", 21_748_683),
+        ],
+    );
+
+    let d = decide(&release, input, &now_ctx()).unwrap();
+
+    assert_eq!(
+        d.release.sources.len(),
+        1,
+        "one share, not three rows: {:?}",
+        peers(&d.release)
+    );
+}

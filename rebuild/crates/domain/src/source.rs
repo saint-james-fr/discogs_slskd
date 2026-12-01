@@ -35,6 +35,45 @@ pub struct SourceFile {
     pub length_secs: Option<u32>,
 }
 
+/// A share's identity: the peer and the files it offers, by name and quality. A peer re-sharing one rip under
+/// three folder names is one share, not three rows in the sources pane; the folder and the byte size are left out
+/// on purpose (a copy differs there), while a different rendition keeps a different quality and stays separate.
+pub type ShareKey = (PeerName, Vec<ShareFile>);
+pub type ShareFile = (
+    String,
+    String,
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+);
+
+#[must_use]
+pub fn share_key(source: &Source) -> ShareKey {
+    let mut files: Vec<ShareFile> = source
+        .files
+        .iter()
+        .map(|file| {
+            let name = file
+                .path
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or(&file.path)
+                .to_ascii_lowercase();
+            (
+                name,
+                file.extension.to_ascii_lowercase(),
+                file.bit_rate,
+                file.bit_depth,
+                file.sample_rate,
+                file.length_secs,
+            )
+        })
+        .collect();
+    files.sort();
+    (source.peer.clone(), files)
+}
+
 /// A release search replaces the sources it found last time; a track search adds to them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "position", rename_all = "snake_case")]

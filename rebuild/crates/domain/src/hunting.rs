@@ -7,7 +7,7 @@ use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::input::{FinishedSearch, SearchTarget};
 use crate::release::{HuntState, Release, TrackHunt};
 use crate::search::{is_suspect, rank_sources};
-use crate::source::{FoundBy, LastSearch, QueryMemory, Source};
+use crate::source::{FoundBy, LastSearch, QueryMemory, ShareKey, Source, share_key};
 use crate::values::{PeerName, Position, Timestamp};
 
 /// Release-search sources kept, one per peer; and track-search sources kept per track.
@@ -246,11 +246,12 @@ fn held_paths(release: &Release) -> HashSet<(PeerName, String)> {
 /// the best `MAX_SOURCES` track-search files of each track.
 fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
     let mut peers = HashSet::new();
+    let mut shares: HashSet<ShareKey> = HashSet::new();
     let mut per_track: HashMap<&Position, usize> = HashMap::new();
     let mut release_sources = 0;
     let mut kept = Vec::new();
     for ranked in rank_sources(release, ctx.ranking, &ctx.peers) {
-        let keep = match &ranked.source.found_by {
+        let within_limits = match &ranked.source.found_by {
             FoundBy::ReleaseSearch => {
                 release_sources < MAX_SOURCES && peers.insert(&ranked.source.peer)
             }
@@ -260,6 +261,7 @@ fn keep_best(release: &Release, ctx: &Context) -> Vec<Source> {
                 *count <= MAX_SOURCES
             }
         };
+        let keep = within_limits && shares.insert(share_key(ranked.source));
         if keep {
             if ranked.source.found_by == FoundBy::ReleaseSearch {
                 release_sources += 1;

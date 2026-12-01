@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use crate::peers::{read_peer_filters, store_now};
@@ -147,7 +147,13 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     let now = store_now(conn)?;
     let peers = read_peer_filters(conn, now)?;
     let ranking = read_ranking(conn)?;
-    let ranked = rank_sources(&release, ranking, &peers);
+    // One row per share: a peer re-sharing the same rip under three folder names arrives as three sources, and
+    // the page should show one. The plan is built from the same deduped list, so it cannot pick a hidden copy.
+    let mut shares = HashSet::new();
+    let ranked: Vec<_> = rank_sources(&release, ranking, &peers)
+        .into_iter()
+        .filter(|ranked| shares.insert(domain::share_key(ranked.source)))
+        .collect();
     // The page's plan comes from the same ranking and file mapping as the candidate list, so the two cannot
     // disagree about which peer supplies a track.
     let plan = domain::plan_ranked(&release, &ranked, ranking, &peers);

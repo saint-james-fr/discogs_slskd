@@ -52,6 +52,8 @@ pub use retry::{TrackRetry, ladder as retry_ladder};
 pub use rollup::{ReleaseStatus, Rollup};
 pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};
-pub use source::{FoundBy, LastSearch, QueryMemory, Source, SourceFile};
+pub use source::{
+    FoundBy, LastSearch, QueryMemory, ShareFile, ShareKey, Source, SourceFile, share_key,
+};
 pub use timeline::{AttemptKind, FULL_DETAIL_MS, Summary, TimelineRow, timeline};
 pub use values::{DiscogsId, FileId, PeerName, Position, ReleaseId, Timestamp, TransferId};
