@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use crate::acquire::{
-    cancel_transfer, cancel_transfers, download_best, download_best_anyway, download_tracks,
-    local_file_filed, queue_mix, track_filed, track_repathed, transfer_observed,
+    cancel_transfer, cancel_transfers, download_best, download_best_anyway, download_picks,
+    download_tracks, local_file_filed, track_filed, track_repathed, transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{
@@ -37,7 +37,10 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::CancelTransfers => cancel_transfers(release),
         Input::CancelTransfer { position } => cancel_transfer(release, &position),
         Input::DownloadTracks { positions } => download_tracks(release, &positions, ctx),
-        Input::QueueMix { picks } => queue_mix(release, &picks, ctx),
+        Input::DownloadPicks {
+            picks,
+            whole_release,
+        } => download_picks(release, &picks, whole_release, ctx),
         Input::TransferObserved { transfer, state } => {
             transfer_observed(release, &transfer, &state, ctx)
         }

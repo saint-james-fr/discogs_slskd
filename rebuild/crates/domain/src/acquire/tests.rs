@@ -1,6 +1,7 @@
 use super::*;
 use crate::decision::{Context, DownloadBlocked, MatchProblem};
 use crate::input::Input;
+
 use crate::release::Release;
 use crate::release::{FailureReason, HuntState, TransferState};
 use crate::search::RankRules;
@@ -866,3 +867,6 @@ pub(crate) fn cancelling_one_transfer_keeps_its_siblings_running() {
         "the release still wants its remaining tracks"
     );
 }
+
+#[path = "tests/plan.rs"]
+pub(crate) mod plan;
