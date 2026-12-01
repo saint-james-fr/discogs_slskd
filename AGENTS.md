@@ -104,3 +104,17 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
   the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,
   because `verify-release` would otherwise start a Docker slskd as a side effect of a release gate. The user lifts and
   re-imposes this; when in doubt, do not.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `saint-james-fr/discogs_slskd` via `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles mapped to GitHub labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md`; ADRs in `docs/adr/` when present. See `docs/agents/domain.md`.
