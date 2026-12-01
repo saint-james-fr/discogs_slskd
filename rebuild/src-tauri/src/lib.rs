@@ -52,7 +52,17 @@ pub fn run() -> anyhow::Result<()> {
     // The data directory is resolved before tracing, so the app can also write its log to a file the diagnostics
     // bundle reads. `setup` gets the same path, already created.
     let ipc = ipc::builder();
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if single_instance_allowed() {
+        // A second window on the same store would be a second job runner: focus the one that is already there.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                window.unminimize().ok();
+                window.set_focus().ok();
+            }
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(ipc.invoke_handler())
@@ -80,6 +90,16 @@ pub fn run() -> anyhow::Result<()> {
         }
     });
     Ok(())
+}
+
+/// Whether this process may take the single-instance slot. Debug builds skip it so `just dev` and `just scratch`
+/// can run together, and the packaged-boot smoke sets `DSS_DATA_DIR` to boot a second instance on purpose.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the packaged smoke's data dir is the one environment read startup needs"
+)]
+fn single_instance_allowed() -> bool {
+    !cfg!(debug_assertions) && std::env::var_os("DSS_DATA_DIR").is_none()
 }
 
 /// The data directory, created and resolved. `setup` calls this so tracing has somewhere to write.
