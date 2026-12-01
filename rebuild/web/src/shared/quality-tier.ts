@@ -6,7 +6,7 @@ export const tierLabel = {
   flac: "FLAC",
   alac: "ALAC",
   mp3_320: "MP3 320",
-  mp3_low: "MP3 below 320",
+  mp3_low: "MP3 < 320",
   other: "Any other format",
 } as const satisfies Record<QualityTierDto, string>;
 

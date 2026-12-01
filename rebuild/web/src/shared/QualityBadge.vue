@@ -46,6 +46,7 @@ const description = computed(() => {
 /* Green above the user's floor, yellow at it, orange below. The tier label always says which format it is. */
 .quality-badge {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2xs);
   max-width: 100%;

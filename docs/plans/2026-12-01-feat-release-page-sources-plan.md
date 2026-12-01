@@ -133,14 +133,17 @@ A right drawer (44rem, full width under ~900px), opened from the strip, a track 
 2. **Plan line:** `Best file per track, above your floor · 9 verified, 1 fuzzy match`, plus the composition
    when it spans peers.
 3. **Source rows, one per source.** Many sources are a list that scrolls, not more columns. A sticky track
-   strip across the top carries one small position per track; each source row has a chevron, the peer, its tier,
-   coverage and size check, then one dot per track.
+   strip across the top carries one small position per track; each source row has a chevron, the peer with its
+   quality badge (the peer ellipsizes, the badge does not), a coverage count and a one-mark size check, then one dot
+   per track.
    - Dot: `●` file present, `○` no file, amber `○` below the floor. The plan's pick carries a ring, and the user's
      re-point a filled background.
    - Clicking a dot assigns that track to that source; clicking it again clears the override. The footer recomposes
      immediately.
    - The chevron opens the source's folder; there is no separate "Hide folder" control.
-   - The row's title carries the directory and availability; the folder header repeats them.
+   - The row's title carries the directory and availability; the folder header repeats them. The size check is one
+     icon (green check / gray question / orange alert) whose title says "Sizes fit", "Sizes not checked" or "Sizes
+     look transcoded".
 4. **Folder:** every file the source holds, aligned with the tracklist — position, file name, quality, size,
    verified, size check, `in library` — with the missing ones ticked; filed and unticked tracks stay visible but
    dimmed, so the folder reads as the source's own tracklist. Two actions, both always there: **Download all** (the

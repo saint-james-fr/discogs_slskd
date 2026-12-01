@@ -29,6 +29,10 @@ import {
 Element.prototype.scrollIntoView = vi.fn();
 
 const metaText = (row: Element) => row.querySelector(".meta")?.textContent.replace(/\s+/g, " ").trim();
+const badgeText = (row: Element) => row.querySelector(".quality-badge")?.textContent.trim();
+const sizeTitle = (row: Element) => row.querySelector(".size-mark")?.getAttribute("title");
+const peerNames = (pane: HTMLElement) =>
+  sourceRows(pane).map((row) => row.querySelector(".peer")?.textContent.trim());
 
 it("opens one track's sources and downloads just that track", async () => {
   const downloadPicks = vi.fn(() => null);
@@ -103,13 +107,13 @@ it("lists candidates best first, with what each holds and why one ranks low", as
 
   expect(within(pane).getByText("2 sources · 1 of 1 missing track")).toBeTruthy();
   expect(sourceRows(pane)).toHaveLength(2);
-  const toggles = within(pane).getAllByRole("button", { name: /, show its files$/ });
-  expect(toggles.map((toggle) => toggle.getAttribute("aria-label"))).toEqual([
-    "vinyl-keeper, show its files",
-    "mp3-sharer, show its files",
-  ]);
-  expect(metaText(sourceRow(pane, 0))).toBe("FLAC · 1/2 · Sizes fit");
-  expect(metaText(sourceRow(pane, 1))).toBe("MP3 320 · 2/2 · Suspect");
+  expect(peerNames(pane)).toEqual(["vinyl-keeper", "mp3-sharer"]);
+  expect(metaText(sourceRow(pane, 0))).toBe("1/2");
+  expect(badgeText(sourceRow(pane, 0))).toBe("FLAC");
+  expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes fit");
+  expect(metaText(sourceRow(pane, 1))).toBe("2/2");
+  expect(badgeText(sourceRow(pane, 1))).toBe("MP3 320");
+  expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes look transcoded");
 
   // Best first: the plan's A2 pick is ringed, and every dot says whether that source has the file.
   const chosen = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
@@ -187,15 +191,16 @@ it("compares a contested release's candidates side by side", async () => {
 
   expect(within(pane).getByText("3 sources · 0 of 3 missing tracks")).toBeTruthy();
   expect(sourceRows(pane)).toHaveLength(3);
-  const toggles = within(pane).getAllByRole("button", { name: /, show its files$/ });
-  expect(toggles.map((toggle) => toggle.getAttribute("aria-label"))).toEqual([
-    "vinyl-keeper, show its files",
-    "flac-twin, show its files",
-    "mp3-sharer, show its files",
-  ]);
-  expect(metaText(sourceRow(pane, 0))).toBe("FLAC · 2/3 · Sizes fit");
-  expect(metaText(sourceRow(pane, 1))).toBe("FLAC · 1/3 · Sizes fit");
-  expect(metaText(sourceRow(pane, 2))).toBe("MP3 320 · 3/3 · Sizes fit");
+  expect(peerNames(pane)).toEqual(["vinyl-keeper", "flac-twin", "mp3-sharer"]);
+  expect(metaText(sourceRow(pane, 0))).toBe("2/3");
+  expect(badgeText(sourceRow(pane, 0))).toBe("FLAC");
+  expect(sizeTitle(sourceRow(pane, 0))).toBe("Sizes fit");
+  expect(metaText(sourceRow(pane, 1))).toBe("1/3");
+  expect(badgeText(sourceRow(pane, 1))).toBe("FLAC");
+  expect(sizeTitle(sourceRow(pane, 1))).toBe("Sizes fit");
+  expect(metaText(sourceRow(pane, 2))).toBe("3/3");
+  expect(badgeText(sourceRow(pane, 2))).toBe("MP3 320");
+  expect(sizeTitle(sourceRow(pane, 2))).toBe("Sizes fit");
 
   // Side by side is the rows now: has-file vs disabled, with no separate compare table.
   const keeperA2 = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
@@ -272,11 +277,11 @@ it("queues a source folder's checked files without claiming the whole release", 
   await renderApp("/release/7");
   const pane = await openSources();
 
-  const toggle = within(pane).getByRole("button", { name: "vinyl-keeper, show its files" });
+  const toggle = within(pane).getByRole("button", { name: /^vinyl-keeper, .*show its files$/ });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await userEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(toggle.getAttribute("aria-label")).toBe("vinyl-keeper, hide its files");
+  expect(toggle.getAttribute("aria-label")).toMatch(/vinyl-keeper.*hide its files/);
   expect(within(pane).getByRole("heading", { level: 3, name: "vinyl-keeper" })).toBeTruthy();
   expect(within(pane).getByRole("region", { name: "vinyl-keeper files" })).toBeTruthy();
   const includeA2 = within(pane).getByRole<HTMLInputElement>("checkbox", {
@@ -358,9 +363,6 @@ it("renders one row per source in order for a release with many sources", async 
   const pane = await openSources();
 
   expect(sourceRows(pane)).toHaveLength(8);
-  const toggles = within(pane).getAllByRole("button", { name: /, show its files$/ });
-  expect(toggles.map((toggle) => toggle.getAttribute("aria-label"))).toEqual(
-    Array.from({ length: 8 }, (_, index) => `peer-${String(index + 1)}, show its files`),
-  );
+  expect(peerNames(pane)).toEqual(Array.from({ length: 8 }, (_, index) => `peer-${String(index + 1)}`));
   expect(sourcesScroll(pane)).toBeTruthy();
 });

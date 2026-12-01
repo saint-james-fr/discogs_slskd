@@ -4,7 +4,8 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useQualityBands } from "@/app/queries";
 import QualityBadge from "@/shared/QualityBadge.vue";
 import type { CandidateDto, PickDto, ReleaseView, TrackPickDto } from "@/shared/ipc";
-import { tierOfFile } from "@/shared/quality-tier";
+import { tierLabel, tierOfFile } from "@/shared/quality-tier";
+import type { IconName } from "@/shared/ui/icons";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
@@ -265,14 +266,21 @@ const reset = () => {
   overrides.value = new Map();
 };
 
-const checkLabel = (candidate: CandidateDto) => {
+/** The size check as one mark: green check, gray "not checked", orange alert; the label carries the words. */
+type SizeMark = { icon: IconName; tone: "ok" | "muted" | "below"; label: string };
+
+const sizeMark = (candidate: CandidateDto): SizeMark => {
   switch (candidate.check) {
     case "clean":
-      return "Sizes fit";
+      return { icon: "check", tone: "ok", label: "Sizes fit" };
     case "unverified":
-      return "Unchecked";
+      return { icon: "help", tone: "muted", label: "Sizes not checked" };
     case "suspect":
-      return "Suspect";
+      return {
+        icon: "alert",
+        tone: "below",
+        label: "Sizes look transcoded",
+      };
     default: {
       const unhandled: never = candidate.check;
       return unhandled;
@@ -282,6 +290,14 @@ const checkLabel = (candidate: CandidateDto) => {
 
 const coverage = (candidate: CandidateDto) =>
   view.tracks.filter((track, index) => track.wanted && cellFile(candidate, index) !== null).length;
+
+/** One line for the toggle's name: the visual row says the same things, but its pieces are separate elements. */
+const sourceLabel = (candidate: CandidateDto) =>
+  `${candidate.peer}, ${tierLabel[candidate.tier]}, ${String(coverage(candidate))} of ${String(
+    wantedTotal.value,
+  )} tracks, ${sizeMark(candidate).label}, ${
+    expandedKey.value === keyOf(candidate) ? "hide" : "show"
+  } its files`;
 
 const expandedCandidate = computed(
   () => view.candidates.find((candidate) => keyOf(candidate) === expandedKey.value) ?? null,
@@ -419,21 +435,28 @@ const folderBytes = (candidate: CandidateDto) =>
               class="source-toggle"
               :aria-expanded="expandedKey === keyOf(candidate)"
               :title="`${candidate.directory} · ${availability(candidate)}`"
-              :aria-label="`${candidate.peer}, ${
-                expandedKey === keyOf(candidate) ? 'hide' : 'show'
-              } its files`"
+              :aria-label="sourceLabel(candidate)"
               @click="toggleSource(candidate)"
             >
               <span class="chevron">
                 <UiIcon name="chevron-right" />
               </span>
               <span class="identity">
-                <span class="peer" :class="{ 'burned-peer': candidate.queueBurns > 0 }">
-                  {{ candidate.peer }}
+                <span class="name-line">
+                  <span class="peer" :class="{ 'burned-peer': candidate.queueBurns > 0 }">
+                    {{ candidate.peer }}
+                  </span>
+                  <QualityBadge :tier="candidate.tier" :band="bandFor(candidate.tier)" />
                 </span>
                 <span class="meta">
-                  <QualityBadge :tier="candidate.tier" :band="bandFor(candidate.tier)" />
-                  · {{ coverage(candidate) }}/{{ wantedTotal }} · {{ checkLabel(candidate) }}
+                  <span class="coverage">{{ coverage(candidate) }}/{{ wantedTotal }}</span>
+                  <span
+                    class="size-mark"
+                    :data-tone="sizeMark(candidate).tone"
+                    :title="sizeMark(candidate).label"
+                  >
+                    <UiIcon :name="sizeMark(candidate).icon" size="sm" :label="sizeMark(candidate).label" />
+                  </span>
                 </span>
               </span>
             </button>
@@ -698,7 +721,15 @@ const folderBytes = (candidate: CandidateDto) =>
   min-width: 0;
 }
 
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
 .peer {
+  min-width: 0;
   overflow: hidden;
   font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
@@ -711,11 +742,33 @@ const folderBytes = (candidate: CandidateDto) =>
 }
 
 .meta {
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
   color: var(--color-fg-3);
   font-size: var(--font-size-caption);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.coverage {
+  font-variant-numeric: tabular-nums;
+}
+
+.size-mark {
+  display: inline-flex;
+  align-items: center;
+}
+
+.size-mark[data-tone="ok"] {
+  color: var(--color-ok);
+}
+
+.size-mark[data-tone="muted"] {
+  color: var(--color-fg-3);
+}
+
+.size-mark[data-tone="below"] {
+  color: var(--color-quality-below);
 }
 
 .cell {
