@@ -5,11 +5,13 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 
 pub(crate) const USAGE: &str = "\
-usage: darksoulseekd [serve] --data-dir <PATH> [--bind <ADDR>]
+usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
 
   serve       run the headless app (the default)
+  status      print the release counts of a stopped store
+  doctor      run the integrity checks; exits non-zero when one fails
   --data-dir  the folder holding app.db (required)
-  --bind      where to listen (default 127.0.0.1:8080)
+  --bind      where to listen (serve only; default 127.0.0.1:8080)
   -h, --help  this text";
 
 /// Loopback by default: the daemon answers a login, but it is still one person's tool on one person's box.
@@ -24,6 +26,8 @@ pub(crate) struct Serve {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mode {
     Serve(Serve),
+    Status { data_dir: PathBuf },
+    Doctor { data_dir: PathBuf },
     Help,
 }
 
@@ -56,13 +60,22 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
         }
     }
 
-    match command.as_deref().unwrap_or("serve") {
-        "serve" => {
-            let data_dir = data_dir.ok_or("serve needs --data-dir <PATH>")?;
-            Ok(Mode::Serve(Serve {
-                data_dir,
-                bind: bind.unwrap_or(DEFAULT_BIND),
-            }))
+    let command = command.as_deref().unwrap_or("serve");
+    let data_dir = data_dir.ok_or_else(|| format!("{command} needs --data-dir <PATH>"))?;
+    match command {
+        "serve" => Ok(Mode::Serve(Serve {
+            data_dir,
+            bind: bind.unwrap_or(DEFAULT_BIND),
+        })),
+        "status" | "doctor" => {
+            if bind.is_some() {
+                return Err("--bind only applies to serve".to_owned());
+            }
+            Ok(if command == "status" {
+                Mode::Status { data_dir }
+            } else {
+                Mode::Doctor { data_dir }
+            })
         }
         other => Err(format!("unknown command `{other}`")),
     }
@@ -101,6 +114,26 @@ mod tests {
     fn a_data_dir_is_required() {
         let refused = parse_words(&["serve"]).expect_err("no data dir");
         assert!(refused.contains("--data-dir"), "{refused}");
+    }
+
+    #[test]
+    fn the_admin_commands_need_only_a_data_dir() {
+        assert_eq!(
+            parse_words(&["status", "--data-dir", "/data"]).unwrap(),
+            Mode::Status {
+                data_dir: PathBuf::from("/data")
+            }
+        );
+        assert_eq!(
+            parse_words(&["doctor", "--data-dir", "/data"]).unwrap(),
+            Mode::Doctor {
+                data_dir: PathBuf::from("/data")
+            }
+        );
+        assert!(
+            parse_words(&["status", "--data-dir", "/data", "--bind", "0.0.0.0:1"]).is_err(),
+            "a listener flag on a one-shot command is a mistake"
+        );
     }
 
     #[test]

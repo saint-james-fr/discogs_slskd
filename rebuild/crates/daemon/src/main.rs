@@ -1,6 +1,7 @@
 //! `darksoulseekd`: the headless app. One process, one store, one HTTP surface — the desktop app's loops without a
 //! window.
 
+mod admin;
 mod args;
 mod serve;
 
@@ -20,6 +21,19 @@ fn main() -> anyhow::Result<()> {
 
     match args::parse(std::env::args().skip(1)) {
         Ok(args::Mode::Serve(config)) => serve::run(config),
+        Ok(args::Mode::Status { data_dir }) => {
+            println!("{}", admin::status(&data_dir)?);
+            Ok(())
+        }
+        Ok(args::Mode::Doctor { data_dir }) => {
+            let (text, ok) = admin::doctor(&data_dir)?;
+            println!("{text}");
+            if ok {
+                Ok(())
+            } else {
+                std::process::exit(1);
+            }
+        }
         Ok(args::Mode::Help) => {
             println!("{}", args::USAGE);
             Ok(())
