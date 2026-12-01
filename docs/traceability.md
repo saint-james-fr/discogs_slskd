@@ -127,7 +127,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `volume-outage` | 10 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals`. |
 | `wantlist-isolation` | 7 | Scenario | M1 | The wantlist is a scope (P4). |
 | `wantlist-sync` | 15 | Scenario | M1, M4 | Wantlist sync (M1) **covered**; wantlist in the auto scope (M4) **covered:** `the_wantlist_joins_the_auto_scope_only_when_widened` (`auto_include_wantlist` is a scope change, and a manual release never qualifies). |
-| `web-pages-served` | 1 | Covered | — | The daemon serves the SPA (`--assets`, `assets.rs`); `rebuild/scripts/smoke-image.sh` proves the image serves it, and the desktop bundles the same `dist/`. |
+| `web-pages-served` | 1 | Covered | — | The daemon serves the SPA (`--assets`, `assets.rs`); `scripts/smoke-image.sh` proves the image serves it, and the desktop bundles the same `dist/`. |
 | `web-query` | 19 | Vue | M1 | URL is state: list query parsing and serializing. |
 | `web-route-message` | 6 | Vue | M0 | Replaced by the notice-to-query-keys module. **Covered** by `LibraryList.test.ts`. |
 | `web-route` | 15 | Vue | M1 | Route parsing for release, review and hunt pages. |
