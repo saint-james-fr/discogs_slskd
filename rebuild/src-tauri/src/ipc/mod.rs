@@ -107,6 +107,7 @@ pub fn builder() -> Builder<Wry> {
             tools::rename_tracks,
             tools::write_track_tags,
             tools::enrich_library,
+            tools::cancel_cleanup,
             tools::repoint_library_root,
             tools::repoint_preview,
             settings::save_auto_scope,

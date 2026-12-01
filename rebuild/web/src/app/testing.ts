@@ -192,6 +192,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
     repointPreview: () => 0,
+    cancelCleanup: () => undefined,
     renameTracks: () => ({ done: [], failed: [], logError: null }),
     fileTracks: () => ({ done: [], failed: [], logError: null }),
     saveLibraryReport: () => ({
@@ -205,6 +206,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       reportPath: "/tmp/library-cleanup-report.md",
       tagged: 0,
       deleted: 0,
+      canceled: false,
       failed: [],
     }),
     fileLocalFile: () => null,

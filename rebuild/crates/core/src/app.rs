@@ -53,6 +53,9 @@ pub struct App {
     /// What the transfer monitor has seen: when each request started, and how often slskd denied knowing it. Kept
     /// here so the monitor stays a function and a tick can fail a transfer slskd no longer holds.
     transfers: Arc<Mutex<crate::transfer::MonitorMemory>>,
+    /// Set by the cleanup page's Stop. The pass checks it between files and folders, so a stop lands within one file
+    /// rather than after the whole library; nothing is written when it does.
+    cleanup_cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -111,7 +114,22 @@ impl App {
             zone: Arc::new(crate::schedule::SystemZone),
             manual: Arc::new(Mutex::new(crate::manual::ManualSearches::default())),
             transfers: Arc::new(Mutex::new(crate::transfer::MonitorMemory::default())),
+            cleanup_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
+    }
+
+    /// Starts a cleanup pass: clears the previous Stop and hands the pass the flag it checks. One pass at a time, so
+    /// one flag is enough.
+    pub fn start_cleanup(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.cleanup_cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        Arc::clone(&self.cleanup_cancel)
+    }
+
+    /// Stops the running cleanup pass at its next file or folder. It writes nothing and reports itself canceled.
+    pub fn cancel_cleanup(&self) {
+        self.cleanup_cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// A fixed local calendar instead of the machine's: tests and scratch runs that must be reproducible.

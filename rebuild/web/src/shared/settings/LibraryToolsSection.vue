@@ -4,7 +4,7 @@
  * the second one writes tags and deletes copies, and the report is the only place those deletions are listed.
  */
 import { useMutation } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -26,6 +26,9 @@ const enrichLine = computed(() => {
   const result = enrich.data.value;
   if (result === undefined) {
     return undefined;
+  }
+  if (result.canceled) {
+    return "Stopped before the end. Nothing was written.";
   }
   if (result.tagged > 0 || result.deleted > 0) {
     return `Retagged ${plural(result.tagged, "file", "files")}, deleted ${plural(result.deleted, "copy", "copies")}, ${String(result.failed.length)} failed.`;
@@ -70,6 +73,23 @@ const error = computed(() => (enrich.error.value ? errorMessage(enrich.error.val
 const runningLabel = computed(() =>
   enrich.variables.value === true ? "Applying the changes" : "Reading the library",
 );
+
+/** Stop is offered for the dry run only: once step 2 starts writing, a stop would leave the pass half-applied. */
+const stopping = ref(false);
+
+watch(
+  () => enrich.isPending.value,
+  (pending) => {
+    if (!pending) {
+      stopping.value = false;
+    }
+  },
+);
+
+const stop = () => {
+  stopping.value = true;
+  void commands.cancelCleanup();
+};
 </script>
 
 <template>
@@ -97,14 +117,19 @@ const runningLabel = computed(() =>
       <!-- One call that can take minutes over a share: say it is working, for how long, and that it is safe to wait. -->
       <UiSettingsRow v-if="enrich.isPending.value" layout="stacked">
         <UiProgress :label="runningLabel" />
-        <p class="path">
-          Tags and folders are read over the share, one by one. A big library takes a few minutes; nothing is
-          written to your music until the second step.
-        </p>
+        <div class="running">
+          <p class="path">
+            Tags and folders are read over the share, one by one. A big library takes a few minutes; nothing
+            is written to your music until the second step.
+          </p>
+          <UiButton v-if="enrich.variables.value === false" size="sm" :disabled="stopping" @click="stop">
+            {{ stopping ? "Stopping…" : "Stop" }}
+          </UiButton>
+        </div>
       </UiSettingsRow>
       <UiSettingsRow v-else-if="enrichLine" layout="stacked">
         <p class="status" role="status">{{ enrichLine }}</p>
-        <p class="path">Report: {{ enrich.data.value?.reportPath }}</p>
+        <p v-if="!enrich.data.value?.canceled" class="path">Report: {{ enrich.data.value?.reportPath }}</p>
       </UiSettingsRow>
 
       <UiSettingsRow
@@ -151,6 +176,14 @@ const runningLabel = computed(() =>
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
+}
+
+.running {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
 }
 
 .path {

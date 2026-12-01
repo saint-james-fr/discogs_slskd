@@ -96,6 +96,7 @@ it("writes a report before anything is retagged or deleted", async () => {
     reportPath: "/data/library-cleanup-report.md",
     tagged: 0,
     deleted: 0,
+    canceled: false,
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -126,6 +127,7 @@ it("says what it is doing while the pass runs, then where the report landed", as
       reportPath: "/data/library-cleanup-report.md",
       tagged: 0,
       deleted: 0,
+      canceled: false,
       failed: [],
     };
   });
@@ -141,6 +143,36 @@ it("says what it is doing while the pass runs, then where the report landed", as
   expect(await screen.findByText(/Report: \/data\/library-cleanup-report\.md/)).toBeTruthy();
 });
 
+it("stops the pass on request and says nothing was written", async () => {
+  let release: (value: EnrichReportDto) => void = () => {};
+  const enrichLibrary = vi.fn(
+    () =>
+      new Promise<EnrichReportDto>((resolve) => {
+        release = resolve;
+      }),
+  );
+  const cancelCleanup = vi.fn(() => undefined);
+  mockApp({ getSettings: () => onboarded, enrichLibrary, cancelCleanup });
+  await renderApp("/settings?section=tools");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Write the report" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(cancelCleanup).toHaveBeenCalled();
+
+  release({
+    releases: 0,
+    tagChanges: 0,
+    deletions: 0,
+    reportPath: "",
+    tagged: 0,
+    deleted: 0,
+    canceled: true,
+    failed: [],
+  });
+  expect(await screen.findByText(/Stopped before the end/)).toBeTruthy();
+  expect(screen.queryByText(/Report:/)).toBeNull();
+});
+
 it("names what applying will do, using the report's own numbers", async () => {
   const enrichLibrary = vi.fn(() => ({
     releases: 2,
@@ -149,6 +181,7 @@ it("names what applying will do, using the report's own numbers", async () => {
     reportPath: "/data/library-cleanup-report.md",
     tagged: 0,
     deleted: 0,
+    canceled: false,
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });
@@ -168,6 +201,7 @@ it("says what it actually did once the pass runs", async () => {
     reportPath: "/data/library-cleanup-report.md",
     tagged: 9,
     deleted: 4,
+    canceled: false,
     failed: [],
   }));
   mockApp({ getSettings: () => onboarded, enrichLibrary });

@@ -321,13 +321,19 @@ pub const READ_CONCURRENCY: usize = FILE_CONCURRENCY;
 /// share and one file read costs tens of milliseconds. The scan stays serial: one `readdir` per folder is cheap
 /// beside a per-file open, and it keeps the folder order stable for the report.
 #[must_use]
+/// `canceled` is checked between file reads and between folders, so a Stop lands within one file; a pass that was
+/// stopped returns `None` rather than a half-read report nobody should act on.
 pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
     fs: &dyn super::LibraryFs,
     tracks: &[FiledTrack],
     missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
-) -> RunReport {
+    canceled: impl Fn() -> bool + Sync + Send,
+) -> Option<RunReport> {
     use std::sync::Mutex;
 
+    // Borrowed, not moved: every worker checks the same flag, and the caller's value is still readable after the
+    // scope to decide whether the pass was stopped.
+    let canceled = &canceled;
     let snapshots: Vec<Mutex<Option<TagSnapshot>>> =
         tracks.iter().map(|_| Mutex::new(None)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -339,6 +345,9 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
             let snapshots = &snapshots;
             scope.spawn(move || {
                 loop {
+                    if canceled() {
+                        break;
+                    }
                     let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(track) = tracks.get(index) else {
                         break;
@@ -355,6 +364,9 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
             });
         }
     });
+    if canceled() {
+        return None;
+    }
     let snapshots: Vec<TagSnapshot> = snapshots
         .into_iter()
         .map(|slot| {
@@ -368,13 +380,28 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
         by_path.insert(track.path.clone(), snapshot);
     }
 
-    build_run_report(
+    let report = build_run_report(
         tracks,
         |path| by_path.get(path).cloned().unwrap_or_default(),
-        |folder, known| super::tools::scan_folder(fs, folder, known),
-        |folder| fs.file_names_in(folder).unwrap_or_default(),
+        // Once stopped, each remaining folder is classified as empty: the loop finishes at once and the caller gets
+        // `None`, never a report built from half a library.
+        |folder, known| {
+            if canceled() {
+                FolderScan::default()
+            } else {
+                super::tools::scan_folder(fs, folder, known)
+            }
+        },
+        |folder| {
+            if canceled() {
+                Vec::new()
+            } else {
+                fs.file_names_in(folder).unwrap_or_default()
+            }
+        },
         missing_by_release,
-    )
+    );
+    if canceled() { None } else { Some(report) }
 }
 
 /// Builds the run report from what the database knows and what the folders hold.
@@ -470,6 +497,16 @@ mod tests {
 
     use super::*;
     use crate::library::tools::{CopyReason, ExtraCopyFolder};
+
+    #[test]
+    fn a_canceled_pass_returns_no_report() {
+        let missing = HashMap::new();
+        let report = build_report_from_disk(&crate::library::StdLibraryFs, &[], &missing, || true);
+        assert!(
+            report.is_none(),
+            "a canceled pass must not hand back a report"
+        );
+    }
 
     fn patch() -> TagPatch {
         TagPatch {

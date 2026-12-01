@@ -154,6 +154,11 @@ export const commands = {
 	 */
 	enrichLibrary: (apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("enrich_library", { apply }, options),
 	/**
+	 *  Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
+	 *  `canceled: true`, so the page does not pretend a report exists.
+	 */
+	cancelCleanup: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_cleanup", undefined, options),
+	/**
 	 *  Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 	 *  user moved the folder); this only makes the store agree.
 	 */
@@ -440,6 +445,8 @@ export type EnrichReportDto = {
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
+	/**  The user stopped the pass before it read the library; nothing was written and no report exists. */
+	canceled: boolean,
 	failed: string[],
 };
 
@@ -1079,6 +1086,7 @@ export type MockCommandHandlers = {
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     enrichLibrary: (args: { apply: boolean }) => EnrichReportDto | Promise<EnrichReportDto>,
+    cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
     repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
@@ -1174,6 +1182,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "enrich_library": return mockCommandHandler(mockHandlers.enrichLibrary, "enrich_library", args);
+            case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
             case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);

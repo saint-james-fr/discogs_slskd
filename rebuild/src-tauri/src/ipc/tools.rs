@@ -462,6 +462,18 @@ fn local_error(error: &LocalFileError) -> CommandError {
     }
 }
 
+/// Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
+/// `canceled: true`, so the page does not pretend a report exists.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Tauri command receives its state by value; this one only borrows it"
+)]
+#[tauri::command]
+#[specta::specta]
+pub(super) fn cancel_cleanup(app: State<'_, App>) {
+    app.cancel_cleanup();
+}
+
 /// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -587,6 +599,8 @@ pub(super) struct EnrichReportDto {
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
+    /// The user stopped the pass before it read the library; nothing was written and no report exists.
+    pub canceled: bool,
     pub failed: Vec<String>,
 }
 
@@ -635,14 +649,37 @@ pub(super) async fn enrich_library(
         .await?;
 
     // The dry run's work — reading every file's tags and listing every folder — is blocking I/O.
+    let canceled = app.start_cleanup();
     let planned = tokio::task::spawn_blocking({
         let tracks = tracks.clone();
-        move || dss_core::library::report::build_report_from_disk(&StdLibraryFs, &tracks, &missing)
+        let canceled = Arc::clone(&canceled);
+        move || {
+            dss_core::library::report::build_report_from_disk(
+                &StdLibraryFs,
+                &tracks,
+                &missing,
+                || canceled.load(std::sync::atomic::Ordering::Relaxed),
+            )
+        }
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the library scan stopped: {error}"),
     })?;
+
+    // Stopped by the page: nothing was read to the end, so nothing is written and no report is claimed.
+    let Some(planned) = planned else {
+        return Ok(EnrichReportDto {
+            releases: 0,
+            tag_changes: 0,
+            deletions: 0,
+            report_path: String::new(),
+            tagged: 0,
+            deleted: 0,
+            canceled: true,
+            failed: Vec::new(),
+        });
+    };
 
     let markdown = planned.to_markdown();
     tokio::fs::write(&out, &markdown)
@@ -672,6 +709,7 @@ pub(super) async fn enrich_library(
         report_path: out.to_string_lossy().into_owned(),
         tagged: 0,
         deleted: 0,
+        canceled: false,
         failed: Vec::new(),
     };
     if !apply {
