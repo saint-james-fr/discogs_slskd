@@ -710,7 +710,10 @@ const errors = computed(() =>
         :failures="view.failures"
       />
 
+      <!-- Keyed by release: the pane's exclusions and overrides are working state for one release, and a route
+           change keeps this component alive, so unkeyed they would follow the user to the next release's A2. -->
       <ReleaseSourcesPane
+        :key="view.release.id"
         :open="sourcesOpen"
         :view="view"
         :scope="sourcesScope"

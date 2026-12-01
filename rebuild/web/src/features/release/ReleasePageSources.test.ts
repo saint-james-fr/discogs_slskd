@@ -300,6 +300,38 @@ it("unpicks a plan's file too, so a dot toggles off as well as on", async () => 
   });
 });
 
+it("keeps one release's exclusions out of the release opened next", async () => {
+  // The pane's exclusions are working state for one release, and a release that is already cached comes back
+  // without the loading skeleton that would remount the pane — so A2 unpicked on one release must not leave A2
+  // unpicked on the next one, which is a silent one-track download.
+  const downloadPicks = vi.fn(() => null);
+  const next: ReleaseView = {
+    ...overrideView,
+    release: { ...overrideView.release, id: 8, title: "Another Release" },
+  };
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: (args) => (args.releaseId === 8 ? next : overrideView),
+    downloadPicks,
+  });
+  const { router } = await renderApp("/release/7");
+
+  // Visit the other release first, so the next visit reads it from the cache.
+  await router.push("/release/8");
+  await screen.findByRole("heading", { name: "Another Release" });
+  await router.push("/release/7");
+  const pane = await openSources();
+  await userEvent.click(cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified"));
+  expect(within(pane).getByText("Download 1 · 1 best · 20 MB")).toBeTruthy();
+
+  await router.push("/release/8");
+  const other = await screen.findByRole("complementary", { name: "Sources" });
+  expect(within(other).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
+  expect(
+    cell(other, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified").classList.contains("chosen"),
+  ).toBe(true);
+});
+
 it("queues a source folder's checked files without claiming the whole release", async () => {
   const downloadPicks = vi.fn(() => null);
   mockApp({ getSettings: () => onboarded, getRelease: () => folderView, downloadPicks });
