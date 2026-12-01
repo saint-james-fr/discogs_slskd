@@ -198,6 +198,14 @@ struct Credentials {
     password: String,
 }
 
+fn credentials(body: &axum::body::Bytes) -> Result<Credentials, ApiError> {
+    let body = decode(body)?;
+    Ok(Credentials {
+        username: take(&body, "username")?,
+        password: take(&body, "password")?,
+    })
+}
+
 /// Whether the first account exists yet: the login page draws "Create account" until it does.
 async fn auth_status(State(ctx): State<Ctx>) -> Json<Status> {
     Json(ctx.auth.status())
@@ -208,8 +216,12 @@ async fn register(
     State(ctx): State<Ctx>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
-    Json(credentials): Json<Credentials>,
+    body: axum::body::Bytes,
 ) -> Response {
+    let credentials = match credentials(&body) {
+        Ok(credentials) => credentials,
+        Err(error) => return error.into_response(),
+    };
     if !origin_ok(&headers) {
         return ApiError::new(
             StatusCode::FORBIDDEN,
@@ -261,8 +273,12 @@ async fn login(
     State(ctx): State<Ctx>,
     ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
-    Json(credentials): Json<Credentials>,
+    body: axum::body::Bytes,
 ) -> Response {
+    let credentials = match credentials(&body) {
+        Ok(credentials) => credentials,
+        Err(error) => return error.into_response(),
+    };
     match ctx.auth.login(&credentials.username, &credentials.password) {
         Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
         Ok(Login::WrongPassword) => {

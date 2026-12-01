@@ -32,6 +32,12 @@ export const signedIn = async (): Promise<boolean> => {
   }
 };
 
+/** The daemon's own sentence for a refusal, when it sent one. */
+const failure = async (response: Response): Promise<Error> => {
+  const body = (await response.json().catch(() => ({}))) as { message?: string };
+  return new Error(body.message ?? `the daemon answered ${String(response.status)}`);
+};
+
 /** What a login attempt did. */
 type SignIn = "ok" | "wrong" | "throttled";
 
@@ -50,7 +56,7 @@ export const signIn = async (username: string, password: string): Promise<SignIn
   if (response.status === 401) {
     return "wrong";
   }
-  throw new Error(`the daemon answered ${String(response.status)}`);
+  throw await failure(response);
 };
 
 /** What creating the first account did. `taken` means a browser raced us: sign in instead. */
@@ -71,7 +77,7 @@ export const register = async (username: string, password: string): Promise<Regi
   if (response.status === 400) {
     return "invalid";
   }
-  throw new Error(`the daemon answered ${String(response.status)}`);
+  throw await failure(response);
 };
 
 /** Ends the session and reloads into the login page. The daemon clears the cookie; the page must forget its data. */
