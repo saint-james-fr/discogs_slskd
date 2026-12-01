@@ -40,7 +40,7 @@ drops it. The redesign restores it at **track** granularity, which is the unit t
 | D1 | **One page, two zoom levels.** The page is the album; the sources pane is the folders. No third screen. | The old three surfaces were the same question at different zoom levels. |
 | D2 | **The primary download is the best file per track**, above the floor, not the best single complete folder. | The user chose quality over single-folder coherence. Picks are independent per track, so one plan serves every selection size. |
 | D3 | **The pane is a drawer, not a modal.** No scrim, focus moves in and returns, Escape closes, the page stays alive. | The current `role="dialog"` receives no focus, so Escape and Tab do nothing until something inside is clicked. |
-| D4 | **Cherry-pick is both:** a tracks × sources matrix for choosing, and an expandable folder for browsing and ticking files. | The matrix answers "who has what"; the folder answers "is this file the one I want". The old flow was the folder only. |
+| D4 | **Cherry-pick is both:** a source × track grid for choosing, and an expandable folder for browsing and ticking files. | The grid answers "who has what"; the folder answers "is this file the one I want". The old flow was the folder only. |
 | D5 | **The plan you see is the plan that runs.** The read model exposes the picks; the web sends those picks back, never a second interpretation. | This is the core fix for finding 3. |
 | D6 | **Unverified matches are included and labelled**, never excluded silently. | A fuzzy filename is match confidence, not quality. Excluding it would leave albums permanently incomplete; the row and the cell carry the warning, and the pane shows the actual file name. |
 | D7 | **Below-floor sources are excluded from the plan, and taking one is explicit** (`Take anyway`). | The floor is a user setting; the app must not cross it on its own. |
@@ -132,24 +132,26 @@ A right drawer (44rem, full width under ~900px), opened from the strip, a track 
 1. **Header:** `Sources · 3 · 12/12` and close.
 2. **Plan line:** `Best file per track, above your floor · 9 verified, 1 fuzzy match`, plus the composition
    when it spans peers.
-3. **Matrix:** rows are tracks (`position title`), columns are sources in acquisition-rank order.
-   - Cell: `●` file present (hollow ring or dot if unverified), `○` no file, `▨` below floor (excluded from the
-     plan, still selectable explicitly). The plan's pick carries a check.
-   - Clicking a cell assigns that track to that source; clicking the assigned cell clears the override. The
-     footer recomposes immediately.
-   - Column header: peer (burned tone as today), folder name, tier, coverage `n/N`, size check, speed and queue
-     length, and a `⋯` with *Download this source* and *Show folder*.
-   - Up to four columns are shown; *Show all n* widens the matrix.
-4. **Show folder:** the source's files aligned with the tracklist — position, file name, quality, size,
-   verified, size-check note, `in library` — with checkboxes, *Select missing* / *Select all*, and
-   `Queue n selected`. Files not matched to a track are summarised (`4 other files not in this tracklist`) and
-   are not queueable in this pass.
-5. **Footer:** `Download 10 · 9 best, 1 chosen · 412 MB` with **Download** and **Reset to best**. Download
-   sends every pick in the current composition (best + overrides) as one `DownloadPicks` command, so the
-   engine cannot re-plan around what the user saw.
+3. **Source rows, one per source.** Many sources are a list that scrolls, not more columns. A sticky track
+   strip across the top carries one small position per track; each source row has a chevron, the peer, its tier,
+   coverage and size check, then one dot per track.
+   - Dot: `●` file present, `○` no file, amber `○` below the floor. The plan's pick carries a ring, and the user's
+     re-point a filled background.
+   - Clicking a dot assigns that track to that source; clicking it again clears the override. The footer recomposes
+     immediately.
+   - The chevron opens the source's folder; there is no separate "Hide folder" control.
+   - The row's title carries the directory and availability; the folder header repeats them.
+4. **Folder:** the source's files aligned with the tracklist — position, file name, quality, size, verified, size
+   check, `in library` — each with a checkbox, pre-ticked for the tracks that are still missing. Two actions only:
+   **Download n** (the ticked files) and **Download all** (the source's available files, shown when some are
+   unticked). No "Select missing", no "Queue". Files not matched to a track are summarised and not queueable.
+5. **Footer:** `Download 10 · 9 best, 1 chosen · 412 MB` with **Download** and **Reset to best**. Download sends
+   every pick in the current composition (best + overrides) as one `DownloadPicks` command, so the engine cannot
+   re-plan around what the user saw.
 
-The matrix is the old compare page's coverage table, made interactive; Show folder is the old expanded source.
-Both were good; they were just in different screens.
+The source rows are the old compare page's coverage table, made interactive and transposed so a dozen sources stay a
+list; the folder is the old expanded source. Both were good; they were just in different screens. The transposition
+matters: columns scale with the number of sources, rows scale with it too, and the track strip stays one strip wide.
 
 ### History
 
@@ -159,11 +161,12 @@ length for work, not diagnostics.
 ### Responsive and keyboard
 
 - Drawer overlays the page; docking beside the tracklist is not in this pass (the tracklist needs the width at
-  1280). Revisit after measuring.
+  1280). Revisit after measuring. With many sources the source list scrolls under a sticky track strip; the footer
+  stays put.
 - Opening the pane moves focus to Close; Escape closes; focus returns to the opener. The page behind stays
   interactive; no inert, no trap.
-- Matrix cells are buttons with full labels (`A2 Microscopic, from vinyl-keeper, FLAC, verified`); one tab stop
-  per row with arrow-key movement is the target, buttons first if needed.
+- Source dots are buttons with full labels (`A2 Microscopic, from vinyl-keeper, FLAC, verified`); one tab stop per
+  row with arrow-key movement is the target, buttons first if needed.
 
 ## Data contract
 
@@ -258,7 +261,7 @@ download_picks(release_id, picks: Vec<PickDto>, whole_release: bool)
 ```
 
 - `PickDto = { position, peer, remote_path }`; the web builds it from the plan plus overrides, or from a
-  source's files for *Download this source*.
+  source's files for *Download all*.
 - Maps to `Input::DownloadPicks { picks, whole_release }` (today's `QueueMix`, renamed and extended).
 - `queue_mix` already validates that the peer holds the path for the position, clears rejection for a manual
   retry, skips filed or already-transferring tracks, and rejects the rest with `SourceChanged`. Keep that.
@@ -295,8 +298,8 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 | P1 domain | `ad778da` | per-track planner, `PlanPick`, `DownloadPicks { whole_release }` |
 | P2 read model | `6b75e9d` | `ReleaseDetail.plan`, per-source files, IPC DTOs, scenario |
 | P3 page | `7d3d552` | header action + menu, strip, truthful tracklist, History |
-| P4 pane | this commit | matrix, expandable folder, overrides, legacy sheet removed |
-| P5 polish | this commit | state labels, pane header fit, audit screenshots, narrow tracklist |
+| P4 pane | this commit | source rows with a dot per track, chevron folder, overrides, legacy sheet removed |
+| P5 polish | this commit | transposed pane for many sources, state labels, audit screenshots with twelve sources, narrow tracklist |
 
 ### P1 — Domain: plan and picks
 
@@ -329,8 +332,8 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 
 ### P4 — Sources pane and cherry-pick
 
-- Drawer (focus in/return, Escape, no scrim), plan line, matrix with overrides, Show folder with checkboxes,
-  footer, *Download this source*, *Reset to best*, *Take anyway*. Replace `SourcesPanel.vue`,
+- Drawer (focus in/return, Escape, no scrim), plan line, source rows with one dot per track, the chevron folder
+  with checkboxes, footer, *Download n* / *Download all*, *Reset to best*, *Take anyway*. Replace `SourcesPanel.vue`,
   `ComparisonView.vue` and `CandidatesTable.vue`.
 - `download_picks` IPC command, bindings, mock; `SourceChanged` handling.
 - Tests (vitest): clicking a cell changes the footer and the payload; reset restores the plan; whole-release
@@ -342,7 +345,7 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 
 ### P5 — Polish
 
-- Narrow window, matrix keyboard navigation, empty/loading/error states, copy, reduced motion, dark/light.
+- Narrow window, source-row keyboard navigation, empty/loading/error states, copy, reduced motion, dark/light.
 - Rewrite the release rows in `rebuild/docs/2026-11-19-ui-audit.md` from "Skip (parity)" to the new verdicts;
   capture the screenshot set.
 - **Done when:** `just check`, a scratch run against fakes, and the audit doc updated.

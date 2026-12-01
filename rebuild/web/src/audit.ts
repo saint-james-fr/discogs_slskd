@@ -19,7 +19,7 @@ import { bridgeNotices } from "@/app/notices";
 import { createQueryClient } from "@/app/queries";
 import { createAppRouter } from "@/app/router";
 import { onboarded, page, row } from "@/app/testing";
-import type { ReleaseRow, ReleaseView, TrackRow } from "@/shared/ipc";
+import type { CandidateDto, ReleaseRow, ReleaseView, TrackRow } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 import "./shared/ui/tokens.css";
 import "./shared/ui/base.css";
@@ -88,38 +88,195 @@ const track = (position: string, title: string, overrides: Partial<TrackRow> = {
   ...overrides,
 });
 
-const TENDER_TITLES = ["Paper Girl", "Microscopic", "Black Cat", "Where Youth and Laughter Go"];
+const TENDER_TITLES = [
+  "Paper Girl",
+  "Microscopic",
+  "Black Cat",
+  "Where Youth and Laughter Go",
+  "Arc of a Journey",
+  "Tender Buttons",
+  "Black Cat (Reprise)",
+  "Bit 1",
+  "Bit 2",
+  "Bit 3",
+  "The Book Lovers",
+  "Come On Let's Go",
+];
+const ALL_TRACKS = TENDER_TITLES.map((_, index) => index);
 
-const sourceFile = (
-  index: number,
-  extension: string,
-): NonNullable<ReleaseView["candidates"][number]["tracks"][number]> => ({
-  path: `Music\\Broadcast\\Tender Buttons\\0${String(index + 1)} ${TENDER_TITLES[index] ?? "Track"}.${extension}`,
-  size: extension === "flac" ? 28_000_000 : 9_600_000,
-  extension,
-  bitRate: extension === "flac" ? null : 320_000,
-  bitDepth: extension === "flac" ? 16 : null,
-  sampleRate: extension === "flac" ? 44_100 : null,
-  lengthSecs: 200,
-});
+type SourceFile = NonNullable<ReleaseView["candidates"][number]["tracks"][number]>;
 
-const vinylPick = sourceFile(3, "flac");
-
-/** One release with a mixed tracklist, so the release page shows every per-track state at once. */
-const releaseView = (id: number): ReleaseView => {
-  // The page is seeded for /release/7 whatever the list calls id 7: the audit is about this release's surface.
-  const found = row({
-    id,
-    artist: "Broadcast",
-    title: "Tender Buttons",
-    year: 2005,
-    status: "candidates_found",
-    hunting: true,
-    wanted: 3,
-    filed: 1,
-  });
+const fileFor = (directory: string, index: number, tier: CandidateDto["tier"]): SourceFile => {
+  const extension = tier === "wav" ? "wav" : tier === "flac" || tier === "alac" ? "flac" : "mp3";
+  const lossless = extension !== "mp3";
   return {
-    release: found,
+    path: `${directory}\\${String(index + 1).padStart(2, "0")} ${TENDER_TITLES[index] ?? "Track"}.${extension}`,
+    size:
+      extension === "wav" ? 78_000_000 : lossless ? 31_000_000 : tier === "mp3_low" ? 5_800_000 : 9_600_000,
+    extension,
+    bitRate: lossless ? null : tier === "mp3_low" ? 192_000 : 320_000,
+    bitDepth: extension === "wav" ? 24 : lossless ? 16 : null,
+    sampleRate: extension === "wav" ? 48_000 : lossless ? 44_100 : null,
+    lengthSecs: 200,
+  };
+};
+
+const sourceOf = (
+  peer: string,
+  directory: string,
+  tier: CandidateDto["tier"],
+  holds: readonly number[],
+  overrides: Partial<CandidateDto> = {},
+): CandidateDto => {
+  const tracks = TENDER_TITLES.map((_, index) =>
+    holds.includes(index) ? fileFor(directory, index, tier) : null,
+  );
+  const extras = overrides.extras ?? 0;
+  return {
+    peer,
+    directory,
+    foundBy: { kind: "release_search" },
+    tier,
+    check: "clean",
+    flaggedFiles: 0,
+    files: holds.length + extras,
+    covers: tracks.map((file) => file !== null),
+    tracks,
+    extras,
+    verified: tracks.map((file) => file !== null),
+    belowFloor: false,
+    partial: false,
+    freeSlot: true,
+    uploadSpeed: 320_000,
+    queueLength: 0,
+    queueBurns: 0,
+    ...overrides,
+  };
+};
+
+const pickFrom = (candidate: CandidateDto, index: number) => {
+  const file = candidate.tracks[index];
+  if (!file) {
+    throw new Error(`the audit fixture has no file for track ${String(index)} on ${candidate.peer}`);
+  }
+  return {
+    position: `A${String(index + 1)}`,
+    peer: candidate.peer,
+    directory: candidate.directory,
+    remotePath: file.path,
+    file,
+    verified: true,
+  };
+};
+
+/** One release with a deep source list, so the pane is judged against twelve folders rather than two. */
+const releaseView = (id: number): ReleaseView => {
+  const wav = sourceOf("wav-archive", "Music\\Broadcast\\Tender Buttons [wav]", "wav", [2, 3, 4, 6, 7], {
+    freeSlot: false,
+    uploadSpeed: 110_000,
+    queueLength: 3,
+    extras: 2,
+  });
+  const vinyl = sourceOf(
+    "vinyl-keeper",
+    "Music\\Broadcast\\Tender Buttons",
+    "flac",
+    [0, 1, 2, 3, 4, 6, 7, 9, 10],
+  );
+  const vault = sourceOf("flac-vault", "Music\\Broadcast\\Tender Buttons [24-96]", "flac", [9, 10, 11], {
+    uploadSpeed: 80_000,
+  });
+  const mp3 = sourceOf("mp3-complete", "Music\\Broadcast\\Tender Buttons [mp3]", "mp3_320", ALL_TRACKS, {
+    check: "unverified",
+    freeSlot: false,
+    queueLength: 12,
+    uploadSpeed: 90_000,
+  });
+  const lounge = sourceOf(
+    "lossless-lounge",
+    "Music\\Broadcast\\Tender Buttons [lossless]",
+    "flac",
+    [2, 3, 4, 6, 7, 9],
+    {
+      uploadSpeed: 40_000,
+      queueLength: 40,
+    },
+  );
+  const suspect = sourceOf(
+    "flac-partial-2019",
+    "Music\\Broadcast\\Tender Buttons [2019]",
+    "flac",
+    [1, 2, 5, 6],
+    {
+      check: "suspect",
+      flaggedFiles: 2,
+    },
+  );
+  const burned = sourceOf(
+    "vinyl-ripper-77",
+    "Music\\Broadcast\\Tender Buttons [rip]",
+    "flac",
+    [0, 1, 3, 4, 9, 10],
+    {
+      queueBurns: 2,
+      freeSlot: false,
+    },
+  );
+  const low = sourceOf("tape-deck", "Music\\Broadcast\\Tender Buttons [tape]", "mp3_low", ALL_TRACKS, {
+    belowFloor: true,
+  });
+  const sam = sourceOf(
+    "soulseek-sam",
+    "Music\\Broadcast\\Tender Buttons [sam]",
+    "flac",
+    [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11],
+    {
+      queueLength: 40,
+      freeSlot: false,
+      uploadSpeed: 30_000,
+    },
+  );
+  const oldSchool = sourceOf(
+    "old-school",
+    "Music\\Broadcast\\Tender Buttons [320]",
+    "mp3_320",
+    [2, 3, 4, 6, 7, 9, 10],
+  );
+  const digger = sourceOf("digger", "Music\\Broadcast\\Tender Buttons [dig]", "flac", [0, 5, 11], {
+    uploadSpeed: 800_000,
+  });
+  const radio = sourceOf("radio-rip", "Music\\Broadcast\\Tender Buttons [radio]", "mp3_low", ALL_TRACKS, {
+    belowFloor: true,
+    check: "unverified",
+  });
+  const candidates = [wav, vinyl, vault, mp3, lounge, suspect, burned, low, sam, oldSchool, digger, radio];
+
+  const picks = [
+    ...[2, 3, 4, 6, 7].map((index) => pickFrom(wav, index)),
+    ...[9, 10].map((index) => pickFrom(vinyl, index)),
+    pickFrom(vault, 11),
+  ];
+
+  const tracks = TENDER_TITLES.map((title, index) =>
+    track(`A${String(index + 1)}`, title, {
+      filed: index === 0 || index === 5,
+      wanted: index !== 8,
+      retryAttempts: index === 10 ? 2 : null,
+      nextRetryAt: index === 10 ? Date.now() + 3_600_000 : null,
+    }),
+  );
+
+  return {
+    release: row({
+      id,
+      artist: "Broadcast",
+      title: "Tender Buttons",
+      year: 2005,
+      status: "candidates_found",
+      hunting: true,
+      wanted: 11,
+      filed: 2,
+    }),
     genres: ["Electronic", "House"],
     styles: ["Deep House", "Techno"],
     label: "Warp Records",
@@ -127,69 +284,16 @@ const releaseView = (id: number): ReleaseView => {
     format: 'Vinyl, 12", EP',
     coverUrl: null, // null on purpose: the release hero's placeholder is what the audit needs to show.
     discogsUrl: "https://www.discogs.com/release/1001",
-    tracks: [
-      track("A1", "Paper Girl", { filed: true }),
-      track("A2", "Microscopic"),
-      track("B1", "Black Cat", { wanted: false }),
-      track("B2", "Where Youth and Laughter Go", { retryAttempts: 2, nextRetryAt: 1_700_000_900_000 }),
-    ],
+    tracks,
     plan: {
-      picks: [
-        {
-          position: "B2",
-          peer: "vinyl-keeper",
-          directory: "Music\\Broadcast\\Tender Buttons",
-          remotePath: vinylPick.path,
-          file: vinylPick,
-          verified: true,
-        },
-      ],
+      picks,
       leftOut: [],
-      totalBytes: 28_000_000,
+      totalBytes: picks.reduce((total, pick) => total + (pick.file.size ?? 0), 0),
     },
-    candidates: [
-      {
-        peer: "vinyl-keeper",
-        directory: "Music\\Broadcast\\Tender Buttons",
-        foundBy: { kind: "release_search" },
-        tier: "flac",
-        check: "clean",
-        flaggedFiles: 0,
-        files: 4,
-        covers: [true, true, true, true],
-        tracks: [sourceFile(0, "flac"), sourceFile(1, "flac"), sourceFile(2, "flac"), vinylPick],
-        extras: 0,
-        verified: [true, true, true, true],
-        belowFloor: false,
-        partial: false,
-        freeSlot: true,
-        uploadSpeed: 320_000,
-        queueLength: 0,
-        queueBurns: 0,
-      },
-      {
-        peer: "mp3-sharer",
-        directory: "Music\\Broadcast\\Tender Buttons [mp3]",
-        foundBy: { kind: "release_search" },
-        tier: "mp3_320",
-        check: "unverified",
-        flaggedFiles: 1,
-        files: 4,
-        covers: [true, true, false, true],
-        tracks: [sourceFile(0, "mp3"), sourceFile(1, "mp3"), null, sourceFile(3, "mp3")],
-        extras: 0,
-        verified: [true, true, false, true],
-        belowFloor: true,
-        partial: false,
-        freeSlot: false,
-        uploadSpeed: 90_000,
-        queueLength: 12,
-        queueBurns: 1,
-      },
-    ],
+    candidates,
     contested: true,
-    comparison: [0, 1],
-    lastSearch: { at: 1_700_000_000_000, query: "broadcast tender buttons", found: 2 },
+    comparison: [0, 1, 2],
+    lastSearch: { at: 1_700_000_000_000, query: "broadcast tender buttons", found: 12 },
     activeTransfers: [
       {
         position: "A2",
@@ -204,7 +308,7 @@ const releaseView = (id: number): ReleaseView => {
         kind: "entry",
         at: 1_699_999_000_000,
         what: "searched",
-        line: 'searched "broadcast tender buttons", 2 found',
+        line: 'searched "broadcast tender buttons", 12 found',
       },
       { kind: "compacted", at: 1_699_000_000_000, attempts: 4, line: "4 earlier searches" },
     ],
@@ -216,14 +320,6 @@ const releaseView = (id: number): ReleaseView => {
         origin: "user",
         attempts: 2,
         reason: "slskd refused: the Id field must be a positive integer",
-      },
-      {
-        at: 1_699_999_000_000,
-        track: null,
-        kind: "release_search",
-        origin: "auto",
-        attempts: 5,
-        reason: "slskd refused: The Id field must be a positive integer",
       },
     ],
   };

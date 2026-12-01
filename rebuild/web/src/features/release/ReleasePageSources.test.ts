@@ -11,13 +11,15 @@ import {
   candidate,
   cell,
   folderView,
-  header,
+  manySourcesView,
   mp3File,
   openSources,
   overrideView,
   plannedView,
-  sourceColumns,
   sourceFile,
+  sourceRow,
+  sourceRows,
+  sourcesScroll,
   trackCells,
   twinFile,
   view,
@@ -40,7 +42,12 @@ it("opens one track's sources and downloads just that track", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Sources for A2" }));
   const pane = await screen.findByRole("complementary", { name: "Sources" });
-  expect(pane.querySelector('[data-focused="true"]')?.textContent).toContain("Corporeal");
+  const focusedMark = pane.querySelector('.track-mark[data-focused="true"]');
+  expect(focusedMark?.getAttribute("title")).toBe("A2 Corporeal");
+  expect(focusedMark?.textContent.trim()).toBe("A2");
+  expect(
+    cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified").classList.contains("focused"),
+  ).toBe(true);
 
   // The row's own action still queues only its plan pick, not the pane's whole-release composition.
   await userEvent.click(within(pane).getByRole("button", { name: "Close sources" }));
@@ -93,12 +100,16 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   const pane = await openSources();
 
   expect(within(pane).getByText("2 sources · 1 of 1 missing track")).toBeTruthy();
-  expect(within(header(pane, 0)).getByText("1/2")).toBeTruthy();
-  expect(within(header(pane, 0)).getByText("Sizes fit")).toBeTruthy();
-  expect(within(header(pane, 1)).getByText("2/2")).toBeTruthy();
-  expect(within(header(pane, 1)).getByText("Suspect")).toBeTruthy();
+  expect(sourceRows(pane)).toHaveLength(2);
+  const toggles = within(pane).getAllByRole("button", { name: /, show its files$/ });
+  expect(toggles.map((toggle) => toggle.getAttribute("aria-label"))).toEqual([
+    "vinyl-keeper, show its files",
+    "mp3-sharer, show its files",
+  ]);
+  expect(within(sourceRow(pane, 0)).getByText("FLAC · 1/2 · Sizes fit")).toBeTruthy();
+  expect(within(sourceRow(pane, 1)).getByText("MP3 320 · 2/2 · Suspect")).toBeTruthy();
 
-  // Best first: the plan's A2 pick is ringed, and every cell says whether that source has the file.
+  // Best first: the plan's A2 pick is ringed, and every dot says whether that source has the file.
   const chosen = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
   expect(chosen.classList.contains("has-file")).toBe(true);
   expect(chosen.classList.contains("chosen")).toBe(true);
@@ -106,15 +117,17 @@ it("lists candidates best first, with what each holds and why one ranks low", as
 
   const transcoded = cell(pane, "A2 Corporeal, from mp3-sharer: MP3 320, verified");
   expect(transcoded.classList.contains("has-file")).toBe(true);
+  expect(transcoded.classList.contains("chosen")).toBe(false);
   expect(transcoded.disabled).toBe(false);
 
   const noFile = cell(pane, "A1 Michael A Grammar, from vinyl-keeper: no file");
   expect(noFile.classList.contains("has-file")).toBe(false);
   expect(noFile.disabled).toBe(true);
 
-  // The old per-source tables are gone; the matrix says the same thing in one place.
+  // The old per-source tables and columns are gone; one row per source says the same thing.
   expect(screen.queryByRole("table", { name: "Compare sources" })).toBeNull();
   expect(screen.queryByRole("table", { name: "All sources" })).toBeNull();
+  expect(within(pane).queryAllByRole("columnheader")).toHaveLength(0);
 
   expect(
     screen.getByText("Last hunt: “broadcast tender buttons” found 2 new sources; 2 stored in all."),
@@ -171,13 +184,18 @@ it("compares a contested release's candidates side by side", async () => {
   const pane = await openSources();
 
   expect(within(pane).getByText("3 sources · 0 of 3 missing tracks")).toBeTruthy();
-  expect(sourceColumns(pane)).toHaveLength(3);
-  expect(within(header(pane, 0)).getByText("2/3")).toBeTruthy();
-  expect(within(header(pane, 1)).getByText("1/3")).toBeTruthy();
-  expect(within(header(pane, 2)).getByText("3/3")).toBeTruthy();
-  expect(within(pane).getAllByText("Sizes fit")).toHaveLength(3);
+  expect(sourceRows(pane)).toHaveLength(3);
+  const toggles = within(pane).getAllByRole("button", { name: /, show its files$/ });
+  expect(toggles.map((toggle) => toggle.getAttribute("aria-label"))).toEqual([
+    "vinyl-keeper, show its files",
+    "flac-twin, show its files",
+    "mp3-sharer, show its files",
+  ]);
+  expect(within(sourceRow(pane, 0)).getByText("FLAC · 2/3 · Sizes fit")).toBeTruthy();
+  expect(within(sourceRow(pane, 1)).getByText("FLAC · 1/3 · Sizes fit")).toBeTruthy();
+  expect(within(sourceRow(pane, 2)).getByText("MP3 320 · 3/3 · Sizes fit")).toBeTruthy();
 
-  // Side by side is the matrix now: has-file vs disabled, with no separate compare table.
+  // Side by side is the rows now: has-file vs disabled, with no separate compare table.
   const keeperA2 = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
   expect(keeperA2.classList.contains("has-file")).toBe(true);
   const twinA2 = cell(pane, "A2 Corporeal, from flac-twin: no file");
@@ -189,6 +207,7 @@ it("compares a contested release's candidates side by side", async () => {
   expect(keeperB1.disabled).toBe(true);
 
   expect(screen.queryByRole("table", { name: "Compare sources" })).toBeNull();
+  expect(within(pane).queryAllByRole("columnheader")).toHaveLength(0);
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "Not in library",
@@ -210,11 +229,11 @@ it("tones a peer name by its record, and says nothing for a clean one", async ()
   const pane = await openSources();
 
   // The record is still a tone, so "second" reads as history rather than as a bug.
-  expect(within(header(pane, 0)).getByText("burner").className).toContain("burned-peer");
-  expect(within(header(pane, 1)).getByText("clean").className).not.toContain("burned-peer");
+  expect(within(sourceRow(pane, 0)).getByText("burner").className).toContain("burned-peer");
+  expect(within(sourceRow(pane, 1)).getByText("clean").className).not.toContain("burned-peer");
 });
 
-it("lets a cell re-point one track and resets to the plan", async () => {
+it("lets a dot re-point one track and resets to the plan", async () => {
   const downloadPicks = vi.fn(() => null);
   mockApp({ getSettings: () => onboarded, getRelease: () => overrideView, downloadPicks });
   await renderApp("/release/7");
@@ -245,25 +264,37 @@ it("lets a cell re-point one track and resets to the plan", async () => {
   ).toBe(true);
 });
 
-it("queues a source folder's selected files without claiming the whole release", async () => {
+it("queues a source folder's checked files without claiming the whole release", async () => {
   const downloadPicks = vi.fn(() => null);
   mockApp({ getSettings: () => onboarded, getRelease: () => folderView, downloadPicks });
   await renderApp("/release/7");
   const pane = await openSources();
 
-  await userEvent.click(within(header(pane, 0)).getByRole("button", { name: /vinyl-keeper/ }));
+  const toggle = within(pane).getByRole("button", { name: "vinyl-keeper, show its files" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.getAttribute("aria-label")).toBe("vinyl-keeper, hide its files");
   expect(within(pane).getByRole("heading", { level: 3, name: "vinyl-keeper" })).toBeTruthy();
-  const queuedA2 = within(pane).getByRole<HTMLInputElement>("checkbox", {
-    name: "Queue A2 from this source",
+  expect(within(pane).getByRole("region", { name: "vinyl-keeper files" })).toBeTruthy();
+  const includeA2 = within(pane).getByRole<HTMLInputElement>("checkbox", {
+    name: "Include A2 from this source",
   });
-  const queuedB1 = within(pane).getByRole<HTMLInputElement>("checkbox", {
-    name: "Queue B1 from this source",
+  const includeB1 = within(pane).getByRole<HTMLInputElement>("checkbox", {
+    name: "Include B1 from this source",
   });
-  expect(queuedA2.checked).toBe(true);
-  expect(queuedB1.checked).toBe(true);
+  expect(includeA2.checked).toBe(true);
+  expect(includeB1.checked).toBe(true);
   expect(within(pane).getByText("2 other files are not in this tracklist.")).toBeTruthy();
+  expect(within(pane).queryByRole("button", { name: "Download all" })).toBeNull();
 
-  await userEvent.click(within(pane).getByRole("button", { name: "Queue 2 selected" }));
+  // Only Download N and Download all act on a folder; the old bulk controls are gone.
+  expect(within(pane).queryByRole("button", { name: /Select missing/ })).toBeNull();
+  expect(within(pane).queryByRole("button", { name: /^Queue/ })).toBeNull();
+  expect(within(pane).queryByRole("button", { name: /Hide folder/ })).toBeNull();
+  expect(within(pane).queryByRole("button", { name: /Download this source/ })).toBeNull();
+
+  await userEvent.click(within(pane).getByRole("button", { name: "Download 2" }));
   expect(downloadPicks).toHaveBeenCalledWith({
     releaseId: 7,
     picks: [
@@ -274,7 +305,10 @@ it("queues a source folder's selected files without claiming the whole release",
   });
 
   downloadPicks.mockClear();
-  await userEvent.click(within(pane).getByRole("button", { name: "Download this source" }));
+  await userEvent.click(includeB1);
+  expect(includeB1.checked).toBe(false);
+  expect(within(pane).getByRole("button", { name: "Download 1" })).toBeTruthy();
+  await userEvent.click(within(pane).getByRole("button", { name: "Download all" }));
   expect(downloadPicks).toHaveBeenCalledWith({
     releaseId: 7,
     picks: [
@@ -302,4 +336,17 @@ it("closes the pane on Escape and returns focus to the opener", async () => {
     expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
   });
   expect(document.activeElement).toBe(opener);
+});
+
+it("renders one row per source in order for a release with many sources", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => manySourcesView });
+  await renderApp("/release/7");
+  const pane = await openSources();
+
+  expect(sourceRows(pane)).toHaveLength(8);
+  const toggles = within(pane).getAllByRole("button", { name: /, show its files$/ });
+  expect(toggles.map((toggle) => toggle.getAttribute("aria-label"))).toEqual(
+    Array.from({ length: 8 }, (_, index) => `peer-${String(index + 1)}, show its files`),
+  );
+  expect(sourcesScroll(pane)).toBeTruthy();
 });

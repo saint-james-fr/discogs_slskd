@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 
-import type { CandidateDto, PickDto, ReleaseView, TrackPickDto, TrackRow } from "@/shared/ipc";
+import type { CandidateDto, PickDto, ReleaseView, TrackPickDto } from "@/shared/ipc";
 import { tierLabel } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 
-import { availability, sizeCheck } from "./candidate-text";
+import { availability } from "./candidate-text";
 import { fileQuality } from "./file-quality";
 import type { SourceScope } from "./source-scope";
 
@@ -23,15 +24,15 @@ const emit = defineEmits<{
   download: [picks: PickDto[], wholeRelease: boolean];
 }>();
 
-/** A track's chosen file, by remote path. Only tracks the user re-pointed live here. */
 type Override = { peer: string; directory: string; remotePath: string };
-const overrides = ref(new Map<string, Override>());
-const expanded = ref<{ peer: string; directory: string } | null>(null);
-const selectedFiles = ref(new Set<string>());
-const showAll = ref(false);
 
+const overrides = ref(new Map<string, Override>());
+const expandedKey = ref<string | null>(null);
+const selectedFiles = ref(new Set<string>());
 const aside = ref<HTMLElement | null>(null);
 let opener: HTMLElement | null = null;
+
+const keyOf = (candidate: CandidateDto) => `${candidate.peer}\u0000${candidate.directory}`;
 
 watch(
   () => open,
@@ -39,11 +40,9 @@ watch(
     if (isOpen) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       overrides.value = new Map();
-      expanded.value = null;
-      showAll.value = false;
+      expandedKey.value = null;
       await nextTick();
       aside.value?.focus();
-      aside.value?.querySelector('[data-focused="true"]')?.scrollIntoView({ block: "center" });
     } else if (opener) {
       opener.focus();
       opener = null;
@@ -56,7 +55,7 @@ watch(
   async () => {
     if (open) {
       await nextTick();
-      aside.value?.querySelector('[data-focused="true"]')?.scrollIntoView({ block: "center" });
+      aside.value?.querySelector('[data-focused="true"]')?.scrollIntoView({ block: "nearest" });
     }
   },
 );
@@ -64,7 +63,6 @@ watch(
 watch(
   () => view,
   () => {
-    // A notice replaced the sources: keep only overrides whose file still exists.
     const kept = new Map<string, Override>();
     for (const [position, override] of overrides.value) {
       const index = view.tracks.findIndex((track) => track.position === position);
@@ -84,33 +82,31 @@ const transfers = computed(
 );
 
 const missing = computed(() => view.tracks.filter((track) => track.wanted && !track.filed));
+const wantedTotal = computed(() => view.tracks.filter((track) => track.wanted).length);
 
-const summaryLine = computed(
-  () =>
-    `${String(view.candidates.length)} ${view.candidates.length === 1 ? "source" : "sources"} · ` +
-    `${String(composedPicks.value.length)} of ${String(missing.value.length)} missing ` +
-    (missing.value.length === 1 ? "track" : "tracks"),
-);
-
-const columns = computed(() => (showAll.value ? view.candidates : view.candidates.slice(0, 4)));
-
-const gridStyle = computed(() => ({
-  gridTemplateColumns: `minmax(10rem, 18rem) repeat(${String(Math.max(columns.value.length, 1))}, 7rem)`,
-}));
-
-const indexOf = (position: string) => view.tracks.findIndex((track) => track.position === position);
-
-const rowEnabled = (track: TrackRow) => track.wanted && !track.filed && !transfers.value.has(track.position);
+const rowEnabled = (track: { position: string; wanted: boolean; filed: boolean }) =>
+  track.wanted && !track.filed && !transfers.value.has(track.position);
 
 const cellFile = (candidate: CandidateDto, index: number) => candidate.tracks[index] ?? null;
 
-const overridden = (track: TrackRow, candidate: CandidateDto, index: number) => {
+const indexOf = (position: string) => view.tracks.findIndex((track) => track.position === position);
+
+/** A column per track, a row per source: many sources scroll, many tracks stay one strip wide. */
+const gridStyle = computed(() => ({
+  gridTemplateColumns: `minmax(12rem, 15rem) repeat(${String(view.tracks.length)}, 1.75rem)`,
+}));
+
+const overridden = (track: { position: string }, candidate: CandidateDto, index: number) => {
   const override = overrides.value.get(track.position);
   const file = cellFile(candidate, index);
   return override !== undefined && file !== null && override.remotePath === file.path;
 };
 
-const choose = (track: TrackRow, candidate: CandidateDto, index: number) => {
+const choose = (
+  track: { position: string; wanted: boolean; filed: boolean },
+  candidate: CandidateDto,
+  index: number,
+) => {
   if (!rowEnabled(track)) {
     return;
   }
@@ -132,7 +128,6 @@ const choose = (track: TrackRow, candidate: CandidateDto, index: number) => {
   overrides.value = next;
 };
 
-/** The plan, with the user's re-points applied. Tracks with no eligible source stay out. */
 const composedPicks = computed<TrackPickDto[]>(() => {
   const picks: TrackPickDto[] = [];
   for (const track of view.tracks) {
@@ -206,11 +201,12 @@ const footerLine = computed(() => {
   return parts.join(" · ");
 });
 
-const download = () => {
-  if (composedPicks.value.length > 0) {
-    emit("download", composedPicks.value.map(toPick), wholeRelease.value);
-  }
-};
+const summaryLine = computed(
+  () =>
+    `${String(view.candidates.length)} ${view.candidates.length === 1 ? "source" : "sources"} · ` +
+    `${String(composedPicks.value.length)} of ${String(missing.value.length)} missing ` +
+    (missing.value.length === 1 ? "track" : "tracks"),
+);
 
 const toPick = (pick: TrackPickDto): PickDto => ({
   position: pick.position,
@@ -218,11 +214,16 @@ const toPick = (pick: TrackPickDto): PickDto => ({
   remotePath: pick.remotePath,
 });
 
+const download = () => {
+  if (composedPicks.value.length > 0) {
+    emit("download", composedPicks.value.map(toPick), wholeRelease.value);
+  }
+};
+
 const reset = () => {
   overrides.value = new Map();
 };
 
-/** A column is too narrow for the full sentence; the title keeps it. */
 const checkLabel = (candidate: CandidateDto) => {
   switch (candidate.check) {
     case "clean":
@@ -241,42 +242,61 @@ const checkLabel = (candidate: CandidateDto) => {
 const coverage = (candidate: CandidateDto) =>
   view.tracks.filter((track, index) => track.wanted && cellFile(candidate, index) !== null).length;
 
-const coverageTotal = computed(() => view.tracks.filter((track) => track.wanted).length);
+const expandedCandidate = computed(
+  () => view.candidates.find((candidate) => keyOf(candidate) === expandedKey.value) ?? null,
+);
 
-const openFolder = (candidate: CandidateDto) => {
-  expanded.value = { peer: candidate.peer, directory: candidate.directory };
-  const selected = new Set<string>();
-  view.tracks.forEach((track, trackIndex) => {
-    const file = candidate.tracks[trackIndex] ?? null;
-    if (file && track.wanted && !track.filed && !transfers.value.has(track.position)) {
-      selected.add(file.path);
-    }
+const available = (candidate: CandidateDto) =>
+  view.tracks.flatMap((track, index) => {
+    const file = candidate.tracks[index] ?? null;
+    return file && rowEnabled(track)
+      ? [
+          {
+            track,
+            index,
+            file,
+            pick: { position: track.position, peer: candidate.peer, remotePath: file.path },
+          },
+        ]
+      : [];
   });
-  selectedFiles.value = selected;
-};
-
-const expandedCandidate = computed(() => {
-  const target = expanded.value;
-  if (!target) {
-    return null;
-  }
-  return (
-    view.candidates.find((each) => each.peer === target.peer && each.directory === target.directory) ?? null
-  );
-});
 
 const folderRows = computed(() => {
   const candidate = expandedCandidate.value;
-  if (!candidate) {
-    return [];
-  }
-  return view.tracks.flatMap((track, index) => {
-    const file = candidate.tracks[index] ?? null;
-    return file ? [{ track, index, file }] : [];
-  });
+  return candidate ? available(candidate) : [];
 });
 
-const extras = computed(() => expandedCandidate.value?.extras ?? 0);
+const selectedPicks = (candidate: CandidateDto) =>
+  available(candidate)
+    .filter((row) => selectedFiles.value.has(row.file.path))
+    .map((row) => row.pick);
+
+const downloadSelection = (candidate: CandidateDto) => {
+  const picks = selectedPicks(candidate);
+  if (picks.length > 0) {
+    emit("download", picks, picks.length === missing.value.length);
+  }
+};
+
+const downloadWholeSource = (candidate: CandidateDto) => {
+  const picks = available(candidate).map((row) => row.pick);
+  if (picks.length > 0) {
+    emit("download", picks, picks.length === missing.value.length);
+  }
+};
+
+const toggleSource = (candidate: CandidateDto) => {
+  if (expandedKey.value === keyOf(candidate)) {
+    expandedKey.value = null;
+    return;
+  }
+  expandedKey.value = keyOf(candidate);
+  const next = new Set<string>();
+  for (const row of available(candidate)) {
+    next.add(row.file.path);
+  }
+  selectedFiles.value = next;
+};
 
 const toggleFile = (path: string) => {
   const next = new Set(selectedFiles.value);
@@ -286,65 +306,10 @@ const toggleFile = (path: string) => {
   selectedFiles.value = next;
 };
 
-const allSelected = computed(
-  () =>
-    folderRows.value.length > 0 &&
-    folderRows.value.every(
-      (row) => row.track.filed || !row.track.wanted || selectedFiles.value.has(row.file.path),
-    ),
-);
-
-const toggleAllFiles = () => {
-  selectedFiles.value = allSelected.value
-    ? new Set()
-    : new Set(
-        folderRows.value.filter((row) => row.track.wanted && !row.track.filed).map((row) => row.file.path),
-      );
-};
-
-const folderPicks = computed<PickDto[]>(() => {
-  const candidate = expandedCandidate.value;
-  if (!candidate) {
-    return [];
-  }
-  return folderRows.value
-    .filter(
-      (row) =>
-        selectedFiles.value.has(row.file.path) &&
-        row.track.wanted &&
-        !row.track.filed &&
-        !transfers.value.has(row.track.position),
-    )
-    .map((row) => ({
-      position: row.track.position,
-      peer: candidate.peer,
-      remotePath: row.file.path,
-    }));
-});
-
-const downloadFolderSelection = () => {
-  if (folderPicks.value.length > 0) {
-    emit("download", folderPicks.value, folderPicks.value.length === missing.value.length);
-  }
-};
-
-const downloadWholeSource = () => {
-  const candidate = expandedCandidate.value;
-  if (!candidate) {
-    return;
-  }
-  const picks = view.tracks.flatMap((track, index) => {
-    const file = candidate.tracks[index] ?? null;
-    return file && track.wanted && !track.filed
-      ? [{ position: track.position, peer: candidate.peer, remotePath: file.path }]
-      : [];
-  });
-  if (picks.length > 0) {
-    emit("download", picks, picks.length === missing.value.length);
-  }
-};
-
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+const folderBytes = (candidate: CandidateDto) =>
+  available(candidate).reduce((total, row) => total + (row.file.size ?? 0), 0);
 </script>
 
 <template>
@@ -363,128 +328,140 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
           <h2>Sources</h2>
           <p class="summary">{{ summaryLine }}</p>
         </div>
-        <UiButton variant="plain" size="sm" icon="x" @click="emit('close')"> Close sources </UiButton>
+        <UiButton variant="plain" size="sm" icon="x" @click="emit('close')">Close sources</UiButton>
       </header>
 
       <p class="plan-line">
-        Best file per track, above your floor. A cell chooses that track's source; the ring marks the pick.
+        Best file per track, above your floor. A dot chooses that track's source; a ring marks the pick, and
+        an amber dot is below your floor.
       </p>
 
-      <div class="matrix" role="group" aria-label="Tracks and sources">
-        <div class="matrix-head" :style="gridStyle">
-          <span class="track-head">Track</span>
+      <div class="sources-scroll">
+        <div class="track-strip" :style="gridStyle" aria-hidden="true">
+          <span class="track-meta">Track</span>
+          <span
+            v-for="track in view.tracks"
+            :key="track.position"
+            class="track-mark"
+            :data-dim="!track.wanted || track.filed"
+            :data-focused="scope.kind === 'track' && scope.position === track.position"
+            :title="`${track.position} ${track.title}`"
+          >
+            {{ track.position }}
+          </span>
+        </div>
+
+        <template v-for="candidate in view.candidates" :key="keyOf(candidate)">
           <div
-            v-for="candidate in columns"
-            :key="`${candidate.peer}-${candidate.directory}`"
-            class="source-head"
+            class="source-row"
+            :style="gridStyle"
+            :data-expanded="expandedKey === keyOf(candidate)"
+            :data-below-floor="candidate.belowFloor"
           >
-            <button class="peer" :title="candidate.directory" @click="openFolder(candidate)">
-              <span :class="{ 'burned-peer': candidate.queueBurns > 0 }">{{ candidate.peer }}</span>
-              <span class="tier">{{ tierLabel[candidate.tier] }}</span>
-            </button>
-            <span class="coverage">{{ coverage(candidate) }}/{{ coverageTotal }}</span>
-            <span class="check" :data-tone="sizeCheck(candidate).tone" :title="sizeCheck(candidate).label">
-              {{ checkLabel(candidate) }}
-            </span>
-          </div>
-        </div>
-
-        <div
-          v-for="(track, index) in view.tracks"
-          :key="track.position"
-          class="matrix-row"
-          :style="gridStyle"
-          :data-focused="scope.kind === 'track' && scope.position === track.position"
-          :data-dim="!track.wanted || track.filed"
-        >
-          <span class="track-cell">
-            <span class="position muted">{{ track.position }}</span>
-            <span class="track-title" :title="track.title">{{ track.title }}</span>
-            <span v-if="track.filed" class="muted small">In library</span>
-            <span v-else-if="!track.wanted" class="muted small">Not wanted</span>
-            <span v-else-if="transfers.has(track.position)" class="muted small">Moving</span>
-          </span>
-          <button
-            v-for="candidate in columns"
-            :key="`${track.position}-${candidate.peer}-${candidate.directory}`"
-            class="cell"
-            :class="{
-              'has-file': cellFile(candidate, index) !== null,
-              chosen: chosen(candidate, index),
-              overridden: overridden(track, candidate, index),
-              'below-floor': candidate.belowFloor,
-            }"
-            :disabled="!rowEnabled(track) || cellFile(candidate, index) === null"
-            :aria-label="`${track.position} ${track.title}, from ${candidate.peer}${
-              cellFile(candidate, index) === null
-                ? ': no file'
-                : `: ${fileQuality(cellFile(candidate, index))}, ${
-                    candidate.verified[index] ? 'verified' : 'fuzzy match'
-                  }`
-            }`"
-            @click="choose(track, candidate, index)"
-          >
-            <span class="dot" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div v-if="view.candidates.length > 4 && !showAll" class="more-sources" role="row" :style="gridStyle">
-          <span class="track-cell">
-            <button class="link" @click="showAll = true">
-              Show all {{ view.candidates.length }} sources
-            </button>
-          </span>
-        </div>
-      </div>
-
-      <section v-if="expandedCandidate" class="folder" aria-labelledby="folder-title">
-        <header class="folder-head">
-          <div>
-            <h3 id="folder-title">{{ expandedCandidate.peer }}</h3>
-            <p class="muted small">
-              {{ tierLabel[expandedCandidate.tier] }} · {{ availability(expandedCandidate) }} ·
-              {{ expandedCandidate.directory }}
-            </p>
-          </div>
-          <div class="folder-actions">
-            <UiButton size="sm" variant="plain" :disabled="folderRows.length === 0" @click="toggleAllFiles">
-              {{ allSelected ? "Clear selection" : "Select missing" }}
-            </UiButton>
-            <UiButton
-              size="sm"
-              variant="primary"
-              icon="download"
-              :disabled="folderPicks.length === 0"
-              @click="downloadFolderSelection"
+            <button
+              class="source-toggle"
+              :aria-expanded="expandedKey === keyOf(candidate)"
+              :title="`${candidate.directory} · ${availability(candidate)}`"
+              :aria-label="`${candidate.peer}, ${
+                expandedKey === keyOf(candidate) ? 'hide' : 'show'
+              } its files`"
+              @click="toggleSource(candidate)"
             >
-              Queue {{ folderPicks.length }} selected
-            </UiButton>
-            <UiButton size="sm" @click="downloadWholeSource">Download this source</UiButton>
-            <UiButton size="sm" variant="plain" @click="expanded = null">Hide folder</UiButton>
+              <UiIcon :name="expandedKey === keyOf(candidate) ? 'chevron-down' : 'chevron-right'" />
+              <span class="identity">
+                <span class="peer" :class="{ 'burned-peer': candidate.queueBurns > 0 }">
+                  {{ candidate.peer }}
+                </span>
+                <span class="meta">
+                  {{ tierLabel[candidate.tier] }} · {{ coverage(candidate) }}/{{ wantedTotal }} ·
+                  {{ checkLabel(candidate) }}
+                </span>
+              </span>
+            </button>
+            <button
+              v-for="(track, index) in view.tracks"
+              :key="`${track.position}-${keyOf(candidate)}`"
+              class="cell"
+              :class="{
+                'has-file': cellFile(candidate, index) !== null,
+                chosen: chosen(candidate, index),
+                overridden: overridden(track, candidate, index),
+                'below-floor': candidate.belowFloor,
+                focused: scope.kind === 'track' && scope.position === track.position,
+              }"
+              :disabled="!rowEnabled(track) || cellFile(candidate, index) === null"
+              :aria-label="`${track.position} ${track.title}, from ${candidate.peer}${
+                cellFile(candidate, index) === null
+                  ? ': no file'
+                  : `: ${fileQuality(cellFile(candidate, index))}, ${
+                      candidate.verified[index] ? 'verified' : 'fuzzy match'
+                    }`
+              }`"
+              @click="choose(track, candidate, index)"
+            >
+              <span class="dot" aria-hidden="true" />
+            </button>
           </div>
-        </header>
-        <ul class="files">
-          <li v-for="row in folderRows" :key="row.file.path">
-            <UiCheckbox
-              :model-value="selectedFiles.has(row.file.path)"
-              :label="`Queue ${row.track.position} from this source`"
-              hide-label
-              :disabled="row.track.filed || !row.track.wanted || transfers.has(row.track.position)"
-              @update:model-value="toggleFile(row.file.path)"
-            />
-            <span class="position muted">{{ row.track.position }}</span>
-            <span class="file-name" :title="row.file.path">{{ fileName(row.file.path) }}</span>
-            <span class="muted small">{{ fileQuality(row.file) }}</span>
-            <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
-            <UiPill v-if="row.track.filed" tone="ok">In library</UiPill>
-            <UiPill v-else-if="!expandedCandidate.verified[row.index]" tone="warn">Fuzzy match</UiPill>
-            <UiPill v-else tone="ok">Verified</UiPill>
-          </li>
-        </ul>
-        <p v-if="extras > 0" class="muted small">
-          {{ extras }} {{ extras === 1 ? "other file is" : "other files are" }} not in this tracklist.
-        </p>
-      </section>
+
+          <section
+            v-if="expandedCandidate === candidate"
+            class="folder"
+            :aria-label="`${candidate.peer} files`"
+          >
+            <header class="folder-head">
+              <div class="folder-title">
+                <h3>{{ candidate.peer }}</h3>
+                <p class="muted small">
+                  {{ tierLabel[candidate.tier] }} · {{ availability(candidate) }} · {{ folderRows.length }} of
+                  {{ wantedTotal }} tracks ·
+                  {{ sizeLine(folderBytes(candidate)) }}
+                </p>
+                <p class="muted small directory">{{ candidate.directory }}</p>
+              </div>
+              <div class="folder-actions">
+                <UiButton
+                  v-if="selectedPicks(candidate).length < folderRows.length"
+                  variant="plain"
+                  size="sm"
+                  @click="downloadWholeSource(candidate)"
+                >
+                  Download all
+                </UiButton>
+                <UiButton
+                  variant="primary"
+                  size="sm"
+                  icon="download"
+                  :disabled="selectedPicks(candidate).length === 0"
+                  @click="downloadSelection(candidate)"
+                >
+                  Download {{ selectedPicks(candidate).length }}
+                </UiButton>
+              </div>
+            </header>
+            <ul class="files">
+              <li v-for="row in folderRows" :key="row.file.path">
+                <UiCheckbox
+                  :model-value="selectedFiles.has(row.file.path)"
+                  :label="`Include ${row.track.position} from this source`"
+                  hide-label
+                  @update:model-value="toggleFile(row.file.path)"
+                />
+                <span class="position muted">{{ row.track.position }}</span>
+                <span class="file-name" :title="row.file.path">{{ fileName(row.file.path) }}</span>
+                <span class="muted small">{{ fileQuality(row.file) }}</span>
+                <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
+                <UiPill v-if="row.track.filed" tone="ok">In library</UiPill>
+                <UiPill v-else-if="!candidate.verified[row.index]" tone="warn">Fuzzy match</UiPill>
+                <UiPill v-else tone="ok">Verified</UiPill>
+              </li>
+            </ul>
+            <p v-if="candidate.extras > 0" class="muted small">
+              {{ candidate.extras }}
+              {{ candidate.extras === 1 ? "other file is" : "other files are" }} not in this tracklist.
+            </p>
+          </section>
+        </template>
+      </div>
 
       <footer class="pane-foot">
         <p class="footer-line">{{ footerLine }}</p>
@@ -517,7 +494,6 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   display: flex;
   flex-direction: column;
   width: min(44rem, 100vw);
-  overflow: auto;
   padding: var(--space-xl);
   gap: var(--space-md);
   border-inline-start: var(--border-hairline) solid var(--color-hairline);
@@ -546,97 +522,100 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   font-size: var(--font-size-callout);
 }
 
-.matrix {
-  display: grid;
-  gap: var(--space-2xs);
-  overflow-x: auto;
+.sources-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
-.matrix-head,
-.matrix-row,
-.more-sources {
+/* The track strip stays at the top while the source rows scroll under it. */
+.track-strip {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
   display: grid;
-  grid-template-columns: minmax(9rem, 1fr) repeat(4, 3.5rem);
+  align-items: center;
+  column-gap: var(--space-xs);
+  padding-block: var(--space-2xs);
+  background-color: var(--color-panel);
+}
+
+.track-meta {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.track-mark {
+  width: 100%;
+  overflow: hidden;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.track-mark[data-dim="true"] {
+  opacity: var(--opacity-dimmed);
+}
+
+.track-mark[data-focused="true"] {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* One source per row: many sources are a list, not more columns. */
+.source-row {
+  display: grid;
+  align-items: center;
+  column-gap: var(--space-xs);
+  min-height: var(--size-row);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
+}
+
+.source-row[data-expanded="true"] {
+  background-color: var(--color-panel-2);
+}
+
+.source-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-xs);
-}
-
-.source-head {
-  display: grid;
-  gap: var(--space-2xs);
-  justify-items: center;
-  width: 100%;
   min-width: 0;
-  overflow: hidden;
-  text-align: center;
-}
-
-.peer {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-  max-width: 100%;
-  padding: 0;
+  padding: var(--space-2xs) 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
+  text-align: start;
   cursor: pointer;
 }
 
-.peer span:first-child {
+.identity {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.peer {
   overflow: hidden;
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.tier,
-.coverage,
-.check {
-  width: 100%;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.check[data-tone="ok"] {
-  color: var(--color-ok);
-}
-
-.check[data-tone="bad"] {
-  color: var(--color-bad);
 }
 
 .burned-peer {
   color: var(--color-warn);
 }
 
-.matrix-row {
-  min-height: var(--size-row);
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.matrix-row[data-dim="true"] {
-  opacity: var(--opacity-dimmed);
-}
-
-.matrix-row[data-focused="true"] {
-  background-color: var(--color-panel-2);
-}
-
-.track-cell {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.track-title {
+.meta {
   overflow: hidden;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -645,12 +624,11 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   display: grid;
   justify-self: center;
   place-items: center;
-  gap: 0;
-  width: var(--size-control-md);
-  height: var(--size-control-md);
+  width: 1.25rem;
+  height: 1.25rem;
   padding: 0;
   border: var(--border-hairline) solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: none;
   cursor: pointer;
 }
@@ -660,9 +638,21 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   opacity: var(--opacity-dimmed);
 }
 
+.cell.focused {
+  background-color: var(--color-panel-3);
+}
+
+.chosen {
+  border-color: var(--color-accent);
+}
+
+.overridden {
+  background-color: var(--color-accent-soft);
+}
+
 .dot {
-  width: 0.6rem;
-  height: 0.6rem;
+  width: 0.55rem;
+  height: 0.55rem;
   border-radius: var(--radius-pill);
   border: var(--border-hairline) solid var(--color-hairline-strong);
 }
@@ -677,30 +667,11 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   background-color: transparent;
 }
 
-.chosen {
-  border-color: var(--color-accent);
-}
-
-.overridden {
-  background-color: var(--color-accent-soft);
-}
-
-.more-sources {
-  padding-block: var(--space-xs);
-}
-
-.link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-link);
-  font: inherit;
-  cursor: pointer;
-}
-
+/* A source's folder: the same files, ticked, under the row that owns them. */
 .folder {
   display: grid;
   gap: var(--space-sm);
+  margin-block: var(--space-xs) var(--space-md);
   padding: var(--space-md);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
@@ -714,16 +685,34 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
   gap: var(--space-md);
 }
 
-.folder-head h3 {
+.folder-title {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.folder-title h3 {
   margin: 0;
   font-size: var(--font-size-title-3);
   line-height: var(--line-height-title-3);
 }
 
+.folder-title p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory {
+  color: var(--color-fg-3);
+}
+
 .folder-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
 }
 
 .files {
@@ -750,16 +739,12 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 }
 
 .pane-foot {
-  position: sticky;
-  inset-block-end: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-md);
-  margin-block-start: auto;
   padding-block-start: var(--space-md);
   border-block-start: var(--border-hairline) solid var(--color-hairline);
-  background-color: var(--color-panel);
 }
 
 .foot-actions {

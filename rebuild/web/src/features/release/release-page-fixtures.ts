@@ -188,6 +188,22 @@ export const folderView: ReleaseView = {
   },
 };
 
+/** Eight sources, for the transposed matrix's many-sources case. */
+export const manySourcesView: ReleaseView = {
+  ...view,
+  candidates: Array.from({ length: 8 }, (_, index) =>
+    candidate({
+      peer: `peer-${String(index + 1)}`,
+      directory: `Music\\Peer ${String(index + 1)}\\Tender Buttons`,
+      covers: [false, true, false],
+      files: 1,
+      tracks: [null, sourceFile({ path: `Music\\Peer ${String(index + 1)}\\02 Corporeal.flac` }), null],
+      verified: [false, true, false],
+    }),
+  ),
+  plan: { picks: [a2Pick], leftOut: [], totalBytes: 20_000_000 },
+};
+
 /**
  * Each track row's cells by their column class, so adding a column (the gap checkbox) does not silently shift
  * every assertion.
@@ -207,26 +223,22 @@ export const openSources = async () => {
   return screen.findByRole("complementary", { name: "Sources" });
 };
 
-/** The pane's matrix: one column per source, one row per track. */
-const matrixOf = (pane: HTMLElement) => {
-  const found = pane.querySelector<HTMLElement>('[aria-label="Tracks and sources"]');
+/** The scrolling area that holds the sticky track strip and every source row. */
+export const sourcesScroll = (pane: HTMLElement) => {
+  const found = pane.querySelector<HTMLElement>(".sources-scroll");
   if (!found) {
-    throw new Error("the sources pane has no tracks-and-sources matrix");
+    throw new Error("the sources pane has no scrolling matrix");
   }
   return found;
 };
 
-/** One column per source: the peer button plus its coverage and size-check pill. */
-export const sourceColumns = (pane: HTMLElement) =>
-  [...matrixOf(pane).querySelectorAll<HTMLButtonElement>("button[title]")].flatMap((button) => {
-    const column = button.parentElement;
-    return column ? [column] : [];
-  });
+/** One row per source, in acquisition-rank order. */
+export const sourceRows = (pane: HTMLElement) => [...pane.querySelectorAll<HTMLElement>(".source-row")];
 
-export const header = (pane: HTMLElement, index: number) => {
-  const found = sourceColumns(pane)[index];
+export const sourceRow = (pane: HTMLElement, index: number) => {
+  const found = sourceRows(pane)[index];
   if (!found) {
-    throw new Error(`the sources matrix has no source column ${String(index)}`);
+    throw new Error(`the sources pane has no source row ${String(index)}`);
   }
   return found;
 };

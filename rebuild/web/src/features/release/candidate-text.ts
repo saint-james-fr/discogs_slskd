@@ -82,25 +82,6 @@ const whenLine = (at: number, now: number = Date.now()): string => {
   return `in ${String(Math.round(hours / 24))} days`;
 };
 
-/** The S2 size check, said as what it found. */
-export const sizeCheck = (candidate: CandidateDto): Pill => {
-  switch (candidate.check) {
-    case "clean":
-      return { label: "Sizes fit", tone: "ok" };
-    case "unverified":
-      return { label: "Sizes not checked", tone: "neutral" };
-    case "suspect":
-      return {
-        label: `${String(candidate.flaggedFiles)} ${candidate.flaggedFiles === 1 ? "file looks" : "files look"} transcoded`,
-        tone: "bad",
-      };
-    default: {
-      const unhandled: never = candidate.check;
-      return unhandled;
-    }
-  }
-};
-
 /** What the peer said about serving it: a free slot now, or a queue; and its speed. */
 export const availability = (candidate: CandidateDto) => {
   const slot = candidate.freeSlot ? "Free slot" : `${String(candidate.queueLength)} in queue`;
