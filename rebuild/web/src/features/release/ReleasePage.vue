@@ -4,7 +4,8 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { lastListLink } from "@/app/list-memory";
-import { engineStatusQuery, releaseKeys } from "@/app/queries";
+import { engineStatusQuery, releaseKeys, useQualityBands } from "@/app/queries";
+import { tierOfFile } from "@/shared/quality-tier";
 import {
   commands,
   errorMessage,
@@ -15,19 +16,22 @@ import {
 } from "@/shared/ipc";
 import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
-import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import type { IconName } from "@/shared/ui/icons";
-import UiPill from "@/shared/ui/UiPill.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
+import { fileQuality } from "./file-quality";
 import HistorySection from "./HistorySection.vue";
-import ReleaseCoverage from "./ReleaseCoverage.vue";
+import ReleaseHero from "./ReleaseHero.vue";
+import ReleaseMetrics from "./ReleaseMetrics.vue";
+import ReleaseSourcesPanel from "./ReleaseSourcesPanel.vue";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
 import { primaryAction } from "./release-action";
+import { coverageSummary } from "./coverage-text";
 import { belowFloorPicks } from "./take-anyway";
 
 const { releaseId } = defineProps<{ releaseId: number }>();
@@ -230,7 +234,124 @@ const runPrimary = () => {
   }
 };
 
-const menuOpen = ref(false);
+/**
+ * The card's rows: every action the release can take, in the order a person reaches for them. The primary verb is
+ * beside the tracklist instead, because that is the work it acts on; this card is the rest of them, visible rather
+ * than folded into a menu.
+ */
+type ReleaseAction = {
+  key: string;
+  label: string;
+  icon: IconName;
+  danger?: boolean;
+  run: () => void;
+};
+
+const actions = computed((): ReleaseAction[] => {
+  const current = view.value;
+  if (!current) {
+    return [];
+  }
+  const list: ReleaseAction[] = [];
+  const missing = current.tracks.filter((track) => track.wanted && !track.filed).length;
+  if (!hunting.value && !skipped.value && missing > 0) {
+    list.push({
+      key: "hunt",
+      label: "Hunt",
+      icon: "crosshair",
+      run: () => {
+        hunt.mutate();
+      },
+    });
+  }
+  if (hunting.value && missing > 0) {
+    list.push({
+      key: "hunt-missing",
+      label: "Hunt missing now",
+      icon: "crosshair",
+      run: () => {
+        huntMissing.mutate();
+      },
+    });
+    list.push({
+      key: "stop",
+      label: "Stop hunting",
+      icon: "minus-circle",
+      run: () => {
+        stopHunt.mutate();
+      },
+    });
+  }
+  if (!skipped.value) {
+    list.push({
+      key: "skip",
+      label: "Skip",
+      icon: "x",
+      run: () => {
+        skip.mutate();
+      },
+    });
+  }
+  if (current.activeTransfers.length > 0) {
+    list.push({
+      key: "cancel",
+      label: "Cancel downloads",
+      icon: "x-circle",
+      run: () => {
+        cancel.mutate();
+      },
+    });
+  }
+  if (belowFloorCount.value > 0) {
+    list.push({ key: "anyway", label: "Take anyway", icon: "download", run: takeAllAnyway });
+  }
+  if (current.tracks.some((track) => track.filed)) {
+    list.push({ key: "check", label: "Check files", icon: "check", run: checkFiles });
+  }
+  if (current.release.scope === "other") {
+    list.push({
+      key: "repick",
+      label: current.discogsUrl ? "Not the release you meant?" : "Enrich with Discogs",
+      icon: "search",
+      run: openPicker,
+    });
+  }
+  const url = current.discogsUrl;
+  if (url) {
+    list.push({
+      key: "discogs",
+      label: "Open on Discogs",
+      icon: "link",
+      run: () => {
+        void openOnDiscogs(url);
+      },
+    });
+  }
+  list.push({
+    key: "remove",
+    label: "Remove from the app",
+    icon: "x-circle",
+    danger: true,
+    run: confirmRemove,
+  });
+  // The verb beside the tracklist is not repeated in the card: one action, one place.
+  const onPrimary: Record<string, string> = {
+    hunt: "hunt",
+    "hunt-missing": "hunt-missing",
+    "take-anyway": "anyway",
+    cancel: "cancel",
+  };
+  const taken = onPrimary[primary.value.kind];
+  return list.filter((action) => action.key !== taken);
+});
+
+const quick = computed(() => actions.value.find((action) => action.key === "hunt-missing"));
+const menuActions = computed(() => actions.value.filter((action) => action.key !== quick.value?.key));
+
+/** Hunt one track now, from the no-source warning. */
+const huntPosition = useMutation({
+  mutationFn: (position: string) => commands.searchTrackNow(releaseId, position),
+});
 
 /** A running or waiting search is the page's current work: it sits beside the action it will feed. */
 const activityLine = computed(() => {
@@ -258,25 +379,62 @@ const activityLine = computed(() => {
   }
 });
 
-/** The last search, anchored in the sources card: when it ran and what it asked for. History has the counts. */
-const lastSearchMeta = computed(() => {
+/** The release as the record describes it: year, label · catalog, format, genres · styles. */
+const heroMeta = computed(() => {
+  const field = (term: string) => details.value.find((detail) => detail.term === term)?.value;
+  const catalogue = [field("Label"), field("Catalog number")].filter(Boolean).join(" · ");
+  const mood = [field("Genres"), field("Styles")].filter(Boolean).join(" · ");
+  return [field("Year"), catalogue, field("Format"), mood].filter((line): line is string => Boolean(line));
+});
+
+const { tierOrder } = useQualityBands();
+
+/** The best file the plan can take: the first pick in the user's own tier order. */
+const bestQuality = computed(() => {
+  const picks = view.value?.plan.picks ?? [];
+  const best = [...picks]
+    .map((pick) => ({ file: pick.file, tier: tierOfFile(pick.file) }))
+    .sort((left, right) => tierOrder.value.indexOf(left.tier) - tierOrder.value.indexOf(right.tier))[0];
+  return best ? fileQuality(best.file) : "—";
+});
+
+const summary = computed(() => {
+  const current = view.value;
+  return current
+    ? coverageSummary({
+        release: current.release,
+        tracks: current.tracks,
+        candidates: current.candidates,
+        plan: current.plan,
+      })
+    : undefined;
+});
+
+/** The wanted tracks no source holds: the page's one warning, and the row it names. */
+const noSource = computed(() => summary.value?.missing ?? []);
+const noSourceTitle = computed(() => {
+  const position = noSource.value[0];
+  return view.value?.tracks.find((track) => track.position === position)?.title;
+});
+
+const lastWhen = computed(() => {
+  const at = view.value?.lastSearch?.at;
+  return at === null || at === undefined
+    ? undefined
+    : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+});
+
+const lastWhat = computed(() => {
   const search = view.value?.lastSearch;
   if (!search) {
     return undefined;
   }
-  const when = new Date(search.at ?? Date.now()).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
+  const time = new Date(search.at ?? Date.now()).toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
   });
-  return `Last search ${when} · “${search.query}”`;
+  return `${time} · “${search.query}”`;
 });
-
-/** What the actions panel says when one action would not fit: a sentence, not an empty card. */
-const noPrimaryLine = computed(() =>
-  view.value?.release.status === "no_tracks" ? "No tracklist to hunt yet." : "Nothing left to download.",
-);
 
 const backToLibrary = () => {
   if (typeof router.options.history.state.back === "string") {
@@ -444,9 +602,10 @@ const errors = computed(() =>
         >Back to Library</UiButton
       >
     </div>
-    <div v-if="release.isPending.value" class="sheet">
-      <div class="card"><UiSkeleton shape="row" :lines="3" /></div>
-      <div class="card"><UiSkeleton shape="row" :lines="1" /></div>
+    <div v-if="release.isPending.value" class="pending">
+      <UiSkeleton shape="row" :lines="3" />
+      <UiSkeleton shape="row" :lines="2" />
+      <UiSkeleton shape="row" :lines="4" />
     </div>
     <UiEmptyState
       v-else-if="release.isError.value && !view"
@@ -462,189 +621,56 @@ const errors = computed(() =>
       body="It may have been removed since this page was opened."
     />
     <template v-else>
-      <div class="sheet">
-        <article class="card identity" aria-labelledby="release-title">
-          <div class="identity-head">
-            <UiCover
-              :url="view.coverUrl ?? view.release.thumbUrl"
-              size="lg"
-              :alt="`Cover of ${view.release.title}`"
-            />
-            <div class="identity-text">
-              <h1 id="release-title" class="title">{{ view.release.title }}</h1>
-              <UiPill :tone="pageState.tone">{{ pageState.label }}</UiPill>
-            </div>
-          </div>
-          <div class="facts-col">
-            <p class="artist">{{ view.release.artist }}</p>
-            <dl v-if="details.length > 0" class="facts">
-              <template v-for="detail in details" :key="detail.term">
-                <dt>{{ detail.term }}</dt>
-                <dd>{{ detail.value }}</dd>
-              </template>
-            </dl>
-          </div>
-        </article>
-
-        <aside class="card actions" aria-label="Actions">
-          <UiButton
-            v-if="primary.kind !== 'none'"
-            class="primary"
-            variant="primary"
-            :icon="primaryIcon"
-            :busy="primaryBusy"
-            @click="runPrimary"
-          >
-            {{ primary.label }}
-          </UiButton>
-          <p v-else class="quiet">{{ noPrimaryLine }}</p>
-          <div class="more" @keydown.esc="menuOpen = false">
-            <UiButton
-              variant="plain"
-              icon="chevron-down"
-              :aria-expanded="menuOpen"
-              @click="menuOpen = !menuOpen"
-            >
-              More
-            </UiButton>
-            <div v-if="menuOpen" class="menu-scrim" @click="menuOpen = false" />
-            <div v-if="menuOpen" class="menu">
-              <UiButton
-                v-if="!hunting && !skipped"
-                variant="plain"
-                size="sm"
-                icon="crosshair"
-                @click="
-                  hunt.mutate();
-                  menuOpen = false;
-                "
-              >
-                Hunt
-              </UiButton>
-              <UiButton
-                v-if="hunting"
-                variant="plain"
-                size="sm"
-                icon="crosshair"
-                @click="
-                  huntMissing.mutate();
-                  menuOpen = false;
-                "
-              >
-                Hunt missing now
-              </UiButton>
-              <UiButton
-                v-if="hunting"
-                variant="plain"
-                size="sm"
-                @click="
-                  stopHunt.mutate();
-                  menuOpen = false;
-                "
-              >
-                Stop hunting
-              </UiButton>
-              <UiButton
-                v-if="!skipped"
-                variant="plain"
-                size="sm"
-                @click="
-                  skip.mutate();
-                  menuOpen = false;
-                "
-              >
-                Skip
-              </UiButton>
-              <UiButton
-                v-if="view.activeTransfers.length > 0"
-                variant="plain"
-                size="sm"
-                icon="x-circle"
-                @click="
-                  cancel.mutate();
-                  menuOpen = false;
-                "
-              >
-                Cancel downloads
-              </UiButton>
-              <UiButton
-                v-if="belowFloorCount > 0"
-                variant="plain"
-                size="sm"
-                @click="
-                  takeAllAnyway();
-                  menuOpen = false;
-                "
-              >
-                Take anyway
-              </UiButton>
-              <UiButton
-                v-if="view.tracks.some((track) => track.filed)"
-                variant="plain"
-                size="sm"
-                @click="
-                  checkFiles();
-                  menuOpen = false;
-                "
-              >
-                Check files
-              </UiButton>
-              <UiButton
-                v-if="view.release.scope === 'other'"
-                variant="plain"
-                size="sm"
-                icon="search"
-                @click="
-                  openPicker();
-                  menuOpen = false;
-                "
-              >
-                {{ view.discogsUrl ? "Not the release you meant?" : "Enrich with Discogs" }}
-              </UiButton>
-              <UiButton
-                v-if="view.discogsUrl"
-                variant="plain"
-                size="sm"
-                icon="link"
-                @click="
-                  openOnDiscogs(view.discogsUrl);
-                  menuOpen = false;
-                "
-              >
-                Open on Discogs
-              </UiButton>
-              <UiButton
-                variant="danger"
-                size="sm"
-                icon="x-circle"
-                @click="
-                  confirmRemove();
-                  menuOpen = false;
-                "
-              >
-                Remove from the app
-              </UiButton>
-            </div>
-          </div>
-          <p v-if="activityLine" class="activity">
-            <span class="activity-dot" aria-hidden="true" />
-            {{ activityLine }}
-          </p>
-          <p v-for="message in errors" :key="message" class="error" role="alert">{{ message }}</p>
-        </aside>
-      </div>
-
-      <ReleaseCoverage
-        v-if="
-          view.tracks.length > 0 && (view.candidates.length > 0 || view.tracks.some((track) => track.wanted))
-        "
-        :release="view.release"
-        :tracks="view.tracks"
-        :candidates="view.candidates"
-        :plan="view.plan"
-        :meta="lastSearchMeta"
-        @open="openReleaseSources"
+      <ReleaseHero
+        :view="view"
+        :state="pageState"
+        :meta="heroMeta"
+        :primary="primary"
+        :primary-icon="primaryIcon"
+        :primary-busy="primaryBusy"
+        :quick="quick"
+        :menu="menuActions"
+        @primary="runPrimary"
       />
+      <p v-if="activityLine" class="status-line">
+        <span class="status-dot" aria-hidden="true" />
+        {{ activityLine }}
+      </p>
+      <p v-for="message in errors" :key="message" class="error" role="alert">{{ message }}</p>
+
+      <ReleaseMetrics
+        :covered="summary?.covered ?? 0"
+        :total="summary?.total ?? 0"
+        :sources="view.candidates.length"
+        :best-quality="bestQuality"
+        :last-when="lastWhen"
+        :last-what="lastWhat"
+      />
+
+      <div v-if="noSource.length > 0" class="alert" role="status">
+        <UiIcon class="alert-icon" name="alert" size="sm" aria-hidden="true" />
+        <div class="alert-text">
+          <p class="alert-title">
+            {{
+              noSource.length === 1
+                ? "One track has no source"
+                : `${String(noSource.length)} tracks have no source`
+            }}
+          </p>
+          <p class="alert-body">“{{ noSourceTitle }}” wasn't found on any source yet.</p>
+        </div>
+        <div class="alert-actions">
+          <UiButton
+            size="sm"
+            icon="search"
+            :busy="huntPosition.isPending.value"
+            @click="huntPosition.mutate(noSource[0] ?? '')"
+          >
+            Hunt {{ noSource[0] }}
+          </UiButton>
+          <UiButton v-if="!skipped" variant="plain" size="sm" @click="skip.mutate()"> Skip release </UiButton>
+        </div>
+      </div>
 
       <div v-if="picking" class="repick" aria-labelledby="repick-title">
         <h2 id="repick-title">
@@ -723,11 +749,34 @@ const errors = computed(() =>
         @open-sources="openTrackSources"
       />
 
-      <HistorySection
-        v-if="view.timeline.length > 0 || view.failures.length > 0"
-        :timeline="view.timeline"
-        :failures="view.failures"
-      />
+      <div class="panels">
+        <ReleaseSourcesPanel
+          :candidates="view.candidates"
+          :tracks="view.tracks"
+          :missing="noSource"
+          @open="openReleaseSources"
+        />
+        <HistorySection
+          v-if="view.timeline.length > 0 || view.failures.length > 0"
+          :timeline="view.timeline"
+          :failures="view.failures"
+        />
+      </div>
+
+      <footer class="page-foot">
+        <UiButton
+          v-if="view.discogsUrl"
+          variant="plain"
+          size="sm"
+          icon="link"
+          @click="openOnDiscogs(view.discogsUrl)"
+        >
+          Open on Discogs
+        </UiButton>
+        <UiButton variant="danger" size="sm" icon="x-circle" @click="confirmRemove">
+          Remove from the library
+        </UiButton>
+      </footer>
 
       <!-- Keyed by release: the pane's exclusions and overrides are working state for one release, and a route
            change keeps this component alive, so unkeyed they would follow the user to the next release's A2. -->
@@ -747,107 +796,11 @@ const errors = computed(() =>
 <style scoped>
 .release {
   display: grid;
-  max-inline-size: 76rem;
   gap: var(--space-xl);
 }
 
-/* The identity card and the actions share the top row: half the page each, and the rest of the page below. */
-.sheet {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-lg);
-}
-
-.card {
-  display: grid;
-  gap: var(--space-md);
-  min-width: 0;
-  padding: var(--space-lg);
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
-}
-
-/* Image and title on the left, artist through styles on the right. */
-.identity {
-  grid-template-columns: minmax(0, 1fr) minmax(19rem, 0.9fr);
-  align-items: center;
-  column-gap: var(--space-2xl);
-}
-
-.identity-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.identity-text {
-  display: grid;
-  gap: var(--space-xs);
-  justify-items: start;
-  min-width: 0;
-}
-
-.title {
-  margin: 0;
-  font-size: var(--font-size-title-1);
-  line-height: var(--line-height-title-1);
-  font-weight: var(--font-weight-semibold);
-  overflow-wrap: anywhere;
-}
-
-.facts-col {
-  display: grid;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.artist {
-  margin: 0;
-  font-size: var(--font-size-title-2);
-  line-height: var(--line-height-title-2);
-  font-weight: var(--font-weight-medium);
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-content: start;
-  gap: var(--space-2xs) var(--space-xl);
-  margin: 0;
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-}
-
-.facts dt {
-  color: var(--color-fg-2);
-}
-
-.facts dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.actions .primary {
-  width: 100%;
-}
-
-.quiet {
-  margin: 0;
-  font-size: var(--font-size-body);
-  color: var(--color-fg-2);
-}
-
-.activity {
+/* The page's status lines sit under the hero, inside its rhythm rather than floating over the page. */
+.status-line {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -856,10 +809,10 @@ const errors = computed(() =>
   color: var(--color-fg-2);
 }
 
-.activity-dot {
+.status-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  inline-size: 6px;
+  block-size: 6px;
   border-radius: var(--radius-pill);
   background-color: var(--color-accent);
 }
@@ -870,52 +823,73 @@ const errors = computed(() =>
   color: var(--color-bad);
 }
 
-/* One column when half a page each would be too narrow for the facts. */
-@media (width <= 1100px) {
-  .sheet,
-  .identity {
+/* The one warning the page raises: a track no source holds, and the two things to do about it. */
+.alert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border: var(--border-hairline) solid var(--color-warn-line);
+  border-radius: var(--radius-md);
+  background-color: var(--color-warn-soft);
+  color: var(--color-warn);
+}
+
+.alert-icon {
+  flex: none;
+}
+
+.alert-text {
+  display: grid;
+  gap: var(--space-2xs);
+  flex: 1;
+  min-width: 0;
+}
+
+.alert-title {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+}
+
+.alert-body {
+  margin: 0;
+  font-size: var(--font-size-callout);
+}
+
+.alert-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-sm);
+}
+
+/* Sources and activity answer the same question side by side. */
+.panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-lg);
+}
+
+@media (width <= 900px) {
+  .panels {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The one destructive action, kept away from the ones a person reaches for. */
+.page-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: var(--space-sm);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
 .back {
   display: flex;
   padding-block-start: var(--space-md);
-}
-
-/* The secondary actions sit in a menu under one button: the header has one action, not nine. */
-.more {
-  position: relative;
-}
-
-/* The menu row is as wide as its button, not the card. */
-.actions .more {
-  align-self: start;
-}
-
-.menu-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
-}
-
-.menu {
-  position: absolute;
-  z-index: calc(var(--z-overlay) + 1);
-  inset-block-start: calc(100% + var(--space-xs));
-  inset-inline-end: 0;
-  display: grid;
-  min-width: 14rem;
-  padding: var(--space-2xs);
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
-  box-shadow: var(--shadow-overlay);
-}
-
-.menu :deep(button) {
-  justify-content: flex-start;
-  width: 100%;
 }
 
 .repick {

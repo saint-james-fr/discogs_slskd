@@ -38,7 +38,7 @@ it("says why the browser did not open", async () => {
   expect((await screen.findByRole("alert")).textContent).toContain("no default browser");
 });
 
-it("hunts the release and leaves stopping to the decision lanes", async () => {
+it("hunts the release and leaves stopping to the actions card", async () => {
   let current = view;
   const calls: string[] = [];
   mockApp({
@@ -69,7 +69,7 @@ it("hunts the release and leaves stopping to the decision lanes", async () => {
   await waitFor(() => {
     expect(calls).toEqual(["hunt 7"]);
   });
-  // Stopping is a lane decision, so it lives in More while a hunt is running.
+  // Stopping is a lane decision, so the card lists it while a hunt is running.
   const menu = await openMenu();
   expect(within(menu).getByRole("button", { name: "Stop hunting" })).toBeTruthy();
   expect(within(menu).queryByRole("button", { name: "Hunt" })).toBeNull();
@@ -111,7 +111,7 @@ it("unskips a skipped release and hunts it", async () => {
   expect(calls).toEqual(["unskip"]);
 });
 
-it("forces every missing track's search from the release header", async () => {
+it("forces every missing track's search from the tracklist header", async () => {
   const calls: string[] = [];
   mockApp({
     getSettings: () => onboarded,
@@ -164,10 +164,11 @@ it("offers to cancel while a download runs, and only then", async () => {
   };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
-  // It becomes the primary action, and the menu offers it too.
-  expect(await screen.findByRole("button", { name: "Cancel downloads" })).toBeTruthy();
+  // It becomes the primary action beside the tracklist; the card does not repeat it.
+  const cancelButton = await screen.findByRole("button", { name: "Cancel downloads" });
   const menu = await openMenu();
-  await userEvent.click(within(menu).getByRole("button", { name: "Cancel downloads" }));
+  expect(within(menu).queryByRole("button", { name: "Cancel downloads" })).toBeNull();
+  await userEvent.click(cancelButton);
   expect(cancelTransfers).toHaveBeenCalledWith({ releaseId: 7 });
 });
 

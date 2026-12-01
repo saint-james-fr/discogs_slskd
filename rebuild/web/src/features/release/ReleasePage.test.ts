@@ -13,15 +13,14 @@ it("shows the catalog entry and the tracklist with each track's state", async ()
   await renderApp("/release/7");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
-  expect(screen.getByText("Warp Records")).toBeTruthy();
-  expect(screen.getByText("WARP 123")).toBeTruthy();
+  const meta = screen.getByRole("list", { name: "Release details" });
+  expect(meta.textContent).toContain("Warp Records · WARP 123");
+  expect(meta.textContent).toContain("2005");
   const tracklist = screen.getByRole("list", { name: "Tracklist" });
-  expect(
-    trackCells(tracklist).map((row) => [row.position, row.title, row.quality, row.source, row.state]),
-  ).toEqual([
-    ["A1", "Michael A Grammar", "—", "In library", "In library"],
-    ["A2", "Corporeal", "FLAC 16/44", "vinyl-keeper", "Not in library"],
-    ["B1", "Interlude", "—", "—", "Not wanted"],
+  expect(trackCells(tracklist).map((row) => [row.position, row.title, row.quality, row.state])).toEqual([
+    ["A1", "Michael A Grammar", "—", "In library"],
+    ["A2", "Corporeal", "FLAC 16/44", "Not in library"],
+    ["B1", "Interlude", "—", "Not wanted"],
   ]);
 });
 
@@ -69,8 +68,7 @@ it("shows the cover art, and a placeholder when Discogs has none", async () => {
   const plain = await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  const header =
-    plain.router.currentRoute.value.name === "release" ? document.querySelector(".identity") : null;
+  const header = plain.router.currentRoute.value.name === "release" ? document.querySelector(".hero") : null;
   expect(header?.querySelector(".placeholder")).toBeTruthy();
   expect(header?.querySelector("img")).toBeNull();
 });
@@ -81,7 +79,7 @@ it("draws the release's own cover in the header when there is one", async () => 
   await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  const header = document.querySelector(".identity");
+  const header = document.querySelector(".hero");
   const image = header?.querySelector("img");
   expect(image?.getAttribute("src")).toBe("https://img.discogs.com/cover.jpg");
   expect(image?.getAttribute("alt")).toBe("Cover of Tender Buttons");
@@ -228,14 +226,14 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
   });
   await renderApp("/release/7");
 
-  // The history is collapsed until asked for; the summary says how many rows are inside.
-  await userEvent.click(await screen.findByText(/History/));
-  const timeline = await screen.findByRole("list", { name: "History" });
+  // The card shows the recent past, newest first; the rest is one click away.
+  const timeline = await screen.findByRole("list", { name: "Activity" });
   const rows = within(timeline).getAllByRole("listitem");
   expect(rows).toHaveLength(2);
-  expect(rows[0]?.textContent).toContain("hunting");
-  expect(rows[1]?.textContent).toContain("4 attempts");
-  expect(rows[1]?.textContent).toContain('searched "broadcast", 2 found');
+  expect(rows[0]?.textContent).toContain("4 attempts");
+  expect(rows[0]?.textContent).toContain('searched "broadcast", 2 found');
+  expect(rows[1]?.textContent).toContain("hunting");
+  expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
 });
 
 it("keeps a failed track's reason on the release after the Jobs list is cleared", async () => {

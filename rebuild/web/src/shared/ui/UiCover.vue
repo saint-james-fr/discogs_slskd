@@ -19,7 +19,7 @@ const {
   /** Empty for a row, where the title beside it already says which release this is. */
   alt?: string;
   /** `sm` is the compact row: the art shrinks with the row instead of overflowing into the one below. */
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
 }>();
 
 /** A 404 from Discogs is common enough to be normal: the release simply has no artwork. */
@@ -41,7 +41,7 @@ const usable = () => url != null && url !== "" && !broken.value;
   <span class="cover" :data-size="size">
     <img v-if="usable()" :src="url ?? ''" :alt="alt" loading="lazy" decoding="async" @error="broken = true" />
     <span v-else class="placeholder" :aria-hidden="alt === '' ? 'true' : undefined">
-      <UiIcon name="album" :size="size === 'lg' ? 'lg' : 'md'" />
+      <UiIcon name="album" :size="size === 'lg' || size === 'xl' ? 'lg' : 'md'" />
     </span>
   </span>
 </template>
@@ -68,6 +68,11 @@ const usable = () => url != null && url !== "" && !broken.value;
 .cover[data-size="lg"] {
   width: var(--size-cover-lg);
   height: var(--size-cover-lg);
+}
+
+.cover[data-size="xl"] {
+  width: var(--size-cover-xl);
+  height: var(--size-cover-xl);
 }
 
 img {

@@ -46,7 +46,7 @@ it("opens one track's sources and downloads just that track", async () => {
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Sources for A2" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Sources and quality for A2" }));
   const pane = await screen.findByRole("complementary", { name: "Sources" });
   const focusedMark = pane.querySelector('.track-mark[data-focused="true"]');
   expect(focusedMark?.getAttribute("title")).toBe("A2 Corporeal");
@@ -136,8 +136,8 @@ it("lists candidates best first, with what each holds and why one ranks low", as
   expect(screen.queryByRole("table", { name: "All sources" })).toBeNull();
   expect(within(pane).queryAllByRole("columnheader")).toHaveLength(0);
 
-  // The search is anchored in the sources card: when it ran, and what it asked for.
-  expect(screen.getByText(/Last search .+ · “broadcast tender buttons”/)).toBeTruthy();
+  // The last search is a metric: when it ran, and what it asked for.
+  expect(screen.getByText(/· “broadcast tender buttons”/)).toBeTruthy();
   const tracks = screen.getByRole("list", { name: "Tracklist" });
   expect(trackCells(tracks).map((track) => track.state)).toEqual([
     "In library",

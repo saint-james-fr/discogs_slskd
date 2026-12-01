@@ -87,35 +87,6 @@ const qualityBadge = (track: TrackRow) => {
 
 const unverified = (track: TrackRow) => picks.value.get(track.position)?.verified === false;
 
-const source = (track: TrackRow) => {
-  if (track.filed) {
-    return "In library";
-  }
-  if (!track.wanted) {
-    return "—";
-  }
-  const transfer = transfers.value.get(track.position);
-  if (transfer) {
-    return transfer.peer;
-  }
-  return picks.value.get(track.position)?.peer ?? "—";
-};
-
-/** Other peers that also hold this track; a `+2` is the hint that a choice exists. */
-const others = (track: TrackRow) => {
-  if (track.filed || !track.wanted) {
-    return 0;
-  }
-  const index = rowIndex(track.position);
-  const peers = new Set(
-    view.candidates
-      .filter((candidate) => (candidate.tracks[index] ?? null) !== null)
-      .map((candidate) => candidate.peer),
-  );
-  peers.delete(source(track));
-  return peers.size;
-};
-
 const hasSources = (index: number) =>
   view.candidates.some((candidate) => (candidate.tracks[index] ?? null) !== null);
 
@@ -177,7 +148,10 @@ const duration = (track: TrackRow) => {
 
 <template>
   <section class="tracklist" aria-labelledby="tracklist-title">
-    <h2 id="tracklist-title">Tracklist</h2>
+    <header class="tracklist-head-row">
+      <h2 id="tracklist-title">Tracklist</h2>
+      <span class="count">{{ view.tracks.length }} tracks</span>
+    </header>
     <p v-if="view.tracks.length === 0">
       {{
         view.release.status === "no_tracks"
@@ -191,7 +165,6 @@ const duration = (track: TrackRow) => {
           <span class="position">#</span>
           <span class="title">Track</span>
           <span class="quality">Quality</span>
-          <span class="source">Source</span>
           <span class="state">State</span>
           <span class="row-actions" />
         </div>
@@ -233,16 +206,6 @@ const duration = (track: TrackRow) => {
               />
               <span v-else class="quality muted small">—</span>
             </template>
-            <button
-              v-if="hasSources(index) && !track.filed && track.wanted"
-              class="source cell-button"
-              :aria-label="`Sources for ${track.position}`"
-              @click="openSources(track, index)"
-            >
-              {{ source(track) }}
-              <span v-if="others(track) > 0" class="others muted">+{{ String(others(track)) }}</span>
-            </button>
-            <span v-else class="source muted small">{{ source(track) }}</span>
             <span class="state" :title="trackState(track, availability(track), view.activeTransfers).label">
               <UiPill :tone="trackState(track, availability(track), view.activeTransfers).tone">
                 {{ trackState(track, availability(track), view.activeTransfers).label }}
@@ -286,6 +249,19 @@ const duration = (track: TrackRow) => {
 </template>
 
 <style scoped>
+.tracklist-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-block-end: var(--space-sm);
+}
+
+.count {
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+}
+
 .tracklist {
   display: grid;
   gap: var(--space-md);
@@ -301,7 +277,7 @@ h2 {
 .tracklist-head,
 .rows li {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) 7.5rem minmax(7rem, 11rem) 10rem 7.5rem;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 8rem 10rem 8rem;
   align-items: center;
   gap: var(--space-md);
 }

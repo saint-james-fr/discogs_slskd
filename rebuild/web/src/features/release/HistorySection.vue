@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed, ref } from "vue";
+
 import type { JobFailureDto, TimelineRowDto } from "@/shared/ipc";
+import UiButton from "@/shared/ui/UiButton.vue";
 
 import ReleaseFailures from "./ReleaseFailures.vue";
 
@@ -18,72 +21,111 @@ const when = (at: number | null) =>
         hour: "2-digit",
         minute: "2-digit",
       });
+
+/** The card is the recent past; the button opens the whole record, newest first. */
+const open = ref(false);
+const latest = computed(() => [...timeline].reverse().slice(0, 4));
+const rows = computed(() => (open.value ? [...timeline].reverse() : latest.value));
+const rest = computed(() => Math.max(0, timeline.length - latest.value.length));
 </script>
 
 <template>
-  <details class="history">
-    <summary>
-      History <span class="count">{{ timeline.length + failures.length }}</span>
-    </summary>
+  <article class="activity" aria-labelledby="activity-title">
+    <header class="head">
+      <h2 id="activity-title">Activity</h2>
+      <UiButton v-if="rest > 0 || open" variant="plain" size="sm" @click="open = !open">
+        {{ open ? "Show less" : `Show all ${String(timeline.length)}` }}
+      </UiButton>
+    </header>
+
     <ReleaseFailures v-if="failures.length > 0" :failures="failures" />
-    <ol v-if="timeline.length > 0" class="timeline" aria-label="History">
-      <li v-for="(row, index) in timeline" :key="`${String(row.at)}-${String(index)}`">
-        <time class="at">{{ when(row.at) }}</time>
+
+    <ol v-if="rows.length > 0" class="timeline" aria-label="Activity">
+      <li v-for="(row, index) in rows" :key="`${String(row.at)}-${String(index)}`">
+        <span class="dot" :data-kind="row.kind === 'compacted' ? 'warn' : 'neutral'" aria-hidden="true" />
         <span class="what">
           <template v-if="row.kind === 'compacted'"> {{ row.attempts }} attempts · {{ row.line }} </template>
           <template v-else>{{ row.line }}</template>
         </span>
+        <time class="at">{{ when(row.at) }}</time>
       </li>
     </ol>
-  </details>
+    <p v-else class="empty">Nothing has happened on this release yet.</p>
+  </article>
 </template>
 
 <style scoped>
-/* Diagnostics, not work: one line at rest, a scroll box when opened, so hundreds of attempts cannot push the page. */
-.history {
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-  padding-block-start: var(--space-sm);
+/* The release's recent past, beside the sources: both answer "what is going on here". */
+.activity {
+  display: grid;
+  align-content: start;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel);
 }
 
-summary {
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  cursor: pointer;
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
 }
 
-.count {
-  margin-inline-start: var(--space-xs);
-  color: var(--color-fg-3);
-  font-variant-numeric: tabular-nums;
+h2 {
+  margin: 0;
+  font-size: var(--font-size-title-3);
+  line-height: var(--line-height-title-3);
 }
 
 .timeline {
-  max-height: 16rem;
-  margin: var(--space-sm) 0 0;
+  display: grid;
+  margin: 0;
   padding: 0;
-  padding-inline-end: var(--space-sm);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   list-style: none;
 }
 
 .timeline li {
   display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  gap: var(--space-md);
-  padding-block: var(--space-2xs);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding-block: var(--space-xs);
   font-size: var(--font-size-callout);
 }
 
-.timeline .at {
-  color: var(--color-fg-3);
-  font-variant-numeric: tabular-nums;
+.timeline li + li {
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
-.timeline .what {
+.dot {
+  align-self: center;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-fg-3);
+}
+
+.dot[data-kind="warn"] {
+  background-color: var(--color-warn);
+}
+
+.what {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+.at {
+  color: var(--color-fg-2);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.empty {
+  margin: 0;
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-2);
 }
 </style>

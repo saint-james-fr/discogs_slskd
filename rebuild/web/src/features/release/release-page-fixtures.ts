@@ -252,31 +252,29 @@ export const cell = (pane: HTMLElement, label: string) => {
   return found;
 };
 
-/** The header's one action is the primary; everything else lives under More, only while it is open. */
+/** The hero's ellipsis menu: the secondary actions, one row each. */
 export const openMenu = async () => {
-  const more = await screen.findByRole("button", { name: "More" });
+  const more = await screen.findByRole("button", { name: "More actions" });
   await userEvent.click(more);
-  const menu = more.closest(".more")?.querySelector(".menu");
-  if (!(menu instanceof HTMLElement)) {
-    throw new Error("the More menu did not open");
+  const menu = document.querySelector<HTMLElement>(".menu");
+  if (menu === null) {
+    throw new Error("the actions menu did not open");
   }
   return menu;
 };
 
 export const clickMenuItem = async (name: string) => {
-  const menu = await openMenu();
-  await userEvent.click(within(menu).getByRole("button", { name }));
+  const actions = await openMenu();
+  await userEvent.click(within(actions).getByRole("button", { name }));
 };
 
 export const trackCells = (tracklist: HTMLElement) =>
   within(tracklist)
     .getAllByRole("listitem")
     .map((row) => ({
-      picked: row.querySelector(".pick input") !== null,
       position: text(row, ".position"),
       title: text(row, ".name"),
       quality: text(row, ".quality"),
-      source: text(row, ".source"),
       state: text(row, ".state"),
     }));
 
