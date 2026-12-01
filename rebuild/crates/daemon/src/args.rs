@@ -13,6 +13,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   passwd      set the login password (reads it from stdin)
   --data-dir  the folder holding app.db (required)
   --bind      where to listen (serve only; default 127.0.0.1:8080)
+  --assets    the built web folder to serve (serve only)
   -h, --help  this text";
 
 /// Loopback by default: the daemon answers a login, but it is still one person's tool on one person's box.
@@ -22,6 +23,8 @@ pub(crate) const DEFAULT_BIND: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr:
 pub(crate) struct Serve {
     pub(crate) data_dir: PathBuf,
     pub(crate) bind: SocketAddr,
+    /// The built SPA. Optional: without it the daemon is a JSON API only.
+    pub(crate) assets: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +39,7 @@ pub(crate) enum Mode {
 pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> {
     let mut data_dir: Option<PathBuf> = None;
     let mut bind: Option<SocketAddr> = None;
+    let mut assets: Option<PathBuf> = None;
     let mut command: Option<String> = None;
     let mut args = args;
     while let Some(arg) = args.next() {
@@ -53,6 +57,10 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
                         .map_err(|_error| format!("`{value}` is not an address (host:port)"))?,
                 );
             }
+            "--assets" => {
+                let value = args.next().ok_or("--assets needs a path")?;
+                assets = Some(PathBuf::from(value));
+            }
             flag if flag.starts_with('-') => return Err(format!("unknown flag `{flag}`")),
             positional => {
                 if command.replace(positional.to_owned()).is_some() {
@@ -68,10 +76,14 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
         "serve" => Ok(Mode::Serve(Serve {
             data_dir,
             bind: bind.unwrap_or(DEFAULT_BIND),
+            assets,
         })),
         "status" | "doctor" | "passwd" => {
             if bind.is_some() {
                 return Err("--bind only applies to serve".to_owned());
+            }
+            if assets.is_some() {
+                return Err("--assets only applies to serve".to_owned());
             }
             Ok(match command {
                 "status" => Mode::Status { data_dir },

@@ -64,7 +64,12 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         port: Arc::new(UncheckedPort),
     };
     let notices = events::channel();
-    let router = http::router(Ctx::new(api, Arc::new(auth), notices.clone()));
+    let router = http::router(Ctx::new(
+        api,
+        Arc::new(auth),
+        notices.clone(),
+        config.assets.clone(),
+    ));
 
     let cancel = CancellationToken::new();
     // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode

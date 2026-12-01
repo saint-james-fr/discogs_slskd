@@ -3,6 +3,7 @@
 
 mod admin;
 mod args;
+mod assets;
 mod auth;
 mod events;
 mod http;

@@ -1,23 +1,128 @@
 /**
- * The one place the web talks to its shell.
+ * The one place the web talks to its shell: Tauri IPC inside the desktop app, HTTP in a browser.
  *
- * Every generated command and every event goes through this module, so a second transport — the daemon's HTTP API —
- * can implement the same surface without touching `bindings.ts` or the tests that mock through `mockCommands`.
- * Today this is a thin re-export of Tauri's IPC, and that is deliberately the whole file.
+ * The generated `commands` and `events` objects go through this module, and so does every test that mocks them,
+ * because `mockIPC` installs `__TAURI_INTERNALS__` before a component renders. That is what lets one bundle run in
+ * the desktop window and in a browser without a second frontend.
  *
- * The contract a replacement must keep:
+ * The contract:
  * - `invoke(name, args)` resolves with the command's DTO or rejects with `{ code, message }`.
- * - `listen(name, cb)` resolves with an unlisten function.
- * - `mockIPC(handler)` intercepts `invoke` for tests and returns a cleanup function.
+ * - `listen(name, cb)` resolves with an unlisten function; over HTTP the notices arrive as server-sent events.
+ * - `mockIPC`/`clearMocks` are the test seam, unchanged.
  */
-export { invoke, type InvokeOptions } from "@tauri-apps/api/core";
-export {
-  emit,
-  emitTo,
-  listen,
-  once,
-  type Event,
-  type EventCallback,
-  type EventTarget,
-} from "@tauri-apps/api/event";
-export { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import * as tauriEvent from "@tauri-apps/api/event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+
+export { clearMocks, mockIPC };
+export type { InvokeOptions } from "@tauri-apps/api/core";
+export type { Event, EventCallback, EventTarget } from "@tauri-apps/api/event";
+
+/** Decided per call, not at import: a test installs its mock before anything renders. */
+const inTauri = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** What both transports reject with, so `errorMessage` reads either. */
+type WireError = { code?: string; message?: string };
+
+/** An HTTP failure, as an `Error` so it can be thrown, carrying the same `code` the IPC error has. */
+class CommandFailure extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const httpInvoke = async <T>(name: string, args?: InvokeArgs): Promise<T> => {
+  const init: RequestInit = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+  };
+  if (args !== undefined) {
+    init.body = JSON.stringify(args);
+  }
+  const response = await fetch(`/api/${name}`, init);
+  if (!response.ok) {
+    const body = (await response.json().catch((): WireError => ({}))) as WireError;
+    throw new CommandFailure(body.code ?? "internal", body.message ?? response.statusText);
+  }
+  return (await response.json()) as T;
+};
+
+export const invoke = <T>(name: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> =>
+  inTauri() ? tauriInvoke<T>(name, args, options) : httpInvoke<T>(name, args);
+
+/** One stream per page, opened on the first `listen`. The server sends `invalidate_all` on every connect. */
+const handlers = new Map<string, Set<(event: tauriEvent.Event<unknown>) => void>>();
+let stream: EventSource | null = null;
+
+const ensureStream = () => {
+  if (stream !== null || inTauri()) {
+    return;
+  }
+  stream = new EventSource("/events");
+  for (const name of ["notice", "lookup-progress"]) {
+    stream.addEventListener(name, (raw) => {
+      const payload = JSON.parse((raw as MessageEvent<string>).data) as unknown;
+      for (const handler of handlers.get(name) ?? []) {
+        handler({ event: name, id: 0, payload });
+      }
+    });
+  }
+};
+
+export const listen = <T>(name: string, callback: tauriEvent.EventCallback<T>): Promise<() => void> => {
+  if (inTauri()) {
+    return tauriEvent.listen<T>(name, callback);
+  }
+  ensureStream();
+  const handler = (event: tauriEvent.Event<unknown>) => {
+    callback(event as tauriEvent.Event<T>);
+  };
+  const forName = handlers.get(name) ?? new Set();
+  forName.add(handler);
+  handlers.set(name, forName);
+  return Promise.resolve(() => {
+    forName.delete(handler);
+  });
+};
+
+export const once = <T>(name: string, callback: tauriEvent.EventCallback<T>): Promise<() => void> => {
+  if (inTauri()) {
+    return tauriEvent.once<T>(name, callback);
+  }
+  let unlisten: (() => void) | undefined;
+  void listen<T>(name, (event) => {
+    unlisten?.();
+    callback(event);
+  }).then((off) => {
+    unlisten = off;
+  });
+  return Promise.resolve(() => {
+    unlisten?.();
+  });
+};
+
+/** The browser is a listener, not a source: nothing in the app emits, and pretending would hide the difference. */
+export const emit = (name: string, payload?: unknown): Promise<void> => {
+  if (inTauri()) {
+    return tauriEvent.emit(name, payload);
+  }
+  return Promise.reject(
+    new Error(
+      `\`${name}\` (${payload === undefined ? "without" : "with"} a payload) can only be emitted by the server over HTTP`,
+    ),
+  );
+};
+
+export const emitTo = (
+  target: tauriEvent.EventTarget | string,
+  name: string,
+  payload?: unknown,
+): Promise<void> => {
+  if (inTauri()) {
+    return tauriEvent.emitTo(target, name, payload);
+  }
+  return emit(`${typeof target === "string" ? target : target.kind}:${name}`, payload);
+};

@@ -36,6 +36,7 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 
+use crate::assets;
 use crate::auth::{Auth, Login};
 use crate::events;
 
@@ -48,14 +49,22 @@ pub(crate) struct Ctx {
     pub(crate) api: Arc<DaemonApi>,
     pub(crate) auth: Arc<Auth>,
     pub(crate) events: broadcast::Sender<Value>,
+    /// The built SPA, when the operator pointed the daemon at one.
+    pub(crate) assets: Option<std::path::PathBuf>,
 }
 
 impl Ctx {
-    pub(crate) fn new(api: DaemonApi, auth: Arc<Auth>, events: broadcast::Sender<Value>) -> Self {
+    pub(crate) fn new(
+        api: DaemonApi,
+        auth: Arc<Auth>,
+        events: broadcast::Sender<Value>,
+        assets: Option<std::path::PathBuf>,
+    ) -> Self {
         Self {
             api: Arc::new(api),
             auth,
             events,
+            assets,
         }
     }
 }
@@ -127,7 +136,14 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
         .route("/healthz", get(healthz))
         .route("/login", post(login))
         .merge(protected.layer(middleware::from_fn_with_state(ctx.clone(), require_session)))
+        // An unknown command is a JSON 404, not the SPA shell.
+        .route("/api/{*rest}", axum::routing::any(no_command))
+        .fallback(get(assets::serve))
         .with_state(ctx)
+}
+
+async fn no_command() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such command")
 }
 
 async fn healthz() -> Json<Health> {
