@@ -136,6 +136,9 @@ it("badges a dev run's store and library, and turns loud on the live ones", asyn
   const badge = await screen.findByText("DEV · store dev · library live");
   expect(badge.getAttribute("data-live")).toBe("true");
   expect(badge.getAttribute("title")).toBe("web run · /tmp/dev-store");
+  // At the top of the rail, above every destination.
+  const rail = screen.getByRole("navigation", { name: "Main" });
+  expect(rail.firstElementChild?.textContent).toContain("DEV · store dev · library live");
 });
 
 it("shows no dev badge in the app the user launched", async () => {

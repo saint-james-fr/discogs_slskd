@@ -159,6 +159,9 @@ onBeforeUnmount(() => {
 <template>
   <div class="shell">
     <nav class="rail" aria-label="Main" data-tauri-drag-region>
+      <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
+        {{ devBadge.text }}
+      </p>
       <UiNavBranch
         label="Library"
         icon="library"
@@ -213,9 +216,6 @@ onBeforeUnmount(() => {
           <span class="engine-word">{{ light.word }}</span>
         </a>
       </RouterLink>
-      <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
-        {{ devBadge.text }}
-      </p>
     </nav>
     <main class="content" tabindex="-1">
       <RouterView />
