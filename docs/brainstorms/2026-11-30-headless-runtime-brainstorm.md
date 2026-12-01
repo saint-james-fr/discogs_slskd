@@ -332,7 +332,13 @@ wrappers call, with three hand-written ones (`get_app_info`, `lookup_soulseek`, 
 
 `/events` streams notices as SSE, in the shape `web/src/app/notices.ts` already maps. Verified on a copy of the live
 store: connect gets `invalidate_all`, then `repair_rollups` returned `{releases: 133, statuses: 112}` and pushed 133
-`release_changed` events. Left in P2: `SettingsChanged`, lookup progress over SSE, and the SPA transport swap.
+`release_changed` events.
+
+`SettingsChanged` now exists: `write_settings` is the one place settings are stored, so it announces from there, and
+the variant reaches IPC, SSE and the web mapper (`settingsQuery` + `autoQuery`). The testkit's onboarding forgets its
+own setup notices so a journey test still asserts only what its steps caused.
+
+Left in P2: lookup progress over SSE, and the SPA transport swap.
 
 ## Shared seams (what to extract)
 
@@ -433,6 +439,7 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | Daemon HTTP: `passwd`, login/sessions, Origin check, dispatch macro, first routes | `a53cf3f` | done |
 | Every command over HTTP (67 generated routes + 3 hand-written) | `bcbde20` | done |
 | SSE notice stream (`/events`) | `49534b2` | done |
+| `SettingsChanged` notice, from the settings chokepoint to the web mapper | `436865e` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
