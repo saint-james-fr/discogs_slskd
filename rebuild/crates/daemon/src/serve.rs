@@ -153,10 +153,21 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         () = shutdown_signal() => info!("signal received, stopping"),
     }
     cancel.cancel();
+    // A browser holding the SSE stream never closes it by itself, and axum's graceful shutdown waits for every open
+    // connection: without a bound, a restart with a tab open would hang forever. Close what is there, then stop.
     if !served {
-        server.await.context("serving")?;
+        if let Ok(result) = tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await {
+            result.context("serving")?;
+        } else {
+            warn!("stopping with connections still open");
+        }
     }
-    supervisor.await.context("joining the background tasks")?;
+    if tokio::time::timeout(SHUTDOWN_GRACE, supervisor)
+        .await
+        .is_err()
+    {
+        warn!("a background task did not stop in time");
+    }
     Ok(())
 }
 
@@ -188,6 +199,9 @@ fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
     std::io::Write::write_all(&mut file, &body).context("writing the daemon state file")?;
     Ok(())
 }
+
+/// How long a shutdown may wait for open connections and tasks before stopping anyway.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// A password over cleartext HTTP is a compromised password, so the only cleartext bind allowed is the loopback one.
 /// Everything else needs a TLS proxy in front (bind 127.0.0.1) or an explicit `--insecure`.

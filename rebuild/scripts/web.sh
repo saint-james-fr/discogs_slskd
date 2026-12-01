@@ -24,6 +24,21 @@ daemon="target/debug/darksoulseekd"
 
 say() { printf '  %s\n' "$*"; }
 
+# TERM, then KILL: a daemon with a browser tab on /events can take its five seconds, and the loop must not hang on it.
+stop_daemon() {
+    [[ -n "$daemon_pid" ]] || return 0
+    if kill -0 "$daemon_pid" 2>/dev/null; then
+        kill -TERM "$daemon_pid" 2>/dev/null || true
+        for _ in $(seq 1 60); do
+            kill -0 "$daemon_pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        kill -KILL "$daemon_pid" 2>/dev/null || true
+        wait "$daemon_pid" 2>/dev/null || true
+    fi
+    daemon_pid=""
+}
+
 cleanup() {
     trap - EXIT INT TERM HUP
     if [[ -n "$vite_pid" ]] && kill -0 "$vite_pid" 2>/dev/null; then
@@ -31,10 +46,9 @@ cleanup() {
         kill -TERM "$vite_pid" 2>/dev/null || true
         wait "$vite_pid" 2>/dev/null || true
     fi
-    if [[ -n "$daemon_pid" ]] && kill -0 "$daemon_pid" 2>/dev/null; then
+    if [[ -n "$daemon_pid" ]]; then
         say "stopping the daemon"
-        kill -TERM "$daemon_pid" 2>/dev/null || true
-        wait "$daemon_pid" 2>/dev/null || true
+        stop_daemon
     fi
     if docker ps -a --format '{{.Names}}' | grep -qx "$container"; then
         say "removing the slskd container"
@@ -57,13 +71,6 @@ command -v docker >/dev/null || {
     echo "docker is needed for the demo's slskd" >&2
     exit 1
 }
-for port in "$PORT" 5030 50300; do
-    if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-        echo "port $port is already taken; stop what uses it (PORT=… picks another UI port)" >&2
-        exit 1
-    fi
-done
-
 # A previous run that was killed outright (SIGKILL cannot be trapped) leaves its container and folder behind. Sweep
 # those before starting; a folder from a run younger than an hour is left alone, in case it is still in use.
 say "cleaning up stale demos"
@@ -73,6 +80,13 @@ done
 for stale in "${TMPDIR:-/tmp}"/darksoulseek-web.*; do
     if [[ -d "$stale" && "$stale" != "$root" ]]; then
         find "$stale" -maxdepth 0 -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+    fi
+done
+
+for port in "$PORT" 5030 50300; do
+    if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+        echo "port $port is already taken; stop what uses it (PORT=… picks another UI port)" >&2
+        exit 1
     fi
 done
 
@@ -195,6 +209,7 @@ touch "$stamp"
 while :; do
     if ! kill -0 "$daemon_pid" 2>/dev/null; then
         wait "$daemon_pid" 2>/dev/null || true
+        daemon_pid=""
         cargo build -q -p dss-daemon || { sleep 2; continue; }
         start_daemon || true
         touch "$stamp"
@@ -204,8 +219,7 @@ while :; do
         -name '*.rs' -newer "$stamp" -print -quit 2>/dev/null)"
     if [[ -n "$changed" ]]; then
         say "changed: ${changed#./} — rebuilding"
-        kill -TERM "$daemon_pid" 2>/dev/null || true
-        wait "$daemon_pid" 2>/dev/null || true
+        stop_daemon
         cargo build -q -p dss-daemon || { touch "$stamp"; sleep 2; continue; }
         start_daemon || true
         touch "$stamp"
