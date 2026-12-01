@@ -19,7 +19,7 @@ import { bridgeNotices } from "@/app/notices";
 import { createQueryClient } from "@/app/queries";
 import { createAppRouter } from "@/app/router";
 import { onboarded, page, row } from "@/app/testing";
-import type { CandidateDto, ReleaseRow, ReleaseView, TrackRow } from "@/shared/ipc";
+import type { CandidateDto, ReleaseRow, ReleaseView, SettingsDto, TrackRow } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 import "./shared/ui/tokens.css";
 import "./shared/ui/base.css";
@@ -122,7 +122,7 @@ const fileFor = (directory: string, index: number, tier: CandidateDto["tier"]): 
     size:
       extension === "wav" ? 78_000_000 : lossless ? 31_000_000 : tier === "mp3_low" ? 5_800_000 : 9_600_000,
     extension,
-    bitRate: lossless ? null : tier === "mp3_low" ? 192_000 : 320_000,
+    bitRate: lossless ? null : tier === "mp3_low" ? 192 : 320,
     bitDepth: extension === "wav" ? 24 : lossless ? 16 : null,
     sampleRate: extension === "wav" ? 48_000 : lossless ? 44_100 : null,
     lengthSecs: 200,
@@ -345,8 +345,14 @@ const releaseView = (id: number): ReleaseView => {
   };
 };
 
+/** The harness starts at a FLAC floor so the three badge bands are all on screen; the settings page can change it. */
+let auditSettings: SettingsDto = {
+  ...onboarded,
+  preferences: { ...onboarded.preferences, qualityFloor: "flac" },
+};
+
 mockCommands({
-  getSettings: () => onboarded,
+  getSettings: () => auditSettings,
   getEngineStatus: () => ({
     ready: true,
     severity: "ok",
@@ -667,9 +673,13 @@ mockCommands({
     files: 0,
   }),
   downloadSuggestion: () => 1,
+  downloadPicks: () => null,
   paletteHits: () => [],
   saveAutoScope: () => onboarded,
-  savePreferences: () => onboarded,
+  savePreferences: ({ preferences }) => {
+    auditSettings = { ...auditSettings, preferences };
+    return auditSettings;
+  },
   saveSchedule: () => ({
     searchOn: true,
     transferOn: false,

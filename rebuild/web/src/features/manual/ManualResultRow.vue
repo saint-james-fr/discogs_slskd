@@ -2,12 +2,13 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
+import { useQualityBands } from "@/app/queries";
+import QualityBadge from "@/shared/QualityBadge.vue";
 import type { CatalogDto, PickedTrackDto, SuggestionDto } from "@/shared/ipc";
-import { tierLabel } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
-import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
 
 import TrackStateIcon from "./TrackStateIcon.vue";
 import type { DownloadState } from "./manual-store";
@@ -33,6 +34,8 @@ const emit = defineEmits<{
 }>();
 
 const coverage = computed(() => coverageOf(props.suggestion, props.catalog));
+
+const { bandFor } = useQualityBands();
 const check = computed(() => checkLabel(props.suggestion.check));
 
 /** The rows to show: the catalog's tracklist when linked (so missing tracks are visible), the folder's own files
@@ -49,24 +52,6 @@ const present = (index: number): boolean =>
 const starting = computed(() => props.download?.status === "starting");
 const started = computed(() => (props.download?.status === "started" ? props.download.release : null));
 const failure = computed(() => (props.download?.status === "failed" ? props.download.error : null));
-
-const tierTone = (tier: SuggestionDto["tier"]): PillTone => {
-  switch (tier) {
-    case "wav":
-    case "flac":
-    case "alac":
-      return "ok";
-    case "mp3_320":
-      return "neutral";
-    case "mp3_low":
-    case "other":
-      return "warn";
-    default: {
-      const unhandled: never = tier;
-      return unhandled;
-    }
-  }
-};
 
 /** Anywhere on the row opens it, except a control of its own: Download, Open release, a track's take button, or
  * the open panel. Buttons inside already stop their own click, but the guard keeps the meaning explicit. */
@@ -100,7 +85,7 @@ const onRowClick = (event: MouseEvent) => {
           >
             {{ suggestion.name }}
           </button>
-          <UiPill :tone="tierTone(suggestion.tier)">{{ tierLabel[suggestion.tier] }}</UiPill>
+          <QualityBadge :tier="suggestion.tier" :band="bandFor(suggestion.tier)" />
         </span>
         <span class="meta">
           <span>{{ suggestion.peer }}</span>

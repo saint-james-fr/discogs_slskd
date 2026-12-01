@@ -20,8 +20,9 @@ export const fileQuality = (file: SourceFileDto | null | undefined): string => {
     }
     return extension;
   }
+  // slskd reports a lossy file's bitrate in kbps, not bits per second.
   if (file.bitRate !== null) {
-    return `${extension} ${String(Math.round(file.bitRate / 1000))}`;
+    return `${extension} ${String(Math.round(file.bitRate))}`;
   }
   return extension;
 };

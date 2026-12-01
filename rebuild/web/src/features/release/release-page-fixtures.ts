@@ -128,7 +128,7 @@ export const plannedView: ReleaseView = {
 export const mp3File = (overrides: Partial<SourceFileDto> = {}): SourceFileDto =>
   sourceFile({
     extension: "mp3",
-    bitRate: 320_000,
+    bitRate: 320,
     bitDepth: null,
     sampleRate: null,
     ...overrides,

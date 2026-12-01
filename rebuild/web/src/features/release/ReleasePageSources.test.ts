@@ -28,6 +28,8 @@ import {
 // jsdom has no scrolling: the sources pane calls this to bring a focused track into view.
 Element.prototype.scrollIntoView = vi.fn();
 
+const metaText = (row: Element) => row.querySelector(".meta")?.textContent.replace(/\s+/g, " ").trim();
+
 it("opens one track's sources and downloads just that track", async () => {
   const downloadPicks = vi.fn(() => null);
   mockApp({
@@ -106,8 +108,8 @@ it("lists candidates best first, with what each holds and why one ranks low", as
     "vinyl-keeper, show its files",
     "mp3-sharer, show its files",
   ]);
-  expect(within(sourceRow(pane, 0)).getByText("FLAC · 1/2 · Sizes fit")).toBeTruthy();
-  expect(within(sourceRow(pane, 1)).getByText("MP3 320 · 2/2 · Suspect")).toBeTruthy();
+  expect(metaText(sourceRow(pane, 0))).toBe("FLAC · 1/2 · Sizes fit");
+  expect(metaText(sourceRow(pane, 1))).toBe("MP3 320 · 2/2 · Suspect");
 
   // Best first: the plan's A2 pick is ringed, and every dot says whether that source has the file.
   const chosen = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");
@@ -191,9 +193,9 @@ it("compares a contested release's candidates side by side", async () => {
     "flac-twin, show its files",
     "mp3-sharer, show its files",
   ]);
-  expect(within(sourceRow(pane, 0)).getByText("FLAC · 2/3 · Sizes fit")).toBeTruthy();
-  expect(within(sourceRow(pane, 1)).getByText("FLAC · 1/3 · Sizes fit")).toBeTruthy();
-  expect(within(sourceRow(pane, 2)).getByText("MP3 320 · 3/3 · Sizes fit")).toBeTruthy();
+  expect(metaText(sourceRow(pane, 0))).toBe("FLAC · 2/3 · Sizes fit");
+  expect(metaText(sourceRow(pane, 1))).toBe("FLAC · 1/3 · Sizes fit");
+  expect(metaText(sourceRow(pane, 2))).toBe("MP3 320 · 3/3 · Sizes fit");
 
   // Side by side is the rows now: has-file vs disabled, with no separate compare table.
   const keeperA2 = cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified");

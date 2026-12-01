@@ -10,6 +10,9 @@ import {
   type TrackPickDto,
   type TrackRow,
 } from "@/shared/ipc";
+import { useQualityBands } from "@/app/queries";
+import QualityBadge from "@/shared/QualityBadge.vue";
+import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -33,6 +36,8 @@ const emit = defineEmits<{
   takeAnyway: [picks: PickDto[]];
   openSources: [index: number, position: string];
 }>();
+
+const { bandFor } = useQualityBands();
 
 /** The release page's one selection: gaps on the page, picks in the plan. */
 const selection = useGapSelection(() => view.tracks);
@@ -80,7 +85,16 @@ const fileFor = (track: TrackRow) => {
   return picks.value.get(track.position)?.file ?? transferFile(track);
 };
 
-const quality = (track: TrackRow) => fileQuality(fileFor(track));
+/** What the quality cell shows: the file, its tier for the badge's hue, and the floor verdict for a transfer. */
+const qualityBadge = (track: TrackRow) => {
+  const file = fileFor(track);
+  return {
+    show: file !== null,
+    tier: tierOfFile(file),
+    label: file ? fileQuality(file) : "",
+    band: bandFor(tierOfFile(file)),
+  };
+};
 
 const unverified = (track: TrackRow) => picks.value.get(track.position)?.verified === false;
 
@@ -230,12 +244,27 @@ const duration = (track: TrackRow) => {
             :aria-label="`Sources and quality for ${track.position}`"
             @click="openSources(track, index)"
           >
-            {{ quality(track) }}
+            <template v-if="qualityBadge(track).show">
+              <QualityBadge
+                :tier="qualityBadge(track).tier"
+                :label="qualityBadge(track).label"
+                :band="qualityBadge(track).band"
+              />
+            </template>
+            <span v-else class="muted small">—</span>
             <span v-if="unverified(track)" class="unverified" title="The file name is a fuzzy match">
               unverified
             </span>
           </button>
-          <span v-else class="quality muted small">{{ quality(track) }}</span>
+          <template v-else>
+            <QualityBadge
+              v-if="qualityBadge(track).show"
+              :tier="qualityBadge(track).tier"
+              :label="qualityBadge(track).label"
+              :band="qualityBadge(track).band"
+            />
+            <span v-else class="quality muted small">—</span>
+          </template>
           <button
             v-if="hasSources(index) && !track.filed && track.wanted"
             class="source cell-button"

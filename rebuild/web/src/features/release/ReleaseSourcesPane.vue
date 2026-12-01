@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 
+import { useQualityBands } from "@/app/queries";
+import QualityBadge from "@/shared/QualityBadge.vue";
 import type { CandidateDto, PickDto, ReleaseView, TrackPickDto } from "@/shared/ipc";
-import { tierLabel } from "@/shared/quality-tier";
+import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
@@ -117,6 +119,8 @@ watch(
 const transfers = computed(
   () => new Map(view.activeTransfers.map((transfer) => [transfer.position, transfer])),
 );
+
+const { bandFor } = useQualityBands();
 
 const missing = computed(() => view.tracks.filter((track) => track.wanted && !track.filed));
 const wantedTotal = computed(() => view.tracks.filter((track) => track.wanted).length);
@@ -420,14 +424,16 @@ const folderBytes = (candidate: CandidateDto) =>
               } its files`"
               @click="toggleSource(candidate)"
             >
-              <UiIcon :name="expandedKey === keyOf(candidate) ? 'chevron-down' : 'chevron-right'" />
+              <span class="chevron">
+                <UiIcon name="chevron-right" />
+              </span>
               <span class="identity">
                 <span class="peer" :class="{ 'burned-peer': candidate.queueBurns > 0 }">
                   {{ candidate.peer }}
                 </span>
                 <span class="meta">
-                  {{ tierLabel[candidate.tier] }} · {{ coverage(candidate) }}/{{ wantedTotal }} ·
-                  {{ checkLabel(candidate) }}
+                  <QualityBadge :tier="candidate.tier" :band="bandFor(candidate.tier)" />
+                  · {{ coverage(candidate) }}/{{ wantedTotal }} · {{ checkLabel(candidate) }}
                 </span>
               </span>
             </button>
@@ -501,7 +507,11 @@ const folderBytes = (candidate: CandidateDto) =>
                 />
                 <span class="position muted">{{ row.track.position }}</span>
                 <span class="file-name" :title="row.file.path">{{ fileName(row.file.path) }}</span>
-                <span class="muted small">{{ fileQuality(row.file) }}</span>
+                <QualityBadge
+                  :tier="tierOfFile(row.file)"
+                  :label="fileQuality(row.file)"
+                  :band="bandFor(tierOfFile(row.file))"
+                />
                 <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
                 <UiPill v-if="row.track.filed" tone="ok">In library</UiPill>
                 <UiPill v-else-if="!row.track.wanted" tone="neutral">Not wanted</UiPill>
@@ -672,6 +682,16 @@ const folderBytes = (candidate: CandidateDto) =>
   background-color: var(--color-panel-2);
 }
 
+/* The chevron turns rather than swapping glyphs: one state, one continuous motion. */
+.chevron {
+  display: inline-flex;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.source-toggle[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
+}
+
 .identity {
   display: grid;
   gap: var(--space-2xs);
@@ -733,6 +753,10 @@ const folderBytes = (candidate: CandidateDto) =>
   height: 0.55rem;
   border-radius: var(--radius-pill);
   border: var(--border-hairline) solid var(--color-hairline-strong);
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .has-file .dot {
@@ -743,6 +767,26 @@ const folderBytes = (candidate: CandidateDto) =>
 .below-floor .dot {
   border-color: var(--color-warn);
   background-color: transparent;
+}
+
+/* The chosen dot sits a touch larger; the override a touch larger again, so a click answers visibly. */
+.cell.chosen .dot {
+  transform: scale(1.08);
+}
+
+.cell.overridden .dot {
+  transform: scale(1.15);
+}
+
+/* Hover motion is pointer-gated so a tap does not leave a dot stuck large. */
+@media (hover: hover) and (pointer: fine) {
+  .cell:hover .dot {
+    transform: scale(1.22);
+  }
+}
+
+.cell:active .dot {
+  transform: scale(0.9);
 }
 
 /* A source's folder: the same files, ticked, under the row that owns them. */

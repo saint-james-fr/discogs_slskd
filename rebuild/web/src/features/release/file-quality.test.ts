@@ -25,7 +25,7 @@ it("falls back to the extension when the peer sent no detail", () => {
 });
 
 it("reads a lossy file's bitrate", () => {
-  expect(fileQuality(file({ extension: "mp3", bitRate: 320_000, bitDepth: null, sampleRate: null }))).toBe(
+  expect(fileQuality(file({ extension: "mp3", bitRate: 320, bitDepth: null, sampleRate: null }))).toBe(
     "MP3 320",
   );
   expect(fileQuality(file({ extension: "mp3", bitRate: null, bitDepth: null, sampleRate: null }))).toBe(

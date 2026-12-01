@@ -114,6 +114,19 @@ meaning, so a tone is never the only signal: pills always have a label.
 Today's `--pill-candidates*` (a second blue-grey, close to `info`) is dropped: "has candidates" uses the
 accent tone. Today's 7 pill tones become `neutral`, `accent`, `ok`, `warn`, `bad`, `info` (see `Pill`).
 
+### Quality bands
+
+`QualityBadge` colors a tier by the user's floor, not by format: **green above the floor, yellow at it, orange
+below**. The label always names the format (`WAV`, `FLAC`, `MP3 320`) and, for a file, the exact thing
+(`FLAC 16/44`). A tier below the floor also carries an alert mark and its accessible name says "below your quality
+floor" — color is never the only signal. With no floor nothing is held back, so everything bands green.
+
+| Band | Text light / dark | Fill light / dark | Border light / dark | Means |
+|---|---|---|---|---|
+| above | `--color-ok` | `--color-ok-soft` | `--color-ok-line` | Better than the floor, or no floor |
+| at | `--color-warn` | `--color-warn-soft` | `--color-warn-line` | Exactly the floor |
+| below | `#9a4b0f` / `#f6ad6b` | `#fdf1e6` / `#2c1d12` | `#f2d2b8` / `#5c3a24` | Below the floor |
+
 ### Focus
 
 | Token | Value | Use |
