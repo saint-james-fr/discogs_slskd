@@ -1087,6 +1087,7 @@ dependencies = [
  "dss-runtime",
  "serde",
  "specta",
+ "tokio",
 ]
 
 [[package]]

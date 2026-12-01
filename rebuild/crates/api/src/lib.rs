@@ -4,10 +4,13 @@
 //! drift: a Tauri wrapper and an axum route are both a few lines over the same function.
 
 pub mod auto;
+pub mod diagnostics;
 mod errors;
+pub mod legacy;
 pub mod library;
 pub mod needs_you;
 pub mod palette;
+pub mod report;
 
 use std::sync::Arc;
 
