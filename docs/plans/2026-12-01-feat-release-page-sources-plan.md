@@ -141,10 +141,11 @@ A right drawer (44rem, full width under ~900px), opened from the strip, a track 
      immediately.
    - The chevron opens the source's folder; there is no separate "Hide folder" control.
    - The row's title carries the directory and availability; the folder header repeats them.
-4. **Folder:** the source's files aligned with the tracklist — position, file name, quality, size, verified, size
-   check, `in library` — each with a checkbox, pre-ticked for the tracks that are still missing. Two actions only:
-   **Download n** (the ticked files) and **Download all** (the source's available files, shown when some are
-   unticked). No "Select missing", no "Queue". Files not matched to a track are summarised and not queueable.
+4. **Folder:** every file the source holds, aligned with the tracklist — position, file name, quality, size,
+   verified, size check, `in library` — with the missing ones ticked; filed and unticked tracks stay visible but
+   dimmed, so the folder reads as the source's own tracklist. Two actions, both always there: **Download all** (the
+   source's available files, no ticking needed) and **Download n** (the ticked subset). No "Select missing", no
+   "Queue". Files not matched to a track are summarised and not queueable.
 5. **Footer:** `Download 10 · 9 best, 1 chosen · 412 MB` with **Download** and **Reset to best**. Download sends
    every pick in the current composition (best + overrides) as one `DownloadPicks` command, so the engine cannot
    re-plan around what the user saw.
@@ -166,7 +167,8 @@ length for work, not diagnostics.
 - Opening the pane moves focus to Close; Escape closes; focus returns to the opener. The page behind stays
   interactive; no inert, no trap.
 - Source dots are buttons with full labels (`A2 Microscopic, from vinyl-keeper, FLAC, verified`); one tab stop per
-  row with arrow-key movement is the target, buttons first if needed.
+  row with arrow-key movement is the target, buttons first if needed. A strip wider than the pane pans by drag or
+  scroll, with the source column pinned on the left.
 
 ## Data contract
 
@@ -299,7 +301,7 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 | P2 read model | `6b75e9d` | `ReleaseDetail.plan`, per-source files, IPC DTOs, scenario |
 | P3 page | `7d3d552` | header action + menu, strip, truthful tracklist, History |
 | P4 pane | this commit | source rows with a dot per track, chevron folder, overrides, legacy sheet removed |
-| P5 polish | this commit | transposed pane for many sources, state labels, audit screenshots with twelve sources, narrow tracklist |
+| P5 polish | this commit | transposed pane for many sources, pan + pinned source column, always-on Download all, audit screenshots at 20 tracks |
 
 ### P1 — Domain: plan and picks
 

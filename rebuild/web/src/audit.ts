@@ -101,6 +101,14 @@ const TENDER_TITLES = [
   "Bit 3",
   "The Book Lovers",
   "Come On Let's Go",
+  "Rough Sleep",
+  "The Noise Made by People",
+  "Look Outside",
+  "Until Then",
+  "Corporeal",
+  "Unchanging Window",
+  "Minus Two",
+  "Pendulum",
 ];
 const ALL_TRACKS = TENDER_TITLES.map((_, index) => index);
 
@@ -171,21 +179,33 @@ const pickFrom = (candidate: CandidateDto, index: number) => {
 
 /** One release with a deep source list, so the pane is judged against twelve folders rather than two. */
 const releaseView = (id: number): ReleaseView => {
-  const wav = sourceOf("wav-archive", "Music\\Broadcast\\Tender Buttons [wav]", "wav", [2, 3, 4, 6, 7], {
-    freeSlot: false,
-    uploadSpeed: 110_000,
-    queueLength: 3,
-    extras: 2,
-  });
+  const wav = sourceOf(
+    "wav-archive",
+    "Music\\Broadcast\\Tender Buttons [wav]",
+    "wav",
+    [2, 3, 4, 6, 7, 12, 13, 14],
+    {
+      freeSlot: false,
+      uploadSpeed: 110_000,
+      queueLength: 3,
+      extras: 2,
+    },
+  );
   const vinyl = sourceOf(
     "vinyl-keeper",
     "Music\\Broadcast\\Tender Buttons",
     "flac",
-    [0, 1, 2, 3, 4, 6, 7, 9, 10],
+    [0, 1, 2, 3, 4, 6, 7, 9, 10, 12, 13, 14, 15, 16],
   );
-  const vault = sourceOf("flac-vault", "Music\\Broadcast\\Tender Buttons [24-96]", "flac", [9, 10, 11], {
-    uploadSpeed: 80_000,
-  });
+  const vault = sourceOf(
+    "flac-vault",
+    "Music\\Broadcast\\Tender Buttons [24-96]",
+    "flac",
+    [9, 10, 11, 17, 18, 19],
+    {
+      uploadSpeed: 80_000,
+    },
+  );
   const mp3 = sourceOf("mp3-complete", "Music\\Broadcast\\Tender Buttons [mp3]", "mp3_320", ALL_TRACKS, {
     check: "unverified",
     freeSlot: false,
@@ -242,7 +262,7 @@ const releaseView = (id: number): ReleaseView => {
     "mp3_320",
     [2, 3, 4, 6, 7, 9, 10],
   );
-  const digger = sourceOf("digger", "Music\\Broadcast\\Tender Buttons [dig]", "flac", [0, 5, 11], {
+  const digger = sourceOf("digger", "Music\\Broadcast\\Tender Buttons [dig]", "flac", [0, 5, 11, 19], {
     uploadSpeed: 800_000,
   });
   const radio = sourceOf("radio-rip", "Music\\Broadcast\\Tender Buttons [radio]", "mp3_low", ALL_TRACKS, {
@@ -252,9 +272,9 @@ const releaseView = (id: number): ReleaseView => {
   const candidates = [wav, vinyl, vault, mp3, lounge, suspect, burned, low, sam, oldSchool, digger, radio];
 
   const picks = [
-    ...[2, 3, 4, 6, 7].map((index) => pickFrom(wav, index)),
-    ...[9, 10].map((index) => pickFrom(vinyl, index)),
-    pickFrom(vault, 11),
+    ...[2, 3, 4, 6, 7, 12, 13, 14].map((index) => pickFrom(wav, index)),
+    ...[9, 10, 15, 16].map((index) => pickFrom(vinyl, index)),
+    ...[11, 17, 18, 19].map((index) => pickFrom(vault, index)),
   ];
 
   const tracks = TENDER_TITLES.map((title, index) =>
@@ -274,7 +294,7 @@ const releaseView = (id: number): ReleaseView => {
       year: 2005,
       status: "candidates_found",
       hunting: true,
-      wanted: 11,
+      wanted: 19,
       filed: 2,
     }),
     genres: ["Electronic", "House"],

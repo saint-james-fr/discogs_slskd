@@ -30,7 +30,44 @@ const overrides = ref(new Map<string, Override>());
 const expandedKey = ref<string | null>(null);
 const selectedFiles = ref(new Set<string>());
 const aside = ref<HTMLElement | null>(null);
+const scroller = ref<HTMLElement | null>(null);
 let opener: HTMLElement | null = null;
+let drag: { pointerId: number; startX: number; startLeft: number } | null = null;
+
+/** A wide track strip is panned by dragging its empty space or its labels; dots and toggles keep their clicks. */
+const startDrag = (event: PointerEvent) => {
+  if (event.pointerType !== "mouse" || event.button !== 0) {
+    return;
+  }
+  if (event.target instanceof Element && event.target.closest("button, input, label, a")) {
+    return;
+  }
+  const element = scroller.value;
+  if (!element || element.scrollWidth <= element.clientWidth) {
+    return;
+  }
+  drag = { pointerId: event.pointerId, startX: event.clientX, startLeft: element.scrollLeft };
+  element.setPointerCapture(event.pointerId);
+  element.dataset.dragging = "true";
+};
+
+const moveDrag = (event: PointerEvent) => {
+  const element = scroller.value;
+  if (!drag || !element || event.pointerId !== drag.pointerId) {
+    return;
+  }
+  element.scrollLeft = drag.startLeft - (event.clientX - drag.startX);
+};
+
+const endDrag = () => {
+  const element = scroller.value;
+  if (!drag || !element) {
+    return;
+  }
+  element.releasePointerCapture(drag.pointerId);
+  delete element.dataset.dragging;
+  drag = null;
+};
 
 const keyOf = (candidate: CandidateDto) => `${candidate.peer}\u0000${candidate.directory}`;
 
@@ -93,7 +130,7 @@ const indexOf = (position: string) => view.tracks.findIndex((track) => track.pos
 
 /** A column per track, a row per source: many sources scroll, many tracks stay one strip wide. */
 const gridStyle = computed(() => ({
-  gridTemplateColumns: `minmax(12rem, 15rem) repeat(${String(view.tracks.length)}, 1.75rem)`,
+  gridTemplateColumns: `minmax(14rem, 15rem) repeat(${String(view.tracks.length)}, 1.75rem)`,
 }));
 
 const overridden = (track: { position: string }, candidate: CandidateDto, index: number) => {
@@ -261,9 +298,15 @@ const available = (candidate: CandidateDto) =>
       : [];
   });
 
+/** Every file the source holds, so its folder reads as a tracklist; the actions only ever use the missing ones. */
 const folderRows = computed(() => {
   const candidate = expandedCandidate.value;
-  return candidate ? available(candidate) : [];
+  return candidate
+    ? view.tracks.flatMap((track, index) => {
+        const file = candidate.tracks[index] ?? null;
+        return file ? [{ track, index, file }] : [];
+      })
+    : [];
 });
 
 const selectedPicks = (candidate: CandidateDto) =>
@@ -335,8 +378,18 @@ const folderBytes = (candidate: CandidateDto) =>
         Best file per track, above your floor. A dot chooses that track's source; a ring marks the pick, and
         an amber dot is below your floor.
       </p>
+      <p v-if="view.tracks.length > 12" class="pan-hint muted small">
+        Drag the track strip sideways, or scroll, to see the rest of the tracks.
+      </p>
 
-      <div class="sources-scroll">
+      <div
+        ref="scroller"
+        class="sources-scroll"
+        @pointerdown="startDrag"
+        @pointermove="moveDrag"
+        @pointerup="endDrag"
+        @pointercancel="endDrag"
+      >
         <div class="track-strip" :style="gridStyle" aria-hidden="true">
           <span class="track-meta">Track</span>
           <span
@@ -412,17 +465,16 @@ const folderBytes = (candidate: CandidateDto) =>
               <div class="folder-title">
                 <h3>{{ candidate.peer }}</h3>
                 <p class="muted small">
-                  {{ tierLabel[candidate.tier] }} · {{ availability(candidate) }} · {{ folderRows.length }} of
-                  {{ wantedTotal }} tracks ·
+                  {{ availability(candidate) }} · {{ available(candidate).length }} missing ·
                   {{ sizeLine(folderBytes(candidate)) }}
                 </p>
                 <p class="muted small directory">{{ candidate.directory }}</p>
               </div>
               <div class="folder-actions">
                 <UiButton
-                  v-if="selectedPicks(candidate).length < folderRows.length"
                   variant="plain"
                   size="sm"
+                  :disabled="available(candidate).length === 0"
                   @click="downloadWholeSource(candidate)"
                 >
                   Download all
@@ -439,11 +491,12 @@ const folderBytes = (candidate: CandidateDto) =>
               </div>
             </header>
             <ul class="files">
-              <li v-for="row in folderRows" :key="row.file.path">
+              <li v-for="row in folderRows" :key="row.file.path" :data-dim="!rowEnabled(row.track)">
                 <UiCheckbox
                   :model-value="selectedFiles.has(row.file.path)"
                   :label="`Include ${row.track.position} from this source`"
                   hide-label
+                  :disabled="!rowEnabled(row.track)"
                   @update:model-value="toggleFile(row.file.path)"
                 />
                 <span class="position muted">{{ row.track.position }}</span>
@@ -451,6 +504,7 @@ const folderBytes = (candidate: CandidateDto) =>
                 <span class="muted small">{{ fileQuality(row.file) }}</span>
                 <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
                 <UiPill v-if="row.track.filed" tone="ok">In library</UiPill>
+                <UiPill v-else-if="!row.track.wanted" tone="neutral">Not wanted</UiPill>
                 <UiPill v-else-if="!candidate.verified[row.index]" tone="warn">Fuzzy match</UiPill>
                 <UiPill v-else tone="ok">Verified</UiPill>
               </li>
@@ -523,10 +577,22 @@ const folderBytes = (candidate: CandidateDto) =>
 }
 
 .sources-scroll {
+  --sticky-layer: 1;
+
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  cursor: grab;
+}
+
+.sources-scroll[data-dragging="true"] {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.pan-hint {
+  margin: 0;
 }
 
 /* The track strip stays at the top while the source rows scroll under it. */
@@ -541,7 +607,12 @@ const folderBytes = (candidate: CandidateDto) =>
   background-color: var(--color-panel);
 }
 
+/* The source column stays while the tracks pan: the dots would otherwise scroll out from under their names. */
 .track-meta {
+  position: sticky;
+  z-index: calc(var(--sticky-layer) + 1);
+  inset-inline-start: 0;
+  background-color: var(--color-panel);
   color: var(--color-fg-3);
   font-size: var(--font-size-caption);
 }
@@ -580,6 +651,9 @@ const folderBytes = (candidate: CandidateDto) =>
 }
 
 .source-toggle {
+  position: sticky;
+  z-index: var(--sticky-layer);
+  inset-inline-start: 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
@@ -587,11 +661,15 @@ const folderBytes = (candidate: CandidateDto) =>
   min-width: 0;
   padding: var(--space-2xs) 0;
   border: 0;
-  background: none;
+  background-color: var(--color-panel);
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.source-row[data-expanded="true"] .source-toggle {
+  background-color: var(--color-panel-2);
 }
 
 .identity {
@@ -669,6 +747,9 @@ const folderBytes = (candidate: CandidateDto) =>
 
 /* A source's folder: the same files, ticked, under the row that owns them. */
 .folder {
+  position: sticky;
+  inset-inline-start: 0;
+  width: 100%;
   display: grid;
   gap: var(--space-sm);
   margin-block: var(--space-xs) var(--space-md);
@@ -721,6 +802,10 @@ const folderBytes = (candidate: CandidateDto) =>
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.files li[data-dim="true"] {
+  opacity: var(--opacity-dimmed);
 }
 
 .files li {

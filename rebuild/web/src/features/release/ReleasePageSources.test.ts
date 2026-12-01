@@ -286,7 +286,7 @@ it("queues a source folder's checked files without claiming the whole release", 
   expect(includeA2.checked).toBe(true);
   expect(includeB1.checked).toBe(true);
   expect(within(pane).getByText("2 other files are not in this tracklist.")).toBeTruthy();
-  expect(within(pane).queryByRole("button", { name: "Download all" })).toBeNull();
+  expect(within(pane).getByRole("button", { name: "Download all" })).toBeTruthy();
 
   // Only Download N and Download all act on a folder; the old bulk controls are gone.
   expect(within(pane).queryByRole("button", { name: /Select missing/ })).toBeNull();
@@ -294,6 +294,18 @@ it("queues a source folder's checked files without claiming the whole release", 
   expect(within(pane).queryByRole("button", { name: /Hide folder/ })).toBeNull();
   expect(within(pane).queryByRole("button", { name: /Download this source/ })).toBeNull();
 
+  // Download all is one click even while every file is ticked: no select-all dance.
+  await userEvent.click(within(pane).getByRole("button", { name: "Download all" }));
+  expect(downloadPicks).toHaveBeenCalledWith({
+    releaseId: 7,
+    picks: [
+      { position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath },
+      { position: "B1", peer: "vinyl-keeper", remotePath: b1Pick.remotePath },
+    ],
+    wholeRelease: false,
+  });
+
+  downloadPicks.mockClear();
   await userEvent.click(within(pane).getByRole("button", { name: "Download 2" }));
   expect(downloadPicks).toHaveBeenCalledWith({
     releaseId: 7,
