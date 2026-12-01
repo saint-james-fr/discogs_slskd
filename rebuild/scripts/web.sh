@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The local demo: the live store's data and credentials, but its own DB copy, its own folders and a throwaway slskd.
+# The web build, running: the live store's data and credentials, but its own DB copy, its own folders and a
+# throwaway slskd.
 #
-#   just demo              # http://127.0.0.1:6767, admin/admin
-#   PORT=7000 just demo    # another port
-#   KEEP=1 just demo       # keep the temp folder for debugging (the container still goes)
-#   DSS_LIVE_DATA=... just demo   # another live data folder
+#   just web              # http://127.0.0.1:6767, admin/admin
+#   PORT=7000 just web    # another port
+#   KEEP=1 just web       # keep the temp folder for debugging (the container still goes)
+#   DSS_LIVE_DATA=... just web   # another live data folder
 #
 # Ctrl-C stops the daemon and removes the container and the temp folder. Nothing here writes to the live library.
 set -euo pipefail
@@ -14,8 +15,8 @@ PORT="${PORT:-6767}"
 LIVE="${DSS_LIVE_DATA:-$HOME/Library/Application Support/com.darksoulseek.rebuild}"
 USERNAME="admin"
 PASSWORD="admin"
-root="$(mktemp -d "${TMPDIR:-/tmp}/darksoulseek-demo.XXXXXX")"
-container="darksoulseek-demo-$$"
+root="$(mktemp -d "${TMPDIR:-/tmp}/darksoulseek-web.XXXXXX")"
+container="darksoulseek-web-$$"
 daemon_pid=""
 daemon="target/debug/darksoulseekd"
 
@@ -149,7 +150,7 @@ for _ in $(seq 1 40); do
 done
 rm -f "$cookie"
 
-printf '\n  Dark Soulseek demo\n'
+printf '\n  Dark Soulseek (web)\n'
 printf '  UI       http://127.0.0.1:%s\n' "$PORT"
 printf '  login    %s / %s\n' "$USERNAME" "$PASSWORD"
 printf '  data     %s\n' "$root"

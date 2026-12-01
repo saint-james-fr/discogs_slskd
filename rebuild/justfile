@@ -31,9 +31,9 @@ scenario name:
 corpus:
     cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage
 
-# The browser demo: a copy of the live store and credentials, its own folders, a slskd container, UI on 6767.
-demo:
-    scripts/demo.sh
+# The web build, running: a copy of the live store and credentials, its own folders, a slskd container, on 6767.
+web:
+    scripts/web.sh
 
 # The app in dev: Tauri starts Vite, waits, builds and launches the window. The real data dir and .env.
 dev:
