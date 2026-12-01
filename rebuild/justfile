@@ -31,13 +31,17 @@ scenario name:
 corpus:
     cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage
 
-# The web build on 5180 with reload: Vite HMR, the daemon restarted on Rust changes, a copy of the live store.
-web:
-    scripts/web.sh
+# The desktop app, on its own store and folders (seeded from the live store once). Flags: scripts/dev.sh --help.
+dev-desktop *args:
+    scripts/dev.sh desktop {{ args }}
 
-# The app in dev: Tauri starts Vite, waits, builds and launches the window. The real data dir and .env.
-dev:
-    web/node_modules/.bin/tauri dev
+# The browser build on 5180 with reload (Vite HMR, slskd in Docker), on its own store and folders.
+dev-web *args:
+    scripts/dev.sh web {{ args }}
+
+# Wipe the dev sets (all, or one mode's); the live store is never touched, and the next run seeds again.
+dev-reset mode="all":
+    scripts/dev.sh reset {{ mode }}
 
 # Isolated app: fakes, its own store, never the live data. `manual` leaves onboarding to you; port 5279 steers it.
 scratch onboarding="auto":
