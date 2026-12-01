@@ -1107,6 +1107,8 @@ name = "dss-runtime"
 version = "0.5.3"
 dependencies = [
  "dss-core",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tracing",

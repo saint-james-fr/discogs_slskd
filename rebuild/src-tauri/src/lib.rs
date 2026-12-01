@@ -115,6 +115,12 @@ fn init_tracing(data_dir: &Path) {
 /// Startup order: migrations → writer → reads → background tasks (notices, engine, runner). On exit every task is
 /// cancelled and awaited, so the bundled slskd gets its graceful stop.
 fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
+    // Before the store is opened: a folder that belongs to the daemon is not ours to migrate or write.
+    if let Err(failure) = dss_runtime::posture::claim(&data_dir, dss_runtime::Posture::Desktop) {
+        error!(%failure, "the data folder belongs to another installation");
+        return Err(failure).context("claiming the data folder");
+    }
+
     let paths = Paths::desktop(data_dir.clone());
     let db_path = paths.db();
     info!(db = %db_path.display(), "opening store");
