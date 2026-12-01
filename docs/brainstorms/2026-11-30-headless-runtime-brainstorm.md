@@ -324,14 +324,15 @@ For hosts that will not run a container: the same binary as a `systemd` unit —
 - The image does **not** ship slskd: the engine is the second compose service, which is also how the port forward
   and the Soulseek account stay with slskd.
 
-P2 status: the daemon now serves HTTP. `darksoulseekd passwd` hashes a password with argon2 into the data dir, and
-`serve` refuses to start without one. `POST /login` mints an in-memory session (12 h, gone on restart) in an
-`HttpOnly; SameSite=Strict` cookie, with five attempts per five minutes; `/healthz` is open, everything under `/api`
-needs a session and an origin that matches the host. Commands are declared once in a macro
-(`"get_release" => dss_api::release::get_release, (release_id: u32)`) and dispatched from the same `dss-api` functions
-the Tauri wrappers call — verified with curl: 401 without a cookie, 204 on login, 200 on `get_settings` /
-`get_statistics` / `get_release`, 403 on a foreign Origin. The other routes, SSE notices and the SPA transport swap
-remain.
+P2 status: the daemon serves the whole command surface. `passwd` hashes a password with argon2 and `serve` refuses to
+start without one; `/login` mints an in-memory session in an `HttpOnly; SameSite=Strict` cookie; `/healthz` is open,
+and every `/api` route needs a session plus a matching origin. The 67 command routes are generated from one macro list
+(`"get_release" => dss_api::release::get_release, (release_id: u32)`) over the same `dss-api` functions the Tauri
+wrappers call, with three hand-written ones (`get_app_info`, `lookup_soulseek`, `logout`).
+
+`/events` streams notices as SSE, in the shape `web/src/app/notices.ts` already maps. Verified on a copy of the live
+store: connect gets `invalidate_all`, then `repair_rollups` returned `{releases: 133, statuses: 112}` and pushed 133
+`release_changed` events. Left in P2: `SettingsChanged`, lookup progress over SSE, and the SPA transport swap.
 
 ## Shared seams (what to extract)
 
@@ -430,6 +431,8 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | `tools` onto the Api (12 commands; the Discogs client now comes from the Api) | `92738b8` | done |
 | `manual` onto the Api, with a progress sink instead of an `AppHandle` | `8d5c8ce` | done |
 | Daemon HTTP: `passwd`, login/sessions, Origin check, dispatch macro, first routes | `a53cf3f` | done |
+| Every command over HTTP (67 generated routes + 3 hand-written) | `bcbde20` | done |
+| SSE notice stream (`/events`) | `49534b2` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
