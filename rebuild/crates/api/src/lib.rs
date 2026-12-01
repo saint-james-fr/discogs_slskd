@@ -1,4 +1,5 @@
-//! The command surface without a transport: the functions the Tauri IPC and the daemon's HTTP routes both call.
+//! The command surface without a transport: the functions the Tauri IPC and the daemon's HTTP routes both call. A
+//! wrapper and a route stay a few lines over the same function.
 //!
 //! Every body is written against [`Api`] and returns the DTOs the webview receives, so the two transports cannot
 //! drift: a Tauri wrapper and an axum route are both a few lines over the same function.

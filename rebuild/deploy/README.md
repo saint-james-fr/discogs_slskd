@@ -57,7 +57,7 @@ loopback-only, so a deployment on the LAN needs a proxy (Traefik, Caddy, nginx) 
 The backup set is `./config`. A snapshot is one folder holding the database plus the two files a restore needs:
 
 ```sh
-docker exec darksoulseek darksoulseekd backup --data-dir /data --dest /data/backups
+docker exec darksoulseek darksoulseekd backup --data-dir /data
 # → /data/backups/backup-<seconds>/{app.db,secrets.json,daemon.json}
 ```
 

@@ -159,8 +159,8 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The state file the CLI reads to find a running daemon. It will hold the API token once auth lands, so it is
-/// owner-only from the start.
+/// The state file `darksoulseekd health` reads to find a running daemon (pid, bind, version). There is no token:
+/// sessions are cookies, and the CLI opens the store directly.
 fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
     #[derive(serde::Serialize)]
     struct State<'a> {

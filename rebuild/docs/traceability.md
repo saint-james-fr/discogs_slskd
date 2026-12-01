@@ -105,7 +105,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `server-log` | 2 | Delete | — | The tracing file appender writes the log; the diagnostics bundle (M5) checks it exists. |
 | `settings-and-setup` | 30 | Scenario + Vue | M1 | Onboarding and settings. Secrets go to the keychain; `.env` writing goes. |
 | `setup-status` | 2 | Golden | M2 | Engine status text. **Covered:** `engine::state::tests` (ok, signing in, refused key, unreachable, refused folders). |
-| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses **covered:** `a_search_past_its_deadline_is_stopped_and_its_answers_kept`; the 15 s idle window is `SearchTuning::default`. Environment and wizard cases dropped: config is settings and keychain. Transfer enqueue/poll **covered:** `enqueue_and_poll_a_download_batch`; cancel **deferred** (M3 review). |
+| `slskd-client` | 13 | Contract | M2 | Search start, stop and timeouts against recordings and the Docker suite. Idle window in ms, server state, slskd down (5xx, closed port) **covered:** `slskd_http`, `slskd_contract`. Stop before reading responses **covered:** `a_search_past_its_deadline_is_stopped_and_its_answers_kept`; the 15 s idle window is `SearchTuning::default`. Environment and wizard cases dropped: config is settings and keychain. Transfer enqueue/poll **covered:** `enqueue_and_poll_a_download_batch`; cancel **covered:** `cancel_transfer` / `cancel_transfers`. |
 | `slskd-env` | 7 | Golden | M2 | Sidecar environment and refused folders. **Covered:** `engine::spec::tests`. An empty credential never reaches slskd: the plan stays `NotSetUp(Account)` (`the_bundled_slskd_waits_for_folders_and_an_account`). Electron flags and the parent environment are dropped (slskd is started by the app, not Electron). |
 | `slskd-host-data-dir` | 2 | Golden | M2 | Sidecar data directory per platform. **Covered:** `onboarding_soulseek_account` (slskd keeps its data in `<app data>/slskd`); the per-platform app data dir is Tauri's (`windows-portability`, M6). |
 | `slskd-log` | 1 | Golden | M5 | **covered:** `diagnostics_bundle_contents` asserts the slskd log section, and `a_bundle_without_log_files_says_so_rather_than_failing` covers the missing case. |
@@ -127,7 +127,7 @@ Status is **planned** until the test exists and passes, then **covered** with it
 | `volume-outage` | 10 | Scenario | M3 | **covered:** `volume_unmount_fails_nothing_then_heals`. |
 | `wantlist-isolation` | 7 | Scenario | M1 | The wantlist is a scope (P4). |
 | `wantlist-sync` | 15 | Scenario | M1, M4 | Wantlist sync (M1) **covered**; wantlist in the auto scope (M4) **covered:** `the_wantlist_joins_the_auto_scope_only_when_widened` (`auto_include_wantlist` is a scope change, and a manual release never qualifies). |
-| `web-pages-served` | 1 | Delete | — | No HTTP server; Tauri serves the assets. The packaged smoke test (M6) opens the window. |
+| `web-pages-served` | 1 | Covered | — | The daemon serves the SPA (`--assets`, `assets.rs`); `rebuild/scripts/smoke-image.sh` proves the image serves it, and the desktop bundles the same `dist/`. |
 | `web-query` | 19 | Vue | M1 | URL is state: list query parsing and serializing. |
 | `web-route-message` | 6 | Vue | M0 | Replaced by the notice-to-query-keys module. **Covered** by `LibraryList.test.ts`. |
 | `web-route` | 15 | Vue | M1 | Route parsing for release, review and hunt pages. |

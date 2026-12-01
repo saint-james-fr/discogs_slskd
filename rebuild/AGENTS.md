@@ -73,8 +73,8 @@ dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 ## Do not
 
 - Do not touch the live app: `~/Library/Application Support/darksoulseek`, `../data/app.db`, port 3847, the user's slskd.
-- Do not send secrets (slskd API key, Discogs token, Soulseek password) to the webview; they live in the keychain.
-- Do not bind anything beyond 127.0.0.1. The debug HTTP bridge exists only in debug builds.
+- Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in the OS keychain (release desktop) or `<data>/secrets.json` at 0600 (daemon and debug builds).
+- The desktop binds nothing beyond 127.0.0.1, and its debug HTTP bridge exists only in debug builds. The daemon is the deliberate exception: its bind is documented in `deploy/README.md`, and a non-loopback bind is refused unless `--insecure` names the risk.
 - Do not commit `.env`, `data/`, or CSV files.
 - **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:
   the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,

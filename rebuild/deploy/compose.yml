@@ -14,6 +14,8 @@
 services:
   darksoulseek:
     image: ghcr.io/OWNER/darksoulseek:latest
+    # The name `docker exec`, `docker logs` and `docker cp` in README.md use.
+    container_name: darksoulseek
     # For a local build: docker compose build
     build:
       context: ..

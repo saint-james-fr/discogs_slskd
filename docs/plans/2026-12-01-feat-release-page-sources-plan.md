@@ -1,7 +1,8 @@
 # Release page: tracklist, sources and cherry-pick
 
-**Branch:** `feat/release-page` · **Worktree:** `apps/discogs_slskd-release` · **Base:** `migrate_to_rust` @ `08ac574`
-**Status:** design agreed 2026-12-01. P0-P5 implemented.
+**Landed on:** `feat/headless` (merged from `migrate_to_rust`; the plan's own branch/worktree are gone)
+**Status:** design agreed 2026-12-01. P0–P6 implemented; the landed commits are `8124950`, `e95086e`, `035920f`,
+`8f5ae99`.
 
 ## Why this page is being reworked
 
@@ -290,12 +291,6 @@ A picked transfer that fails goes through today's failover — the next ranked s
 recorded, history entry `failed over`. No new mechanism. The row shows the new peer; the history says the
 chosen source failed.
 
-### Setup in the fresh worktree
-
-`rebuild/` has no `target/` and `web/` no `node_modules` yet: `cd rebuild/web && yarn install`, then the first
-`just check` builds Rust cold. Optionally point `CARGO_TARGET_DIR` at the main worktree's `rebuild/target` to
-reuse dependency artifacts; workspace crates still rebuild. Never run both worktrees' checks at once.
-
 ## Implementation passes
 
 Each pass ends green on its own gate; no pass leaves the page half-rewired.
@@ -306,9 +301,9 @@ Each pass ends green on its own gate; no pass leaves the page half-rewired.
 | P1 domain | `ad778da` | per-track planner, `PlanPick`, `DownloadPicks { whole_release }` |
 | P2 read model | `6b75e9d` | `ReleaseDetail.plan`, per-source files, IPC DTOs, scenario |
 | P3 page | `7d3d552` | header action + menu, strip, truthful tracklist, History |
-| P4 pane | this commit | source rows with a dot per track, chevron folder, overrides, legacy sheet removed |
-| P5 polish | this commit | transposed pane for many sources, pan + pinned source column, audit screenshots at 20 tracks |
-| P6 polish | this commit | summary-led header + legend, pan grip, focus without a row tint, source sort, compact folder with one Download n |
+| P4 pane | `8f5ae99` | source rows with a dot per track, chevron folder, overrides, legacy sheet removed |
+| P5 polish | `8f5ae99` | transposed pane for many sources, pan + pinned source column, audit screenshots at 20 tracks |
+| P6 polish | `8f5ae99` | summary-led header + legend, pan grip, focus without a row tint, source sort, compact folder with one Download n |
 
 ### P1 — Domain: plan and picks
 

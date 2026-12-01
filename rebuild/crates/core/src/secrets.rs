@@ -1,4 +1,5 @@
-//! The Secrets port: tokens and passwords live in the OS keychain, never in `SQLite` or the webview.
+//! The Secrets port: tokens and passwords live in the OS keychain or the daemon's 0600 file, never in `SQLite` or a
+//! webview.
 
 use std::fmt::Debug;
 

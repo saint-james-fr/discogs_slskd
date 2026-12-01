@@ -1,5 +1,9 @@
 # darksoulseek
 
+> **This guide documents the legacy Electron app.** The app is now `rebuild/` (Rust + Tauri): it needs no Docker,
+> starts the bundled slskd itself, and keeps its data under `com.darksoulseek.rebuild`. The self-hosted daemon is
+> documented in `rebuild/deploy/README.md`; this file's Docker and folder steps do not apply to it.
+
 Install this, then open it. Two things it cannot do for you: Docker has to be installed, and your router has to
 forward TCP 50300 (the setup wizard walks you through both).
 

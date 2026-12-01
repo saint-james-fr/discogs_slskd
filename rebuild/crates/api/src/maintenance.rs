@@ -116,8 +116,8 @@ pub async fn get_connections<D, S, C>(
     .collect())
 }
 
-/// The build, for a bug report and the Help page's aside. Read from Tauri rather than the bundle, so the number is the
-/// packaged app's own.
+/// The build, for a bug report and the Help page's aside. The caller supplies the version: the desktop reads its
+/// package info, the daemon its own crate version.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfoDto {

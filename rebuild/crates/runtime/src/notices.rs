@@ -1,6 +1,6 @@
 //! The notice bridge: one subscription to `App`'s broadcast, forwarded to whatever a shell can deliver.
 //!
-//! The desktop app emits to one webview; the daemon will push the same stream over SSE. Both are a `Sink`, so the
+//! The desktop app emits to one webview; the daemon pushes the same stream over SSE. Both are a `Sink`, so the
 //! loop that reads the broadcast and handles a lagging listener exists once.
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-/// Where notices go. Implemented by the shell: a webview emit today, an SSE hub tomorrow.
+/// Where notices go. Implemented by each shell: a webview emit (desktop), an SSE hub (daemon).
 pub trait Sink: Send + Sync + 'static {
     /// A committed change. The core sends these after commit, so a listener never sees a rolled-back state.
     fn notice(&self, notice: Notice);

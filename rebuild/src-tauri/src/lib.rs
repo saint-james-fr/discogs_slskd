@@ -1,4 +1,5 @@
-//! Composition root: the only place real adapters are built and long-lived tasks are started.
+//! This shell's composition root: it builds the desktop's adapters and starts its long-lived tasks. The daemon has its
+//! own, over the same `dss-api` surface.
 
 #[cfg(not(feature = "scratch"))]
 mod adapters;
@@ -148,7 +149,7 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     handle.manage(app.clone());
     let discogs = Arc::new(mode::discogs(clock)?);
     let engine = Arc::new(mode::engine());
-    // The same surface the daemon's HTTP routes will call; a Tauri command is a wrapper over it.
+    // The same surface the daemon's HTTP routes also call; a Tauri command is a wrapper over it.
     handle.manage(dss_api::Api {
         app: app.clone(),
         paths: paths.clone(),

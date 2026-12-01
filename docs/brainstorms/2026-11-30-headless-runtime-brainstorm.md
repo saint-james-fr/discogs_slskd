@@ -37,7 +37,7 @@ clients of a running daemon.
 | Lifetime | dies with the machine | a container under compose, or a systemd unit |
 | Files | local disk | server disk |
 | Engine | the bundled slskd (macOS sidecar today) | **an external slskd, Docker or system** — there is no Linux sidecar in the repo |
-| Auth | none — there is no listener | password login + session cookie; machine token for the CLI |
+| Auth | none — there is no listener | password login + session cookie (the CLI has no credential) |
 | Automation | only while awake | the reason to self-host: overnight hunts |
 
 Same core, same command table, same SPA. What changes is the bind, the lifecycle, where the files live, and whether
@@ -66,8 +66,8 @@ not by an invariant the code can prove:
 | Two postures, **different data dirs**, one machine | nothing: the marker cannot see it, and both bundled engines collide on slskd 5230/5231 and Soulseek 50300 | documented rule: **one machine, one engine** |
 | The CLI | one-shot: open, one transaction, exit | free |
 
-The marker is a file, so it is deletable and `--adopt` overrides it deliberately. That is the point — it closes the
-mistake people actually make without building a lock subsystem. **What it does not guarantee:** two runtimes cannot
+The marker is a file, so deleting it is the deliberate override (there is no `--adopt` flag). That is the point — it
+closes the mistake people actually make without building a lock subsystem. **What it does not guarantee:** two runtimes cannot
 end up on one data dir (a deleted marker, a second daemon on another port). Those surface as doubled work — two
 hunts, two transfer polls, two engine supervisors — not as a corrupt store, because SQLite's writes stay
 transactional.
@@ -122,14 +122,14 @@ Discogs token and the slskd key; the *login* is the daemon-only credential.)
 |---|---|---|---|---|
 | Desktop | **none** | Tauri IPC | — | none |
 | Daemon | `127.0.0.1` or LAN | HTTP(S) + SSE | session cookie | log in once per browser |
-| CLI on the server | — | the store directly, or the API | machine token (`daemon.json`, 0600) | none |
+| CLI on the server | — | the store directly (read-only) | — | none |
 
-- **There is no login UI today.** No route, no session store, no logout: `web/src/app/router.ts` has neither, and
-  nothing in `web/src` mentions a session. The page, the guard, the TTL, logout and the first-run state are new
-  work, owned by P2.
-- **Password first, port second.** `darksoulseekd --set-password` writes a hash (new dependency: argon2/bcrypt) into
-  the data dir; the login page refuses to create a password over the network, so a fresh box cannot be claimed from
-  the LAN. `POST /login` needs a rate limit — a single-user box still faces online guessing.
+- **The login is a page, not a route.** `web/src/app/LoginView.vue` is mounted by `main.ts` when
+  `signedIn()` says the daemon wants a password, before any page query runs; the desktop never sees it. Sessions are
+  in memory (12 h TTL), so a restart logs every browser out.
+- **Password first, port second.** `darksoulseekd passwd --data-dir <PATH>` writes an argon2 hash (0600) and `serve`
+  refuses to start without one; there is no way to create a password over the network. `POST /login` is limited to
+  five attempts per five minutes.
 - **Sessions** are an `HttpOnly`, `SameSite=Strict` cookie with a TTL; logout clears it; `Secure` only where TLS is
   real. `Origin`/`Sec-Fetch-Site` is checked on every mutating request, or the cookie is a free CSRF target.
 - **SSE rides the session cookie on the same origin**, so plain `EventSource` is enough.
@@ -137,40 +137,40 @@ Discogs token and the slskd key; the *login* is the daemon-only credential.)
   interface" cannot both be true: a password over cleartext HTTP is a compromised password. The binary binds
   `127.0.0.1` by default and refuses a non-loopback bind without TLS or an explicit `--insecure` flag that names
   the risk.
-- **The CLI never prompts.** Reads may open the store read-only; writes go through the daemon's API with the machine
-  token, so notices fire. With no daemon running, admin commands open the store directly — and a write there
-  enqueues durable jobs that nothing runs until a daemon starts. That is safe but invisible; the CLI says so.
+- **The CLI never prompts, and never writes.** `status`, `doctor` and `backup` open the store or its files directly;
+  `health` asks the running daemon's `/healthz`; `passwd` writes the hash. There is no machine token and no CLI write
+  path — anything that changes data goes through `/api` (or the page), so notices fire.
 
 ## Postures do not connect
 
 No client mode. The Tauri app is never a thin client for a daemon, local or remote; it always owns its data dir and
 talks to its own process. The daemon never serves the desktop.
 
-- `daemon.json` (pid, bind, machine token) is the daemon's own state for its own CLI — never a rendezvous file for
-  the desktop.
+- `daemon.json` (pid, bind, version) is what `darksoulseekd health` reads to find the process — never a rendezvous
+  file for the desktop.
 - No "attach to a running instance", so no version-skew negotiation between a window and a server and no Tauri
   capability for a remote origin.
 - Two data dirs are two libraries. Running both postures on one machine is not supported, and the engine collision
   above is why.
 - The only thing shared is code: the core, the command table, the SPA.
 
-## What the daemon needs that does not exist
+## What the daemon needed that did not exist
 
-This is the part the earlier draft under-weighted. None of it is desktop work, and all of it is required before the
-self-hosted posture is honest.
+This was the part the earlier draft under-weighted. Every row below shipped in P1–P3; the table records what the
+self-hosted posture required, with where each answer lives.
 
 | Gap | Evidence |
 |---|---|
 | **Linux packaging** | `adapters.rs` resolves `dist/slskd-darwin-*` or `resource_dir()/slskd/slskd`; `dist/` holds only `slskd-darwin-arm64`; bundle targets are `app`/`dmg`. A self-hosted daemon needs an external slskd, an image + compose file and a CI job (see the deployment section) |
-| **Secrets** | `file_secrets.rs` is `cfg!(debug_assertions)` only; `keyring` is built with `apple-native`/`windows-native`, so on Linux it falls back to a **non-persistent mock** and the Discogs token is forgotten on restart. Decision: promote the file store to a real one (0600, data dir); the keychain stays desktop-only |
-| **Login** | no route, no session store, no logout, no guard |
-| **`/healthz`** | nothing exists; `doctor::health` is a database check, not a liveness endpoint. systemd, Docker and a proxy all need one |
-| **Static serving security** | the Tauri CSP in `tauri.conf.json` does not apply over HTTP: CSP, `frame-ancestors`, SPA fallback and cache headers are new |
-| **Log rotation** | the tracing writer is a single append-only file that explicitly never rotates; a months-long daemon grows it forever |
-| **Backups** | `store::open` migrates with no snapshot first; a one-shot CLI opening a newer store is an upgrade in disguise, with no defined ownership |
-| **First-run on a headless box** | password → bind → token → Discogs token with no keychain → folders. The order and the failure messages are undesigned |
-| **Legacy import** | `ipc/legacy.rs` derives the old DB path from `AppHandle`; on the daemon it must be hidden or take a configured path |
-| **Mount ownership** | in a container, the uid the image runs as must own `/data`, `/library`, `/downloads` and `/incomplete`; in a unit it is the service user. Either way the machine token and secrets must be readable by that uid and nobody else |
+| **Secrets** | shipped: `dss-runtime::secrets::FileSecrets` (0600, data dir) is the daemon's only store and the debug desktop's stand-in; the keychain stays release-desktop-only |
+| **Login** | shipped: `LoginView.vue` + `/login` + in-memory sessions (12 h) + `/api/logout`, five attempts per five minutes |
+| **`/healthz`** | shipped: a liveness route, plus `darksoulseekd health` for the container healthcheck |
+| **Static serving security** | shipped: CSP, `nosniff`, referrer policy, immutable hashed assets, no-cache shell, SPA fallback, traversal guard |
+| **Log rotation** | shipped: `darksoulseek.<date>.log`, daily, seven kept; the container's `json-file` log is bounded in compose |
+| **Backups** | shipped: `store::snapshot` (`VACUUM INTO`) + `darksoulseekd backup`, and an automatic pre-migration snapshot |
+| **First-run on a headless box** | shipped: `passwd` → `serve` refuses without it → log in → onboarding with container paths; `deploy/README.md` is the order |
+| **Legacy import** | decided: desktop-only. `Paths::daemon` has no legacy path, so the daemon's legacy routes answer "no old app" instead of pretending |
+| **Mount ownership** | documented in `deploy/README.md`: the uid the image runs as must own `/data`, `/library`, `/downloads` and `/incomplete` |
 
 ## Self-hosted deployment (container-first)
 
@@ -223,8 +223,8 @@ Rules that decide whether it works, and that no amount of code can paper over:
 - The daemon binds `0.0.0.0:8080` inside the compose network, published to loopback. TLS comes from a proxy in
   front (Traefik/Caddy, possibly in the same compose); the daemon trusts the proxy's network, and only that network
   (`--trust-proxy-cidr`), never "any peer".
-- **The CLI on the server is `docker exec`.** `docker exec darksoulseek darksoulseekd status` — same user, same data
-  dir, no extra credential to pass around.
+- **The CLI on the server is `docker exec`.** `docker exec darksoulseek darksoulseekd status --data-dir /data` — same
+  user, same data dir, no extra credential to pass around (compose names the container).
 - Healthcheck without curl in the image: `darksoulseekd health` exits non-zero when `/healthz` is not green.
 - Multi-arch image (`linux/amd64`, `linux/arm64`) built with buildx.
 
@@ -259,9 +259,9 @@ Inside the container everything lives under `/data`, which compose mounts from `
 ```
 /data/                   0700, the uid the container runs as
   app.db (+ -wal)
-  daemon.json            pid, bind, machine token            0600
+  daemon.json            pid, bind, version                   0600
   secrets.json           Discogs token, external slskd key   0600
-  darksoulseek.log       rotated
+  darksoulseek.<date>.log  daily, seven kept
 /library                 the library        (host ./library)
 /downloads               slskd's downloads  (host ./downloads)
 /incomplete              slskd's incomplete (host ./incomplete)
@@ -286,7 +286,7 @@ unless the operator publishes it more widely — which is the one place a plaint
 
 1. Copy the compose file; create `config/`, `library/`, `downloads/`, `incomplete/`, `slskd/` and give them to the
    uid:gid the containers run as.
-2. `docker compose run --rm darksoulseek --set-password` — before the port is ever published.
+2. `docker compose run --rm darksoulseek passwd --data-dir /data` — before the port is ever published.
 3. `docker compose up -d`; both services start.
 4. Open the proxy URL, log in, finish onboarding: folders (the **container** paths: `/library`, `/downloads`,
    `/incomplete`), Discogs token, slskd URL (`http://slskd:5030`) and key.
@@ -295,14 +295,14 @@ unless the operator publishes it more widely — which is the one place a plaint
 
 ### Backups, upgrades, rollback
 
-- **The backup set is `./config`.** `docker exec darksoulseek darksoulseekd backup /data/backups` snapshots the
-  database and copies `secrets.json` and `daemon.json`; a timer runs the same command, and the host archives the
-  folder. SQLite's backup API is safe while the daemon writes.
+- **The backup set is `./config`.** `docker exec darksoulseek darksoulseekd backup --data-dir /data` writes
+  `/data/backups/backup-<seconds>/{app.db,secrets.json,daemon.json}`; a timer runs the same command, and the host
+  archives the folder. `VACUUM INTO` is safe while the daemon writes.
 - **Upgrade:** `docker compose pull && docker compose up -d`. Migrations run at open — take a backup first and keep
   the old image tag. **Rollback:** `up -d` with the pinned tag plus the restored backup; `NewerSchema` refuses an
   accidental downgrade.
-- A one-shot CLI write while the daemon runs goes through the API with the machine token; with the daemon stopped it
-  opens the store directly and runs no jobs until the next start. The output says so.
+- There is no one-shot CLI write: `status`/`doctor` read the store read-only, `backup` snapshots files, and anything
+  that mutates goes through `/api`. That is why no machine token exists.
 
 ### Without Docker (P4): the unit
 
@@ -317,8 +317,9 @@ For hosts that will not run a container: the same binary as a `systemd` unit —
   with the SPA embedded, copied into a minimal runtime image. No shell needed in the final layer because `health`
   and `status` are subcommands.
 - Published as `ghcr.io/<owner>/darksoulseek:<version>` plus `:latest`, multi-arch via buildx, on every tag.
-- CI runs the **boot smoke against the image itself**: `docker run`, `--set-password`, log in, open SSE, restart the
-  container, check the secret survives. That is the test that catches the file-secret and missing-engine class.
+- CI runs the **boot smoke against the image itself**: build, `passwd`, log in, open SSE, restart the container, check
+  the secret survives (`rebuild/scripts/smoke-image.sh`). That is the test that catches the file-secret and
+  missing-engine class.
 - Secondary artifact: a tarball with the binary and a systemd unit, for hosts without Docker. Built from the same
   binary; not the critical path.
 - The image does **not** ship slskd: the engine is the second compose service, which is also how the port forward
@@ -326,7 +327,7 @@ For hosts that will not run a container: the same binary as a `systemd` unit —
 
 P2 status: the daemon serves the whole command surface. `passwd` hashes a password with argon2 and `serve` refuses to
 start without one; `/login` mints an in-memory session in an `HttpOnly; SameSite=Strict` cookie; `/healthz` is open,
-and every `/api` route needs a session plus a matching origin. The 67 command routes are generated from one macro list
+and every `/api` route needs a session plus a matching origin. The 72 command routes are generated from one macro list
 (`"get_release" => dss_api::release::get_release, (release_id: u32)`) over the same `dss-api` functions the Tauri
 wrappers call, with three hand-written ones (`get_app_info`, `lookup_soulseek`, `logout`).
 
@@ -344,8 +345,6 @@ folder is reachable). `transport.ts` decides per call: inside Tauri it uses IPC,
 and listens to `/events` with `EventSource`; a browser without a session gets the login page before any query runs.
 Verified: `GET /` 200, a wrong password 401, the right one 204 with a cookie, then `get_app_info` 200.
 
-Left in P2: lookup progress over SSE. Then P3.
-
 P3 status: the daemon ships as `rebuild/Dockerfile` (web bundle, release binary, `debian:bookworm-slim`, uid 1000,
 `VOLUME /data`, healthcheck) with `rebuild/deploy/compose.yml` (daemon + slskd, identical mount paths, loopback
 published port). `scripts/smoke-image.sh` is the proof, and it passes locally: the password is set through the image's
@@ -360,9 +359,9 @@ engine's own `json-file` log is bounded in compose. `X-Forwarded-Proto` is belie
 network — verified: a forged header adds no `Secure` without the flag and does with it. `deploy/README.md` covers the
 first run, the identical-paths rule, TLS, backups, upgrades, logs and the four failures support hears about.
 
-One deliberate deviation: there is no `import` subcommand. Importing the old desktop app is an action over the
-running daemon (`POST /api/import_legacy`, the page's own button), and the plan itself says the CLI must not grow
-logic of its own — `curl` covers it.
+One deliberate deviation: there is no `import` subcommand, and the daemon cannot import either — `Paths::daemon` has
+no legacy path, so migration from the old desktop app stays a desktop action (the page's own button), as with any
+other data-changing action.
 
 ## Shared seams (what to extract)
 
@@ -384,7 +383,7 @@ the transport behind an importable module **before** touching the API, or `just 
 | Phase | Work | Exit criteria | Size |
 |---|---|---|---|
 | P0 | Runtime, paths, notice sinks, transport seam + generator, posture marker, single-instance (with the `DSS_DATA_DIR` bypass) | Desktop unchanged; web suite green through the new transport; second launch focused | 3 wk |
-| P1 | Command split + parity test; daemon skeleton (bind, posture, `daemon.json`, `/healthz`); CLI foundation + admin commands (status, doctor, import); real file secret store | `darksoulseekd` boots and answers health; CLI reads and imports; no login yet | 3 wk |
+| P1 | Command split + parity test; daemon skeleton (bind, posture, `daemon.json`, `/healthz`); CLI foundation + admin commands (status, doctor, backup, health, passwd); real file secret store | `darksoulseekd` boots and answers health; the CLI reads the store; no login yet | 3 wk |
 | P2 | axum routes, login page + sessions + rate limit, SSE (notices + lookup progress), `SettingsChanged`, SPA transport swap | Two tabs in sync, including settings; login works; desktop unchanged | 3.5 wk |
 | P3 | Container-first release: image + compose (app + slskd), `health`/`status` subcommands, buildx CI + image boot smoke, static-serving security, log rotation, backup before migration, docs | `docker compose up` deploys it; the smoke proves login + SSE + restart survival on the image | 3 wk |
 | P4 (optional) | Folder browser, tarball + systemd unit for hosts without Docker, `aarch64` target, CLI action commands, polish | Servable without Docker, or from a Pi; cutting this delays nothing | 2 wk |
@@ -406,22 +405,21 @@ file-secret and external-engine class on day one.
 - **The container is a support surface.** Identical mount paths, PUID/PGID ownership, and which peer may be trusted
   for `X-Forwarded-Proto` are the three questions every issue will be about. The compose file and the docs have to
   get them right once, because the code cannot detect a wrong mount.
-- **Secrets.** No persistent store on Linux until one is written; that is a security hole, not a footnote.
 - **The posture marker is policy.** Deleting it or using two data dirs on one machine is not caught; the engine
   ports are the thing that bites first.
-- **The CLI is a third transport.** Keep it to `serve`, `status`, `doctor`, `sync`, `import`, `hunt`, `watch`, and
-  let `curl` do the rest; every subcommand is a wrapper that must not grow logic of its own.
-- **Login is new UI.** Page, guard, TTL, logout, rate limit, first-run state — budget it as a feature, not a
-  middleware.
+- **The CLI is a third transport.** It ships `serve`, `status`, `doctor`, `health`, `backup` and `passwd`, and
+  `curl` does the rest; every subcommand is a wrapper that must not grow logic of its own.
+- **Login was new UI.** Page, guard, TTL, logout, rate limit and first-run state — it was budgeted as a feature, and
+  the session-expiry path now exists too.
 
 ## Open decisions
 
 1. **Auth model — decided (2026-11-30).** Desktop = no listener, no auth. Daemon = password login + session cookie;
-   CLI = machine token, no prompt.
+   CLI = no credential and no write path.
 2. **Posture boundary — decided (2026-11-30).** No client mode; the desktop never connects to a daemon.
 3. **TLS and the LAN.** Recommendation: `127.0.0.1` by default; a non-loopback bind requires TLS or an explicit
    `--insecure` acknowledgement. Never a password over cleartext.
-4. **CLI scope.** Recommendation: the seven commands above, admin commands work without a daemon, actions need one.
+4. **CLI scope.** Decided: the six commands above. Admin commands work without a daemon; actions need one.
    Cut it further if P1 slips — it is the least value per week and `curl` covers the API.
 5. **Image distribution.** Recommendation: GHCR, `linux/amd64` first, `arm64` as a buildx matrix entry the moment
    the actual box is ARM — it is a CI change, not a code change.

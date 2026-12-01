@@ -1,4 +1,4 @@
-//! Library tools over IPC (14.3): the health audit and its per-row fixes, and the cleanup pass that tags and
+//! Library tools (14.3): the health audit and its per-row fixes, and the cleanup pass that tags and
 //! deletes.
 
 use std::collections::{BTreeMap, HashSet};

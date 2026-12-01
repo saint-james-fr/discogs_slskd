@@ -1,5 +1,5 @@
-//! The daemon's arguments. Hand-rolled: the surface is `serve` plus two flags, and a dependency for that would cost
-//! more than it saves.
+//! The daemon's arguments. Hand-rolled: six commands and six flags, and a dependency for that would cost more than it
+//! saves.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;

@@ -1,4 +1,5 @@
-//! Free space on download and library roots (`disk-guard.ts`). Production probes land in `src-tauri`; tests use fakes.
+//! Free space on download and library roots (`disk-guard.ts`). The production probe is `StdVolumeSpace` (statfs);
+//! tests use the fakes in `dss-testkit`.
 
 use std::fmt::Debug;
 use std::path::Path;

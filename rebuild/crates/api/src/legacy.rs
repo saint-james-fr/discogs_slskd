@@ -53,7 +53,7 @@ pub struct ImportedDto {
     pub guessed_tracks: u32,
     pub unreadable_files: u32,
     pub settings: Vec<String>,
-    /// Named, never valued: which secrets reached the keychain.
+    /// Named, never valued: which secrets the import wrote to the secrets store.
     pub secrets: Vec<String>,
     /// How many folder paths the old `.env` supplied.
     pub folders: u32,
@@ -61,8 +61,8 @@ pub struct ImportedDto {
     pub env_found: bool,
 }
 
-/// Imports today's app: releases, settings, the `.env`'s secrets to the keychain, and the account, so the app opens
-/// on the migrated collection instead of on onboarding.
+/// Imports today's app: releases, settings, the `.env`'s secrets, and the account, so the app opens on the migrated
+/// collection instead of on onboarding.
 pub async fn import_legacy<D, S, C>(api: &Api<D, S, C>) -> Result<ImportedDto, CommandError> {
     let app = &api.app;
     let legacy = legacy_db(&api.paths)?;

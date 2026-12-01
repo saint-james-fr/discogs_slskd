@@ -1,7 +1,7 @@
 //! The HTTP surface: one POST per command, a login, and the session cookie that gates both.
 //!
-//! The routes are generated from the same `dss-api` functions the Tauri wrappers call, so a command cannot exist in
-//! one transport and not the other.
+//! The routes are generated from the same `dss-api` functions the Tauri wrappers call, and
+//! `scripts/check-route-parity.sh` fails the gate when one transport gains a command the other lacks.
 
 #![expect(
     clippy::disallowed_types,
@@ -355,8 +355,8 @@ async fn app_info() -> Json<AppInfoDto> {
     )))
 }
 
-/// The manual search. Progress is not streamed yet: the page still gets the final answer, and SSE will carry the
-/// intermediate ones next.
+/// The manual search. Each partial answer is pushed as a `lookup-progress` event while the final one comes back
+/// here.
 async fn lookup(
     State(ctx): State<Ctx>,
     body: axum::body::Bytes,
