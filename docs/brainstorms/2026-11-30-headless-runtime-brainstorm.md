@@ -398,3 +398,21 @@ file-secret and external-engine class on day one.
   state, never for stored state.
 - The parity test, the transport seam and the daemon smoke are load-bearing: they are what keep one core honest
   across three faces.
+
+## Progress
+
+Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit per unit, each through `just check`.
+
+| Unit | Commit | State |
+|---|---|---|
+| Path seam: 8 handlers off `AppHandle`, onto a managed `Paths` | `bc10bbf` | done |
+| Runtime loops + notice bridge in `dss-runtime` | `a597b85` | done |
+| Posture marker (`posture` file, refusal names the owner) | `857c3d6` | done |
+| Single-instance guard (skipped in debug and when `DSS_DATA_DIR` is set) | `508c222` | done |
+| Transport seam: generated bindings import `./transport` | `361a4b4` | done |
+
+P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
+the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
+
+Next is P1: command bodies split from `State<App>`, the daemon skeleton (`--data-dir`, bind, `daemon.json`,
+`/healthz`), the CLI's admin commands, and the file secret store promoted out of `cfg!(debug_assertions)`.
