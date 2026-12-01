@@ -82,12 +82,6 @@ const whenLine = (at: number, now: number = Date.now()): string => {
   return `next try in ${String(Math.round(hours / 24))} days`;
 };
 
-/** Tracks held out of the tracklist, or the file count when there is no tracklist to hold. */
-export const holds = (candidate: CandidateDto, trackCount: number) =>
-  trackCount > 0
-    ? `${String(candidate.covers.filter(Boolean).length)}/${String(trackCount)} tracks`
-    : `${String(candidate.files)} ${candidate.files === 1 ? "file" : "files"}`;
-
 /** The S2 size check, said as what it found. */
 export const sizeCheck = (candidate: CandidateDto): Pill => {
   switch (candidate.check) {

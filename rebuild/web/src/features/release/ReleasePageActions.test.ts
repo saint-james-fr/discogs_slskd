@@ -1,0 +1,324 @@
+import { screen, waitFor, within } from "@testing-library/vue";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+
+import { mockApp, onboarded, renderApp } from "@/app/testing";
+import { events, openInBrowser, type ReleaseView } from "@/shared/ipc";
+
+import { clickMenuItem, openMenu, otherView, releaseButton, view } from "./release-page-fixtures";
+
+vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
+
+it("sends you to the health page scoped to this release", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  const { router } = await renderApp("/release/7");
+
+  await clickMenuItem("Check files");
+
+  expect(router.currentRoute.value.name).toBe("library-health");
+  expect(router.currentRoute.value.query.release).toBe("7");
+});
+
+it("opens the release on Discogs in the browser", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Open on Discogs");
+
+  expect(openInBrowser).toHaveBeenCalledWith("https://www.discogs.com/release/1001");
+});
+
+it("says why the browser did not open", async () => {
+  vi.mocked(openInBrowser).mockRejectedValue(new Error("no default browser"));
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Open on Discogs");
+
+  expect((await screen.findByRole("alert")).textContent).toContain("no default browser");
+});
+
+it("hunts the release and leaves stopping to the decision lanes", async () => {
+  let current = view;
+  const calls: string[] = [];
+  mockApp({
+    getRelease: () => current,
+    huntRelease: ({ releaseId }) => {
+      calls.push(`hunt ${String(releaseId)}`);
+      return null;
+    },
+    stopHunt: ({ releaseId }) => {
+      calls.push(`stop ${String(releaseId)}`);
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  const hunt = releaseButton("Hunt");
+  expect(hunt).toBeTruthy();
+  if (!hunt) {
+    return;
+  }
+  await userEvent.click(hunt);
+  current = { ...view, release: { ...view.release, status: "hunting", hunting: true, search: "searching" } };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  expect(await screen.findByText("Searching Soulseek…")).toBeTruthy();
+  expect(releaseButton("Hunt")).toBeNull();
+  await waitFor(() => {
+    expect(calls).toEqual(["hunt 7"]);
+  });
+  // Stopping is a lane decision, so it lives in More while a hunt is running.
+  const menu = await openMenu();
+  expect(within(menu).getByRole("button", { name: "Stop hunting" })).toBeTruthy();
+  expect(within(menu).queryByRole("button", { name: "Hunt" })).toBeNull();
+});
+
+it("skips a release", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "not_hunted", hunting: false },
+    }),
+    skipRelease: () => {
+      calls.push("skip");
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Skip");
+  expect(calls).toEqual(["skip"]);
+});
+
+it("unskips a skipped release and hunts it", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "nothing_wanted", hunting: false },
+    }),
+    unskipRelease: () => {
+      calls.push("unskip");
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Unskip & hunt" }));
+  expect(calls).toEqual(["unskip"]);
+});
+
+it("forces every missing track's search from the release header", async () => {
+  const calls: string[] = [];
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "hunting", hunting: true },
+    }),
+    searchTrackNow: ({ position }: { position: string }) => {
+      calls.push(position);
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Hunt missing now" }));
+  await waitFor(() => {
+    expect(calls).toEqual(["A2"]);
+  });
+});
+
+it("offers no hunt when nothing wanted is missing", async () => {
+  mockApp({
+    getRelease: () => ({
+      ...view,
+      tracks: view.tracks.map((track) => ({ ...track, filed: true })),
+      release: { ...view.release, status: "complete" },
+    }),
+  });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  expect(releaseButton("Hunt")).toBeNull();
+});
+
+it("offers to cancel while a download runs, and only then", async () => {
+  const cancelTransfers = vi.fn(() => null);
+  let current: ReleaseView = view;
+  mockApp({ getSettings: () => onboarded, getRelease: () => current, cancelTransfers });
+  await renderApp("/release/7");
+
+  // `view` has no active transfers, so there is nothing to cancel.
+  expect(await screen.findByRole("heading", { level: 1, name: "Tender Buttons" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Cancel downloads" })).toBeNull();
+
+  current = {
+    ...view,
+    activeTransfers: [
+      { position: "A2", peer: "vinyl-keeper", state: { kind: "requested" }, bytesPerSecond: null },
+    ],
+  };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  // It becomes the primary action, and the menu offers it too.
+  expect(await screen.findByRole("button", { name: "Cancel downloads" })).toBeTruthy();
+  const menu = await openMenu();
+  await userEvent.click(within(menu).getByRole("button", { name: "Cancel downloads" }));
+  expect(cancelTransfers).toHaveBeenCalledWith({ releaseId: 7 });
+});
+
+it("offers no re-pick on a collection release, which is the one Discogs says it is", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  const menu = await openMenu();
+  expect(within(menu).queryByRole("button", { name: "Not the release you meant?" })).toBeNull();
+  expect(within(menu).queryByRole("button", { name: "Enrich with Discogs" })).toBeNull();
+});
+
+it("offers to re-pick a release that came from a manual search", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => otherView });
+  await renderApp("/release/7");
+
+  // There is no automatic panel any more: the picker opens from the menu.
+  expect(screen.queryByRole("heading", { name: "Not the release you meant?" })).toBeNull();
+  await clickMenuItem("Not the release you meant?");
+
+  expect(await screen.findByRole("heading", { name: "Not the release you meant?" })).toBeTruthy();
+});
+
+it("re-picks another pressing and reloads the release", async () => {
+  const searchDiscogs = vi.fn(() => [
+    {
+      discogs: 2002,
+      artist: "Broadcast",
+      title: "Work and Non Work (reissue)",
+      year: 1997,
+      label: "Warp Records",
+      format: "CD",
+      catalogNumber: null,
+      thumbUrl: null,
+    },
+  ]);
+  const repickManualRelease = vi.fn(() => 7);
+  const getRelease = vi.fn(() => otherView);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease,
+    searchDiscogs,
+    repickManualRelease,
+  });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Not the release you meant?");
+  // The box starts with what the release is called, so the user does not have to retype it.
+  const box: HTMLInputElement = screen.getByRole("textbox", { name: "Artist and title" });
+  expect(box.value).toBe("Broadcast Tender Buttons");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+  const alternatives = await screen.findByRole("list", { name: "Other releases" });
+  expect(within(alternatives).getByText(/Work and Non Work \(reissue\)/)).toBeTruthy();
+  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+
+  expect(repickManualRelease).toHaveBeenCalledWith({ release: 7, discogsRelease: 2002 });
+  // The page reloads the release, since its catalog and tracklist are now another pressing's.
+  await waitFor(() => {
+    expect(getRelease).toHaveBeenCalledTimes(2);
+  });
+});
+
+it("enriches an unlinked Other release from the menu", async () => {
+  const unlinked: ReleaseView = { ...otherView, discogsUrl: null };
+  const searchDiscogs = vi.fn(() => [
+    {
+      discogs: 2001,
+      artist: "Broadcast",
+      title: "Work and Non Work",
+      year: 1997,
+      label: "Warp Records",
+      format: "CD",
+      catalogNumber: null,
+      thumbUrl: null,
+    },
+  ]);
+  const applyDiscogsMetadata = vi.fn(() => 1);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => unlinked,
+    searchDiscogs,
+    applyDiscogsMetadata,
+  });
+  await renderApp("/release/7");
+
+  // No lookup on open: the panel appears only when the menu item is used.
+  expect(screen.queryByRole("heading", { name: "Enrich with Discogs" })).toBeNull();
+  await clickMenuItem("Enrich with Discogs");
+  expect(await screen.findByRole("heading", { name: "Enrich with Discogs" })).toBeTruthy();
+  expect(searchDiscogs).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
+  const alternatives = await screen.findByRole("list", { name: "Other releases" });
+  await userEvent.click(within(alternatives).getByRole("button", { name: "Use metadata" }));
+
+  expect(applyDiscogsMetadata).toHaveBeenCalledWith({ release: 7, discogsRelease: 2001 });
+});
+
+it("says why a pick that is already in the library was not kept here", async () => {
+  const repickManualRelease = vi.fn(() => {
+    throw new Error("That release is already in your library (release 3).");
+  });
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => otherView,
+    searchDiscogs: () => [
+      {
+        discogs: 2001,
+        artist: "Broadcast",
+        title: "Work and Non Work",
+        year: 1997,
+        label: null,
+        format: null,
+        catalogNumber: null,
+        thumbUrl: null,
+      },
+    ],
+    repickManualRelease,
+  });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Not the release you meant?");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  const alternatives = await screen.findByRole("list", { name: "Other releases" });
+  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("That release is already in your library (release 3).");
+});
+
+it("removes a release only after the user confirms, then returns to the list", async () => {
+  const removeRelease = vi.fn(() => null);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, removeRelease });
+    const { router } = await renderApp("/release/7");
+
+    await clickMenuItem("Remove from the app");
+    expect(removeRelease).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.name).toBe("release");
+
+    confirm.mockReturnValue(true);
+    await clickMenuItem("Remove from the app");
+    await waitFor(() => {
+      expect(removeRelease).toHaveBeenCalledWith({ releaseId: 7 });
+      expect(router.currentRoute.value.name).toBe("library");
+    });
+  } finally {
+    confirm.mockRestore();
+  }
+});

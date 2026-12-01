@@ -25,7 +25,7 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import HistorySection from "./HistorySection.vue";
 import ReleaseCoverage from "./ReleaseCoverage.vue";
-import SourcesPanel from "./SourcesPanel.vue";
+import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
 import { primaryAction } from "./release-action";
@@ -332,12 +332,9 @@ const openTrackSources = (index: number, position: string) => {
   sourcesOpen.value = true;
 };
 
-/** The legacy sheet's per-track button: the plan's pick for that track, not a new best guess. */
-const downloadTrackFromPanel = (position: string) => {
-  const pick = view.value?.plan.picks.find((each) => each.position === position);
-  if (pick) {
-    downloadPick(pick);
-  }
+/** The pane composes the picks (plan + overrides) and sends them whole; the page only queues them. */
+const downloadFromPane = (picks: PickDto[], wholeRelease: boolean) => {
+  queuePicks(picks, wholeRelease);
 };
 
 /**
@@ -472,13 +469,12 @@ const errors = computed(() =>
               variant="plain"
               icon="chevron-down"
               :aria-expanded="menuOpen"
-              aria-haspopup="menu"
               @click="menuOpen = !menuOpen"
             >
               More
             </UiButton>
             <div v-if="menuOpen" class="menu-scrim" @click="menuOpen = false" />
-            <div v-if="menuOpen" class="menu" role="menu">
+            <div v-if="menuOpen" class="menu">
               <UiButton
                 v-if="!hunting && !skipped"
                 variant="plain"
@@ -701,17 +697,13 @@ const errors = computed(() =>
         :failures="view.failures"
       />
 
-      <SourcesPanel
+      <ReleaseSourcesPane
         :open="sourcesOpen"
+        :view="view"
         :scope="sourcesScope"
-        :tracks="view.tracks"
-        :candidates="view.candidates"
-        :contested="view.contested"
-        :comparison="view.comparison"
-        :busy-track="downloadingTrack"
+        :busy="queue.isPending.value || downloadAwaitingNotice"
         @close="sourcesOpen = false"
-        @download-track="downloadTrackFromPanel"
-        @download-all="downloadAll"
+        @download="downloadFromPane"
       />
     </template>
   </section>

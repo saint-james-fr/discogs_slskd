@@ -439,4 +439,16 @@ h2 {
   align-items: center;
   gap: var(--space-sm);
 }
+
+/* A half-screen window cannot show seven columns; the tracklist scrolls rather than crushing them. */
+@media (width <= 900px) {
+  .tracklist {
+    overflow-x: auto;
+  }
+
+  .tracklist-head,
+  .rows li {
+    min-width: 44rem;
+  }
+}
 </style>
