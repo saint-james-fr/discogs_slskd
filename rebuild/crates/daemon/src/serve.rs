@@ -18,6 +18,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::args;
+use crate::auth::Auth;
+use crate::http::{self, Ctx, DaemonApi};
+use crate::port::UncheckedPort;
 
 pub(crate) fn run(config: args::Serve) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -44,6 +47,22 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         Arc::clone(&discogs),
         Arc::clone(&engine),
     ));
+
+    let auth = Auth::new(paths.data_dir());
+    anyhow::ensure!(
+        auth.has_password(),
+        "no password set: run `darksoulseekd passwd --data-dir {}` first",
+        paths.data_dir().display()
+    );
+    let api = DaemonApi {
+        app: app.clone(),
+        paths: paths.clone(),
+        discogs: Arc::clone(&discogs),
+        engine: Arc::clone(&engine),
+        connect: HttpConnect,
+        port: Arc::new(UncheckedPort),
+    };
+    let router = http::router(Ctx::new(api, Arc::new(auth)));
 
     let cancel = CancellationToken::new();
     // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode
@@ -88,7 +107,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     write_state(&paths, config.bind)?;
     info!(bind = %config.bind, "serving");
 
-    let server = axum::serve(listener, router())
+    let server = axum::serve(listener, router)
         .with_graceful_shutdown({
             let cancel = cancel.clone();
             async move { cancel.cancelled().await }
@@ -109,25 +128,6 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     }
     supervisor.await.context("joining the background tasks")?;
     Ok(())
-}
-
-fn router() -> axum::Router {
-    axum::Router::new().route("/healthz", axum::routing::get(healthz))
-}
-
-/// What a container healthcheck and a proxy ask: is this process able to answer at all. It says nothing about the
-/// store or the engine, which the diagnostics page reads.
-async fn healthz() -> axum::Json<Health> {
-    axum::Json(Health {
-        status: "ok",
-        version: env!("CARGO_PKG_VERSION"),
-    })
-}
-
-#[derive(serde::Serialize)]
-struct Health {
-    status: &'static str,
-    version: &'static str,
 }
 
 /// The daemon's notice sink until the SSE hub arrives: a debug line, so `RUST_LOG=debug` shows the stream.
