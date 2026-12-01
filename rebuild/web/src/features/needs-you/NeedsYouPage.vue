@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 
 import { needsYouQuery } from "@/app/queries";
 import { commands, errorMessage } from "@/shared/ipc";
+import { compareReleaseRows, parseSortParam, sortOptionsForFields } from "@/shared/release-sort";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
@@ -56,16 +57,13 @@ const rows = computed(() => (view.value && current.value ? rowsForLane(view.valu
 const info = computed(() => (current.value ? lanes[current.value] : null));
 
 /** Filtering and ordering are view state, not addresses: a lane already has its own, and these change per visit. */
-type Order = "default" | "artist" | "title";
-
 const filter = ref("");
-const order = ref<Order>("default");
+const order = ref("default");
 
 const ORDER_OPTIONS = [
   { value: "default", label: "Most urgent first" },
-  { value: "artist", label: "Artist" },
-  { value: "title", label: "Title" },
-] as const satisfies readonly SelectOption<Order>[];
+  ...sortOptionsForFields(["searched", "artist", "title"]),
+] as const satisfies readonly SelectOption<string>[];
 
 /** What the lane lists, narrowed by the filter and re-ordered without moving the lane's own urgency order. */
 const shown = computed(() => {
@@ -76,14 +74,14 @@ const shown = computed(() => {
       : rows.value.filter(
           (row) => row.artist.toLowerCase().includes(needle) || row.title.toLowerCase().includes(needle),
         );
-  // "default" is the lane's order, which is its own priority: only the explicit sorts change it.
-  if (order.value === "artist") {
-    return [...matches].sort((a, b) => a.artist.localeCompare(b.artist));
+  if (order.value === "default") {
+    return matches;
   }
-  if (order.value === "title") {
-    return [...matches].sort((a, b) => a.title.localeCompare(b.title));
+  const choice = parseSortParam(order.value);
+  if (choice === null) {
+    return matches;
   }
-  return matches;
+  return [...matches].sort((left, right) => compareReleaseRows(left, right, choice.sort, choice.direction));
 });
 
 /** Only a library with nothing in it at all is "nothing needs you"; an empty lane says what empty means here. */

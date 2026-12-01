@@ -50,6 +50,10 @@ const health = () => ({
   deleteLogPath: "/tmp/library-deletes.tsv",
 });
 
+const openIssue = async (title: string | RegExp) => {
+  await userEvent.click(await screen.findByRole("button", { name: title }));
+};
+
 it("scans, then renames a name and writes a tag", async () => {
   const libraryHealth = vi.fn(() => health());
   const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
@@ -59,24 +63,25 @@ it("scans, then renames a name and writes a tag", async () => {
 
   expect(libraryHealth).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  expect(await screen.findByRole("table", { name: "Findings" })).toBeTruthy();
-  expect(screen.getByText("Name wrong")).toBeTruthy();
-  expect(screen.getByText("Old Name.flac")).toBeTruthy();
-  // Duplicates are listed here, read-only: the reader decides which copy to keep.
-  const copies = await screen.findByRole("list", { name: "Duplicate copies" });
-  expect(within(copies).getByText("Paper Girl")).toBeTruthy();
-  expect(copies.textContent).toContain("2 copies");
+  await openIssue(/Name and tag fixes/);
+  const findings = await screen.findByRole("table", { name: /Name and tag fixes/ });
+  expect(within(findings).getByText("Name Wrong")).toBeTruthy();
+  expect(within(findings).getByText("Old Name.flac")).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
   expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
   expect(screen.queryByText("Old Name.flac")).toBeNull();
-  // A fixed row leaves the page in place: one scan, not one scan per fix.
   expect(libraryHealth).toHaveBeenCalledTimes(1);
 
-  await userEvent.click(screen.getByRole("button", { name: "Write tag" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Write tag" }));
   expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
-  expect(screen.queryByRole("table", { name: "Findings" })).toBeNull();
+  expect(screen.queryByRole("table", { name: /Name and tag fixes/ })).toBeNull();
   expect(libraryHealth).toHaveBeenCalledTimes(1);
+
+  await openIssue(/Duplicate copies/);
+  const copies = await screen.findByRole("list", { name: /Duplicate copies/ });
+  expect(within(copies).getByText("Paper Girl")).toBeTruthy();
+  expect(copies.textContent).toContain("2 copies");
 });
 
 it("scans one release when the release page links here, and widens on request", async () => {
@@ -84,9 +89,9 @@ it("scans one release when the release page links here, and widens on request", 
   mockApp({ getSettings: () => onboarded, libraryHealth });
   await renderApp("/library/health?release=1");
 
-  // No click: the route asked for one release, so the scan runs on arrival.
   expect(libraryHealth).toHaveBeenCalledWith({ release: 1 });
-  expect(await screen.findByRole("table", { name: "Findings" })).toBeTruthy();
+  await openIssue(/Name and tag fixes/);
+  expect(await screen.findByRole("table", { name: /Name and tag fixes/ })).toBeTruthy();
   expect(screen.getByText(/Showing one release/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Scan the library" }));
@@ -109,7 +114,8 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
   await renderApp("/library/health");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await screen.findByRole("table", { name: "Findings" });
+  await openIssue(/Name and tag fixes/);
+  await screen.findByRole("table", { name: /Name and tag fixes/ });
   await userEvent.click(screen.getByRole("button", { name: "Rename all 1 file" }));
 
   expect(renameTracks).toHaveBeenCalledWith({
@@ -132,7 +138,8 @@ it("saves the report it is showing, as markdown and json", async () => {
   await renderApp("/library/health");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await screen.findByRole("table", { name: "Findings" });
+  await openIssue(/Name and tag fixes/);
+  await screen.findByRole("table", { name: /Name and tag fixes/ });
   await userEvent.click(screen.getByRole("button", { name: "Save report" }));
 
   expect(saveLibraryReport).toHaveBeenCalledTimes(1);
@@ -151,6 +158,7 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
   await renderApp("/library/health");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await openIssue(/Files for missing tracks/);
   await userEvent.click(await screen.findByRole("button", { name: "File it" }));
   expect(fileLocalFile).toHaveBeenCalledWith({
     release: 1,
@@ -158,6 +166,7 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
     path: "/lib/Album/03 Three.flac",
   });
 
+  await openIssue(/Untracked files/);
   await userEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(deleteUntracked).toHaveBeenCalledWith({ path: "/lib/Album/extra.flac" });
 });
@@ -177,6 +186,7 @@ it("checks the tracklist against Discogs and refreshes it", async () => {
   await renderApp("/library/health");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await openIssue(/Extra files in folder/);
   await userEvent.click(await screen.findByRole("button", { name: "Check tracklist" }));
   expect(await screen.findByText(/Store 12 · Discogs 6/)).toBeTruthy();
   expect(checkTracklist).toHaveBeenCalledWith({ release: 1 });

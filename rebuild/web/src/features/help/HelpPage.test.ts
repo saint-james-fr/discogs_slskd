@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/vue";
+import { screen, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
@@ -50,19 +50,4 @@ it("filters FAQ items by topic and search query", async () => {
 
   expect(within(help).getByText(/Why does Port forwarding matter/)).toBeTruthy();
   expect(within(help).queryByText(/What keyboard shortcuts are available/)).toBeNull();
-});
-
-it("shows how many releases are waiting on the user", async () => {
-  mockApp({
-    getNeedsYou: () => ({
-      rows: [],
-      badge: 2,
-    }),
-  });
-  await renderApp("/help");
-
-  const aside = await screen.findByRole("complementary", { name: "About this app" });
-  await waitFor(() => {
-    expect(aside.textContent).toContain("2 releases need a decision");
-  });
 });

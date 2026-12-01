@@ -1,14 +1,25 @@
 import type { ReleaseView } from "@/shared/ipc";
 
-type PrimaryKind = "hunt" | "hunt-missing" | "download" | "take-anyway" | "cancel" | "unskip" | "none";
+export type PrimaryKind = "download" | "take-anyway" | "cancel" | "unskip" | "none";
 
 export type PrimaryAction = { kind: PrimaryKind; label: string };
 
 type Input = Pick<ReleaseView, "release" | "tracks" | "plan" | "activeTransfers">;
 
 /**
- * The one action the page offers for its state. Everything else lives under "More"; the rule is the state table in
- * the plan, and it must not offer a download the plan cannot fill.
+ * Hero primary: one **outcome** verb beside the tracklist. Hunt on/off lives on the metrics tile only.
+ *
+ * | Situation | Primary | Hunt tile | … More (typical) |
+ * |-----------|---------|-----------|------------------|
+ * | Skipped (`nothing_wanted`) | Unskip & hunt | hidden | Check if filed, Remove |
+ * | No wanted tracks / complete (`missing === 0`) | none | tile if wanted>0 & !skipped | Skip, Check, Remove |
+ * | Plan has picks | Download n | Hunt/Hunting | Skip, Cancel†, Anyway‡, … |
+ * | Below floor only (no picks) | Take anyway | Hunt/Hunting | Skip, Cancel†, … |
+ * | Transferring, nothing to queue | Cancel downloads | Hunting | Skip, … |
+ * | Not hunted / hunting idle, gaps remain | none | Hunt/Hunting | Skip, Anyway‡, … |
+ *
+ * † Cancel omitted when it is already primary. ‡ Anyway when below-floor leftouts exist and primary is not Take anyway.
+ * Picks beat cancel: you can queue downloads while transfers run.
  */
 export const primaryAction = (view: Input): PrimaryAction => {
   if (view.release.status === "nothing_wanted") {
@@ -27,8 +38,5 @@ export const primaryAction = (view: Input): PrimaryAction => {
   if (view.activeTransfers.length > 0) {
     return { kind: "cancel", label: "Cancel downloads" };
   }
-  if (view.release.hunting) {
-    return { kind: "hunt-missing", label: "Hunt missing now" };
-  }
-  return { kind: "hunt", label: "Hunt" };
+  return { kind: "none", label: "" };
 };

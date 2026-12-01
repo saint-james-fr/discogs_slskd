@@ -306,6 +306,7 @@ const releaseView = (id: number): ReleaseView => {
     format: 'Vinyl, 12", EP',
     coverUrl: null, // null on purpose: the release hero's placeholder is what the audit needs to show.
     discogsUrl: "https://www.discogs.com/release/1001",
+    libraryFolder: "/tmp/library/Broadcast - Tender Buttons",
     tracks,
     plan: {
       picks,

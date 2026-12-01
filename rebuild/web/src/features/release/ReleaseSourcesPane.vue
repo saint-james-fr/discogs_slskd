@@ -394,194 +394,206 @@ const folderBytes = (candidate: CandidateDto) =>
 
 <template>
   <Teleport to="body">
-    <aside
-      v-if="open"
-      ref="aside"
-      class="pane"
-      role="complementary"
-      aria-label="Sources"
-      tabindex="-1"
-      @keydown.esc.stop="emit('close')"
-    >
-      <header class="pane-head">
-        <h2 class="summary">{{ summaryLine }}</h2>
-        <UiIconButton icon="x" label="Close sources" @click="emit('close')" />
-      </header>
+    <Transition name="sources-pane">
+      <div v-if="open" class="pane-layer">
+        <button type="button" class="scrim" aria-label="Dismiss overlay" @click="emit('close')" />
+        <aside
+          ref="aside"
+          class="pane"
+          role="complementary"
+          aria-label="Sources"
+          tabindex="-1"
+          @keydown.esc.stop="emit('close')"
+        >
+          <header class="pane-head">
+            <h2 class="summary">{{ summaryLine }}</h2>
+            <UiIconButton icon="x" label="Close sources" @click="emit('close')" />
+          </header>
 
-      <p class="legend">
-        <span class="legend-item"><span class="legend-dot pick" aria-hidden="true" />Pick</span>
-        <span class="legend-item"><span class="legend-dot has" aria-hidden="true" />Has</span>
-        <span class="legend-item"><span class="legend-dot missing" aria-hidden="true" />Missing</span>
-        <span class="legend-item"><span class="legend-dot floor" aria-hidden="true" />Below floor</span>
-        <span v-if="view.tracks.length > 12" class="pan-grip" title="Drag or scroll the track list sideways">
-          <UiIcon name="move-horizontal" size="sm" />
-        </span>
-      </p>
-      <div
-        ref="scroller"
-        class="sources-scroll"
-        @pointerdown="startDrag"
-        @pointermove="moveDrag"
-        @pointerup="endDrag"
-        @pointercancel="endDrag"
-      >
-        <div class="track-strip" :style="gridStyle" aria-hidden="true">
-          <span class="track-meta">Track</span>
-          <span
-            v-for="track in view.tracks"
-            :key="track.position"
-            class="track-mark"
-            :data-dim="!track.wanted || track.filed"
-            :data-focused="scope.kind === 'track' && scope.position === track.position"
-            :title="`${track.position} ${track.title}`"
+          <p class="legend">
+            <span class="legend-item"><span class="legend-dot pick" aria-hidden="true" />Pick</span>
+            <span class="legend-item"><span class="legend-dot has" aria-hidden="true" />Has</span>
+            <span class="legend-item"><span class="legend-dot missing" aria-hidden="true" />Missing</span>
+            <span class="legend-item"><span class="legend-dot floor" aria-hidden="true" />Below floor</span>
+            <span
+              v-if="view.tracks.length > 12"
+              class="pan-grip"
+              title="Drag or scroll the track list sideways"
+            >
+              <UiIcon name="move-horizontal" size="sm" />
+            </span>
+          </p>
+          <div
+            ref="scroller"
+            class="sources-scroll"
+            @pointerdown="startDrag"
+            @pointermove="moveDrag"
+            @pointerup="endDrag"
+            @pointercancel="endDrag"
           >
-            {{ track.position }}
-          </span>
-        </div>
+            <div class="track-strip" :style="gridStyle" aria-hidden="true">
+              <span class="track-meta">Track</span>
+              <span
+                v-for="track in view.tracks"
+                :key="track.position"
+                class="track-mark"
+                :data-dim="!track.wanted || track.filed"
+                :data-focused="scope.kind === 'track' && scope.position === track.position"
+                :title="`${track.position} ${track.title}`"
+              >
+                {{ track.position }}
+              </span>
+            </div>
 
-        <template v-for="candidate in orderedCandidates" :key="keyOf(candidate)">
-          <div class="source-row" :style="gridStyle">
-            <button
-              class="source-toggle"
-              :aria-expanded="expandedKey === keyOf(candidate)"
-              :title="`${candidate.directory} · ${availability(candidate)}`"
-              :aria-label="sourceLabel(candidate)"
-              @click="toggleSource(candidate)"
-            >
-              <span class="chevron">
-                <UiIcon name="chevron-right" />
-              </span>
-              <span class="identity">
-                <span class="name-line">
-                  <span
-                    class="peer"
-                    :class="{ 'burned-peer': candidate.queueBurns > 0 }"
-                    :title="candidate.peer"
-                  >
-                    {{ candidate.peer }}
+            <template v-for="candidate in orderedCandidates" :key="keyOf(candidate)">
+              <div class="source-row" :style="gridStyle">
+                <button
+                  class="source-toggle"
+                  :aria-expanded="expandedKey === keyOf(candidate)"
+                  :title="`${candidate.directory} · ${availability(candidate)}`"
+                  :aria-label="sourceLabel(candidate)"
+                  @click="toggleSource(candidate)"
+                >
+                  <span class="chevron">
+                    <UiIcon name="chevron-right" />
                   </span>
-                  <QualityBadge :tier="candidate.tier" :band="bandFor(candidate.tier)" />
-                </span>
-                <span class="meta">
-                  <span class="coverage">{{ coverage(candidate) }}/{{ wantedTotal }}</span>
-                  <span
-                    class="mark size-mark"
-                    :data-tone="sizeMark(candidate).tone"
-                    :title="sizeMark(candidate).label"
-                  >
-                    <UiIcon :name="sizeMark(candidate).icon" size="sm" :label="sizeMark(candidate).label" />
+                  <span class="identity">
+                    <span class="name-line">
+                      <span
+                        class="peer"
+                        :class="{ 'burned-peer': candidate.queueBurns > 0 }"
+                        :title="candidate.peer"
+                      >
+                        {{ candidate.peer }}
+                      </span>
+                      <QualityBadge :tier="candidate.tier" :band="bandFor(candidate.tier)" />
+                    </span>
+                    <span class="meta">
+                      <span class="coverage">{{ coverage(candidate) }}/{{ wantedTotal }}</span>
+                      <span
+                        class="mark size-mark"
+                        :data-tone="sizeMark(candidate).tone"
+                        :title="sizeMark(candidate).label"
+                      >
+                        <UiIcon
+                          :name="sizeMark(candidate).icon"
+                          size="sm"
+                          :label="sizeMark(candidate).label"
+                        />
+                      </span>
+                    </span>
                   </span>
-                </span>
-              </span>
-            </button>
-            <button
-              v-for="(track, index) in view.tracks"
-              :key="`${track.position}-${keyOf(candidate)}`"
-              class="cell"
-              :class="{
-                'has-file': cellFile(candidate, index) !== null,
-                chosen: chosen(candidate, index),
-                overridden: overridden(track, candidate, index),
-                'below-floor': candidate.belowFloor && cellFile(candidate, index) !== null,
-                focused: scope.kind === 'track' && scope.position === track.position,
-              }"
-              :disabled="!rowEnabled(track) || cellFile(candidate, index) === null"
-              :aria-label="`${track.position} ${track.title}, from ${candidate.peer}${
-                cellFile(candidate, index) === null
-                  ? ': no file'
-                  : `: ${fileQuality(cellFile(candidate, index))}, ${
-                      candidate.verified[index] ? 'verified' : 'fuzzy match'
-                    }`
-              }`"
-              @click="choose(track, candidate, index)"
-            >
-              <span class="dot" aria-hidden="true" />
-            </button>
+                </button>
+                <button
+                  v-for="(track, index) in view.tracks"
+                  :key="`${track.position}-${keyOf(candidate)}`"
+                  class="cell"
+                  :class="{
+                    'has-file': cellFile(candidate, index) !== null,
+                    chosen: chosen(candidate, index),
+                    overridden: overridden(track, candidate, index),
+                    'below-floor': candidate.belowFloor && cellFile(candidate, index) !== null,
+                    focused: scope.kind === 'track' && scope.position === track.position,
+                  }"
+                  :disabled="!rowEnabled(track) || cellFile(candidate, index) === null"
+                  :aria-label="`${track.position} ${track.title}, from ${candidate.peer}${
+                    cellFile(candidate, index) === null
+                      ? ': no file'
+                      : `: ${fileQuality(cellFile(candidate, index))}, ${
+                          candidate.verified[index] ? 'verified' : 'fuzzy match'
+                        }`
+                  }`"
+                  @click="choose(track, candidate, index)"
+                >
+                  <span class="dot" aria-hidden="true" />
+                </button>
+              </div>
+
+              <section
+                v-if="expandedCandidate === candidate"
+                class="folder"
+                :aria-label="`${candidate.peer} files`"
+              >
+                <header class="folder-head">
+                  <p class="folder-meta">
+                    <span
+                      class="mark size-mark"
+                      :data-tone="sizeMark(candidate).tone"
+                      :title="sizeMark(candidate).label"
+                    >
+                      <UiIcon :name="sizeMark(candidate).icon" size="sm" :label="sizeMark(candidate).label" />
+                    </span>
+                    <span>{{ available(candidate).length }} missing</span>
+                    <span>{{ sizeLine(folderBytes(candidate)) }}</span>
+                  </p>
+                  <UiButton
+                    variant="primary"
+                    size="sm"
+                    icon="download"
+                    :disabled="selectedPicks(candidate).length === 0"
+                    @click="downloadSelection(candidate)"
+                  >
+                    Download {{ selectedPicks(candidate).length }}
+                  </UiButton>
+                </header>
+                <ul class="files">
+                  <li v-for="row in folderRows" :key="row.file.path" :data-dim="!rowEnabled(row.track)">
+                    <UiCheckbox
+                      :model-value="selectedFiles.has(row.file.path)"
+                      :label="`Include ${row.track.position} from this source`"
+                      hide-label
+                      :disabled="!rowEnabled(row.track)"
+                      @update:model-value="toggleFile(row.file.path)"
+                    />
+                    <span class="position muted">{{ row.track.position }}</span>
+                    <span class="file-name" :title="row.file.path">{{ fileName(row.file.path) }}</span>
+                    <QualityBadge
+                      :tier="tierOfFile(row.file)"
+                      :label="fileQuality(row.file)"
+                      :band="bandFor(tierOfFile(row.file))"
+                    />
+                    <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
+                    <span
+                      class="mark file-check"
+                      :data-tone="fileCheck(candidate, row).tone"
+                      :title="fileCheck(candidate, row).label"
+                    >
+                      <UiIcon
+                        :name="fileCheck(candidate, row).icon"
+                        size="sm"
+                        :label="fileCheck(candidate, row).label"
+                      />
+                    </span>
+                  </li>
+                </ul>
+                <p v-if="candidate.extras > 0" class="muted small">
+                  {{ candidate.extras }}
+                  {{ candidate.extras === 1 ? "file" : "files" }} not in the tracklist.
+                </p>
+              </section>
+            </template>
           </div>
 
-          <section
-            v-if="expandedCandidate === candidate"
-            class="folder"
-            :aria-label="`${candidate.peer} files`"
-          >
-            <header class="folder-head">
-              <p class="folder-meta">
-                <span
-                  class="mark size-mark"
-                  :data-tone="sizeMark(candidate).tone"
-                  :title="sizeMark(candidate).label"
-                >
-                  <UiIcon :name="sizeMark(candidate).icon" size="sm" :label="sizeMark(candidate).label" />
-                </span>
-                <span>{{ available(candidate).length }} missing</span>
-                <span>{{ sizeLine(folderBytes(candidate)) }}</span>
-              </p>
+          <footer class="pane-foot">
+            <p class="footer-line">{{ footerLine }}</p>
+            <div class="foot-actions">
+              <UiButton variant="plain" size="sm" :disabled="!customised" @click="reset">
+                Reset to best
+              </UiButton>
               <UiButton
                 variant="primary"
-                size="sm"
                 icon="download"
-                :disabled="selectedPicks(candidate).length === 0"
-                @click="downloadSelection(candidate)"
+                :busy="busy"
+                :disabled="composedPicks.length === 0"
+                @click="download"
               >
-                Download {{ selectedPicks(candidate).length }}
+                Download
               </UiButton>
-            </header>
-            <ul class="files">
-              <li v-for="row in folderRows" :key="row.file.path" :data-dim="!rowEnabled(row.track)">
-                <UiCheckbox
-                  :model-value="selectedFiles.has(row.file.path)"
-                  :label="`Include ${row.track.position} from this source`"
-                  hide-label
-                  :disabled="!rowEnabled(row.track)"
-                  @update:model-value="toggleFile(row.file.path)"
-                />
-                <span class="position muted">{{ row.track.position }}</span>
-                <span class="file-name" :title="row.file.path">{{ fileName(row.file.path) }}</span>
-                <QualityBadge
-                  :tier="tierOfFile(row.file)"
-                  :label="fileQuality(row.file)"
-                  :band="bandFor(tierOfFile(row.file))"
-                />
-                <span class="muted small">{{ sizeLine(row.file.size ?? 0) }}</span>
-                <span
-                  class="mark file-check"
-                  :data-tone="fileCheck(candidate, row).tone"
-                  :title="fileCheck(candidate, row).label"
-                >
-                  <UiIcon
-                    :name="fileCheck(candidate, row).icon"
-                    size="sm"
-                    :label="fileCheck(candidate, row).label"
-                  />
-                </span>
-              </li>
-            </ul>
-            <p v-if="candidate.extras > 0" class="muted small">
-              {{ candidate.extras }}
-              {{ candidate.extras === 1 ? "file" : "files" }} not in the tracklist.
-            </p>
-          </section>
-        </template>
+            </div>
+          </footer>
+        </aside>
       </div>
-
-      <footer class="pane-foot">
-        <p class="footer-line">{{ footerLine }}</p>
-        <div class="foot-actions">
-          <UiButton variant="plain" size="sm" :disabled="!customised" @click="reset">
-            Reset to best
-          </UiButton>
-          <UiButton
-            variant="primary"
-            icon="download"
-            :busy="busy"
-            :disabled="composedPicks.length === 0"
-            @click="download"
-          >
-            Download
-          </UiButton>
-        </div>
-      </footer>
-    </aside>
+    </Transition>
   </Teleport>
 </template>
 

@@ -1,5 +1,5 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 
 import { inShell } from "./transport";
 
@@ -36,4 +36,12 @@ export const openInBrowser = async (url: string): Promise<void> => {
     return;
   }
   await openUrl(url);
+};
+
+/** Reveals a folder in the file manager. */
+export const revealInFileManager = async (path: string): Promise<void> => {
+  if (!inShell()) {
+    throw new NoShell("Opening a folder");
+  }
+  await openPath(path);
 };

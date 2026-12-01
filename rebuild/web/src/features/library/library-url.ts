@@ -1,10 +1,16 @@
 import type { LocationQuery, LocationQueryRaw } from "vue-router";
 
 import type { DecadeDto, LetterDto, ListRequest, ScopeDto, SortDto, StatusDto } from "@/shared/ipc";
+import {
+  parseSortParam,
+  RELEASE_SORT_FIELDS,
+  SORT_DEFAULTS,
+  sortParam,
+  type ReleaseSortField,
+  type SortDirection,
+} from "@/shared/release-sort";
 
 export const PAGE_SIZE = 100;
-
-export type SortDirection = "asc" | "desc";
 
 /** Everything the library list shows, as it reads in the address: one parameter per filter, defaults left out. */
 export type LibraryFilters = {
@@ -18,7 +24,7 @@ export type LibraryFilters = {
   decade: DecadeDto | null;
   letter: LetterDto | null;
   text: string;
-  sort: SortField;
+  sort: ReleaseSortField;
   direction: SortDirection;
   /** One-based. */
   page: number;
@@ -35,42 +41,17 @@ export const STATUSES = [
   "nothing_wanted",
   "no_tracks",
 ] as const satisfies readonly StatusDto[];
-export const SORTS = ["artist", "title", "year", "added", "searched"] as const;
+export const SORTS = RELEASE_SORT_FIELDS;
 
-export type SortField = (typeof SORTS)[number];
-
-/** The two orders every field offers. The UI names them in one select, never as a separate direction button. */
-export const SORT_DIRECTIONS = ["asc", "desc"] as const;
-
-/** The direction each field means before the user flips it: names A–Z, dates and searches newest first. */
-export const SORT_DEFAULTS: Record<SortField, SortDirection> = {
-  artist: "asc",
-  title: "asc",
-  year: "desc",
-  added: "desc",
-  searched: "desc",
-};
+export { SORT_DEFAULTS, sortParam, parseSortParam };
 
 /** The store's reverse key for a field whose direction is not its natural one. */
-const REVERSED_SORT: Record<SortField, SortDto> = {
+const REVERSED_SORT: Record<ReleaseSortField, SortDto> = {
   artist: "artist_desc",
   title: "title_desc",
   year: "year_asc",
   added: "added_asc",
   searched: "searched_asc",
-};
-
-/** One select option's value, carrying the field and its direction: `year:desc`. */
-export const sortParam = (sort: SortField, direction: SortDirection): string => `${sort}:${direction}`;
-
-/** The inverse for that control; null for a value that is not a real field and direction. */
-export const parseSortParam = (value: string): { sort: SortField; direction: SortDirection } | null => {
-  const [field, direction] = value.split(":");
-  const sort = SORTS.find((candidate) => candidate === field);
-  if (sort === undefined || (direction !== "asc" && direction !== "desc")) {
-    return null;
-  }
-  return { sort, direction };
 };
 
 export const DEFAULT_FILTERS: LibraryFilters = {

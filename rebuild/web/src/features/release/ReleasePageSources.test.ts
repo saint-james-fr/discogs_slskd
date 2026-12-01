@@ -382,6 +382,20 @@ it("queues a source folder's checked files without claiming the whole release", 
   });
 });
 
+it("closes the pane when the backdrop is clicked", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Open sources" }));
+  await screen.findByRole("complementary", { name: "Sources" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss overlay" }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
+  });
+});
+
 it("closes the pane on Escape and returns focus to the opener", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
   await renderApp("/release/7");

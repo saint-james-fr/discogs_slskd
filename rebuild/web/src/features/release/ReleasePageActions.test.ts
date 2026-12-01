@@ -23,7 +23,7 @@ it("opens the release on Discogs in the browser", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
-  await clickMenuItem("Open on Discogs");
+  await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
 
   expect(openInBrowser).toHaveBeenCalledWith("https://www.discogs.com/release/1001");
 });
@@ -33,12 +33,12 @@ it("says why the browser did not open", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
-  await clickMenuItem("Open on Discogs");
+  await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
 
   expect((await screen.findByRole("alert")).textContent).toContain("no default browser");
 });
 
-it("hunts the release and leaves stopping to the actions card", async () => {
+it("hunts and stops from the metrics tile", async () => {
   let current = view;
   const calls: string[] = [];
   mockApp({
@@ -55,24 +55,18 @@ it("hunts the release and leaves stopping to the actions card", async () => {
   await renderApp("/release/7");
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
-  const hunt = releaseButton("Hunt");
-  expect(hunt).toBeTruthy();
-  if (!hunt) {
-    return;
-  }
-  await userEvent.click(hunt);
+  await userEvent.click(await screen.findByRole("button", { name: "Start hunting" }));
   current = { ...view, release: { ...view.release, status: "hunting", hunting: true, search: "searching" } };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
   expect(await screen.findByText("Searching Soulseek…")).toBeTruthy();
-  expect(releaseButton("Hunt")).toBeNull();
   await waitFor(() => {
     expect(calls).toEqual(["hunt 7"]);
   });
-  // Stopping is a lane decision, so the card lists it while a hunt is running.
-  const menu = await openMenu();
-  expect(within(menu).getByRole("button", { name: "Stop hunting" })).toBeTruthy();
-  expect(within(menu).queryByRole("button", { name: "Hunt" })).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "Stop hunting" }));
+  await waitFor(() => {
+    expect(calls).toEqual(["hunt 7", "stop 7"]);
+  });
 });
 
 it("skips a release", async () => {
@@ -111,28 +105,21 @@ it("unskips a skipped release and hunts it", async () => {
   expect(calls).toEqual(["unskip"]);
 });
 
-it("forces every missing track's search from the tracklist header", async () => {
-  const calls: string[] = [];
+it("has no hero hunt when tracks are still missing but hunt is on the metrics tile", async () => {
   mockApp({
-    getSettings: () => onboarded,
     getRelease: () => ({
       ...view,
-      release: { ...view.release, status: "hunting", hunting: true },
+      release: { ...view.release, status: "not_hunted", hunting: false },
     }),
-    searchTrackNow: ({ position }: { position: string }) => {
-      calls.push(position);
-      return null;
-    },
   });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Hunt missing now" }));
-  await waitFor(() => {
-    expect(calls).toEqual(["A2"]);
-  });
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  expect(releaseButton("Hunt")).toBeNull();
+  expect(screen.getByRole("button", { name: "Start hunting" })).toBeTruthy();
 });
 
-it("offers no hunt when nothing wanted is missing", async () => {
+it("offers no primary hunt when nothing wanted is missing", async () => {
   mockApp({
     getRelease: () => ({
       ...view,
@@ -144,6 +131,7 @@ it("offers no hunt when nothing wanted is missing", async () => {
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
   expect(releaseButton("Hunt")).toBeNull();
+  expect(screen.getByRole("button", { name: "Start hunting" })).toBeTruthy();
 });
 
 it("offers to cancel while a download runs, and only then", async () => {
@@ -167,7 +155,7 @@ it("offers to cancel while a download runs, and only then", async () => {
   // It becomes the primary action beside the tracklist; the card does not repeat it.
   const cancelButton = await screen.findByRole("button", { name: "Cancel downloads" });
   const menu = await openMenu();
-  expect(within(menu).queryByRole("button", { name: "Cancel downloads" })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: "Cancel downloads" })).toBeNull();
   await userEvent.click(cancelButton);
   expect(cancelTransfers).toHaveBeenCalledWith({ releaseId: 7 });
 });
@@ -178,8 +166,8 @@ it("offers no re-pick on a collection release, which is the one Discogs says it 
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
   const menu = await openMenu();
-  expect(within(menu).queryByRole("button", { name: "Not the release you meant?" })).toBeNull();
-  expect(within(menu).queryByRole("button", { name: "Enrich with Discogs" })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: "Not the release you meant?" })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: "Enrich with Discogs" })).toBeNull();
 });
 
 it("offers to re-pick a release that came from a manual search", async () => {

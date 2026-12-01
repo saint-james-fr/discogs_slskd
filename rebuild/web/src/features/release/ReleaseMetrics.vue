@@ -1,55 +1,125 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import UiIcon from "@/shared/ui/UiIcon.vue";
+
 const props = defineProps<{
-  covered: number;
-  total: number;
+  filed: number;
+  wanted: number;
+  sourceSubline: string | undefined;
   sources: number;
+  sourcesTeaser: string | undefined;
   bestQuality: string;
   lastWhen: string | undefined;
   lastWhat: string | undefined;
+  hunting: boolean;
+  huntBusy: boolean;
+  /** Skipped releases do not offer background hunt from the row. */
+  skipped: boolean;
 }>();
 
-const percent = computed(() => (props.total === 0 ? 0 : Math.round((props.covered / props.total) * 100)));
+const emit = defineEmits<{
+  openSources: [];
+  hunt: [];
+  stopHunt: [];
+}>();
+
+const filedPercent = computed(() =>
+  props.wanted === 0 ? 0 : Math.round((props.filed / props.wanted) * 100),
+);
+
+const onHuntTile = () => {
+  if (props.huntBusy || props.skipped) {
+    return;
+  }
+  if (props.hunting) {
+    emit("stopHunt");
+  } else {
+    emit("hunt");
+  }
+};
+
+const sourcesSub = computed(() => {
+  if (props.sources === 0) {
+    return props.hunting ? "Searching…" : "Hunt to find folders";
+  }
+  return props.sourcesTeaser ?? "Open sources";
+});
 </script>
 
 <template>
-  <div class="metrics" aria-label="Where this release stands">
+  <div
+    class="metrics"
+    :class="{ 'metrics-four': skipped || wanted === 0 }"
+    aria-label="Where this release stands"
+  >
     <article class="metric">
-      <p class="label">Coverage</p>
+      <p class="label">In library</p>
       <p class="value">
-        <template v-if="total > 0">
-          {{ covered }}
-          <span class="of">of {{ total }}</span>
+        <template v-if="wanted > 0">
+          {{ filed }}
+          <span class="of">of {{ wanted }}</span>
         </template>
         <template v-else>—</template>
       </p>
-      <div v-if="total > 0" class="meter" aria-hidden="true">
-        <span class="fill" :style="{ width: `${percent}%` }" />
+      <p v-if="sourceSubline" class="sub">{{ sourceSubline }}</p>
+      <div v-if="wanted > 0" class="meter" aria-hidden="true">
+        <span class="fill" :style="{ width: `${filedPercent}%` }" />
       </div>
     </article>
-    <article class="metric">
-      <p class="label">Sources found</p>
+
+    <button
+      type="button"
+      class="metric metric-action metric-sources"
+      aria-label="Open sources"
+      @click="emit('openSources')"
+    >
+      <p class="label">
+        <UiIcon class="label-icon" name="list" size="sm" aria-hidden="true" />
+        Sources
+      </p>
       <p class="value">{{ sources }}</p>
-    </article>
+      <p class="sub">{{ sourcesSub }}</p>
+    </button>
+
     <article class="metric">
       <p class="label">Best quality</p>
       <p class="value">{{ bestQuality }}</p>
     </article>
+
     <article class="metric">
       <p class="label">Last search</p>
       <p class="value">{{ lastWhen ?? "Never" }}</p>
       <p v-if="lastWhat" class="sub">{{ lastWhat }}</p>
     </article>
+
+    <button
+      v-if="!skipped && wanted > 0"
+      type="button"
+      class="metric metric-hunt"
+      :class="{ 'is-hunting': hunting }"
+      :disabled="huntBusy"
+      :aria-busy="huntBusy"
+      :aria-label="hunting ? 'Stop hunting' : 'Start hunting'"
+      @click="onHuntTile"
+    >
+      <span class="hunt-icon" aria-hidden="true">
+        <UiIcon :name="hunting ? 'pause' : 'play'" size="md" />
+      </span>
+      <p class="value">{{ hunting ? "Hunting" : "Hunt" }}</p>
+    </button>
   </div>
 </template>
 
 <style scoped>
-/* Four facts, one glance: how much the folders hold and what the last search left. */
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-md);
+}
+
+.metrics-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .metric {
@@ -60,12 +130,30 @@ const percent = computed(() => (props.total === 0 ? 0 : Math.round((props.covere
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background-color: var(--color-panel);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+}
+
+.metric-action {
+  cursor: pointer;
+}
+
+.metric-action:hover {
+  border-color: var(--color-accent-line);
 }
 
 .label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
   margin: 0;
   font-size: var(--font-size-caption);
   color: var(--color-fg-2);
+}
+
+.label-icon {
+  flex: none;
 }
 
 .value {
@@ -75,6 +163,19 @@ const percent = computed(() => (props.total === 0 ? 0 : Math.round((props.covere
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.metric-sources {
+  border-color: var(--color-accent-line);
+  background-color: var(--color-accent-soft);
+}
+
+.metric-sources .label {
+  color: var(--color-on-accent-soft);
+}
+
+.metric-sources .value {
+  color: var(--color-accent-fill);
 }
 
 .of {
@@ -102,6 +203,46 @@ const percent = computed(() => (props.total === 0 ? 0 : Math.round((props.covere
   border-radius: var(--radius-pill);
   background-color: var(--color-accent);
   transition: width var(--duration-fast) var(--ease-out);
+}
+
+.hunt-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-panel-2);
+}
+
+.metric-hunt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  cursor: pointer;
+  text-align: center;
+}
+
+.metric-hunt:disabled {
+  opacity: var(--opacity-dimmed);
+  cursor: wait;
+}
+
+.metric-hunt:hover:not(:disabled) {
+  background-color: var(--color-panel-2);
+}
+
+.metric-hunt.is-hunting .hunt-icon {
+  color: var(--color-accent-fill);
+  border-color: var(--color-accent-line);
+}
+
+.metric-hunt .value {
+  font-size: var(--font-size-title-3);
+  line-height: var(--line-height-title-3);
 }
 
 @media (width <= 900px) {

@@ -34,5 +34,9 @@ tempfile = "3"
 wiremock = "0.6"
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
+[[example]]
+name = "seed_library_health_demo"
+required-features = ["testing"]
+
 [lints]
 workspace = true

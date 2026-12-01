@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from "@tanstack/vue-query";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import {
@@ -14,9 +14,13 @@ import {
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
+import UiProgress from "@/shared/ui/UiProgress.vue";
+import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 import { reportMarkdown } from "./report";
+
+type HealthSection = "findings" | "missing" | "untracked" | "extra" | "duplicates";
 
 const route = useRoute();
 const router = useRouter();
@@ -51,13 +55,20 @@ onMounted(() => {
 
 const view = computed(() => health.data.value);
 
+const openSection = ref<HealthSection | null>(null);
+const actionLine = ref<string>();
+
 const refresh = () => {
+  openSection.value = null;
+  actionLine.value = undefined;
   void health.refetch();
 };
 
 /** The header action means the library, not the one release the route asked for. */
 const scanAll = () => {
   scope.value = null;
+  openSection.value = null;
+  actionLine.value = undefined;
   void router.replace({ query: {} });
   void health.refetch();
 };
@@ -129,31 +140,47 @@ const saveReport = () => {
   }
 };
 
+const maybeCloseSection = (section: HealthSection, empty: boolean) => {
+  if (empty && openSection.value === section) {
+    openSection.value = null;
+  }
+};
+
 const rename = useMutation({
   mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
-  onSuccess: (_path, row) => {
+  onSuccess: (path, row) => {
     markFixed(row);
+    actionLine.value = `Renamed to ${path}`;
+    maybeCloseSection("findings", rows.value.length === 0);
   },
 });
 const tag = useMutation({
   mutationFn: (row: HealthRowDto) => commands.writeTrackTags(row.release, row.position),
   onSuccess: (_result, row) => {
     markFixed(row);
+    actionLine.value = `Wrote tags for ${row.stored} (${row.position}).`;
+    maybeCloseSection("findings", rows.value.length === 0);
   },
 });
 const fileIt = useMutation({
-  mutationFn: (row: { release: number; position: string; path: string }) =>
+  mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
     commands.fileLocalFile(row.release, row.position, row.path),
   onSuccess: (_result, row) => {
     filed.value = [...filed.value, row.path];
+    actionLine.value = `Filed ${row.title} (${row.position}).`;
+    maybeCloseSection("missing", missingOnDisk.value.length === 0);
   },
 });
 const remove = useMutation({
   mutationFn: (path: string) => commands.deleteUntracked(path),
   onSuccess: (_result, path) => {
     deleted.value = [...deleted.value, path];
+    actionLine.value = "Deleted untracked file.";
+    maybeCloseSection("untracked", untracked.value.length === 0);
   },
 });
+
+const filingPath = computed(() => (fileIt.isPending.value ? fileIt.variables.value?.path : undefined));
 /**
  * Bulk fixes, one chunk at a time. The page sends 25 rows per call so progress moves and Stop lands between chunks
  * rather than after the whole library. Rename goes through the same path as one row (`rename_filed_track`), which
@@ -295,22 +322,77 @@ const failure = computed(
 const isName = (row: HealthRowDto) => row.class === "name_wrong";
 const isTag = (row: HealthRowDto) => row.class === "tag_wrong" || row.class === "no_title_tag";
 
-const cells = computed(() => {
+/** Summary chips: only counts that mean something is wrong. */
+const issueCells = computed(() => {
   const value = summary.value;
   if (!value) {
     return [];
   }
-  return [
-    { label: "Filed", value: value.filed },
-    { label: "Agree", value: value.agree },
-    { label: "Name wrong", value: value.nameWrong },
-    { label: "Title wrong", value: value.titleWrong },
-    { label: "Tag wrong", value: value.tagWrong },
-    { label: "No title tag", value: value.noTitleTag },
-    { label: "Disagree", value: value.disagree },
-    { label: "Missing file", value: value.missingFile },
-    { label: "Unreadable", value: value.unreadable },
-  ];
+  return (
+    [
+      ["Name wrong", value.nameWrong],
+      ["Title wrong", value.titleWrong],
+      ["Tag wrong", value.tagWrong],
+      ["No title tag", value.noTitleTag],
+      ["Disagree", value.disagree],
+      ["Missing file", value.missingFile],
+      ["Unreadable", value.unreadable],
+    ] as const
+  )
+    .filter(([, count]) => count > 0)
+    .map(([label, value]) => ({ label, value }));
+});
+
+const issueSections = computed(() => {
+  const extra = view.value?.extraCopies.length ?? 0;
+  const dupes = view.value?.duplicates.length ?? 0;
+  const sections: { id: HealthSection; title: string; count: number; tone: PillTone }[] = [];
+  const findings = rows.value.length;
+  if (findings > 0) {
+    sections.push({ id: "findings", title: "Name and tag fixes", count: findings, tone: "bad" });
+  }
+  const missing = missingOnDisk.value.length;
+  if (missing > 0) {
+    sections.push({ id: "missing", title: "Files for missing tracks", count: missing, tone: "bad" });
+  }
+  const loose = untracked.value.length;
+  if (loose > 0) {
+    sections.push({ id: "untracked", title: "Untracked files", count: loose, tone: "bad" });
+  }
+  if (extra > 0) {
+    sections.push({ id: "extra", title: "Extra files in folder", count: extra, tone: "warn" });
+  }
+  if (dupes > 0) {
+    sections.push({ id: "duplicates", title: "Duplicate copies", count: dupes, tone: "warn" });
+  }
+  return sections;
+});
+
+const issueCount = computed(() =>
+  issueSections.value
+    .filter((section) => section.tone === "bad")
+    .reduce((sum, section) => sum + section.count, 0),
+);
+
+const classLabel = (cls: string): string =>
+  cls.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+const classTone = (cls: string): PillTone => {
+  switch (cls) {
+    case "name_wrong":
+    case "tag_wrong":
+    case "no_title_tag":
+    case "title_wrong":
+      return "bad";
+    default:
+      return "warn";
+  }
+};
+
+watch(openSection, (section) => {
+  if (section !== null) {
+    actionLine.value = undefined;
+  }
 });
 
 const confirmDelete = (path: string) => {
@@ -341,7 +423,11 @@ const confirmDelete = (path: string) => {
       title="The scan could not run"
       :body="errorMessage(health.error.value)"
     />
-    <UiSkeleton v-else-if="health.isFetching.value" shape="row" :lines="5" />
+    <UiProgress
+      v-else-if="health.isFetching.value && !view"
+      label="Scanning the library"
+      detail="Reading tags and checking file names"
+    />
     <UiEmptyState
       v-else-if="!view"
       icon="search"
@@ -349,21 +435,39 @@ const confirmDelete = (path: string) => {
       body="Scan the filed library to compare each track's store title, title tag and file name."
     />
     <template v-else>
-      <ul class="cells" aria-label="Audit summary">
-        <li v-for="cell in cells" :key="cell.label">
+      <UiProgress
+        v-if="health.isFetching.value"
+        label="Scanning again"
+        detail="Reading tags and checking file names"
+      />
+      <p v-if="scope !== null" class="note" role="status">
+        Showing one release. Scan the library to check the rest.
+      </p>
+
+      <p v-if="summary" class="filed-line" role="status">
+        <span class="filed-count">{{ summary.filed }}</span> filed
+        <template v-if="issueCount === 0 && issueSections.length === 0">
+          <UiPill tone="ok">All agree</UiPill>
+        </template>
+        <template v-else-if="issueCount === 0">
+          <span class="note">· nothing to fix automatically</span>
+        </template>
+        <template v-else>
+          <UiPill tone="bad">{{ issueCount }} to fix</UiPill>
+        </template>
+      </p>
+
+      <ul v-if="issueCells.length > 0" class="issue-cells" aria-label="What disagrees">
+        <li v-for="cell in issueCells" :key="cell.label">
           <strong>{{ cell.value }}</strong>
           <span>{{ cell.label }}</span>
         </li>
       </ul>
 
-      <!-- The numbers above are the scan's. Saying how much has changed since keeps them honest without a rescan. -->
-      <p v-if="scope !== null" class="note" role="status">
-        Showing one release. Scan the library to check the rest.
-      </p>
-
       <p v-if="fixedSinceScan > 0" class="note" role="status">
         {{ fixedSinceScan }} fixed since the scan; scan again to verify.
       </p>
+      <p v-if="actionLine" class="status" role="status">{{ actionLine }}</p>
 
       <div v-if="progress" class="batch">
         <p class="note" role="status">{{ progress }}</p>
@@ -381,14 +485,40 @@ const confirmDelete = (path: string) => {
 
       <p v-if="failure" class="failure" role="alert">{{ errorMessage(failure) }}</p>
 
-      <div class="list-head">
-        <h2 id="findings-title">Findings</h2>
+      <ul
+        v-if="openSection === null && issueSections.length > 0"
+        class="issue-cards"
+        role="list"
+        aria-label="What to inspect"
+      >
+        <li v-for="section in issueSections" :key="section.id">
+          <button
+            type="button"
+            class="issue-card"
+            :aria-label="section.title"
+            @click="openSection = section.id"
+          >
+            <UiPill :tone="section.tone">{{ section.count }}</UiPill>
+            <span class="issue-card-title">{{ section.title }}</span>
+          </button>
+        </li>
+      </ul>
+
+      <template v-else-if="openSection !== null">
+        <UiButton variant="plain" size="sm" @click="openSection = null">All issues</UiButton>
+      </template>
+
+      <div v-if="openSection === 'findings'" class="list-head">
+        <h2 id="findings-title">Name and tag fixes</h2>
         <UiButton v-if="nameCount > 0" size="sm" :disabled="running" @click="startRename">
           Rename all {{ files(nameCount) }}
         </UiButton>
       </div>
-      <p v-if="rows.length === 0" class="note">Every filed file agrees.</p>
-      <table v-else class="findings" aria-labelledby="findings-title">
+      <table
+        v-if="openSection === 'findings' && rows.length > 0"
+        class="findings"
+        aria-labelledby="findings-title"
+      >
         <thead>
           <tr>
             <th scope="col">Release</th>
@@ -407,16 +537,22 @@ const confirmDelete = (path: string) => {
             <td>{{ row.stored }}</td>
             <td>{{ row.tagTitle ?? "—" }}</td>
             <td class="file">{{ row.file }}</td>
-            <td>{{ row.class }}</td>
+            <td>
+              <UiPill :tone="classTone(row.class)">{{ classLabel(row.class) }}</UiPill>
+            </td>
             <td class="fix">
               <UiButton
                 v-if="isName(row)"
                 size="sm"
-                :busy="rename.isPending.value"
+                :busy="rename.isPending.value && rename.variables.value?.path === row.path"
                 @click="rename.mutate(row)"
                 >Rename</UiButton
               >
-              <UiButton v-else-if="isTag(row)" size="sm" :busy="tag.isPending.value" @click="tag.mutate(row)"
+              <UiButton
+                v-else-if="isTag(row)"
+                size="sm"
+                :busy="tag.isPending.value && tag.variables.value?.path === row.path"
+                @click="tag.mutate(row)"
                 >Write tag</UiButton
               >
               <span v-else class="note">manual</span>
@@ -425,38 +561,38 @@ const confirmDelete = (path: string) => {
         </tbody>
       </table>
 
-      <div class="list-head">
-        <h2 id="missing-title">Files the folder holds for missing tracks</h2>
+      <h2 v-if="openSection === 'missing'" id="missing-title">Files the folder holds for missing tracks</h2>
+      <div v-if="openSection === 'missing'" class="list-head">
+        <p class="note">A file is on disk for a track the store still marks missing.</p>
         <UiButton v-if="rescuedCount > 1" size="sm" :disabled="running" @click="startFileAll">
           File all {{ files(rescuedCount) }}
         </UiButton>
       </div>
-      <p v-if="missingOnDisk.length === 0" class="note">None.</p>
-      <ul v-else class="rows" aria-labelledby="missing-title">
+      <ul v-if="openSection === 'missing'" class="rows" aria-labelledby="missing-title">
         <li v-for="row in missingOnDisk" :key="row.path">
           <span>{{ row.title }}</span>
           <span class="note">{{ row.position }} · {{ row.path }}</span>
-          <UiButton size="sm" :busy="fileIt.isPending.value" @click="fileIt.mutate(row)">File it</UiButton>
+          <UiButton size="sm" :busy="filingPath === row.path" @click="fileIt.mutate(row)">File it</UiButton>
         </li>
       </ul>
 
-      <h2 id="untracked-title">Files no track points at</h2>
-      <p class="note">
-        Deletions are logged to {{ view.deleteLogPath }} so another app can drop the same paths.
-      </p>
-      <p v-if="untracked.length === 0" class="note">None.</p>
-      <ul v-else class="rows" aria-labelledby="untracked-title">
-        <li v-for="row in untracked" :key="row.path">
-          <span class="file">{{ row.path }}</span>
-          <UiButton size="sm" :busy="remove.isPending.value" @click="confirmDelete(row.path)"
-            >Delete</UiButton
-          >
-        </li>
-      </ul>
+      <template v-if="openSection === 'untracked'">
+        <h2 id="untracked-title">Files no track points at</h2>
+        <p class="note">
+          Deletions are logged to {{ view.deleteLogPath }} so another app can drop the same paths.
+        </p>
+        <ul class="rows" aria-labelledby="untracked-title">
+          <li v-for="row in untracked" :key="row.path">
+            <span class="file">{{ row.path }}</span>
+            <UiButton size="sm" :busy="remove.isPending.value" @click="confirmDelete(row.path)"
+              >Delete</UiButton
+            >
+          </li>
+        </ul>
+      </template>
 
-      <h2 id="extra-title">Folders holding more than the index knows</h2>
-      <p v-if="view.extraCopies.length === 0" class="note">None.</p>
-      <ul v-else class="rows" aria-labelledby="extra-title">
+      <h2 v-if="openSection === 'extra'" id="extra-title">Folders holding more than the index knows</h2>
+      <ul v-if="openSection === 'extra'" class="rows" aria-labelledby="extra-title">
         <li v-for="row in view.extraCopies" :key="row.folder">
           <span class="file">{{ row.folder }}</span>
           <span class="note"
@@ -485,20 +621,21 @@ const confirmDelete = (path: string) => {
         Tracklist refreshed: files followed their titles to the new positions.
       </p>
 
-      <h2 id="duplicates-title">Duplicate copies</h2>
-      <p class="note">
-        One track, more than one filed file. Read-only: which copy to keep is your call, not the app's.
-      </p>
-      <p v-if="view.duplicates.length === 0" class="note">No track is filed twice.</p>
-      <ul v-else class="rows" aria-labelledby="duplicates-title">
-        <li v-for="group in view.duplicates" :key="`${group.release}-${group.title}`">
-          <span>{{ group.title }}</span>
-          <span class="note">
-            {{ group.copies }} copies
-            <template v-if="group.creditedVariant"> · paired by name and length</template>
-          </span>
-        </li>
-      </ul>
+      <template v-if="openSection === 'duplicates'">
+        <h2 id="duplicates-title">Duplicate copies</h2>
+        <p class="note">
+          One track, more than one filed file. Read-only: which copy to keep is your call, not the app's.
+        </p>
+        <ul class="rows" aria-labelledby="duplicates-title">
+          <li v-for="group in view.duplicates" :key="`${group.release}-${group.title}`">
+            <span>{{ group.title }}</span>
+            <span class="note">
+              {{ group.copies }} copies
+              <template v-if="group.creditedVariant"> · paired by name and length</template>
+            </span>
+          </li>
+        </ul>
+      </template>
     </template>
   </section>
 </template>
@@ -515,7 +652,21 @@ const confirmDelete = (path: string) => {
   font-size: var(--font-size-callout);
 }
 
-.cells {
+.filed-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--font-size-callout);
+}
+
+.filed-count {
+  font-size: var(--font-size-title-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.issue-cells {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-lg);
@@ -524,10 +675,62 @@ const confirmDelete = (path: string) => {
   list-style: none;
 }
 
-.cells li {
+.issue-cells li {
   display: grid;
   gap: var(--space-2xs);
   min-width: 88px;
+}
+
+.issue-cells strong {
+  color: var(--color-bad);
+  font-size: var(--font-size-title-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.issue-cells span {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.issue-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-md) var(--space-lg);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+  color: var(--color-fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.issue-card:hover {
+  border-color: var(--color-accent-line);
+  background: var(--color-panel-2);
+}
+
+.issue-card-title {
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-medium);
+}
+
+.status {
+  margin: 0;
+  color: var(--color-ok);
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-medium);
 }
 
 .list-head {
@@ -543,16 +746,6 @@ const confirmDelete = (path: string) => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
-}
-
-.cells strong {
-  font-size: var(--font-size-title-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.cells span {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
 }
 
 .findings {

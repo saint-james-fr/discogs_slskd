@@ -50,6 +50,7 @@ pub struct ReleaseDetail {
     pub summary: ReleaseSummary,
     pub catalog: Catalog,
     pub discogs: Option<DiscogsId>,
+    pub library_folder: Option<String>,
     pub added_at: Option<Timestamp>,
     pub tracks: Vec<Track>,
     /// In acquisition-rank order: the first is the one to take.
@@ -183,6 +184,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         },
         catalog: release.catalog,
         discogs: release.discogs,
+        library_folder: release.library_folder.clone(),
         added_at: release.added_at,
         tracks: release.tracks,
         candidates,

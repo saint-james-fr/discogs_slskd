@@ -62,11 +62,12 @@ it("downloads the plan when it has picks", () => {
   expect(primaryAction(view({ picks: 3 }))).toEqual({ kind: "download", label: "Download 3" });
 });
 
-it("offers a hunt before anything was searched", () => {
-  expect(primaryAction(view({ status: "not_hunted" }))).toEqual({ kind: "hunt", label: "Hunt" });
-  expect(primaryAction(view({ hunting: true }))).toEqual({
-    kind: "hunt-missing",
-    label: "Hunt missing now",
+it("has no primary hunt when missing tracks still need background search", () => {
+  expect(primaryAction(view({ status: "not_hunted" }))).toEqual({ kind: "none", label: "" });
+  expect(primaryAction(view({ hunting: true }))).toEqual({ kind: "none", label: "" });
+  expect(primaryAction(view({ hunting: true, picks: 2 }))).toEqual({
+    kind: "download",
+    label: "Download 2",
   });
 });
 
@@ -90,4 +91,11 @@ it("unskips a release the user skipped", () => {
 
 it("has no primary action for a complete release", () => {
   expect(primaryAction(view({ status: "complete", missing: 0 }))).toEqual({ kind: "none", label: "" });
+});
+
+it("prefers download over cancel when picks exist during a transfer", () => {
+  expect(primaryAction(view({ transfers: 1, picks: 2 }))).toEqual({
+    kind: "download",
+    label: "Download 2",
+  });
 });

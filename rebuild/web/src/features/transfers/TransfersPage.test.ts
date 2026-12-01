@@ -32,6 +32,7 @@ const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfe
   format: null,
   coverUrl: null,
   discogsUrl: null,
+  libraryFolder: null,
   tracks: [],
   candidates: [],
   plan: { picks: [], leftOut: [], totalBytes: 0 },

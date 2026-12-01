@@ -3,7 +3,6 @@
  * The list pages' second line: "Sort by" with its glyph, the order, then how rows are drawn. A reader should never
  * have to wonder whether a dropdown narrows the list or reorders it, so order lives on its own line, marked `sort`.
  */
-import type { IconName } from "./icons";
 import UiCount from "./UiCount.vue";
 import UiIcon from "./UiIcon.vue";
 import type { SelectOption } from "./UiSelect.vue";
@@ -19,9 +18,6 @@ defineProps<{
 }>();
 
 const model = defineModel<T>({ required: true });
-
-// The glyph is the same on every page: an order control is an order control.
-const SORT_ICON: IconName = "sort";
 </script>
 
 <template>
@@ -30,7 +26,7 @@ const SORT_ICON: IconName = "sort";
       <UiIcon class="glyph" name="sort" size="sm" />
       {{ label }}
     </span>
-    <UiSelect v-model="model" :label="label" hide-label size="sm" :icon="SORT_ICON" :options="options" />
+    <UiSelect v-model="model" :label="label" hide-label size="sm" :options="options" />
     <span class="spacer" />
     <UiCount v-if="count !== undefined" :value="count" />
     <span v-if="count !== undefined" class="count-word">{{ countWord ?? "releases" }}</span>

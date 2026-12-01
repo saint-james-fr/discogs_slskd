@@ -3392,6 +3392,38 @@ kbd {
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
+/* ---- 10 maintenance ----
+   Same queue switcher as Needs you — one issue bucket on screen, bulk plan is its own tab. */
+
+:root:has(.qnav.maint input[value="names"]:checked) .queue[data-q="names"],
+:root:has(.qnav.maint input[value="missing"]:checked) .queue[data-q="missing"],
+:root:has(.qnav.maint input[value="untracked"]:checked) .queue[data-q="untracked"],
+:root:has(.qnav.maint input[value="dupes"]:checked) .queue[data-q="dupes"],
+:root:has(.qnav.maint input[value="plan"]:checked) .queue[data-q="plan"] {
+  display: block;
+}
+
+.maint-scan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  margin-bottom: 12px;
+}
+
+.maint-scan .grow {
+  flex: 1;
+}
+
+.maint-scan meter {
+  flex: 1;
+  max-width: 280px;
+  height: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

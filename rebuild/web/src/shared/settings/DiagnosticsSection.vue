@@ -11,7 +11,6 @@ import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
-import ConnectionsPanel from "./ConnectionsPanel.vue";
 import LiveActivity from "./LiveActivity.vue";
 
 const client = useQueryClient();
@@ -82,22 +81,6 @@ const repairError = computed(() => {
       </p>
     </header>
 
-    <UiSettingsGroup
-      title="Export a report"
-      title-id="bundle-title"
-      description="Collects health checks, recent activity, and configuration status (without secrets) into one file you can share."
-    >
-      <UiSettingsRow label="Diagnostics bundle">
-        <UiButton icon="download" size="sm" :busy="save.isPending.value" @click="save.mutate()">
-          Save a bundle
-        </UiButton>
-      </UiSettingsRow>
-      <UiSettingsRow v-if="saveLine || saveError" layout="stacked">
-        <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
-        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
-      </UiSettingsRow>
-    </UiSettingsGroup>
-
     <UiSkeleton v-if="diagnostics.isPending.value" shape="text" :lines="4" />
     <UiEmptyState
       v-else-if="diagnostics.isError.value"
@@ -106,12 +89,6 @@ const repairError = computed(() => {
       title="Could not read the store"
       body="That is itself worth reporting: restart the app and save a bundle."
     />
-
-    <!-- The live half first: what the app is doing is the question this page exists to answer. -->
-    <LiveActivity />
-
-    <!-- The same table the Connections section shows: "is everything it needs actually there?" belongs here too. -->
-    <ConnectionsPanel />
 
     <template v-if="view">
       <UiSettingsGroup
@@ -153,6 +130,24 @@ const repairError = computed(() => {
         </div>
       </UiSettingsGroup>
     </template>
+
+    <UiSettingsGroup
+      title="Export a report"
+      title-id="bundle-title"
+      description="Collects health checks, recent activity, and configuration status (without secrets) into one file you can share."
+    >
+      <UiSettingsRow label="Diagnostics bundle">
+        <UiButton icon="download" size="sm" :busy="save.isPending.value" @click="save.mutate()">
+          Save a bundle
+        </UiButton>
+      </UiSettingsRow>
+      <UiSettingsRow v-if="saveLine || saveError" layout="stacked">
+        <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
+        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
+      </UiSettingsRow>
+    </UiSettingsGroup>
+
+    <LiveActivity />
   </section>
 </template>
 

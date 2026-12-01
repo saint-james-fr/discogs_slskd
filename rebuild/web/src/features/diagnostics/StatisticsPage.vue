@@ -2,12 +2,18 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 
+import { chartPalette } from "@/shared/charts/chart-theme";
 import { commands } from "@/shared/ipc";
 import { releaseStatus } from "@/shared/release-status";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
+import type { StatsChartDataset } from "@/shared/charts/stats-chart-types";
+import StatsChart from "@/shared/ui/StatsChart.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+
+const GENRE_CHART_LIMIT = 12;
 
 const stats = useQuery({
   queryKey: ["statistics"] as const,
@@ -20,38 +26,24 @@ const total = computed(() => view.value?.accounting.total ?? 0);
 const percent = (value: number, of: number) =>
   of === 0 ? "0%" : `${String(Math.round((value / of) * 100))}%`;
 
-const width = (value: number, of: number) => (of === 0 ? 0 : (value / of) * 100);
+const palette = (): ReturnType<typeof chartPalette> => chartPalette();
 
-type Bucket = {
-  label: string;
-  value: number;
-  tone: PillTone;
-  share: string;
-  width: number;
-};
-
-/**
- * The accounting buckets, in the order they read as a story: what is done, what nobody started, what is running,
- * then what is waiting on the user. Every release is in exactly one, so the numbers add up to the total.
- */
-const buckets = computed((): Bucket[] => {
-  const accounting = view.value?.accounting;
-  if (!accounting) {
-    return [];
+const toneColor = (tone: PillTone, colors: ReturnType<typeof chartPalette>): string => {
+  switch (tone) {
+    case "ok":
+      return colors.ok;
+    case "accent":
+      return colors.accent;
+    case "warn":
+      return colors.warn;
+    case "bad":
+      return colors.bad;
+    case "info":
+      return colors.info;
+    default:
+      return colors.muted;
   }
-  const rows: { label: string; value: number; tone: PillTone }[] = [
-    { label: "In library", value: accounting.inLibrary, tone: "ok" },
-    { label: "Never hunted", value: accounting.notHunted, tone: "neutral" },
-    { label: "Working", value: accounting.working, tone: "accent" },
-    { label: "No source", value: accounting.searchedNoMatch, tone: "warn" },
-    { label: "Waiting on you", value: accounting.waitingOnYou, tone: "bad" },
-  ];
-  return rows.map((bucket) => ({
-    ...bucket,
-    share: percent(bucket.value, accounting.total),
-    width: width(bucket.value, accounting.total),
-  }));
-});
+};
 
 /**
  * The hero row: four numbers that answer "how is the collection doing" before any list. Shares of the whole
@@ -69,14 +61,12 @@ const hero = computed(() => {
       value: accounting.inLibrary,
       share: percent(accounting.inLibrary, accounting.total),
       note: `${accounting.inLibrary.toLocaleString()} of ${accounting.total.toLocaleString()} releases`,
-      tone: "ok" as const,
     },
     {
       label: "Hunted at least once",
       value: searched,
       share: percent(searched, accounting.total),
       note: `${searched.toLocaleString()} releases searched`,
-      tone: "accent" as const,
     },
     {
       label: "Searched, no source",
@@ -86,58 +76,118 @@ const hero = computed(() => {
         searched === 0
           ? "nothing hunted yet"
           : `${percent(accounting.searchedNoMatch, searched)} of hunted releases`,
-      tone: "warn" as const,
     },
     {
       label: "Waiting on you",
       value: accounting.waitingOnYou,
       share: percent(accounting.waitingOnYou, accounting.total),
       note: "no tracklist, skipped, or a source to take",
-      tone: "bad" as const,
     },
   ];
 });
 
-const funnel = computed(() =>
-  (view.value?.funnel ?? []).map((row) => {
-    // The status arrives as the stored key; the library's labels and tones are the one place those words live.
-    const known = Object.hasOwn(releaseStatus, row.status);
-    const entry = known ? releaseStatus[row.status as keyof typeof releaseStatus] : null;
-    return {
-      label: entry?.label ?? row.status,
-      tone: entry?.tone ?? ("neutral" as const),
-      count: row.count,
-    };
-  }),
-);
+const collectionChart = computed((): { labels: string[]; datasets: StatsChartDataset[] } | null => {
+  const accounting = view.value?.accounting;
+  if (!accounting || accounting.total === 0) return null;
+  const data = [
+    accounting.inLibrary,
+    accounting.working,
+    accounting.notHunted,
+    accounting.searchedNoMatch,
+    accounting.waitingOnYou,
+  ];
+  if (data.every((count) => count === 0)) return null;
+  const colors = palette();
+  return {
+    labels: ["In library", "Working", "Never hunted", "No source", "Waiting on you"],
+    datasets: [
+      {
+        label: "Releases",
+        data,
+        colors: [colors.ok, colors.accent, colors.muted, colors.warn, colors.bad],
+      },
+    ],
+  };
+});
 
-const funnelTop = computed(() => Math.max(1, ...funnel.value.map((row) => row.count)));
-
-/** Top genres: how much of each is already in the library, which is the question the stacked bars answer. */
-const genres = computed(() =>
-  (view.value?.genres ?? []).map((row) => ({
-    label: row.genre,
-    inLibrary: row.inLibrary,
-    total: row.total,
-    share: percent(row.inLibrary, row.total),
-    width: width(row.inLibrary, row.total),
-  })),
-);
-
-const enrichment = computed(() => {
+const enrichmentChart = computed((): { labels: string[]; datasets: StatsChartDataset[] } | null => {
   const info = view.value?.enrichment;
-  if (!info || info.total === 0) {
-    return [];
-  }
-  return [
-    { label: "Genres and styles", value: info.withGenres },
-    { label: "Cover art", value: info.withCover },
-    { label: "Discogs link", value: info.withDiscogs },
-  ].map((row) => ({
-    ...row,
-    share: percent(row.value, info.total),
-    width: width(row.value, info.total),
-  }));
+  if (!info || info.total === 0) return null;
+  const colors = palette();
+  return {
+    labels: ["Genres and styles", "Cover art", "Discogs link"],
+    datasets: [
+      {
+        label: "Releases",
+        data: [info.withGenres, info.withCover, info.withDiscogs],
+        colors: [colors.info, colors.accent, colors.ok],
+      },
+    ],
+  };
+});
+
+const funnelChart = computed((): { labels: string[]; datasets: StatsChartDataset[] } | null => {
+  const rows = view.value?.funnel ?? [];
+  const items = rows
+    .filter((row) => row.count > 0)
+    .map((row) => {
+      const known = Object.hasOwn(releaseStatus, row.status);
+      const entry = known ? releaseStatus[row.status as keyof typeof releaseStatus] : null;
+      return {
+        label: entry?.label ?? row.status,
+        tone: entry?.tone ?? ("neutral" as const),
+        count: row.count,
+      };
+    });
+  if (items.length === 0) return null;
+  const colors = palette();
+  return {
+    labels: items.map((item) => item.label),
+    datasets: [
+      {
+        label: "Releases",
+        data: items.map((item) => item.count),
+        colors: items.map((item) => toneColor(item.tone, colors)),
+      },
+    ],
+  };
+});
+
+const truncateLabel = (label: string, max = 22): string =>
+  label.length > max ? `${label.slice(0, max - 1)}…` : label;
+
+const genreChart = computed((): { labels: string[]; datasets: StatsChartDataset[] } | null => {
+  const rows = (view.value?.genres ?? []).slice(0, GENRE_CHART_LIMIT);
+  if (rows.length === 0) return null;
+  const colors = palette();
+  const fill = (value: string): string[] => rows.map(() => value);
+  return {
+    labels: rows.map((row) => truncateLabel(row.genre)),
+    datasets: [
+      { label: "In library", data: rows.map((row) => row.inLibrary), colors: fill(colors.ok) },
+      {
+        label: "Not in library",
+        data: rows.map((row) => Math.max(0, row.total - row.inLibrary)),
+        colors: fill(colors.muted),
+      },
+    ],
+  };
+});
+
+const failureChart = computed((): { labels: string[]; datasets: StatsChartDataset[] } | null => {
+  const rows = view.value?.failures ?? [];
+  if (rows.length === 0) return null;
+  const colors = palette();
+  return {
+    labels: rows.map((row) => truncateLabel(FAILURE_LABELS[row.reason] ?? row.reason, 28)),
+    datasets: [
+      {
+        label: "Releases",
+        data: rows.map((row) => row.releases),
+        colors: rows.map(() => colors.bad),
+      },
+    ],
+  };
 });
 
 /** The reason keys are the stored ones; the page says what they mean. */
@@ -152,15 +202,6 @@ const FAILURE_LABELS: Record<string, string> = {
   library_write: "Could not write the file",
   engine_unreachable: "Soulseek unreachable",
 };
-
-const failures = computed(() =>
-  (view.value?.failures ?? []).map((row) => ({
-    label: FAILURE_LABELS[row.reason] ?? row.reason,
-    count: row.releases,
-  })),
-);
-
-const failureTop = computed(() => Math.max(1, ...failures.value.map((row) => row.count)));
 
 const SCOPE_LABELS: Record<string, string> = {
   collection: "Collection",
@@ -191,9 +232,8 @@ const scopes = computed(() =>
       body="The app's store did not answer."
     />
     <template v-else-if="view">
-      <!-- The glance first: four numbers that answer "how is the collection doing" before any list. -->
       <ul class="hero" aria-label="Collection at a glance">
-        <li v-for="card in hero" :key="card.label" :data-tone="card.tone">
+        <li v-for="card in hero" :key="card.label">
           <span class="hero-share">{{ card.share }}</span>
           <span class="hero-label">{{ card.label }}</span>
           <span class="hero-value">{{ card.value.toLocaleString() }}</span>
@@ -201,92 +241,80 @@ const scopes = computed(() =>
         </li>
       </ul>
 
-      <section aria-labelledby="accounting-title">
-        <h2 id="accounting-title">Where every release is</h2>
-        <ul class="bars" aria-labelledby="accounting-title">
-          <li v-for="bucket in buckets" :key="bucket.label">
-            <span class="bar-label">{{ bucket.label }}</span>
-            <span class="track" aria-hidden="true">
-              <span class="fill" :data-tone="bucket.tone" :style="{ width: `${bucket.width}%` }" />
-            </span>
-            <span class="bar-count">{{ bucket.value.toLocaleString() }}</span>
-            <span class="bar-share">{{ bucket.share }}</span>
-          </li>
-        </ul>
-        <p class="note">
-          {{ view.accounting.total.toLocaleString() }} releases in all.
-          {{ view.filedTracks.toLocaleString() }} tracks filed.
-          <template v-if="view.failedTransfers > 0">
-            {{ view.failedTransfers.toLocaleString() }} downloads have failed at least once.
-          </template>
+      <p class="note">
+        {{ view.accounting.total.toLocaleString() }} releases in all.
+        {{ view.filedTracks.toLocaleString() }} tracks filed.
+        <template v-if="view.failedTransfers > 0">
+          {{ view.failedTransfers.toLocaleString() }} downloads have failed at least once.
+        </template>
+      </p>
+
+      <div class="chart-grid">
+        <section v-if="collectionChart !== null" class="chart-panel">
+          <h2><UiIcon name="chart" /> Collection overview</h2>
+          <StatsChart
+            type="doughnut"
+            chart-label="Share of the collection by outcome"
+            :labels="collectionChart.labels"
+            :datasets="collectionChart.datasets"
+            :height="300"
+          />
+        </section>
+
+        <section v-if="enrichmentChart !== null" class="chart-panel">
+          <h2><UiIcon name="link" /> Discogs enrichment</h2>
+          <p class="section-note">
+            How many of the {{ view.enrichment.total.toLocaleString() }} releases have metadata filled in.
+          </p>
+          <StatsChart
+            type="bar"
+            chart-label="Enrichment coverage"
+            :labels="enrichmentChart.labels"
+            :datasets="enrichmentChart.datasets"
+            :height="260"
+          />
+        </section>
+      </div>
+
+      <section v-if="funnelChart !== null" class="chart-panel chart-panel-wide">
+        <h2><UiIcon name="library" /> By status</h2>
+        <StatsChart
+          type="bar"
+          chart-label="Releases by status"
+          :labels="funnelChart.labels"
+          :datasets="funnelChart.datasets"
+          :height="Math.max(220, funnelChart.labels.length * 36)"
+        />
+      </section>
+
+      <section v-if="genreChart !== null" class="chart-panel chart-panel-wide">
+        <h2><UiIcon name="music" /> By genre</h2>
+        <p class="section-note">
+          Top {{ GENRE_CHART_LIMIT }} genres by collection size. Stacks show how many are already in your
+          library. A release can carry more than one genre.
         </p>
+        <StatsChart
+          type="bar"
+          horizontal
+          stacked
+          chart-label="Genre breakdown stacked by library coverage"
+          :labels="genreChart.labels"
+          :datasets="genreChart.datasets"
+          :height="Math.max(280, genreChart.labels.length * 32)"
+        />
       </section>
 
-      <section aria-labelledby="funnel-title">
-        <h2 id="funnel-title">By status</h2>
-        <ul class="bars" aria-labelledby="funnel-title">
-          <li v-for="row in funnel" :key="row.label">
-            <span class="bar-label">{{ row.label }}</span>
-            <span class="track" aria-hidden="true">
-              <span
-                class="fill"
-                :data-tone="row.tone"
-                :style="{ width: `${width(row.count, funnelTop)}%` }"
-              />
-            </span>
-            <span class="bar-count">{{ row.count.toLocaleString() }}</span>
-            <span class="bar-share">{{ percent(row.count, view.accounting.total) }}</span>
-          </li>
-        </ul>
-      </section>
-
-      <section v-if="genres.length > 0" aria-labelledby="genres-title">
-        <h2 id="genres-title">By genre</h2>
-        <ul class="bars" aria-labelledby="genres-title">
-          <li v-for="row in genres" :key="row.label">
-            <span class="bar-label">{{ row.label }}</span>
-            <span class="track" aria-hidden="true">
-              <span class="fill" data-tone="ok" :style="{ width: `${row.width}%` }" />
-            </span>
-            <span class="bar-count">{{ row.inLibrary.toLocaleString() }}</span>
-            <span class="bar-share">{{ row.share }} of {{ row.total.toLocaleString() }}</span>
-          </li>
-        </ul>
-        <p class="note">
-          The {{ genres.length }} biggest genres, with how many of each are already in the library. A release
-          can carry more than one genre.
-        </p>
-      </section>
-
-      <section v-if="enrichment.length > 0" aria-labelledby="enrichment-title">
-        <h2 id="enrichment-title">Discogs enrichment</h2>
-        <ul class="coverage" aria-labelledby="enrichment-title">
-          <li v-for="row in enrichment" :key="row.label">
-            <span class="bar-label">{{ row.label }}</span>
-            <span class="track" aria-hidden="true">
-              <span class="fill" data-tone="info" :style="{ width: `${row.width}%` }" />
-            </span>
-            <span class="bar-share">{{ row.share }}</span>
-          </li>
-        </ul>
-        <p class="note">
-          How many of the {{ view.enrichment.total.toLocaleString() }} releases have metadata filled in.
-        </p>
-      </section>
-
-      <section v-if="failures.length > 0" aria-labelledby="failures-title">
-        <h2 id="failures-title">Failed downloads</h2>
-        <ul class="bars" aria-labelledby="failures-title">
-          <li v-for="row in failures" :key="row.label">
-            <span class="bar-label">{{ row.label }}</span>
-            <span class="track" aria-hidden="true">
-              <span class="fill" data-tone="bad" :style="{ width: `${width(row.count, failureTop)}%` }" />
-            </span>
-            <span class="bar-count">{{ row.count.toLocaleString() }}</span>
-            <span class="bar-share">{{ row.count === 1 ? "release" : "releases" }}</span>
-          </li>
-        </ul>
-        <p class="note">Releases that hit each failure at least once, across every attempt.</p>
+      <section v-if="failureChart !== null" class="chart-panel chart-panel-wide">
+        <h2><UiIcon name="alert" /> Failed downloads</h2>
+        <p class="section-note">Releases that hit each failure at least once, across every attempt.</p>
+        <StatsChart
+          type="bar"
+          horizontal
+          chart-label="Failed releases by reason"
+          :labels="failureChart.labels"
+          :datasets="failureChart.datasets"
+          :height="Math.max(220, failureChart.labels.length * 30)"
+        />
       </section>
 
       <section v-if="scopes.length > 0" aria-labelledby="scopes-title">
@@ -311,13 +339,15 @@ const scopes = computed(() =>
 }
 
 .statistics h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
   margin: 0 0 var(--space-sm);
-  font-size: var(--font-size-title-3);
+  font-size: var(--font-size-title-2);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-3);
+  line-height: var(--line-height-title-2);
 }
 
-/* Four cards: the percentage is the headline, the count and the sentence under it say what it is a share of. */
 .hero {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
@@ -332,25 +362,8 @@ const scopes = computed(() =>
   gap: var(--space-2xs);
   padding: var(--space-lg) var(--space-xl);
   border: var(--border-hairline) solid var(--color-hairline);
-  border-block-start-width: var(--focus-ring-width);
   border-radius: var(--radius-md);
   background-color: var(--color-panel);
-}
-
-.hero li[data-tone="ok"] {
-  border-block-start-color: var(--color-ok);
-}
-
-.hero li[data-tone="accent"] {
-  border-block-start-color: var(--color-accent);
-}
-
-.hero li[data-tone="warn"] {
-  border-block-start-color: var(--color-warn);
-}
-
-.hero li[data-tone="bad"] {
-  border-block-start-color: var(--color-bad);
 }
 
 .hero-share {
@@ -376,32 +389,37 @@ const scopes = computed(() =>
   line-height: var(--line-height-caption);
 }
 
-.bars,
-.coverage,
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.chart-panel {
+  padding: var(--space-lg);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--color-panel);
+}
+
+.chart-panel-wide {
+  width: 100%;
+}
+
+.section-note {
+  margin: 0 0 var(--space-sm);
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
+}
+
 .scopes {
   display: grid;
   gap: var(--space-2xs);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.bars li {
-  display: grid;
-  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr) 5rem 4.5rem;
-  align-items: center;
-  gap: var(--space-md);
-  padding-block: var(--space-2xs);
-  font-size: var(--font-size-callout);
-}
-
-.coverage li {
-  display: grid;
-  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr) 4.5rem;
-  align-items: center;
-  gap: var(--space-md);
-  padding-block: var(--space-2xs);
-  font-size: var(--font-size-callout);
 }
 
 .scopes li {
@@ -413,53 +431,8 @@ const scopes = computed(() =>
   font-size: var(--font-size-callout);
 }
 
-.bars li + li,
-.coverage li + li,
 .scopes li + li {
   border-block-start: var(--border-hairline) solid var(--color-line);
-}
-
-.bar-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The track is the whole; the fill is the part. Same rule for accounting, status, genre and failure bars. */
-.track {
-  display: block;
-  height: var(--space-sm);
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-panel-3);
-}
-
-.fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background-color: var(--color-fg-3);
-}
-
-.fill[data-tone="ok"] {
-  background-color: var(--color-ok);
-}
-
-.fill[data-tone="accent"] {
-  background-color: var(--color-accent);
-}
-
-.fill[data-tone="warn"] {
-  background-color: var(--color-warn);
-}
-
-.fill[data-tone="bad"] {
-  background-color: var(--color-bad);
-}
-
-.fill[data-tone="info"] {
-  background-color: var(--color-info);
 }
 
 .bar-count,
@@ -477,7 +450,7 @@ const scopes = computed(() =>
 }
 
 .note {
-  margin: var(--space-sm) 0 0;
+  margin: 0;
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);

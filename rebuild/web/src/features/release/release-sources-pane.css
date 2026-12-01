@@ -1,17 +1,64 @@
-/* A drawer, not a dialog: the page behind stays alive and no scrim steals its clicks. */
-.pane {
+.pane-layer {
   position: fixed;
-  inset-block: 0;
-  inset-inline-end: 0;
+  inset: 0;
   z-index: var(--z-overlay);
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background-color: var(--color-scrim);
+  cursor: default;
+}
+
+.pane {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   width: min(44rem, 100vw);
+  max-width: 100%;
+  block-size: 100%;
   padding: var(--space-xl);
   gap: var(--space-md);
   border-inline-start: var(--border-hairline) solid var(--color-hairline);
   background-color: var(--color-panel);
   box-shadow: var(--shadow-overlay);
+}
+
+.sources-pane-enter-active .scrim,
+.sources-pane-leave-active .scrim {
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.sources-pane-enter-active .pane,
+.sources-pane-leave-active .pane {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.sources-pane-enter-from .scrim,
+.sources-pane-leave-to .scrim {
+  opacity: 0;
+}
+
+.sources-pane-enter-from .pane,
+.sources-pane-leave-to .pane {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sources-pane-enter-active .scrim,
+  .sources-pane-leave-active .scrim,
+  .sources-pane-enter-active .pane,
+  .sources-pane-leave-active .pane {
+    transition-duration: var(--duration-press);
+  }
 }
 
 .pane-head {

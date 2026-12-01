@@ -79,6 +79,8 @@ export const ICON_PATHS = {
   bookmark: ["M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"],
   // Subset of tracks: checklist with two picks.
   "cherry-pick": ["M5 7l2 2 4-4", "M13 6h8", "M5 13l2 2 4-4", "M13 12h8", "M13 18h8"],
+  play: ["M7 5v14l11-7l-11-7z"],
+  pause: ["M6 5h4v14H6zm8 0h4v14h-4z"],
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

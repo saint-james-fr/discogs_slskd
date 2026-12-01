@@ -16,6 +16,7 @@ import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSummaryStrip, { type SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import { sortOptionsForFields } from "@/shared/release-sort";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
@@ -32,9 +33,6 @@ import {
   parseLibraryQuery,
   parseSortParam,
   SORT_DEFAULTS,
-  SORT_DIRECTIONS,
-  type SortDirection,
-  type SortField,
   SORTS,
   sortParam,
   STATUSES,
@@ -248,19 +246,7 @@ const letter = computed({
   },
 });
 
-const sortLabels: Record<SortField, Record<SortDirection, string>> = {
-  artist: { asc: "Artist (A–Z)", desc: "Artist (Z–A)" },
-  title: { asc: "Title (A–Z)", desc: "Title (Z–A)" },
-  year: { asc: "Year (oldest)", desc: "Year (newest)" },
-  added: { asc: "Added to Discogs (oldest)", desc: "Added to Discogs (newest)" },
-  searched: { asc: "Last searched (oldest)", desc: "Last searched (newest)" },
-};
-const sortOptions = SORTS.flatMap((field) =>
-  SORT_DIRECTIONS.map((direction) => ({
-    value: sortParam(field, direction),
-    label: sortLabels[field][direction],
-  })),
-);
+const sortOptions = sortOptionsForFields(SORTS);
 
 /** The one order control: picking an option chooses the field and its direction together. */
 const sort = computed({

@@ -178,6 +178,35 @@ it("lists a release in the tab that counts it", async () => {
   expect(rows[0]?.textContent).toContain("Broadcast — Tender Buttons");
 });
 
+it("sorts with the same artist and title labels as the library list", async () => {
+  mockApp({
+    getNeedsYou: () =>
+      view({
+        rows: [
+          {
+            release: 1,
+            artist: "Broadcast",
+            title: "Tender Buttons",
+            thumbUrl: null,
+            lastSearchedAt: null,
+            lanes: [{ lane: "contested", track: "A1" }],
+          },
+        ],
+        badge: 1,
+      }),
+  });
+  await renderApp("/needs-you?lane=contested");
+  await screen.findByRole("heading", { name: "Sources disagree" });
+
+  const sortBy = await screen.findByRole("combobox", { name: "Sort by" });
+  const labels = Array.from(sortBy.querySelectorAll("option")).map((option) => option.textContent);
+  expect(labels).toContain("Most urgent first");
+  expect(labels).toContain("Artist (A–Z)");
+  expect(labels).toContain("Artist (Z–A)");
+  expect(labels).toContain("Title (A–Z)");
+  expect(labels).toContain("Last searched (newest)");
+});
+
 it("says so when nothing needs a person", async () => {
   mockApp({ getNeedsYou: () => needsYouEmpty });
   await renderApp("/needs-you");

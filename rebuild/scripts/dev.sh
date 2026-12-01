@@ -484,6 +484,7 @@ done
 rm -f "$cookie"
 
 say "starting Vite with HMR on $VITE_PORT (API proxied to $PORT)"
+export DSS_DAEMON_URL="http://127.0.0.1:$PORT"
 (cd web && exec node_modules/.bin/vite --port "$VITE_PORT" --strictPort) >"$data/vite.log" 2>&1 &
 vite_pid=$!
 for _ in $(seq 1 60); do

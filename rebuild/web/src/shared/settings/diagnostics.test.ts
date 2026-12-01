@@ -32,17 +32,10 @@ it("shows where every release is, with the buckets adding up", async () => {
   mockApp({ getStatistics: (): StatisticsView => stats() });
   await renderApp("/statistics");
 
-  const buckets = await screen.findByRole("list", { name: "Where every release is" });
-  const rows = within(buckets).getAllByRole("listitem");
-  expect(rows.map((row) => row.textContent)).toEqual([
-    expect.stringContaining("In library"),
-    expect.stringContaining("Never hunted"),
-    expect.stringContaining("Working"),
-    expect.stringContaining("No source"),
-    expect.stringContaining("Waiting on you"),
-  ]);
+  expect(await screen.findByRole("img", { name: "Share of the collection by outcome" })).toBeTruthy();
+  expect(await screen.findByRole("list", { name: "Collection at a glance" })).toBeTruthy();
   // 998 of 1695 is 59%.
-  expect(rows[0]?.textContent).toContain("59%");
+  expect(screen.getByText("59%")).toBeTruthy();
   expect(screen.getByText(/1,695 releases in all/)).toBeTruthy();
   expect(screen.getByText(/12,345 tracks filed/)).toBeTruthy();
   expect(screen.getByText(/3 downloads have failed/)).toBeTruthy();
@@ -52,10 +45,8 @@ it("names each status in the funnel the way the library does", async () => {
   mockApp({ getStatistics: (): StatisticsView => stats() });
   await renderApp("/statistics");
 
-  const funnel = await screen.findByRole("list", { name: "By status" });
-  const rows = within(funnel).getAllByRole("listitem");
-  expect(rows[0]?.textContent).toContain("Complete");
-  expect(rows[1]?.textContent).toContain("Never hunted");
+  expect(await screen.findByRole("heading", { name: "By status" })).toBeTruthy();
+  expect(await screen.findByRole("img", { name: "Releases by status" })).toBeTruthy();
 });
 
 it("repairs the rollups from the failing check and says what changed", async () => {
@@ -87,19 +78,14 @@ it("shows genre completion, enrichment coverage and failure reasons", async () =
   mockApp({ getStatistics: (): StatisticsView => stats() });
   await renderApp("/statistics");
 
-  const genres = await screen.findByRole("list", { name: "By genre" });
-  const genre = within(genres).getAllByRole("listitem")[0];
-  expect(genre?.textContent).toContain("Electronic");
-  expect(genre?.textContent).toContain("60% of 500");
+  expect(await screen.findByRole("heading", { name: "By genre" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Genre breakdown stacked by library coverage" })).toBeTruthy();
 
-  const enrichment = screen.getByRole("list", { name: "Discogs enrichment" });
-  expect(within(enrichment).getByText("Genres and styles")).toBeTruthy();
-  expect(within(enrichment).getByText("Cover art")).toBeTruthy();
-  // 1600 of 1695 is 94%.
-  expect(within(enrichment).getByText("94%")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Discogs enrichment" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Enrichment coverage" })).toBeTruthy();
 
-  const failures = screen.getByRole("list", { name: "Failed downloads" });
-  expect(within(failures).getByText("Peer offline")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Failed downloads" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Failed releases by reason" })).toBeTruthy();
 });
 
 it("an empty library has nothing to divide by", async () => {
@@ -116,8 +102,8 @@ it("an empty library has nothing to divide by", async () => {
   mockApp({ getStatistics: (): StatisticsView => empty });
   await renderApp("/statistics");
 
-  const buckets = await screen.findByRole("list", { name: "Where every release is" });
-  expect(within(buckets).getAllByRole("listitem")[0]?.textContent).toContain("0%");
+  expect(await screen.findByRole("list", { name: "Collection at a glance" })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: "Share of the collection by outcome" })).toBeNull();
 });
 
 it("lists the doctor's checks and saves a bundle", async () => {
@@ -155,8 +141,6 @@ it("lists the doctor's checks and saves a bundle", async () => {
   // A failing check explains itself instead of leaving a dead end.
   expect(checks.textContent).toContain("Repairing recalculates");
   expect(screen.getByRole("button", { name: "Repair rollups" })).toBeTruthy();
-  // Connections live here too, not only in their own Settings section.
-  expect(await screen.findByRole("heading", { name: "Connections" })).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Save a bundle" }));
   expect(writeDiagnostics).toHaveBeenCalled();

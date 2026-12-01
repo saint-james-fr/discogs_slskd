@@ -1,19 +1,17 @@
 <script setup lang="ts">
 /**
- * Help: a scannable, story-driven FAQ with a 4-step workflow overview, instant search/topic filtering,
- * and a compact About card carrying the app logo, build version, live Needs-you status, and Diagnostics link.
+ * Help: compact workflow strip, searchable FAQ, and centered About (version, diagnostics).
  */
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { engineStatusQuery, needsYouQuery } from "@/app/queries";
+import { engineStatusQuery } from "@/app/queries";
 import { commands } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
-import UiKbd from "@/shared/ui/UiKbd.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -21,9 +19,6 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 import { FAQ_CATEGORIES, FAQ_ENTRIES, WORKFLOW_STEPS, type FaqCategory } from "./help-content";
 
 const engine = useQuery(engineStatusQuery);
-const needsYou = useQuery(needsYouQuery);
-
-const badge = computed(() => needsYou.data.value?.badge ?? 0);
 
 const info = useQuery({
   queryKey: ["app-info"] as const,
@@ -71,168 +66,131 @@ const isSearching = computed(() => searchText.value.trim() !== "");
       </template>
     </UiPageHeader>
 
-    <div class="layout">
-      <div class="main">
-        <!-- Main user story at a glance -->
-        <section class="story" aria-labelledby="workflow-title">
-          <div class="section-head">
-            <h2 id="workflow-title">How darksoulseek works</h2>
-            <p class="section-note">
-              Your Discogs catalog drives everything: browse, hunt, download, and step in only when a decision
-              is needed.
-            </p>
-          </div>
-          <ol class="steps">
-            <li v-for="item in WORKFLOW_STEPS" :key="item.step" class="step-card">
-              <div class="step-top">
-                <span class="step-num">{{ item.step }}</span>
-                <span class="step-icon"><UiIcon :name="item.icon" size="sm" /></span>
-                <h3>{{ item.title }}</h3>
-              </div>
-              <p class="step-summary">{{ item.summary }}</p>
-              <RouterLink class="link" :to="item.to">{{ item.linkLabel }}</RouterLink>
-            </li>
-          </ol>
-        </section>
+    <aside class="meta" aria-label="About this app">
+      <img class="logo" src="/logo.png" alt="darksoulseek logo" width="56" height="56" />
+      <p class="name">darksoulseek</p>
+      <p v-if="build" class="build">Version {{ build }}</p>
+      <UiButton
+        size="sm"
+        variant="plain"
+        icon="activity"
+        @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
+      >
+        Run diagnostics
+      </UiButton>
+    </aside>
 
-        <!-- Searchable, categorized FAQ -->
-        <section class="faq" aria-labelledby="faq-title">
-          <div class="section-head">
-            <h2 id="faq-title">Frequently asked questions</h2>
-            <p class="section-note">
-              Real behavior and edge cases across hunting, downloads, Needs you, Auto, and Settings.
-            </p>
-          </div>
-
-          <div class="faq-controls">
-            <UiTextField
-              v-model="searchText"
-              class="search-input"
-              label="Search help topics"
-              hide-label
-              type="search"
-              size="sm"
-              placeholder="Search questions (e.g. quality floor, retries, wantlist, move library…)"
-            />
-            <div class="topics" role="group" aria-label="Filter FAQ by topic">
-              <button
-                v-for="category in FAQ_CATEGORIES"
-                :key="category.key"
-                type="button"
-                class="topic-chip"
-                :aria-pressed="selectedCategory === category.key"
-                :data-active="selectedCategory === category.key ? 'true' : undefined"
-                @click="selectedCategory = category.key"
-              >
-                {{ category.label }}
-              </button>
+    <section class="story" aria-labelledby="workflow-title">
+      <h2 id="workflow-title">How darksoulseek works</h2>
+      <ol class="steps">
+        <li v-for="item in WORKFLOW_STEPS" :key="item.step" class="step">
+          <div class="step-body">
+            <div class="step-head">
+              <span class="step-num" aria-hidden="true">{{ item.step }}</span>
+              <UiIcon :name="item.icon" size="sm" class="step-icon" />
+              <span class="step-title">{{ item.title }}</span>
             </div>
+            <p class="step-summary">{{ item.summary }}</p>
+            <RouterLink class="link step-cta" :to="item.to">{{ item.linkLabel }}</RouterLink>
           </div>
+        </li>
+      </ol>
+    </section>
 
-          <UiSettingsGroup v-if="filteredEntries.length > 0">
-            <UiFaqItem
-              v-for="(entry, index) in filteredEntries"
-              :key="entry.id"
-              :question="entry.question"
-              :tag="selectedCategory === 'all' ? categoryLabel(entry.topic) : undefined"
-              :open="isSearching || (selectedCategory === 'all' && index === 0)"
-            >
-              <p v-for="paragraph in entry.paragraphs" :key="paragraph">{{ paragraph }}</p>
-              <ul v-if="entry.bullets">
-                <li v-for="bullet in entry.bullets" :key="bullet">{{ bullet }}</li>
-              </ul>
-              <div v-if="entry.links && entry.links.length > 0" class="entry-links">
-                <RouterLink v-for="item in entry.links" :key="item.label" class="link" :to="item.to">
-                  {{ item.label }}
-                </RouterLink>
-              </div>
-            </UiFaqItem>
-          </UiSettingsGroup>
-
-          <UiEmptyState
-            v-else
-            icon="search"
-            title="No matching questions"
-            body="Try a different keyword or switch back to All topics."
-          >
-            <UiButton
-              size="sm"
-              @click="
-                searchText = '';
-                selectedCategory = 'all';
-              "
-            >
-              Reset filters
-            </UiButton>
-          </UiEmptyState>
-        </section>
+    <section class="faq" aria-labelledby="faq-title">
+      <div class="faq-head">
+        <h2 id="faq-title">Frequently asked questions</h2>
+        <UiTextField
+          v-model="searchText"
+          class="search-input"
+          label="Search help topics"
+          hide-label
+          type="search"
+          size="sm"
+          placeholder="Search help…"
+        />
       </div>
 
-      <aside class="aside" aria-label="About this app">
-        <div class="about-card">
-          <img class="logo" src="/logo.png" alt="darksoulseek logo" />
-          <p class="name">darksoulseek</p>
-          <p v-if="build" class="build">Version {{ build }}</p>
-          <p v-if="badge > 0" class="waiting">
-            {{ badge }} {{ badge === 1 ? "release needs" : "releases need" }} a decision.
-            <RouterLink class="link" :to="{ name: 'needs-you' }">Open Needs you</RouterLink>
-          </p>
-          <div class="actions">
-            <UiButton
-              icon="activity"
-              @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
-            >
-              Run diagnostics
-            </UiButton>
-          </div>
-        </div>
+      <div class="topics" role="group" aria-label="Filter FAQ by topic">
+        <button
+          v-for="category in FAQ_CATEGORIES"
+          :key="category.key"
+          type="button"
+          class="topic-chip"
+          :aria-pressed="selectedCategory === category.key"
+          :data-active="selectedCategory === category.key ? 'true' : undefined"
+          @click="selectedCategory = category.key"
+        >
+          {{ category.label }}
+        </button>
+      </div>
 
-        <div class="shortcuts-card" aria-label="Keyboard shortcuts">
-          <h3>Command palette</h3>
-          <dl class="shortcut-list">
-            <div>
-              <dt>Jump to a release or page</dt>
-              <dd><UiKbd keys="Meta+K" /></dd>
-            </div>
-          </dl>
-        </div>
-      </aside>
-    </div>
+      <UiSettingsGroup v-if="filteredEntries.length > 0" class="faq-list">
+        <UiFaqItem
+          v-for="entry in filteredEntries"
+          :key="entry.id"
+          :question="entry.question"
+          :tag="selectedCategory === 'all' ? categoryLabel(entry.topic) : undefined"
+          :open="isSearching"
+        >
+          <p v-for="paragraph in entry.paragraphs" :key="paragraph">{{ paragraph }}</p>
+          <ul v-if="entry.bullets">
+            <li v-for="bullet in entry.bullets" :key="bullet">{{ bullet }}</li>
+          </ul>
+          <div v-if="entry.links && entry.links.length > 0" class="entry-links">
+            <RouterLink v-for="item in entry.links" :key="item.label" class="link" :to="item.to">
+              {{ item.label }}
+            </RouterLink>
+          </div>
+        </UiFaqItem>
+      </UiSettingsGroup>
+
+      <UiEmptyState
+        v-else
+        icon="search"
+        title="No matching questions"
+        body="Try a different keyword or switch back to All topics."
+      >
+        <UiButton
+          size="sm"
+          @click="
+            searchText = '';
+            selectedCategory = 'all';
+          "
+        >
+          Reset filters
+        </UiButton>
+      </UiEmptyState>
+    </section>
   </section>
 </template>
 
 <style scoped>
 .help {
+  --help-logo: 56px;
+
   display: grid;
   gap: var(--space-xl);
   align-content: start;
 }
 
-.layout {
+.meta {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: var(--space-2xl);
-  align-items: start;
+  justify-items: center;
+  gap: var(--space-xs);
+  padding-block-end: var(--space-sm);
+  text-align: center;
 }
 
-.main {
-  display: grid;
-  gap: var(--space-2xl);
-  min-width: 0;
+.logo {
+  display: block;
+  width: var(--help-logo);
+  height: var(--help-logo);
+  border-radius: var(--radius-pill);
+  object-fit: contain;
 }
 
-.story,
-.faq {
-  display: grid;
-  gap: var(--space-md);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
+.name {
   margin: 0;
   color: var(--color-fg);
   font-size: var(--font-size-title-2);
@@ -240,45 +198,63 @@ const isSearching = computed(() => searchText.value.trim() !== "");
   line-height: var(--line-height-title-2);
 }
 
-.section-note {
-  max-width: 62ch;
+.build {
   margin: 0;
-  color: var(--color-fg-2);
+  color: var(--color-fg-3);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
 
+.story {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.story h2,
+.faq-head h2 {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: var(--font-size-title-3);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-title-3);
+}
+
 .steps {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-md);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.step-card {
-  display: grid;
-  align-content: start;
-  gap: var(--space-sm);
-  padding: var(--space-lg);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background-color: var(--color-panel);
-  box-shadow: var(--shadow-sm);
 }
 
-.step-top {
+.step-body {
+  display: grid;
+  gap: var(--space-2xs);
+  align-content: start;
+  height: 100%;
+  padding: var(--space-md);
+}
+
+.step:not(:last-child) .step-body {
+  border-inline-end: var(--border-hairline) solid var(--color-hairline);
+}
+
+.step-head {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
 }
 
 .step-num {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: var(--radius-pill);
   background-color: var(--color-accent-soft);
   color: var(--color-on-accent-soft);
@@ -288,50 +264,67 @@ const isSearching = computed(() => searchText.value.trim() !== "");
 }
 
 .step-icon {
-  display: inline-flex;
   color: var(--color-accent);
 }
 
-.step-top h3 {
-  margin: 0;
+.step-title {
   color: var(--color-fg);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-callout);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-body);
+  line-height: var(--line-height-callout);
 }
 
 .step-summary {
   margin: 0;
   color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
 }
 
-.faq-controls {
+.step-cta {
+  padding-block-start: var(--space-2xs);
+}
+
+.faq {
   display: grid;
   gap: var(--space-sm);
+  min-width: 0;
+}
+
+.faq-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
 }
 
 .search-input {
-  max-width: 440px;
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 24rem;
+  margin-inline-start: auto;
 }
 
 .topics {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-xs);
+  overflow-x: auto;
+  padding-block-end: var(--space-2xs);
+  scrollbar-width: thin;
 }
 
 .topic-chip {
+  flex: none;
   min-height: var(--size-control-sm);
   padding: 0 var(--size-control-pad-x);
   border: var(--border-hairline) solid var(--color-hairline-strong);
   border-radius: var(--radius-pill);
   background-color: var(--color-panel);
   color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-callout);
+  line-height: var(--line-height-caption);
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-out),
@@ -348,6 +341,10 @@ const isSearching = computed(() => searchText.value.trim() !== "");
   border-color: var(--color-accent-line);
   background-color: var(--color-accent-soft);
   color: var(--color-on-accent-soft);
+}
+
+.faq-list {
+  min-width: 0;
 }
 
 .entry-links {
@@ -370,113 +367,46 @@ const isSearching = computed(() => searchText.value.trim() !== "");
   text-decoration-color: currentcolor;
 }
 
-.aside {
-  position: sticky;
-  inset-block-start: var(--space-lg);
-  display: grid;
-  gap: var(--space-md);
-  min-width: 0;
-}
-
-.about-card,
-.shortcuts-card {
-  display: grid;
-  gap: var(--space-sm);
-  padding: var(--space-xl);
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
-  box-shadow: var(--shadow-sm);
-}
-
-.about-card {
-  justify-items: center;
-  text-align: center;
-}
-
-.logo {
-  display: block;
-  width: 96px;
-  height: 96px;
-  border-radius: var(--radius-pill);
-  object-fit: contain;
-}
-
-.name {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.build {
-  margin: 0;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-}
-
-.waiting {
-  display: grid;
-  gap: var(--space-2xs);
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
-.actions {
-  display: grid;
-  width: 100%;
-  padding-block-start: var(--space-xs);
-}
-
-.shortcuts-card h3 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-callout);
-}
-
-.shortcut-list {
-  display: grid;
-  gap: var(--space-xs);
-  margin: 0;
-}
-
-.shortcut-list > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
-.shortcut-list dt {
-  color: var(--color-fg-2);
-}
-
-.shortcut-list dd {
-  margin: 0;
-}
-
 @media (width <= 900px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .aside {
-    position: static;
-    order: -1;
+  .step:nth-child(2) .step-body {
+    border-inline-end: none;
+  }
+
+  .step:not(:nth-child(2n)) .step-body {
+    border-inline-end: var(--border-hairline) solid var(--color-hairline);
+  }
+
+  .step:nth-child(-n + 2) .step-body {
+    border-block-end: var(--border-hairline) solid var(--color-hairline);
   }
 }
 
-@media (width <= 640px) {
+@media (width <= 560px) {
   .steps {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .step .step-body {
+    border-inline-end: none;
+    border-block-end: var(--border-hairline) solid var(--color-hairline);
+  }
+
+  .step:last-child .step-body {
+    border-block-end: none;
+  }
+
+  .faq-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-input {
+    margin-inline-start: 0;
+    max-width: none;
   }
 }
 </style>

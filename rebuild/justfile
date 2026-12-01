@@ -39,6 +39,10 @@ dev-desktop *args:
 dev-web *args:
     scripts/dev.sh web {{ args }}
 
+# Library Health try-out: fake FLACs + store under .dev/health-demo only (no live DB or library).
+dev-health-demo:
+    scripts/dev-library-health-demo.sh
+
 # Wipe the dev sets (all, or one mode's); the live store is never touched, and the next run seeds again.
 dev-reset mode="all":
     scripts/dev.sh reset {{ mode }}

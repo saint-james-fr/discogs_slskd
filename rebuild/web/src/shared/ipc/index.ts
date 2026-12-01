@@ -53,7 +53,7 @@ export type {
   TrackRow,
   TransferStateDto,
 } from "./bindings";
-export { openInBrowser, pickFolder, pickSavePath } from "./native";
+export { openInBrowser, pickFolder, pickSavePath, revealInFileManager } from "./native";
 
 /** What a failed command says, for showing next to the control that sent it. */
 export const errorMessage = (error: unknown): string => {

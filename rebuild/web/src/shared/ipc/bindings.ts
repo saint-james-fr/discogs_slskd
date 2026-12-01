@@ -883,6 +883,8 @@ export type ReleaseView = {
 	format: string | null,
 	coverUrl: string | null,
 	discogsUrl: string | null,
+	/**  Album folder on disk once anything has been filed; used to reveal in the file manager. */
+	libraryFolder: string | null,
 	tracks: TrackRow[],
 	/**  In acquisition-rank order: the first is the one to take. */
 	candidates: CandidateDto[],

@@ -13,6 +13,7 @@ export const view: ReleaseView = {
   format: "Vinyl, LP, Album",
   coverUrl: null,
   discogsUrl: "https://www.discogs.com/release/1001",
+  libraryFolder: null,
   tracks: [
     {
       position: "A1",
@@ -265,7 +266,7 @@ export const openMenu = async () => {
 
 export const clickMenuItem = async (name: string) => {
   const actions = await openMenu();
-  await userEvent.click(within(actions).getByRole("button", { name }));
+  await userEvent.click(within(actions).getByRole("menuitem", { name }));
 };
 
 export const trackCells = (tracklist: HTMLElement) =>

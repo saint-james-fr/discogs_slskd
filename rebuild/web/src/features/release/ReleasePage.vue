@@ -10,6 +10,7 @@ import {
   commands,
   errorMessage,
   openInBrowser,
+  revealInFileManager,
   type MatchDto,
   type PickDto,
   type TrackPickDto,
@@ -18,7 +19,6 @@ import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import type { IconName } from "@/shared/ui/icons";
-import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
@@ -26,12 +26,12 @@ import { fileQuality } from "./file-quality";
 import HistorySection from "./HistorySection.vue";
 import ReleaseHero from "./ReleaseHero.vue";
 import ReleaseMetrics from "./ReleaseMetrics.vue";
-import ReleaseSourcesPanel from "./ReleaseSourcesPanel.vue";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
 import { primaryAction } from "./release-action";
-import { coverageSummary } from "./coverage-text";
+import { menuActionKeys, repickMenuLabel, type MenuActionKey } from "./release-menu";
+import { libraryCounts, missingWithSources, sourcesTeaser } from "./library-metrics";
 import { belowFloorPicks } from "./take-anyway";
 
 const { releaseId } = defineProps<{ releaseId: number }>();
@@ -120,16 +120,6 @@ const takeAllAnyway = () => {
   }
 };
 
-/** Force the next search for every missing track, without waiting for its ladder. */
-const huntMissing = useMutation({
-  mutationFn: async () => {
-    const missing = view.value?.tracks.filter((track) => track.wanted && !track.filed) ?? [];
-    for (const track of missing) {
-      await commands.searchTrackNow(releaseId, track.position);
-    }
-  },
-});
-
 const skipped = computed(() => view.value?.release.status === "nothing_wanted");
 const hunting = computed(() => view.value?.release.hunting ?? false);
 
@@ -164,8 +154,6 @@ const primary = computed(() =>
 
 const primaryIcon = computed<IconName>(() => {
   switch (primary.value.kind) {
-    case "hunt":
-    case "hunt-missing":
     case "unskip":
       return "crosshair";
     case "download":
@@ -184,10 +172,6 @@ const primaryIcon = computed<IconName>(() => {
 
 const primaryBusy = computed(() => {
   switch (primary.value.kind) {
-    case "hunt":
-      return hunt.isPending.value;
-    case "hunt-missing":
-      return huntMissing.isPending.value;
     case "download":
       return queue.isPending.value || downloadAwaitingNotice.value;
     case "take-anyway":
@@ -207,12 +191,6 @@ const primaryBusy = computed(() => {
 
 const runPrimary = () => {
   switch (primary.value.kind) {
-    case "hunt":
-      hunt.mutate();
-      break;
-    case "hunt-missing":
-      huntMissing.mutate();
-      break;
     case "download":
       downloadAll();
       break;
@@ -246,112 +224,6 @@ type ReleaseAction = {
   danger?: boolean;
   run: () => void;
 };
-
-const actions = computed((): ReleaseAction[] => {
-  const current = view.value;
-  if (!current) {
-    return [];
-  }
-  const list: ReleaseAction[] = [];
-  const missing = current.tracks.filter((track) => track.wanted && !track.filed).length;
-  if (!hunting.value && !skipped.value && missing > 0) {
-    list.push({
-      key: "hunt",
-      label: "Hunt",
-      icon: "crosshair",
-      run: () => {
-        hunt.mutate();
-      },
-    });
-  }
-  if (hunting.value && missing > 0) {
-    list.push({
-      key: "hunt-missing",
-      label: "Hunt missing now",
-      icon: "crosshair",
-      run: () => {
-        huntMissing.mutate();
-      },
-    });
-    list.push({
-      key: "stop",
-      label: "Stop hunting",
-      icon: "minus-circle",
-      run: () => {
-        stopHunt.mutate();
-      },
-    });
-  }
-  if (!skipped.value) {
-    list.push({
-      key: "skip",
-      label: "Skip",
-      icon: "x",
-      run: () => {
-        skip.mutate();
-      },
-    });
-  }
-  if (current.activeTransfers.length > 0) {
-    list.push({
-      key: "cancel",
-      label: "Cancel downloads",
-      icon: "x-circle",
-      run: () => {
-        cancel.mutate();
-      },
-    });
-  }
-  if (belowFloorCount.value > 0) {
-    list.push({ key: "anyway", label: "Take anyway", icon: "download", run: takeAllAnyway });
-  }
-  if (current.tracks.some((track) => track.filed)) {
-    list.push({ key: "check", label: "Check files", icon: "check", run: checkFiles });
-  }
-  if (current.release.scope === "other") {
-    list.push({
-      key: "repick",
-      label: current.discogsUrl ? "Not the release you meant?" : "Enrich with Discogs",
-      icon: "search",
-      run: openPicker,
-    });
-  }
-  const url = current.discogsUrl;
-  if (url) {
-    list.push({
-      key: "discogs",
-      label: "Open on Discogs",
-      icon: "link",
-      run: () => {
-        void openOnDiscogs(url);
-      },
-    });
-  }
-  list.push({
-    key: "remove",
-    label: "Remove from the app",
-    icon: "x-circle",
-    danger: true,
-    run: confirmRemove,
-  });
-  // The verb beside the tracklist is not repeated in the card: one action, one place.
-  const onPrimary: Record<string, string> = {
-    hunt: "hunt",
-    "hunt-missing": "hunt-missing",
-    "take-anyway": "anyway",
-    cancel: "cancel",
-  };
-  const taken = onPrimary[primary.value.kind];
-  return list.filter((action) => action.key !== taken);
-});
-
-const quick = computed(() => actions.value.find((action) => action.key === "hunt-missing"));
-const menuActions = computed(() => actions.value.filter((action) => action.key !== quick.value?.key));
-
-/** Hunt one track now, from the no-source warning. */
-const huntPosition = useMutation({
-  mutationFn: (position: string) => commands.searchTrackNow(releaseId, position),
-});
 
 /** A running or waiting search is the page's current work: it sits beside the action it will feed. */
 const activityLine = computed(() => {
@@ -398,24 +270,13 @@ const bestQuality = computed(() => {
   return best ? fileQuality(best.file) : "—";
 });
 
-const summary = computed(() => {
-  const current = view.value;
-  return current
-    ? coverageSummary({
-        release: current.release,
-        tracks: current.tracks,
-        candidates: current.candidates,
-        plan: current.plan,
-      })
-    : undefined;
-});
+const library = computed(() => (view.value ? libraryCounts(view.value.tracks) : { filed: 0, wanted: 0 }));
+const sourceSubline = computed(() =>
+  view.value ? missingWithSources(view.value.tracks, view.value.candidates) : undefined,
+);
+const sourcesLine = computed(() => (view.value ? sourcesTeaser(view.value.candidates) : undefined));
 
-/** The wanted tracks no source holds: the page's one warning, and the row it names. */
-const noSource = computed(() => summary.value?.missing ?? []);
-const noSourceTitle = computed(() => {
-  const position = noSource.value[0];
-  return view.value?.tracks.find((track) => track.position === position)?.title;
-});
+const huntTileBusy = computed(() => hunt.isPending.value || stopHunt.isPending.value);
 
 const lastWhen = computed(() => {
   const at = view.value?.lastSearch?.at;
@@ -452,6 +313,17 @@ const openOnDiscogs = async (url: string) => {
     await openInBrowser(url);
   } catch (error) {
     openError.value = `The browser did not open: ${errorMessage(error)}`;
+  }
+};
+
+const folderError = ref<string>();
+
+const openLibraryFolder = async (path: string) => {
+  folderError.value = undefined;
+  try {
+    await revealInFileManager(path);
+  } catch (error) {
+    folderError.value = `The folder did not open: ${errorMessage(error)}`;
   }
 };
 
@@ -532,6 +404,53 @@ const openPicker = () => {
   alternativesFor.value = `${current.release.artist} ${current.release.title}`.trim();
 };
 
+const menuActionDefs: Record<MenuActionKey, Omit<ReleaseAction, "key" | "label"> & { label?: string }> = {
+  skip: {
+    icon: "x",
+    run: () => {
+      skip.mutate();
+    },
+  },
+  cancel: {
+    icon: "x-circle",
+    label: "Cancel downloads",
+    run: () => {
+      cancel.mutate();
+    },
+  },
+  anyway: { icon: "download", label: "Take anyway", run: takeAllAnyway },
+  check: { icon: "check", label: "Check files", run: checkFiles },
+  repick: { icon: "search", run: openPicker },
+  remove: { icon: "x-circle", label: "Remove from the app", danger: true, run: confirmRemove },
+};
+
+const actions = computed((): ReleaseAction[] => {
+  const current = view.value;
+  if (!current) {
+    return [];
+  }
+  const keys = menuActionKeys({
+    skipped: skipped.value,
+    hasFiled: current.tracks.some((track) => track.filed),
+    scope: current.release.scope,
+    activeTransferCount: current.activeTransfers.length,
+    belowFloorCount: belowFloorCount.value,
+    primaryKind: primary.value.kind,
+  });
+  return keys.map((key) => {
+    const def = menuActionDefs[key];
+    const label =
+      def.label ?? (key === "skip" ? "Skip" : key === "repick" ? repickMenuLabel(current.discogsUrl) : key);
+    const row: ReleaseAction = { key, label, icon: def.icon, run: def.run };
+    if (def.danger) {
+      row.danger = true;
+    }
+    return row;
+  });
+});
+
+const menuActions = computed(() => actions.value);
+
 const searchAlternatives = useMutation({
   mutationFn: () => commands.searchDiscogs(alternativesFor.value, 10),
   onSuccess: (matches) => {
@@ -578,13 +497,13 @@ const repickError = computed(() => {
 const errors = computed(() =>
   [
     openError.value,
+    folderError.value,
     hunt.error.value ? errorMessage(hunt.error.value) : undefined,
     stopHunt.error.value ? errorMessage(stopHunt.error.value) : undefined,
     skip.error.value ? errorMessage(skip.error.value) : undefined,
     unskip.error.value ? errorMessage(unskip.error.value) : undefined,
     cancel.error.value ? errorMessage(cancel.error.value) : undefined,
     queue.error.value ? errorMessage(queue.error.value) : undefined,
-    huntMissing.error.value ? errorMessage(huntMissing.error.value) : undefined,
     remove.error.value ? errorMessage(remove.error.value) : undefined,
   ].filter((message): message is string => message !== undefined),
 );
@@ -628,9 +547,12 @@ const errors = computed(() =>
         :primary="primary"
         :primary-icon="primaryIcon"
         :primary-busy="primaryBusy"
-        :quick="quick"
         :menu="menuActions"
+        :discogs-url="view.discogsUrl ?? undefined"
+        :library-folder="view.libraryFolder ?? undefined"
         @primary="runPrimary"
+        @open-discogs="openOnDiscogs(view.discogsUrl ?? '')"
+        @open-library="openLibraryFolder(view.libraryFolder ?? '')"
       />
       <p v-if="activityLine" class="status-line">
         <span class="status-dot" aria-hidden="true" />
@@ -639,38 +561,21 @@ const errors = computed(() =>
       <p v-for="message in errors" :key="message" class="error" role="alert">{{ message }}</p>
 
       <ReleaseMetrics
-        :covered="summary?.covered ?? 0"
-        :total="summary?.total ?? 0"
+        :filed="library.filed"
+        :wanted="library.wanted"
+        :source-subline="sourceSubline"
         :sources="view.candidates.length"
+        :sources-teaser="sourcesLine"
         :best-quality="bestQuality"
         :last-when="lastWhen"
         :last-what="lastWhat"
+        :hunting="hunting"
+        :hunt-busy="huntTileBusy"
+        :skipped="skipped"
+        @open-sources="openReleaseSources"
+        @hunt="hunt.mutate()"
+        @stop-hunt="stopHunt.mutate()"
       />
-
-      <div v-if="noSource.length > 0" class="alert" role="status">
-        <UiIcon class="alert-icon" name="alert" size="sm" aria-hidden="true" />
-        <div class="alert-text">
-          <p class="alert-title">
-            {{
-              noSource.length === 1
-                ? "One track has no source"
-                : `${String(noSource.length)} tracks have no source`
-            }}
-          </p>
-          <p class="alert-body">“{{ noSourceTitle }}” wasn't found on any source yet.</p>
-        </div>
-        <div class="alert-actions">
-          <UiButton
-            size="sm"
-            icon="search"
-            :busy="huntPosition.isPending.value"
-            @click="huntPosition.mutate(noSource[0] ?? '')"
-          >
-            Hunt {{ noSource[0] }}
-          </UiButton>
-          <UiButton v-if="!skipped" variant="plain" size="sm" @click="skip.mutate()"> Skip release </UiButton>
-        </div>
-      </div>
 
       <div v-if="picking" class="repick" aria-labelledby="repick-title">
         <h2 id="repick-title">
@@ -749,34 +654,11 @@ const errors = computed(() =>
         @open-sources="openTrackSources"
       />
 
-      <div class="panels">
-        <ReleaseSourcesPanel
-          :candidates="view.candidates"
-          :tracks="view.tracks"
-          :missing="noSource"
-          @open="openReleaseSources"
-        />
-        <HistorySection
-          v-if="view.timeline.length > 0 || view.failures.length > 0"
-          :timeline="view.timeline"
-          :failures="view.failures"
-        />
-      </div>
-
-      <footer class="page-foot">
-        <UiButton
-          v-if="view.discogsUrl"
-          variant="plain"
-          size="sm"
-          icon="link"
-          @click="openOnDiscogs(view.discogsUrl)"
-        >
-          Open on Discogs
-        </UiButton>
-        <UiButton variant="danger" size="sm" icon="x-circle" @click="confirmRemove">
-          Remove from the library
-        </UiButton>
-      </footer>
+      <HistorySection
+        v-if="view.timeline.length > 0 || view.failures.length > 0"
+        :timeline="view.timeline"
+        :failures="view.failures"
+      />
 
       <!-- Keyed by release: the pane's exclusions and overrides are working state for one release, and a route
            change keeps this component alive, so unkeyed they would follow the user to the next release's A2. -->
@@ -821,70 +703,6 @@ const errors = computed(() =>
   margin: 0;
   font-size: var(--font-size-callout);
   color: var(--color-bad);
-}
-
-/* The one warning the page raises: a track no source holds, and the two things to do about it. */
-.alert {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  border: var(--border-hairline) solid var(--color-warn-line);
-  border-radius: var(--radius-md);
-  background-color: var(--color-warn-soft);
-  color: var(--color-warn);
-}
-
-.alert-icon {
-  flex: none;
-}
-
-.alert-text {
-  display: grid;
-  gap: var(--space-2xs);
-  flex: 1;
-  min-width: 0;
-}
-
-.alert-title {
-  margin: 0;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-medium);
-}
-
-.alert-body {
-  margin: 0;
-  font-size: var(--font-size-callout);
-}
-
-.alert-actions {
-  display: flex;
-  flex: none;
-  gap: var(--space-sm);
-}
-
-/* Sources and activity answer the same question side by side. */
-.panels {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-lg);
-}
-
-@media (width <= 900px) {
-  .panels {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* The one destructive action, kept away from the ones a person reaches for. */
-.page-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding-block: var(--space-sm);
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
 .back {

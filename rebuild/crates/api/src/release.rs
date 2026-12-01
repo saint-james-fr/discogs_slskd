@@ -25,6 +25,8 @@ pub struct ReleaseView {
     pub format: Option<String>,
     pub cover_url: Option<String>,
     pub discogs_url: Option<String>,
+    /// Album folder on disk once anything has been filed; used to reveal in the file manager.
+    pub library_folder: Option<String>,
     pub tracks: Vec<TrackRow>,
     /// In acquisition-rank order: the first is the one to take.
     pub candidates: Vec<CandidateDto>,
@@ -300,6 +302,7 @@ pub async fn get_release<D, S, C>(
         discogs_url: detail
             .discogs
             .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
+        library_folder: detail.library_folder.clone(),
         tracks: detail.tracks.iter().map(track_row).collect(),
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
         plan: plan_dto(&detail.plan),

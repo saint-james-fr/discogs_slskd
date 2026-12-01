@@ -165,27 +165,22 @@ const onRowClick = (event: MouseEvent) => {
 </template>
 
 <style scoped>
-/* A collection-like row: the whole surface responds to hover and opens the tracklist on a click anywhere that is
-   not a control. The negative margin lets the highlight sit wider than the text without shifting the layout. */
+/* Same row chrome as the library lists: a hairline between rows and the shared hover wash when open. */
 .row {
   display: grid;
   gap: var(--space-xs);
-  padding: var(--space-sm);
-  margin-inline: calc(-1 * var(--space-sm));
-  border-radius: var(--radius-sm);
+  padding-block: var(--space-xs);
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 
 .row:hover,
 .row[data-expanded] {
-  background-color: var(--color-panel-2);
+  background: var(--color-hover);
 }
 
 .row + .row {
   border-block-start: 1px solid var(--color-line);
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
 }
 
 .head {
@@ -271,9 +266,6 @@ const onRowClick = (event: MouseEvent) => {
   display: grid;
   gap: var(--space-sm);
   margin-inline-start: calc(var(--size-control-md) + var(--space-sm));
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel);
 }
 
 /* The row says the folder's own name; the whole path is what tells two rips of one album apart. */
