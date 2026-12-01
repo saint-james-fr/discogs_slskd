@@ -355,7 +355,14 @@ commands still work. `bind-safety` is in: a non-loopback bind is refused with th
 
 `backup` writes `<data>/backups/backup-<seconds>/{app.db,secrets.json,daemon.json}` (secrets 0600) via `VACUUM INTO`,
 safe while the daemon writes, and `serve` takes one automatically when the file's schema is older than the binary.
-Left in P3: log rotation, `--trust-proxy-cidr`, and the deploy docs.
+P3 is complete. Logs go to stderr *and* `/data/darksoulseek.<date>.log` (daily, seven kept, data folder 0700); the
+engine's own `json-file` log is bounded in compose. `X-Forwarded-Proto` is believed only from a `--trust-proxy-cidr`
+network — verified: a forged header adds no `Secure` without the flag and does with it. `deploy/README.md` covers the
+first run, the identical-paths rule, TLS, backups, upgrades, logs and the four failures support hears about.
+
+One deliberate deviation: there is no `import` subcommand. Importing the old desktop app is an action over the
+running daemon (`POST /api/import_legacy`, the page's own button), and the plan itself says the CLI must not grow
+logic of its own — `curl` covers it.
 
 ## Shared seams (what to extract)
 
@@ -464,6 +471,9 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | `health` subcommand for the container healthcheck | `cdc96af` | done |
 | Image, compose file, container smoke and image CI | `bd1b499` | done |
 | `backup` subcommand and a snapshot before migrating | `f2bdf5e` | done |
+| Rotated log file beside the store (`/data/darksoulseek.log`) | `6bcdce3` | done |
+| `--trust-proxy-cidr`: `Secure` only from a proxy the deployment names | `7a3133b` | done |
+| Deployment guide (`deploy/README.md`) | `3dac04a` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
