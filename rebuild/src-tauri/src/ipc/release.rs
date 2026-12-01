@@ -13,8 +13,8 @@ use specta::Type;
 use tauri::State;
 
 use super::CommandError;
-use super::library::{ListRequest, ReleaseRow, list_query, release_row};
 use super::settings::{QualityTierDto, quality_tier_dto};
+use dss_api::library::{ListRequest, ReleaseRow, list_query, release_row};
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

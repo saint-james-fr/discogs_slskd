@@ -1,7 +1,6 @@
 //! The webview's contract: commands, their DTOs and the notice event. `just bindings` turns this module into
 //! `web/src/shared/ipc/bindings.ts`; `just check` fails when the two differ.
 
-use domain::ReleaseId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::Wry;
@@ -123,8 +122,4 @@ pub fn builder() -> Builder<Wry> {
         .mocks()
 }
 
-pub fn ipc_id(id: ReleaseId) -> Result<u32, CommandError> {
-    u32::try_from(id.0).map_err(|_| CommandError::Internal {
-        message: format!("release id {} does not fit the IPC id type", id.0),
-    })
-}
+pub use dss_api::ipc_id;
