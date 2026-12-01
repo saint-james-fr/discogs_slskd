@@ -46,6 +46,7 @@ impl Running {
         let client = Arc::new(EngineSlskd::default());
         let cancel = CancellationToken::new();
         let host = Host {
+            spawn: true,
             binary: PathBuf::from("/nowhere/slskd"),
             app_dir: PathBuf::from("/nowhere/data"),
             parent: 1,

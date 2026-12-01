@@ -247,6 +247,7 @@ impl World {
     /// Where `engine_plan` puts the bundled slskd.
     pub fn host() -> Host {
         Host {
+            spawn: true,
             binary: PathBuf::from("/app/slskd/slskd"),
             app_dir: PathBuf::from("/data/slskd"),
             parent: 4242,

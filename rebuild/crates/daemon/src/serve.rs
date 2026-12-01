@@ -94,6 +94,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     let host = Host {
         binary: paths.data_dir().join("slskd"),
         app_dir: paths.data_dir().join("slskd"),
+        spawn: false,
         parent: std::process::id(),
     };
     let tasks: Vec<dss_runtime::Task> = vec![

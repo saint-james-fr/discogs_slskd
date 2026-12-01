@@ -46,6 +46,8 @@ pub enum Missing {
     ExternalUrl,
     /// External mode, but the keychain has no key for it.
     ExternalKey,
+    /// Bundled mode on a shell that cannot start a sidecar (the daemon).
+    NotOnServer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +161,9 @@ impl Missing {
             Self::Account => "Soulseek is not set up yet. Add your Soulseek account.",
             Self::ExternalUrl => "Enter the address of your slskd again in Settings.",
             Self::ExternalKey => "Enter the API key of your slskd again in Settings.",
+            Self::NotOnServer => {
+                "This server has no bundled engine. Point Settings at your own slskd."
+            }
         }
     }
 }

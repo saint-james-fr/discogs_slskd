@@ -74,6 +74,7 @@ pub(crate) async fn run(
         binary: slskd_binary(&handle),
         app_dir: data_dir.join("slskd"),
         parent: std::process::id(),
+        spawn: true,
     };
     run_engine(app, host, HttpConnect, &engine, cancel).await;
 }

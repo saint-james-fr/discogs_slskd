@@ -16,6 +16,9 @@ pub struct Host {
     /// slskd's own data directory, inside the app's.
     pub app_dir: PathBuf,
     pub parent: u32,
+    /// Whether this shell may start the sidecar. The daemon ships no slskd binary, and a data dir moved from the
+    /// desktop can still say "bundled": it must say so, not chase a process that is not there.
+    pub spawn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +51,9 @@ pub(crate) fn plan(settings: &Settings, secrets: EngineSecrets, host: &Host) -> 
             }
         }
         EngineMode::Bundled => {
+            if !host.spawn {
+                return EnginePlan::NotSetUp(Missing::NotOnServer);
+            }
             let Some(folders) = &settings.folders else {
                 return EnginePlan::NotSetUp(Missing::Folders);
             };
@@ -69,5 +75,61 @@ pub(crate) fn plan(settings: &Settings, secrets: EngineSecrets, host: &Host) -> 
                 parent: host.parent,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{DiskSpace, Folders, Preferences};
+
+    fn bundled_settings() -> Settings {
+        Settings {
+            folders: Some(Folders {
+                downloads: "/d".into(),
+                incomplete: "/i".into(),
+                library: "/l".into(),
+            }),
+            disk_space: DiskSpace::default(),
+            discogs_username: None,
+            soulseek_username: Some("digger".to_owned()),
+            engine: EngineMode::Bundled,
+            onboarding_done: true,
+            preferences: Preferences::default(),
+            auto_scope: None,
+        }
+    }
+
+    fn host(spawn: bool) -> Host {
+        Host {
+            binary: "/app/slskd".into(),
+            app_dir: "/app".into(),
+            parent: 1,
+            spawn,
+        }
+    }
+
+    fn complete_secrets() -> EngineSecrets {
+        EngineSecrets {
+            soulseek_password: Some("pw".to_owned()),
+            bundled_key: Some("key".to_owned()),
+            external_key: None,
+        }
+    }
+
+    #[test]
+    fn a_shell_that_cannot_spawn_says_so_instead_of_planning_a_sidecar() {
+        assert_eq!(
+            plan(&bundled_settings(), complete_secrets(), &host(false)),
+            EnginePlan::NotSetUp(Missing::NotOnServer)
+        );
+    }
+
+    #[test]
+    fn the_desktop_still_plans_its_sidecar() {
+        assert!(matches!(
+            plan(&bundled_settings(), complete_secrets(), &host(true)),
+            EnginePlan::Bundled(_)
+        ));
     }
 }
