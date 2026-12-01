@@ -10,6 +10,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   serve       run the headless app (the default)
   status      print the release counts of a stopped store
   doctor      run the integrity checks; exits non-zero when one fails
+  backup      snapshot the database and secrets (default: <data-dir>/backups)
   health      ask the running daemon's /healthz; exits non-zero when it is not green
   passwd      set the login password (reads it from stdin)
   --data-dir  the folder holding app.db (required)
@@ -34,10 +35,22 @@ pub(crate) struct Serve {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mode {
     Serve(Serve),
-    Status { data_dir: PathBuf },
-    Doctor { data_dir: PathBuf },
-    Health { data_dir: PathBuf },
-    Passwd { data_dir: PathBuf },
+    Status {
+        data_dir: PathBuf,
+    },
+    Doctor {
+        data_dir: PathBuf,
+    },
+    Backup {
+        data_dir: PathBuf,
+        dest: Option<PathBuf>,
+    },
+    Health {
+        data_dir: PathBuf,
+    },
+    Passwd {
+        data_dir: PathBuf,
+    },
     Help,
 }
 
@@ -47,6 +60,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
     let mut assets: Option<PathBuf> = None;
     let mut insecure = false;
     let mut command: Option<String> = None;
+    let mut dest: Option<PathBuf> = None;
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -70,7 +84,11 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             "--insecure" => insecure = true,
             flag if flag.starts_with('-') => return Err(format!("unknown flag `{flag}`")),
             positional => {
-                if command.replace(positional.to_owned()).is_some() {
+                if command.is_none() {
+                    command = Some(positional.to_owned());
+                } else if command.as_deref() == Some("backup") && dest.is_none() {
+                    dest = Some(PathBuf::from(positional));
+                } else {
                     return Err(format!("unexpected argument `{positional}`"));
                 }
             }
@@ -86,7 +104,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             assets,
             insecure,
         })),
-        "status" | "doctor" | "passwd" | "health" => {
+        "status" | "doctor" | "passwd" | "health" | "backup" => {
             if bind.is_some() {
                 return Err("--bind only applies to serve".to_owned());
             }
@@ -100,6 +118,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
                 "status" => Mode::Status { data_dir },
                 "doctor" => Mode::Doctor { data_dir },
                 "health" => Mode::Health { data_dir },
+                "backup" => Mode::Backup { data_dir, dest },
                 _ => Mode::Passwd { data_dir },
             })
         }

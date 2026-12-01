@@ -35,6 +35,8 @@ pub enum StoreError {
     ReaderLost,
     #[error("a query panicked: {0}")]
     ReadPanicked(String),
+    #[error("unsupported path: {0}")]
+    Unsupported(String),
 }
 
 /// Opens (or creates) the app database at `path` and brings its schema up to date.
@@ -84,4 +86,67 @@ pub fn open_read_only(path: &Path) -> Result<Connection, StoreError> {
     )]
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     Ok(conn)
+}
+
+/// The schema version the file was written at, without opening it for writing.
+pub fn schema_version(path: &Path) -> Result<i64, StoreError> {
+    let conn = open_read_only(path)?;
+    Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+}
+
+/// Copies the whole database into `dest` with `SQLite`'s own backup, which is safe while the app is writing:
+/// `VACUUM INTO` reads a consistent snapshot, WAL and all, and leaves the source alone.
+pub fn snapshot(path: &Path, dest: &Path) -> Result<(), StoreError> {
+    let conn = open_read_only(path)?;
+    let dest = dest
+        .to_str()
+        .ok_or_else(|| StoreError::Unsupported("a Unicode backup path".to_owned()))?;
+    conn.execute("VACUUM INTO ?1", [dest])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("app.db");
+        let mut conn = open(&path).unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute_batch("CREATE TABLE scratch (x INTEGER); INSERT INTO scratch VALUES (42);")
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn the_schema_version_is_read_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store(dir.path());
+        assert_eq!(schema_version(&path).unwrap(), LATEST_VERSION);
+    }
+
+    #[test]
+    fn a_snapshot_copies_the_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = store(dir.path());
+        let dest = dir.path().join("snapshot.db");
+
+        snapshot(&source, &dest).unwrap();
+
+        let copy = open_read_only(&dest).unwrap();
+        let x: i64 = copy
+            .query_row("SELECT x FROM scratch", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(x, 42);
+        assert_eq!(schema_version(&dest).unwrap(), LATEST_VERSION);
+    }
+
+    #[test]
+    fn a_snapshot_never_overwrites_its_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = store(dir.path());
+        let dest = dir.path().join("snapshot.db");
+        snapshot(&source, &dest).unwrap();
+        assert!(snapshot(&source, &dest).is_err());
+    }
 }

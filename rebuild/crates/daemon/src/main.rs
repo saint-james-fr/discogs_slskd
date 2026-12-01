@@ -5,12 +5,14 @@ mod admin;
 mod args;
 mod assets;
 mod auth;
+mod backup;
 mod events;
 mod health;
 mod http;
 mod port;
 mod serve;
 
+use dss_runtime::Paths;
 use tracing_subscriber::EnvFilter;
 
 #[expect(
@@ -29,6 +31,13 @@ fn main() -> anyhow::Result<()> {
         Ok(args::Mode::Serve(config)) => serve::run(config),
         Ok(args::Mode::Status { data_dir }) => {
             println!("{}", admin::status(&data_dir)?);
+            Ok(())
+        }
+        Ok(args::Mode::Backup { data_dir, dest }) => {
+            let paths = Paths::daemon(&data_dir);
+            let root = dest.unwrap_or_else(|| data_dir.join("backups"));
+            let folder = backup::write(&paths.db(), &root, "backup")?;
+            println!("wrote {}", folder.display());
             Ok(())
         }
         Ok(args::Mode::Health { data_dir }) => {

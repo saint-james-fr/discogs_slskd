@@ -19,6 +19,7 @@ use tracing::info;
 
 use crate::args;
 use crate::auth::Auth;
+use crate::backup;
 use crate::events::{self, BroadcastSink};
 use crate::http::{self, Ctx, DaemonApi};
 use crate::port::UncheckedPort;
@@ -35,6 +36,11 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
         .context("claiming the data folder")?;
     let paths = Paths::daemon(&config.data_dir);
+    if let Some(folder) = backup::before_migration(&paths.db(), &paths.data_dir().join("backups"))
+        .context("backing up before migrating")?
+    {
+        info!(folder = %folder.display(), "backed the store up before migrating");
+    }
     let (writer, _thread) = Writer::spawn(open(&paths.db()).context("opening the store")?)
         .context("starting the store writer")?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
