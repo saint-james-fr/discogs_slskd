@@ -42,7 +42,7 @@ pub(crate) fn data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
 /// never resolves. The dev file is filled by the legacy import, which reads the old app's own store.
 pub(crate) fn secrets(data_dir: &Path) -> Arc<dyn SecretStore> {
     if cfg!(debug_assertions) {
-        Arc::new(crate::file_secrets::FileSecrets::new(data_dir))
+        Arc::new(dss_runtime::secrets::FileSecrets::new(data_dir))
     } else {
         Arc::new(Keychain)
     }

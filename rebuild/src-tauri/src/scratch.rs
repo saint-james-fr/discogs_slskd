@@ -1,16 +1,16 @@
 //! `just scratch`: fakes instead of the real adapters, in `rebuild/data/scratch`. The first launch onboards
 //! through the real commands, so the library fills through a real sync against `FakeDiscogs`.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use dss_core::App;
 use dss_core::clock::Clock;
 use dss_core::engine::{EngineState, PortCheck};
-use dss_core::secrets::{SecretError, SecretKey, SecretStore};
+use dss_core::secrets::SecretStore;
 use dss_core::settings::Folders;
+use dss_runtime::secrets::FileSecrets;
 use dss_testkit::{
     DISCOGS_TOKEN, DiscogsRelease, FakeConnect, FakeDiscogs, FakePeer, FakeSlskd, release,
 };
@@ -37,10 +37,7 @@ pub(crate) fn data_dir(_handle: &AppHandle) -> anyhow::Result<PathBuf> {
 
 /// Never the user's keychain: a file next to the scratch database, so a restart stays connected.
 pub(crate) fn secrets(data_dir: &Path) -> Arc<dyn SecretStore> {
-    Arc::new(FileSecrets {
-        path: data_dir.join("secrets.json"),
-        lock: Mutex::new(()),
-    })
+    Arc::new(FileSecrets::new(data_dir))
 }
 
 #[expect(
@@ -217,53 +214,4 @@ fn library() -> Vec<DiscogsRelease> {
             }
         })
         .collect()
-}
-
-#[derive(Debug)]
-struct FileSecrets {
-    path: PathBuf,
-    lock: Mutex<()>,
-}
-
-impl FileSecrets {
-    fn load(&self) -> Result<HashMap<String, String>, SecretError> {
-        match std::fs::read(&self.path) {
-            Ok(bytes) => {
-                serde_json::from_slice(&bytes).map_err(|error| SecretError(error.to_string()))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
-            Err(error) => Err(SecretError(error.to_string())),
-        }
-    }
-
-    fn update(&self, change: impl FnOnce(&mut HashMap<String, String>)) -> Result<(), SecretError> {
-        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut values = self.load()?;
-        change(&mut values);
-        let bytes = serde_json::to_vec(&values).map_err(|error| SecretError(error.to_string()))?;
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "scratch's stand-in for the keychain"
-        )]
-        std::fs::write(&self.path, bytes).map_err(|error| SecretError(error.to_string()))
-    }
-}
-
-impl SecretStore for FileSecrets {
-    fn get(&self, key: SecretKey) -> Result<Option<String>, SecretError> {
-        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(self.load()?.remove(key.name()))
-    }
-
-    fn set(&self, key: SecretKey, value: &str) -> Result<(), SecretError> {
-        self.update(|values| {
-            values.insert(key.name().to_owned(), value.to_owned());
-        })
-    }
-
-    fn delete(&self, key: SecretKey) -> Result<(), SecretError> {
-        self.update(|values| {
-            values.remove(key.name());
-        })
-    }
 }

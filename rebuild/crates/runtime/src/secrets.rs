@@ -1,10 +1,9 @@
-//! The Secrets port in a file, for `tauri dev` only.
+//! The Secrets port in a file: the daemon's only store, and the desktop's stand-in while running unsigned.
 //!
-//! The keychain pins an entry's access to the caller's code signature, and a `cargo` binary is ad-hoc signed with
-//! no team and a new hash after every rebuild: reading a secret would block on a GUI prompt that never resolves for
-//! a non-GUI caller. So dev keeps its secrets in `<data dir>/secrets.json` at mode `0600`, populated by the legacy
-//! import (straight from the old app's own store) or by Settings. Release still uses the keychain; see
-//! `adapters::secrets`.
+//! The keychain pins an entry's access to the caller's code signature, and a `cargo` binary is ad-hoc signed with no
+//! team and a new hash after every rebuild: reading a secret would block on a GUI prompt that never resolves for a
+//! non-GUI caller. A daemon has no keychain at all on Linux. Both therefore keep `<data dir>/secrets.json` at mode
+//! `0600`; the desktop's release build still prefers the keychain.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -15,16 +14,18 @@ use dss_core::secrets::{SecretError, SecretKey, SecretStore};
 
 const FILE: &str = "secrets.json";
 
+/// The four secrets in one JSON object, keyed by [`SecretKey::name`].
 #[derive(Debug)]
-pub(crate) struct FileSecrets {
+pub struct FileSecrets {
     path: PathBuf,
     /// Serialises read-modify-write, so two settings writes cannot lose each other's keys.
     lock: Mutex<()>,
 }
 
 impl FileSecrets {
-    /// `data_dir` is the app's data directory, the one holding `app.db`.
-    pub(crate) fn new(data_dir: &Path) -> Self {
+    /// `data_dir` is the directory holding `app.db`.
+    #[must_use]
+    pub fn new(data_dir: &Path) -> Self {
         Self::at(data_dir.join(FILE))
     }
 
@@ -120,9 +121,9 @@ mod tests {
     fn the_file_is_readable_only_by_its_owner() {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().expect("a temp dir");
-        let store = FileSecrets::at(dir.path().join(FILE));
+        let store = FileSecrets::new(dir.path());
         store.set(SecretKey::DiscogsToken, "tok").expect("a write");
-        let mode = std::fs::metadata(&store.path)
+        let mode = std::fs::metadata(dir.path().join(FILE))
             .expect("the file")
             .permissions()
             .mode();

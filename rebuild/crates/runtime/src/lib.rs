@@ -7,6 +7,7 @@ pub mod loops;
 pub mod notices;
 pub mod paths;
 pub mod posture;
+pub mod secrets;
 
 pub use loops::{Task, run_auto, run_jobs, run_transfer_monitor, supervise};
 pub use notices::{Sink, forward};
