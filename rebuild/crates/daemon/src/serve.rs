@@ -108,6 +108,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     ];
     let supervisor = tokio::spawn(dss_runtime::supervise(tasks));
 
+    check_bind(config.bind, config.insecure).map_err(|reason| anyhow::anyhow!(reason))?;
     let listener = TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("binding {}", config.bind))?;
@@ -166,6 +167,18 @@ fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A password over cleartext HTTP is a compromised password, so the only cleartext bind allowed is the loopback one.
+/// Everything else needs a TLS proxy in front (bind 127.0.0.1) or an explicit `--insecure`.
+fn check_bind(bind: SocketAddr, insecure: bool) -> Result<(), String> {
+    if bind.ip().is_loopback() || insecure {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to listen on {bind}: the password would cross the network in cleartext.\n\
+         Put a TLS proxy in front and bind 127.0.0.1, or pass --insecure to accept the risk."
+    ))
+}
+
 /// Resolves on Ctrl-C or SIGTERM. A container sends the second; a person watching a terminal sends the first.
 async fn shutdown_signal() {
     let interrupt = async {
@@ -190,5 +203,24 @@ async fn shutdown_signal() {
     tokio::select! {
         () = interrupt => {}
         () = terminate => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_loopback_is_the_only_address_a_password_may_cross_in_cleartext() {
+        assert!(check_bind("127.0.0.1:8080".parse().unwrap(), false).is_ok());
+        assert!(check_bind("[::1]:8080".parse().unwrap(), false).is_ok());
+    }
+
+    #[test]
+    fn a_public_address_is_refused_until_the_risk_is_named() {
+        let refused = check_bind("0.0.0.0:8080".parse().unwrap(), false).expect_err("refused");
+        assert!(refused.contains("cleartext"), "{refused}");
+        assert!(refused.contains("--insecure"), "{refused}");
+        assert!(check_bind("0.0.0.0:8080".parse().unwrap(), true).is_ok());
     }
 }

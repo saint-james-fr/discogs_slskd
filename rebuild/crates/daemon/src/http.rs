@@ -139,7 +139,32 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
         // An unknown command is a JSON 404, not the SPA shell.
         .route("/api/{*rest}", axum::routing::any(no_command))
         .fallback(get(assets::serve))
+        .layer(middleware::from_fn(security_headers))
         .with_state(ctx)
+}
+
+/// The headers a browser needs to treat this origin as an app and not as a document that may be framed, sniffed or
+/// loaded from anywhere else. The CSP names the only sources the bundle uses.
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::HeaderName::from_static("x-content-type-options"),
+        header::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(
+        header::HeaderName::from_static("content-security-policy"),
+        header::HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+             script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; \
+             form-action 'self'",
+        ),
+    );
+    response
 }
 
 async fn no_command() -> ApiError {

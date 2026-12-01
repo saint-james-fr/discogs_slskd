@@ -14,6 +14,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   --data-dir  the folder holding app.db (required)
   --bind      where to listen (serve only; default 127.0.0.1:8080)
   --assets    the built web folder to serve (serve only)
+  --insecure  accept that a non-loopback bind sends the password in cleartext
   -h, --help  this text";
 
 /// Loopback by default: the daemon answers a login, but it is still one person's tool on one person's box.
@@ -25,6 +26,8 @@ pub(crate) struct Serve {
     pub(crate) bind: SocketAddr,
     /// The built SPA. Optional: without it the daemon is a JSON API only.
     pub(crate) assets: Option<PathBuf>,
+    /// A non-loopback bind without a TLS proxy is refused unless this names the risk.
+    pub(crate) insecure: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +43,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
     let mut data_dir: Option<PathBuf> = None;
     let mut bind: Option<SocketAddr> = None;
     let mut assets: Option<PathBuf> = None;
+    let mut insecure = false;
     let mut command: Option<String> = None;
     let mut args = args;
     while let Some(arg) = args.next() {
@@ -61,6 +65,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
                 let value = args.next().ok_or("--assets needs a path")?;
                 assets = Some(PathBuf::from(value));
             }
+            "--insecure" => insecure = true,
             flag if flag.starts_with('-') => return Err(format!("unknown flag `{flag}`")),
             positional => {
                 if command.replace(positional.to_owned()).is_some() {
@@ -77,6 +82,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             data_dir,
             bind: bind.unwrap_or(DEFAULT_BIND),
             assets,
+            insecure,
         })),
         "status" | "doctor" | "passwd" => {
             if bind.is_some() {
@@ -84,6 +90,9 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             }
             if assets.is_some() {
                 return Err("--assets only applies to serve".to_owned());
+            }
+            if insecure {
+                return Err("--insecure only applies to serve".to_owned());
             }
             Ok(match command {
                 "status" => Mode::Status { data_dir },
