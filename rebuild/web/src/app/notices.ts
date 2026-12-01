@@ -3,7 +3,14 @@ import type { Router } from "vue-router";
 
 import { events, type Notice } from "@/shared/ipc";
 
-import { engineStatusQuery, jobsQuery, needsYouQuery, releaseKeys } from "./queries";
+import {
+  autoQuery,
+  engineStatusQuery,
+  jobsQuery,
+  needsYouQuery,
+  releaseKeys,
+  settingsQuery,
+} from "./queries";
 
 /**
  * Where a menu item asks the window to go (story 2.3). The menu is not a page, so it cannot be a route: it asks for
@@ -32,6 +39,10 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
       return [engineStatusQuery.queryKey];
     case "ranking_changed":
       return [releaseKeys.details()];
+    case "settings_changed":
+      // Folders, preferences, the automation window and the scope: the settings page and the Auto page both read
+      // them, and neither polls.
+      return [settingsQuery.queryKey, autoQuery.queryKey];
     case "show_page":
       // The menu only moves the router; nothing stored changed.
       return [];

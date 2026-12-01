@@ -25,6 +25,8 @@ pub enum Notice {
     EngineChanged,
     /// The quality floor or the tier order changed: every release's candidates rank and flag differently.
     RankingChanged,
+    /// The stored settings changed: every client should reread them rather than keep what it had.
+    SettingsChanged,
 }
 
 /// Slow listeners lag and resync (`RecvError::Lagged` → invalidate everything) rather than stall writers.
@@ -80,6 +82,10 @@ impl Announcer {
 
     pub(crate) fn ranking_changed(&self) {
         drop(self.notices.send(Notice::RankingChanged));
+    }
+
+    pub(crate) fn settings_changed(&self) {
+        drop(self.notices.send(Notice::SettingsChanged));
     }
 
     /// After a claim or a finish committed.

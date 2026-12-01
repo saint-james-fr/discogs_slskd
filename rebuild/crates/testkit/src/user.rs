@@ -194,7 +194,10 @@ impl User<'_> {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+                Notice::JobsChanged(_)
+                | Notice::EngineChanged
+                | Notice::RankingChanged
+                | Notice::SettingsChanged => None,
             })
             .collect();
         assert_eq!(
@@ -230,7 +233,7 @@ impl User<'_> {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => Some(release),
-                Notice::EngineChanged | Notice::RankingChanged => None,
+                Notice::EngineChanged | Notice::RankingChanged | Notice::SettingsChanged => None,
             })
             .collect();
         assert_eq!(

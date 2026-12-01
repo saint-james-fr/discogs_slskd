@@ -36,6 +36,7 @@ fn event(notice: Notice) -> Value {
         },
         Notice::EngineChanged => json!({ "kind": "engine_changed" }),
         Notice::RankingChanged => json!({ "kind": "ranking_changed" }),
+        Notice::SettingsChanged => json!({ "kind": "settings_changed" }),
     }
 }
 

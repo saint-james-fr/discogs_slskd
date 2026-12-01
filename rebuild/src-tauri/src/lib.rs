@@ -241,6 +241,7 @@ impl dss_runtime::Sink for WebviewSink {
             },
             CoreNotice::EngineChanged => ipc::Notice::EngineChanged,
             CoreNotice::RankingChanged => ipc::Notice::RankingChanged,
+            CoreNotice::SettingsChanged => ipc::Notice::SettingsChanged,
         };
         self.emit(&notice);
     }

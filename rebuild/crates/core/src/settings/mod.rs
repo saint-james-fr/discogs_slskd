@@ -393,7 +393,11 @@ impl App {
         self.writer()
             .call(move |conn| store::write(conn, &changes, None))
             .await?
-            .map(drop)
+            .map(drop)?;
+        // Every settings write goes through here, so one notice covers folders, preferences, the window, the scope
+        // and the Discogs link: a second client rereads instead of showing what it had.
+        self.announcer().settings_changed();
+        Ok(())
     }
 
     async fn enqueue_with(

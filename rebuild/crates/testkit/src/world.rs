@@ -80,6 +80,7 @@ impl World {
             .expect("save the Soulseek account");
         world.user().finish_onboarding().expect("finish onboarding");
         world.run_until_idle();
+        world.forget_setup_notices();
         world
     }
 
@@ -92,7 +93,15 @@ impl World {
             .expect("connect Discogs");
         let folders = world.listable_folders();
         world.user().save_folders(folders).expect("save folders");
+        world.forget_setup_notices();
         world
+    }
+
+    /// Onboarding writes settings, and each write announces itself. A journey test starts from no notices: what it
+    /// asserts is what its own steps caused.
+    fn forget_setup_notices(&mut self) {
+        self.drain_notices();
+        self.seen.clear();
     }
 
     pub fn library_root(&self) -> PathBuf {
@@ -361,7 +370,10 @@ impl World {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+                Notice::JobsChanged(_)
+                | Notice::EngineChanged
+                | Notice::RankingChanged
+                | Notice::SettingsChanged => None,
             })
             .collect();
         assert_eq!(
@@ -572,7 +584,12 @@ impl World {
         };
         self.timeline
             .record(self.clock.now(), "user", format!("{label} → {outcome}"));
-        let sent = self.drain_notices();
+        // A settings write now announces its own change; this check is about release notices.
+        let sent: Vec<Notice> = self
+            .drain_notices()
+            .into_iter()
+            .filter(|notice| *notice != Notice::SettingsChanged)
+            .collect();
         let expected = if result.is_ok() { expected } else { &[] };
         assert_eq!(
             sent,
@@ -651,7 +668,10 @@ impl World {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+                Notice::JobsChanged(_)
+                | Notice::EngineChanged
+                | Notice::RankingChanged
+                | Notice::SettingsChanged => None,
             })
             .collect();
         assert_eq!(
@@ -821,7 +841,10 @@ impl World {
             .into_iter()
             .filter_map(|notice| match notice {
                 Notice::ReleaseChanged(release) => Some(release),
-                Notice::JobsChanged(_) | Notice::EngineChanged | Notice::RankingChanged => None,
+                Notice::JobsChanged(_)
+                | Notice::EngineChanged
+                | Notice::RankingChanged
+                | Notice::SettingsChanged => None,
             })
             .collect();
         assert_eq!(

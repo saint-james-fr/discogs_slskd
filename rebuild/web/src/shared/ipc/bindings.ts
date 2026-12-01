@@ -761,6 +761,8 @@ export type Notice = { kind: "release_changed"; release: number } |
 { kind: "engine_changed" } | 
 /**  The floor or the tier order changed: every release page's candidates rank differently. */
 { kind: "ranking_changed" } | 
+/**  The stored settings changed: every page that shows them rereads. */
+{ kind: "settings_changed" } | 
 /**
  *  The menu asked for a page (story 2.3). The window is already open — the menu cannot reach a hidden one — so
  *  this only moves the router, which is the one thing a menu item can meaningfully ask for.
