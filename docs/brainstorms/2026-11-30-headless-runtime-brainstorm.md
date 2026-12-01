@@ -410,9 +410,13 @@ Tracked in `feat/headless` (worktree `apps/discogs_slskd-headless`). One commit 
 | Posture marker (`posture` file, refusal names the owner) | `857c3d6` | done |
 | Single-instance guard (skipped in debug and when `DSS_DATA_DIR` is set) | `508c222` | done |
 | Transport seam: generated bindings import `./transport` | `361a4b4` | done |
+| One file secret store, in the runtime crate (desktop + scratch use it) | `1b03af8` | done |
+| `darksoulseekd`: args, posture, `daemon.json`, `/healthz`, graceful SIGTERM | `3de0476` | done |
+| CLI admin commands: `status`, `doctor` (exit 1 when a check fails) | `0368fb8` | done |
 
 P0 is complete: the desktop behaves exactly as before, 476 web tests and the Rust suite are green, and the pieces
 the daemon needs (paths, loops, notices, posture) no longer know about Tauri.
 
-Next is P1: command bodies split from `State<App>`, the daemon skeleton (`--data-dir`, bind, `daemon.json`,
-`/healthz`), the CLI's admin commands, and the file secret store promoted out of `cfg!(debug_assertions)`.
+P1 status: the daemon skeleton and the file secret store are done. Verified by running the binary against a copy of
+the live store — `status` prints 2,819 releases / 1,319 in library / 6,285 filed, and `doctor` reports the known 133
+rollup disagreements and exits 1. Still to do in P1: the command bodies split from `State<App>`.
