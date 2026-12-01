@@ -40,6 +40,8 @@ stop_daemon() {
 }
 
 cleanup() {
+    # Keep the caller's status: a failed `cargo build` must not exit 0 just because the trap ran.
+    local status=$?
     trap - EXIT INT TERM HUP
     if [[ -n "$vite_pid" ]] && kill -0 "$vite_pid" 2>/dev/null; then
         say "stopping the dev server"
@@ -59,7 +61,7 @@ cleanup() {
     else
         rm -rf "$root"
     fi
-    exit 0
+    exit "$status"
 }
 trap cleanup EXIT INT TERM HUP
 
