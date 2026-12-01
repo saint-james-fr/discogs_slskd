@@ -136,8 +136,9 @@ A right drawer (44rem, full width under ~900px), opened from the strip, a track 
    strip across the top carries one small position per track; each source row has a chevron, the peer with its
    quality badge (the peer ellipsizes, the badge does not), a coverage count and a one-mark size check, then one dot
    per track.
-   - Dot: `●` file present, `○` no file, orange `○` below the floor. The plan's pick carries a ring, and the user's
-     re-point a filled background.
+   - Dot: `●` file present, `○` no file (neutral on every row, even a below-floor one), orange `○` a present
+     file below the floor. A missing track is never tagged with a source's quality. The plan's pick carries a ring,
+     and the user's re-point a filled background.
    - Clicking a dot assigns that track to that source; clicking it again clears the override. The footer recomposes
      immediately.
    - The chevron opens the source's folder; there is no separate "Hide folder" control.

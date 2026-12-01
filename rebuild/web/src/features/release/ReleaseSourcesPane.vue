@@ -460,7 +460,7 @@ const folderBytes = (candidate: CandidateDto) =>
                 'has-file': cellFile(candidate, index) !== null,
                 chosen: chosen(candidate, index),
                 overridden: overridden(track, candidate, index),
-                'below-floor': candidate.belowFloor,
+                'below-floor': candidate.belowFloor && cellFile(candidate, index) !== null,
                 focused: scope.kind === 'track' && scope.position === track.position,
               }"
               :disabled="!rowEnabled(track) || cellFile(candidate, index) === null"
