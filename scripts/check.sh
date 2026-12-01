@@ -135,6 +135,7 @@ if $web; then
 fi
 
 if ! $quick; then
+  step "version sync" scripts/check-version-sync.sh
   step "file sizes" scripts/check-file-sizes.sh
 fi
 

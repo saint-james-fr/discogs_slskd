@@ -842,7 +842,7 @@ dependencies = [
 
 [[package]]
 name = "darksoulseek"
-version = "0.5.3"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "dss-api",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "dss-api"
-version = "0.5.3"
+version = "2.0.0"
 dependencies = [
  "domain",
  "dss-core",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "dss-core"
-version = "0.5.3"
+version = "2.0.0"
 dependencies = [
  "domain",
  "dss-testkit",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "dss-daemon"
-version = "0.5.3"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "dss-runtime"
-version = "0.5.3"
+version = "2.0.0"
 dependencies = [
  "dss-core",
  "serde_json",

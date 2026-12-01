@@ -30,7 +30,10 @@ just bench          # the release-build budgets (claim, list, transfers, auto); 
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
 just verify-release # check + bench + contract + release-symbols + advisories
+just sync-version   # propagate root VERSION into Cargo, Tauri, web/package.json
 ```
+
+App semver: edit **`VERSION`** at repo root, then **`just sync-version`**. Plan: `docs/plans/2026-12-02-versioning-and-release-plan.md`.
 
 One-offs, deliberately not recipes (they are this machine's, or a release day's):
 

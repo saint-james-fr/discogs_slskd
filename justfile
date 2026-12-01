@@ -42,6 +42,9 @@ scratch onboarding="auto":
 bindings:
     cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 
+sync-version:
+    scripts/sync-version.sh
+
 bench:
     cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
     cargo test -q -p dss-core --release --test library_list listing_stays_fast
