@@ -167,7 +167,9 @@ async fn security_headers(request: Request, next: Next) -> Response {
     headers.insert(
         header::HeaderName::from_static("content-security-policy"),
         header::HeaderValue::from_static(
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+            // Covers are Discogs' own https images (i.discogs.com), as in the desktop's tauri.conf.json; data: is
+            // the inline placeholder. Scripts and connections stay same-origin.
+            "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; \
              script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; \
              form-action 'self'",
         ),
