@@ -641,6 +641,9 @@ const folderBytes = (candidate: CandidateDto) =>
   outline-offset: var(--focus-ring-offset);
   border-color: var(--color-accent);
   background-color: var(--color-accent);
+
+  /* The ring sits outside the dot's box and would touch the word: keep the gap after it, not through it. */
+  margin-inline-end: calc(var(--focus-ring-width) + var(--focus-ring-offset));
 }
 
 .legend-dot.floor {

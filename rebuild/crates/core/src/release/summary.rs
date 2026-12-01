@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::peers::{read_peer_filters, store_now};
@@ -150,10 +151,12 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     // The page's plan comes from the same ranking and file mapping as the candidate list, so the two cannot
     // disagree about which peer supplies a track.
     let plan = domain::plan_ranked(&release, &ranked, ranking, &peers);
-    let candidates = ranked
-        .iter()
-        .map(|ranked| candidate(ranked, &peers, &release))
-        .collect();
+    let candidates = one_row_per_folder(
+        ranked
+            .iter()
+            .map(|ranked| candidate(ranked, &peers, &release))
+            .collect(),
+    );
     let active_transfers = release
         .transfers
         .iter()
@@ -255,6 +258,56 @@ fn candidate(
     }
 }
 
+/// The page shows folders, not the searches that found them: a track search keeps one source per matched file, so a
+/// folder that supplied two missing tracks arrives as two rows with the same peer and directory. They merge into the
+/// best-ranked row, and each track keeps the file its own row supplied. Rank order is kept, so the first row of a
+/// folder still says what `plan` would take.
+fn one_row_per_folder(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let mut rows: Vec<Candidate> = Vec::with_capacity(candidates.len());
+    let mut seen: HashMap<(PeerName, String), usize> = HashMap::new();
+    for candidate in candidates {
+        let key = (candidate.peer.clone(), candidate.directory.clone());
+        if let Some(&at) = seen.get(&key) {
+            merge_candidate(&mut rows[at], candidate);
+        } else {
+            seen.insert(key, rows.len());
+            rows.push(candidate);
+        }
+    }
+    rows
+}
+
+fn merge_candidate(kept: &mut Candidate, extra: Candidate) {
+    // A whole folder (a release search) describes the source better than one of its files (a track search), so the
+    // broader row's tier and counts win; the worst check still tells the truth about the folder as a whole.
+    if extra.files > kept.files {
+        kept.tier = extra.tier;
+        kept.files = extra.files;
+        kept.extras = extra.extras;
+    }
+    kept.check = kept.check.max(extra.check);
+    kept.flagged_files = kept.flagged_files.max(extra.flagged_files);
+    kept.below_floor &= extra.below_floor;
+    kept.partial &= extra.partial;
+    kept.free_slot |= extra.free_slot;
+    kept.upload_speed = kept.upload_speed.max(extra.upload_speed);
+    kept.queue_length = kept.queue_length.min(extra.queue_length);
+    for (index, file) in extra.tracks.into_iter().enumerate() {
+        let Some(file) = file else {
+            continue;
+        };
+        if let Some(slot) = kept.tracks.get_mut(index)
+            && slot.is_none()
+        {
+            *slot = Some(file);
+            if let Some(verified) = kept.verified.get_mut(index) {
+                *verified = extra.verified.get(index).copied().unwrap_or(false);
+            }
+        }
+    }
+    kept.covers = kept.tracks.iter().map(Option::is_some).collect();
+}
+
 fn activity_from_sql(value: Option<i64>) -> Result<SearchActivity, StoreError> {
     match value {
         None => Ok(SearchActivity::Idle),
@@ -310,4 +363,120 @@ pub(super) fn summary_from_row(row: &Row<'_>) -> Result<ReleaseSummary, StoreErr
         },
         search: activity_from_sql(row.get(13)?)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str) -> SourceFile {
+        SourceFile {
+            path: path.into(),
+            size: 30_000_000,
+            extension: "flac".into(),
+            bit_rate: None,
+            bit_depth: Some(16),
+            sample_rate: Some(44_100),
+            length_secs: Some(180),
+        }
+    }
+
+    fn row(
+        directory: &str,
+        found_by: FoundBy,
+        tracks: Vec<Option<SourceFile>>,
+        files: u32,
+    ) -> Candidate {
+        let present: Vec<bool> = tracks.iter().map(Option::is_some).collect();
+        Candidate {
+            peer: PeerName("peer".into()),
+            directory: directory.into(),
+            found_by,
+            tier: QualityTier::Flac,
+            check: SourceCheck::Clean,
+            flagged_files: 0,
+            files,
+            covers: present.clone(),
+            tracks,
+            extras: 0,
+            verified: present,
+            below_floor: false,
+            partial: false,
+            free_slot: true,
+            upload_speed: 1_000,
+            queue_length: 0,
+            queue_burns: 0,
+        }
+    }
+
+    #[test]
+    fn a_folder_found_for_two_tracks_is_one_row() {
+        let rows = one_row_per_folder(vec![
+            row(
+                "Music\\Album",
+                FoundBy::TrackSearch(Position("A1".into())),
+                vec![Some(file("Music\\Album\\A1.flac")), None],
+                1,
+            ),
+            row(
+                "Music\\Album",
+                FoundBy::TrackSearch(Position("A2".into())),
+                vec![None, Some(file("Music\\Album\\A2.flac"))],
+                1,
+            ),
+        ]);
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].covers, [true, true]);
+        assert_eq!(
+            rows[0].tracks[0].as_ref().map(|file| file.path.as_str()),
+            Some("Music\\Album\\A1.flac")
+        );
+        assert_eq!(
+            rows[0].tracks[1].as_ref().map(|file| file.path.as_str()),
+            Some("Music\\Album\\A2.flac")
+        );
+    }
+
+    #[test]
+    fn a_whole_folder_describes_the_merged_row() {
+        let rows = one_row_per_folder(vec![
+            row(
+                "Music\\Album",
+                FoundBy::ReleaseSearch,
+                vec![None, Some(file("Music\\Album\\A2.flac"))],
+                8,
+            ),
+            row(
+                "Music\\Album",
+                FoundBy::TrackSearch(Position("A1".into())),
+                vec![Some(file("Music\\Album\\A1.flac")), None],
+                1,
+            ),
+        ]);
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].files, 8);
+        assert_eq!(rows[0].covers, [true, true]);
+    }
+
+    #[test]
+    fn two_folders_from_one_peer_stay_two_rows() {
+        let rows = one_row_per_folder(vec![
+            row(
+                "Music\\Album",
+                FoundBy::TrackSearch(Position("A1".into())),
+                vec![Some(file("Music\\Album\\A1.flac")), None],
+                1,
+            ),
+            row(
+                "Music\\Single",
+                FoundBy::TrackSearch(Position("A2".into())),
+                vec![None, Some(file("Music\\Single\\A2.flac"))],
+                1,
+            ),
+        ]);
+
+        assert_eq!(rows.len(), 2);
+    }
 }

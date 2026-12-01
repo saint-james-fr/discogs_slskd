@@ -35,6 +35,10 @@ corpus:
 web:
     scripts/web.sh
 
+# The same, with reload: Vite HMR for the UI on 5180, and the daemon rebuilt + restarted when Rust changes.
+web-dev:
+    DEV=1 scripts/web.sh
+
 # The app in dev: Tauri starts Vite, waits, builds and launches the window. The real data dir and .env.
 dev:
     web/node_modules/.bin/tauri dev
