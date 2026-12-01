@@ -16,7 +16,14 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, middleware};
+use dss_api::auto::ScheduleDto;
+use dss_api::engine::EngineStatusDto;
+use dss_api::legacy::LegacyStatusDto;
 use dss_api::library::ListRequest;
+use dss_api::maintenance::AppInfoDto;
+use dss_api::manual::LookupDto;
+use dss_api::settings::{AutoScopeDto, FoldersDto, PreferencesDto};
+use dss_api::tools::BatchRowDto;
 use dss_api::{Api, CommandError};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, HttpConnect};
@@ -103,7 +110,10 @@ impl From<CommandError> for ApiError {
 
 /// The whole router: health and login are open, everything under `/api` needs a session.
 pub(crate) fn router(ctx: Ctx) -> axum::Router {
-    let protected = command_routes().route("/api/logout", post(logout));
+    let protected = generated_routes()
+        .route("/api/get_app_info", post(app_info))
+        .route("/api/lookup_soulseek", post(lookup))
+        .route("/api/logout", post(logout));
     axum::Router::new()
         .route("/healthz", get(healthz))
         .route("/login", post(login))
@@ -247,11 +257,56 @@ fn camel(snake: &str) -> String {
     out
 }
 
+/// Decodes a command body: an empty body is "no arguments", anything else must be JSON.
+fn decode(body: &axum::body::Bytes) -> Result<Value, ApiError> {
+    if body.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(body)
+        .map_err(|error| ApiError::invalid(format!("the arguments are not JSON: {error}")))
+}
+
+/// The build, for the Help page. The daemon's version is its own crate, not a bundle's.
+async fn app_info() -> Json<AppInfoDto> {
+    Json(dss_api::maintenance::get_app_info(env!(
+        "CARGO_PKG_VERSION"
+    )))
+}
+
+/// The manual search. Progress is not streamed yet: the page still gets the final answer, and SSE will carry the
+/// intermediate ones next.
+async fn lookup(
+    State(ctx): State<Ctx>,
+    body: axum::body::Bytes,
+) -> Result<Json<LookupDto>, ApiError> {
+    let body = decode(&body)?;
+    let out = dss_api::manual::lookup_soulseek(
+        &ctx.api,
+        take(&body, "request_id")?,
+        take(&body, "artist")?,
+        take(&body, "title")?,
+        take(&body, "track")?,
+        take(&body, "discogs_release")?,
+        |_progress| {},
+    )
+    .await?;
+    Ok(Json(out))
+}
+
+/// Two commands in `dss-api` are synchronous; the macro only calls `async` functions.
+async fn get_engine_status(api: &DaemonApi) -> Result<EngineStatusDto, CommandError> {
+    Ok(dss_api::engine::get_engine_status(api))
+}
+
+async fn get_legacy_status(api: &DaemonApi) -> Result<LegacyStatusDto, CommandError> {
+    dss_api::legacy::get_legacy_status(api)
+}
+
 /// Declares the command routes: `"name" => function (arg: Type, ...)`. The arguments are the command's user-facing
 /// ones, exactly as the Tauri wrapper takes them.
 macro_rules! commands {
     ($( $name:literal => $function:path, ( $( $arg:ident : $ty:ty ),* ) ),* $(,)?) => {
-        fn command_routes() -> axum::Router<Ctx> {
+        fn generated_routes() -> axum::Router<Ctx> {
             let mut router = axum::Router::new();
             $(
                 router = router.route(
@@ -259,13 +314,7 @@ macro_rules! commands {
                     axum::routing::post(
                         |axum::extract::State(ctx): axum::extract::State<Ctx>,
                          body: axum::body::Bytes| async move {
-                            let _body: Value = if body.is_empty() {
-                                Value::Null
-                            } else {
-                                serde_json::from_slice(&body).map_err(|error| {
-                                    ApiError::invalid(format!("the arguments are not JSON: {error}"))
-                                })?
-                            };
+                            let _body: Value = decode(&body)?;
                             $( let $arg: $ty = take(&_body, stringify!($arg))?; )*
                             let out = $function(&ctx.api, $($arg),*).await?;
                             Ok::<_, ApiError>(axum::Json(
@@ -282,9 +331,71 @@ macro_rules! commands {
 }
 
 commands! {
-    "get_settings" => dss_api::settings::get_settings, (),
-    "get_statistics" => dss_api::diagnostics::get_statistics, (),
-    "get_release" => dss_api::release::get_release, (release_id: u32),
-    "list_releases" => dss_api::library::list_releases, (request: ListRequest),
     "get_auto" => dss_api::auto::get_auto, (),
+    "save_schedule" => dss_api::auto::save_schedule, (schedule: ScheduleDto),
+    "run_auto_pass" => dss_api::auto::run_auto_pass, (),
+    "get_statistics" => dss_api::diagnostics::get_statistics, (),
+    "get_diagnostics" => dss_api::diagnostics::get_diagnostics, (),
+    "get_jobs" => dss_api::diagnostics::get_jobs, (),
+    "clear_failed_jobs" => dss_api::diagnostics::clear_failed_jobs, (),
+    "repair_rollups" => dss_api::diagnostics::repair_rollups, (),
+    "write_diagnostics" => dss_api::diagnostics::write_diagnostics, (),
+    "get_live" => dss_api::diagnostics::get_live, (areas: Vec<String>, level: Option<String>, limit: Option<u32>),
+    "get_engine_status" => get_engine_status, (),
+    "save_soulseek_account" => dss_api::engine::save_soulseek_account, (username: String, password: String, confirm_swap: bool),
+    "use_external_engine" => dss_api::engine::use_external_engine, (url: String, api_key: String),
+    "use_bundled_engine" => dss_api::engine::use_bundled_engine, (),
+    "check_listen_port" => dss_api::engine::check_listen_port, (),
+    "get_legacy_status" => get_legacy_status, (),
+    "import_legacy" => dss_api::legacy::import_legacy, (),
+    "list_releases" => dss_api::library::list_releases, (request: ListRequest),
+    "get_running" => dss_api::maintenance::get_running, (),
+    "clear_search_queue" => dss_api::maintenance::clear_search_queue, (),
+    "cancel_all_downloads" => dss_api::maintenance::cancel_all_downloads, (),
+    "stop_all_automation" => dss_api::maintenance::stop_all_automation, (cancel_downloads: bool),
+    "get_connections" => dss_api::maintenance::get_connections, (),
+    "search_discogs" => dss_api::manual::search_discogs, (query: String, limit: Option<u32>),
+    "keep_manual_release" => dss_api::manual::keep_manual_release, (discogs_release: u32),
+    "repick_manual_release" => dss_api::manual::repick_manual_release, (release: u32, discogs_release: u32),
+    "apply_discogs_metadata" => dss_api::manual::apply_discogs_metadata, (release: u32, discogs_release: u32),
+    "download_suggestion" => dss_api::manual::download_suggestion, (search_id: u32, rank: u32, positions: Option<Vec<String>>),
+    "get_needs_you" => dss_api::needs_you::get_needs_you, (),
+    "palette_hits" => dss_api::palette::palette_hits, (text: String, limit: Option<u32>),
+    "get_release" => dss_api::release::get_release, (release_id: u32),
+    "hunt_release" => dss_api::release::hunt_release, (release_id: u32),
+    "stop_hunt" => dss_api::release::stop_hunt, (release_id: u32),
+    "skip_release" => dss_api::release::skip_release, (release_id: u32),
+    "unskip_release" => dss_api::release::unskip_release, (release_id: u32),
+    "remove_release" => dss_api::release::remove_release, (release_id: u32),
+    "download_best" => dss_api::release::download_best, (release_id: u32),
+    "download_tracks" => dss_api::release::download_tracks, (release_id: u32, positions: Vec<String>),
+    "search_track_now" => dss_api::release::search_track_now, (release_id: u32, position: String),
+    "cancel_transfers" => dss_api::release::cancel_transfers, (release_id: u32),
+    "cancel_transfer" => dss_api::release::cancel_transfer, (release_id: u32, position: String),
+    "get_handling" => dss_api::release::get_handling, (),
+    "retry_release" => dss_api::release::retry_release, (release_id: u32),
+    "retry_matching" => dss_api::release::retry_matching, (request: ListRequest),
+    "hunt_matching" => dss_api::release::hunt_matching, (request: ListRequest),
+    "hunt_selected" => dss_api::release::hunt_selected, (release_ids: Vec<u32>),
+    "save_library_report" => dss_api::report::save_library_report, (markdown: String, json: String),
+    "get_settings" => dss_api::settings::get_settings, (),
+    "save_folders" => dss_api::settings::save_folders, (folders: FoldersDto),
+    "connect_discogs" => dss_api::settings::connect_discogs, (token: String),
+    "disconnect_discogs" => dss_api::settings::disconnect_discogs, (),
+    "sync_discogs" => dss_api::settings::sync_discogs, (full: bool),
+    "save_preferences" => dss_api::settings::save_preferences, (preferences: PreferencesDto),
+    "save_auto_scope" => dss_api::settings::save_auto_scope, (scope: AutoScopeDto),
+    "finish_onboarding" => dss_api::settings::finish_onboarding, (),
+    "library_health" => dss_api::tools::library_health, (release: Option<u32>),
+    "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
+    "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),
+    "file_tracks" => dss_api::tools::file_tracks, (rows: Vec<BatchRowDto>),
+    "write_track_tags" => dss_api::tools::write_track_tags, (release: u32, position: String),
+    "delete_untracked" => dss_api::tools::delete_untracked, (path: String),
+    "check_tracklist" => dss_api::tools::check_tracklist, (release: u32),
+    "refresh_tracklist" => dss_api::tools::refresh_tracklist, (release: u32),
+    "file_local_file" => dss_api::tools::file_local_file, (release: u32, position: String, path: String),
+    "repoint_preview" => dss_api::tools::repoint_preview, (from: String),
+    "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
+    "enrich_library" => dss_api::tools::enrich_library, (apply: bool),
 }

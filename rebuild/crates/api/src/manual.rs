@@ -4,8 +4,6 @@
 //! the page showed rather than asking Soulseek again: answers differ between runs, so replaying the lookup could
 //! download a different folder (or nothing) a minute after the user chose.
 
-use std::sync::Arc;
-
 use crate::release::SourceCheckDto;
 use crate::settings::{QualityTierDto, quality_tier_dto};
 use crate::{Api, CommandError};
@@ -52,12 +50,11 @@ pub struct CatalogDto {
 /// meant?".
 pub async fn search_discogs<D: Discogs, S, C>(
     app: &Api<D, S, C>,
-    discogs: &Arc<D>,
     query: String,
     limit: Option<u32>,
 ) -> Result<Vec<MatchDto>, CommandError> {
     let found = app
-        .search_discogs(&**discogs, &query, limit.unwrap_or(10))
+        .search_discogs(&*app.discogs, &query, limit.unwrap_or(10))
         .await?;
     Ok(found
         .into_iter()
@@ -77,11 +74,10 @@ pub async fn search_discogs<D: Discogs, S, C>(
 /// Keeps the picked release as an "Other" release and opens it. Returns its id.
 pub async fn keep_manual_release<D: Discogs, S, C>(
     app: &Api<D, S, C>,
-    discogs: &Arc<D>,
     discogs_release: u32,
 ) -> Result<u32, CommandError> {
     let id = app
-        .keep_manual_release(&**discogs, DiscogsId(i64::from(discogs_release)))
+        .keep_manual_release(&*app.discogs, DiscogsId(i64::from(discogs_release)))
         .await?;
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
@@ -91,13 +87,12 @@ pub async fn keep_manual_release<D: Discogs, S, C>(
 /// a release the library already holds.
 pub async fn repick_manual_release<D: Discogs, S, C>(
     app: &Api<D, S, C>,
-    discogs: &Arc<D>,
     release: u32,
     discogs_release: u32,
 ) -> Result<u32, CommandError> {
     let id = app
         .repick_manual_release(
-            &**discogs,
+            &*app.discogs,
             domain::ReleaseId(i64::from(release)),
             DiscogsId(i64::from(discogs_release)),
         )
@@ -109,13 +104,12 @@ pub async fn repick_manual_release<D: Discogs, S, C>(
 /// linking it or changing what is downloaded. Returns how many filed files were retagged with the new values.
 pub async fn apply_discogs_metadata<D: Discogs, S, C>(
     app: &Api<D, S, C>,
-    discogs: &Arc<D>,
     release: u32,
     discogs_release: u32,
 ) -> Result<u32, CommandError> {
     Ok(app
         .apply_discogs_metadata(
-            &**discogs,
+            &*app.discogs,
             domain::ReleaseId(i64::from(release)),
             DiscogsId(i64::from(discogs_release)),
         )
@@ -197,14 +191,8 @@ pub struct LookupProgress {
 /// The fields are sent apart because they mean different things: the artist and release title name the record, the
 /// track (when given) narrows the search to one file. When a Discogs release is linked, its tracklist is what the
 /// folders are judged against, and the results say which tracks each one holds.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the three fields and the optional link are the search's whole contract"
-)]
 pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
     app: &Api<D, S, C>,
-    engine: &Arc<S>,
-    discogs: &Arc<D>,
     request_id: String,
     artist: String,
     title: String,
@@ -229,7 +217,7 @@ pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
     let link = match discogs_release {
         Some(id) => {
             let fetched = app
-                .fetch_manual_release(&**discogs, DiscogsId(i64::from(id)))
+                .fetch_manual_release(&*app.discogs, DiscogsId(i64::from(id)))
                 .await?;
             Some(match mode {
                 domain::lookup::LookupMode::Track => CatalogLink::track(fetched, track.trim()),
@@ -240,7 +228,7 @@ pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
     };
     let found = app
         .lookup_with(
-            &**engine,
+            &*app.engine,
             &words,
             mode,
             link.as_ref(),

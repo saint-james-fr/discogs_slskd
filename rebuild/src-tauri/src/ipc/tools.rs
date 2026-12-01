@@ -14,7 +14,7 @@ pub(super) async fn library_health(
     api: State<'_, Api>,
     release: Option<u32>,
 ) -> Result<HealthDto, CommandError> {
-    dss_api::tools::library_health(&api, &api.paths, release).await
+    dss_api::tools::library_health(&api, release).await
 }
 
 /// Renames a filed track's file to its title and repoints the store.
@@ -40,7 +40,7 @@ pub(super) async fn rename_tracks(
     api: State<'_, Api>,
     rows: Vec<BatchRowDto>,
 ) -> Result<BatchResultDto, CommandError> {
-    dss_api::tools::rename_tracks(&api, &api.paths, rows).await
+    dss_api::tools::rename_tracks(&api, rows).await
 }
 
 /// Files the files behind `rows` into the missing tracks their names point at, one at a time.
@@ -74,7 +74,7 @@ pub(super) async fn delete_untracked(
     api: State<'_, Api>,
     path: String,
 ) -> Result<(), CommandError> {
-    dss_api::tools::delete_untracked(&api, &api.paths, path).await
+    dss_api::tools::delete_untracked(&api, path).await
 }
 
 /// Compares the store's tracklist with the linked Discogs pressing.
@@ -143,5 +143,5 @@ pub(super) async fn enrich_library(
     api: State<'_, Api>,
     apply: bool,
 ) -> Result<EnrichReportDto, CommandError> {
-    dss_api::tools::enrich_library(&api, &api.paths, apply).await
+    dss_api::tools::enrich_library(&api, apply).await
 }

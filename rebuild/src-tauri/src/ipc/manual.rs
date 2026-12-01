@@ -55,7 +55,7 @@ pub(super) async fn search_discogs(
     query: String,
     limit: Option<u32>,
 ) -> Result<Vec<MatchDto>, CommandError> {
-    dss_api::manual::search_discogs(&api, &api.discogs, query, limit).await
+    dss_api::manual::search_discogs(&api, query, limit).await
 }
 
 /// Keeps the picked release as an "Other" release and opens it. Returns its id.
@@ -65,7 +65,7 @@ pub(super) async fn keep_manual_release(
     api: State<'_, Api>,
     discogs_release: u32,
 ) -> Result<u32, CommandError> {
-    dss_api::manual::keep_manual_release(&api, &api.discogs, discogs_release).await
+    dss_api::manual::keep_manual_release(&api, discogs_release).await
 }
 
 /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
@@ -78,7 +78,7 @@ pub(super) async fn repick_manual_release(
     release: u32,
     discogs_release: u32,
 ) -> Result<u32, CommandError> {
-    dss_api::manual::repick_manual_release(&api, &api.discogs, release, discogs_release).await
+    dss_api::manual::repick_manual_release(&api, release, discogs_release).await
 }
 
 /// Use a matched Discogs release as metadata for an unlinked release: catalog, cover and track titles, without
@@ -90,7 +90,7 @@ pub(super) async fn apply_discogs_metadata(
     release: u32,
     discogs_release: u32,
 ) -> Result<u32, CommandError> {
-    dss_api::manual::apply_discogs_metadata(&api, &api.discogs, release, discogs_release).await
+    dss_api::manual::apply_discogs_metadata(&api, release, discogs_release).await
 }
 
 /// Asks Soulseek for the typed fields and returns what it answered, ranked. **Nothing is written**: no release exists
@@ -112,8 +112,6 @@ pub(super) async fn lookup_soulseek(
 ) -> Result<LookupDto, CommandError> {
     dss_api::manual::lookup_soulseek(
         &api,
-        &api.engine,
-        &api.discogs,
         request_id,
         artist,
         title,

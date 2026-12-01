@@ -37,10 +37,9 @@ pub struct DuplicateDto {
 /// Runs the three-way audit and scans every release folder: the diagnosis behind the health page.
 pub async fn library_health<D, S, C>(
     app: &Api<D, S, C>,
-    paths: &Paths,
     release: Option<u32>,
 ) -> Result<HealthDto, CommandError> {
-    let delete_log_path = delete_log_path(paths).to_string_lossy().into_owned();
+    let delete_log_path = delete_log_path(&app.paths).to_string_lossy().into_owned();
     let scoped = release.map(|id| ReleaseId(i64::from(id)));
     let (tracks, missing) = app
         .read(move |conn| {
@@ -235,7 +234,6 @@ pub struct BatchResultDto {
 /// what another app follows.
 pub async fn rename_tracks<D, S, C>(
     app: &Api<D, S, C>,
-    paths: &Paths,
     rows: Vec<BatchRowDto>,
 ) -> Result<BatchResultDto, CommandError> {
     let mut result = BatchResultDto::default();
@@ -266,7 +264,7 @@ pub async fn rename_tracks<D, S, C>(
         }
     }
     let now = app.clock().now().0;
-    let log_path = rename_log_path(paths);
+    let log_path = rename_log_path(&app.paths);
     if let Err(error) = dss_core::library::rename_log::append(&log_path, &moved, now) {
         result.log_error = Some(format!("writing {}: {error}", log_path.display()));
     }
@@ -321,10 +319,9 @@ pub async fn write_track_tags<D, S, C>(
 /// Deletes a library file no track points at.
 pub async fn delete_untracked<D, S, C>(
     app: &Api<D, S, C>,
-    paths: &Paths,
     path: String,
 ) -> Result<(), CommandError> {
-    let log = delete_log_path(paths);
+    let log = delete_log_path(&app.paths);
     app.delete_untracked(PathBuf::from(path), &log)
         .await
         .map_err(|error| local_error(&error))
@@ -586,10 +583,9 @@ fn delete_log_path(paths: &Paths) -> PathBuf {
 /// pass touches thousands of files.
 pub async fn enrich_library<D, S, C>(
     app: &Api<D, S, C>,
-    paths: &Paths,
     apply: bool,
 ) -> Result<EnrichReportDto, CommandError> {
-    let out = report_path(paths);
+    let out = report_path(&app.paths);
     let tracks = app.read(filed_tracks).await?;
     let missing = app
         .read(dss_core::library::tools::missing_tracks_by_release)
