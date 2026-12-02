@@ -521,7 +521,24 @@ fn source_holds_file(
     position: &Position,
     path: &str,
 ) -> bool {
-    remote_path_for(release, ctx, peer, position).is_ok_and(|expected| expected == path)
+    let Ok(track_index) = track_index(release, position) else {
+        return false;
+    };
+    for ranked in rank_sources(release, ctx.ranking, &ctx.peers) {
+        if ranked.source.peer != *peer {
+            continue;
+        }
+        let Some(file_index) = ranked.tracks.get(track_index).copied().flatten() else {
+            continue;
+        };
+        let Some(file) = ranked.source.files.get(file_index) else {
+            continue;
+        };
+        if file.path == path {
+            return true;
+        }
+    }
+    false
 }
 
 fn marks_source_rejected(reason: FailureReason) -> bool {

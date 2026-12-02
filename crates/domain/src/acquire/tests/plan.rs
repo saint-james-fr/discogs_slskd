@@ -111,6 +111,54 @@ pub(crate) fn plan_skips_a_track_already_transferring() {
 }
 
 #[test]
+pub(crate) fn download_picks_accepts_a_second_folder_from_the_same_peer() {
+    let mut release = release_with_source();
+    release.sources[0].files.pop();
+    release.sources.push(Source {
+        peer: PeerName("keeper".into()),
+        directory: "Music\\Artist\\Album Alt".into(),
+        files: vec![SourceFile {
+            path: "Music\\Artist\\Album Alt\\2 Track 3.flac".into(),
+            size: 1,
+            extension: "flac".into(),
+            bit_rate: None,
+            bit_depth: None,
+            sample_rate: None,
+            length_secs: Some(200),
+        }],
+        free_slot: true,
+        upload_speed: 1,
+        queue_length: 0,
+        match_score: 1000,
+        found_by: FoundBy::TrackSearch(Position("3".into())),
+        rejected_at: None,
+    });
+
+    let plan = plan_gaps(&release, RankRules::DEFAULT, &PeerFilters::default());
+    let picks: Vec<MixPick> = plan
+        .picks
+        .iter()
+        .map(|pick| MixPick {
+            position: pick.position.clone(),
+            peer: pick.peer.clone(),
+            remote_path: pick.remote_path.clone(),
+        })
+        .collect();
+
+    assert!(
+        decide(
+            &release,
+            Input::DownloadPicks {
+                picks,
+                whole_release: false,
+            },
+            &ctx(),
+        )
+        .is_ok()
+    );
+}
+
+#[test]
 pub(crate) fn download_picks_queues_the_files_and_marks_the_release() {
     let release = release_with_source();
     let picks = || {
