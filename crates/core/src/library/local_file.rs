@@ -140,8 +140,8 @@ impl App {
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
         let (_, current) = match &track.outcome {
-            domain::TrackOutcome::Filed { file, path } => (*file, path.clone()),
-            domain::TrackOutcome::Missing => {
+            TrackOutcome::Filed { file, path } => (*file, path.clone()),
+            TrackOutcome::Missing => {
                 return Err(LocalFileError::NotFiled(position));
             }
         };
@@ -199,7 +199,7 @@ impl App {
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
-        let domain::TrackOutcome::Filed { path, .. } = &track.outcome else {
+        let TrackOutcome::Filed { path, .. } = &track.outcome else {
             return Err(LocalFileError::NotFiled(position));
         };
         let patch = patch_for_track(
