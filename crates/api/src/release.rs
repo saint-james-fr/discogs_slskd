@@ -377,6 +377,57 @@ pub async fn remove_release<D, S, C>(
     Ok(app.remove_release(id).await?)
 }
 
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverArtOutcomeDto {
+    pub embedded: u32,
+    pub written: u32,
+    pub skipped: u32,
+    pub failed: u32,
+}
+
+impl From<dss_core::library::cover::CoverOutcome> for CoverArtOutcomeDto {
+    fn from(outcome: dss_core::library::cover::CoverOutcome) -> Self {
+        Self {
+            embedded: outcome.embedded,
+            written: outcome.written,
+            skipped: outcome.skipped,
+            failed: outcome.failed,
+        }
+    }
+}
+
+/// Embed the Discogs cover in filed library files, replacing peer artwork when present.
+pub async fn apply_discogs_cover_art<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+) -> Result<CoverArtOutcomeDto, CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    let row = app.read(move |conn| release::get_release(conn, id)).await?;
+    let Some(row) = row else {
+        return Err(CommandError::Invalid {
+            message: "Release not found.".into(),
+        });
+    };
+    if row.library_folder.is_none() {
+        return Err(CommandError::Invalid {
+            message: "Nothing filed in the library yet.".into(),
+        });
+    }
+    if row.catalog.cover_url.is_none() && row.catalog.thumb_url.is_none() {
+        return Err(CommandError::Invalid {
+            message: "This release has no Discogs cover art.".into(),
+        });
+    }
+    let outcome = dss_core::library::cover::apply_discogs_cover_for_release(app, id).await?;
+    if outcome.embedded == 0 && outcome.written == 0 && outcome.failed == 0 {
+        return Err(CommandError::Unavailable {
+            message: "Could not fetch or apply Discogs cover art.".into(),
+        });
+    }
+    Ok(outcome.into())
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 pub async fn download_best<D, S, C>(
     app: &Api<D, S, C>,

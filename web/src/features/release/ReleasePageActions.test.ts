@@ -9,6 +9,22 @@ import { clickMenuItem, openMenu, otherView, releaseButton, view } from "./relea
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
 
+it("applies Discogs artwork from the menu", async () => {
+  const applyDiscogsCoverArt = vi.fn(() => ({ embedded: 2, written: 0, skipped: 0, failed: 0 }));
+  const filedView: ReleaseView = {
+    ...view,
+    coverUrl: "https://i.discogs.com/cover.jpg",
+    libraryFolder: "/Music/Album",
+    tracks: view.tracks.map((track, index) => ({ ...track, filed: index === 0 })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => filedView, applyDiscogsCoverArt });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Use Discogs artwork");
+
+  expect(applyDiscogsCoverArt).toHaveBeenCalledWith({ releaseId: 7 });
+});
+
 it("sends you to the health page scoped to this release", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   const { router } = await renderApp("/release/7");

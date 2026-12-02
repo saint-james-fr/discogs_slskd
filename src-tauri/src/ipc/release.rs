@@ -58,6 +58,16 @@ pub(super) async fn remove_release(
     dss_api::release::remove_release(&api, release_id).await
 }
 
+/// Replace on-disk cover art with the Discogs image for this release's library folder.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn apply_discogs_cover_art(
+    api: State<'_, Api>,
+    release_id: u32,
+) -> Result<dss_api::release::CoverArtOutcomeDto, CommandError> {
+    dss_api::release::apply_discogs_cover_art(&api, release_id).await
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

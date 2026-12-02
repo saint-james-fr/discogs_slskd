@@ -22,6 +22,8 @@ export const commands = {
 	unskipRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("unskip_release", { releaseId }, options),
 	/**  Forget the release: remove it and everything the app stores about it. Files already filed stay on disk. */
 	removeRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_release", { releaseId }, options),
+	/**  Replace on-disk cover art with the Discogs image for this release's library folder. */
+	applyDiscogsCoverArt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<CoverArtOutcomeDto>("apply_discogs_cover_art", { releaseId }, options),
 	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
 	/**  Queue every wanted, missing track from the best ranked source. */
@@ -417,6 +419,13 @@ export type ConnectionDto = {
 export type Count<T> = {
 	value: T,
 	count: number,
+};
+
+export type CoverArtOutcomeDto = {
+	embedded: number,
+	written: number,
+	skipped: number,
+	failed: number,
 };
 
 /**  `start` names the decade by its first year: 1990 is 1990–1999. */
@@ -1145,6 +1154,7 @@ export type MockCommandHandlers = {
     skipRelease: (args: { releaseId: number }) => null | Promise<null>,
     unskipRelease: (args: { releaseId: number }) => null | Promise<null>,
     removeRelease: (args: { releaseId: number }) => null | Promise<null>,
+    applyDiscogsCoverArt: (args: { releaseId: number }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
@@ -1245,6 +1255,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "skip_release": return mockCommandHandler(mockHandlers.skipRelease, "skip_release", args);
             case "unskip_release": return mockCommandHandler(mockHandlers.unskipRelease, "unskip_release", args);
             case "remove_release": return mockCommandHandler(mockHandlers.removeRelease, "remove_release", args);
+            case "apply_discogs_cover_art": return mockCommandHandler(mockHandlers.applyDiscogsCoverArt, "apply_discogs_cover_art", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
