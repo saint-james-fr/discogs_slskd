@@ -19,6 +19,10 @@ Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.y
 - Before push: match CI → `bash scripts/check-ci.sh` (or gate steps individually)
 - `gh pr checks` must show **gate** + **slskd contract** green
 
+## Branch protection
+
+Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). Until then, rely on PR discipline and green **gate** + **slskd contract**.
+
 ## Not on every PR
 
 | What | When |
