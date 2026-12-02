@@ -12,7 +12,7 @@ import { inShell } from "@/shared/ipc/transport";
 export const inBrowser = (): boolean => !inShell();
 
 /** What the login page needs to know before it draws a form. */
-export type AuthStatus = { configured: boolean; username: string | null };
+export type AuthStatus = { configured: boolean; username: string | null; defaultAccount: boolean };
 
 export const authStatus = async (): Promise<AuthStatus> => {
   const response = await fetch("/auth/status");
@@ -73,6 +73,35 @@ export const register = async (username: string, password: string): Promise<Regi
   }
   if (response.status === 409) {
     return "taken";
+  }
+  if (response.status === 400) {
+    return "invalid";
+  }
+  throw await failure(response);
+};
+
+/** What changing the signed-in account did. `wrong` means the current password did not match. */
+type Change = "ok" | "wrong" | "invalid";
+
+/**
+ * Replaces the signed-in account. Used by the forced first-run setup and by Settings → Profile. The daemon ends every
+ * session and signs this browser back in under the new account.
+ */
+export const changeCredentials = async (
+  currentPassword: string,
+  username: string,
+  password: string,
+): Promise<Change> => {
+  const response = await fetch("/api/change_credentials", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ currentPassword, username, password }),
+  });
+  if (response.ok) {
+    return "ok";
+  }
+  if (response.status === 401) {
+    return "wrong";
   }
   if (response.status === 400) {
     return "invalid";

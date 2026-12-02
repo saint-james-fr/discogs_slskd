@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn a_v4_network_holds_its_own_addresses() {
         let lan = cidr("192.168.1.0/24");
-        assert!(lan.contains("192.168.1.22".parse().unwrap()));
+        assert!(lan.contains("192.168.1.10".parse().unwrap()));
         assert!(!lan.contains("192.168.2.22".parse().unwrap()));
         assert!(!lan.contains("::1".parse().unwrap()));
     }

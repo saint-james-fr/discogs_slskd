@@ -40,6 +40,8 @@ services:
       - --assets
       - /app/web
       - --insecure
+      # First start only: admin/admin, so the browser can sign in; the UI then forces the real credentials.
+      - --bootstrap-admin
       # Behind a TLS proxy on this compose network, add its subnet so the session cookie is marked Secure:
       # - --trust-proxy-cidr
       # - 172.16.0.0/12

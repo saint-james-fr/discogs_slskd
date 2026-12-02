@@ -21,6 +21,8 @@ Multiple Cursor agents on the **same clone** is supported with constraints.
 
 - Two agents running **`just dev-web`** on default ports without coordinating.
 - **`just clean`** while another agent is mid-compile (wastes work; rarely corrupts, but expect failures).
-- **`--real-db`** only when the user explicitly asks (see `.cursor/rules/no-live-app-testing.mdc`).
+- **A dev run writing the production store or library** — the `--real-db` / `--real-library` flags were removed;
+  dev is always sandboxed. Do not add a way back in; the rule in `.cursor/rules/no-live-app-testing.mdc` still
+  applies to every live-data operation.
 
 Worktrees avoid `target/` and port fights; when the user forbids worktrees, the table above is the contract.

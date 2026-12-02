@@ -17,19 +17,24 @@ just test <filter>  # fastest: one test or a group (Rust + web), while iterating
 just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
 just dev-web     [flags]  # browser UI (5180) + daemon (6767) + Docker slskd — default store is `.dev/web` (seeded once, not live)
 just dev-desktop [flags]  # same flags; Tauri window instead of Vite (real adapters + bundled sidecar)
-just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev-* run recreates from live once
+just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev-* run recreates from the production store once
 
-# dev-web / dev-desktop flags (store × library):
+# dev-web / dev-desktop flags (store × library). There is no flag that points dev at the production store or the
+# real library; downloads and filed files always land in `.dev` or a temp folder.
 #   (none)              `.dev/<mode>/` store, dev library paths — persistent sandbox, not Application Support
 #   --scratch-db        temp dir, gone on exit (agents)
 #   --scratch-library   temp music folders (pair with --scratch-db for agents)
-#   --real-db           live `app.db` (quit the installed app first)
-#   --real-library      your real library/downloads folders (with dev or scratch store ok; not with scratch lib + real db)
 #   --fresh-db          empty migrated store (onboarding)
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
 just verify-release # check + corpus + release benches + contract + release-symbols + advisories
 just sync-version   # propagate root VERSION into Cargo, Tauri, web/package.json
+
+# managed server deployment (deploy/README.md; target from DSS_HOST in .deploy.env):
+just deploy-server [flags]  # build linux/amd64 here, stream the image, compose up
+just deploy-server-seed     # one-time desktop-store migration into the target's data dir
+just deploy-server-host     # one-time nginx + mDNS + Tailscale Service exposure
+just deploy-server-backup   # one-time backup units (needs /etc/soulseekd-backup/env first)
 ```
 
 App semver: edit **`VERSION`** at repo root, then **`just sync-version`**. Plan: `docs/plans/2026-12-02-versioning-and-release-plan.md`.

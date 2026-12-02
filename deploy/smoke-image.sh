@@ -25,8 +25,8 @@ trap cleanup EXIT
 say() { printf '  %s\n' "$*"; }
 
 if [[ -z "${IMAGE:-}" ]]; then
-    say "building $image"
-    docker build -q -f "$here/deploy/Dockerfile" -t "$image" "$here" >/dev/null
+    say "building $image (linux/amd64; runs under emulation on an arm64 host)"
+    docker build -q --platform linux/amd64 -f "$here/deploy/Dockerfile" -t "$image" "$here" >/dev/null
 fi
 
 cleanup

@@ -137,6 +137,7 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
         .route("/api/get_app_info", post(app_info))
         .route("/api/lookup_soulseek", post(lookup))
         .route("/api/logout", post(logout))
+        .route("/api/change_credentials", post(change_credentials))
         .route("/events", get(events));
     axum::Router::new()
         .route("/healthz", get(healthz))
@@ -170,8 +171,8 @@ async fn security_headers(request: Request, next: Next) -> Response {
             // Covers are Discogs' own images (i.discogs.com); data: is the inline placeholder. `https:` alone would
             // let any origin serve an image into the page, so the host is named. Everything else stays same-origin.
             "default-src 'self'; img-src 'self' data: https://*.discogs.com; style-src 'self' 'unsafe-inline'; \
-             script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; \
-             form-action 'self'",
+             script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; \
+             frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
     response
@@ -293,6 +294,50 @@ async fn login(
     }
 }
 
+/// Signed-in credential change: the first-run `admin`/`admin` becomes the user's own name and password, and the
+/// Settings profile uses the same route later. The current password is required, every session is ended, and the
+/// caller is signed back in under the new account so the page does not bounce to the login form.
+async fn change_credentials(
+    State(ctx): State<Ctx>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let body = match decode(&body) {
+        Ok(body) => body,
+        Err(error) => return error.into_response(),
+    };
+    let current: String = match take(&body, "current_password") {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let username: String = match take(&body, "username") {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let password: String = match take(&body, "password") {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    match ctx.auth.verify_current(&current) {
+        Ok(true) => {}
+        Ok(false) => {
+            return ApiError::unauthorized("the current password is wrong").into_response();
+        }
+        Err(error) => return ApiError::internal(error.to_string()).into_response(),
+    }
+    if let Err(error) = ctx.auth.set_account(&username, &password) {
+        return ApiError::invalid(error.to_string()).into_response();
+    }
+    match ctx.auth.login(&username, &password) {
+        Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
+        Ok(_) => {
+            ApiError::internal("the account changed but could not be signed in").into_response()
+        }
+        Err(error) => ApiError::internal(error.to_string()).into_response(),
+    }
+}
+
 async fn logout(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
     if let Some(token) = session_token(&headers) {
         ctx.auth.logout(token);
@@ -307,7 +352,9 @@ async fn logout(State(ctx): State<Ctx>, headers: HeaderMap) -> Response {
         .into_response()
 }
 
-/// Every `/api` route: a live session, and an origin that matches this host.
+/// Every `/api` route: a live session, and an origin that matches this host. While the account is still the deployed
+/// `admin`/`admin`, only the commands the setup screen needs are allowed: the app is unusable until the user chooses
+/// their own credentials, even if someone skips the UI and calls the API directly.
 async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -> Response {
     if !same_origin(&request) {
         return ApiError::new(
@@ -318,7 +365,22 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
         .into_response();
     }
     match session_token(request.headers()).filter(|token| ctx.auth.valid(token)) {
-        Some(_) => next.run(request).await,
+        Some(_) => {
+            let path = request.uri().path();
+            let setup_command = matches!(
+                path,
+                "/api/get_app_info" | "/api/logout" | "/api/change_credentials"
+            );
+            if ctx.auth.status().default_account && !setup_command {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "setup_required",
+                    "choose your own username and password first",
+                )
+                .into_response();
+            }
+            next.run(request).await
+        }
         None => ApiError::unauthorized("log in first").into_response(),
     }
 }

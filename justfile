@@ -39,6 +39,20 @@ test-contract:
 smoke-image:
     deploy/smoke-image.sh
 
+# Server deployment — build on this machine (linux/amd64), stream the image, compose up.
+# Target from DSS_HOST in .deploy.env; see deploy/README.md.
+deploy-server *args:
+    deploy/server-deploy.sh {{ args }}
+
+deploy-server-seed:
+    deploy/server-seed.sh
+
+deploy-server-host:
+    deploy/server-host.sh
+
+deploy-server-backup:
+    deploy/server-backup.sh
+
 verify-release: check
     scripts/check-corpus.sh
     cargo test -q -p dss-core --release --test claim_query claiming_stays_fast

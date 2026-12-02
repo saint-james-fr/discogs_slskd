@@ -35,6 +35,9 @@ const FAILURE_WINDOW: Duration = Duration::from_mins(5);
 struct Stored {
     username: String,
     hash: String,
+    /// Written only by the `--bootstrap-admin` first start. The UI forces a credential change while it is true.
+    #[serde(default)]
+    default: bool,
 }
 
 /// What a login attempt did.
@@ -53,6 +56,8 @@ pub(crate) enum Login {
 pub(crate) struct Status {
     pub configured: bool,
     pub username: Option<String>,
+    /// True while the account is still the deployed `admin`/`admin` bootstrap, so the UI can refuse the app.
+    pub default_account: bool,
 }
 
 #[derive(Debug)]
@@ -78,14 +83,43 @@ impl Auth {
 
     pub(crate) fn status(&self) -> Status {
         let account = self.read().ok().flatten();
+        let default_account = account.as_ref().is_some_and(|account| account.default);
         Status {
             configured: account.is_some(),
             username: account.map(|account| account.username),
+            default_account,
         }
     }
 
-    /// Creates or replaces the account. Every session ends: a new password signs everyone out.
+    /// The deployed first start: `admin`/`admin`, flagged so the UI can force a real account before the app loads.
+    /// Returns whether it created anything; an existing account is never touched.
+    pub(crate) fn bootstrap_admin(&self) -> anyhow::Result<bool> {
+        if self.read()?.is_some() {
+            return Ok(false);
+        }
+        self.write_account(DEFAULT_USERNAME, "admin", true)?;
+        Ok(true)
+    }
+
+    /// Whether this password matches the stored account. Used by the authenticated change-credentials route.
+    pub(crate) fn verify_current(&self, password: &str) -> anyhow::Result<bool> {
+        let Some(account) = self.read()? else {
+            return Ok(false);
+        };
+        let parsed = PasswordHash::new(&account.hash)
+            .map_err(|error| anyhow::anyhow!("the stored password hash is unreadable: {error}"))?;
+        Ok(Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok())
+    }
+
+    /// Creates or replaces the account. Every session ends: a new password signs everyone out. The account is no
+    /// longer the bootstrap one, so the UI stops forcing a change.
     pub(crate) fn set_account(&self, username: &str, password: &str) -> anyhow::Result<()> {
+        self.write_account(username, password, false)
+    }
+
+    fn write_account(&self, username: &str, password: &str, default: bool) -> anyhow::Result<()> {
         let username = username.trim();
         anyhow::ensure!(!username.is_empty(), "the username cannot be empty");
         anyhow::ensure!(!password.trim().is_empty(), "the password cannot be empty");
@@ -97,6 +131,7 @@ impl Auth {
         let stored = serde_json::to_vec_pretty(&Stored {
             username: username.to_owned(),
             hash,
+            default,
         })?;
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
@@ -111,6 +146,10 @@ impl Auth {
         file.write_all(&stored)
             .context("writing the account file")?;
         self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.failures
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
@@ -173,6 +212,7 @@ impl Auth {
         Ok(Some(Stored {
             username: DEFAULT_USERNAME.to_owned(),
             hash: text.to_owned(),
+            default: false,
         }))
     }
 
@@ -303,6 +343,37 @@ mod tests {
         let (_dir, auth) = auth();
         assert!(auth.set_account("  ", "pw").is_err());
         assert!(auth.set_account("admin", "   ").is_err());
+    }
+
+    #[test]
+    fn a_bootstrap_account_is_admin_and_flagged_for_the_forced_change() {
+        let (_dir, auth) = auth();
+        assert!(auth.bootstrap_admin().unwrap());
+        let status = auth.status();
+        assert!(status.configured);
+        assert!(status.default_account);
+        assert_eq!(status.username.as_deref(), Some("admin"));
+        accepted(auth.login("admin", "admin").unwrap());
+        assert!(
+            !auth.bootstrap_admin().unwrap(),
+            "an existing account is never overwritten"
+        );
+    }
+
+    #[test]
+    fn setting_an_account_clears_the_default_flag_and_the_throttle() {
+        let (_dir, auth) = auth();
+        auth.bootstrap_admin().unwrap();
+        for _ in 0..FAILURE_LIMIT {
+            assert_eq!(auth.login("admin", "wrong").unwrap(), Login::WrongPassword);
+        }
+        auth.set_account("maxence", "new password").unwrap();
+        let status = auth.status();
+        assert!(!status.default_account);
+        assert_eq!(status.username.as_deref(), Some("maxence"));
+        assert!(auth.verify_current("new password").unwrap());
+        assert!(!auth.verify_current("admin").unwrap());
+        accepted(auth.login("maxence", "new password").unwrap());
     }
 
     #[expect(

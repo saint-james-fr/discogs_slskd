@@ -1,0 +1,15 @@
+[Unit]
+Description=darksoulseek SQLite snapshot to S3 (soulseekd tier 1)
+Documentation=https://github.com/saint-james-fr/discogs_slskd
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/soulseekd-backup/env
+ExecStart=/usr/local/bin/soulseekd-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15m
