@@ -22,10 +22,10 @@ const when = (at: number | null) =>
         minute: "2-digit",
       });
 
-/** The card is the recent past; the button opens the whole record, newest first. */
+/** The card is the recent past; the API already sends newest-first. */
 const open = ref(false);
-const latest = computed(() => [...timeline].reverse().slice(0, 4));
-const rows = computed(() => (open.value ? [...timeline].reverse() : latest.value));
+const latest = computed(() => timeline.slice(0, 4));
+const rows = computed(() => (open.value ? timeline : latest.value));
 const rest = computed(() => Math.max(0, timeline.length - latest.value.length));
 </script>
 
