@@ -25,7 +25,9 @@ cargo run -p dss-core --example seed_library_health_demo -- <data_dir> <library_
 DAEMON_URL=http://127.0.0.1:6767 ./scripts/verify-maintenance-hub-scratch.sh
 ```
 
-Seed now includes: ghost **missing_file** (A1), **tag_wrong**, **rescue** (A3 on disk), **untracked** + **extra** threshold, **cover.jpg** junk (filtered), **orphan** GU folder, **credited duplicate** (A1/A4 stems).
+Seed (`seed_library_health_demo`): **missing_file** (A2 ghost path), **tag_wrong** (A1), **rescue** (A3), **untracked** + **extra** threshold (no `cover.jpg` in lane), **orphans** (GU), **credited dupes** (`01. Paper Girl` + `1. Broadcast - Paper Girl`), bulk plan ≥1 tag.
+
+**2026-12-02 browser pass (local):** `5182` / `6772`, fresh+scratch, after seed — all lane tabs non-zero except post-fix broken; dup **Keep** UI; plan toggles + **Apply selected**; **Stop** during scan overlay; hydrate on first load. Screenshots: `t10-hydrated-all-lanes.png`, `t10-dupes-keeper-ui.png`, `t10-plan-apply-toggles.png`.
 
 ## Ticket checklist (manual UI + API)
 
