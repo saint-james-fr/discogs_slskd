@@ -370,6 +370,53 @@ pub struct FolderScan {
     pub extra_copies: Option<ExtraCopyFolder>,
 }
 
+/// Names that are never music untracked findings (covers, partial downloads, share temp files).
+#[must_use]
+pub fn is_untracked_junk(name: &str) -> bool {
+    if name.starts_with('.') {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with(".smbdelete") {
+        return true;
+    }
+    if matches!(
+        lower.as_str(),
+        "cover.jpg" | "cover.jpeg" | "folder.jpg" | "folder.jpeg"
+    ) {
+        return true;
+    }
+    // Soulseek partials: `Track.flac.<token>` where token is an opaque suffix.
+    let Some((stem, tail)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    if tail.len() >= 8
+        && tail.chars().all(|ch| ch.is_ascii_alphanumeric())
+        && stem.contains('.')
+        && matches!(
+            stem.rsplit_once('.').map(|(_, ext)| ext),
+            Some("flac" | "mp3" | "wav" | "m4a")
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// Whether a file name looks like an audio track the maintenance untracked lane should show.
+#[must_use]
+pub fn is_library_audio_name(name: &str) -> bool {
+    if is_untracked_junk(name) {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    let ext = lower.rsplit('.').next().unwrap_or_default();
+    matches!(
+        ext,
+        "flac" | "mp3" | "wav" | "aiff" | "aif" | "m4a" | "ogg" | "opus" | "wv" | "ape"
+    )
+}
+
 /// Classifies one release folder against the tracks the database knows.
 ///
 /// The database is the starting point, not the whole picture: the legacy import only recorded files it moved itself,
@@ -386,23 +433,28 @@ pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> 
 
     let indexed: std::collections::HashSet<&str> =
         known.iter().map(|track| track_name(&track.path)).collect();
+    let mut audio_untracked = 0usize;
     for name in &names {
         if indexed.contains(name.as_str()) {
             continue;
         }
+        if !is_library_audio_name(name) {
+            continue;
+        }
         let path = folder.join(name);
         scan.untracked.push(path.clone());
+        audio_untracked = audio_untracked.saturating_add(1);
         scan.candidates.extend(lossy_of_lossless(fs, &path, known));
     }
 
     if !indexed.is_empty() {
         let threshold = std::cmp::max(3, indexed.len().div_ceil(2));
-        if scan.untracked.len() >= threshold {
+        if audio_untracked >= threshold {
             scan.extra_copies = Some(ExtraCopyFolder {
                 folder: folder.to_path_buf(),
                 indexed: indexed.len(),
                 on_disk: names.len(),
-                untracked: scan.untracked.len(),
+                untracked: audio_untracked,
             });
         }
     }

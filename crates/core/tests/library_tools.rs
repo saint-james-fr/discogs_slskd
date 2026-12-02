@@ -13,7 +13,8 @@ use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
     CopyCandidate, CopyReason, Duplicates, FiledTrack, FolderScan, Plan, album_folder, apply_all,
-    duplicates, filed_tracks, plan_for, repointed, same_track_name, scan_folder,
+    duplicates, filed_tracks, is_library_audio_name, is_untracked_junk, plan_for, repointed,
+    same_track_name, scan_folder,
 };
 use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
@@ -774,5 +775,23 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
         1,
         "and its size is recorded, so the store can mark it tagged"
     );
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn junk_names_are_not_listed_as_untracked() {
+    assert!(is_untracked_junk("cover.jpg"));
+    assert!(is_untracked_junk(".smbdeleteABC"));
+    assert!(!is_library_audio_name("cover.jpg"));
+    assert!(is_library_audio_name("01 - Paper Girl.flac"));
+
+    let dir = std::env::temp_dir().join(format!("dss-scan-junk-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    let flac = audio(&dir, "01 - Paper Girl.flac", 3);
+    std::fs::write(dir.join("cover.jpg"), b"jpeg").unwrap();
+    std::fs::write(dir.join(".smbdeleteX"), b"x").unwrap();
+    let kept = track(1, 1, flac.to_str().unwrap(), "Paper Girl");
+    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    assert_eq!(scan.untracked.len(), 0);
     drop(std::fs::remove_dir_all(&dir));
 }
