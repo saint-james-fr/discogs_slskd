@@ -8,7 +8,8 @@
 
 - [x] `just check` / targeted tests per ticket area
 - [x] `scripts/verify-maintenance-hub-scratch.sh` + enriched seed (all API lanes; strict dupes)
-- [ ] Browser soak: scan cancel, plan apply+stop, dup keeper UI (see `docs/agents/verify-maintenance-hub-v2.md`)
+- [x] Browser soak: lanes + dup keeper + plan toggles (`docs/agents/verify-maintenance-hub-v2.md`)
+- [ ] Scan **Stop** mid-pass (overlay seen; cancel-before-complete not asserted this pass)
 - [ ] Mele: scan + hydrate after reload + sample fixes
 - [x] GLOSSARY + ADR 0008 finalized in same MR
 - [ ] MR description references spec and local ticket folder
