@@ -115,6 +115,16 @@ pub struct TrackRow {
     pub retry_attempts: Option<u32>,
     /// Milliseconds since the Unix epoch.
     pub next_retry_at: Option<f64>,
+    /// Gap-plan signal for wanted, missing tracks (`null` when filed or not in the plan).
+    pub plan_availability: Option<PlanTrackAvailabilityDto>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlanTrackAvailabilityDto {
+    Pick,
+    BelowFloor,
+    NoSource,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -330,7 +340,11 @@ pub async fn get_release<D, S, C>(
             .discogs
             .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
         library_folder: detail.library_folder.clone(),
-        tracks: detail.tracks.iter().map(track_row).collect(),
+        tracks: detail
+            .tracks
+            .iter()
+            .map(|track| track_row(track, &detail.plan))
+            .collect(),
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
         plan: plan_dto(&detail.plan),
         last_search: detail.last_search.map(last_search_dto),
