@@ -11,7 +11,9 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use axum::extract::{ConnectInfo, Request, State};
+use std::path::Path;
+
+use axum::extract::{ConnectInfo, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -138,7 +140,8 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
         .route("/api/lookup_soulseek", post(lookup))
         .route("/api/logout", post(logout))
         .route("/api/change_credentials", post(change_credentials))
-        .route("/events", get(events));
+        .route("/events", get(events))
+        .route("/library/audio", get(library_audio));
     axum::Router::new()
         .route("/healthz", get(healthz))
         .route("/auth/status", get(auth_status))
@@ -171,7 +174,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
             // Covers are Discogs' own images (i.discogs.com); data: is the inline placeholder. `https:` alone would
             // let any origin serve an image into the page, so the host is named. Everything else stays same-origin.
             "default-src 'self'; img-src 'self' data: https://*.discogs.com; style-src 'self' 'unsafe-inline'; \
-             script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; \
+             script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; media-src 'self'; \
              frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
@@ -180,6 +183,41 @@ async fn security_headers(request: Request, next: Next) -> Response {
 
 async fn no_command() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such command")
+}
+
+#[derive(Deserialize)]
+struct LibraryAudioQuery {
+    path: String,
+}
+
+fn audio_mime(path: &Path) -> &'static str {
+    let Some(ext) = path.extension().and_then(|extension| extension.to_str()) else {
+        return "application/octet-stream";
+    };
+    if ext == "mp3" {
+        "audio/mpeg"
+    } else if ext == "flac" {
+        "audio/flac"
+    } else if ext == "ogg" || ext == "oga" {
+        "audio/ogg"
+    } else if ext == "m4a" {
+        "audio/mp4"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+async fn library_audio(
+    State(ctx): State<Ctx>,
+    Query(query): Query<LibraryAudioQuery>,
+) -> Result<Response, ApiError> {
+    let path = dss_api::tools::resolve_library_audio_path(&ctx.api, &query.path)
+        .await
+        .map_err(ApiError::from)?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, audio_mime(&path))], bytes).into_response())
 }
 
 async fn healthz() -> Json<Health> {
@@ -615,6 +653,7 @@ commands! {
     "list_library_reports" => dss_api::report::list_library_reports, (),
     "clear_library_reports" => dss_api::report::clear_library_reports, (),
     "save_report_copy" => dss_api::report::save_report_copy, (id: String, format: String, destination: String),
+    "read_library_report" => dss_api::report::read_library_report, (id: String, format: String),
     "get_settings" => dss_api::settings::get_settings, (),
     "save_folders" => dss_api::settings::save_folders, (folders: FoldersDto),
     "connect_discogs" => dss_api::settings::connect_discogs, (token: String),

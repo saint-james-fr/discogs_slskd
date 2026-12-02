@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiMiniWaveform from "@/shared/ui/UiMiniWaveform.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
+import { deletePlanLine, pathFileName, retagPlanLine } from "./maintenance-display";
+import { libraryAudioUrl } from "./library-audio-url";
+import MaintenanceInspectorPane from "./MaintenanceInspectorPane.vue";
 import type { MaintenanceLane } from "./maintenance-lanes";
 import type { MaintenancePageContext } from "./use-maintenance-page";
 
@@ -97,7 +102,7 @@ const emit = defineEmits<{
           <td>{{ row.artist }} — {{ row.album }}</td>
           <td>{{ row.position }}</td>
           <td>{{ row.stored }}</td>
-          <td class="file">{{ row.path }}</td>
+          <td class="file">{{ page.displayPath(row.path) }}</td>
           <td>
             <UiPill :tone="page.classTone(row.class)">{{ page.classLabel(row.class) }}</UiPill>
           </td>
@@ -116,9 +121,12 @@ const emit = defineEmits<{
   </template>
 
   <template v-if="lane === 'missing'">
-    <h2 id="missing-title">Files the folder holds for missing tracks</h2>
+    <h2 id="missing-title">Rescue missing tracks</h2>
     <div class="list-head">
-      <p class="note">A file is on disk for a track the store still marks missing.</p>
+      <p class="note">
+        Audio already in the album folder for a track still marked missing in your catalog. Link it so hunts
+        and transfers can see the file.
+      </p>
       <UiButton
         v-if="page.rescuedCount.value > 1"
         size="sm"
@@ -131,10 +139,10 @@ const emit = defineEmits<{
     <ul class="rows" aria-labelledby="missing-title">
       <li v-for="row in page.missingOnDisk.value" :key="row.path">
         <span>{{ row.title }}</span>
-        <span class="note">{{ row.position }} · {{ row.path }}</span>
-        <UiButton size="sm" :busy="page.filingPath.value === row.path" @click="page.fileIt.mutate(row)"
-          >File it</UiButton
-        >
+        <span class="note">{{ row.position }} · {{ page.displayPath(row.path) }}</span>
+        <UiButton size="sm" :busy="page.filingPath.value === row.path" @click="page.fileIt.mutate(row)">
+          Link to catalog
+        </UiButton>
       </li>
     </ul>
   </template>
@@ -142,11 +150,11 @@ const emit = defineEmits<{
   <template v-if="lane === 'untracked'">
     <h2 id="untracked-title">Files no track points at</h2>
     <p v-if="page.view.value" class="note">
-      Deletions are logged to {{ page.view.value.deleteLogPath }} so another app can drop the same paths.
+      Deletions are logged so playlists and DJ tools can stay in sync.
     </p>
     <ul class="rows" aria-labelledby="untracked-title">
       <li v-for="row in page.untracked.value" :key="row.path">
-        <span class="file">{{ row.path }}</span>
+        <span class="file">{{ page.displayPath(row.path) }}</span>
         <UiButton size="sm" :busy="page.remove.isPending.value" @click="emit('confirmDelete', row.path)"
           >Delete</UiButton
         >
@@ -159,7 +167,7 @@ const emit = defineEmits<{
     <p class="note">Skipped or legacy rips on disk; the store never filed a track in these folders.</p>
     <ul class="rows" aria-labelledby="orphans-title">
       <li v-for="folder in page.view.value.orphanFolders ?? []" :key="folder.folder">
-        <span class="file">{{ folder.folder }}</span>
+        <span class="file">{{ page.displayPath(folder.folder) }}</span>
         <span class="note">{{ page.files(folder.paths.length) }}</span>
       </li>
     </ul>
@@ -169,29 +177,20 @@ const emit = defineEmits<{
     <h2 id="extra-title">Folders holding more than the index knows</h2>
     <ul class="rows" aria-labelledby="extra-title">
       <li v-for="row in page.view.value.extraCopies" :key="row.folder">
-        <span class="file">{{ row.folder }}</span>
+        <span class="file">{{ page.displayPath(row.folder) }}</span>
         <span class="note"
           >{{ row.onDisk }} on disk · {{ row.indexed }} tracked · {{ row.untracked }} untracked</span
         >
+        <UiButton
+          v-if="(row.untrackedPaths?.length ?? 0) > 0"
+          size="sm"
+          @click="page.openExtraInspector(row.release, row.folder, row.untrackedPaths ?? [])"
+        >
+          Review files
+        </UiButton>
         <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)"
           >Check tracklist</UiButton
         >
-        <ul v-if="(row.untrackedPaths?.length ?? 0) > 0" class="nested">
-          <li v-for="path in row.untrackedPaths ?? []" :key="path">
-            <span class="file">{{ path }}</span>
-            <UiButton
-              v-if="page.missingForPath(path)"
-              size="sm"
-              :busy="page.filingPath.value === path"
-              @click="page.fileIt.mutate(page.missingForPath(path)!)"
-            >
-              File it
-            </UiButton>
-            <UiButton size="sm" :busy="page.remove.isPending.value" @click="emit('confirmDelete', path)"
-              >Delete</UiButton
-            >
-          </li>
-        </ul>
         <template
           v-if="
             page.check.data.value !== undefined &&
@@ -230,50 +229,21 @@ const emit = defineEmits<{
         <span>{{ group.title }}</span>
         <span class="note">
           {{ group.copyPaths.length }} copies
-          <template v-if="group.creditedVariant"> · paired by name and length</template>
+          <template v-if="group.creditedVariant"> · matched by name</template>
         </span>
-        <ul class="nested">
-          <li v-for="copy in group.copyPaths" :key="copy.path">
-            <span class="file">{{ copy.position }} · {{ copy.path }}</span>
-            <UiButton
-              v-if="page.dupeKeeper(group) !== copy.path"
-              size="sm"
-              @click="page.pickDupeKeeper(group, copy)"
-            >
-              Keep
-            </UiButton>
-            <UiPill v-else tone="ok">Keeper</UiPill>
-            <UiButton
-              v-if="page.dupeKeeper(group) !== undefined && page.dupeKeeper(group) !== copy.path"
-              size="sm"
-              variant="danger"
-              :busy="
-                page.dropDuplicate.isPending.value &&
-                page.dropDuplicate.variables.value?.dropPath === copy.path
-              "
-              @click="page.confirmDropDupe(group, copy)"
-            >
-              Drop
-            </UiButton>
-          </li>
-        </ul>
+        <UiButton size="sm" @click="page.openDupeInspector(group)">Review copies</UiButton>
       </li>
     </ul>
   </template>
 
   <template v-if="lane === 'plan'">
     <h2 id="plan-title">Bulk plan</h2>
-    <p class="note">
-      Deletions come only from the saved report JSON. Tag retags follow the same live rules as Settings
-      cleanup apply.
-    </p>
+    <p class="note">Bulk actions use only what this scan saved — nothing outside the report.</p>
     <UiSettingsGroup>
       <UiSettingsRow
         label="Retag files"
         :description="
-          page.scanResult.value
-            ? `Up to ${page.scanResult.value.tagChanges} tag writes from the saved plan.`
-            : 'Run a scan first.'
+          page.scanResult.value ? retagPlanLine(page.scanResult.value.tagChanges) : 'Run a scan first.'
         "
       >
         <input
@@ -286,9 +256,7 @@ const emit = defineEmits<{
       <UiSettingsRow
         label="Delete listed copies"
         :description="
-          page.scanResult.value
-            ? `${page.scanResult.value.deletions} paths named in the report JSON only.`
-            : 'Run a scan first.'
+          page.scanResult.value ? deletePlanLine(page.scanResult.value.deletions) : 'Run a scan first.'
         "
       >
         <input
@@ -298,10 +266,7 @@ const emit = defineEmits<{
           @change="page.setApplyDelete(($event.target as HTMLInputElement).checked)"
         />
       </UiSettingsRow>
-      <UiSettingsRow
-        :label="page.applyLabel.value"
-        :description="page.scanResult.value ? page.scanResult.value.jsonPath : 'Run a scan first.'"
-      >
+      <UiSettingsRow :label="page.applyLabel.value" description="Runs only the checkboxes you left on.">
         <UiButton
           v-if="!page.apply.isPending.value"
           size="sm"
@@ -323,6 +288,81 @@ const emit = defineEmits<{
       </template>
     </p>
   </template>
+
+  <MaintenanceInspectorPane
+    :open="page.dupeInspector.value !== null"
+    :title="page.dupeInspector.value?.title ?? 'Duplicate copies'"
+    subtitle="Listen, pick one keeper, then drop the rest."
+    @close="page.closeDupeInspector()"
+  >
+    <ul v-if="page.dupeInspector.value" class="inspector-list">
+      <li v-for="copy in page.dupeInspector.value.copyPaths" :key="copy.path">
+        <div class="inspector-main">
+          <UiMiniWaveform :src="libraryAudioUrl(copy.path)" :label="pathFileName(copy.path)" />
+          <span class="meta">{{ copy.position }} · {{ page.displayPath(copy.path) }}</span>
+        </div>
+        <div class="inspector-actions">
+          <UiButton
+            v-if="page.dupeKeeper(page.dupeInspector.value) !== copy.path"
+            size="sm"
+            @click="page.pickDupeKeeper(page.dupeInspector.value, copy)"
+          >
+            Keep
+          </UiButton>
+          <UiPill v-else tone="ok">Keeper</UiPill>
+          <UiButton
+            v-if="
+              page.dupeKeeper(page.dupeInspector.value) !== undefined &&
+              page.dupeKeeper(page.dupeInspector.value) !== copy.path
+            "
+            size="sm"
+            variant="danger"
+            :busy="
+              page.dropDuplicate.isPending.value && page.dropDuplicate.variables.value?.dropPath === copy.path
+            "
+            @click="page.confirmDropDupe(page.dupeInspector.value, copy)"
+          >
+            Drop
+          </UiButton>
+        </div>
+      </li>
+    </ul>
+  </MaintenanceInspectorPane>
+
+  <MaintenanceInspectorPane
+    :open="page.extraInspector.value !== null"
+    title="Extra files in folder"
+    subtitle="Select untracked files to remove. Link to catalog when the file belongs on a missing track."
+    @close="page.closeExtraInspector()"
+  >
+    <ul v-if="page.extraInspector.value" class="inspector-list">
+      <li v-for="path in page.extraInspector.value.paths" :key="path">
+        <UiCheckbox
+          :model-value="page.extraSelection.value.has(path)"
+          :label="page.displayPath(path)"
+          @update:model-value="(on) => page.setExtraSelected(path, on)"
+        />
+        <UiButton
+          v-if="page.missingForPath(path)"
+          size="sm"
+          :busy="page.filingPath.value === path"
+          @click="page.fileIt.mutate(page.missingForPath(path)!)"
+        >
+          Link to catalog
+        </UiButton>
+      </li>
+    </ul>
+    <template v-if="page.extraInspector.value" #footer>
+      <UiButton
+        size="sm"
+        variant="danger"
+        :disabled="page.extraSelection.value.size === 0"
+        @click="page.deleteExtraSelection()"
+      >
+        Delete selected
+      </UiButton>
+    </template>
+  </MaintenanceInspectorPane>
 </template>
 
 <style scoped>
@@ -376,6 +416,48 @@ const emit = defineEmits<{
   align-items: center;
   gap: var(--space-md);
   justify-content: space-between;
+}
+
+.inspector-list {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspector-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) 0;
+  border-bottom: var(--border-hairline) solid var(--color-hairline);
+}
+
+.inspector-main {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.meta {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+  word-break: break-all;
+}
+
+.inspector-check {
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 
 .visually-hidden {

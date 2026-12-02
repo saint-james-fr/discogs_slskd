@@ -16,10 +16,7 @@ const page = useMaintenancePage();
   <section class="maintenance" role="region" aria-labelledby="maintenance-title">
     <UiPageHeader title="Maintenance" title-id="maintenance-title">
       <template #status>
-        <span v-if="page.maintenanceReports.value.length > 0" class="note"
-          >{{ page.maintenanceReports.value.length }} past reports on disk</span
-        >
-        <span v-else class="note">One scan for row fixes and bulk tag or copy cleanup.</span>
+        <span class="note">Scan filed audio, fix rows, then review duplicates and extras.</span>
       </template>
       <template #actions>
         <UiButton
@@ -75,10 +72,6 @@ const page = useMaintenancePage();
         </p>
 
         <UiSummaryStrip :cells="page.summaryCells.value" />
-
-        <p v-if="page.scanResult.value?.reportPath" class="note" role="status">
-          Saved {{ page.scanResult.value.reportPath }} and {{ page.scanResult.value.jsonPath }}.
-        </p>
 
         <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
           {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.

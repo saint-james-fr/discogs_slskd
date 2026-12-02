@@ -242,7 +242,7 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Rescue missing/);
-  await userEvent.click(await screen.findByRole("button", { name: "File it" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Link to catalog" }));
   expect(fileLocalFile).toHaveBeenCalledWith({
     release: 1,
     position: "A3",

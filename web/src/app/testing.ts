@@ -188,6 +188,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     listLibraryReports: () => [],
     clearLibraryReports: () => 0,
     saveReportCopy: () => "",
+    readLibraryReport: () => "# Library report\n",
     renameTracks: () => ({ done: [], failed: [], logError: null }),
     fileTracks: () => ({ done: [], failed: [], logError: null }),
     saveLibraryReport: () => ({
