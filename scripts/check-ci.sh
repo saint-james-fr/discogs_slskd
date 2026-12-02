@@ -22,6 +22,9 @@ else
   export DSS_CHECK_SKIP_NEXTEST=1
   scripts/check.sh changed
   if [[ "$side" == "rust" ]]; then
-    cargo deny --log-level error check advisories
+    eval "$(bash scripts/ci-paths.sh)"
+    if [[ "$rust" == "true" ]]; then
+      cargo deny --log-level error check advisories
+    fi
   fi
 fi
