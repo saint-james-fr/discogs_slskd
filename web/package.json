@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@tanstack/vue-query": "^5.108.0",
-    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "chart.js": "^4.5.0",
