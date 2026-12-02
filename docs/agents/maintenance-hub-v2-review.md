@@ -50,6 +50,6 @@
 
 ## MR checklist
 
-- [ ] Link spec, ADR 0008, `.scratch/maintenance-hub-v2/issues/`
-- [ ] Paste verifier command in test plan
-- [ ] Note mele smoke as post-merge or pre-merge human step
+- [x] Link spec, ADR 0008, tickets (PR #33 body)
+- [x] Paste verifier command in test plan
+- [ ] Mele smoke — human post-merge

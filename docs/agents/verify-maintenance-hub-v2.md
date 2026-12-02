@@ -35,7 +35,7 @@ Seed (`seed_library_health_demo`): **missing_file** (A2 ghost path), **tag_wrong
 |--------|---------------|------------|---------|
 | 01 hydrate | Latest JSON on load; paths filled | `load_library_maintenance` | Past report count; reload page |
 | 02 overlay | Prior results during scan; Stop | — | Scan again; see overlay + Stop |
-| 02 cancel | Cancel keeps session | — | Stop mid-scan → prior counts |
+| 02 cancel | Cancel keeps session | — | `MaintenancePage.test.ts` stop scan; browser optional |
 | 03 lanes | broken vs names split | broken/names counts | Lane tabs |
 | 04 junk | cover.jpg not in untracked | `no cover in untracked` | Untracked lane |
 | 05 orphans | GU folder | `orphans>=1` | Orphans lane |

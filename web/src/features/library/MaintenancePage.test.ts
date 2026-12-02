@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -106,6 +106,50 @@ it("hydrates from the latest maintenance report without scanning", async () => {
   expect(libraryMaintenance).not.toHaveBeenCalled();
 });
 
+it("stop scan calls cancelCleanup and keeps the hydrated session", async () => {
+  const prior = maintenance();
+  let resolveScan: ((value: ReturnType<typeof maintenance>) => void) | undefined;
+  const libraryMaintenance = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof maintenance>>((resolve) => {
+        resolveScan = resolve;
+      }),
+  );
+  const cancelCleanup = vi.fn();
+  const loadLibraryMaintenance = vi.fn(() => prior);
+  const listLibraryReports = vi.fn(() => [
+    {
+      id: "maintenance-1",
+      kind: "maintenance",
+      at: 1,
+      markdown: "/data/maintenance.md",
+      json: "/data/maintenance.json",
+      markdownBytes: 10,
+      jsonBytes: 10,
+    },
+  ]);
+  mockApp({
+    getSettings: () => onboarded,
+    loadLibraryMaintenance,
+    libraryMaintenance,
+    listLibraryReports,
+    cancelCleanup,
+  });
+  await renderApp("/library/maintenance");
+  await openLane(/Names & tags/);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan again" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(cancelCleanup).toHaveBeenCalled();
+
+  resolveScan?.({ ...prior, canceled: true });
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+  expect(await screen.findByRole("table", { name: /Name and tag fixes/ })).toBeTruthy();
+  expect(screen.getByText("Old Name.flac")).toBeTruthy();
+});
+
 it("scans, then renames a name and writes a tag", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
   const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
@@ -134,6 +178,16 @@ it("scans, then renames a name and writes a tag", async () => {
   const copies = await screen.findByRole("list", { name: /Duplicate copies/ });
   expect(within(copies).getByText("Paper Girl")).toBeTruthy();
   expect(copies.textContent).toContain("2 copies");
+});
+
+it("scoped route scans on mount and does not full-hub hydrate", async () => {
+  const loadLibraryMaintenance = vi.fn(() => maintenance());
+  const libraryMaintenance = vi.fn(() => maintenance());
+  mockApp({ getSettings: () => onboarded, loadLibraryMaintenance, libraryMaintenance });
+  await renderApp("/library/maintenance?release=1");
+
+  expect(libraryMaintenance).toHaveBeenCalledWith({ release: 1 });
+  expect(loadLibraryMaintenance).not.toHaveBeenCalled();
 });
 
 it("scans one release when the release page links here, and widens on request", async () => {

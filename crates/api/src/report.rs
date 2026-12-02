@@ -47,11 +47,7 @@ pub(crate) async fn resolve_maintenance_json_path<D, S, C>(
             .ok_or(CommandError::Invalid {
                 message: "maintenance report path has no file name".into(),
             })?;
-    let Some(("maintenance", _)) = report_id(Path::new(file_name), "json") else {
-        return Err(CommandError::Invalid {
-            message: "that path is not a maintenance report".into(),
-        });
-    };
+    maintenance_json_basename(file_name)?;
     let resolved = dir.join(file_name);
     if !tokio::fs::try_exists(&resolved).await.unwrap_or(false) {
         return Err(CommandError::Invalid {
@@ -77,6 +73,15 @@ pub(crate) async fn resolve_maintenance_json_path<D, S, C>(
         return Ok(abs_resolved);
     }
     Ok(resolved)
+}
+
+fn maintenance_json_basename(file_name: &str) -> Result<(), CommandError> {
+    let Some(("maintenance", _)) = report_id(Path::new(file_name), "json") else {
+        return Err(CommandError::Invalid {
+            message: "that path is not a maintenance report".into(),
+        });
+    };
+    Ok(())
 }
 
 /// `(kind, at)` from `<kind>-<ms>.<ext>`. Anything else in the folder is not ours, and is ignored.
@@ -275,4 +280,27 @@ pub async fn save_report_copy<D, S, C>(
             message: format!("copying to {}: {error}", destination.display()),
         })?;
     Ok(destination.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CommandError;
+
+    #[test]
+    fn maintenance_json_basename_accepts_only_maintenance_reports() {
+        assert!(maintenance_json_basename("maintenance-1700000000000.json").is_ok());
+        assert!(matches!(
+            maintenance_json_basename("health-1.json"),
+            Err(CommandError::Invalid { .. })
+        ));
+        assert!(matches!(
+            maintenance_json_basename("cleanup-1.json"),
+            Err(CommandError::Invalid { .. })
+        ));
+        assert!(matches!(
+            maintenance_json_basename("maintenance-evil.json"),
+            Err(CommandError::Invalid { .. })
+        ));
+    }
 }
