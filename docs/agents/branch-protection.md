@@ -32,7 +32,7 @@ In **Settings → Branches** (or **Rules → Rulesets**):
 
 | Setting | Value |
 |---------|--------|
-| Merge methods | **Squash only** (merge commit + rebase off) |
+| Merge methods | **Rebase and merge** only (squash + merge commit off) |
 | Delete head branch on merge | **On** |
 | Check workflow `permissions` | `contents: read` on both jobs |
 | Default `GITHUB_TOKEN` workflow permissions | **Read**; cannot approve PRs |
