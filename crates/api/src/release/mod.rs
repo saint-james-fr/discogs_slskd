@@ -1,6 +1,5 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
 
-use domain::search::SourceCheck;
 use domain::{Input, Position, ReleaseId};
 use dss_core::jobs::Origin;
 use dss_core::release;
