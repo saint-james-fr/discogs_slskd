@@ -39,6 +39,7 @@ const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfe
   lastSearch: null,
   activeTransfers: transfers,
   timeline: [],
+  primary: { kind: "cancel", label: "Cancel downloads" },
   failures: [],
 });
 

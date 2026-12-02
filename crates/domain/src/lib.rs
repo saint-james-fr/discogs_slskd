@@ -12,6 +12,7 @@ pub mod lookup;
 mod moves_on;
 mod needs_you;
 mod peer;
+mod primary_action;
 mod quality;
 mod release;
 mod retry;
@@ -43,6 +44,7 @@ pub use lookup::{
 pub use moves_on::{DEFAULT_QUEUE_WAIT_MS, moves_on_at};
 pub use needs_you::{Lane, LaneEntry, badge_count, lanes};
 pub use peer::{PeerFilters, PeerSignal};
+pub use primary_action::{PrimaryAction, PrimaryKind, primary_action};
 pub use quality::QualityTier;
 pub use release::{
     Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackHunt,

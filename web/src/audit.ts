@@ -323,6 +323,7 @@ const releaseView = (id: number): ReleaseView => {
         bytesPerSecond: 2_400_000,
       },
     ],
+    primary: { kind: "download", label: `Download ${String(picks.length)}` },
     timeline: [
       { kind: "entry", at: 1_700_000_000_000, what: "hunt_started", line: "hunting" },
       {
