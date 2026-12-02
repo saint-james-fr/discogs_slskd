@@ -16,4 +16,4 @@ just dev-web --scratch-db --scratch-library
 
 Plain `just dev-desktop` / `just dev-web` use **`.dev/`** (seeded once from the machine, not the live install). Use **`--real-db`**, **`--real-library`**, or paths under live Application Support **only when the user explicitly asks**.
 
-Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. `beforeShellExecution` enforces this; use `just dev-web --scratch-db --scratch-library` (or audit harness) instead.
+Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. Use `just dev-web --scratch-db --scratch-library` (or audit harness) instead.
