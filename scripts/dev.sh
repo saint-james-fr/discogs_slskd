@@ -407,8 +407,8 @@ done
 
 say "building the daemon"
 cargo build -q -p dss-daemon
-if [[ -n "$assets" || ! -d web/dist ]]; then
-    say "building the web bundle (the daemon's own page)"
+if [[ -n "$assets" ]]; then
+    say "building the web bundle (served from the daemon on $PORT)"
     (cd web && yarn -s build >/dev/null)
 fi
 
@@ -453,9 +453,34 @@ done
 curl -fsS -o /dev/null -H "X-API-Key: $key" "http://127.0.0.1:$SLSKD_PORT/api/v0/application" ||
     die "slskd did not answer on $SLSKD_PORT; docker logs $container"
 
+web_daemon_assets() {
+    if [[ -n "$assets" ]]; then
+        [[ -d web/dist ]] || die "run with --assets after yarn build in web/"
+        printf '%s\n' web/dist
+        return
+    fi
+    # The daemon requires --assets for its fallback route; web/dist there would be stale. A redirect nudges :6767 → Vite.
+    local stub="$data/dev-web-assets"
+    mkdir -p "$stub"
+    cat >"$stub/index.html" <<EOF
+<!doctype html>
+<meta charset="utf-8">
+<title>darksoulseek dev</title>
+<meta http-equiv="refresh" content="0; url=http://127.0.0.1:$VITE_PORT/">
+<p>Dev UI is on <a href="http://127.0.0.1:$VITE_PORT/">http://127.0.0.1:$VITE_PORT/</a> (Vite HMR).</p>
+EOF
+    printf '%s\n' "$stub"
+}
+
 start_daemon() {
-    if [[ -d web/dist ]]; then
-        "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" --assets web/dist &
+    local asset_dir=()
+    if [[ "$mode" == "web" ]]; then
+        asset_dir=(--assets "$(web_daemon_assets)")
+    elif [[ -n "$assets" && -d web/dist ]]; then
+        asset_dir=(--assets web/dist)
+    fi
+    if ((${#asset_dir[@]})); then
+        "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" "${asset_dir[@]}" &
     else
         "$daemon" serve --data-dir "$data" --bind "127.0.0.1:$PORT" &
     fi
@@ -500,7 +525,7 @@ done
 
 printf '\n'
 show_plan
-printf '\n  UI       http://127.0.0.1:%s  (Vite HMR; API proxied to %s)\n' "$VITE_PORT" "$PORT"
+printf '\n  UI       http://127.0.0.1:%s/  (Vite HMR — open this; :%s is API-only, not your latest Vue)\n' "$VITE_PORT" "$PORT"
 printf '  login    %s / %s\n' "$USERNAME" "$PASSWORD"
 printf '  engine   slskd container %s on %s\n' "$container" "$SLSKD_PORT"
 printf '\n  Rust changes rebuild and restart the daemon; Ctrl-C stops everything.\n\n'
