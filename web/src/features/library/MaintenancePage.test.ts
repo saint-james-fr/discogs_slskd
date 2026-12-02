@@ -47,6 +47,7 @@ const health = () => ({
   untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
   extraCopies: [{ release: 1, folder: "/lib/Album", indexed: 3, onDisk: 10, untracked: 7 }],
   duplicates: [{ release: 1, title: "Paper Girl", copies: 2, creditedVariant: false }],
+  orphanFolders: [],
   deleteLogPath: "/tmp/library-deletes.tsv",
 });
 
