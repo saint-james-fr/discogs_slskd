@@ -64,10 +64,10 @@ export const maintenanceTabItems = (
     label: LANE_LABELS[key],
     to: { name: "library-maintenance", query: queryForMaintenanceLane(key, release) },
     count: counts[key],
-    disabled: key === "plan" ? counts.plan === 0 : counts[key] === 0,
+    disabled: false,
   }));
 
 export const defaultMaintenanceLane = (tabs: readonly MaintenanceTabItem[]): MaintenanceLane => {
-  const first = tabs.find((tab) => !tab.disabled);
+  const first = tabs.find((tab) => tab.count > 0);
   return first?.key ?? "names";
 };

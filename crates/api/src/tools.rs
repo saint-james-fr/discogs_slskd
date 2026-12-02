@@ -6,18 +6,21 @@ use std::path::{Path, PathBuf};
 use domain::{Position, ReleaseId};
 use dss_core::App;
 use dss_core::collection::Discogs;
-use dss_core::library::LocalFileError;
 use dss_core::library::audit::AuditClass;
 use dss_core::library::health_scan::HealthScanParts;
 use dss_core::library::tools::{FiledTrack, filed_tracks};
 use dss_core::library::tracklist_check::TracklistError;
+use dss_core::library::{LocalFileError, OrphanAdoptError};
 use dss_runtime::Paths;
 use serde::{Deserialize, Serialize};
 
 // Deserialize is used when hydrating a saved maintenance report JSON into the same DTOs the scan returns.
 use specta::Type;
 
+use crate::library::{ScopeDto, scope_from_dto};
 use crate::{Api, CommandError};
+
+use domain::DiscogsId;
 
 pub use crate::library_maintenance::{
     MaintenanceApplyOptions, MaintenanceDto, apply_library_maintenance, library_maintenance,
@@ -214,6 +217,37 @@ pub async fn clear_stale_filed<D, S, C>(
     app.clear_stale_filed(ReleaseId(i64::from(release)), Position(position))
         .await
         .map_err(|error| local_error(&error))
+}
+
+/// Links an orphan album folder to a Discogs release, sets its shelf, and files audio already on disk.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AdoptOrphanFolderDto {
+    pub release: u32,
+    pub filed: u32,
+    pub skipped: u32,
+}
+
+pub async fn adopt_orphan_folder<D: Discogs, S, C>(
+    app: &Api<D, S, C>,
+    folder: String,
+    discogs_release: u32,
+    scope: ScopeDto,
+) -> Result<AdoptOrphanFolderDto, CommandError> {
+    let outcome = app
+        .adopt_orphan_folder(
+            &*app.discogs,
+            DiscogsId(i64::from(discogs_release)),
+            PathBuf::from(folder),
+            scope_from_dto(scope),
+        )
+        .await
+        .map_err(orphan_adopt_error)?;
+    Ok(AdoptOrphanFolderDto {
+        release: u32::try_from(outcome.release_id.0).unwrap_or(u32::MAX),
+        filed: outcome.filed,
+        skipped: outcome.skipped,
+    })
 }
 
 /// Renames a filed track's file to its title and repoints the store.
@@ -452,6 +486,22 @@ pub async fn file_local_file<D, S, C>(
         .map_err(|error| local_error(&error))
 }
 
+fn orphan_adopt_error(error: OrphanAdoptError) -> CommandError {
+    match error {
+        OrphanAdoptError::Manual(manual) => CommandError::Internal {
+            message: manual.to_string(),
+        },
+        OrphanAdoptError::LocalFile(local) => local_error(&local),
+        OrphanAdoptError::Handle(handle) => CommandError::Internal {
+            message: handle.to_string(),
+        },
+        OrphanAdoptError::Store(store) => CommandError::Internal {
+            message: store.to_string(),
+        },
+        OrphanAdoptError::Refused(message) => CommandError::Invalid { message },
+    }
+}
+
 fn local_error(error: &LocalFileError) -> CommandError {
     match error {
         LocalFileError::UnknownRelease(_)
@@ -608,6 +658,7 @@ pub struct EnrichReportDto {
     /// Set once a real pass ran.
     pub tagged: u32,
     pub deleted: u32,
+    pub cleared: u32,
     /// The user stopped the pass before it read the library; nothing was written and no report exists.
     pub canceled: bool,
     pub failed: Vec<String>,

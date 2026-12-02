@@ -675,6 +675,7 @@ commands! {
     "check_tracklist" => dss_api::tools::check_tracklist, (release: u32),
     "refresh_tracklist" => dss_api::tools::refresh_tracklist, (release: u32),
     "file_local_file" => dss_api::tools::file_local_file, (release: u32, position: String, path: String),
+    "adopt_orphan_folder" => dss_api::tools::adopt_orphan_folder, (folder: String, discogs_release: u32, scope: dss_api::library::ScopeDto),
     "repoint_preview" => dss_api::tools::repoint_preview, (from: String),
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
     "cancel_cleanup" => cancel_cleanup, (),

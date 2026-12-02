@@ -10,6 +10,7 @@ mod fs;
 pub(crate) mod guard;
 pub mod health_scan;
 mod local_file;
+mod orphan_adopt;
 mod path;
 mod probe;
 pub mod rename_log;
@@ -31,6 +32,7 @@ pub use fs::{
     write_text_file,
 };
 pub use local_file::LocalFileError;
+pub use orphan_adopt::{OrphanAdoptError, OrphanAdoptOutcome};
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
     unique_file_name,

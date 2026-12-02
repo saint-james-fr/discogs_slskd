@@ -90,6 +90,18 @@ pub(super) async fn clear_stale_filed(
     dss_api::tools::clear_stale_filed(&api, release, position).await
 }
 
+/// Maps an orphan folder to a Discogs release and files its audio.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn adopt_orphan_folder(
+    api: State<'_, Api>,
+    folder: String,
+    discogs_release: u32,
+    scope: dss_api::library::ScopeDto,
+) -> Result<dss_api::tools::AdoptOrphanFolderDto, CommandError> {
+    dss_api::tools::adopt_orphan_folder(&api, folder, discogs_release, scope).await
+}
+
 /// Drops one duplicate copy after the user picked which path to keep.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

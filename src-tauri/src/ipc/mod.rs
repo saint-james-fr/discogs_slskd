@@ -100,6 +100,7 @@ pub fn builder() -> Builder<Wry> {
             tools::rename_track,
             tools::rename_tracks,
             tools::clear_stale_filed,
+            tools::adopt_orphan_folder,
             tools::drop_duplicate_copy,
             tools::write_track_tags,
             tools::cancel_cleanup,

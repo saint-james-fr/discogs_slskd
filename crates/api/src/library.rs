@@ -256,7 +256,7 @@ const fn scope_dto(scope: Scope) -> ScopeDto {
     }
 }
 
-const fn scope_from_dto(scope: ScopeDto) -> Scope {
+pub(crate) const fn scope_from_dto(scope: ScopeDto) -> Scope {
     match scope {
         ScopeDto::Collection => Scope::Collection,
         ScopeDto::Wantlist => Scope::Wantlist,

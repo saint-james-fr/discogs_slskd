@@ -232,6 +232,40 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
   expect(await screen.findByText(/Renamed 1 file/)).toBeTruthy();
 });
 
+it("clears a broken filed path and removes the row without rescanning", async () => {
+  const broken = {
+    release: 1,
+    artist: "Artist",
+    album: "Album",
+    position: "A2",
+    stored: "Ghost",
+    tagTitle: "",
+    tagTrack: "A2",
+    file: "Ghost.flac",
+    path: "/lib/Album/Ghost.flac",
+    class: "missing_file",
+  };
+  const libraryMaintenance = vi.fn(() => ({
+    ...maintenance(),
+    health: {
+      ...health(),
+      summary: { ...health().summary, missingFile: 1 },
+      rows: [...health().rows, broken],
+    },
+  }));
+  const clearStaleFiled = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, clearStaleFiled });
+  await renderApp("/library/maintenance");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await openLane(/Broken files/);
+  expect(await screen.findByText("Ghost.flac")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Clear reference" }));
+  expect(clearStaleFiled).toHaveBeenCalledWith({ release: 1, position: "A2" });
+  expect(screen.queryByText("Ghost.flac")).toBeNull();
+  expect(await screen.findByText(/Cleared filed path for Ghost/)).toBeTruthy();
+});
+
 it("files a missing-on-disk file and deletes an untracked one", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
   const fileLocalFile = vi.fn(() => null);

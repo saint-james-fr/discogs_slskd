@@ -165,6 +165,8 @@ export const commands = {
 	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
 	/**  Clears a filed track whose library path is gone or unusable. */
 	clearStaleFiled: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_stale_filed", { release, position }, options),
+	/**  Maps an orphan folder to a Discogs release and files its audio. */
+	adoptOrphanFolder: (folder: string, discogsRelease: number, scope: ScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<AdoptOrphanFolderDto>("adopt_orphan_folder", { folder, discogsRelease, scope }, options),
 	/**  Drops one duplicate copy after the user picked which path to keep. */
 	dropDuplicateCopy: (release: number, keeperPath: string, dropPath: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("drop_duplicate_copy", { release, keeperPath, dropPath }, options),
 	/**  Writes the release's title and track number into a filed file. */
@@ -280,6 +282,13 @@ export type ActivityDto = {
 	queuedAtPeer: number,
 	stoppedLastHour: number,
 	peersSkipped: number,
+};
+
+/**  Links an orphan album folder to a Discogs release, sets its shelf, and files audio already on disk. */
+export type AdoptOrphanFolderDto = {
+	release: number,
+	filed: number,
+	skipped: number,
 };
 
 /**
@@ -511,6 +520,7 @@ export type EnrichReportDto = {
 	/**  Set once a real pass ran. */
 	tagged: number,
 	deleted: number,
+	cleared: number,
 	/**  The user stopped the pass before it read the library; nothing was written and no report exists. */
 	canceled: boolean,
 	failed: string[],
@@ -794,6 +804,7 @@ export type LookupProgress = {
 export type MaintenanceApplyOptions = {
 	retag?: boolean,
 	deleteCopies?: boolean,
+	clearStaleRefs?: boolean,
 };
 
 /**  One maintenance scan: bulk plan dry-run, then row-level health findings, one saved report. */
@@ -1264,6 +1275,7 @@ export type MockCommandHandlers = {
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
+    adoptOrphanFolder: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) => AdoptOrphanFolderDto | Promise<AdoptOrphanFolderDto>,
     dropDuplicateCopy: (args: { release: number; keeperPath: string; dropPath: string }) => null | Promise<null>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     cancelCleanup: () => void | Promise<void>,
@@ -1371,6 +1383,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
+            case "adopt_orphan_folder": return mockCommandHandler(mockHandlers.adoptOrphanFolder, "adopt_orphan_folder", args);
             case "drop_duplicate_copy": return mockCommandHandler(mockHandlers.dropDuplicateCopy, "drop_duplicate_copy", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
