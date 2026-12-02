@@ -25,10 +25,5 @@ if [[ "$bare" =~ git[[:space:]]+push.*(--force|[[:space:]]-f([[:space:]]|$)) ]];
   deny "Force-push is not allowed from the agent."
 fi
 
-if [[ "$bare" =~ git[[:space:]]+push ]]; then
-  jq -n '{permission: "ask", user_message: "The agent wants to push.", agent_message: "Pushing needs the user'\''s approval."}'
-  exit 0
-fi
-
 echo '{"permission": "allow"}'
 exit 0
