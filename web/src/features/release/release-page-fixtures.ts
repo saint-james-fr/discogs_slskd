@@ -54,6 +54,7 @@ export const view: ReleaseView = {
   lastSearch: null,
   activeTransfers: [],
   timeline: [],
+  primary: { kind: "none", label: "" },
   failures: [],
 };
 
@@ -122,6 +123,7 @@ export const plannedView: ReleaseView = {
   ...view,
   candidates: [candidateWithA2()],
   plan: { picks: [a2Pick], leftOut: [], totalBytes: 20_000_000 },
+  primary: { kind: "download", label: "Download 1" },
 };
 
 export const mp3File = (overrides: Partial<SourceFileDto> = {}): SourceFileDto =>
@@ -174,6 +176,7 @@ export const overrideView: ReleaseView = {
     leftOut: [{ position: "A1", why: "no_source" }],
     totalBytes: 40_000_000,
   },
+  primary: { kind: "download", label: "Download 2" },
 };
 
 /** Three gaps, with one peer holding two of them, so a folder selection is not the whole release. */
@@ -185,6 +188,7 @@ export const folderView: ReleaseView = {
     leftOut: [{ position: "A1", why: "no_source" }],
     totalBytes: 40_000_000,
   },
+  primary: { kind: "download", label: "Download 2" },
 };
 
 /** Eight sources, for the transposed matrix's many-sources case. */
@@ -201,6 +205,7 @@ export const manySourcesView: ReleaseView = {
     }),
   ),
   plan: { picks: [a2Pick], leftOut: [], totalBytes: 20_000_000 },
+  primary: { kind: "download", label: "Download 1" },
 };
 
 /**

@@ -40,6 +40,25 @@ pub struct ReleaseView {
     /// Jobs that gave up on this release, newest first, with the track and the reason. Kept after the Jobs monitor is
     /// cleared, so a release never forgets why a track did not arrive.
     pub failures: Vec<JobFailureDto>,
+    /// Hero primary action (download / take anyway / cancel / unskip).
+    pub primary: PrimaryActionDto,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrimaryActionDto {
+    pub kind: PrimaryKindDto,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrimaryKindDto {
+    Download,
+    TakeAnyway,
+    Cancel,
+    Unskip,
+    None,
 }
 
 /// One failed job, as the release page shows it.
@@ -291,6 +310,11 @@ pub async fn get_release<D, S, C>(
         .map(timeline_row_dto)
         .collect();
     let catalog = detail.catalog;
+    let primary = primary_action_dto(domain::primary_action(
+        detail.summary.rollup.status(),
+        detail.summary.rollup,
+        &detail.plan,
+    ));
     Ok(Some(ReleaseView {
         release: release_row(&detail.summary)?,
         genres: catalog.genres,
@@ -331,7 +355,22 @@ pub async fn get_release<D, S, C>(
                 reason: failure.reason.clone(),
             })
             .collect(),
+        primary,
     }))
+}
+
+fn primary_action_dto(action: domain::PrimaryAction) -> PrimaryActionDto {
+    let kind = match action.kind {
+        domain::PrimaryKind::Download => PrimaryKindDto::Download,
+        domain::PrimaryKind::TakeAnyway => PrimaryKindDto::TakeAnyway,
+        domain::PrimaryKind::Cancel => PrimaryKindDto::Cancel,
+        domain::PrimaryKind::Unskip => PrimaryKindDto::Unskip,
+        domain::PrimaryKind::None => PrimaryKindDto::None,
+    };
+    PrimaryActionDto {
+        kind,
+        label: action.label,
+    }
 }
 
 /// Starts hunting: the release search is queued, and its state arrives as notices. A release whose tracks are all

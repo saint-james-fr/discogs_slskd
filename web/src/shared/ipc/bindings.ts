@@ -860,6 +860,13 @@ export type PreferencesDto = {
 	queueWaitMinutes: number,
 };
 
+export type PrimaryActionDto = {
+	kind: PrimaryKindDto,
+	label: string,
+};
+
+export type PrimaryKindDto = "download" | "take-anyway" | "cancel" | "unskip" | "none";
+
 export type QualityTierDto = "wav" | "flac" | "alac" | "mp3_320" | "mp3_low" | "other";
 
 export type ReleaseRow = {
@@ -903,6 +910,8 @@ export type ReleaseView = {
 	 *  cleared, so a release never forgets why a track did not arrive.
 	 */
 	failures: JobFailureDto[],
+	/**  Hero primary action (download / take anyway / cancel / unskip). */
+	primary: PrimaryActionDto,
 };
 
 /**  What a repair rewrote, split by the part a user sees: the rows fixed and the labels that changed. */

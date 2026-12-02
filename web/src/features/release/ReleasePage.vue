@@ -142,14 +142,7 @@ const belowFloorCount = computed(
 );
 
 const primary = computed(() =>
-  view.value
-    ? primaryAction({
-        release: view.value.release,
-        tracks: view.value.tracks,
-        plan: view.value.plan,
-        activeTransfers: view.value.activeTransfers,
-      })
-    : { kind: "none" as const, label: "" },
+  view.value ? primaryAction(view.value) : { kind: "none" as const, label: "" },
 );
 
 const primaryIcon = computed<IconName>(() => {
