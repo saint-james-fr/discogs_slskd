@@ -12,10 +12,18 @@ log="$(mktemp)"
 trap 'rm -f "$changed" "$log"' EXIT
 
 if [[ "$mode" == "changed" ]]; then
-  {
-    git diff --name-only HEAD -- .
-    git ls-files --others --exclude-standard -- .
-  } | sort -u >"$changed"
+  if [[ "${GITHUB_EVENT_NAME:-}" == "pull_request" && -n "${GITHUB_BASE_REF:-}" ]]; then
+    git fetch --no-tags origin "${GITHUB_BASE_REF}"
+    {
+      git diff --name-only "origin/${GITHUB_BASE_REF}"...HEAD -- .
+      git ls-files --others --exclude-standard -- .
+    } | sort -u >"$changed"
+  else
+    {
+      git diff --name-only HEAD -- .
+      git ls-files --others --exclude-standard -- .
+    } | sort -u >"$changed"
+  fi
 fi
 
 rust=false
@@ -27,6 +35,16 @@ else
   rust=true
   web=true
 fi
+
+case "${DSS_CHECK_SIDE:-all}" in
+rust) web=false ;;
+web) rust=false ;;
+all) ;;
+*)
+  echo "DSS_CHECK_SIDE must be all, rust, or web" >&2
+  exit 2
+  ;;
+esac
 
 failed=0
 

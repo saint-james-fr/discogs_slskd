@@ -1,7 +1,25 @@
 #!/usr/bin/env bash
-# GitHub Actions gate: everything short of Docker contract and release-only benches (see check.yml jobs).
+# GitHub Actions gate (see check.yml). PRs: check-changed per side; push develop: full check + corpus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-just check
-scripts/check-corpus.sh
-cargo deny --log-level error check advisories
+
+side="${1:-}"
+if [[ -z "$side" ]]; then
+  echo "usage: check-ci.sh rust|web" >&2
+  exit 2
+fi
+
+if [[ "${GITHUB_EVENT_NAME:-}" == "push" ]]; then
+  export DSS_CHECK_SIDE="$side"
+  scripts/check.sh all
+  if [[ "$side" == "rust" ]]; then
+    scripts/check-corpus.sh
+    cargo deny --log-level error check advisories
+  fi
+else
+  export DSS_CHECK_SIDE="$side"
+  scripts/check.sh changed
+  if [[ "$side" == "rust" ]]; then
+    cargo deny --log-level error check advisories
+  fi
+fi

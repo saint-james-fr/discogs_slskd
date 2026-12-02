@@ -1,30 +1,37 @@
 # CI and the issue workflow
 
-PRs run **Check** (two jobs). Issues: [triage-labels](triage-labels.md), [issue-tracker](issue-tracker.md).
+PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage-labels](triage-labels.md), [issue-tracker](issue-tracker.md).
 
 ## Check workflow (`/.github/workflows/check.yml`)
 
 | Job | Runs | Local mirror |
 |-----|------|----------------|
-| **gate** | `scripts/check-ci.sh` | `just check` + `scripts/check-corpus.sh` + `cargo deny check advisories` |
+| **gate (rust)** | `scripts/check-ci.sh rust` | PR: `just check-changed` (Rust half); push **develop**: `just check` Rust + `scripts/check-corpus.sh` + advisories |
+| **gate (web)** | `scripts/check-ci.sh web` | PR: `just check-changed` (web half); push **develop**: `just check` web half |
 | **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
 
-**gate** = full `just check` (fmt, clippy, nextest workspace, web, bindings, deny offline, …) **plus** corpus/fixture ratchet **plus** dependency advisories.
+**PRs** use `scripts/check.sh changed` with diff vs the PR base (`origin/$GITHUB_BASE_REF...HEAD`). **Corpus** and the full workspace **nextest/clippy** matrix run only on **push to `develop`**, not on every PR.
 
 Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.yml` schedule.
 
 ## Agent habits
 
 - Iterate: `just check-changed`
-- Before push: match CI → `bash scripts/check-ci.sh` (or gate steps individually)
-- `gh pr checks` must show **gate** + **slskd contract** green
+- Before push to **develop**: `just check` + `scripts/check-corpus.sh` (matches post-merge gate)
+- `gh pr checks` must show **gate (rust)**, **gate (web)**, and **slskd contract** green
+
+## Branch protection
+
+Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). When available, require **both** `gate (rust)` and `gate (web)` plus **slskd contract**.
 
 ## Not on every PR
 
 | What | When |
 |------|------|
+| Corpus ratchet | Push to **develop** (`gate (rust)` job) |
+| Full workspace `just check` | Push to **develop** |
 | Release perf benches | `just verify-release` |
 | `smoke-image` | deploy / manual |
 | macOS Tauri bundle | release day |
 
-Setup: `scripts/ci-setup.sh`, `rust-toolchain.toml`, `.nvmrc`, `web/yarn.lock`.
+Setup: `scripts/ci-setup.sh`, `rust-toolchain.toml`, `.nvmrc`, `web/yarn.lock`. `cargo-machete` 0.9.1 is cached in Actions.
