@@ -33,8 +33,18 @@ pub struct MaintenanceDto {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MaintenanceReportWrite<'a> {
+    /// Set when the scan was release-scoped; the hub hydrates only full-library reports.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope_release: Option<u32>,
     health: &'a HealthDto,
     plan: &'a dss_core::library::report::RunReport,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenanceReportScope {
+    #[serde(default)]
+    scope_release: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -186,13 +196,27 @@ pub async fn load_library_maintenance<D, S, C>(
 
 async fn latest_maintenance_json<D, S, C>(app: &Api<D, S, C>) -> Result<PathBuf, CommandError> {
     let reports = crate::report::list_library_reports(app).await?;
-    let latest = reports
+    let mut found_scoped = None::<PathBuf>;
+    for report in reports
         .into_iter()
-        .find(|report| report.kind == "maintenance")
-        .ok_or(CommandError::Invalid {
-            message: "no maintenance report on disk yet".into(),
-        })?;
-    Ok(PathBuf::from(latest.json))
+        .filter(|report| report.kind == "maintenance")
+    {
+        let path = PathBuf::from(&report.json);
+        let text =
+            tokio::fs::read_to_string(&path)
+                .await
+                .map_err(|error| CommandError::Internal {
+                    message: format!("reading {}: {error}", path.display()),
+                })?;
+        let scope: MaintenanceReportScope = serde_json::from_str(&text).unwrap_or_default();
+        if scope.scope_release.is_none() {
+            return Ok(path);
+        }
+        found_scoped.get_or_insert(path);
+    }
+    found_scoped.ok_or(CommandError::Invalid {
+        message: "no maintenance report on disk yet".into(),
+    })
 }
 
 fn maintenance_markdown_path(json: &Path) -> PathBuf {
@@ -249,6 +273,7 @@ pub async fn library_maintenance<D, S, C>(
     let at = app.clock().now().0;
     let markdown = planned.to_markdown();
     let json = serde_json::to_string_pretty(&MaintenanceReportWrite {
+        scope_release: release,
         health: &health,
         plan: &planned,
     })
@@ -373,6 +398,15 @@ pub async fn apply_library_maintenance<D, S, C>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maintenance_scope_reads_release_field() {
+        let scoped: MaintenanceReportScope =
+            serde_json::from_str(r#"{"scopeRelease":3}"#).expect("scoped");
+        assert_eq!(scoped.scope_release, Some(3));
+        let full: MaintenanceReportScope = serde_json::from_str("{}").expect("empty");
+        assert!(full.scope_release.is_none());
+    }
 
     #[test]
     fn apply_options_default_to_enabled() {
