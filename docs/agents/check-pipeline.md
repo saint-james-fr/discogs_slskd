@@ -42,7 +42,6 @@ Then `just check-changed` again. Do **not** share `target/` across different che
 | Hook | Effect |
 |------|--------|
 | `afterFileEdit` → `format.sh` | rustfmt / prettier on the edited file |
-| `beforeShellExecution` → `guard.sh` | Blocks live app data, port 3847, force-push |
 | `stop` → `check-changed.sh` | Red `just check-changed` → follow-up message to fix before finishing |
 
 No git pre-commit hook in repo — humans and agents opt in via `just check` / `check-changed`.

@@ -7,13 +7,6 @@
         "timeout": 30
       }
     ],
-    "beforeShellExecution": [
-      {
-        "command": "bash .cursor/hooks/guard.sh",
-        "timeout": 10,
-        "failClosed": true
-      }
-    ],
     "stop": [
       {
         "command": "bash .cursor/hooks/check-changed.sh",
