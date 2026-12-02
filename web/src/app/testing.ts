@@ -198,6 +198,32 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     deleteUntracked: () => null,
     renameTrack: () => "",
     writeTrackTags: () => null,
+    loadLibraryMaintenance: () => ({
+      health: {
+        summary: {
+          filed: 0,
+          agree: 0,
+          nameWrong: 0,
+          titleWrong: 0,
+          tagWrong: 0,
+          noTitleTag: 0,
+          disagree: 0,
+          missingFile: 0,
+          unreadable: 0,
+        },
+        rows: [],
+        missingOnDisk: [],
+        untracked: [],
+        extraCopies: [],
+        duplicates: [],
+        deleteLogPath: "/tmp/library-deletes.tsv",
+      },
+      tagChanges: 0,
+      deletions: 0,
+      reportPath: "/tmp/maintenance.md",
+      jsonPath: "/tmp/maintenance.json",
+      canceled: false,
+    }),
     libraryMaintenance: () => ({
       health: {
         summary: {

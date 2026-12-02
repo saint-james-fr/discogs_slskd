@@ -63,6 +63,28 @@ const openLane = async (name: string | RegExp) => {
   await userEvent.click(await screen.findByRole("link", { name }));
 };
 
+it("hydrates from the latest maintenance report without scanning", async () => {
+  const loadLibraryMaintenance = vi.fn(() => maintenance());
+  const libraryMaintenance = vi.fn(() => maintenance());
+  const listLibraryReports = vi.fn(() => [
+    {
+      id: "maintenance-1",
+      kind: "maintenance",
+      at: 1,
+      markdown: "/data/maintenance.md",
+      json: "/data/maintenance.json",
+      markdownBytes: 10,
+      jsonBytes: 10,
+    },
+  ]);
+  mockApp({ getSettings: () => onboarded, loadLibraryMaintenance, libraryMaintenance, listLibraryReports });
+  await renderApp("/library/maintenance");
+
+  await openLane(/Names & tags/);
+  expect(loadLibraryMaintenance).toHaveBeenCalledWith({ jsonPath: "/data/maintenance.json" });
+  expect(libraryMaintenance).not.toHaveBeenCalled();
+});
+
 it("scans, then renames a name and writes a tag", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
   const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
