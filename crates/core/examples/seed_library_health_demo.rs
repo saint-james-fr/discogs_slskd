@@ -52,14 +52,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("usage: seed_library_health_demo <data_dir> <library_dir>")?,
     );
     let album = library.join("Broadcast - Tender Buttons");
-    let paper_girl = album.join("Old Name.flac");
+    let gu = library.join("GU EP - Glenn Underground");
+    let paper_girl = album.join("01. Paper Girl.flac");
     let microscopic = album.join("Microscopic.flac");
-    let duplicate = album.join("Paper Girl (2).flac");
+    let duplicate = album.join("1. Broadcast - Paper Girl.flac");
     let orphan = album.join("03 Three.flac");
     let extra = album.join("extra.flac");
+    let bonus = album.join("99 Bonus Rip.flac");
+    let spare = album.join("Spare Take.flac");
+    let gu_rip = gu.join("01 Rip.flac");
 
-    for path in [&paper_girl, &microscopic, &duplicate, &orphan, &extra] {
+    for path in [
+        &paper_girl,
+        &microscopic,
+        &duplicate,
+        &orphan,
+        &extra,
+        &bonus,
+        &spare,
+        &gu_rip,
+    ] {
         audio(path, 3)?;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "demo seeds junk cover art on disk"
+    )]
+    {
+        std::fs::write(album.join("cover.jpg"), b"demo-cover")?;
     }
 
     let catalog = Catalog {
@@ -70,7 +90,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tags = |title: &str, position: &str| {
         patch_for_track(&catalog.artist, &catalog.title, &catalog, position, title)
     };
-    FileTagWriter.apply(&paper_girl, &tags("Paper Girl", "A1"))?;
+    FileTagWriter.apply(
+        &paper_girl,
+        &patch_for_track(&catalog.artist, &catalog.title, &catalog, "A1", "Wrong Tag"),
+    )?;
     FileTagWriter.apply(
         &microscopic,
         &patch_for_track(&catalog.artist, &catalog.title, &catalog, "A2", "Wrong Tag"),
@@ -89,7 +112,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filed("A4", FileId(3))
         .build()?;
 
-    let paths = [("A1", paper_girl), ("A2", microscopic), ("A4", duplicate)];
+    let ghost = album.join("Ghost.flac");
+    let paths = [("A1", paper_girl.clone()), ("A2", ghost), ("A4", duplicate)];
     for track in &mut release.tracks {
         let TrackOutcome::Filed { path, .. } = &mut track.outcome else {
             continue;
@@ -108,8 +132,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     report(&format!("Seeded release 1 in {}", store.display()));
     report(&format!("Library files under {}", album.display()));
+    report(&format!(
+        "Orphan album folder (no filed tracks): {}",
+        gu.display()
+    ));
     report(
-        "Try: Scan the library on Library → Health — expect name wrong, tag wrong, a rescue row, untracked, duplicates.",
+        "Scan Maintenance: broken (A2 ghost path), rescue (A3), tag wrong (Microscopic untracked), untracked+extra, orphans (GU), dupes (A1/A4 credited), bulk plan.",
     );
     Ok(())
 }
