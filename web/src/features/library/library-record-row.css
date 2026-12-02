@@ -49,16 +49,15 @@
   justify-content: center;
 }
 
+/* Grid cell only — UiCover owns radius and placeholder tone (same as Collection). */
 .library-row-cover {
   display: flex;
   align-items: center;
   justify-content: center;
   width: var(--cover-size);
   height: var(--cover-size);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel-2);
+  min-width: 0;
   color: var(--color-fg-3);
-  overflow: hidden;
 }
 
 .rec {
