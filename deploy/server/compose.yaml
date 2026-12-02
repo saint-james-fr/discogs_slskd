@@ -19,9 +19,8 @@
 #   DSS_DOWNLOADS_DIR     /downloads   finished downloads, shared with slskd
 #   DSS_INCOMPLETE_DIR    /incomplete  slskd's partial files, shared with slskd
 #
-# Loopback only: the daemon is reached by nginx and `tailscale serve` on
-# 127.0.0.1:${DSS_PORT}. slskd publishes no host port at all: no web UI, and no inbound
-# peer port (passive mode).
+# Loopback only for the daemon: nginx and `tailscale serve` on 127.0.0.1:${DSS_PORT}.
+# slskd publishes TCP 50300 for Soulseek inbound (forward that on the router).
 name: soulseekd
 
 services:
@@ -82,8 +81,10 @@ services:
       - ${DSS_SLSKD_STATE_DIR:?set DSS_SLSKD_STATE_DIR in .env}:/app
       - ${DSS_DOWNLOADS_DIR:?set DSS_DOWNLOADS_DIR in .env}:/downloads
       - ${DSS_INCOMPLETE_DIR:?set DSS_INCOMPLETE_DIR in .env}:/incomplete
-    # No ports: the web UI is compose-internal (the daemon is its only client), and the
-    # Soulseek listen port is never published.
+    ports:
+      # Soulseek inbound. Publish on the host; forward TCP 50300 on the router to this machine.
+      # The web UI stays compose-internal (daemon only).
+      - "50300:50300"
     logging:
       driver: json-file
       options:

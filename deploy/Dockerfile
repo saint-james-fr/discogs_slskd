@@ -41,7 +41,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 darksoulseek \
     && useradd --uid 1000 --gid 1000 --home-dir /data --shell /usr/sbin/nologin darksoulseek \
