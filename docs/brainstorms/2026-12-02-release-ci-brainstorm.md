@@ -61,15 +61,15 @@ Alternatives rejected for v1: tag-only macOS (too narrow); CI-run Versio bump (t
 
 ## Open questions
 
-1. **Signing:** unsigned build artifacts in CI until Apple/Windows secrets exist?
-2. **Daemon image:** same release workflow or stay manual `deploy/`?
-3. **Bump workflow:** patch/minor/major input vs freeform `VERSION` string?
+1. **Bump workflow:** patch/minor/major input vs freeform `VERSION` string?
 
 ## Resolved (session)
 
 - PR CI files written locally; protection via GitHub UI.
 - Build ref = **`main`**.
 - Trunk = **`develop`**; bump after successful merge; then manual build.
+- **Signing:** unsigned artifacts in CI v1.
+- **Daemon:** extra job in same manual release workflow as desktop matrix.
 
 ## Next
 
