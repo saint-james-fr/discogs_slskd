@@ -8,7 +8,7 @@
  * Dev-only. It is a separate HTML entry (`audit.html`) that the bundler never includes in the app, because nothing in
  * `main.ts` imports it.
  *
- * Usage: `just dev-audit` → http://127.0.0.1:5273/audit.html#/library, /settings, /release/7, …
+ * Usage: `cd web && yarn dev` → http://127.0.0.1:5273/audit.html#/library, /settings, /release/7, …
  */
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { createApp } from "vue";

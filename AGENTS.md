@@ -17,14 +17,11 @@ just test <filter>  # fastest: one test or a group (Rust + web), while iterating
 just scenario <n>   # one World scenario with its release timeline
 just corpus         # the real-data corpus: matcher ground truth, filed ratchet, generated journey matrices
 just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
-just scratch        # isolated app with fakes and its own data dir (from M0-U7)
-                    # peer control: curl 127.0.0.1:5279 (peers, engine state, held searches; debug only)
+just scratch        # desktop Tauri app: temp data dir + fake slskd/Discogs (never the live install); peer control :5279
 just dev-desktop [flags]  # the app, on a store and folders of its own: .dev/desktop, seeded from the live store on first run
 just dev-web     [flags]  # the browser build on 127.0.0.1:5180 with reload (Vite HMR, daemon restarts on Rust changes),
                           # .dev/web, slskd in Docker on 5030
-just dev-audit          # Vite mock-IPC UI harness — http://127.0.0.1:5273/audit.html#/<route> (no daemon)
-just dev-health-demo    # isolated maintenance library fixture (see docs/agents/verify-ui.md)
-just dev-reset   [mode]   # wipe .dev (all, or one mode's); the next run seeds from the live store again
+just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev-* run recreates from your live store once
                           # agents default to --scratch-db and --scratch-library (or `just scratch`); --real-db /
                           # --real-library only when the user asks. Also: --fresh-db, --assets, --dry-run. An unstated
                           # axis follows the store. Dev badges the store and library; orange = live paths.

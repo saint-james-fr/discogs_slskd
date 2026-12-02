@@ -8,7 +8,7 @@ Source brainstorm: [2026-11-17-tooling-and-agent-harness-brainstorm.md](../brain
 | Cursor `format.sh`, `guard.sh`, `stop` → `check-changed` | **Shipped** |
 | Scoped `.cursor/rules`, `AGENTS.md` | **Shipped** |
 | `just scratch`, peer control `:5279` | **Shipped** |
-| UI **audit** harness (`just dev-audit`) | **Shipped** — see [verify-ui.md](verify-ui.md) |
+| UI **audit** harness (`web/audit.html` + `yarn dev`) | **Shipped** — see [verify-ui.md](verify-ui.md) |
 | Git pre-commit / `check-staged` | **Removed** (too slow for default local flow) |
 | CI (GitHub Actions) | **Shipped** — `.github/workflows/`, see [ci.md](ci.md) |
 | `debug-bridge` (browser ↔ full IPC without daemon) | **Not built** — use audit mock or `just dev-web` |

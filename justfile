@@ -30,12 +30,6 @@ dev-desktop *args:
 dev-web *args:
     scripts/dev.sh web {{ args }}
 
-dev-health-demo:
-    scripts/dev-library-health-demo.sh
-
-dev-audit:
-    cd web && exec node_modules/.bin/vite --port 5273 --strictPort
-
 dev-reset mode="all":
     scripts/dev.sh reset {{ mode }}
 
