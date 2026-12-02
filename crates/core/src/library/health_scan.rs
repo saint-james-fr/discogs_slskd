@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domain::ReleaseId;
 
@@ -14,7 +14,8 @@ use super::fs::StdLibraryFs;
 use super::report::MissingButPresent;
 use super::report::missing_but_present;
 use super::tools::{
-    Duplicates, ExtraCopyFolder, FiledTrack, album_folder, duplicates, scan_folder,
+    Duplicates, ExtraCopyFolder, FiledTrack, OrphanFolder, album_folder, duplicates,
+    orphan_folders, scan_folder,
 };
 
 pub type HealthScanParts = (
@@ -23,12 +24,14 @@ pub type HealthScanParts = (
     Vec<(ReleaseId, PathBuf, PathBuf)>,
     Vec<(ReleaseId, ExtraCopyFolder)>,
     Vec<Duplicates>,
+    Vec<OrphanFolder>,
 );
 
 /// Audit every filed track, then scan each album folder for untracked files, extra copies, and duplicates.
 pub fn health_scan_parts<S: BuildHasher>(
     tracks: &[FiledTrack],
     missing: &HashMap<ReleaseId, Vec<(String, String)>, S>,
+    library_root: Option<&Path>,
 ) -> HealthScanParts {
     let report = audit_from_disk(tracks);
     let duplicate_groups = duplicates(tracks);
@@ -39,6 +42,7 @@ pub fn health_scan_parts<S: BuildHasher>(
             .or_default()
             .push(track);
     }
+    let known_folders: HashSet<PathBuf> = by_folder.keys().cloned().collect();
     let mut missing_on_disk = Vec::new();
     let mut untracked = Vec::new();
     let mut extra_copies = Vec::new();
@@ -67,11 +71,15 @@ pub fn health_scan_parts<S: BuildHasher>(
             extra_copies.push((release, extra));
         }
     }
+    let orphans = library_root
+        .map(|root| orphan_folders(&StdLibraryFs, root, &known_folders))
+        .unwrap_or_default();
     (
         report,
         missing_on_disk,
         untracked,
         extra_copies,
         duplicate_groups,
+        orphans,
     )
 }

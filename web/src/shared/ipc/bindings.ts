@@ -587,8 +587,16 @@ export type HealthDto = {
 	extraCopies: ExtraCopyDto[],
 	/**  Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call. */
 	duplicates: DuplicateDto[],
+	/**  Album folders with audio on disk but no filed track in that folder. */
+	orphanFolders: OrphanFolderDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
 	deleteLogPath: string,
+};
+
+/**  Album folders with audio on disk but no filed track in that folder. */
+export type OrphanFolderDto = {
+	folder: string,
+	paths: string[],
 };
 
 /**  One file the three-way audit could not call `agree`. */

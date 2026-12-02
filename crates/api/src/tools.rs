@@ -36,9 +36,23 @@ pub struct DuplicateDto {
     pub credited_variant: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OrphanFolderDto {
+    pub folder: String,
+    pub paths: Vec<String>,
+}
+
 pub(crate) fn health_dto(
     delete_log_path: String,
-    (report, missing_on_disk, untracked, extra_copies, duplicate_groups): HealthScanParts,
+    (
+        report,
+        missing_on_disk,
+        untracked,
+        extra_copies,
+        duplicate_groups,
+        orphan_folders,
+    ): HealthScanParts,
 ) -> HealthDto {
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
     HealthDto {
@@ -103,6 +117,17 @@ pub(crate) fn health_dto(
                 release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
                 copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
                 credited_variant: group.credited_variant,
+            })
+            .collect(),
+        orphan_folders: orphan_folders
+            .into_iter()
+            .map(|folder| OrphanFolderDto {
+                folder: folder.folder.to_string_lossy().into_owned(),
+                paths: folder
+                    .paths
+                    .into_iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
             })
             .collect(),
         delete_log_path,
@@ -486,6 +511,9 @@ pub struct HealthDto {
     pub extra_copies: Vec<ExtraCopyDto>,
     /// Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call.
     pub duplicates: Vec<DuplicateDto>,
+    /// Album folders with audio on disk but no filed track in that folder.
+    #[serde(default)]
+    pub orphan_folders: Vec<OrphanFolderDto>,
     /// Where deletions are logged, so another app (Rekordbox) can drop the same paths.
     pub delete_log_path: String,
 }

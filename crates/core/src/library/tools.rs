@@ -350,6 +350,13 @@ pub struct CopyCandidate {
     pub why: CopyReason,
 }
 
+/// A release folder on disk that holds audio but has no filed track in the store (skipped import, legacy rip, …).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OrphanFolder {
+    pub folder: PathBuf,
+    pub paths: Vec<PathBuf>,
+}
+
 /// A folder holding noticeably more files than the release's index knows about: the signature of the whole album
 /// sitting there twice under two naming conventions. Reported, never acted on by name — the names do not pair.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -459,6 +466,45 @@ pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> 
         }
     }
     scan
+}
+
+/// Top-level library folders that hold audio but no filed track points into them.
+#[must_use]
+pub fn orphan_folders(
+    fs: &dyn LibraryFs,
+    library: &Path,
+    known_folders: &std::collections::HashSet<PathBuf>,
+) -> Vec<OrphanFolder> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "library root listing has no LibraryFs hook yet"
+    )]
+    let Ok(entries) = std::fs::read_dir(library) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let folder = entry.path();
+        if known_folders.contains(&folder) {
+            continue;
+        }
+        let Ok(files) = fs.file_names_in(&folder) else {
+            continue;
+        };
+        let paths: Vec<PathBuf> = files
+            .iter()
+            .filter(|file| is_library_audio_name(file))
+            .map(|file| folder.join(file))
+            .collect();
+        if paths.is_empty() {
+            continue;
+        }
+        out.push(OrphanFolder { folder, paths });
+    }
+    out
 }
 
 fn track_name(path: &Path) -> &str {

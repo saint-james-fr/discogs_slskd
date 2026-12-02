@@ -176,6 +176,7 @@ export const useMaintenancePage = () => {
     broken: brokenRows.value.length,
     missing: missingOnDisk.value.length,
     untracked: untracked.value.length,
+    orphans: view.value?.orphanFolders.length ?? 0,
     extra: view.value?.extraCopies.length ?? 0,
     dupes: view.value?.duplicates.length ?? 0,
     plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0),

@@ -148,6 +148,17 @@ const emit = defineEmits<{
     </ul>
   </template>
 
+  <template v-if="lane === 'orphans' && page.view.value">
+    <h2 id="orphans-title">Album folders with no filed tracks</h2>
+    <p class="note">Skipped or legacy rips on disk; the store never filed a track in these folders.</p>
+    <ul class="rows" aria-labelledby="orphans-title">
+      <li v-for="folder in page.view.value.orphanFolders" :key="folder.folder">
+        <span class="file">{{ folder.folder }}</span>
+        <span class="note">{{ page.files(folder.paths.length) }}</span>
+      </li>
+    </ul>
+  </template>
+
   <template v-if="lane === 'extra' && page.view.value">
     <h2 id="extra-title">Folders holding more than the index knows</h2>
     <ul class="rows" aria-labelledby="extra-title">

@@ -170,6 +170,7 @@ fn canceled_dto(delete_log_path: String) -> MaintenanceDto {
             untracked: Vec::new(),
             extra_copies: Vec::new(),
             duplicates: Vec::new(),
+            orphan_folders: Vec::new(),
             delete_log_path,
         },
         tag_changes: 0,
@@ -232,10 +233,17 @@ pub async fn library_maintenance<D, S, C>(
 ) -> Result<MaintenanceDto, CommandError> {
     let delete_log = delete_log_path(&app.paths).to_string_lossy().into_owned();
     let (tracks, missing) = filed_for_scope(app, release).await?;
+    let library_root = app
+        .read(dss_core::settings::current_settings)
+        .await?
+        .folders
+        .as_ref()
+        .map(|folders| PathBuf::from(&folders.library));
     let canceled = app.start_cleanup();
     let result = tokio::task::spawn_blocking({
         let canceled = Arc::clone(&canceled);
         let delete_log = delete_log.clone();
+        let library_root = library_root.clone();
         move || {
             let planned = dss_core::library::report::build_report_from_disk(
                 &StdLibraryFs,
@@ -247,7 +255,11 @@ pub async fn library_maintenance<D, S, C>(
                 return None;
             }
             let planned = planned.unwrap_or_default();
-            let health = health_dto(delete_log, health_scan_parts(&tracks, &missing));
+            let library_root = library_root.clone();
+            let health = health_dto(
+                delete_log,
+                health_scan_parts(&tracks, &missing, library_root.as_deref()),
+            );
             Some((health, planned))
         }
     })

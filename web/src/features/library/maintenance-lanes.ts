@@ -11,7 +11,16 @@ const queryString = (routeQuery: LocationQuery, key: string): string | undefined
   return text ?? undefined;
 };
 
-const MAINTENANCE_LANES = ["names", "broken", "missing", "untracked", "extra", "dupes", "plan"] as const;
+const MAINTENANCE_LANES = [
+  "names",
+  "broken",
+  "missing",
+  "untracked",
+  "orphans",
+  "extra",
+  "dupes",
+  "plan",
+] as const;
 export type MaintenanceLane = (typeof MAINTENANCE_LANES)[number];
 
 export type MaintenanceTabItem = Omit<TabItem, "key"> & { readonly key: MaintenanceLane };
@@ -21,6 +30,7 @@ const LANE_LABELS: Record<MaintenanceLane, string> = {
   broken: "Broken files",
   missing: "Rescue missing",
   untracked: "Untracked",
+  orphans: "Orphan folders",
   extra: "Extra in folder",
   dupes: "Duplicates",
   plan: "Bulk plan",
