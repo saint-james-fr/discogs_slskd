@@ -162,7 +162,7 @@ const emit = defineEmits<{
     <h2 id="orphans-title">Album folders with no filed tracks</h2>
     <p class="note">Skipped or legacy rips on disk; the store never filed a track in these folders.</p>
     <ul class="rows" aria-labelledby="orphans-title">
-      <li v-for="folder in page.view.value.orphanFolders" :key="folder.folder">
+      <li v-for="folder in page.view.value.orphanFolders ?? []" :key="folder.folder">
         <span class="file">{{ folder.folder }}</span>
         <span class="note">{{ page.files(folder.paths.length) }}</span>
       </li>
@@ -180,8 +180,8 @@ const emit = defineEmits<{
         <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)"
           >Check tracklist</UiButton
         >
-        <ul v-if="row.untrackedPaths.length > 0" class="nested">
-          <li v-for="path in row.untrackedPaths" :key="path">
+        <ul v-if="(row.untrackedPaths?.length ?? 0) > 0" class="nested">
+          <li v-for="path in row.untrackedPaths ?? []" :key="path">
             <span class="file">{{ path }}</span>
             <UiButton
               v-if="page.missingForPath(path)"

@@ -146,7 +146,7 @@ export const commands = {
 	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
 	loadLibraryMaintenance: (jsonPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("load_library_maintenance", { jsonPath }, options),
 	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
-	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptionsDto, invokeOptions?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath, options }, invokeOptions),
+	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptions, _options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath, options }, _options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
@@ -483,7 +483,7 @@ export type DuplicateDto = {
 	 *  than because the library key is literally the same. The page says so, because it is the weaker claim.
 	 */
 	creditedVariant: boolean,
-	copyPaths: DuplicateCopyDto[],
+	copyPaths?: DuplicateCopyDto[],
 };
 
 export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
@@ -495,12 +495,6 @@ export type EngineStatusDto = {
 	detail: string,
 	/**  The Soulseek port peers connect to, which the user forwards on their router. */
 	listenPort: number,
-};
-
-/**  Which bulk actions from a saved report may run. */
-export type MaintenanceApplyOptionsDto = {
-	retag: boolean,
-	deleteCopies: boolean,
 };
 
 /**  What a dry run or an apply did, so the page can say it without opening the report. */
@@ -546,7 +540,7 @@ export type ExtraCopyDto = {
 	indexed: number,
 	onDisk: number,
 	untracked: number,
-	untrackedPaths: string[],
+	untrackedPaths?: string[],
 };
 
 /**  Counts per value, each under every filter but its own. */
@@ -606,15 +600,9 @@ export type HealthDto = {
 	/**  Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call. */
 	duplicates: DuplicateDto[],
 	/**  Album folders with audio on disk but no filed track in that folder. */
-	orphanFolders: OrphanFolderDto[],
+	orphanFolders?: OrphanFolderDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
 	deleteLogPath: string,
-};
-
-/**  Album folders with audio on disk but no filed track in that folder. */
-export type OrphanFolderDto = {
-	folder: string,
-	paths: string[],
 };
 
 /**  One file the three-way audit could not call `agree`. */
@@ -801,6 +789,12 @@ export type LookupProgress = {
 	files: number,
 };
 
+/**  Which bulk actions from a saved report may run. */
+export type MaintenanceApplyOptions = {
+	retag?: boolean,
+	deleteCopies?: boolean,
+};
+
 /**  One maintenance scan: bulk plan dry-run, then row-level health findings, one saved report. */
 export type MaintenanceDto = {
 	health: HealthDto,
@@ -868,6 +862,11 @@ library_disk?: boolean } |
  *  this only moves the router, which is the one thing a menu item can meaningfully ask for.
  */
 { kind: "show_page"; page: string } | { kind: "invalidate_all" };
+
+export type OrphanFolderDto = {
+	folder: string,
+	paths: string[],
+};
 
 /**  One palette row. The `kind` tag is how the overlay tells a release from a track without a second field. */
 export type PaletteHitDto = { kind: "release"; release: number; artist: string; title: string; status: string } | { kind: "track"; release: number; artist: string; title: string; position: string; track: string };
@@ -1257,7 +1256,7 @@ export type MockCommandHandlers = {
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
-    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptionsDto }) => EnrichReportDto | Promise<EnrichReportDto>,
+    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => EnrichReportDto | Promise<EnrichReportDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,

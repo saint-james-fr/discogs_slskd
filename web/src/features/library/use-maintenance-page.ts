@@ -11,7 +11,7 @@ import {
   type DuplicateDto,
   type HealthDto,
   type HealthRowDto,
-  type MaintenanceApplyOptionsDto,
+  type MaintenanceApplyOptions,
   type MaintenanceDto,
   type ReportFileDto,
 } from "@/shared/ipc";
@@ -155,7 +155,7 @@ export const useMaintenancePage = () => {
     (view.value?.duplicates ?? [])
       .map((group) => ({
         ...group,
-        copyPaths: group.copyPaths.filter((copy) => !droppedDupes.value.includes(copy.path)),
+        copyPaths: (group.copyPaths ?? []).filter((copy) => !droppedDupes.value.includes(copy.path)),
       }))
       .filter((group) => group.copyPaths.length > 1),
   );
@@ -205,7 +205,7 @@ export const useMaintenancePage = () => {
     broken: brokenRows.value.length,
     missing: missingOnDisk.value.length,
     untracked: untracked.value.length,
-    orphans: view.value?.orphanFolders.length ?? 0,
+    orphans: view.value?.orphanFolders?.length ?? 0,
     extra: view.value?.extraCopies.length ?? 0,
     dupes: duplicateGroups.value.length,
     plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0),
@@ -503,7 +503,7 @@ export const useMaintenancePage = () => {
       commands.applyLibraryMaintenance(jsonPath, {
         retag: applyRetag.value,
         deleteCopies: applyDelete.value,
-      } satisfies MaintenanceApplyOptionsDto),
+      } satisfies MaintenanceApplyOptions),
     onSettled: () => {
       applyStopping.value = false;
     },
