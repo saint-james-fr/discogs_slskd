@@ -33,6 +33,52 @@ async fn reports_dir(paths: &Paths) -> Result<PathBuf, CommandError> {
     Ok(dir)
 }
 
+/// Accepts only `maintenance-<ms>.json` under the data reports directory.
+pub(crate) async fn resolve_maintenance_json_path<D, S, C>(
+    api: &Api<D, S, C>,
+    json_path: &str,
+) -> Result<PathBuf, CommandError> {
+    let dir = reports_dir(&api.paths).await?;
+    let given = PathBuf::from(json_path);
+    let file_name =
+        given
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(CommandError::Invalid {
+                message: "maintenance report path has no file name".into(),
+            })?;
+    let Some(("maintenance", _)) = report_id(Path::new(file_name), "json") else {
+        return Err(CommandError::Invalid {
+            message: "that path is not a maintenance report".into(),
+        });
+    };
+    let resolved = dir.join(file_name);
+    if !tokio::fs::try_exists(&resolved).await.unwrap_or(false) {
+        return Err(CommandError::Invalid {
+            message: "that maintenance report is not on disk".into(),
+        });
+    }
+    if given.is_absolute() {
+        let abs_resolved = resolved
+            .canonicalize()
+            .map_err(|error| CommandError::Internal {
+                message: format!("resolving {}: {error}", resolved.display()),
+            })?;
+        let abs_given = given
+            .canonicalize()
+            .map_err(|error| CommandError::Internal {
+                message: format!("resolving {}: {error}", given.display()),
+            })?;
+        if abs_resolved != abs_given {
+            return Err(CommandError::Invalid {
+                message: "maintenance apply only accepts reports under the data folder".into(),
+            });
+        }
+        return Ok(abs_resolved);
+    }
+    Ok(resolved)
+}
+
 /// `(kind, at)` from `<kind>-<ms>.<ext>`. Anything else in the folder is not ours, and is ignored.
 fn report_id<'a>(path: &'a Path, extension: &str) -> Option<(&'a str, i64)> {
     if path.extension()?.to_str()? != extension {

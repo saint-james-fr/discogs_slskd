@@ -261,6 +261,22 @@ impl App {
         if !drop.starts_with(&folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
+        if !keeper.starts_with(&folders.library) {
+            return Err(LocalFileError::OutsideLibrary);
+        }
+        let filed_paths: Vec<&Path> = row
+            .tracks
+            .iter()
+            .filter_map(|track| match &track.outcome {
+                TrackOutcome::Filed { path, .. } => Some(Path::new(path)),
+                TrackOutcome::Missing => None,
+            })
+            .collect();
+        if !filed_paths.contains(&keeper) {
+            return Err(LocalFileError::Refused(
+                "keeper must be a filed copy for this release".into(),
+            ));
+        }
         if !keeper.is_file() {
             return Err(LocalFileError::NoFile(keeper.display().to_string()));
         }

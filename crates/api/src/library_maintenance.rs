@@ -8,10 +8,8 @@ use std::sync::Arc;
 
 use dss_core::library::tools::{FiledTrack, Plan, album_folder, apply_all, filed_tracks, plan_for};
 use dss_core::library::{FileTagWriter, StdLibraryFs};
-use serde::de::{self, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::fmt;
 
 use dss_core::library::health_scan::health_scan_parts;
 
@@ -59,42 +57,16 @@ struct MaintenancePlanRead {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct MaintenanceReleaseRead {
-    #[serde(
-        default,
-        rename = "changes",
-        deserialize_with = "deserialize_json_array_len"
-    )]
-    tag_changes: usize,
-    candidates: Vec<dss_core::library::tools::CopyCandidate>,
+struct TagChangeRead {
+    path: PathBuf,
 }
 
-/// Count array entries without parsing tag-change shape (serde would need `TagChange: Deserialize`).
-fn deserialize_json_array_len<'de, D>(deserializer: D) -> Result<usize, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    struct LenVisitor;
-    impl<'de> Visitor<'de> for LenVisitor {
-        type Value = usize;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a JSON array")
-        }
-
-        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-        where
-            A: SeqAccess<'de>,
-        {
-            let mut len = 0usize;
-            while seq.next_element::<de::IgnoredAny>()?.is_some() {
-                len += 1;
-            }
-            Ok(len)
-        }
-    }
-
-    deserializer.deserialize_seq(LenVisitor)
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenanceReleaseRead {
+    #[serde(default)]
+    changes: Vec<TagChangeRead>,
+    candidates: Vec<dss_core::library::tools::CopyCandidate>,
 }
 
 fn read_maintenance_report(text: &str) -> Result<MaintenancePlanRead, CommandError> {
@@ -110,7 +82,7 @@ fn counts_from_plan(plan: &MaintenancePlanRead) -> (u32, u32, u32) {
     let tag_changes = u32::try_from(
         plan.releases
             .iter()
-            .map(|release| release.tag_changes)
+            .map(|release| release.changes.len())
             .sum::<usize>(),
     )
     .unwrap_or(u32::MAX);
@@ -187,7 +159,7 @@ pub async fn load_library_maintenance<D, S, C>(
     json_path: Option<String>,
 ) -> Result<MaintenanceDto, CommandError> {
     let json = match json_path {
-        Some(path) => PathBuf::from(path),
+        Some(path) => crate::report::resolve_maintenance_json_path(app, &path).await?,
         None => latest_maintenance_json(app).await?,
     };
     let text = tokio::fs::read_to_string(&json)
@@ -310,16 +282,36 @@ const fn default_apply_enabled() -> bool {
 }
 
 /// Applies bulk tag retags (current filed tracks) and deletes only copies listed in the report JSON.
+fn retag_plans_from_report(
+    tracks: &[FiledTrack],
+    plan: &MaintenancePlanRead,
+) -> Vec<(FiledTrack, Plan)> {
+    let paths: HashSet<PathBuf> = plan
+        .releases
+        .iter()
+        .flat_map(|release| release.changes.iter().map(|change| change.path.clone()))
+        .collect();
+    tracks
+        .iter()
+        .filter(|track| paths.contains(&track.path))
+        .map(|track| {
+            let folder = album_folder(track);
+            (track.clone(), plan_for(track, &folder))
+        })
+        .collect()
+}
+
 pub async fn apply_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: String,
     options: MaintenanceApplyOptions,
 ) -> Result<EnrichReportDto, CommandError> {
+    let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
     let tracks = app.read(filed_tracks).await?;
     let text = tokio::fs::read_to_string(&json_path)
         .await
         .map_err(|error| CommandError::Internal {
-            message: format!("reading {json_path}: {error}"),
+            message: format!("reading {}: {error}", json_path.display()),
         })?;
     let plan = read_maintenance_report(&text)?;
     let (releases, tag_changes, deletions) = counts_from_plan(&plan);
@@ -332,11 +324,12 @@ pub async fn apply_library_maintenance<D, S, C>(
     };
     let canceled = app.start_cleanup();
     let retag = options.retag;
+    let plans_for_apply = retag_plans_from_report(&tracks, &plan);
     let applied = tokio::task::spawn_blocking(move || {
         let plans: Vec<(&FiledTrack, Plan)> = if retag {
-            tracks
+            plans_for_apply
                 .iter()
-                .map(|track| (track, plan_for(track, &album_folder(track))))
+                .map(|(track, plan)| (track, plan.clone()))
                 .collect()
         } else {
             Vec::new()
@@ -369,7 +362,7 @@ pub async fn apply_library_maintenance<D, S, C>(
         tag_changes,
         deletions,
         report_path: String::new(),
-        json_path,
+        json_path: json_path.to_string_lossy().into_owned(),
         tagged: applied.tagged,
         deleted: applied.deleted,
         canceled: applied.canceled,
@@ -415,7 +408,10 @@ mod tests {
                     {
                         "artist": "A",
                         "title": "B",
-                        "changes": [{}, {}],
+                        "changes": [
+                            {"path": "/tmp/a.flac", "fields": []},
+                            {"path": "/tmp/b.flac", "fields": []}
+                        ],
                         "candidates": [],
                         "missingOnDisk": []
                     }
