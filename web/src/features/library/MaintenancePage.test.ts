@@ -102,7 +102,7 @@ it("hydrates from the latest maintenance report without scanning", async () => {
   await renderApp("/library/maintenance");
 
   await openLane(/Names & tags/);
-  expect(loadLibraryMaintenance).toHaveBeenCalledWith({ jsonPath: "/data/maintenance.json" });
+  expect(loadLibraryMaintenance).toHaveBeenCalledWith({ jsonPath: null });
   expect(libraryMaintenance).not.toHaveBeenCalled();
 });
 

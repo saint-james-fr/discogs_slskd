@@ -10,7 +10,7 @@ Maintenance scans can take minutes on a large library and write `maintenance-*.j
 
 ## Decision
 
-- The Maintenance page **loads the newest completed maintenance JSON** on mount (via `load_library_maintenance`).
+- The Maintenance page **loads the newest full-library maintenance JSON** on mount (`load_library_maintenance` with no path). Release-scoped reports are ignored for hub hydrate.
 - A new scan **replaces** the in-memory session when it completes; cancel leaves the previous session intact.
 - **Apply** always reads the report path shown in the session (same gate as today: paths listed in JSON only).
 

@@ -16,7 +16,7 @@
 | 3 | Unvalidated `json_path` | `resolve_maintenance_json_path` under `data/reports/` |
 | 4 | Keeper arbitrary path | `drop_duplicate_copy` — keeper must be under library and a filed path |
 
-| 2 | Release-scoped scan as hub session | `scopeRelease` on JSON; hydrate skips scoped when loading latest |
+| 2 | Release-scoped scan as hub session | `scopeRelease` on JSON; `load(null)` + UI hydrate; no scoped fallback |
 
 ## Nice-to-have / follow-up
 
