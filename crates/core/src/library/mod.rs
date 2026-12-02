@@ -7,6 +7,7 @@ mod disk_guard;
 mod filing;
 mod fs;
 pub(crate) mod guard;
+pub mod health_scan;
 mod local_file;
 mod path;
 mod probe;
