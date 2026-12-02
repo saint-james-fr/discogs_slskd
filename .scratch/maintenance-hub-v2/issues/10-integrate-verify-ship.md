@@ -11,5 +11,6 @@
 - [x] Browser soak: lanes + dup keeper + plan toggles (`docs/agents/verify-maintenance-hub-v2.md`)
 - [x] Scan **Stop** mid-pass (`MaintenancePage.test.ts`: cancelCleanup + session kept)
 - [ ] Mele: scan + hydrate after reload + sample fixes (human; post-merge)
+- [x] Thermo-nuclear vs merge-base `54cb593` (conditional ship; follow-up decomposition MR)
 - [x] GLOSSARY + ADR 0008 finalized in same MR
 - [x] MR description references spec and local ticket folder (PR #33)

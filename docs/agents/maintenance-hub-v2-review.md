@@ -1,13 +1,14 @@
 # Maintenance hub v2 — code review (branch)
 
 **Branch:** `feat/maintenance-hub-v2`  
-**Merge-base:** `722eefdb4925b84148b8bac20eb4ff86b3e1948e`  
+**Merge-base:** `54cb593bcc64d450205477677a492687eab02d21`  
 **Scope:** ~150 files, maintenance session + lanes + tools API + web hub
 
 ## 2026-12-02 follow-up (Bugbot, `7db1358`)
 
 - **Fixed:** bulk `cleared` UI matched server count; stale clear loop continues on per-row failure.
-- **Open:** session reset on new `jsonPath`/scan (#3 in bugbot); `title_wrong`/`disagree` name lane actions; thermo re-run when model quota allows.
+- **Fixed (`pending commit`):** session reset when `jsonPath`/scope changes (Bugbot #3).
+- **Open:** `title_wrong`/`disagree` name lane actions (product follow-up).
 
 ## Verdict
 
@@ -37,7 +38,7 @@
 
 ## Thermo-nuclear (summary)
 
-**Conditional approve** ([review](83c81461-c634-4fc3-8a97-7bc6f079b7bd)): ship behavior, split composable + `tools.rs` before adding lanes. Top debt: god `use-maintenance-page.ts`, `tools.rs` near 1k, duplicated lane↔class map, double JSON parse on load, client ephemeral state not keyed to `jsonPath`.
+**Conditional ship** (subagent run 2026-12-02, merge-base `54cb593`): ticket 10 gate OK; split `use-maintenance-page.ts` (1,080 lines) + `MaintenanceLanePanels.vue` (675) before new lanes. Top debt: god composable, `patchPlanRemaining` count heuristics vs `EnrichReportDto`, `tools.rs` ~982, substring error matching in mutations. Follow-up MR: composable/lane SFC split; apply returns done rows or invalidate-only UX.
 
 ## Security
 
@@ -50,7 +51,7 @@
 |------|--------|
 | `just check` | Pass (session) |
 | `scripts/verify-maintenance-hub-scratch.sh` | Pass (`VERIFY_STRICT_DUPES=1`) |
-| `MaintenancePage.test.ts` | 6/6 pass |
+| `MaintenancePage.test.ts` | 9/9 pass |
 | Browser soak (all lanes + cancel) | Partial — see [verify-maintenance-hub-v2.md](./verify-maintenance-hub-v2.md) |
 | Mele | Not run (human) |
 

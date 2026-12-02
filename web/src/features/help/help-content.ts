@@ -288,14 +288,16 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "What is Library Maintenance?",
     paragraphs: [
-      "Maintenance is one scan of the filed library: row lanes for name and tag fixes, missing rescues, untracked files, extra files in a folder, and read-only duplicate copies. Each fix settles its row without a full rescan.",
-      "The same scan writes a maintenance report (markdown and JSON) and lists bulk tag retags and duplicate deletions. Apply bulk from the Plan lane uses that saved JSON — not a second disk pass. Past reports also appear under Settings → Library files.",
+      "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (clear stale catalog paths), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies), and Bulk plan (optional retags, duplicate deletes, and clearing broken references from the saved JSON). Row and lane actions update the catalog right away; the page reloads your last completed scan when you return.",
+      "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that JSON lists. After apply, scan again when you want a fresh report. Use Open summary on the hub for the markdown file; Settings → Library files lists every past pair.",
+      "Deletes and renames log to library-deletes.tsv and library-renames.tsv beside the reports folder (for Rekordbox and other tools that still hold old paths). Release → Check files opens Maintenance for one album only.",
     ],
     links: [
       { label: "Maintenance", to: { name: "library-maintenance" } },
       { label: "Library files", to: { name: "settings", query: { section: "tools" } } },
     ],
-    keywords: "maintenance audit duplicates retag rename dj library batches",
+    keywords:
+      "maintenance audit duplicates retag rename dj rekordbox library batches scan report bulk plan orphan broken",
   },
 
   // Settings & recovery
