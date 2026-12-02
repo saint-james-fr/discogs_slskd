@@ -230,9 +230,9 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
   const timeline = await screen.findByRole("list", { name: "Activity" });
   const rows = within(timeline).getAllByRole("listitem");
   expect(rows).toHaveLength(2);
-  expect(rows[0]?.textContent).toContain("4 attempts");
-  expect(rows[0]?.textContent).toContain('searched "broadcast", 2 found');
-  expect(rows[1]?.textContent).toContain("hunting");
+  expect(rows[0]?.textContent).toContain("hunting");
+  expect(rows[1]?.textContent).toContain("4 attempts");
+  expect(rows[1]?.textContent).toContain('searched "broadcast", 2 found');
   expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
 });
 
