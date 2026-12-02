@@ -122,6 +122,8 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 
 GitHub Issues on `saint-james-fr/discogs_slskd` via `gh`. See `docs/agents/issue-tracker.md`.
 
+**Git:** rebase onto `develop`, **Rebase and merge** PRs only — see `docs/agents/git-workflow.md` (`scripts/rebase-open-prs.sh` after trunk moves). Agents cannot force-push.
+
 ### Triage labels
 
 Five canonical roles mapped to GitHub labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
