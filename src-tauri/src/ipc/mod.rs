@@ -26,6 +26,9 @@ mod tools;
 pub enum Notice {
     ReleaseChanged {
         release: u32,
+        /// Filed paths or album folder changed; on-disk artwork may differ.
+        #[serde(default)]
+        library_disk: bool,
     },
     /// Ask `get_engine_status` again.
     EngineChanged,
@@ -56,6 +59,8 @@ pub fn builder() -> Builder<Wry> {
             release::unskip_release,
             release::remove_release,
             release::apply_discogs_cover_art,
+            release::scan_release_artwork,
+            release::apply_on_disk_artwork_variant,
             release::stop_hunt,
             release::download_best,
             release::download_tracks,

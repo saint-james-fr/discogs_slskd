@@ -1105,6 +1105,7 @@ dependencies = [
 name = "dss-api"
 version = "2.0.0"
 dependencies = [
+ "base64 0.22.1",
  "domain",
  "dss-core",
  "dss-runtime",

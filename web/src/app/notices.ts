@@ -3,6 +3,8 @@ import type { Router } from "vue-router";
 
 import { events, type Notice } from "@/shared/ipc";
 
+import { releaseArtworkKey } from "@/features/release/use-release-artwork";
+
 import {
   autoQuery,
   engineStatusQuery,
@@ -30,10 +32,19 @@ const menuDestination = (page: string): { name: string } | undefined => {
 /** The one place a backend notice becomes stale queries. A new notice kind doesn't compile until handled. */
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
-    case "release_changed":
+    case "release_changed": {
       // A release's state change is what makes a Needs you lane appear or clear. The queue is claimed and
       // finished alongside release changes, so its page reads the same notice instead of polling.
-      return [releaseKeys.detail(notice.release), needsYouQuery.queryKey, jobsQuery.queryKey];
+      const keys: QueryKey[] = [
+        releaseKeys.detail(notice.release),
+        needsYouQuery.queryKey,
+        jobsQuery.queryKey,
+      ];
+      if (notice.library_disk) {
+        keys.push(releaseArtworkKey(notice.release));
+      }
+      return keys;
+    }
     case "engine_changed":
       return [engineStatusQuery.queryKey];
     case "ranking_changed":

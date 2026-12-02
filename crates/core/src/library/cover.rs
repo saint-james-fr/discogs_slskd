@@ -48,6 +48,15 @@ pub async fn apply_discogs_cover_for_release(
     run_cover_pass(app, release, true).await
 }
 
+/// Chosen on-disk art, applied like Discogs: replaces existing embedded pictures and `cover.jpg` when forced.
+pub async fn apply_image_for_release(
+    app: &App,
+    release: ReleaseId,
+    image: Vec<u8>,
+) -> Result<CoverOutcome, StoreError> {
+    apply_image_bytes(app, release, image).await
+}
+
 async fn run_cover_pass(
     app: &App,
     release: ReleaseId,
@@ -70,13 +79,61 @@ async fn run_cover_pass(
     };
     let cover_url = row.catalog.cover_url.clone();
     let thumb_url = row.catalog.thumb_url.clone();
-    let image = fetch_cover(cover_url.or(thumb_url)).await;
+    let image = fetch_catalog_image(cover_url, thumb_url).await;
+    if force_discogs {
+        let Some(image) = image else {
+            return Ok(CoverOutcome {
+                skipped: 1,
+                ..CoverOutcome::default()
+            });
+        };
+        return apply_image_bytes(app, release, image).await;
+    }
     let outcome = tokio::task::spawn_blocking(move || {
-        ensure_in_folder(Path::new(&folder), image.as_deref(), force_discogs)
+        ensure_in_folder(Path::new(&folder), image.as_deref(), false)
     })
     .await
     .unwrap_or_default();
     Ok(outcome)
+}
+
+async fn apply_image_bytes(
+    app: &App,
+    release: ReleaseId,
+    image: Vec<u8>,
+) -> Result<CoverOutcome, StoreError> {
+    let row = app
+        .read(move |conn| crate::release::store::load_release(conn, release))
+        .await?;
+    let Some(row) = row else {
+        return Ok(CoverOutcome {
+            skipped: 1,
+            ..CoverOutcome::default()
+        });
+    };
+    let Some(folder) = row.library_folder.clone() else {
+        return Ok(CoverOutcome {
+            skipped: 1,
+            ..CoverOutcome::default()
+        });
+    };
+    let outcome = tokio::task::spawn_blocking(move || {
+        ensure_in_folder(Path::new(&folder), Some(&image), true)
+    })
+    .await
+    .unwrap_or_default();
+    Ok(outcome)
+}
+
+/// Catalog cover bytes for compare-with-disk (same fetch as the automatic embed pass).
+pub async fn fetch_catalog_image(
+    cover_url: Option<String>,
+    thumb_url: Option<String>,
+) -> Option<Vec<u8>> {
+    if let Some(bytes) = fetch_cover(cover_url).await {
+        return Some(bytes);
+    }
+    fetch_cover(thumb_url).await
 }
 
 /// The bytes of the first usable image URL. A missing cover is not an error: the file simply keeps its own art.
@@ -90,16 +147,24 @@ async fn fetch_cover(url: Option<String>) -> Option<Vec<u8>> {
     if !response.status().is_success() {
         return None;
     }
-    if !response
+    let typed_image = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("image/"))
-    {
+        .is_some_and(|value| value.starts_with("image/"));
+    let bytes = response.bytes().await.ok()?;
+    if bytes.is_empty() || bytes.len() > MAX_COVER_BYTES {
         return None;
     }
-    let bytes = response.bytes().await.ok()?;
-    (bytes.len() <= MAX_COVER_BYTES && !bytes.is_empty()).then(|| bytes.to_vec())
+    (typed_image || looks_like_image(&bytes)).then(|| bytes.to_vec())
+}
+
+fn looks_like_image(bytes: &[u8]) -> bool {
+    bytes.len() >= 4
+        && ((bytes[0] == 0xFF && bytes[1] == 0xD8)
+            || bytes.starts_with(b"\x89PNG")
+            || bytes.starts_with(b"GIF8")
+            || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP"))
 }
 
 fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>, force_discogs: bool) -> CoverOutcome {

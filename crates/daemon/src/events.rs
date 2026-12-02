@@ -46,8 +46,23 @@ pub(crate) fn invalidate_all() -> Value {
 )]
 fn event(notice: Notice) -> Value {
     match notice {
-        Notice::ReleaseChanged(id) | Notice::JobsChanged(id) => match u32::try_from(id.0) {
-            Ok(release) => json!({ "kind": "release_changed", "release": release }),
+        Notice::ReleaseChanged {
+            release,
+            library_disk,
+        } => match u32::try_from(release.0) {
+            Ok(id) => json!({
+                "kind": "release_changed",
+                "release": id,
+                "library_disk": library_disk,
+            }),
+            Err(_) => invalidate_all(),
+        },
+        Notice::JobsChanged(id) => match u32::try_from(id.0) {
+            Ok(release) => json!({
+                "kind": "release_changed",
+                "release": release,
+                "library_disk": false,
+            }),
             Err(_) => invalidate_all(),
         },
         Notice::EngineChanged => json!({ "kind": "engine_changed" }),

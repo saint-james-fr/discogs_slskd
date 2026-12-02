@@ -24,6 +24,9 @@ export const commands = {
 	removeRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_release", { releaseId }, options),
 	/**  Replace on-disk cover art with the Discogs image for this release's library folder. */
 	applyDiscogsCoverArt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<CoverArtOutcomeDto>("apply_discogs_cover_art", { releaseId }, options),
+	scanReleaseArtwork: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<ScanReleaseArtworkDto>("scan_release_artwork", { releaseId }, options),
+	/**  Replace every filed file's embedded art (and `cover.jpg` when needed) with one scanned on-disk variant. */
+	applyOnDiskArtworkVariant: (releaseId: number, fingerprint: string, options?: InvokeOptions) => __TAURI_INVOKE<CoverArtOutcomeDto>("apply_on_disk_artwork_variant", { releaseId, fingerprint }, options),
 	/**  Back to not hunted: queued searches are withdrawn, candidates already found stay. */
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
 	/**  Queue every wanted, missing track from the best ranked source. */
@@ -288,6 +291,19 @@ export type AppInfoDto = {
 	 *  the user launched themselves, which is the badge's signal not to show at all.
 	 */
 	dev: DevInfoDto | null,
+};
+
+export type ArtworkSourceDto = "embedded" | "cover_jpg";
+
+export type ArtworkVariantDto = {
+	fingerprint: string,
+	thumbBase64: string,
+	previewBase64: string,
+	mime: string,
+	width: number,
+	height: number,
+	sources: ArtworkSourceDto[],
+	positions: string[],
 };
 
 /**  A pass the user asked for, and what it did. */
@@ -810,7 +826,9 @@ export type NeedsYouView = {
 };
 
 /**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
-export type Notice = { kind: "release_changed"; release: number } | 
+export type Notice = { kind: "release_changed"; release: number; 
+/**  Filed paths or album folder changed; on-disk artwork may differ. */
+library_disk?: boolean } | 
 /**  Ask `get_engine_status` again. */
 { kind: "engine_changed" } | 
 /**  The floor or the tier order changed: every release page's candidates rank differently. */
@@ -957,6 +975,15 @@ export type RunningDto = {
 	transfers: number,
 	autoSearch: boolean,
 	autoTransfer: boolean,
+};
+
+export type ScanReleaseArtworkDto = {
+	variants: ArtworkVariantDto[],
+	scannedTracks: number,
+	totalTracks: number,
+	catalogCoverUrl: string | null,
+	/**  True when on-disk art already matches the catalog — hide the compare UI. */
+	settled: boolean,
 };
 
 export type ScheduleDto = {
@@ -1168,6 +1195,8 @@ export type MockCommandHandlers = {
     unskipRelease: (args: { releaseId: number }) => null | Promise<null>,
     removeRelease: (args: { releaseId: number }) => null | Promise<null>,
     applyDiscogsCoverArt: (args: { releaseId: number }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
+    scanReleaseArtwork: (args: { releaseId: number }) => ScanReleaseArtworkDto | Promise<ScanReleaseArtworkDto>,
+    applyOnDiskArtworkVariant: (args: { releaseId: number; fingerprint: string }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
@@ -1269,6 +1298,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "unskip_release": return mockCommandHandler(mockHandlers.unskipRelease, "unskip_release", args);
             case "remove_release": return mockCommandHandler(mockHandlers.removeRelease, "remove_release", args);
             case "apply_discogs_cover_art": return mockCommandHandler(mockHandlers.applyDiscogsCoverArt, "apply_discogs_cover_art", args);
+            case "scan_release_artwork": return mockCommandHandler(mockHandlers.scanReleaseArtwork, "scan_release_artwork", args);
+            case "apply_on_disk_artwork_variant": return mockCommandHandler(mockHandlers.applyOnDiskArtworkVariant, "apply_on_disk_artwork_variant", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);

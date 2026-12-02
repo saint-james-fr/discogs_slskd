@@ -4,6 +4,8 @@ import { expect, it, vi } from "vitest";
 import { events, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
+import { releaseArtworkKey } from "@/features/release/use-release-artwork";
+
 import { releaseKeys } from "./queries";
 import { engineReady, freshInstall, mockApp, page, renderApp, row } from "./testing";
 
@@ -114,6 +116,30 @@ it("release notices invalidate the library list once per tick, not once per rele
     expect(listInvalidations).toHaveLength(1);
   });
   expect(invalidate.mock.calls.filter(([options]) => releaseInvalidateFilter(options)).length).toBe(4);
+});
+
+it("library_disk release notice invalidates on-disk artwork", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { queryClient } = await renderApp("/library");
+  await screen.findByRole("link", { name: /Soulseek/ });
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  invalidate.mockClear();
+
+  await events.notice.emit({ kind: "release_changed", release: 7, library_disk: true });
+
+  await waitFor(() => {
+    const artworkKey = releaseArtworkKey(7);
+    expect(
+      invalidate.mock.calls.some(([options]) => {
+        const queryKey = queryKeyOf(options);
+        return (
+          Array.isArray(queryKey) &&
+          queryKey.length === artworkKey.length &&
+          queryKey.every((part, index) => part === artworkKey[index])
+        );
+      }),
+    ).toBe(true);
+  });
 });
 
 it("a menu item opens the page it names, without refetching anything", async () => {

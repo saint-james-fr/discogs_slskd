@@ -83,7 +83,13 @@ async fn first_listing_creates_the_release_with_its_fetch_job_and_announces_it_o
         .unwrap();
 
     assert!(!load(&app, id).await.tracklist_fetched);
-    assert_eq!(drain(&mut notices), [Notice::ReleaseChanged(id)]);
+    assert_eq!(
+        drain(&mut notices),
+        [Notice::ReleaseChanged {
+            release: id,
+            library_disk: false,
+        }]
+    );
     assert_eq!(count(&app, "SELECT count(*) FROM release_history").await, 1);
     assert_eq!(
         count(
@@ -222,7 +228,13 @@ async fn hunting_enqueues_the_search_with_the_state_change() {
         .await
         .unwrap();
 
-    assert_eq!(drain(&mut notices), [Notice::ReleaseChanged(id)]);
+    assert_eq!(
+        drain(&mut notices),
+        [Notice::ReleaseChanged {
+            release: id,
+            library_disk: false,
+        }]
+    );
     assert_eq!(
         count(
             &app,
@@ -244,7 +256,13 @@ async fn a_caller_that_stops_waiting_still_gets_the_commit_announced() {
     drop(tokio::time::timeout(Duration::ZERO, pending).await);
 
     let notice = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await;
-    assert_eq!(notice.unwrap().unwrap(), Notice::ReleaseChanged(id));
+    assert_eq!(
+        notice.unwrap().unwrap(),
+        Notice::ReleaseChanged {
+            release: id,
+            library_disk: false,
+        }
+    );
 }
 
 #[tokio::test]

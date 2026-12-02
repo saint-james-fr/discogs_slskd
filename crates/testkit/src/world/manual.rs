@@ -189,9 +189,12 @@ impl World {
         assert!(
             !sent.is_empty()
                 && sent.len() <= 3
-                && sent
-                    .iter()
-                    .all(|notice| *notice == Notice::ReleaseChanged(id)),
+                && sent.iter().all(|notice| {
+                    matches!(
+                        notice,
+                        Notice::ReleaseChanged { release, .. } if *release == id
+                    )
+                }),
             "a download announces the release it created and queued, and nothing else\n{}",
             self.timeline.render()
         );

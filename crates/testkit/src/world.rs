@@ -370,7 +370,7 @@ impl World {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
@@ -668,7 +668,7 @@ impl World {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
@@ -798,7 +798,10 @@ impl World {
     pub(crate) fn check_notices(&mut self, release: ReleaseId, committed: bool) {
         let sent = self.drain_notices();
         let expected = if committed {
-            vec![Notice::ReleaseChanged(release)]
+            vec![Notice::ReleaseChanged {
+                release,
+                library_disk: false,
+            }]
         } else {
             Vec::new()
         };
@@ -841,7 +844,7 @@ impl World {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged

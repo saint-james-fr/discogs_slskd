@@ -19,7 +19,13 @@ fn repairing_a_rollup_rewrites_it_and_announces_the_release() {
     assert_eq!(repaired.statuses, 0, "the count was wrong, not the label");
 
     assert_eq!(w.list()[0].rollup.filed, 0, "the rollup is back in step");
-    assert_eq!(w.notices().last(), Some(&Notice::ReleaseChanged(id)));
+    assert_eq!(
+        w.notices().last(),
+        Some(&Notice::ReleaseChanged {
+            release: id,
+            library_disk: false,
+        })
+    );
 }
 
 /// A status can drift on its own. The repair counts it, because the label is what a user sees; the second run

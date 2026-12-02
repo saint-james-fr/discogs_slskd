@@ -4,9 +4,99 @@ import { expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
-import { events, type ReleaseView, type TrackRow } from "@/shared/ipc";
+import { events, type ReleaseView, type ScanReleaseArtworkDto, type TrackRow } from "@/shared/ipc";
 
 import { a2Pick, plannedView, trackCells, view } from "./release-page-fixtures";
+
+it("scans on-disk artwork when tracks are filed even without a library folder path on the view", async () => {
+  const scanReleaseArtwork = vi.fn((): ScanReleaseArtworkDto => ({
+    variants: [
+      {
+        fingerprint: "a",
+        thumbBase64: "YQ==",
+        previewBase64: "YQ==",
+        mime: "image/jpeg",
+        width: 480,
+        height: 480,
+        sources: ["embedded"],
+        positions: ["A1"],
+      },
+    ],
+    scannedTracks: 1,
+    totalTracks: 1,
+    catalogCoverUrl: "https://i.discogs.com/cover.jpg",
+    settled: false,
+  }));
+  const filedNoFolder = {
+    ...plannedView,
+    libraryFolder: null,
+    tracks: plannedView.tracks.map((track, index) => ({ ...track, filed: index === 0 })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => filedNoFolder, scanReleaseArtwork });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  await waitFor(() => {
+    expect(scanReleaseArtwork).toHaveBeenCalledWith({ releaseId: 7 });
+  });
+  expect(await screen.findByText("Reading cover art from filed tracks…")).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.getByRole("heading", { name: "Discogs" })).toBeTruthy();
+  });
+});
+
+it("shows a short aligned message when on-disk art already matches Discogs", async () => {
+  const settledScan: ScanReleaseArtworkDto = {
+    variants: [
+      {
+        fingerprint: "abc",
+        thumbBase64: "YQ==",
+        previewBase64: "YQ==",
+        mime: "image/jpeg",
+        width: 480,
+        height: 480,
+        sources: ["embedded"] as const,
+        positions: ["A1"],
+      },
+    ],
+    scannedTracks: 1,
+    totalTracks: 1,
+    catalogCoverUrl: "https://i.discogs.com/cover.jpg",
+    settled: true,
+  };
+  const scanReleaseArtwork = vi.fn(() => settledScan);
+  const filed = {
+    ...plannedView,
+    libraryFolder: "/Music/Album",
+    tracks: plannedView.tracks.map((track, index) => ({ ...track, filed: index === 0 })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => filed, scanReleaseArtwork });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  await waitFor(() => {
+    expect(scanReleaseArtwork).toHaveBeenCalledWith({ releaseId: 7 });
+  });
+  await waitFor(() => {
+    expect(screen.getByText(/Filed tracks match the Discogs cover/)).toBeTruthy();
+  });
+  expect(screen.queryByRole("heading", { name: "Discogs" })).toBeNull();
+});
+
+it("does not scan on-disk artwork when nothing is filed yet", async () => {
+  const scanReleaseArtwork = vi.fn();
+  const nothingFiled = {
+    ...plannedView,
+    libraryFolder: null,
+    tracks: plannedView.tracks.map((track) => ({ ...track, filed: false })),
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => nothingFiled, scanReleaseArtwork });
+  await renderApp("/release/7");
+
+  await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
+  expect(scanReleaseArtwork).not.toHaveBeenCalled();
+  expect(screen.queryByRole("region", { name: "On-disk artwork" })).toBeNull();
+});
 
 it("shows the catalog entry and the tracklist with each track's state", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => plannedView });
