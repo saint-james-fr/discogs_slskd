@@ -67,7 +67,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
         .ok_or_else(|| LibraryError::UnknownTrack(position.clone()))?;
     let artist = release.catalog.artist.as_str();
     let title = release.catalog.title.as_str();
-    let own = release.library_folder.as_deref().map(std::path::Path::new);
+    let own = release.album_folder().map(std::path::Path::new);
     let album = pick_album_folder(
         folders.library.as_path(),
         artist,

@@ -171,6 +171,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         .map(active_transfer)
         .collect();
     let failures = failures_for_release(conn, id, RELEASE_LIMIT)?;
+    let library_folder = release.album_folder().map(str::to_owned);
     Ok(Some(ReleaseDetail {
         summary: ReleaseSummary {
             id: release.id,
@@ -184,7 +185,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         },
         catalog: release.catalog,
         discogs: release.discogs,
-        library_folder: release.library_folder.clone(),
+        library_folder,
         added_at: release.added_at,
         tracks: release.tracks,
         candidates,

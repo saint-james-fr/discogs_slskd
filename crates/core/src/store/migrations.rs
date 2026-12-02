@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0018_job_attempt.sql"),
     include_str!("migrations/0019_job_failures.sql"),
     include_str!("migrations/0020_failed_job_retention.sql"),
+    include_str!("migrations/0021_backfill_library_path.sql"),
 ];
 
 #[expect(clippy::cast_possible_wrap, reason = "a few dozen migrations at most")]
@@ -112,5 +113,35 @@ mod tests {
             )
             .unwrap();
         assert_eq!(leaked, 0);
+    }
+
+    #[test]
+    fn backfill_sets_library_path_from_filed_track_parents() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO releases (id, artist, title, genres, styles, scope, tracklist_fetched, hunt,
+                 track_count, wanted_count, filed_count, wanted_missing_count, active_transfer_count,
+                 source_count, status, library_path)
+             VALUES (1, 'Artist', 'Album', '[]', '[]', 'collection', 1, 'not_hunted',
+                 1, 1, 1, 0, 0, 0, 'complete', NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tracks (release_id, position, ordinal, title, wanted, outcome, filed_file_id, filed_path)
+             VALUES (1, 'A1', 0, 'Track', 1, 'filed', 1, '/library/Artist - Album/Track.flac')",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("migrations/0021_backfill_library_path.sql"))
+            .unwrap();
+        let path: String = conn
+            .query_row(
+                "SELECT library_path FROM releases WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(path, "/library/Artist - Album");
     }
 }

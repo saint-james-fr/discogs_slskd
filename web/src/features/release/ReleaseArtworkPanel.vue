@@ -275,9 +275,8 @@ const clearHover = () => {
           <figcaption>{{ sourceLabel(variant) }}</figcaption>
         </figure>
       </div>
-      <p v-else class="lane-detail lane-detail-files col-right empty-hint" role="status">
-        No embedded art in filed tracks.
-        <template v-if="hasDiscogs"> Use Discogs cover to tag them.</template>
+      <p v-else class="lane-detail lane-detail-files col-right lane-detail-spacer" aria-hidden="true">
+        &nbsp;
       </p>
 
       <div class="lane-action col-left">
@@ -673,10 +672,6 @@ h2 {
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
   color: var(--color-fg-2);
-}
-
-.empty-hint {
-  text-align: center;
 }
 
 .error {

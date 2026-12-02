@@ -92,6 +92,37 @@ UPDATE tracks
 UPDATE releases
    SET library_path = '/library' || substr(library_path, length('$old_root') + 1)
  WHERE substr(library_path, 1, length('$old_root')) = '$old_root';
+-- Desktop stores often filed tracks without a release library_path claim; derive it.
+UPDATE releases
+SET library_path = (
+    SELECT substr(
+        t.filed_path,
+        1,
+        length(t.filed_path)
+            - length(
+                replace(
+                    t.filed_path,
+                    rtrim(t.filed_path, replace(t.filed_path, '/', '')),
+                    ''
+                )
+            )
+            - 1
+    )
+    FROM tracks AS t
+    WHERE t.release_id = releases.id
+      AND t.filed_path IS NOT NULL
+      AND t.filed_path LIKE '%/%'
+    ORDER BY t.ordinal
+    LIMIT 1
+)
+WHERE (library_path IS NULL OR library_path = '')
+  AND EXISTS (
+      SELECT 1
+      FROM tracks AS t
+      WHERE t.release_id = releases.id
+        AND t.filed_path IS NOT NULL
+        AND t.filed_path LIKE '%/%'
+  );
 UPDATE settings SET value = '/downloads'    WHERE key = 'folders.downloads';
 UPDATE settings SET value = '/incomplete'   WHERE key = 'folders.incomplete';
 UPDATE settings SET value = '/library'      WHERE key = 'folders.library';

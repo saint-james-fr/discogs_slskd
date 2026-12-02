@@ -8,7 +8,7 @@ use domain::{
     QueryMemory, Release, ReleaseBuilder, ReleaseId, Rollup, Scope, Source, SourceFile, Timestamp,
     Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
-use dss_core::release::list_summaries;
+use dss_core::release::{get_release, list_summaries};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{load_release, save_release};
 use proptest::prelude::*;
@@ -338,6 +338,21 @@ proptest! {
             prop_assert_eq!(summary.rollup, Rollup::of(release));
         }
     }
+}
+
+#[test]
+fn get_release_exposes_album_folder_from_filed_paths_when_claim_is_missing() {
+    let mut conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1"])
+        .filed("A1", FileId(7))
+        .build()
+        .unwrap();
+    assert!(release.library_folder.is_none());
+    save_new(&mut conn, &release);
+
+    let detail = get_release(&conn, ReleaseId(1)).unwrap().unwrap();
+    assert_eq!(detail.library_folder.as_deref(), Some("/library/Album"));
 }
 
 #[test]
