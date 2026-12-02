@@ -97,6 +97,7 @@ impl App {
     /// as `handle`, in one transaction, and announced after commit.
     ///
     /// Files already filed stay on disk: this forgets the release, it does not touch the user's music.
+    /// Deletes release rows directly (no `decide`). Architecture review #8.4: route through `Input::RemoveRelease` later.
     pub async fn remove_release(&self, release: ReleaseId) -> Result<(), HandleError> {
         let announcer = self.announcer();
         self.writer()
