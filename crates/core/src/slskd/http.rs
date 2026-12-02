@@ -26,6 +26,9 @@ use domain::FailureReason;
 
 /// slskd is local and answers quickly; a slow answer means it's stuck.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Enqueue is not a local read: slskd connects to the peer inside the request and can spend longer than
+/// `REQUEST_TIMEOUT` doing it. Timing out early reports a healthy engine as unreachable and retries the same peer.
+const ENQUEUE_TIMEOUT: Duration = Duration::from_mins(1);
 /// The time to *reach* slskd, kept apart from the answer deadline. A busy machine can take seconds to complete a
 /// loopback connect that normally costs microseconds; counting that against `REQUEST_TIMEOUT` reports a healthy
 /// sidecar as unreachable.
@@ -117,16 +120,18 @@ impl HttpSlskd {
         self.send_bytes(method, segments, bytes, what).await
     }
 
-    async fn send_json<T: Serialize + ?Sized>(
+    async fn send_json_timeout<T: Serialize + ?Sized>(
         &self,
         method: Method,
         segments: &[&str],
         body: &T,
         what: &str,
+        timeout: Duration,
     ) -> Result<Response, SlskdError> {
         let bytes = serde_json::to_vec(body)
             .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))?;
-        self.send_bytes(method, segments, Some(bytes), what).await
+        self.send_bytes_timeout(method, segments, Some(bytes), what, timeout)
+            .await
     }
 
     async fn send_bytes(
@@ -136,9 +141,22 @@ impl HttpSlskd {
         body: Option<Vec<u8>>,
         what: &str,
     ) -> Result<Response, SlskdError> {
+        self.send_bytes_timeout(method, segments, body, what, REQUEST_TIMEOUT)
+            .await
+    }
+
+    async fn send_bytes_timeout(
+        &self,
+        method: Method,
+        segments: &[&str],
+        body: Option<Vec<u8>>,
+        what: &str,
+        timeout: Duration,
+    ) -> Result<Response, SlskdError> {
         let mut request = self
             .client
             .request(method, self.url(segments)?)
+            .timeout(timeout)
             .header(API_KEY, self.api_key.clone());
         if let Some(json) = body {
             request = request.header(CONTENT_TYPE, "application/json").body(json);
@@ -285,11 +303,12 @@ impl Slskd for HttpSlskd {
             },
         };
         let response = self
-            .send_json(
+            .send_json_timeout(
                 Method::POST,
                 &["transfers", "downloads", "batches"],
                 &body,
                 "enqueue download batch",
+                ENQUEUE_TIMEOUT,
             )
             .await?;
         let body = response
