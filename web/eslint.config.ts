@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["dist/**", "src/shared/ipc/bindings.ts", "*.config.mjs"] },
+  { ignores: ["dist/**", "public/sw.js", "src/shared/ipc/bindings.ts", "*.config.mjs"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...vue.configs["flat/recommended"],

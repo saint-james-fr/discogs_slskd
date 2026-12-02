@@ -35,13 +35,12 @@ just dev-web --scratch-db --scratch-library   # throwaway — agents
 
 → `http://127.0.0.1:5180/` (daemon `6767`). Override `VITE_PORT` / `PORT` if ports clash (multi-agent).
 
-## Live store / library (user only)
+## Production data is not available to dev
 
-```bash
-just dev-web --real-db --real-library
-```
-
-Quit the installed app first (one writer on `app.db`). Agents: only when the user explicitly asks (`no-live-app-testing`).
+`--real-db` and `--real-library` were removed. Dev always runs on `.dev/<mode>/` (or a scratch folder) and always
+files into `.dev` — real downloads are fine, but they never touch the production store or the real library. The
+production store is only read once, read-only, to seed a dev copy on first run. Do not reintroduce a flag that
+points a dev run at `~/Library/Application Support/...` or at the real music folders.
 
 ## Maintenance library seed (rare)
 

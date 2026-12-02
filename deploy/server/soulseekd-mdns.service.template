@@ -1,0 +1,19 @@
+# Publish the app's LAN name over mDNS.
+#
+# deploy/server-host.sh renders this template with the host's .env values and installs it
+# to /etc/systemd/system/soulseekd-mdns.service.
+
+[Unit]
+Description=Publish __SERVER_NAME__ over mDNS
+After=avahi-daemon.service
+Requires=avahi-daemon.service
+PartOf=avahi-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/avahi-publish -a -R __SERVER_NAME__ __LAN_IP__
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

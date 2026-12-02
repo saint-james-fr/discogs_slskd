@@ -1,32 +1,29 @@
 #!/usr/bin/env bash
 # One dev workflow, two faces: the desktop app, or the daemon with Vite in front. Both run on a store and folders
-# that are the dev's to break; only an explicit flag points either at the live ones.
+# that are the dev's to break. Nothing here points at the production store or the real library.
 #
 #   just dev-desktop [flags]   # Tauri app (debug): its own store, the bundled slskd
 #   just dev-web     [flags]   # daemon on 6767, Vite HMR on 5180, slskd in Docker on 5030
 #   just dev-reset   [mode]    # wipe .dev (or one mode's)
 #
-# Two axes, three states each. An unstated axis follows the store, so one flag gives a whole safe pair:
+# Two axes. An unstated axis follows the store:
 #
-#   (nothing)          dev      dev      .dev/<mode>/, seeded from your live store on first run
+#   (nothing)          dev      dev      .dev/<mode>/, seeded once from the production store
 #   --scratch-db       scratch  scratch  a temp folder for this run, removed on exit
 #   --fresh-db         fresh    scratch  an empty store (migrated, no seed) for a real onboarding
 #   --scratch-library  dev      scratch
-#   --real-db          real     real     your live data folder and the folders it names
-#   --real-library     dev      real
 #   --assets                            build web/dist too (the daemon's own page on 6767); otherwise
 #                                       only when it is missing, since Vite serves the dev UI
 #   --dry-run                           print what the two axes resolve to, and stop
 #
-# A scratch library needs a store of its own (writing the folder paths into your live store would leave the real
-# app pointing at temp folders), so --real-db refuses it. --real-library with a dev or scratch store is allowed
-# and warned about: the downloads and filed files land in your real folders.
+# Downloads and filed files always land in the dev folders or a temp folder. The production store is read once,
+# read-only, only to seed a copy on first run; it is never written.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
     exit 0
 }
 
@@ -78,10 +75,8 @@ dry_run=""
 flag_name() {
     case "$1:$2" in
     store:scratch) printf -- '--scratch-db' ;;
-    store:real) printf -- '--real-db' ;;
     store:fresh) printf -- '--fresh-db' ;;
     library:scratch) printf -- '--scratch-library' ;;
-    library:real) printf -- '--real-library' ;;
     esac
 }
 
@@ -103,9 +98,7 @@ while (($#)); do
     case "$1" in
     --scratch-db) store_flag scratch ;;
     --fresh-db) store_flag fresh ;;
-    --real-db) store_flag real ;;
     --scratch-library) library_flag scratch ;;
-    --real-library) library_flag real ;;
     --assets) assets=1 ;;
     --dry-run) dry_run=1 ;;
     -h | --help) usage ;;
@@ -117,29 +110,14 @@ done
 db="${db:-dev}"
 if [[ -z "$library" ]]; then
     case "$db" in
-    real) library=real ;;
     scratch | fresh) library=scratch ;;
     *) library=dev ;;
     esac
 fi
 
-[[ -f "$live/app.db" ]] || die "no live store at $live (set DSS_LIVE_DATA to the folder holding app.db)"
+[[ -f "$live/app.db" ]] || die "no production store at $live (set DSS_LIVE_DATA to the folder holding app.db)"
 if [[ -n "$assets" && "$mode" != web ]]; then
     die "--assets is for dev-web: the desktop serves its own UI"
-fi
-if [[ "$library" == scratch && "$db" == real ]]; then
-    die "a scratch library needs a store of its own: add --scratch-db so the folder paths are not written into your live store"
-fi
-# One app on one store: the live store's own app may already be open, and a second writer doubles every job.
-live_open=""
-if lsof -nP -t "$live/app.db" >/dev/null 2>&1; then
-    live_open=1
-fi
-if [[ "$db" == real && -n "$live_open" ]]; then
-    die "your live store is open (quit the running app first); or use --scratch-db for a copy of it"
-fi
-if [[ "$library" == real && -n "$live_open" ]]; then
-    say "warning: the live app has the library open; only one app should file into it"
 fi
 
 # One folder for the run when either axis is throwaway: the store, the folders, or both live in it.
@@ -149,17 +127,11 @@ if [[ "$db" == scratch || "$db" == fresh || "$library" == scratch ]]; then
     root="$(mktemp -d "${tmp%/}/darksoulseek-$mode.XXXXXX")"
 fi
 case "$db" in
-real) data="$live" ;;
 dev) data="$dev/$mode/data" ;;
 scratch | fresh) data="$root/data" ;;
 esac
 base=""
 case "$library" in
-real)
-    library_dir=""
-    downloads=""
-    incomplete=""
-    ;;
 dev) base="$dev/$mode" ;;
 scratch) base="$root" ;;
 esac
@@ -187,23 +159,6 @@ with sqlite3.connect(db) as con:
 PY
 }
 
-# The live folders, copied into a store of our own: --real-library without touching the live store.
-point_folders_from_live() {
-    python3 - "$live/app.db" "$1" <<'PY'
-import sqlite3, sys
-
-live, dev = sys.argv[1:3]
-keys = ("folders.library", "folders.downloads", "folders.incomplete")
-with sqlite3.connect(f"file:{live}?mode=ro", uri=True) as src:
-    values = dict(src.execute("SELECT key, value FROM settings WHERE key IN (?, ?, ?)", keys))
-missing = [key.partition(".")[2] for key in keys if not values.get(key)]
-if missing:
-    sys.exit(f"your live store names no {', '.join(missing)} folder; open the live app and set them once")
-with sqlite3.connect(dev) as dst:
-    dst.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", values.items())
-PY
-}
-
 # The engine the web daemon talks to, and the two port numbers it would otherwise read from a live store.
 point_engine() {
     python3 - "$1" "$2" <<'PY'
@@ -215,17 +170,6 @@ with sqlite3.connect(db) as con:
         "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
         [("engine.mode", "external"), ("engine.external_url", f"http://127.0.0.1:{port}")],
     )
-PY
-}
-
-live_folder() {
-    python3 - "$live/app.db" "$1" <<'PY'
-import sqlite3, sys
-
-live, key = sys.argv[1:3]
-with sqlite3.connect(f"file:{live}?mode=ro", uri=True) as con:
-    row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-print(row[0] if row else "")
 PY
 }
 
@@ -245,36 +189,23 @@ PY
 show_plan() {
     local store_note="" library_note=""
     case "$db" in
-    dev) store_note="seeded from your live store on first run" ;;
+    dev) store_note="seeded from the production store on first run" ;;
     scratch) store_note="a per-run copy, removed on exit" ;;
     fresh) store_note="empty and migrated, removed on exit" ;;
-    real) store_note="LIVE, the store the real app writes" ;;
     esac
     case "$library" in
     dev) library_note="your dev folders" ;;
     scratch) library_note="empty, removed on exit" ;;
-    real) library_note="LIVE, the folders your real app names" ;;
     esac
     say "mode     $mode"
-    local word
-    word="$(case "$db" in real) printf live ;; *) printf '%s' "$db" ;; esac)/$(case "$library" in real) printf live ;; *) printf '%s' "$library" ;; esac)"
     say "store    $db ($store_note)"
     say "         $data"
     say "library  $library ($library_note)"
     say "         $library_dir"
     say "         downloads $downloads"
     say "         incomplete $incomplete"
-    say "badge    DEV · store ${word%/*} · library ${word#*/}"
+    say "badge    DEV · store $db · library $library"
 }
-
-if [[ "$library" == real ]]; then
-    library_dir="$(live_folder folders.library)"
-    downloads="$(live_folder folders.downloads)"
-    incomplete="$(live_folder folders.incomplete)"
-    for folder in "$library_dir" "$downloads" "$incomplete"; do
-        [[ -d "$folder" ]] || die "the live folder $folder is not reachable; mount it or use --scratch-library"
-    done
-fi
 
 # Read by `get_app_info`: the shell badges a dev run and names its store and library.
 export DSS_DEV_STATUS="{\"mode\":\"$mode\",\"store\":\"$db\",\"library\":\"$library\"}"
@@ -287,11 +218,6 @@ fi
 
 if [[ -n "$base" ]]; then
     mkdir -p "$library_dir" "$downloads" "$incomplete"
-fi
-
-previous_posture=""
-if [[ "$db" == real ]]; then
-    previous_posture="$(cat "$live/posture" 2>/dev/null || true)"
 fi
 
 say "preparing the $mode dev set"
@@ -316,14 +242,7 @@ if [[ "$db" == dev || "$db" == scratch ]]; then
         fi
     fi
 fi
-if [[ "$db" != real ]]; then
-    if [[ "$library" == real ]]; then
-        point_folders_from_live "$data/app.db"
-        say "warning: the folders are real; downloads and filed files land in $library_dir"
-    else
-        point_folders "$data/app.db" "$library_dir" "$downloads" "$incomplete"
-    fi
-fi
+point_folders "$data/app.db" "$library_dir" "$downloads" "$incomplete"
 
 # Everything this run starts is stopped again, whichever mode it was: the web side's tasks, the container, and a
 # scratch folder (KEEP=1 keeps it for debugging).
@@ -358,11 +277,6 @@ cleanup() {
     if [[ -n "$container" ]] && docker ps -a --format '{{.Names}}' | grep -qx "$container"; then
         say "removing the slskd container"
         docker rm -f "$container" >/dev/null 2>&1 || true
-    fi
-    # The marker names the last owner; an installed build from before the lock reads it and would refuse a folder
-    # a dev run took over. Put back what the user's own app expects.
-    if [[ "$db" == real && -n "$previous_posture" ]]; then
-        printf '%s\n' "$previous_posture" >"$live/posture" 2>/dev/null || true
     fi
     if [[ -n "$root" ]]; then
         if [[ "${KEEP:-0}" == "1" ]]; then

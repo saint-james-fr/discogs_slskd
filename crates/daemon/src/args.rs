@@ -19,6 +19,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   --assets    the built web folder to serve (serve only)
   --insecure  accept that a non-loopback bind sends the password in cleartext
   --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto only from this network (repeatable)
+  --bootstrap-admin  on a store with no account, create admin/admin for the first sign-in
   --username  the account passwd creates (default admin)
   -h, --help  this text";
 
@@ -35,6 +36,8 @@ pub(crate) struct Serve {
     pub(crate) insecure: bool,
     /// The networks whose `X-Forwarded-Proto` is believed. Empty: none.
     pub(crate) trusted_proxies: Vec<crate::cidr::Cidr>,
+    /// First start on a deployed store: create `admin`/`admin` so the browser can sign in and be forced to change it.
+    pub(crate) bootstrap_admin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +89,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
     let mut insecure = false;
     let mut trusted_proxies = Vec::new();
     let mut username: Option<String> = None;
+    let mut bootstrap_admin = false;
     let mut command: Option<String> = None;
     let mut dest: Option<PathBuf> = None;
     let mut args = args;
@@ -113,6 +117,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
                 username = Some(value);
             }
             "--insecure" => insecure = true,
+            "--bootstrap-admin" => bootstrap_admin = true,
             "--trust-proxy-cidr" => {
                 let value = args.next().ok_or("--trust-proxy-cidr needs a network")?;
                 trusted_proxies.push(
@@ -143,6 +148,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             assets,
             insecure,
             trusted_proxies,
+            bootstrap_admin,
         })),
         "status" | "doctor" | "migrate" | "passwd" | "health" | "backup" => {
             if bind.is_some() {
@@ -156,6 +162,9 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             }
             if !trusted_proxies.is_empty() {
                 return Err("--trust-proxy-cidr only applies to serve".to_owned());
+            }
+            if bootstrap_admin {
+                return Err("--bootstrap-admin only applies to serve".to_owned());
             }
             if username.is_some() && command != "passwd" {
                 return Err("--username only applies to passwd".to_owned());
@@ -189,6 +198,24 @@ mod tests {
         assert_eq!(serve.data_dir, PathBuf::from("/data"));
         assert_eq!(serve.bind, DEFAULT_BIND);
         assert_eq!(DEFAULT_BIND.to_string(), "127.0.0.1:6767");
+    }
+
+    #[test]
+    fn bootstrap_admin_is_a_serve_flag() {
+        let Mode::Serve(serve) =
+            parse_words(&["serve", "--data-dir", "/data", "--bootstrap-admin"]).expect("it parses")
+        else {
+            panic!("expected serve");
+        };
+        assert!(serve.bootstrap_admin);
+        let Mode::Serve(plain) = parse_words(&["--data-dir", "/data"]).expect("it parses") else {
+            panic!("expected serve");
+        };
+        assert!(!plain.bootstrap_admin);
+        assert!(
+            parse_words(&["status", "--data-dir", "/data", "--bootstrap-admin"]).is_err(),
+            "a bootstrap flag on a one-shot command is a mistake"
+        );
     }
 
     #[test]

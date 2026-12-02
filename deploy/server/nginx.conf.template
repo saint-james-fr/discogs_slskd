@@ -1,0 +1,40 @@
+# LAN vhost for soulseekd — __SERVER_NAME__ -> http://127.0.0.1:__APP_PORT__
+#
+# deploy/server-host.sh renders this template with the host's .env values and installs it
+# to /etc/nginx/sites-enabled/soulseekd.conf. The file itself carries no machine names.
+#
+# LAN IPv4 only: no `listen [::1]`, no `:443`. The site's catch-all stays default_server,
+# so any other Host still gets its usual refusal.
+#
+# The tailnet URL does not use this file: `tailscale serve` proxies straight to
+# 127.0.0.1:__APP_PORT__ and terminates TLS itself.
+
+server {
+    listen __LAN_IP__:80;
+    server_name __SERVER_NAME__;
+
+    access_log /var/log/nginx/soulseekd.access.log;
+    error_log  /var/log/nginx/soulseekd.error.log;
+
+    location / {
+        proxy_pass http://127.0.0.1:__APP_PORT__;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # `$connection_upgrade` is often undefined in a host's nginx.conf; forwarding the
+        # client header works for the same-and-origin cases this vhost serves.
+        proxy_set_header Connection        $http_connection;
+
+        # The UI is an SPA with a long-lived SSE stream on /events. Buffering it makes
+        # transfer progress look frozen.
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+
+        # The daemon sends none, but keep a stray upstream HSTS from poisoning the
+        # plain-HTTP LAN name.
+        proxy_hide_header Strict-Transport-Security;
+    }
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Six-hourly soulseekd SQLite snapshot to S3
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:17:00
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

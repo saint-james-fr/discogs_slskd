@@ -36,18 +36,28 @@ path on either side breaks filing silently.
    ```
 2. Point the image at your registry (or build locally): edit `image:` in `compose.yml`, or
    `docker compose build`.
-3. **Create the account before the port is ever published.** The first account is the only one: after it exists the
-   login page only signs in, so create it while the box is still yours:
+3. `docker compose up -d`; both services start. The daemon is started with `--bootstrap-admin`: when the store has no
+   account it creates **`admin`/`admin`**, so the first browser can reach it. Do not leave that pair in place.
+   On the first sign-in the app replaces itself with **Set up your account** — choose your username and password
+   there. Until you do, every API except the setup commands is refused, so a default deployment cannot be used by
+   someone who skips the screen.
+   If you would rather never expose the default, create the account before the port is published instead:
    ```sh
-   docker compose run --rm darksoulseek passwd --data-dir /data   # username admin unless --username says otherwise
+   docker compose run --rm darksoulseek passwd --data-dir /data --username <name>
    ```
-   On a fresh box you trust, the browser can create it instead — the login page offers **Create account** until one
-   exists. Do not expose the port before that: the first account can be claimed by whoever reaches it first.
-4. `docker compose up -d`; both services start. `/healthz` is green when the daemon is ready.
-5. Open `http://127.0.0.1:6767`, log in, and finish onboarding **with the container paths**:
-   folders `/library`, `/downloads`, `/incomplete`; the Discogs token; the slskd URL `http://slskd:5030` and the
-   `SLSKD_API_KEY` from `.env`.
-6. Forward TCP 50300 on the router to this host. Until that is open, searches return nothing.
+   and the app opens signed-in normally. Change credentials later in **Settings → Danger zone → Profile** (current
+   password required; every other session is signed out).
+4. Open `http://127.0.0.1:6767` (or the host's URL), sign in (or `admin`/`admin` on a brand-new store), and finish
+   onboarding **with the container paths**: folders `/library`, `/downloads`, `/incomplete`; the Discogs token; the
+   slskd URL `http://slskd:5030` and the `SLSKD_API_KEY` from `.env`.
+5. Forward TCP 50300 on the router to this host. Until that is open, searches return nothing.
+
+## Install as an app (PWA)
+
+The web UI ships a manifest, icons and a service worker. Install it from an **HTTPS** origin (the tailnet URL or
+`localhost`); a plain-HTTP `*.local` name is not a secure context, so the service worker is deliberately skipped
+there and the browser will not offer installation. Chrome/Edge: install from the address bar; iOS Safari: Share →
+Add to Home Screen. The shell is cached for offline display, but API calls and the SSE stream always go to the daemon.
 
 ## TLS and the network
 
@@ -111,3 +121,48 @@ docker exec darksoulseek darksoulseekd backup --data-dir /data    # a snapshot n
 - **Engine never turns ready** — the slskd URL is `http://slskd:5030` on the compose network and the API key must
   match `SLSKD_API_KEY`.
 - **Searches return nothing** — TCP 50300 is not forwarded.
+
+## Managed server deployment (`deploy/server/`)
+
+A second, fuller deployment path for a machine that stays on: the image is built on the **development machine**
+(`linux/amd64`, cross-compiled) and streamed with `docker save | gzip | ssh docker load`; the server never builds.
+Every machine-specific value (paths, port, LAN name, Tailscale Service) lives only in the target's
+`~/soulseekd/.env`, copied from [`server/.env.example`](server/.env.example) and chmod 600. The repository carries
+no host names, IPs, tailnet names or bucket names.
+
+| Item | Value |
+|---|---|
+| App dir on the target | `~/soulseekd` (`compose.yaml`, `.env` 0600) |
+| Config / DB | `DSS_DATA_DIR` → `/data` |
+| slskd state | `DSS_SLSKD_STATE_DIR` → `/app` |
+| Library | `DSS_LIBRARY_DIR` → `/library` |
+| Downloads / incomplete | `DSS_DOWNLOADS_DIR`, `DSS_INCOMPLETE_DIR` |
+| Loopback | `127.0.0.1:${DSS_PORT:-8088}` |
+| LAN | `http://${DSS_SERVER_NAME}/` (nginx template + mDNS) |
+| Tailnet | `https://${DSS_TAILNET_HOST}/` (`svc:` Service) |
+
+Local values: create `.deploy.env` at the repo root (gitignored) with `DSS_HOST=<ssh target>`, optionally
+`DSS_REMOTE_DIR` (default `soulseekd`) and `DSS_LIVE_DATA` (the desktop store to migrate). The target's `.env` is the
+only place its paths/names live.
+
+First run, in order:
+
+```sh
+# 1. On the target: copy deploy/server/.env.example to ~/soulseekd/.env, fill DSS_* and the Soulseek keys, chmod 600,
+#    create the four host directories and chown them to 1000:1000.
+just deploy-server-seed     # only when migrating an existing desktop store
+just deploy-server          # build here, stream the image, compose up (loopback only)
+just deploy-server-host     # render/install nginx + mDNS + Tailscale Service from the target .env
+just deploy-server-backup   # backup units; needs /etc/soulseekd-backup/env first
+```
+
+Every later deploy is `just deploy-server` (or `--ref <branch|tag|sha>`, or `--image <ref>`). Local images are
+tagged `soulseekd:local` and `soulseekd:local-<sha>`; neither deploy path runs `just check`.
+
+**Credentials:** a fresh store is started with `--bootstrap-admin`, so the first sign-in is **admin/admin** (only
+when no account exists). The browser then shows **Set up your account** and the daemon refuses every API command
+except the setup ones until you choose your own username and password. Change them later in
+**Settings → Danger zone → Profile**.
+
+**Install as an app:** the manifest/service worker need a secure context. Use the HTTPS tailnet URL (or localhost);
+a plain-HTTP LAN name is deliberately not registered.

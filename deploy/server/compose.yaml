@@ -1,0 +1,91 @@
+# soulseekd — darksoulseek + slskd as a plain Compose stack.
+#
+# Deployed by deploy/server-deploy.sh, which builds the image on the development machine
+# (linux/amd64) and loads it on the server; the server never builds. The image is
+# local-only: `docker compose up` uses it, and `docker compose pull` is not part of the
+# workflow.
+#
+# Every host-specific path comes from the `.env` next to this file (see .env.example).
+# Nothing here names a machine, a LAN address or a bucket.
+#
+# The rule that cannot be checked from inside: both services must see the same host
+# downloads directory at /downloads (and incomplete at /incomplete). slskd writes, the
+# daemon moves the file into /library. A different path on either side breaks filing
+# silently.
+#
+#   DSS_DATA_DIR          /data        app.db, secrets, password, logs, backups
+#   DSS_SLSKD_STATE_DIR   /app         slskd's own state
+#   DSS_LIBRARY_DIR       /library     the tagged library
+#   DSS_DOWNLOADS_DIR     /downloads   finished downloads, shared with slskd
+#   DSS_INCOMPLETE_DIR    /incomplete  slskd's partial files, shared with slskd
+#
+# Loopback only: the daemon is reached by nginx and `tailscale serve` on
+# 127.0.0.1:${DSS_PORT}. slskd publishes no host port at all: no web UI, and no inbound
+# peer port (passive mode).
+name: soulseekd
+
+services:
+  soulseekd:
+    image: ${SOULSEEK_IMAGE:?set SOULSEEK_IMAGE in .env}
+    container_name: soulseekd
+    user: "1000:1000"
+    restart: unless-stopped
+    volumes:
+      - ${DSS_DATA_DIR:?set DSS_DATA_DIR in .env}:/data
+      - ${DSS_LIBRARY_DIR:?set DSS_LIBRARY_DIR in .env}:/library
+      - ${DSS_DOWNLOADS_DIR:?set DSS_DOWNLOADS_DIR in .env}:/downloads
+      - ${DSS_INCOMPLETE_DIR:?set DSS_INCOMPLETE_DIR in .env}:/incomplete
+    ports:
+      # Loopback only. nginx terminates the LAN vhost; `tailscale serve` terminates the
+      # tailnet one. Publishing 0.0.0.0:6767 would put the password in cleartext on the LAN
+      # and on the public IPv6 address.
+      - "127.0.0.1:${DSS_PORT:-8088}:6767"
+    command:
+      - serve
+      - --data-dir
+      - /data
+      - --bind
+      - 0.0.0.0:6767 # container-internal; the published port above is loopback-only
+      - --assets
+      - /app/web
+      - --insecure # required for the non-loopback container bind; the published port is loopback
+      - --bootstrap-admin # first start only: admin/admin, then the UI forces the real credentials
+      - --trust-proxy-cidr
+      - 172.16.0.0/12 # docker-proxy source seen by the container; lets tailnet HTTPS mark the cookie Secure
+    healthcheck:
+      test: ["CMD", "darksoulseekd", "health", "--data-dir", "/data"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  slskd:
+    # The same pin as scripts/fetch-slskd.sh and deploy/test-contract.sh. A version bump is
+    # one deliberate change, not `:latest` drifting on the next restart.
+    image: slskd/slskd:0.26.2
+    container_name: soulseekd-slskd
+    user: "1000:1000" # the image supports non-root; files land 1000-owned so the daemon can move them
+    restart: unless-stopped
+    environment:
+      SLSKD_SLSK_USERNAME: ${SLSKD_USER:?set SLSKD_USER in .env}
+      SLSKD_SLSK_PASSWORD: ${SLSKD_PASS:?set SLSKD_PASS in .env}
+      SLSKD_API_KEY: ${SLSKD_API_KEY:?set SLSKD_API_KEY in .env}
+      SLSKD_DOWNLOADS_DIR: /downloads
+      SLSKD_INCOMPLETE_DIR: /incomplete
+      SLSKD_SLSK_LISTEN_PORT: "50300"
+      SLSKD_NO_VERSION_CHECK: "true"
+    volumes:
+      - ${DSS_SLSKD_STATE_DIR:?set DSS_SLSKD_STATE_DIR in .env}:/app
+      - ${DSS_DOWNLOADS_DIR:?set DSS_DOWNLOADS_DIR in .env}:/downloads
+      - ${DSS_INCOMPLETE_DIR:?set DSS_INCOMPLETE_DIR in .env}:/incomplete
+    # No ports: the web UI is compose-internal (the daemon is its only client), and the
+    # Soulseek listen port is never published.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

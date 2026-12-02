@@ -1,15 +1,21 @@
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { createApp, h } from "vue";
+import { createApp, h, type Component } from "vue";
 import { createWebHashHistory } from "vue-router";
 
+import AccountSetupView from "./app/AccountSetupView.vue";
 import App from "./app/App.vue";
 import LoginView from "./app/LoginView.vue";
-import { inBrowser, signedIn } from "./app/auth";
+import { authStatus, inBrowser, signedIn } from "./app/auth";
 import { bridgeNotices } from "./app/notices";
+import { registerPwa } from "./app/pwa";
 import { createQueryClient } from "./app/queries";
 import { createAppRouter } from "./app/router";
 import "./shared/ui/tokens.css";
 import "./shared/ui/base.css";
+
+const mountGuest = (view: Component, props: Record<string, unknown>) => {
+  createApp({ render: () => h(view, props) }).mount("#app");
+};
 
 const mount = () => {
   const queryClient = createQueryClient();
@@ -18,17 +24,23 @@ const mount = () => {
   return { queryClient, router };
 };
 
+registerPwa();
+
 // In a browser the daemon may want a password first. Asking before anything renders keeps the app from firing a
-// page's worth of refused queries behind a login form.
+// page's worth of refused queries behind a login form. A deployed first start is signed in as the bootstrap
+// admin/admin; the setup screen takes the app's place until the user has chosen their own credentials.
 if (inBrowser() && !(await signedIn())) {
-  createApp({
-    render: () =>
-      h(LoginView, {
-        onSignedIn: () => {
-          window.location.reload();
-        },
-      }),
-  }).mount("#app");
+  mountGuest(LoginView, {
+    onSignedIn: () => {
+      window.location.reload();
+    },
+  });
+} else if (inBrowser() && (await authStatus().catch(() => null))?.defaultAccount === true) {
+  mountGuest(AccountSetupView, {
+    onDone: () => {
+      window.location.reload();
+    },
+  });
 } else {
   window.addEventListener("session-expired", () => {
     window.location.reload();
