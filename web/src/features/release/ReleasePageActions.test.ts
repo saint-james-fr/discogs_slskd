@@ -121,6 +121,7 @@ it("unskips a skipped release and hunts it", async () => {
     getRelease: () => ({
       ...view,
       release: { ...view.release, status: "nothing_wanted", hunting: false },
+      primary: { kind: "unskip", label: "Unskip & hunt" },
     }),
     unskipRelease: () => {
       calls.push("unskip");
@@ -177,6 +178,7 @@ it("offers to cancel while a download runs, and only then", async () => {
     activeTransfers: [
       { position: "A2", peer: "vinyl-keeper", state: { kind: "requested" }, bytesPerSecond: null },
     ],
+    primary: { kind: "cancel", label: "Cancel downloads" },
   };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 

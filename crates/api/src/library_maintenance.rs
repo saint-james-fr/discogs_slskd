@@ -188,7 +188,7 @@ pub async fn load_library_maintenance<D, S, C>(
 ) -> Result<MaintenanceDto, CommandError> {
     let json = match json_path {
         Some(path) => PathBuf::from(path),
-        None => latest_maintenance_json(&app).await?,
+        None => latest_maintenance_json(app).await?,
     };
     let text = tokio::fs::read_to_string(&json)
         .await
