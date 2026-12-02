@@ -473,15 +473,11 @@ pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> 
 
 /// Top-level library folders that hold audio but no filed track points into them.
 #[must_use]
-pub fn orphan_folders(
+pub fn orphan_folders<S: std::hash::BuildHasher>(
     fs: &dyn LibraryFs,
     library: &Path,
-    known_folders: &std::collections::HashSet<PathBuf>,
+    known_folders: &std::collections::HashSet<PathBuf, S>,
 ) -> Vec<OrphanFolder> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "library root listing has no LibraryFs hook yet"
-    )]
     let Ok(entries) = std::fs::read_dir(library) else {
         return Vec::new();
     };
