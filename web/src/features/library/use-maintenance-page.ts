@@ -274,6 +274,18 @@ export const useMaintenancePage = () => {
       maybeLeaveLane("names", rows.value.length === 0);
     },
   });
+  const clearStale = useMutation({
+    mutationFn: (row: HealthRowDto) => commands.clearStaleFiled(row.release, row.position),
+    onSuccess: (_result, row) => {
+      markFixed(row);
+      settled.value = {
+        ...settled.value,
+        [row.class]: (settled.value[row.class] ?? 0) + 1,
+      };
+      actionLine.value = `Cleared filed path for ${row.stored} (${row.position}).`;
+      maybeLeaveLane("broken", brokenRows.value.length === 0);
+    },
+  });
   const fileIt = useMutation({
     mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
       commands.fileLocalFile(row.release, row.position, row.path),
@@ -506,6 +518,7 @@ export const useMaintenancePage = () => {
     stopScan,
     rename,
     tag,
+    clearStale,
     fileIt,
     remove,
     filingPath,

@@ -819,6 +819,35 @@ pub(crate) fn cancel_transfer(
     })
 }
 
+/// The user cleared a filed path that is missing or unusable on disk.
+pub(crate) fn clear_stale_file(
+    release: &Release,
+    position: &Position,
+) -> Result<Decision, Rejected> {
+    let Some(track) = release.track(position) else {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    };
+    if !track.outcome.is_filed() {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    }
+    let mut next = release.clone();
+    for track in &mut next.tracks {
+        if track.position == *position {
+            track.outcome = TrackOutcome::Missing;
+            break;
+        }
+    }
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history: vec![History::StaleFileCleared {
+            position: position.clone(),
+        }],
+    })
+}
+
 /// The user renamed a filed file: only the path the track points at changes.
 pub(crate) fn track_repathed(
     release: &Release,

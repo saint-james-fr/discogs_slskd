@@ -93,6 +93,7 @@ const emit = defineEmits<{
           <th scope="col">Store title</th>
           <th scope="col">File</th>
           <th scope="col">Class</th>
+          <th scope="col"><span class="visually-hidden">Fix</span></th>
         </tr>
       </thead>
       <tbody>
@@ -103,6 +104,15 @@ const emit = defineEmits<{
           <td class="file">{{ row.path }}</td>
           <td>
             <UiPill :tone="page.classTone(row.class)">{{ page.classLabel(row.class) }}</UiPill>
+          </td>
+          <td class="fix">
+            <UiButton
+              size="sm"
+              :busy="page.clearStale.isPending.value && page.clearStale.variables.value?.path === row.path"
+              @click="page.clearStale.mutate(row)"
+            >
+              Clear reference
+            </UiButton>
           </td>
         </tr>
       </tbody>

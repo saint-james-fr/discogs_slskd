@@ -218,6 +218,7 @@ const fn entry_kind(entry: &domain::History) -> &'static str {
         domain::History::FailedOver { .. } => "failed_over",
         domain::History::TrackFiled { .. } => "track_filed",
         domain::History::TrackRepathed { .. } => "track_repathed",
+        domain::History::StaleFileCleared { .. } => "stale_file_cleared",
         domain::History::SearchForced { .. } => "search_forced",
         domain::History::RetriesExhausted { .. } => "retries_exhausted",
         domain::History::TransferFailed { .. } => "transfer_failed",
@@ -261,6 +262,9 @@ fn describe(entry: &domain::History) -> String {
         }
         domain::History::TrackFiled { position } => format!("filed {position:?}"),
         domain::History::TrackRepathed { position } => format!("renamed {position:?}"),
+        domain::History::StaleFileCleared { position } => {
+            format!("cleared stale path for {position:?}")
+        }
         domain::History::SearchForced { position } => format!("searched {position:?} now"),
         domain::History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
         domain::History::TransfersCancelled => "downloads cancelled".to_owned(),

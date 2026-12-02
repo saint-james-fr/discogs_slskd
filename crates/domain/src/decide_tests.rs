@@ -135,6 +135,9 @@ fn table_test_for(input: &Input) -> fn() {
         Input::TrackFiled { .. } => crate::acquire::tests::filing_marks_the_track,
         Input::LocalFileFiled { .. } => crate::acquire::tests::a_local_file_filing_marks_the_track,
         Input::TrackRepathed { .. } => crate::acquire::tests::a_rename_only_changes_the_filed_path,
+        Input::ClearStaleFile { .. } => {
+            crate::acquire::tests::clearing_a_stale_filed_path_marks_the_track_missing
+        }
         Input::TracklistReplaced { .. } => {
             a_tracklist_refresh_carries_a_filed_file_to_its_new_position
         }
@@ -207,6 +210,9 @@ fn every_input_variant_has_a_table_test() {
         Input::TrackRepathed {
             position: "1".into(),
             path: "/music/library/Artist - Album/New Name.flac".into(),
+        },
+        Input::ClearStaleFile {
+            position: "1".into(),
         },
         Input::TracklistReplaced(Box::new(fetched(&["A1"]))),
     ];

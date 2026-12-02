@@ -515,6 +515,43 @@ pub(crate) fn a_rename_only_changes_the_filed_path() {
 }
 
 #[test]
+pub(crate) fn clearing_a_stale_filed_path_marks_the_track_missing() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .transfer("1:1", "1", "keeper", TransferState::Completed)
+        .build()
+        .unwrap();
+    let filed = decide(
+        &release,
+        Input::TrackFiled {
+            transfer: TransferId("1:1".into()),
+            position: Position("1".into()),
+            file: FileId(7),
+            album_folder: "/music/library/Artist - Album".into(),
+            path: "/music/library/Artist - Album/Gone.flac".into(),
+        },
+        &ctx(),
+    )
+    .unwrap();
+    let cleared = decide(
+        &filed.release,
+        Input::ClearStaleFile {
+            position: Position("1".into()),
+        },
+        &ctx(),
+    )
+    .unwrap();
+    let track = cleared.release.track(&Position("1".into())).unwrap();
+    assert_eq!(track.outcome, TrackOutcome::Missing);
+    assert_eq!(
+        cleared.history,
+        [History::StaleFileCleared {
+            position: Position("1".into())
+        }]
+    );
+}
+
+#[test]
 fn a_queued_observation_stamps_the_wait_once() {
     let release = release_with_source();
     let decision = download_best(&release, &ctx()).unwrap();

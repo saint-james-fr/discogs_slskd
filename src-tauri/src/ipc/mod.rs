@@ -98,6 +98,7 @@ pub fn builder() -> Builder<Wry> {
             tools::refresh_tracklist,
             tools::rename_track,
             tools::rename_tracks,
+            tools::clear_stale_filed,
             tools::write_track_tags,
             tools::cancel_cleanup,
             tools::repoint_library_root,

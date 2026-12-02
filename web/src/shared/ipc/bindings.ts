@@ -162,6 +162,8 @@ export const commands = {
 	 *  what another app follows.
 	 */
 	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
+	/**  Clears a filed track whose library path is gone or unusable. */
+	clearStaleFiled: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_stale_filed", { release, position }, options),
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
 	/**
@@ -1244,6 +1246,7 @@ export type MockCommandHandlers = {
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
+    clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
@@ -1348,6 +1351,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
+            case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);

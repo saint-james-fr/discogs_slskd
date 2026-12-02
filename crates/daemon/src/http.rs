@@ -629,6 +629,7 @@ commands! {
     "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
     "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),
     "file_tracks" => dss_api::tools::file_tracks, (rows: Vec<BatchRowDto>),
+    "clear_stale_filed" => dss_api::tools::clear_stale_filed, (release: u32, position: String),
     "write_track_tags" => dss_api::tools::write_track_tags, (release: u32, position: String),
     "delete_untracked" => dss_api::tools::delete_untracked, (path: String),
     "check_tracklist" => dss_api::tools::check_tracklist, (release: u32),
