@@ -10,7 +10,7 @@ PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage
 | **gate (web)** | `scripts/check-ci.sh web` | PR: `just check-changed` (web half); push **develop**: `just check` web half |
 | **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
 
-**PRs** use `scripts/check.sh changed` with diff vs the PR base (`origin/$GITHUB_BASE_REF...HEAD`). **Corpus** and the full workspace **nextest/clippy** matrix run only on **push to `develop`**, not on every PR.
+**PRs** use `scripts/check.sh changed` with diff vs the PR base (`origin/$GITHUB_BASE_REF...HEAD`). **Corpus**, **workspace nextest**, and **machete** run only on **push to `develop`**; PR rust gate is fmt + clippy (+ IPC bindings when needed). Agents still run **`just check-changed`** locally (includes nextest).
 
 Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.yml` schedule.
 
@@ -20,9 +20,9 @@ Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.y
 |------|---------------|--------------|------------------|------|
 | Web only | ~15s (skips toolchain) | ~1–2 min | ~1.5 min | **~2 min** |
 | Docs / scripts only | ~15s | ~15s | ~1.5 min | **~2 min** |
-| `dss-core` / API / IPC | cold cache ~15–25 min; warm ~8–12 min | parallel | ~1.5 min | **max(rust, web)** |
+| `dss-core` / API / IPC | ~5–12 min (clippy + bindings; **no nextest** on PR) | parallel | ~1.5 min | **~6–12 min** |
 
-PR **#15** split rust/web and scoped `check-changed`; this branch trims PR setup (no `cargo-machete`, skip toolchain when no `.rs`, optional Tauri apt, skip redundant `cargo check` on Actions, `mold` linker). **Push to `develop`** still runs the full gate + corpus (~35 min rust leg).
+Same pattern as **corpus**: PR proves compile + lint + contract; **push to `develop`** runs workspace nextest + corpus (~35 min rust leg). Online precedent: [Zed selective `rdeps()`](https://github.com/zed-industries/zed/blob/main/.github/workflows/run_tests.yml), [nextest archive + partition](https://nexte.st/docs/ci-features/partitioning/) if we need faster full-suite wall-clock later.
 
 ## Agent habits
 
@@ -43,6 +43,7 @@ Private repo on a **free personal** account cannot use protected branches until 
 | What | When |
 |------|------|
 | Corpus ratchet | Push to **develop** (`gate (rust)` job) |
+| Workspace **nextest** | Push to **develop** (`gate (rust)` job) |
 | Full workspace `just check` | Push to **develop** |
 | Release perf benches | `just verify-release` |
 | `smoke-image` | deploy / manual |

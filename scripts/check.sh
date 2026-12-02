@@ -167,11 +167,15 @@ if $rust; then
         "${pkg_args[@]}" -- -D warnings
     fi
 
-    pkg_args=()
-    collect_pkg_args <(affected_rust_packages_direct | sort -u)
-    if ((${#pkg_args[@]} > 0)); then
-      step "nextest (touched)" cargo nextest run --no-tests=pass --status-level fail \
-        --final-status-level fail --failure-output final --hide-progress-bar "${pkg_args[@]}"
+    if [[ "${DSS_CHECK_SKIP_NEXTEST:-}" != "1" ]]; then
+      pkg_args=()
+      collect_pkg_args <(affected_rust_packages_direct | sort -u)
+      if ((${#pkg_args[@]} > 0)); then
+        step "nextest (touched)" cargo nextest run --no-tests=pass --status-level fail \
+          --final-status-level fail --failure-output final --hide-progress-bar "${pkg_args[@]}"
+      fi
+    elif $quick && [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+      echo "✓ nextest (skipped on PR CI — full suite on push to develop)"
     fi
 
     if grep -qE '(^|/)src-tauri/' "$changed"; then
