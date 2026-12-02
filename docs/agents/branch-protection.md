@@ -32,8 +32,24 @@ In **Settings → Branches** (or **Rules → Rulesets**):
 
 | Setting | Value |
 |---------|--------|
-| Merge methods | **Rebase and merge** only (squash + merge commit off) |
+| Merge methods | **Create a merge commit** only (rebase + squash off) |
 | Delete head branch on merge | **On** |
+
+### How we merge PRs
+
+| GitHub button | Branch commits on `main` | Extra merge commit? |
+|---------------|--------------------------|---------------------|
+| **Create a merge commit** (`gh pr merge -m`) | **Same SHAs** as on the PR branch | Yes — one merge commit ties the branch in |
+| Rebase and merge | **Rewritten** (new SHAs) | No |
+| Squash and merge | **Squashed** into one new commit | No |
+
+Default: **merge commit** so PR commits are ported unchanged. For a **linear `main` with no merge commit** and the same SHAs, merge locally only when fast-forward is possible:
+
+```bash
+git fetch origin main && git checkout main && git merge --ff-only origin/<branch> && git push
+```
+
+(GitHub’s PR UI does not offer fast-forward-only.)
 | Check workflow `permissions` | `contents: read` on both jobs |
 | Default `GITHUB_TOKEN` workflow permissions | **Read**; cannot approve PRs |
 | Dependabot vulnerability alerts | **Enabled** (PUT) |
