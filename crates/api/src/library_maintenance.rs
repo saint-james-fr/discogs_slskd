@@ -304,6 +304,8 @@ pub struct MaintenanceApplyOptions {
     pub retag: bool,
     #[serde(default = "default_apply_enabled")]
     pub delete_copies: bool,
+    #[serde(default)]
+    pub clear_stale_refs: bool,
 }
 
 const fn default_apply_enabled() -> bool {
@@ -342,6 +344,10 @@ pub async fn apply_library_maintenance<D, S, C>(
         .map_err(|error| CommandError::Internal {
             message: format!("reading {}: {error}", json_path.display()),
         })?;
+    let health_report: MaintenanceReportHealth =
+        serde_json::from_str(&text).map_err(|error| CommandError::Internal {
+            message: format!("reading health from {}: {error}", json_path.display()),
+        })?;
     let plan = read_maintenance_report(&text)?;
     let (releases, tag_changes, deletions) = counts_from_plan(&plan);
     let candidates = candidates_from_plan(&plan);
@@ -352,8 +358,20 @@ pub async fn apply_library_maintenance<D, S, C>(
         Vec::new()
     };
     let canceled = app.start_cleanup();
+    let stale_rows: Vec<(u32, String)> = if options.clear_stale_refs {
+        health_report
+            .health
+            .rows
+            .iter()
+            .filter(|row| row.class == "missing_file" || row.class == "unreadable")
+            .map(|row| (row.release, row.position.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let retag = options.retag;
     let plans_for_apply = retag_plans_from_report(&tracks, &plan);
+    let cancel_flag = Arc::clone(&canceled);
     let applied = tokio::task::spawn_blocking(move || {
         let plans: Vec<(&FiledTrack, Plan)> = if retag {
             plans_for_apply
@@ -369,13 +387,30 @@ pub async fn apply_library_maintenance<D, S, C>(
             &plans,
             &candidates_for_apply,
             &listed,
-            Some(canceled.as_ref()),
+            Some(cancel_flag.as_ref()),
         )
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the pass stopped: {error}"),
     })?;
+    let mut cleared = 0u32;
+    if !stale_rows.is_empty() && !canceled.load(std::sync::atomic::Ordering::Relaxed) {
+        for (release, position) in stale_rows {
+            if canceled.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            app.clear_stale_filed(
+                domain::ReleaseId(i64::from(release)),
+                domain::Position(position),
+            )
+            .await
+            .map_err(|error| CommandError::Internal {
+                message: error.to_string(),
+            })?;
+            cleared += 1;
+        }
+    }
     let deleted: Vec<_> = candidates
         .iter()
         .filter(|candidate| !candidate.path.exists())
@@ -394,8 +429,9 @@ pub async fn apply_library_maintenance<D, S, C>(
         json_path: json_path.to_string_lossy().into_owned(),
         tagged: applied.tagged,
         deleted: applied.deleted,
-        canceled: applied.canceled,
+        canceled: applied.canceled || canceled.load(std::sync::atomic::Ordering::Relaxed),
         failed: applied.failed,
+        cleared,
     })
 }
 
@@ -417,6 +453,7 @@ mod tests {
         let options: MaintenanceApplyOptions = serde_json::from_str("{}").expect("defaults apply");
         assert!(options.retag);
         assert!(options.delete_copies);
+        assert!(!options.clear_stale_refs);
     }
 
     #[test]

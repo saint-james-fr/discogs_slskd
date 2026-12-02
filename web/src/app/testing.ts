@@ -199,6 +199,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     deleteUntracked: () => null,
     renameTrack: () => "",
     clearStaleFiled: () => null,
+    adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
     dropDuplicateCopy: () => null,
     writeTrackTags: () => null,
     loadLibraryMaintenance: () => ({
@@ -263,6 +264,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
       jsonPath: "/tmp/maintenance.json",
       tagged: 0,
       deleted: 0,
+      cleared: 0,
       canceled: false,
       failed: [],
     }),

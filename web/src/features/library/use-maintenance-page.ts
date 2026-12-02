@@ -13,7 +13,9 @@ import {
   type HealthRowDto,
   type MaintenanceApplyOptions,
   type MaintenanceDto,
+  type MatchDto,
   type ReportFileDto,
+  type ScopeDto,
 } from "@/shared/ipc";
 import { revealInFileManager } from "@/shared/ipc/native";
 import { inShell } from "@/shared/ipc/transport";
@@ -28,6 +30,8 @@ import {
   type MaintenanceLane,
   type MaintenanceTabItem,
 } from "./maintenance-lanes";
+
+const rowKey = (row: HealthRowDto): string => `${String(row.release)}:${row.position}:${row.class}`;
 
 const releaseFromRoute = (routeQuery: LocationQuery): number | null => {
   const raw = routeQuery.release;
@@ -141,11 +145,13 @@ export const useMaintenancePage = () => {
   const deleted = ref<string[]>([]);
 
   const markFixed = (row: HealthRowDto) => {
-    fixed.value = [...fixed.value, row.path];
+    fixed.value = [...fixed.value, rowKey(row)];
     settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
   };
 
-  const auditRows = computed(() => (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)));
+  const auditRows = computed(() =>
+    (view.value?.rows ?? []).filter((row) => !fixed.value.includes(rowKey(row))),
+  );
   const brokenRows = computed(() =>
     auditRows.value.filter((row) => row.class === "missing_file" || row.class === "unreadable"),
   );
@@ -195,10 +201,14 @@ export const useMaintenancePage = () => {
         gone("tag_wrong") +
         gone("no_title_tag") +
         gone("title_wrong") +
-        gone("disagree"),
+        gone("disagree") +
+        gone("missing_file") +
+        gone("unreadable"),
       nameWrong: base.nameWrong - gone("name_wrong"),
       tagWrong: base.tagWrong - gone("tag_wrong"),
       noTitleTag: base.noTitleTag - gone("no_title_tag"),
+      missingFile: base.missingFile - gone("missing_file"),
+      unreadable: base.unreadable - gone("unreadable"),
     };
   });
 
@@ -206,35 +216,28 @@ export const useMaintenancePage = () => {
   const issueCount = computed(
     () => rows.value.length + brokenRows.value.length + missingOnDisk.value.length + untracked.value.length,
   );
+  const bulkStaleClears = computed(
+    () => (summary.value?.missingFile ?? 0) + (summary.value?.unreadable ?? 0),
+  );
+  const resolvedOrphans = ref<string[]>([]);
+  const orphanFolders = computed(() =>
+    (view.value?.orphanFolders ?? []).filter((folder) => !resolvedOrphans.value.includes(folder.folder)),
+  );
 
   const laneCounts = computed((): Record<MaintenanceLane, number> => ({
     names: rows.value.length,
     broken: brokenRows.value.length,
     missing: missingOnDisk.value.length,
     untracked: untracked.value.length,
-    orphans: view.value?.orphanFolders?.length ?? 0,
+    orphans: orphanFolders.value.length,
     extra: view.value?.extraCopies.length ?? 0,
     dupes: duplicateGroups.value.length,
-    plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0),
+    plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0) + bulkStaleClears.value,
   }));
 
   const tabItems = computed((): MaintenanceTabItem[] => maintenanceTabItems(laneCounts.value, scope.value));
 
   const defaultLane = (): MaintenanceLane => defaultMaintenanceLane(tabItems.value);
-
-  const maybeLeaveLane = (section: MaintenanceLane, empty: boolean) => {
-    if (!empty || maintenanceLaneQuery(route.query) !== section) {
-      return;
-    }
-    const next = tabItems.value.find((tab) => !tab.disabled && tab.key !== section);
-    if (next === undefined) {
-      return;
-    }
-    void router.replace({
-      name: "library-maintenance",
-      query: queryForMaintenanceLane(next.key, scope.value),
-    });
-  };
 
   const resolvedLane = computed((): MaintenanceLane | null => {
     if (view.value === undefined) {
@@ -242,10 +245,7 @@ export const useMaintenancePage = () => {
     }
     const named = maintenanceLaneQuery(route.query);
     if (named !== undefined) {
-      const tab = tabItems.value.find((item) => item.key === named);
-      if (tab !== undefined && !tab.disabled) {
-        return named;
-      }
+      return named;
     }
     return defaultLane();
   });
@@ -264,9 +264,25 @@ export const useMaintenancePage = () => {
     { immediate: true },
   );
 
-  watch(resolvedLane, () => {
-    actionLine.value = undefined;
-  });
+  const openMaintenanceReport = async (format: "md" | "json") => {
+    const session = scanResult.value;
+    if (session === undefined) {
+      return;
+    }
+    const path = format === "md" ? session.reportPath : session.jsonPath;
+    const id = reportStemFromPath(path);
+    if (inShell()) {
+      await revealInFileManager(path);
+      return;
+    }
+    const text = await commands.readLibraryReport(id, format);
+    const type = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    window.open(url, "_blank", "noopener");
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 60_000);
+  };
 
   const summaryCells = computed((): SummaryCell[] => {
     const value = summary.value;
@@ -293,37 +309,13 @@ export const useMaintenancePage = () => {
     }
     const session = scanResult.value;
     if (session?.reportPath && session.jsonPath) {
-      const openReport = async (format: "md" | "json") => {
-        const path = format === "md" ? session.reportPath : session.jsonPath;
-        const id = reportStemFromPath(path);
-        if (inShell()) {
-          await revealInFileManager(path);
-          return;
-        }
-        const text = await commands.readLibraryReport(id, format);
-        const type = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
-        const url = URL.createObjectURL(new Blob([text], { type }));
-        window.open(url, "_blank", "noopener");
-        window.setTimeout(() => {
-          URL.revokeObjectURL(url);
-        }, 60_000);
-      };
       cells.push({
-        label: "Summary report",
-        value: session.tagChanges + session.deletions,
+        label: "Report",
+        value: 1,
         icon: "save",
-        linkLabel: "Open",
+        linkLabel: "Open summary",
         onLinkClick: () => {
-          openReport("md").catch(() => undefined);
-        },
-      });
-      cells.push({
-        label: "Scan data",
-        value: maintenanceReports.value.length,
-        icon: "link",
-        linkLabel: reportStemFromPath(session.jsonPath),
-        onLinkClick: () => {
-          openReport("json").catch(() => undefined);
+          openMaintenanceReport("md").catch(() => undefined);
         },
       });
     }
@@ -335,7 +327,6 @@ export const useMaintenancePage = () => {
     onSuccess: (path, row) => {
       markFixed(row);
       actionLine.value = `Renamed to ${path}`;
-      maybeLeaveLane("names", rows.value.length === 0);
     },
   });
   const tag = useMutation({
@@ -343,19 +334,29 @@ export const useMaintenancePage = () => {
     onSuccess: (_result, row) => {
       markFixed(row);
       actionLine.value = `Wrote tags for ${row.stored} (${row.position}).`;
-      maybeLeaveLane("names", rows.value.length === 0);
     },
   });
   const clearStale = useMutation({
     mutationFn: (row: HealthRowDto) => commands.clearStaleFiled(row.release, row.position),
     onSuccess: (_result, row) => {
       markFixed(row);
-      settled.value = {
-        ...settled.value,
-        [row.class]: (settled.value[row.class] ?? 0) + 1,
-      };
-      actionLine.value = `Cleared filed path for ${row.stored} (${row.position}).`;
-      maybeLeaveLane("broken", brokenRows.value.length === 0);
+      actionLine.value = `Cleared filed path for ${row.stored} (${row.position}). Scan again to refresh rescue and bulk counts.`;
+    },
+    onError: (error, row) => {
+      const text = errorMessage(error);
+      if (
+        text.includes("not filed") ||
+        text.includes("no track at position") ||
+        text.includes("Unknown track")
+      ) {
+        markFixed(row);
+        actionLine.value = `${row.position} is no longer filed in the catalog. Scan again to refresh this report.`;
+        queueMicrotask(() => {
+          clearStale.reset();
+        });
+        return;
+      }
+      actionLine.value = `Could not clear ${row.position}: ${text}`;
     },
   });
   const dropDuplicate = useMutation({
@@ -364,7 +365,6 @@ export const useMaintenancePage = () => {
     onSuccess: (_result, args) => {
       droppedDupes.value = [...droppedDupes.value, args.dropPath];
       actionLine.value = `Dropped duplicate ${args.dropPath}`;
-      maybeLeaveLane("dupes", duplicateGroups.value.length === 0);
     },
   });
   const confirmDropDupe = (group: DuplicateDto, drop: DuplicateCopyDto) => {
@@ -372,7 +372,7 @@ export const useMaintenancePage = () => {
     if (keeper === undefined) {
       return;
     }
-    if (!window.confirm(`Drop this copy?\n\nKeep: ${keeper}\nDrop: ${drop.path}`)) {
+    if (!window.confirm(`Drop this copy?\n\nKeep: ${displayPath(keeper)}\nDrop: ${displayPath(drop.path)}`)) {
       return;
     }
     dropDuplicate.mutate({
@@ -381,13 +381,46 @@ export const useMaintenancePage = () => {
       dropPath: drop.path,
     });
   };
+  const dropOtherDuplicateCopies = (group: DuplicateDto) => {
+    const keeper = dupeKeeper(group);
+    if (keeper === undefined) {
+      return;
+    }
+    const drops = (group.copyPaths ?? []).filter((copy) => copy.path !== keeper);
+    if (drops.length === 0) {
+      return;
+    }
+    const preview = drops.map((copy) => displayPath(copy.path)).join("\n");
+    if (
+      !window.confirm(
+        `Drop ${files(drops.length)} and keep one?\n\nKeep: ${displayPath(keeper)}\n\n${preview}`,
+      )
+    ) {
+      return;
+    }
+    for (const copy of drops) {
+      dropDuplicate.mutate({
+        release: group.release,
+        keeperPath: keeper,
+        dropPath: copy.path,
+      });
+    }
+  };
   const fileIt = useMutation({
     mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
       commands.fileLocalFile(row.release, row.position, row.path),
     onSuccess: (_result, row) => {
       filed.value = [...filed.value, row.path];
-      actionLine.value = `Filed ${row.title} (${row.position}).`;
-      maybeLeaveLane("missing", missingOnDisk.value.length === 0);
+      actionLine.value = `Linked ${row.title} (${row.position}) in the catalog.`;
+    },
+    onError: (error, row) => {
+      const text = errorMessage(error);
+      if (text.includes("already filed")) {
+        filed.value = [...filed.value, row.path];
+        actionLine.value = `${row.position} is already filed in the catalog. Scan again to refresh this report.`;
+        return;
+      }
+      actionLine.value = `Could not link ${row.position}: ${text}`;
     },
   });
   const remove = useMutation({
@@ -395,7 +428,6 @@ export const useMaintenancePage = () => {
     onSuccess: (_result, path) => {
       deleted.value = [...deleted.value, path];
       actionLine.value = "Deleted untracked file.";
-      maybeLeaveLane("untracked", untracked.value.length === 0);
     },
   });
 
@@ -537,20 +569,75 @@ export const useMaintenancePage = () => {
 
   const applyRetag = ref(true);
   const applyDelete = ref(true);
+  const applyClearStale = ref(false);
   const setApplyRetag = (value: boolean) => {
     applyRetag.value = value;
   };
   const setApplyDelete = (value: boolean) => {
     applyDelete.value = value;
   };
+  const setApplyClearStale = (value: boolean) => {
+    applyClearStale.value = value;
+  };
   const applyStopping = ref(false);
+
+  const patchPlanRemaining = (tagged: number, deleted: number, cleared: number) => {
+    const key = ["library-maintenance", scope.value] as const;
+    const current = queryClient.getQueryData<MaintenanceDto>(key);
+    if (current === undefined) {
+      return;
+    }
+    queryClient.setQueryData(key, {
+      ...current,
+      tagChanges: Math.max(0, current.tagChanges - tagged),
+      deletions: Math.max(0, current.deletions - deleted),
+    });
+    if (cleared > 0) {
+      for (const row of brokenRows.value) {
+        markFixed(row);
+      }
+    }
+    if (tagged > 0) {
+      let left = tagged;
+      for (const row of rows.value.filter((r) => isTag(r))) {
+        if (left === 0) {
+          break;
+        }
+        markFixed(row);
+        left -= 1;
+      }
+    }
+  };
 
   const apply = useMutation({
     mutationFn: (jsonPath: string) =>
       commands.applyLibraryMaintenance(jsonPath, {
         retag: applyRetag.value,
         deleteCopies: applyDelete.value,
+        clearStaleRefs: applyClearStale.value,
       } satisfies MaintenanceApplyOptions),
+    onSuccess: (data) => {
+      const tagged = applyRetag.value ? data.tagged : 0;
+      const deleted = applyDelete.value ? data.deleted : 0;
+      const cleared = applyClearStale.value ? data.cleared : 0;
+      patchPlanRemaining(tagged, deleted, cleared);
+      const parts = [
+        tagged > 0 ? `retagged ${String(tagged)}` : null,
+        deleted > 0 ? `deleted ${String(deleted)}` : null,
+        cleared > 0 ? `cleared ${String(cleared)} broken references` : null,
+      ].filter((part) => part !== null);
+      if (data.canceled) {
+        actionLine.value =
+          parts.length > 0
+            ? `Apply stopped partway (${parts.join(", ")}). Scan again to verify.`
+            : "Apply stopped before anything changed.";
+      } else if (parts.length === 0) {
+        actionLine.value =
+          "Apply finished with no changes — the report may already match disk and the catalog. Scan again to refresh.";
+      } else {
+        actionLine.value = `Apply done: ${parts.join(", ")}. Scan again to verify remaining items.`;
+      }
+    },
     onSettled: () => {
       applyStopping.value = false;
     },
@@ -565,17 +652,20 @@ export const useMaintenancePage = () => {
     const jsonPath = scanResult.value?.jsonPath;
     const tagChanges = scanResult.value?.tagChanges ?? 0;
     const deletions = scanResult.value?.deletions ?? 0;
+    const staleClears = bulkStaleClears.value;
     if (jsonPath === undefined) {
       return;
     }
     const willTag = applyRetag.value && tagChanges > 0;
     const willDelete = applyDelete.value && deletions > 0;
-    if (!willTag && !willDelete) {
+    const willClear = applyClearStale.value && staleClears > 0;
+    if (!willTag && !willDelete && !willClear) {
       return;
     }
     const parts = [
       willTag ? `retag up to ${String(tagChanges)} files` : null,
       willDelete ? `delete ${String(deletions)} listed copies` : null,
+      willClear ? `clear ${String(staleClears)} broken references` : null,
     ].filter((part) => part !== null);
     const confirmed = window.confirm(
       `Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`,
@@ -585,17 +675,99 @@ export const useMaintenancePage = () => {
     }
   };
 
+  const canApplySelected = computed(() => {
+    const tagChanges = scanResult.value?.tagChanges ?? 0;
+    const deletions = scanResult.value?.deletions ?? 0;
+    const staleClears = bulkStaleClears.value;
+    return (
+      (applyRetag.value && tagChanges > 0) ||
+      (applyDelete.value && deletions > 0) ||
+      (applyClearStale.value && staleClears > 0)
+    );
+  });
+
   const applyLabel = computed(() => {
     const tagChanges = scanResult.value?.tagChanges ?? 0;
     const deletions = scanResult.value?.deletions ?? 0;
-    if (tagChanges === 0 && deletions === 0) {
-      return "Nothing to apply";
-    }
+    const staleClears = bulkStaleClears.value;
     const parts = [
-      tagChanges > 0 ? `Retag ${files(tagChanges)}` : null,
-      deletions > 0 ? `Delete ${files(deletions)}` : null,
+      applyRetag.value && tagChanges > 0 ? `Retag ${files(tagChanges)}` : null,
+      applyDelete.value && deletions > 0 ? `Delete ${files(deletions)}` : null,
+      applyClearStale.value && staleClears > 0 ? `Clear ${files(staleClears)} broken refs` : null,
     ].filter((part) => part !== null);
+    if (parts.length === 0) {
+      return tagChanges + deletions + staleClears === 0
+        ? "Nothing left in this report"
+        : "Turn on an action above";
+    }
     return parts.join(" · ");
+  });
+
+  const orphanInspector = ref<{
+    folder: string;
+    paths: string[];
+    artist: string;
+    title: string;
+    selected: MatchDto | null;
+    scope: ScopeDto;
+  } | null>(null);
+
+  const guessFromFolder = (folder: string): { artist: string; title: string } => {
+    const leaf = folder.split("/").filter(Boolean).at(-1) ?? folder;
+    const split = leaf.indexOf(" - ");
+    if (split === -1) {
+      return { artist: "", title: leaf };
+    }
+    return { artist: leaf.slice(0, split).trim(), title: leaf.slice(split + 3).trim() };
+  };
+
+  const openOrphanInspector = (folder: string, paths: string[]) => {
+    const guess = guessFromFolder(folder);
+    orphanInspector.value = {
+      folder,
+      paths,
+      artist: guess.artist,
+      title: guess.title,
+      selected: null,
+      scope: "other",
+    };
+  };
+  const closeOrphanInspector = () => {
+    orphanInspector.value = null;
+  };
+  const setOrphanScope = (scope: ScopeDto) => {
+    if (orphanInspector.value === null) {
+      return;
+    }
+    orphanInspector.value = { ...orphanInspector.value, scope };
+  };
+  const setOrphanTitle = (title: string) => {
+    if (orphanInspector.value === null) {
+      return;
+    }
+    orphanInspector.value = { ...orphanInspector.value, title };
+  };
+  const selectOrphanDiscogs = (match: MatchDto) => {
+    if (orphanInspector.value === null) {
+      return;
+    }
+    orphanInspector.value = {
+      ...orphanInspector.value,
+      selected: match,
+      artist: match.artist,
+      title: match.title,
+    };
+  };
+
+  const adoptOrphan = useMutation({
+    mutationFn: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) =>
+      commands.adoptOrphanFolder(args.folder, args.discogsRelease, args.scope),
+    onSuccess: (result, args) => {
+      resolvedOrphans.value = [...resolvedOrphans.value, args.folder];
+      actionLine.value = `Filed ${String(result.filed)} tracks from folder (${String(result.skipped)} skipped).`;
+      closeOrphanInspector();
+      void router.push({ name: "release", params: { id: String(result.release) } });
+    },
   });
 
   const dupeInspector = ref<DuplicateDto | null>(null);
@@ -604,6 +776,13 @@ export const useMaintenancePage = () => {
 
   const openDupeInspector = (group: DuplicateDto) => {
     dupeInspector.value = group;
+    const copies = group.copyPaths ?? [];
+    if (dupeKeeper(group) === undefined && copies.length > 0) {
+      const first = copies[0];
+      if (first !== undefined) {
+        pickDupeKeeper(group, first);
+      }
+    }
   };
   const closeDupeInspector = () => {
     dupeInspector.value = null;
@@ -653,6 +832,7 @@ export const useMaintenancePage = () => {
       maintenance.error.value ??
       rename.error.value ??
       tag.error.value ??
+      clearStale.error.value ??
       fileIt.error.value ??
       remove.error.value ??
       apply.error.value,
@@ -697,6 +877,8 @@ export const useMaintenancePage = () => {
     dupeKeeper,
     pickDupeKeeper,
     confirmDropDupe,
+    dropOtherDuplicateCopies,
+    dupeKey,
     dropDuplicate,
     missingForPath,
     fileIt,
@@ -713,11 +895,16 @@ export const useMaintenancePage = () => {
     applyBulk,
     applyRetag,
     applyDelete,
+    applyClearStale,
+    bulkStaleClears,
     setApplyRetag,
     setApplyDelete,
+    setApplyClearStale,
     applyStopping,
     stopApply,
     applyLabel,
+    canApplySelected,
+    openMaintenanceReport,
     displayPath,
     libraryRoot,
     dupeInspector,
@@ -729,6 +916,14 @@ export const useMaintenancePage = () => {
     closeExtraInspector,
     setExtraSelected,
     deleteExtraSelection,
+    orphanFolders,
+    orphanInspector,
+    openOrphanInspector,
+    closeOrphanInspector,
+    setOrphanScope,
+    setOrphanTitle,
+    selectOrphanDiscogs,
+    adoptOrphan,
     confirmDelete,
     errorMessage,
     files,
