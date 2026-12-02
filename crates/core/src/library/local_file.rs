@@ -261,6 +261,9 @@ impl App {
         if !drop.starts_with(&folders.library) {
             return Err(LocalFileError::OutsideLibrary);
         }
+        if !keeper.is_file() {
+            return Err(LocalFileError::NoFile(keeper.display().to_string()));
+        }
         if !drop.is_file() {
             return Err(LocalFileError::NoFile(drop.display().to_string()));
         }
