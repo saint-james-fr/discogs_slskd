@@ -136,11 +136,8 @@ export const useMaintenancePage = () => {
   const brokenRows = computed(() =>
     auditRows.value.filter((row) => row.class === "missing_file" || row.class === "unreadable"),
   );
-  const rows = computed(() =>
-    auditRows.value.filter(
-      (row) => row.class === "name_wrong" || row.class === "tag_wrong" || row.class === "no_title_tag",
-    ),
-  );
+  const nameLaneClasses = new Set(["name_wrong", "tag_wrong", "no_title_tag", "title_wrong", "disagree"]);
+  const rows = computed(() => auditRows.value.filter((row) => nameLaneClasses.has(row.class)));
   const missingOnDisk = computed(() =>
     (view.value?.missingOnDisk ?? []).filter((row) => !filed.value.includes(row.path)),
   );
@@ -179,7 +176,13 @@ export const useMaintenancePage = () => {
     const gone = (cls: string) => settled.value[cls] ?? 0;
     return {
       ...base,
-      agree: base.agree + gone("name_wrong") + gone("tag_wrong") + gone("no_title_tag"),
+      agree:
+        base.agree +
+        gone("name_wrong") +
+        gone("tag_wrong") +
+        gone("no_title_tag") +
+        gone("title_wrong") +
+        gone("disagree"),
       nameWrong: base.nameWrong - gone("name_wrong"),
       tagWrong: base.tagWrong - gone("tag_wrong"),
       noTitleTag: base.noTitleTag - gone("no_title_tag"),
