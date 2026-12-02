@@ -1,5 +1,5 @@
 //! User journeys through the real core with fakes (`dss_testkit::World`). One module per journey; run one with
-//! `just scenario <name>` to see its timeline.
+//! `cargo nextest run -p dss-core --no-tests=fail --success-output immediate <name>` for its timeline.
 #![cfg(test)]
 
 mod acquire;

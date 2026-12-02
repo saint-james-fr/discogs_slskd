@@ -14,4 +14,4 @@ alwaysApply: false
 - **`insta`** — user-facing copy only, not full state dumps.
 - **Web** — Testing Library (roles/labels) + typed IPC mock; no real timers.
 - **Browser** — vitest first; then `yarn dev` + `audit.html` or `just dev-web --scratch-*` — `docs/agents/verify-ui.md`.
-- **Debug** — `just scenario <name>` prints the release timeline.
+- **Debug** — `cargo nextest run -p dss-core --no-tests=fail --success-output immediate <scenario>` prints the release timeline.

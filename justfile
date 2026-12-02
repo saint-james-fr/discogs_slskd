@@ -18,12 +18,6 @@ test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
     cd web && yarn -s vitest run --passWithNoTests {{ filter }}
 
-scenario name:
-    cargo nextest run -p dss-core --no-tests=fail --success-output immediate {{ name }}
-
-corpus:
-    cargo nextest run -p dss-core --test corpus_matcher --test corpus_download --test corpus_lookup --test corpus_transfers --test corpus_needs_you --test corpus_disk --test corpus_auto --test corpus_filing --test corpus_engine --test corpus_settings --test corpus_coverage
-
 dev-desktop *args:
     scripts/dev.sh desktop {{ args }}
 
@@ -42,19 +36,18 @@ bindings:
 sync-version:
     scripts/sync-version.sh
 
-bench:
-    cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
-    cargo test -q -p dss-core --release --test library_list listing_stays_fast
-    cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling
-    cargo test -q -p dss-core --release --test auto_bench
-
 test-contract:
     deploy/test-contract.sh
 
 smoke-image:
     deploy/smoke-image.sh
 
-verify-release: check bench
-    deploy/test-contract.sh
+verify-release: check
+    scripts/check-corpus.sh
+    cargo test -q -p dss-core --release --test claim_query claiming_stays_fast
+    cargo test -q -p dss-core --release --test library_list listing_stays_fast
+    cargo test -q -p dss-core --release --test transfer_bench transfer_observations_keep_up_with_polling
+    cargo test -q -p dss-core --release --test auto_bench
+    DSS_ALLOW_NETWORK_TESTS=1 deploy/test-contract.sh
     scripts/check-release-symbols.sh
     cargo deny check advisories

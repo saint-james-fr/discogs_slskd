@@ -14,8 +14,6 @@ just check           # full gate before push or release
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # fastest: one test or a group (Rust + web), while iterating
-just scenario <n>   # one World scenario with its release timeline
-just corpus         # the real-data corpus: matcher ground truth, filed ratchet, generated journey matrices
 just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
 just scratch        # desktop Tauri app: temp data dir + fake slskd/Discogs (never the live install); peer control :5279
 just dev-desktop [flags]  # the app, on a store and folders of its own: .dev/desktop, seeded from the live store on first run
@@ -25,10 +23,9 @@ just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev
                           # agents default to --scratch-db and --scratch-library (or `just scratch`); --real-db /
                           # --real-library only when the user asks. Also: --fresh-db, --assets, --dry-run. An unstated
                           # axis follows the store. Dev badges the store and library; orange = live paths.
-just bench          # the release-build budgets (claim, list, transfers, auto); minutes, not seconds
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
-just verify-release # check + bench + contract + release-symbols + advisories
+just verify-release # check + corpus + release benches + contract + release-symbols + advisories
 just sync-version   # propagate root VERSION into Cargo, Tauri, web/package.json
 ```
 
@@ -43,6 +40,9 @@ npx tsx scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek
 cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only   # the real sidecar, 10x
 cargo run -q -p dss-core --example job_watch -- "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"
 scripts/check-release-symbols.sh                       # also run by verify-release
+scripts/check-corpus.sh                              # fixture ratchet (also CI + verify-release)
+cargo nextest run -p dss-core --no-tests=fail --success-output immediate <scenario>  # World timeline
+cargo test -q -p dss-core --release --test claim_query claiming_stays_fast       # release benches (see verify-release)
 ```
 
 Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
@@ -86,7 +86,7 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 | A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
 | A new screen | `web/src/features/<name>/` |
 | A user journey test | `crates/core/tests/scenarios/<journey>.rs` with `dss_testkit::World`; a new fake goes in `crates/testkit` |
-| A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `just corpus` |
+| A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `scripts/check-corpus.sh` |
 | A new refusal reason or download state | one generated case that produces it, and its entry in the corpus manifest |
 | A new setting | the typed `Settings` struct |
 | A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |

@@ -12,7 +12,8 @@ Source brainstorm: [2026-11-17-tooling-and-agent-harness-brainstorm.md](../brain
 | Git pre-commit / `check-staged` | **Removed** (too slow for default local flow) |
 | CI (GitHub Actions) | **Shipped** — `.github/workflows/`, see [ci.md](ci.md) |
 | `debug-bridge` (browser ↔ full IPC without daemon) | **Not built** — use audit mock or `just dev-web` |
-| `darksoulseek-scenarios` skill | **Not built** — use `just scenario` + [testing rule](../../.cursor/rules/testing.mdc) |
+| `darksoulseek-scenarios` skill | **Not built** — use nextest scenario one-liner in AGENTS.md + [testing rule](../../.cursor/rules/testing.mdc) |
+| PR **corpus** job | **Shipped** — `scripts/check-corpus.sh` in `check-ci.sh` |
 | `just logs --release` structured filter | **Not built** |
 
 Update this table when harness behavior changes — one row per user-visible lever, not a second copy of `justfile`.

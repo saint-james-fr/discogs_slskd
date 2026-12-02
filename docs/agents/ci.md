@@ -1,37 +1,30 @@
 # CI and the issue workflow
 
-GitHub Actions mirror local gates. Issues follow [Matt Pocock triage](triage-labels.md) + [`issue-tracker.md`](issue-tracker.md); CI gates **code**, not specs.
+PRs run **Check** (two jobs). Issues: [triage-labels](triage-labels.md), [issue-tracker](issue-tracker.md).
 
-## Flow
+## Check workflow (`/.github/workflows/check.yml`)
 
-```text
-issue opened → needs-triage (automation)
-     → triage → needs-info | ready-for-human | ready-for-agent | wontfix
-ready-for-agent → agent brief on issue → branch → PR
-PR → Check workflow (just check) must be green → merge
-```
+| Job | Runs | Local mirror |
+|-----|------|----------------|
+| **gate** | `scripts/check-ci.sh` | `just check` + `scripts/check-corpus.sh` + `cargo deny check advisories` |
+| **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
 
-- **`ready-for-agent` on an issue** means: brief posted, agent implements, opens PR (or user merges agent work).
-- **`ready-for-agent` on a PR** means: brief names what’s left on the diff; same **Check** job applies.
-- **Specs live in issues**, not in CI. Acceptance criteria in the brief should include testable outcomes (`just test …`, `just check-changed` scope, or browser URL when UI).
+**gate** = full `just check` (fmt, clippy, nextest workspace, web, bindings, deny offline, …) **plus** corpus/fixture ratchet **plus** dependency advisories.
 
-## Workflows
+Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.yml` schedule.
 
-| Workflow | When | What |
-|----------|------|------|
-| **Check** | every PR + push to `main` | `just check` on `ubuntu-24.04` |
-| **Triage label** | issue opened | adds `needs-triage` |
-| **Close needs-info** | daily | closes stale `needs-info` (14d) |
-| **Contract** | weekly + manual | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` |
+## Agent habits
 
-Release builds (`just verify-release`, Tauri bundle) stay **manual** until a macOS runner is worth it — contract is the networked slice of verify-release.
+- Iterate: `just check-changed`
+- Before push: match CI → `bash scripts/check-ci.sh` (or gate steps individually)
+- `gh pr checks` must show **gate** + **slskd contract** green
 
-## Agent / maintainer habits
+## Not on every PR
 
-- Before claiming done: **`just check-changed`** locally; PR must pass **Check**.
-- `gh pr checks` is source of truth (same names as workflow).
-- Do not expect CI to run browser MCP; brief should ask for vitest/audit/dev-web scratch as needed.
+| What | When |
+|------|------|
+| Release perf benches | `just verify-release` |
+| `smoke-image` | deploy / manual |
+| macOS Tauri bundle | release day |
 
-## Setup reference
-
-Linux deps: `scripts/ci-setup.sh`. Toolchain: `rust-toolchain.toml`, Node `.nvmrc`, `web/yarn.lock`.
+Setup: `scripts/ci-setup.sh`, `rust-toolchain.toml`, `.nvmrc`, `web/yarn.lock`.

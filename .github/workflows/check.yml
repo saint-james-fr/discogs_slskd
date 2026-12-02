@@ -1,4 +1,4 @@
-# Matches local gate: `just check` (see docs/agents/ci.md).
+# Local mirror: scripts/check-ci.sh + Contract workflow (Docker).
 name: Check
 
 on:
@@ -13,9 +13,9 @@ concurrency:
 
 jobs:
   check:
-    name: just check
+    name: gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -48,5 +48,29 @@ jobs:
         working-directory: web
         run: yarn install --frozen-lockfile
 
-      - name: just check
-        run: just check
+      - name: check + corpus + advisories
+        run: bash scripts/check-ci.sh
+
+  contract:
+    name: slskd contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: extractions/setup-just@v3
+
+      - uses: taiki-e/install-action@nextest
+
+      - name: just test-contract
+        env:
+          DSS_ALLOW_NETWORK_TESTS: "1"
+        run: just test-contract

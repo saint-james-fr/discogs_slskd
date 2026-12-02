@@ -1,6 +1,7 @@
 # Docker slskd contract suite — not in `just check`; needs network (see deploy/test-contract.sh).
 name: Contract
 
+# Nightly backstop; every PR also runs contract in workflows/check.yml.
 on:
   workflow_dispatch:
   schedule:
