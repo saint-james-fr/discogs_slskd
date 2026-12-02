@@ -4,7 +4,7 @@ input="$(cat)"
 cmd="$(jq -r '.command // empty' <<<"$input")"
 
 deny() {
-  jq -n --arg why "$1" '{permission: "deny", user_message: $why, agent_message: ($why + " Use `just scratch` instead.")}'
+  jq -n --arg why "$1" '{permission: "deny", user_message: $why, agent_message: ($why + " Use `just dev-web --scratch-db --scratch-library` instead.")}'
   exit 0
 }
 

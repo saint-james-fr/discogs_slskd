@@ -27,9 +27,6 @@ dev-web *args:
 dev-reset mode="all":
     scripts/dev.sh reset {{ mode }}
 
-scratch onboarding="auto":
-    DSS_SCRATCH_ONBOARDING={{ onboarding }} web/node_modules/.bin/tauri dev --features scratch
-
 bindings:
     cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 

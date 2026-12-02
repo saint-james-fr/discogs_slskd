@@ -15,14 +15,17 @@ just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # fastest: one test or a group (Rust + web), while iterating
 just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
-just scratch        # desktop Tauri app: temp data dir + fake slskd/Discogs (never the live install); peer control :5279
-just dev-desktop [flags]  # the app, on a store and folders of its own: .dev/desktop, seeded from the live store on first run
-just dev-web     [flags]  # the browser build on 127.0.0.1:5180 with reload (Vite HMR, daemon restarts on Rust changes),
-                          # .dev/web, slskd in Docker on 5030
-just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev-* run recreates from your live store once
-                          # agents default to --scratch-db and --scratch-library (or `just scratch`); --real-db /
-                          # --real-library only when the user asks. Also: --fresh-db, --assets, --dry-run. An unstated
-                          # axis follows the store. Dev badges the store and library; orange = live paths.
+just dev-web     [flags]  # browser UI (5180) + daemon (6767) + Docker slskd — default store is `.dev/web` (seeded once, not live)
+just dev-desktop [flags]  # same flags; Tauri window instead of Vite (real adapters + bundled sidecar)
+just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev-* run recreates from live once
+
+# dev-web / dev-desktop flags (store × library):
+#   (none)              `.dev/<mode>/` store, dev library paths — persistent sandbox, not Application Support
+#   --scratch-db        temp dir, gone on exit (agents)
+#   --scratch-library   temp music folders (pair with --scratch-db for agents)
+#   --real-db           live `app.db` (quit the installed app first)
+#   --real-library      your real library/downloads folders (with dev or scratch store ok; not with scratch lib + real db)
+#   --fresh-db          empty migrated store (onboarding)
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
 just verify-release # check + corpus + release benches + contract + release-symbols + advisories
@@ -37,6 +40,7 @@ One-offs, deliberately not recipes (they are this machine's, or a release day's)
 scripts/fetch-slskd.sh darwin-arm64                    # the pinned sidecar into dist/
 web/node_modules/.bin/tauri build --bundles app        # the macOS bundle (after fetch-slskd)
 npx tsx scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek.app
+DSS_SCRATCH_ONBOARDING=auto web/node_modules/.bin/tauri dev --features scratch  # rare: desktop + fake peers :5279
 cargo nextest run -p dss-core --test engine_sidecar --run-ignored ignored-only   # the real sidecar, 10x
 cargo run -q -p dss-core --example job_watch -- "$HOME/Library/Application Support/com.darksoulseek.rebuild/app.db"
 scripts/check-release-symbols.sh                       # also run by verify-release

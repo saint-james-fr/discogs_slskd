@@ -29,14 +29,19 @@ cd web && yarn dev
 Login, SSE, real scans:
 
 ```bash
-just dev-web --scratch-db --scratch-library
+just dev-web --scratch-db --scratch-library   # throwaway — agents
+# just dev-web                              # default: `.dev/web` sandbox (persistent, still not live install)
 ```
 
 → `http://127.0.0.1:5180/` (daemon `6767`). Override `VITE_PORT` / `PORT` if ports clash (multi-agent).
 
-## 4. Desktop scratch
+## Live store / library (user only)
 
-Tauri-only (pickers, native opener): **`just scratch`** — temp store + fake engine; peer control `127.0.0.1:5279`.
+```bash
+just dev-web --real-db --real-library
+```
+
+Quit the installed app first (one writer on `app.db`). Agents: only when the user explicitly asks (`no-live-app-testing`).
 
 ## Maintenance library seed (rare)
 

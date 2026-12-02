@@ -7,7 +7,7 @@ Source brainstorm: [2026-11-17-tooling-and-agent-harness-brainstorm.md](../brain
 | `just check` / `check-changed` / `fix` / `test` / `scenario` | **Shipped** — see [check-pipeline.md](check-pipeline.md) |
 | Cursor `format.sh`, `guard.sh`, `stop` → `check-changed` | **Shipped** |
 | Scoped `.cursor/rules`, `AGENTS.md` | **Shipped** |
-| `just scratch`, peer control `:5279` | **Shipped** |
+| Tauri `scratch` feature + peer `:5279` | **Shipped** — one-off in AGENTS.md, not a `just` recipe |
 | UI **audit** harness (`web/audit.html` + `yarn dev`) | **Shipped** — see [verify-ui.md](verify-ui.md) |
 | Git pre-commit / `check-staged` | **Removed** (too slow for default local flow) |
 | CI (GitHub Actions) | **Shipped** — `.github/workflows/`, see [ci.md](ci.md) |
