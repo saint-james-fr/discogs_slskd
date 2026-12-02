@@ -13,16 +13,18 @@ use dss_core::library::tools::{FiledTrack, filed_tracks};
 use dss_core::library::tracklist_check::TracklistError;
 use dss_runtime::Paths;
 use serde::{Deserialize, Serialize};
+
+// Deserialize is used when hydrating a saved maintenance report JSON into the same DTOs the scan returns.
 use specta::Type;
 
 use crate::{Api, CommandError};
 
 pub use crate::library_maintenance::{
-    MaintenanceDto, apply_library_maintenance, library_maintenance,
+    MaintenanceDto, apply_library_maintenance, library_maintenance, load_library_maintenance,
 };
 
 /// One duplicate group, as the settings page lists it.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateDto {
     pub title: String,
@@ -413,7 +415,7 @@ pub async fn repoint_library_root<D, S, C>(
 }
 
 /// One file on disk that the index calls a missing track: the "file it" action.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MissingOnDiskDto {
     pub release: u32,
@@ -423,7 +425,7 @@ pub struct MissingOnDiskDto {
 }
 
 /// The library audit's summary, one count per class.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthSummaryDto {
     pub filed: u32,
@@ -438,7 +440,7 @@ pub struct HealthSummaryDto {
 }
 
 /// One file the three-way audit could not call `agree`.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthRowDto {
     pub release: u32,
@@ -454,7 +456,7 @@ pub struct HealthRowDto {
 }
 
 /// A file on disk with no track row and no missing track it names.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UntrackedDto {
     pub release: u32,
@@ -463,7 +465,7 @@ pub struct UntrackedDto {
 }
 
 /// A folder holding materially more files than the index knows.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtraCopyDto {
     pub release: u32,
@@ -474,7 +476,7 @@ pub struct ExtraCopyDto {
 }
 
 /// Everything one health scan found.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthDto {
     pub summary: HealthSummaryDto,

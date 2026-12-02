@@ -92,6 +92,7 @@ pub fn builder() -> Builder<Wry> {
             tools::file_tracks,
             tools::delete_untracked,
             tools::library_maintenance,
+            tools::load_library_maintenance,
             tools::apply_library_maintenance,
             tools::check_tracklist,
             tools::refresh_tracklist,
