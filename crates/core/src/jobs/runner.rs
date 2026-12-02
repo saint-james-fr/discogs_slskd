@@ -20,6 +20,8 @@ use crate::store::{StoreError, Writer, WriterError};
 
 /// Runs one claimed job: the I/O, then the resulting observation back through `handle`. Must be idempotent,
 /// since a job whose lease expires mid-run (crash, quit) runs again.
+///
+/// Every `JobPayload` arm is dispatched from the `App` executor implementation (architecture review #8.6).
 pub trait JobExecutor: Send + Sync + 'static {
     fn execute(&self, job: ClaimedJob) -> impl Future<Output = Result<(), JobError>> + Send;
 }
