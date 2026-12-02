@@ -5,6 +5,7 @@ import { menuActionKeys, type MenuContext } from "./release-menu";
 const ctx = (overrides: Partial<MenuContext>): MenuContext => ({
   skipped: false,
   hasFiled: false,
+  hasDiscogsCover: false,
   scope: "collection",
   activeTransferCount: 0,
   belowFloorCount: 0,
@@ -31,6 +32,12 @@ it("adds check files when something is filed and repick only for other scope", (
   expect(menuActionKeys(ctx({ hasFiled: true }))).toContain("check");
   expect(menuActionKeys(ctx({ scope: "other" }))).toContain("repick");
   expect(menuActionKeys(ctx({ scope: "collection" }))).not.toContain("repick");
+});
+
+it("offers Discogs artwork when filed and the catalog has cover art", () => {
+  expect(menuActionKeys(ctx({ hasFiled: true, hasDiscogsCover: true }))).toContain("discogs-cover");
+  expect(menuActionKeys(ctx({ hasFiled: false, hasDiscogsCover: true }))).not.toContain("discogs-cover");
+  expect(menuActionKeys(ctx({ hasFiled: true, hasDiscogsCover: false }))).not.toContain("discogs-cover");
 });
 
 it("always ends with remove", () => {
