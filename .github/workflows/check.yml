@@ -32,8 +32,9 @@ jobs:
 
       - uses: taiki-e/install-action@nextest
       - uses: taiki-e/install-action@cargo-deny
+      # 0.10+ needs unstable `path::is_empty`; pin until upstream fixes (E0658 on 1.95).
       - name: cargo-machete
-        run: cargo install cargo-machete --locked
+        run: cargo install cargo-machete --version 0.9.1 --locked
 
       - uses: actions/setup-node@v4
         with:
