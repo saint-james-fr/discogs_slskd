@@ -302,7 +302,7 @@ impl Slskd for HttpSlskd {
                 external_id: &destination,
             },
         };
-        let response = self
+        let response = match self
             .send_json_timeout(
                 Method::POST,
                 &["transfers", "downloads", "batches"],
@@ -310,7 +310,21 @@ impl Slskd for HttpSlskd {
                 "enqueue download batch",
                 ENQUEUE_TIMEOUT,
             )
-            .await?;
+            .await
+        {
+            Ok(response) => response,
+            // slskd answers 500 when it cannot reach the peer. That is the peer's failure, not a dead engine:
+            // record it as such so the release can pick another source instead of retrying this one.
+            Err(SlskdError::Unreachable(text))
+                if text.contains("Failed to connect to user")
+                    || text.contains(
+                        "Failed to establish a direct or indirect message connection",
+                    ) =>
+            {
+                return Ok(TransferState::Failed(FailureReason::PeerOffline));
+            }
+            Err(error) => return Err(error),
+        };
         let body = response
             .bytes()
             .await

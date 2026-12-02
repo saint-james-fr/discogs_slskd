@@ -382,6 +382,34 @@ async fn search_starts_go_out_one_at_a_time() {
 }
 
 #[tokio::test]
+async fn a_peer_connection_failure_is_a_peer_offline_transfer() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(ResponseTemplate::new(500).set_body_string(
+            "Failed to connect to user peer: Failed to establish a direct or indirect message connection to peer \
+             (203.0.113.7:51039)",
+        ))
+        .mount(&server)
+        .await;
+
+    let state = slskd(&server)
+        .request_download(
+            &domain::TransferId("2291:A".into()),
+            &PeerName("peer".into()),
+            "Music\\peer\\01.flac",
+            47_000_000,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        state,
+        domain::TransferState::Failed(domain::FailureReason::PeerOffline)
+    );
+}
+
+#[tokio::test]
 async fn enqueue_and_poll_a_download_batch() {
     let server = MockServer::start().await;
     let remote_path = "Music\\peer\\Album\\01.flac";
