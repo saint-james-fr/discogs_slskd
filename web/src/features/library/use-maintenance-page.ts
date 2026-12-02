@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/vue-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter, type LocationQuery } from "vue-router";
 
@@ -39,11 +39,20 @@ const releaseFromRoute = (routeQuery: LocationQuery): number | null => {
 export const useMaintenancePage = () => {
   const route = useRoute();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const scope = ref<number | null>(releaseFromRoute(route.query));
 
   const maintenance = useQuery({
     queryKey: computed(() => ["library-maintenance", scope.value] as const),
-    queryFn: () => commands.libraryMaintenance(scope.value),
+    queryFn: async () => {
+      const key = ["library-maintenance", scope.value] as const;
+      const previous = queryClient.getQueryData<MaintenanceDto>(key);
+      const next = await commands.libraryMaintenance(scope.value);
+      if (next.canceled && previous !== undefined) {
+        return previous;
+      }
+      return next;
+    },
     enabled: false,
   });
 
@@ -80,6 +89,29 @@ export const useMaintenancePage = () => {
     void router.replace({ name: "library-maintenance", query: queryForMaintenanceLane(lane, null) });
     void maintenance.refetch();
   };
+
+  const hydrateFromDisk = async () => {
+    if (scope.value !== null) {
+      return;
+    }
+    if (maintenance.data.value !== undefined) {
+      return;
+    }
+    const latest = maintenanceReports.value[0];
+    if (latest === undefined) {
+      return;
+    }
+    const data = await commands.loadLibraryMaintenance(latest.json);
+    queryClient.setQueryData(["library-maintenance", null], data);
+  };
+
+  watch(
+    maintenanceReports,
+    () => {
+      void hydrateFromDisk();
+    },
+    { immediate: true },
+  );
 
   onMounted(() => {
     if (scope.value !== null) {

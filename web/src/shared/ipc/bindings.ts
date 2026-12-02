@@ -143,6 +143,8 @@ export const commands = {
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
 	/**  One maintenance scan: health findings and bulk plan, one saved report. */
 	libraryMaintenance: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("library_maintenance", { release }, options),
+	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
+	loadLibraryMaintenance: (jsonPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("load_library_maintenance", { jsonPath }, options),
 	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
 	applyLibraryMaintenance: (jsonPath: string, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath }, options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
@@ -1228,6 +1230,7 @@ export type MockCommandHandlers = {
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
+    loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     applyLibraryMaintenance: (args: { jsonPath: string }) => EnrichReportDto | Promise<EnrichReportDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
@@ -1331,6 +1334,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "library_maintenance": return mockCommandHandler(mockHandlers.libraryMaintenance, "library_maintenance", args);
+            case "load_library_maintenance": return mockCommandHandler(mockHandlers.loadLibraryMaintenance, "load_library_maintenance", args);
             case "apply_library_maintenance": return mockCommandHandler(mockHandlers.applyLibraryMaintenance, "apply_library_maintenance", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
