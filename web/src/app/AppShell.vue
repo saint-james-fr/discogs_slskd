@@ -159,6 +159,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="shell">
     <nav class="rail" aria-label="Main" data-tauri-drag-region>
+      <RouterLink class="brand" :to="listLink('library')" aria-label="darksoulseek — Collection">
+        <img class="brand-logo" src="/logo.png" alt="" width="28" height="28" />
+        <span class="brand-name">darksoulseek</span>
+      </RouterLink>
       <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
         {{ devBadge.text }}
       </p>
@@ -240,10 +244,46 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100vh;
   gap: var(--space-md);
-  padding: var(--size-drag-zone) var(--space-md) var(--space-md);
+
+  /* Top padding lives on .brand so the word sits on the same row as page titles. */
+  padding: 0 var(--space-md) var(--space-md);
   border-inline-end: var(--border-hairline) solid var(--color-line);
   background-color: var(--color-chrome);
   overflow-y: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--size-drag-zone);
+  margin-block-end: var(--space-2xs);
+  padding-inline: var(--space-sm);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  text-decoration: none;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.brand:hover {
+  background-color: var(--color-hover);
+}
+
+.brand-logo {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+.brand-name {
+  overflow: hidden;
+  font-size: var(--font-size-callout);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-callout);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A dev run says which store and folders it is on; the live ones turn it orange. */

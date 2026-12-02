@@ -1,12 +1,19 @@
 <script setup lang="ts">
 /**
- * Library files on disk: open Maintenance for scans and row fixes; keep past maintenance reports here.
+ * Scan reports: open Maintenance for scans and row fixes; keep past maintenance reports here.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { commands, errorMessage, pickSavePath, type ReportFileDto } from "@/shared/ipc";
+import {
+  commands,
+  downloadTextFile,
+  errorMessage,
+  inShell,
+  pickSavePath,
+  type ReportFileDto,
+} from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -49,23 +56,25 @@ const saveError = ref<string>();
 
 const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
   saveError.value = undefined;
-  let destination: string | undefined;
-  try {
-    destination = await pickSavePath(
-      format === "md" ? "Save the report as Markdown" : "Save the report as JSON",
-      format === "md" ? "library-report.md" : "library-report.json",
-    );
-  } catch (error) {
-    saveError.value = errorMessage(error);
-    return;
-  }
-  if (destination === undefined) {
-    return;
-  }
-  saving.value = `${report.id}-${format}`;
   saveLine.value = undefined;
-  saveError.value = undefined;
+  saving.value = `${report.id}-${format}`;
+  const extension = format === "md" ? "md" : "json";
+  const filename = `${report.id}.${extension}`;
   try {
+    if (!inShell()) {
+      const text = await commands.readLibraryReport(report.id, format);
+      const mime = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
+      downloadTextFile(filename, text, mime);
+      saveLine.value = `Downloaded ${filename}`;
+      return;
+    }
+    const destination = await pickSavePath(
+      format === "md" ? "Save the report as Markdown" : "Save the report as JSON",
+      filename,
+    );
+    if (destination === undefined) {
+      return;
+    }
     saveLine.value = `Saved to ${await commands.saveReportCopy(report.id, format, destination)}`;
   } catch (error) {
     saveError.value = errorMessage(error);
@@ -94,7 +103,7 @@ const plural = (count: number, one: string, many: string): string =>
 <template>
   <section class="section" aria-labelledby="tools-title">
     <header class="section-head">
-      <h2 id="tools-title">Library files</h2>
+      <h2 id="tools-title">Scan reports</h2>
       <p class="section-note">
         Row fixes and bulk tag or copy cleanup live on Maintenance — one scan, one report pair on disk.
       </p>
@@ -120,6 +129,7 @@ const plural = (count: number, one: string, many: string): string =>
         <UiButton
           v-if="maintenanceReports.length > 0"
           size="sm"
+          variant="danger"
           :busy="clear.isPending.value"
           @click="clearAll"
         >

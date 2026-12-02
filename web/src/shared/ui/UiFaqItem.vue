@@ -79,8 +79,8 @@ defineProps<{
 
 .answer {
   display: grid;
-  gap: var(--space-sm);
-  padding: 0 var(--space-xl) var(--space-lg) calc(var(--space-xl) + var(--size-icon-sm) + var(--space-md));
+  gap: var(--space-md);
+  padding: 0 var(--space-xl) var(--space-xl) calc(var(--space-xl) + var(--size-icon-sm) + var(--space-md));
   color: var(--color-fg-2);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);

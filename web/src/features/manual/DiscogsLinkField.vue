@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
 import { commands, type MatchDto } from "@/shared/ipc";
+import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
@@ -150,28 +151,26 @@ const onFocusOut = (event: FocusEvent) => {
       @keydown="onKeydown"
     />
     <ul v-if="open" class="matches" role="listbox" aria-label="Discogs releases">
-      <li
-        v-for="(match, index) in hits"
-        :key="match.discogs"
-        class="match"
-        role="option"
-        :aria-selected="index === active"
-        :data-active="index === active ? 'true' : undefined"
-        @mousedown.prevent="choose(match)"
-      >
-        <UiCover :url="match.thumbUrl" size="sm" />
-        <span class="main">
-          <span class="name">{{ match.artist }} — {{ match.title }}</span>
-          <span v-if="line(match)" class="meta">{{ line(match) }}</span>
-        </span>
-        <span v-if="match.format" class="format">{{ match.format }}</span>
+      <li v-for="(match, index) in hits" :key="match.discogs" class="match-item" role="presentation">
+        <UiChoiceCard
+          role="option"
+          :title="`${match.artist} — ${match.title}`"
+          :meta="line(match) || undefined"
+          :selected="index === active || selected?.discogs === match.discogs"
+          :aria-selected="index === active"
+          @select="choose(match)"
+          @mousedown.prevent
+        >
+          <template #leading>
+            <UiCover :url="match.thumbUrl" size="sm" />
+          </template>
+        </UiChoiceCard>
       </li>
     </ul>
   </div>
 </template>
 
 <style scoped>
-/* The field and its list travel together: the dropdown is placed against the field, not the row. */
 .link-field {
   position: relative;
   min-width: 0;
@@ -183,55 +182,20 @@ const onFocusOut = (event: FocusEvent) => {
   inset-block-start: calc(100% + var(--space-2xs));
   z-index: var(--z-overlay);
   display: grid;
-  gap: var(--space-2xs);
+  gap: var(--space-xs);
   max-height: 22rem;
   margin: 0;
-  padding: var(--space-2xs);
+  padding: var(--space-xs);
   overflow-y: auto;
   border: var(--border-hairline) solid var(--color-line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background-color: var(--color-panel);
   box-shadow: var(--shadow-overlay);
+  list-style: none;
 }
 
-.match {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.match[data-active] {
-  background-color: var(--color-panel-2);
-}
-
-.main {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.name,
-.meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.name {
-  font-size: var(--font-size-callout);
-}
-
-.meta,
-.format {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-}
-
-.format {
-  white-space: nowrap;
+.match-item {
+  margin: 0;
+  padding: 0;
 }
 </style>

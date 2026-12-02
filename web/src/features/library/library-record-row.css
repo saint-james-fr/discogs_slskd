@@ -1,4 +1,4 @@
-/* Collection and maintenance share one row grammar: cover, record, state, action. */
+/* Maintenance list rows: optional pick · optional cover · record · action. */
 
 .library-rows {
   margin: 0;
@@ -18,11 +18,29 @@
   --cover-size: var(--size-row);
 
   display: grid;
-  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
+  grid-template-columns: var(--cover-size) minmax(0, 1fr) max-content;
   align-items: center;
   gap: var(--space-md);
   min-height: var(--size-row);
   padding-block: var(--space-xs);
+}
+
+.library-row:not(:has(> .pick), :has(> .library-row-cover)) {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+
+.library-row:has(> .pick) {
+  grid-template-columns: auto var(--cover-size) minmax(0, 1fr) max-content;
+}
+
+.library-row:has(> .pick):not(:has(> .library-row-cover)) {
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .library-row-cover {
@@ -34,6 +52,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--color-panel-2);
   color: var(--color-fg-3);
+  overflow: hidden;
 }
 
 .rec {
@@ -43,71 +62,84 @@
 }
 
 .rec-title,
-.rec-meta,
-.state-detail {
+.rec-meta {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.rec-meta,
-.state-detail {
+.rec-meta {
   font-size: var(--font-size-callout);
   color: var(--color-fg-3);
 }
 
-.state {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.state-line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-.dot {
-  flex-shrink: 0;
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
-  border-radius: var(--radius-pill);
-  background-color: var(--color-fg-3);
-}
-
-.state-line[data-tone="accent"] .dot {
-  background-color: var(--color-accent);
-}
-
-.state-line[data-tone="ok"] .dot {
-  background-color: var(--color-ok);
-}
-
-.state-line[data-tone="warn"] .dot {
-  background-color: var(--color-warn);
-}
-
-.state-line[data-tone="bad"] .dot {
-  background-color: var(--color-bad);
-}
-
 .act {
   display: flex;
+  flex-shrink: 0;
   justify-content: flex-end;
+  gap: var(--space-xs);
   padding-inline-end: var(--space-xs);
 }
 
 .maintenance-row-leave-active {
   transition:
-    opacity var(--duration-normal) var(--ease-out),
-    max-height var(--duration-normal) var(--ease-out);
+    opacity var(--duration-fast) var(--ease-out),
+    max-height var(--duration-fast) var(--ease-out);
   overflow: hidden;
 }
 
 .maintenance-row-leave-to {
   max-height: 0;
   opacity: 0;
+}
+
+.rows-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: var(--space-md);
+  padding-block: var(--space-xs);
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.rows-head:has(> .cover-spacer) {
+  grid-template-columns: auto var(--cover-size) minmax(0, 1fr) max-content;
+}
+
+.cover-spacer {
+  width: var(--size-row);
+}
+
+.lane-head {
+  display: grid;
+  gap: var(--space-2xs);
+  margin-block-end: var(--space-sm);
+  min-height: 3.25rem;
+}
+
+.lane-head h2 {
+  margin: 0;
+}
+
+.lane-head .note {
+  margin: 0;
+}
+
+.path-logs {
+  display: grid;
+  gap: var(--space-2xs);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.path-logs button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

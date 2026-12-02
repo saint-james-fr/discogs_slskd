@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { useMutation, useQuery } from "@tanstack/vue-query";
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
-import { commands, errorMessage, type FoldersDto, pickFolder } from "@/shared/ipc";
+import { commands, errorMessage, inShell, type FoldersDto, pickFolder } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -12,6 +11,9 @@ import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 import { useSettingsMutation } from "./settings-mutation";
 
 const { saved } = defineProps<{ saved: FoldersDto | null }>();
+
+/** Folder pickers are desktop-only; the browser form is path fields. */
+const canPickFolder = inShell();
 
 const fields = [
   {
@@ -32,7 +34,7 @@ const fields = [
     key: "library",
     label: "Library",
     description: "Where finished albums are organized, one Artist - Album folder per release.",
-    hint: "Changing this sets where future albums go. If you moved an existing library, use Repoint below instead.",
+    hint: "If you already have albums filed, changing this rewrites their paths to the new root when you save. Move the folders on disk first.",
     placeholder: "/path/to/library",
   },
 ] as const satisfies readonly {
@@ -58,6 +60,9 @@ watch(
 const save = useSettingsMutation((input: FoldersDto) => commands.saveFolders(input));
 
 const pickError = ref<string>();
+const rewriteLine = ref<string>();
+const rewriteError = ref<string>();
+const rewriting = ref(false);
 
 const choose = async (key: keyof FoldersDto, label: string) => {
   pickError.value = undefined;
@@ -73,82 +78,49 @@ const choose = async (key: keyof FoldersDto, label: string) => {
 
 const complete = () => fields.every((field) => folders.value[field.key].trim() !== "");
 
+const rewriteNote = (count: number): string =>
+  count === 0
+    ? "Library path updated. No filed paths needed rewriting."
+    : `Library path updated. Rewrote ${count.toLocaleString()} filed ${count === 1 ? "path" : "paths"}.`;
+
 const submit = () => {
-  if (complete()) {
-    save.mutate({ ...folders.value });
+  if (!complete()) {
+    return;
   }
+  const previousLibrary = saved?.library.trim() ?? "";
+  const nextLibrary = folders.value.library.trim();
+  const shouldRewrite = previousLibrary !== "" && nextLibrary !== "" && previousLibrary !== nextLibrary;
+  rewriteLine.value = undefined;
+  rewriteError.value = undefined;
+  save.mutate(
+    { ...folders.value },
+    {
+      onSuccess: () => {
+        if (!shouldRewrite) {
+          return;
+        }
+        rewriting.value = true;
+        void commands
+          .repointLibraryRoot(previousLibrary, nextLibrary)
+          .then((count) => {
+            rewriteLine.value = rewriteNote(count);
+          })
+          .catch((error: unknown) => {
+            rewriteError.value = errorMessage(error);
+          })
+          .finally(() => {
+            rewriting.value = false;
+          });
+      },
+    },
+  );
 };
 
 const unchanged = computed(
   () => saved !== null && fields.every((field) => folders.value[field.key] === saved[field.key]),
 );
 
-/** Repoint: the library moved, the files did not change — this makes the store say the new root. */
-const repointFrom = ref("");
-const repointTo = ref("");
-
-const repointPreview = useQuery({
-  queryKey: ["repoint-preview"] as const,
-  queryFn: () => commands.repointPreview(repointFrom.value),
-  enabled: false,
-});
-
-const repoint = useMutation({
-  mutationFn: () => commands.repointLibraryRoot(repointFrom.value, repointTo.value),
-  onSuccess: () => {
-    void repointPreview.refetch();
-  },
-});
-
-// Typing a path is not a request: wait for the user to stop before counting the paths it would rewrite.
-let previewTimer: ReturnType<typeof setTimeout> | undefined;
-watch(repointFrom, (from) => {
-  clearTimeout(previewTimer);
-  if (from.trim() === "") {
-    return;
-  }
-  previewTimer = setTimeout(() => {
-    void repointPreview.refetch();
-  }, 250);
-});
-onUnmounted(() => {
-  clearTimeout(previewTimer);
-});
-
-const repointPickError = ref<string>();
-
-const chooseRepoint = async (which: "old" | "new") => {
-  repointPickError.value = undefined;
-  try {
-    const picked = await pickFolder(
-      which === "old" ? "Choose the old library root" : "Choose the new library root",
-    );
-    if (picked !== undefined) {
-      if (which === "old") {
-        repointFrom.value = picked;
-      } else {
-        repointTo.value = picked;
-      }
-    }
-  } catch (error) {
-    repointPickError.value = `The folder picker did not open: ${errorMessage(error)}`;
-  }
-};
-
-const previewLine = computed(() => {
-  const count = repointPreview.data.value;
-  if (count === undefined) {
-    return undefined;
-  }
-  return count === 0
-    ? "No filed path starts with that root — nothing would change."
-    : `${count.toLocaleString()} filed ${count === 1 ? "path starts" : "paths start"} with that root.`;
-});
-
-const repointLine = computed(() => {
-  const updated = repoint.data.value;
-  return updated === undefined ? undefined : `Rewrote ${updated.toLocaleString()} filed paths.`;
-});
+const saving = computed(() => save.isPending.value || rewriting.value);
 </script>
 
 <template>
@@ -157,7 +129,10 @@ const repointLine = computed(() => {
       <h2 id="folders-title">Folders</h2>
       <p class="section-note">
         Where Soulseek writes incoming transfers and where darksoulseek files finished albums. Missing folders
-        are created when you save.
+        are created when you save. Changing Library also rewrites filed album paths to that root.
+        <template v-if="!canPickFolder">
+          Type absolute paths on this server — folder pickers need the desktop app.</template
+        >
       </p>
     </header>
 
@@ -171,7 +146,7 @@ const repointLine = computed(() => {
           :hint="field.hint"
           layout="stacked"
         >
-          <div class="folder">
+          <div class="folder" :data-pick="canPickFolder ? 'true' : undefined">
             <UiTextField
               v-model="folders[field.key]"
               class="path"
@@ -179,7 +154,7 @@ const repointLine = computed(() => {
               hide-label
               :placeholder="field.placeholder"
             />
-            <UiButton size="sm" @click="choose(field.key, field.label)">
+            <UiButton v-if="canPickFolder" size="sm" @click="choose(field.key, field.label)">
               Choose… <UiVisuallyHidden>the {{ field.label.toLowerCase() }} folder</UiVisuallyHidden>
             </UiButton>
           </div>
@@ -187,18 +162,12 @@ const repointLine = computed(() => {
 
         <UiSettingsRow
           label="Apply folder paths"
-          description="Saves all three folder locations and creates any missing directories."
+          description="Saves all three folder locations, creates any missing directories, and rewrites filed paths when Library changed."
         >
           <span role="status" class="done">{{
-            unchanged && !save.isPending.value && !save.message() ? "Saved" : ""
+            unchanged && !saving && !save.message() && !rewriteLine ? "Saved" : ""
           }}</span>
-          <UiButton
-            type="submit"
-            variant="primary"
-            size="sm"
-            :busy="save.isPending.value"
-            :disabled="!complete()"
-          >
+          <UiButton type="submit" variant="primary" size="sm" :busy="saving" :disabled="!complete()">
             Save folders
           </UiButton>
         </UiSettingsRow>
@@ -206,48 +175,9 @@ const repointLine = computed(() => {
 
       <p v-if="pickError" class="error" role="alert">{{ pickError }}</p>
       <p v-if="save.message()" class="error" role="alert">{{ save.message() }}</p>
+      <p v-if="rewriteError" class="error" role="alert">{{ rewriteError }}</p>
+      <p v-if="rewriteLine" class="status" role="status">{{ rewriteLine }}</p>
     </form>
-
-    <UiSettingsGroup
-      title="Library moved?"
-      title-id="repoint-title"
-      description="After you moved the library folder yourself, point darksoulseek at it. Rewrites saved paths; it does not move files."
-    >
-      <UiSettingsRow
-        label="Old and new root"
-        description="Every filed path under the old root is rewritten to the new one. Set the Library path above too, so future albums land there."
-        layout="stacked"
-      >
-        <div class="repoint-fields">
-          <div class="folder">
-            <UiTextField v-model="repointFrom" label="Old root" size="sm" placeholder="/old/library" />
-            <UiButton size="sm" @click="chooseRepoint('old')">
-              Choose… <UiVisuallyHidden>the old library root</UiVisuallyHidden>
-            </UiButton>
-          </div>
-          <div class="folder">
-            <UiTextField v-model="repointTo" label="New root" size="sm" placeholder="/new/library" />
-            <UiButton size="sm" @click="chooseRepoint('new')">
-              Choose… <UiVisuallyHidden>the new library root</UiVisuallyHidden>
-            </UiButton>
-          </div>
-        </div>
-        <p v-if="repointPickError" class="error" role="alert">{{ repointPickError }}</p>
-        <p v-if="previewLine" class="note" role="status">{{ previewLine }}</p>
-        <p v-if="repointLine" class="status" role="status">{{ repointLine }}</p>
-        <div class="form-actions">
-          <UiButton
-            variant="primary"
-            size="sm"
-            :disabled="repointFrom === '' || repointTo === ''"
-            :busy="repoint.isPending.value"
-            @click="repoint.mutate()"
-          >
-            Repoint
-          </UiButton>
-        </div>
-      </UiSettingsRow>
-    </UiSettingsGroup>
   </section>
 </template>
 
@@ -281,13 +211,23 @@ const repointLine = computed(() => {
 
 .folder {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--space-md);
 }
 
+.folder[data-pick] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .done {
   color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.status {
+  margin: 0;
+  color: var(--color-ok);
   font-size: var(--font-size-callout);
 }
 

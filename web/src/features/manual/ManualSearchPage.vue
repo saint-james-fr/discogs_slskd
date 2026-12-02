@@ -18,6 +18,7 @@ import {
 } from "@/shared/ipc";
 import { TIERS } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
@@ -338,16 +339,20 @@ onBeforeUnmount(() => {
       </UiButton>
     </form>
 
-    <div v-if="linked" class="linked">
-      <UiCover :url="linked.thumbUrl" size="sm" />
-      <span class="linked-main">
-        <span class="linked-name">{{ linked.artist }} — {{ linked.title }}</span>
-        <span v-if="linked.line || linked.tracks !== null" class="linked-meta">
-          {{ linked.line }}
-          <template v-if="linked.tracks !== null"> · {{ linked.tracks }} tracks</template>
-        </span>
-      </span>
-    </div>
+    <UiChoiceCard
+      v-if="linked"
+      :title="`${linked.artist} — ${linked.title}`"
+      :meta="
+        [linked.line, linked.tracks !== null ? `${String(linked.tracks)} tracks` : null]
+          .filter((part): part is string => part !== null && part !== '')
+          .join(' · ') || undefined
+      "
+      selected
+    >
+      <template #leading>
+        <UiCover :url="linked.thumbUrl" size="sm" />
+      </template>
+    </UiChoiceCard>
 
     <UiVisuallyHidden>
       <span role="status">{{ state.statusLine }}</span>
@@ -409,38 +414,6 @@ onBeforeUnmount(() => {
 
 .track {
   flex: 1 1 150px;
-}
-
-.linked {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm);
-  border: var(--border-hairline) solid var(--color-line);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel);
-}
-
-.linked-main {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.linked-name,
-.linked-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.linked-name {
-  font-weight: var(--font-weight-medium);
-}
-
-.linked-meta {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
 }
 
 .note {

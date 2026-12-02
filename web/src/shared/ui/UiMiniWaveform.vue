@@ -11,9 +11,15 @@ const { src, label } = defineProps<{
 const audio = ref<HTMLAudioElement | null>(null);
 const playing = ref(false);
 
+/** Dense midline bars — closer to a SoundCloud strip than a few chunky pipes. */
 const bars = computed(() => {
-  const seed = label.length * 7 + src.length;
-  return Array.from({ length: 24 }, (_, index) => 30 + ((seed + index * 13) % 55));
+  const seed = label.length * 17 + src.length * 3;
+  return Array.from({ length: 72 }, (_, index) => {
+    const wave = Math.sin((index + seed) * 0.35) * 0.35;
+    const noise = ((seed * (index + 3)) % 37) / 100;
+    const mid = 0.42 + wave + noise;
+    return Math.max(0.12, Math.min(0.95, mid));
+  });
 });
 
 const toggle = async () => {
@@ -44,7 +50,7 @@ watch(
 </script>
 
 <template>
-  <div class="mini-wave" :aria-label="`${label} preview`">
+  <div class="mini-wave" :data-playing="playing ? '' : undefined" :aria-label="`${label} preview`">
     <UiIconButton
       :icon="playing ? 'pause' : 'play'"
       size="sm"
@@ -52,7 +58,12 @@ watch(
       @click="toggle"
     />
     <div class="bars" aria-hidden="true">
-      <span v-for="(height, index) in bars" :key="index" class="bar" :style="{ height: `${height}%` }" />
+      <span
+        v-for="(amp, index) in bars"
+        :key="index"
+        class="bar"
+        :style="{ height: `${Math.round(amp * 100)}%` }"
+      />
     </div>
     <audio ref="audio" :src="src" preload="none" @ended="playing = false" @pause="playing = false" />
   </div>
@@ -63,22 +74,28 @@ watch(
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+  width: 100%;
   min-width: 0;
 }
 
 .bars {
   display: flex;
-  align-items: flex-end;
-  gap: var(--space-2xs);
-  width: 5.5rem;
-  height: 1.75rem;
-  padding-inline: var(--space-2xs);
+  flex: 1;
+  align-items: center;
+  gap: var(--border-hairline);
+  min-width: 0;
+  height: 2.5rem;
 }
 
 .bar {
-  flex: 1;
-  min-width: 2px;
-  border-radius: var(--radius-xs);
-  background: linear-gradient(to top, var(--color-accent-soft), var(--color-accent));
+  flex: 1 1 0;
+  min-width: var(--border-hairline);
+  max-width: var(--space-2xs);
+  border-radius: var(--border-hairline);
+  background: var(--color-accent-line);
+}
+
+.mini-wave[data-playing] .bar {
+  background: var(--color-accent);
 }
 </style>

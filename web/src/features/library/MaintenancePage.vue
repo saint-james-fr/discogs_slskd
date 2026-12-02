@@ -3,6 +3,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSummaryStrip from "@/shared/ui/UiSummaryStrip.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
@@ -70,6 +71,13 @@ const page = useMaintenancePage();
 
         <UiSummaryStrip :cells="page.summaryCells.value" />
 
+        <p v-if="page.view.value" class="path-logs" role="note">
+          Deletion and path-change logs:
+          <button type="button" @click="void page.openPathLog('deletes')">Deletions</button>
+          ·
+          <button type="button" @click="void page.openPathLog('renames')">Renames</button>
+        </p>
+
         <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
           {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.
         </p>
@@ -105,6 +113,47 @@ const page = useMaintenancePage();
           @apply-bulk="page.applyBulk"
           @confirm-delete="page.confirmDelete"
         />
+
+        <UiSelectionBar :count="page.selected.value.size" @clear="page.clearSelection()">
+          <template v-if="page.resolvedLane.value === 'names'">
+            <UiButton size="sm" :disabled="page.running.value" @click="page.runSelectedNames('rename')">
+              Rename
+            </UiButton>
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="page.running.value"
+              @click="page.runSelectedNames('tag')"
+            >
+              Write tags
+            </UiButton>
+          </template>
+          <UiButton
+            v-else-if="page.resolvedLane.value === 'broken'"
+            variant="primary"
+            size="sm"
+            @click="page.runSelectedBroken()"
+          >
+            Clear references
+          </UiButton>
+          <UiButton
+            v-else-if="page.resolvedLane.value === 'missing'"
+            variant="primary"
+            size="sm"
+            :disabled="page.running.value"
+            @click="page.runSelectedMissing()"
+          >
+            Link
+          </UiButton>
+          <UiButton
+            v-else-if="page.resolvedLane.value === 'untracked'"
+            variant="danger"
+            size="sm"
+            @click="page.runSelectedUntracked()"
+          >
+            Delete
+          </UiButton>
+        </UiSelectionBar>
       </template>
     </template>
   </section>
@@ -114,6 +163,25 @@ const page = useMaintenancePage();
 .maintenance {
   display: grid;
   gap: var(--space-lg);
+}
+
+.path-logs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+}
+
+.path-logs button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .scan-overlay {

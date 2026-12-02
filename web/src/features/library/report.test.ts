@@ -53,6 +53,8 @@ const report = (overrides: Partial<HealthDto> = {}): HealthDto => ({
   ],
   orphanFolders: [],
   deleteLogPath: "/tmp/library-deletes.tsv",
+  renameLogPath: "/tmp/library-renames.tsv",
+  thumbs: [],
   ...overrides,
 });
 

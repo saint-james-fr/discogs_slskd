@@ -135,6 +135,16 @@ pub(super) async fn delete_untracked(
     dss_api::tools::delete_untracked(&api, path).await
 }
 
+/// Append-only delete/rename TSV for Rekordbox and other external libraries.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn read_library_path_log(
+    api: State<'_, Api>,
+    kind: String,
+) -> Result<String, CommandError> {
+    dss_api::tools::read_library_path_log(&api, kind).await
+}
+
 /// Compares the store's tracklist with the linked Discogs pressing.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

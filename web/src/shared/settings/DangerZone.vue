@@ -14,8 +14,6 @@ import UiPill from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
-import ProfileSection from "./ProfileSection.vue";
-
 const client = useQueryClient();
 
 const running = useQuery({
@@ -93,8 +91,6 @@ const busy = computed(
         is ever deleted, and cleared hunts keep the sources they already found.
       </p>
     </header>
-
-    <ProfileSection />
 
     <p v-if="result" class="status" role="status">{{ result }}</p>
     <p v-if="failure" class="error" role="alert">{{ failure }}</p>

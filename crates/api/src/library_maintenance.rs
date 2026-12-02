@@ -14,7 +14,8 @@ use specta::Type;
 use dss_core::library::health_scan::health_scan_parts;
 
 use crate::tools::{
-    EnrichReportDto, HealthDto, HealthSummaryDto, delete_log_path, filed_for_scope, health_dto,
+    EnrichReportDto, HealthDto, HealthSummaryDto, ReleaseThumbDto, delete_log_path,
+    filed_for_scope, health_dto, rename_log_path,
 };
 use crate::{Api, CommandError};
 
@@ -133,7 +134,7 @@ fn candidates_from_plan(
         .collect()
 }
 
-fn canceled_dto(delete_log_path: String) -> MaintenanceDto {
+fn canceled_dto(delete_log: String, rename_log: String) -> MaintenanceDto {
     MaintenanceDto {
         health: HealthDto {
             summary: HealthSummaryDto {
@@ -153,7 +154,9 @@ fn canceled_dto(delete_log_path: String) -> MaintenanceDto {
             extra_copies: Vec::new(),
             duplicates: Vec::new(),
             orphan_folders: Vec::new(),
-            delete_log_path,
+            delete_log_path: delete_log,
+            rename_log_path: rename_log,
+            thumbs: Vec::new(),
         },
         tag_changes: 0,
         deletions: 0,
@@ -161,6 +164,60 @@ fn canceled_dto(delete_log_path: String) -> MaintenanceDto {
         json_path: String::new(),
         canceled: true,
     }
+}
+
+fn release_ids_in_health(health: &HealthDto) -> Vec<i64> {
+    let mut ids: HashSet<i64> = HashSet::new();
+    for row in &health.rows {
+        ids.insert(i64::from(row.release));
+    }
+    for row in &health.missing_on_disk {
+        ids.insert(i64::from(row.release));
+    }
+    for row in &health.untracked {
+        ids.insert(i64::from(row.release));
+    }
+    for row in &health.extra_copies {
+        ids.insert(i64::from(row.release));
+    }
+    for row in &health.duplicates {
+        ids.insert(i64::from(row.release));
+    }
+    ids.into_iter().collect()
+}
+
+async fn attach_logs_and_thumbs<D, S, C>(
+    app: &Api<D, S, C>,
+    mut health: HealthDto,
+) -> Result<HealthDto, CommandError> {
+    health.delete_log_path = delete_log_path(&app.paths).to_string_lossy().into_owned();
+    health.rename_log_path = rename_log_path(&app.paths).to_string_lossy().into_owned();
+    let ids = release_ids_in_health(&health);
+    if ids.is_empty() {
+        health.thumbs = Vec::new();
+        return Ok(health);
+    }
+    health.thumbs = app
+        .read(move |conn| {
+            let mut thumbs = Vec::with_capacity(ids.len());
+            for id in &ids {
+                let thumb_url: Option<String> = conn
+                    .query_row(
+                        "SELECT thumb_url FROM releases WHERE id = ?1",
+                        [*id],
+                        |row| row.get(0),
+                    )
+                    .unwrap_or(None);
+                thumbs.push(ReleaseThumbDto {
+                    release: u32::try_from(*id).unwrap_or(u32::MAX),
+                    thumb_url,
+                });
+            }
+            Ok::<_, dss_core::store::StoreError>(thumbs)
+        })
+        .await
+        .map_err(CommandError::from)?;
+    Ok(health)
 }
 
 /// Reads a completed maintenance report from disk (or the newest maintenance report when `json_path` is absent).
@@ -184,8 +241,9 @@ pub async fn load_library_maintenance<D, S, C>(
     let plan = read_maintenance_report(&text)?;
     let (_, tag_changes, deletions) = counts_from_plan(&plan);
     let markdown = maintenance_markdown_path(&json);
+    let health = attach_logs_and_thumbs(app, health.health).await?;
     Ok(MaintenanceDto {
-        health: health.health,
+        health,
         tag_changes,
         deletions,
         report_path: markdown.to_string_lossy().into_owned(),
@@ -271,8 +329,10 @@ pub async fn library_maintenance<D, S, C>(
     let Some((health, planned)) = result else {
         return Ok(canceled_dto(
             delete_log_path(&app.paths).to_string_lossy().into_owned(),
+            rename_log_path(&app.paths).to_string_lossy().into_owned(),
         ));
     };
+    let health = attach_logs_and_thumbs(app, health).await?;
     let (tag_changes, deletions) = counts_from_run(&planned);
     let at = app.clock().now().0;
     let markdown = planned.to_markdown();
@@ -418,6 +478,21 @@ pub async fn apply_library_maintenance<D, S, C>(
         .filter(|candidate| !candidate.path.exists())
         .cloned()
         .collect();
+    if !applied.deleted_paths.is_empty() {
+        let now = app.clock().now().0;
+        let log = delete_log_path(&app.paths);
+        let rows: Vec<_> = applied
+            .deleted_paths
+            .iter()
+            .map(|path| dss_core::library::delete_log::DeleteRow {
+                at: now,
+                path: path.clone(),
+            })
+            .collect();
+        if let Err(error) = dss_core::library::delete_log::append(&log, &rows, now) {
+            stale_failures.push(format!("delete log: {error}"));
+        }
+    }
     app.settle_library_rows(deleted, applied.tagged_files.clone())
         .await
         .map_err(|error| CommandError::Internal {

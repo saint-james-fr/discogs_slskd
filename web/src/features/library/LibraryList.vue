@@ -14,6 +14,7 @@ import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSummaryStrip, { type SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
 import { sortOptionsForFields } from "@/shared/release-sort";
@@ -549,13 +550,10 @@ const emptyBody = computed(() => {
         <UiButton @click="clearFilters">Clear filters</UiButton>
       </UiEmptyState>
       <template v-else>
-        <!-- The bulk bar: what the selection means and the one verb it can start. Selection is the row checkboxes. -->
-        <div v-if="selected.size > 0" class="bulk" role="group" aria-label="Selection">
-          <UiButton variant="plain" size="sm" @click="clearSelection"
-            >Clear {{ selected.size }} selected</UiButton
-          >
-          <span class="bulk-count">{{ selectedHuntable.length }} to hunt</span>
-          <span class="spacer" />
+        <UiSelectionBar :count="selected.size" @clear="clearSelection">
+          <span v-if="selectedHuntable.length !== selected.size" class="bulk-hint">
+            {{ selectedHuntable.length }} to hunt
+          </span>
           <UiButton
             variant="primary"
             size="sm"
@@ -565,7 +563,7 @@ const emptyBody = computed(() => {
             @click="startSelectedHunt"
             >Hunt selected</UiButton
           >
-        </div>
+        </UiSelectionBar>
         <p v-if="huntResult" role="status">{{ huntResult }}</p>
         <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
@@ -662,23 +660,9 @@ const emptyBody = computed(() => {
   flex: 1 1 220px;
 }
 
-.bulk {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel-2);
-}
-
-.bulk-count {
+.bulk-hint {
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
-}
-
-.spacer {
-  flex: 1;
 }
 
 /* Checkbox plus the shared row grid. */

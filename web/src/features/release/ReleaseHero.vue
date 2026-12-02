@@ -29,6 +29,8 @@ defineProps<{
   menu: readonly HeroAction[];
   discogsUrl: string | undefined;
   libraryFolder: string | undefined;
+  /** Desktop only: revealing a path needs the shell. Hidden in the browser. */
+  canRevealFolder?: boolean;
 }>();
 
 const emit = defineEmits<{ primary: []; openDiscogs: []; openLibrary: []; close: [] }>();
@@ -51,7 +53,7 @@ const open = ref(false);
       </p>
       <div class="title-row">
         <h1 id="release-title" class="title">{{ view.release.title }}</h1>
-        <span v-if="discogsUrl || libraryFolder" class="title-links">
+        <span v-if="discogsUrl || (libraryFolder && canRevealFolder)" class="title-links">
           <button
             v-if="discogsUrl"
             type="button"
@@ -62,7 +64,7 @@ const open = ref(false);
             <UiIcon name="album" size="sm" />
           </button>
           <button
-            v-if="libraryFolder"
+            v-if="libraryFolder && canRevealFolder"
             type="button"
             class="title-link"
             aria-label="Show album folder"

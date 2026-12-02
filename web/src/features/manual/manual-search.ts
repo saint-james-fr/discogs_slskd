@@ -1,4 +1,5 @@
-import type { CatalogDto, MatchDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
+import { discogsMatchLine } from "@/shared/discogs-match-line";
+import type { CatalogDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
 
 /**
  * The manual search is three fields, not a mode. The artist and the release title name the record; the track field
@@ -25,10 +26,7 @@ export const wordsOf = (fields: ManualFields): string =>
 export const canSearch = (fields: ManualFields): boolean => wordsOf(fields) !== "";
 
 /** The same line for a search hit, which carries the format too. */
-export const matchLine = (match: MatchDto): string =>
-  [match.year === null ? null : String(match.year), match.label, match.catalogNumber, match.format]
-    .filter((part): part is string => part !== null && part !== "")
-    .join(" · ");
+export const matchLine = discogsMatchLine;
 
 /** "2005 · Warp · WAP 123": what Discogs knows that the typed words do not. Empty parts are skipped. */
 export const catalogLine = (catalog: CatalogDto): string =>

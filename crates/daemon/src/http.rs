@@ -672,6 +672,7 @@ commands! {
     "drop_duplicate_copy" => dss_api::tools::drop_duplicate_copy, (release: u32, keeper_path: String, drop_path: String),
     "write_track_tags" => dss_api::tools::write_track_tags, (release: u32, position: String),
     "delete_untracked" => dss_api::tools::delete_untracked, (path: String),
+    "read_library_path_log" => dss_api::tools::read_library_path_log, (kind: String),
     "check_tracklist" => dss_api::tools::check_tracklist, (release: u32),
     "refresh_tracklist" => dss_api::tools::refresh_tracklist, (release: u32),
     "file_local_file" => dss_api::tools::file_local_file, (release: u32, position: String, path: String),
