@@ -282,6 +282,36 @@ pub async fn save_report_copy<D, S, C>(
     Ok(destination.to_string_lossy().into_owned())
 }
 
+/// Reads a report file the UI can open in the browser (session-gated over HTTP).
+pub async fn read_library_report<D, S, C>(
+    api: &Api<D, S, C>,
+    id: String,
+    format: String,
+) -> Result<String, CommandError> {
+    let extension = match format.as_str() {
+        "md" => "md",
+        "json" => "json",
+        other => {
+            return Err(CommandError::Invalid {
+                message: format!("unknown report format: {other}"),
+            });
+        }
+    };
+    if report_id(Path::new(&format!("{id}.{extension}")), extension).is_none() {
+        return Err(CommandError::Invalid {
+            message: "that report id is not one of ours".to_owned(),
+        });
+    }
+    let source = reports_dir(&api.paths)
+        .await?
+        .join(format!("{id}.{extension}"));
+    tokio::fs::read_to_string(&source)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("reading {}: {error}", source.display()),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

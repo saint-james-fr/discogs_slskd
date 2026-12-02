@@ -87,6 +87,7 @@ pub fn builder() -> Builder<Wry> {
             report::list_library_reports,
             report::clear_library_reports,
             report::save_report_copy,
+            report::read_library_report,
             diagnostics::write_diagnostics,
             tools::file_local_file,
             tools::file_tracks,

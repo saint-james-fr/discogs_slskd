@@ -15,7 +15,10 @@ import {
   type MaintenanceDto,
   type ReportFileDto,
 } from "@/shared/ipc";
+import { revealInFileManager } from "@/shared/ipc/native";
+import { inShell } from "@/shared/ipc/transport";
 import type { SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import { pathInLibrary, reportStemFromPath } from "./maintenance-display";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
 import {
   defaultMaintenanceLane,
@@ -73,6 +76,13 @@ export const useMaintenancePage = () => {
     queryKey: ["library-reports"] as const,
     queryFn: () => commands.listLibraryReports(),
   });
+
+  const settings = useQuery({
+    queryKey: ["settings"] as const,
+    queryFn: () => commands.getSettings(),
+  });
+
+  const libraryRoot = computed(() => settings.data.value?.folders?.library);
 
   const maintenanceReports = computed((): ReportFileDto[] =>
     (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
@@ -279,6 +289,42 @@ export const useMaintenancePage = () => {
         value: bulk.tagChanges + bulk.deletions,
         icon: "music",
         to: { name: "library-maintenance", query: queryForMaintenanceLane("plan", scope.value) },
+      });
+    }
+    const session = scanResult.value;
+    if (session?.reportPath && session.jsonPath) {
+      const openReport = async (format: "md" | "json") => {
+        const path = format === "md" ? session.reportPath : session.jsonPath;
+        const id = reportStemFromPath(path);
+        if (inShell()) {
+          await revealInFileManager(path);
+          return;
+        }
+        const text = await commands.readLibraryReport(id, format);
+        const type = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
+        const url = URL.createObjectURL(new Blob([text], { type }));
+        window.open(url, "_blank", "noopener");
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 60_000);
+      };
+      cells.push({
+        label: "Summary report",
+        value: session.tagChanges + session.deletions,
+        icon: "save",
+        linkLabel: "Open",
+        onLinkClick: () => {
+          openReport("md").catch(() => undefined);
+        },
+      });
+      cells.push({
+        label: "Scan data",
+        value: maintenanceReports.value.length,
+        icon: "link",
+        linkLabel: reportStemFromPath(session.jsonPath),
+        onLinkClick: () => {
+          openReport("json").catch(() => undefined);
+        },
       });
     }
     return cells;
@@ -545,14 +591,62 @@ export const useMaintenancePage = () => {
     if (tagChanges === 0 && deletions === 0) {
       return "Nothing to apply";
     }
-    if (deletions === 0) {
-      return `Retag ${String(tagChanges)} files`;
-    }
-    if (tagChanges === 0) {
-      return `Delete ${String(deletions)} copies`;
-    }
-    return `Retag ${String(tagChanges)} and delete ${String(deletions)}`;
+    const parts = [
+      tagChanges > 0 ? `Retag ${files(tagChanges)}` : null,
+      deletions > 0 ? `Delete ${files(deletions)}` : null,
+    ].filter((part) => part !== null);
+    return parts.join(" · ");
   });
+
+  const dupeInspector = ref<DuplicateDto | null>(null);
+  const extraInspector = ref<{ release: number; folder: string; paths: string[] } | null>(null);
+  const extraSelection = ref<ReadonlySet<string>>(new Set());
+
+  const openDupeInspector = (group: DuplicateDto) => {
+    dupeInspector.value = group;
+  };
+  const closeDupeInspector = () => {
+    dupeInspector.value = null;
+  };
+
+  const openExtraInspector = (release: number, folder: string, paths: string[]) => {
+    extraInspector.value = { release, folder, paths };
+    extraSelection.value = new Set();
+  };
+  const closeExtraInspector = () => {
+    extraInspector.value = null;
+    extraSelection.value = new Set();
+  };
+
+  const setExtraSelected = (path: string, selected: boolean) => {
+    const next = new Set(extraSelection.value);
+    if (selected) {
+      next.add(path);
+    } else {
+      next.delete(path);
+    }
+    extraSelection.value = next;
+  };
+
+  const deleteExtraSelection = () => {
+    const paths = [...extraSelection.value];
+    if (paths.length === 0) {
+      return;
+    }
+    const preview = paths.map((path) => pathInLibrary(path, libraryRoot.value)).join("\n");
+    if (
+      window.confirm(
+        `Delete ${files(paths.length)} from the library?\n\n${preview}\n\nThis cannot be undone.`,
+      )
+    ) {
+      for (const path of paths) {
+        remove.mutate(path);
+      }
+      closeExtraInspector();
+    }
+  };
+
+  const displayPath = (path: string) => pathInLibrary(path, libraryRoot.value);
 
   const failure = computed(
     () =>
@@ -565,7 +659,7 @@ export const useMaintenancePage = () => {
   );
 
   const confirmDelete = (path: string) => {
-    if (window.confirm(`Delete this file from the library?\n\n${path}`)) {
+    if (window.confirm(`Delete this file from the library?\n\n${displayPath(path)}`)) {
       remove.mutate(path);
     }
   };
@@ -624,6 +718,17 @@ export const useMaintenancePage = () => {
     applyStopping,
     stopApply,
     applyLabel,
+    displayPath,
+    libraryRoot,
+    dupeInspector,
+    extraInspector,
+    extraSelection,
+    openDupeInspector,
+    closeDupeInspector,
+    openExtraInspector,
+    closeExtraInspector,
+    setExtraSelected,
+    deleteExtraSelection,
     confirmDelete,
     errorMessage,
     files,

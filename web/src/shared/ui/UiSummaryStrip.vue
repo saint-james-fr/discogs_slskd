@@ -12,6 +12,9 @@ export type SummaryCell = {
   icon: IconName;
   tone?: PillTone;
   to?: RouteLocationRaw;
+  /** Short action under the label (e.g. open a saved report). */
+  linkLabel?: string;
+  onLinkClick?: () => void;
 };
 
 defineProps<{ cells: readonly SummaryCell[] }>();
@@ -30,7 +33,7 @@ defineProps<{ cells: readonly SummaryCell[] }>();
       :key="cell.label"
       class="cell"
       :to="cell.to"
-      :data-action="cell.to ? 'true' : undefined"
+      :data-action="cell.to || cell.onLinkClick ? 'true' : undefined"
     >
       <span class="glyph" :data-tone="cell.tone ?? 'neutral'" aria-hidden="true">
         <UiIcon :name="cell.icon" />
@@ -38,6 +41,14 @@ defineProps<{ cells: readonly SummaryCell[] }>();
       <span class="text">
         <span class="value">{{ cell.value.toLocaleString() }}</span>
         <span class="label">{{ cell.label }}</span>
+        <button
+          v-if="cell.linkLabel && cell.onLinkClick"
+          type="button"
+          class="cell-link"
+          @click.stop="cell.onLinkClick()"
+        >
+          {{ cell.linkLabel }}
+        </button>
       </span>
     </component>
   </div>
@@ -137,5 +148,22 @@ defineProps<{ cells: readonly SummaryCell[] }>();
   line-height: var(--line-height-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cell-link {
+  justify-self: start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cell-link:hover {
+  color: var(--color-fg);
 }
 </style>

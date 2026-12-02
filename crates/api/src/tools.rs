@@ -624,3 +624,53 @@ fn rename_log_path(paths: &Paths) -> PathBuf {
 pub(crate) fn delete_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::delete_log::FILE)
 }
+
+/// A filed audio file under the configured library folder, for browser preview.
+pub async fn resolve_library_audio_path<D, S, C>(
+    app: &Api<D, S, C>,
+    path: &str,
+) -> Result<PathBuf, CommandError> {
+    let folders = app
+        .read(dss_core::settings::current_settings)
+        .await?
+        .folders
+        .ok_or(CommandError::Invalid {
+            message: "library folder is not set".into(),
+        })?;
+    let library = folders.library;
+    let given = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || {
+        resolve_library_audio_path_blocking(&given, library.as_path())
+    })
+    .await
+    .map_err(|error| CommandError::Internal {
+        message: format!("resolving audio path: {error}"),
+    })?
+}
+
+fn resolve_library_audio_path_blocking(
+    given: &Path,
+    library: &Path,
+) -> Result<PathBuf, CommandError> {
+    let file = given
+        .canonicalize()
+        .map_err(|error| CommandError::Invalid {
+            message: format!("that audio file is not on disk: {error}"),
+        })?;
+    let root = library
+        .canonicalize()
+        .map_err(|error| CommandError::Internal {
+            message: format!("library folder: {error}"),
+        })?;
+    if !file.starts_with(&root) {
+        return Err(CommandError::Invalid {
+            message: "that path is outside the library".into(),
+        });
+    }
+    if !file.is_file() {
+        return Err(CommandError::Invalid {
+            message: "that path is not a file".into(),
+        });
+    }
+    Ok(file)
+}

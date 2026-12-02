@@ -125,6 +125,7 @@ export const commands = {
 	 *  parse as one of ours, so the page cannot aim this at a file outside the reports folder.
 	 */
 	saveReportCopy: (id: string, format: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_report_copy", { id, format, destination }, options),
+	readLibraryReport: (id: string, format: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_library_report", { id, format }, options),
 	/**
 	 *  Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
 	 *  open the folder rather than pasting a wall of text.
@@ -1250,6 +1251,7 @@ export type MockCommandHandlers = {
     listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
     clearLibraryReports: () => number | Promise<number>,
     saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
+    readLibraryReport: (args: { id: string; format: string }) => string | Promise<string>,
     writeDiagnostics: () => string | Promise<string>,
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
@@ -1356,6 +1358,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
             case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
             case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
+            case "read_library_report": return mockCommandHandler(mockHandlers.readLibraryReport, "read_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
