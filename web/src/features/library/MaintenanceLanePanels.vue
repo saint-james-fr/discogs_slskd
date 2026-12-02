@@ -81,11 +81,7 @@ const emit = defineEmits<{
   <template v-if="lane === 'broken'">
     <h2 id="broken-title">Broken filed paths</h2>
     <p class="note">The store points at a path that is missing or unreadable on disk.</p>
-    <table
-      v-if="page.brokenRows.value.length > 0"
-      class="findings"
-      aria-labelledby="broken-title"
-    >
+    <table v-if="page.brokenRows.value.length > 0" class="findings" aria-labelledby="broken-title">
       <thead>
         <tr>
           <th scope="col">Release</th>
@@ -226,8 +222,8 @@ const emit = defineEmits<{
   <template v-if="lane === 'dupes' && page.view.value">
     <h2 id="duplicates-title">Duplicate copies</h2>
     <p class="note">
-      One track, more than one filed file. Pick a keeper per group, then drop each extra copy — not part of bulk
-      apply.
+      One track, more than one filed file. Pick a keeper per group, then drop each extra copy — not part of
+      bulk apply.
     </p>
     <ul class="rows" aria-labelledby="duplicates-title">
       <li v-for="group in page.duplicateGroups.value" :key="`${group.release}-${group.title}`">
@@ -304,11 +300,7 @@ const emit = defineEmits<{
       </UiSettingsRow>
       <UiSettingsRow
         :label="page.applyLabel.value"
-        :description="
-          page.scanResult.value
-            ? page.scanResult.value.jsonPath
-            : 'Run a scan first.'
-        "
+        :description="page.scanResult.value ? page.scanResult.value.jsonPath : 'Run a scan first.'"
       >
         <UiButton
           v-if="!page.apply.isPending.value"
@@ -319,12 +311,7 @@ const emit = defineEmits<{
         >
           Apply selected
         </UiButton>
-        <UiButton
-          v-else
-          size="sm"
-          :busy="page.applyStopping.value"
-          @click="page.stopApply()"
-        >
+        <UiButton v-else size="sm" :busy="page.applyStopping.value" @click="page.stopApply()">
           Stop apply
         </UiButton>
       </UiSettingsRow>

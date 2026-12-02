@@ -132,9 +132,7 @@ export const useMaintenancePage = () => {
     settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
   };
 
-  const auditRows = computed(() =>
-    (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)),
-  );
+  const auditRows = computed(() => (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)));
   const brokenRows = computed(() =>
     auditRows.value.filter((row) => row.class === "missing_file" || row.class === "unreadable"),
   );
@@ -160,10 +158,7 @@ export const useMaintenancePage = () => {
       .filter((group) => group.copyPaths.length > 1),
   );
   const missingByPath = computed(() => {
-    const map = new Map<
-      string,
-      { release: number; position: string; path: string; title: string }
-    >();
+    const map = new Map<string, { release: number; position: string; path: string; title: string }>();
     for (const row of view.value?.missingOnDisk ?? []) {
       map.set(row.path, row);
     }
@@ -193,11 +188,7 @@ export const useMaintenancePage = () => {
 
   const fixedSinceScan = computed(() => fixed.value.length + filed.value.length + deleted.value.length);
   const issueCount = computed(
-    () =>
-      rows.value.length +
-      brokenRows.value.length +
-      missingOnDisk.value.length +
-      untracked.value.length,
+    () => rows.value.length + brokenRows.value.length + missingOnDisk.value.length + untracked.value.length,
   );
 
   const laneCounts = computed((): Record<MaintenanceLane, number> => ({
@@ -329,9 +320,7 @@ export const useMaintenancePage = () => {
     if (keeper === undefined) {
       return;
     }
-    if (
-      !window.confirm(`Drop this copy?\n\nKeep: ${keeper}\nDrop: ${drop.path}`)
-    ) {
+    if (!window.confirm(`Drop this copy?\n\nKeep: ${keeper}\nDrop: ${drop.path}`)) {
       return;
     }
     dropDuplicate.mutate({
@@ -536,7 +525,9 @@ export const useMaintenancePage = () => {
       willTag ? `retag up to ${String(tagChanges)} files` : null,
       willDelete ? `delete ${String(deletions)} listed copies` : null,
     ].filter((part) => part !== null);
-    const confirmed = window.confirm(`Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`);
+    const confirmed = window.confirm(
+      `Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`,
+    );
     if (confirmed) {
       apply.mutate(jsonPath);
     }
