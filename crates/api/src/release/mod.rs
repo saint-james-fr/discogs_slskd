@@ -450,7 +450,7 @@ pub async fn apply_discogs_cover_art<D, S, C>(
             message: "Release not found.".into(),
         });
     };
-    if row.library_folder.is_none() {
+    if !row.tracks.iter().any(|track| track.outcome.is_filed()) {
         return Err(CommandError::Invalid {
             message: "Nothing filed in the library yet.".into(),
         });
@@ -566,7 +566,7 @@ pub async fn apply_on_disk_artwork_variant<D, S, C>(
             message: "Release not found.".into(),
         });
     };
-    if row.library_folder.is_none() {
+    if !row.tracks.iter().any(|track| track.outcome.is_filed()) {
         return Err(CommandError::Invalid {
             message: "Nothing filed in the library yet.".into(),
         });

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -266,6 +267,22 @@ impl Release {
             .filter(|track| track.wanted && !track.outcome.is_filed())
     }
 
+    /// Album folder for I/O: the stored claim, else the parent of any filed track path.
+    /// Cover, artwork and "reveal folder" use this so a missing claim with filed paths still resolves.
+    #[must_use]
+    pub fn album_folder(&self) -> Option<&str> {
+        if let Some(folder) = self.library_folder.as_deref() {
+            return Some(folder);
+        }
+        self.tracks.iter().find_map(|track| {
+            let TrackOutcome::Filed { path, .. } = &track.outcome else {
+                return None;
+            };
+            let parent = Path::new(path).parent()?.to_str()?;
+            (!parent.is_empty()).then_some(parent)
+        })
+    }
+
     /// Rules every reachable state satisfies. Builders and property tests call this.
     pub fn check_invariants(&self) -> Result<(), InvariantViolation> {
         let mut seen = HashSet::new();
@@ -326,5 +343,42 @@ impl Release {
             return Err(InvariantViolation::HuntingWithNothingMissing);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod album_folder_tests {
+    use super::*;
+    use crate::builder::ReleaseBuilder;
+
+    #[test]
+    fn prefers_the_stored_claim() {
+        let mut release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1"])
+            .filed("A1", FileId(1))
+            .build()
+            .unwrap();
+        release.library_folder = Some("/claimed/folder".into());
+        assert_eq!(release.album_folder(), Some("/claimed/folder"));
+    }
+
+    #[test]
+    fn derives_from_a_filed_path_when_the_claim_is_missing() {
+        let release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1"])
+            .filed("A1", FileId(1))
+            .build()
+            .unwrap();
+        assert!(release.library_folder.is_none());
+        assert_eq!(release.album_folder(), Some("/library/Album"));
+    }
+
+    #[test]
+    fn is_none_when_nothing_is_filed() {
+        let release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1"])
+            .build()
+            .unwrap();
+        assert_eq!(release.album_folder(), None);
     }
 }

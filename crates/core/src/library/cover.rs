@@ -71,7 +71,7 @@ async fn run_cover_pass(
             ..CoverOutcome::default()
         });
     };
-    let Some(folder) = row.library_folder.clone() else {
+    let Some(folder) = row.album_folder().map(str::to_owned) else {
         return Ok(CoverOutcome {
             skipped: 1,
             ..CoverOutcome::default()
@@ -111,7 +111,7 @@ async fn apply_image_bytes(
             ..CoverOutcome::default()
         });
     };
-    let Some(folder) = row.library_folder.clone() else {
+    let Some(folder) = row.album_folder().map(str::to_owned) else {
         return Ok(CoverOutcome {
             skipped: 1,
             ..CoverOutcome::default()

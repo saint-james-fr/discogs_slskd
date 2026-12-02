@@ -70,12 +70,7 @@ pub async fn scan_release(app: &App, release: ReleaseId) -> Result<ScanReleaseAr
             Some((track.position.clone(), PathBuf::from(path)))
         })
         .collect();
-    let folder = row.library_folder.clone().or_else(|| {
-        filed
-            .iter()
-            .find_map(|(_, path)| path.parent().map(|dir| dir.to_string_lossy().into_owned()))
-    });
-    let Some(folder) = folder else {
+    let Some(folder) = row.album_folder().map(str::to_owned) else {
         return Ok(ScanReleaseArtwork {
             variants: Vec::new(),
             scanned_tracks: 0,
