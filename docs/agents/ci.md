@@ -14,6 +14,16 @@ PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage
 
 Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.yml` schedule.
 
+## PR wall-clock (typical)
+
+| Diff | `gate (rust)` | `gate (web)` | `slskd contract` | Wall |
+|------|---------------|--------------|------------------|------|
+| Web only | ~15s (skips toolchain) | ~1–2 min | ~1.5 min | **~2 min** |
+| Docs / scripts only | ~15s | ~15s | ~1.5 min | **~2 min** |
+| `dss-core` / API / IPC | cold cache ~15–25 min; warm ~8–12 min | parallel | ~1.5 min | **max(rust, web)** |
+
+PR **#15** split rust/web and scoped `check-changed`; this branch trims PR setup (no `cargo-machete`, skip toolchain when no `.rs`, optional Tauri apt, skip redundant `cargo check` on Actions, `mold` linker). **Push to `develop`** still runs the full gate + corpus (~35 min rust leg).
+
 ## Agent habits
 
 - Iterate: `just check-changed`
