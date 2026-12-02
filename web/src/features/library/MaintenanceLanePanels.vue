@@ -281,9 +281,10 @@ const emit = defineEmits<{
         "
       >
         <input
-          v-model="page.applyRetag.value"
           type="checkbox"
+          :checked="page.applyRetag.value"
           :disabled="page.running.value || page.apply.isPending.value"
+          @change="page.setApplyRetag(($event.target as HTMLInputElement).checked)"
         />
       </UiSettingsRow>
       <UiSettingsRow
@@ -295,9 +296,10 @@ const emit = defineEmits<{
         "
       >
         <input
-          v-model="page.applyDelete.value"
           type="checkbox"
+          :checked="page.applyDelete.value"
           :disabled="page.running.value || page.apply.isPending.value"
+          @change="page.setApplyDelete(($event.target as HTMLInputElement).checked)"
         />
       </UiSettingsRow>
       <UiSettingsRow

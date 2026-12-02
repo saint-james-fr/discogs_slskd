@@ -244,13 +244,11 @@ impl App {
         let stale: Vec<Position> = row
             .tracks
             .iter()
-            .filter_map(|track| {
-                if let TrackOutcome::Filed { path, .. } = &track.outcome {
-                    if Path::new(path) == drop.as_path() {
-                        return Some(track.position.clone());
-                    }
+            .filter_map(|track| match &track.outcome {
+                TrackOutcome::Filed { path, .. } if Path::new(path) == drop.as_path() => {
+                    Some(track.position.clone())
                 }
-                None
+                TrackOutcome::Missing | TrackOutcome::Filed { .. } => None,
             })
             .collect();
         if stale.is_empty() {

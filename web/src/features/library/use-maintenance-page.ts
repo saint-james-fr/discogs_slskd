@@ -170,7 +170,7 @@ export const useMaintenancePage = () => {
     return map;
   });
   const missingForPath = (path: string) => missingByPath.value.get(path);
-  const dupeKey = (group: DuplicateDto) => `${group.release}:${group.title}`;
+  const dupeKey = (group: DuplicateDto) => `${String(group.release)}:${group.title}`;
   const dupeKeeper = (group: DuplicateDto) => dupeKeepers.value[dupeKey(group)];
   const pickDupeKeeper = (group: DuplicateDto, copy: DuplicateCopyDto) => {
     dupeKeepers.value = { ...dupeKeepers.value, [dupeKey(group)]: copy.path };
@@ -496,6 +496,12 @@ export const useMaintenancePage = () => {
 
   const applyRetag = ref(true);
   const applyDelete = ref(true);
+  const setApplyRetag = (value: boolean) => {
+    applyRetag.value = value;
+  };
+  const setApplyDelete = (value: boolean) => {
+    applyDelete.value = value;
+  };
   const applyStopping = ref(false);
 
   const apply = useMutation({
@@ -616,6 +622,8 @@ export const useMaintenancePage = () => {
     applyBulk,
     applyRetag,
     applyDelete,
+    setApplyRetag,
+    setApplyDelete,
     applyStopping,
     stopApply,
     applyLabel,
