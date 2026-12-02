@@ -9,11 +9,12 @@ import { inShell } from "@/shared/ipc/transport";
 import ConnectionsPanel from "@/shared/settings/ConnectionsPanel.vue";
 import DangerZone from "@/shared/settings/DangerZone.vue";
 import DiagnosticsSection from "@/shared/settings/DiagnosticsSection.vue";
-import JobsSection from "@/shared/settings/JobsSection.vue";
 import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
 import FoldersSection from "@/shared/settings/FoldersSection.vue";
 import HuntingSection from "@/shared/settings/HuntingSection.vue";
+import JobsSection from "@/shared/settings/JobsSection.vue";
 import LibraryToolsSection from "@/shared/settings/LibraryToolsSection.vue";
+import ProfileSection from "@/shared/settings/ProfileSection.vue";
 import QualitySection from "@/shared/settings/QualitySection.vue";
 import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -35,8 +36,11 @@ const SECTIONS = [
   { key: "hunting", label: "Hunting rules" },
   { key: "quality", label: "Quality" },
   { key: "folders", label: "Folders" },
-  { key: "tools", label: "Library tools" },
+  { key: "tools", label: "Scan reports" },
 ] as const;
+
+/** Daemon browser only — desktop has no login account. */
+const PROFILE = { key: "profile", label: "Profile" } as const;
 
 const ADVANCED = [
   { key: "jobs", label: "Jobs" },
@@ -44,14 +48,18 @@ const ADVANCED = [
   { key: "danger", label: "Danger zone" },
 ] as const;
 
-type SectionKey = (typeof SECTIONS)[number]["key"] | (typeof ADVANCED)[number]["key"];
+type SectionKey =
+  (typeof SECTIONS)[number]["key"] | (typeof PROFILE)["key"] | (typeof ADVANCED)[number]["key"];
 
 const isSection = (value: unknown): value is SectionKey =>
-  typeof value === "string" && [...SECTIONS, ...ADVANCED].some((section) => section.key === value);
+  typeof value === "string" && [...SECTIONS, PROFILE, ...ADVANCED].some((section) => section.key === value);
 
 /** Which section is open. In the address, so a link to "the hunting rules" or to Diagnostics is a real link. */
 const open = computed((): SectionKey => {
   const named = route.query.section;
+  if (named === "profile" && inShell()) {
+    return "connections";
+  }
   return isSection(named) ? named : "connections";
 });
 
@@ -88,6 +96,15 @@ const onSignOut = () => {
         >
           {{ section.label }}
         </button>
+        <button
+          v-if="!inShell()"
+          type="button"
+          class="subnav-item"
+          :aria-current="open === PROFILE.key ? 'page' : undefined"
+          @click="show(PROFILE.key)"
+        >
+          {{ PROFILE.label }}
+        </button>
         <p class="subnav-divider">Advanced</p>
         <button
           v-for="section in ADVANCED"
@@ -115,6 +132,7 @@ const onSignOut = () => {
         <FoldersSection v-else-if="open === 'folders'" :saved="view.folders" />
 
         <LibraryToolsSection v-else-if="open === 'tools'" />
+        <ProfileSection v-else-if="open === 'profile' && !inShell()" />
         <JobsSection v-else-if="open === 'jobs'" />
         <DiagnosticsSection v-else-if="open === 'diagnostics'" />
         <DangerZone v-else-if="open === 'danger'" />

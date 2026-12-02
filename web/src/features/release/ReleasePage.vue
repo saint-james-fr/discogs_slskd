@@ -9,6 +9,7 @@ import { tierOfFile } from "@/shared/quality-tier";
 import {
   commands,
   errorMessage,
+  inShell,
   openInBrowser,
   revealInFileManager,
   type MatchDto,
@@ -17,6 +18,8 @@ import {
 } from "@/shared/ipc";
 import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
+import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import type { IconName } from "@/shared/ui/icons";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -560,6 +563,7 @@ const errors = computed(() =>
         :menu="menuActions"
         :discogs-url="view.discogsUrl ?? undefined"
         :library-folder="view.libraryFolder ?? undefined"
+        :can-reveal-folder="inShell()"
         @primary="runPrimary"
         @open-discogs="openOnDiscogs(view.discogsUrl ?? '')"
         @open-library="openLibraryFolder(view.libraryFolder ?? '')"
@@ -623,33 +627,17 @@ const errors = computed(() =>
           Nothing found. Try fewer words, or the artist's name on its own.
         </p>
         <ul v-else-if="alternatives.length > 0" class="alternatives" aria-label="Other releases">
-          <li v-for="match in alternatives" :key="match.discogs" class="alternative">
-            <span class="rec">
-              <span class="rec-title"
-                ><strong>{{ match.artist }}</strong> — {{ match.title }}</span
-              >
-              <span class="rec-meta">{{
-                [match.year, match.label, match.format].filter(Boolean).join(" · ")
-              }}</span>
-            </span>
-            <UiButton
-              v-if="view.discogsUrl"
-              size="sm"
-              :busy="repick.isPending.value"
-              :disabled="repick.isPending.value"
-              @click="repick.mutate(match.discogs)"
+          <li v-for="match in alternatives" :key="match.discogs">
+            <UiChoiceCard
+              :title="`${match.artist} — ${match.title}`"
+              :meta="[match.year, match.label, match.format].filter(Boolean).join(' · ') || undefined"
+              :disabled="repick.isPending.value || applyMetadata.isPending.value"
+              @select="view.discogsUrl ? repick.mutate(match.discogs) : applyMetadata.mutate(match.discogs)"
             >
-              This one
-            </UiButton>
-            <UiButton
-              v-else
-              size="sm"
-              :busy="applyMetadata.isPending.value"
-              :disabled="applyMetadata.isPending.value"
-              @click="applyMetadata.mutate(match.discogs)"
-            >
-              Use metadata
-            </UiButton>
+              <template #leading>
+                <UiCover :url="match.thumbUrl" size="sm" />
+              </template>
+            </UiChoiceCard>
           </li>
         </ul>
         <p v-if="repickError" role="alert">{{ repickError }}</p>
@@ -765,39 +753,9 @@ const errors = computed(() =>
 
 .alternatives {
   display: grid;
-  gap: var(--space-2xs);
+  gap: var(--space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--font-size-callout);
-}
-
-.alternative {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding-block: var(--space-2xs);
-}
-
-.alternative + .alternative {
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.rec-title,
-.rec-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rec-meta {
-  color: var(--color-fg-3);
 }
 </style>

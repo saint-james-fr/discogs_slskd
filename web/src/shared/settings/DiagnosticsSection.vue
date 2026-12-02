@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 
-import { releaseKeys } from "@/app/queries";
+import { appInfoQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -14,6 +14,9 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import LiveActivity from "./LiveActivity.vue";
 
 const client = useQueryClient();
+
+const appInfo = useQuery(appInfoQuery);
+const build = computed(() => appInfo.data.value?.version);
 
 const diagnostics = useQuery({
   queryKey: ["diagnostics"] as const,
@@ -80,6 +83,12 @@ const repairError = computed(() => {
         reports.
       </p>
     </header>
+
+    <UiSettingsGroup>
+      <UiSettingsRow label="App version" description="The build this process is running.">
+        <code class="version">{{ build ?? "…" }}</code>
+      </UiSettingsRow>
+    </UiSettingsGroup>
 
     <UiSkeleton v-if="diagnostics.isPending.value" shape="text" :lines="4" />
     <UiEmptyState
@@ -177,6 +186,16 @@ const repairError = computed(() => {
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
+}
+
+.version {
+  padding: var(--space-2xs) var(--space-sm);
+  border: var(--border-hairline) solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-panel-2);
+  color: var(--color-fg);
+  font-size: var(--font-size-callout);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The lists can be long: cap their height so the section heading and the verdict stay in view while scrolling. */

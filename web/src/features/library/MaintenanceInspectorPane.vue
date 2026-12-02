@@ -68,24 +68,28 @@ watch(
 <style scoped>
 .subtitle {
   margin: var(--space-2xs) 0 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
+  line-height: var(--line-height-body);
 }
 
 .body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--space-md);
   min-height: 0;
   overflow: auto;
 }
 
+/* Same chrome as release Sources pane: hairline, then actions on the right. */
 .pane-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-sm);
+  padding-block-start: var(--space-md);
+  border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 </style>

@@ -142,6 +142,8 @@ export const commands = {
 	fileTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("file_tracks", { rows }, options),
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
+	/**  Append-only delete/rename TSV for Rekordbox and other external libraries. */
+	readLibraryPathLog: (kind: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_library_path_log", { kind }, options),
 	/**  One maintenance scan: health findings and bulk plan, one saved report. */
 	libraryMaintenance: (release: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("library_maintenance", { release }, options),
 	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
@@ -614,6 +616,10 @@ export type HealthDto = {
 	orphanFolders?: OrphanFolderDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
 	deleteLogPath: string,
+	/**  Where renames are logged (`from` → `to`), same data folder as the delete log. */
+	renameLogPath?: string,
+	/**  Discogs catalog thumbs for releases that appear in this scan (`release` → URL). */
+	thumbs?: ReleaseThumbDto[],
 };
 
 /**  One file the three-way audit could not call `agree`. */
@@ -952,6 +958,12 @@ export type ReleaseRow = {
 	filed: number,
 };
 
+/**  One release's catalog thumb for maintenance list covers. */
+export type ReleaseThumbDto = {
+	release: number,
+	thumbUrl: string | null,
+};
+
 export type ReleaseView = {
 	release: ReleaseRow,
 	genres: string[],
@@ -1267,6 +1279,7 @@ export type MockCommandHandlers = {
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
+    readLibraryPathLog: (args: { kind: string }) => string | Promise<string>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => EnrichReportDto | Promise<EnrichReportDto>,
@@ -1375,6 +1388,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
+            case "read_library_path_log": return mockCommandHandler(mockHandlers.readLibraryPathLog, "read_library_path_log", args);
             case "library_maintenance": return mockCommandHandler(mockHandlers.libraryMaintenance, "library_maintenance", args);
             case "load_library_maintenance": return mockCommandHandler(mockHandlers.loadLibraryMaintenance, "load_library_maintenance", args);
             case "apply_library_maintenance": return mockCommandHandler(mockHandlers.applyLibraryMaintenance, "apply_library_maintenance", args);

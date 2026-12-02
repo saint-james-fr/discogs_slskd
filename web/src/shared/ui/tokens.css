@@ -136,6 +136,10 @@
   --shadow-overlay: 0 12px 40px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 52%));
   --color-scrim: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 46%));
 
+  /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
+  --color-vibrancy-bar: light-dark(rgb(255 255 255 / 72%), rgb(44 44 46 / 72%));
+  --blur-vibrancy: blur(20px) saturate(1.4);
+
   /* Layers, low to high: the window foot sits over page content but under the ⌘K palette. */
   --z-dock: 10;
   --z-overlay: 50;

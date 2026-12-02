@@ -274,14 +274,11 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "How do I move my library folder without breaking existing tracks?",
     paragraphs: [
-      "Move or copy your album folders (keeping each Artist - Album folder intact) to the new drive or directory, then open Settings → Folders and use Repoint the library root with the old and new root paths.",
-      "As you type the old root, the page counts the filed paths that start with it, so a typo is caught before you click. Changing the Library path only tells darksoulseek where to file future albums; Repoint updates the paths of albums you already have.",
+      "Move or copy your album folders (keeping each Artist - Album folder intact) to the new drive or directory, then open Settings → Folders, set Library to that new root, and Save folders.",
+      "Saving a changed Library path rewrites every filed album path under the previous root to the new one, and tells darksoulseek where future albums should land. It does not move files on disk — move them first, then save.",
     ],
-    links: [
-      { label: "Library tools", to: { name: "settings", query: { section: "tools" } } },
-      { label: "Folder settings", to: { name: "settings", query: { section: "folders" } } },
-    ],
-    keywords: "move nas drive repoint root paths folders",
+    links: [{ label: "Folder settings", to: { name: "settings", query: { section: "folders" } } }],
+    keywords: "move nas drive library root paths folders rewrite",
   },
   {
     id: "library-maintenance",
@@ -289,12 +286,12 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "What is Library Maintenance?",
     paragraphs: [
       "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (clear stale catalog paths), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies), and Bulk plan (optional retags, duplicate deletes, and clearing broken references from the saved JSON). Row and lane actions update the catalog right away; the page reloads your last completed scan when you return.",
-      "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that JSON lists. After apply, scan again when you want a fresh report. Use Open summary on the hub for the markdown file; Settings → Library files lists every past pair.",
-      "Deletes and renames log to library-deletes.tsv and library-renames.tsv beside the reports folder (for Rekordbox and other tools that still hold old paths). Release → Check files opens Maintenance for one album only.",
+      "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that JSON lists. After apply, scan again when you want a fresh report. Use Open summary on the hub for the markdown file; Settings → Scan reports lists every past pair.",
+      "Deletes and renames append to library-deletes.tsv and library-renames.tsv in the data folder. Open them from the Maintenance page (DJ / agent path logs) or reveal them on desktop. Bulk apply also appends deleted duplicate paths to the delete log. Release → Check files opens Maintenance for one album only.",
     ],
     links: [
       { label: "Maintenance", to: { name: "library-maintenance" } },
-      { label: "Library files", to: { name: "settings", query: { section: "tools" } } },
+      { label: "Scan reports", to: { name: "settings", query: { section: "tools" } } },
     ],
     keywords:
       "maintenance audit duplicates retag rename dj rekordbox library batches scan report bulk plan orphan broken",

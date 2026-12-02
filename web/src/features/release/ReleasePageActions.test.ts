@@ -241,8 +241,7 @@ it("re-picks another pressing and reloads the release", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
 
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
-  expect(within(alternatives).getByText(/Work and Non Work \(reissue\)/)).toBeTruthy();
-  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+  await userEvent.click(within(alternatives).getByRole("button", { name: /Work and Non Work \(reissue\)/ }));
 
   expect(repickManualRelease).toHaveBeenCalledWith({ release: 7, discogsRelease: 2002 });
   // The page reloads the release, since its catalog and tracklist are now another pressing's.
@@ -283,7 +282,7 @@ it("enriches an unlinked Other release from the menu", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   expect(searchDiscogs).toHaveBeenCalledWith({ query: "Broadcast Tender Buttons", limit: 10 });
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
-  await userEvent.click(within(alternatives).getByRole("button", { name: "Use metadata" }));
+  await userEvent.click(within(alternatives).getByRole("button", { name: /Work and Non Work/ }));
 
   expect(applyDiscogsMetadata).toHaveBeenCalledWith({ release: 7, discogsRelease: 2001 });
 });
@@ -314,7 +313,7 @@ it("says why a pick that is already in the library was not kept here", async () 
   await clickMenuItem("Not the release you meant?");
   await userEvent.click(screen.getByRole("button", { name: "Search" }));
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
-  await userEvent.click(within(alternatives).getByRole("button", { name: "This one" }));
+  await userEvent.click(within(alternatives).getByRole("button", { name: /Work and Non Work/ }));
 
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toBe("That release is already in your library (release 3).");

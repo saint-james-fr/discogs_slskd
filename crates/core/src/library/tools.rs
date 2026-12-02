@@ -734,6 +734,8 @@ pub struct Applied {
     /// Files that already said exactly what the patch wants, so nothing was written.
     pub unchanged: u32,
     pub deleted: u32,
+    /// Paths removed in this pass (for the append-only delete log / Rekordbox).
+    pub deleted_paths: Vec<PathBuf>,
     /// The user stopped the pass before it finished.
     pub canceled: bool,
     /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
@@ -892,7 +894,10 @@ pub fn apply_all<S: std::hash::BuildHasher>(
             continue;
         }
         match fs.remove_file(&candidate.path) {
-            Ok(()) => applied.deleted = applied.deleted.saturating_add(1),
+            Ok(()) => {
+                applied.deleted = applied.deleted.saturating_add(1);
+                applied.deleted_paths.push(candidate.path.clone());
+            }
             Err(error) => applied
                 .failed
                 .push(format!("delete {}: {error}", candidate.path.display())),

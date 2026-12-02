@@ -10,25 +10,36 @@ vi.mock("@/shared/ipc/native", () => ({
   pickSavePath: vi.fn(),
 }));
 
-it("repaints the store after the user moved the library folder", async () => {
-  const repointPreview = vi.fn(() => 42);
+it("rewrites filed paths when the library folder path changes on save", async () => {
+  const previous = onboarded.folders?.library ?? "/library";
+  const next = "/Volumes/Music/library";
+  const folders = onboarded.folders ?? {
+    downloads: "/music/downloads",
+    incomplete: "/music/incomplete",
+    library: previous,
+  };
+  const saveFolders = vi.fn(() => ({
+    ...onboarded,
+    folders: { ...folders, library: next },
+  }));
   const repointLibraryRoot = vi.fn(() => 42);
-  mockApp({ getSettings: () => onboarded, repointPreview, repointLibraryRoot });
+  mockApp({ getSettings: () => onboarded, saveFolders, repointLibraryRoot });
   await renderApp("/settings?section=folders");
 
-  // The count comes before the button, so a typo in the old root is caught while typing.
-  await userEvent.type(await screen.findByRole("textbox", { name: "Old root" }), "/old/lib");
-  expect(await screen.findByText(/42 filed paths start with that root/)).toBeTruthy();
-  expect(repointPreview).toHaveBeenLastCalledWith({ from: "/old/lib" });
+  const library = await screen.findByRole("textbox", { name: "Library" });
+  await userEvent.clear(library);
+  await userEvent.type(library, next);
+  await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
 
-  await userEvent.type(screen.getByRole("textbox", { name: "New root" }), "/new/lib");
-  await userEvent.click(screen.getByRole("button", { name: "Repoint" }));
-
-  expect(repointLibraryRoot).toHaveBeenCalledWith({ from: "/old/lib", to: "/new/lib" });
+  await waitFor(() => {
+    expect(saveFolders).toHaveBeenCalled();
+  });
+  expect(repointLibraryRoot).toHaveBeenCalledWith({ from: previous, to: next });
   const page = screen.getByRole("region", { name: "Settings" });
   await waitFor(() => {
-    expect(within(page).getByText(/Rewrote 42/)).toBeTruthy();
+    expect(within(page).getByText(/Rewrote 42 filed paths/)).toBeTruthy();
   });
+  expect(screen.queryByRole("heading", { name: "Library moved?" })).toBeNull();
 });
 
 it("offers one section at a time from a vertical subnav, with Advanced marked off", async () => {
@@ -47,7 +58,7 @@ it("offers one section at a time from a vertical subnav, with Advanced marked of
     "Hunting rules",
     "Quality",
     "Folders",
-    "Library tools",
+    "Scan reports",
     "Jobs",
     "Diagnostics",
     "Danger zone",
@@ -141,7 +152,9 @@ it("lists past maintenance reports, saves one where the user chooses, and clears
   expect(await screen.findByText(/Saved to \/Users\/me\/report\.md/)).toBeTruthy();
 
   vi.spyOn(window, "confirm").mockReturnValue(true);
-  await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+  const clearAll = screen.getByRole("button", { name: "Clear all" });
+  expect(clearAll.getAttribute("data-variant")).toBe("danger");
+  await userEvent.click(clearAll);
   expect(clearLibraryReports).toHaveBeenCalled();
   expect(await screen.findByText(/Cleared 1 report/)).toBeTruthy();
 });

@@ -1,8 +1,7 @@
 /** User-facing paths and report labels — never dump absolute data-dir paths in the UI. */
 
 import type { HealthRowDto } from "@/shared/ipc";
-
-type MaintenancePillTone = "bad" | "warn";
+import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 export const pathFileName = (path: string): string => path.split(/[/\\]/).pop() ?? path;
 
@@ -26,7 +25,10 @@ export const retagPlanLine = (count: number): string =>
       ? "Retag 1 file to match the catalog."
       : `Retag up to ${String(count)} files to match the catalog.`;
 
-const auditRowPillTone = (cls: string): MaintenancePillTone => {
+export const maintenanceClassLabel = (cls: string): string =>
+  cls.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+export const maintenanceClassTone = (cls: string): PillTone => {
   switch (cls) {
     case "name_wrong":
     case "tag_wrong":
@@ -38,35 +40,26 @@ const auditRowPillTone = (cls: string): MaintenancePillTone => {
   }
 };
 
-const classLabel = (cls: string): string =>
-  cls.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+export const maintenanceRowIsName = (row: HealthRowDto) => row.class === "name_wrong";
+export const maintenanceRowIsTag = (row: HealthRowDto) =>
+  row.class === "tag_wrong" || row.class === "no_title_tag";
 
 export const maintenanceAuditPresentation = (
   row: HealthRowDto,
   libraryRoot: string | undefined,
-): {
-  title: string;
-  meta: string;
-  stateHeadline: string;
-  stateDetail: string;
-  stateTone: MaintenancePillTone;
-} => {
-  const tagLine = row.tagTitle !== null && row.tagTitle !== "" ? `Tag: ${row.tagTitle}` : "No title tag";
+): { meta: string } => {
   const filePath = pathInLibrary(row.path, libraryRoot);
-  const stateDetail =
-    row.class === "name_wrong"
-      ? row.file
-      : row.class === "missing_file" || row.class === "unreadable"
-        ? filePath
-        : `${tagLine} · ${filePath}`;
-  const stateTone = auditRowPillTone(row.class);
-  return {
-    title: `${row.artist} — ${row.album}`,
-    meta: `${row.position} · ${row.stored}`,
-    stateHeadline: classLabel(row.class),
-    stateDetail,
-    stateTone,
-  };
+  const issue = maintenanceClassLabel(row.class);
+  const parts = [`${row.position} · ${row.stored}`, issue];
+  if (row.class === "name_wrong") {
+    parts.push(row.file);
+  } else if (row.class === "tag_wrong" || row.class === "title_wrong" || row.class === "no_title_tag") {
+    const tagLine = row.tagTitle !== null && row.tagTitle !== "" ? `Tag: ${row.tagTitle}` : "No title tag";
+    parts.push(tagLine);
+  } else if (row.class === "missing_file" || row.class === "unreadable") {
+    parts.push(filePath);
+  }
+  return { meta: parts.join(" · ") };
 };
 
 /** Relative to the library root when possible; otherwise just the file name. */

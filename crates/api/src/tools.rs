@@ -166,6 +166,8 @@ pub(crate) fn health_dto(
             })
             .collect(),
         delete_log_path,
+        rename_log_path: String::new(),
+        thumbs: Vec::new(),
     }
 }
 
@@ -629,6 +631,20 @@ pub struct HealthDto {
     pub orphan_folders: Vec<OrphanFolderDto>,
     /// Where deletions are logged, so another app (Rekordbox) can drop the same paths.
     pub delete_log_path: String,
+    /// Where renames are logged (`from` → `to`), same data folder as the delete log.
+    #[serde(default)]
+    pub rename_log_path: String,
+    /// Discogs catalog thumbs for releases that appear in this scan (`release` → URL).
+    #[serde(default)]
+    pub thumbs: Vec<ReleaseThumbDto>,
+}
+
+/// One release's catalog thumb for maintenance list covers.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseThumbDto {
+    pub release: u32,
+    pub thumb_url: Option<String>,
 }
 
 /// How the store's tracklist compares to a fresh Discogs one.
@@ -668,12 +684,35 @@ pub struct EnrichReportDto {
 /// Where deletions are logged: beside the rename log, append-only.
 /// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
 /// a playlist) can follow to find a file that moved.
-fn rename_log_path(paths: &Paths) -> PathBuf {
+pub(crate) fn rename_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::rename_log::FILE)
 }
 
 pub(crate) fn delete_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::delete_log::FILE)
+}
+
+/// Reads the append-only path log an external app (Rekordbox) uses after maintenance.
+pub async fn read_library_path_log<D, S, C>(
+    app: &Api<D, S, C>,
+    kind: String,
+) -> Result<String, CommandError> {
+    let path = match kind.as_str() {
+        "deletes" => delete_log_path(&app.paths),
+        "renames" => rename_log_path(&app.paths),
+        other => {
+            return Err(CommandError::Invalid {
+                message: format!("unknown library path log: {other}"),
+            });
+        }
+    };
+    match tokio::fs::read_to_string(&path).await {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(CommandError::Internal {
+            message: format!("reading {}: {error}", path.display()),
+        }),
+    }
 }
 
 /// A filed audio file under the configured library folder, for browser preview.

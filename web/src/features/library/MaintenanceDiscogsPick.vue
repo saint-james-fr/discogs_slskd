@@ -2,22 +2,19 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
+import { discogsMatchLine } from "@/shared/discogs-match-line";
 import { commands, type MatchDto } from "@/shared/ipc";
+import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 /**
- * The release title field, with Discogs under it.
- *
- * Linking is opt-in and happens only on the release title: the artist makes it more precise (Discogs matches
- * "Broadcast Tender Buttons" better than "tender"), and a track field has no business listing releases. Picking a hit
- * is never required — the typed words are a valid search on their own.
+ * Orphan map: Discogs typeahead on the release title. Hits and the pick are choice cards;
+ * typing again and picking replaces the selection.
  */
 const props = defineProps<{
   modelValue: string;
-  /** What the artist field says, so the lookup is "artist title" rather than the title alone. */
   artist: string;
-  /** The link already chosen. While one is set, the list stays closed: the user is not searching for another. */
   selected: MatchDto | null;
   disabled?: boolean;
 }>();
@@ -28,10 +25,10 @@ const emit = defineEmits<{
 }>();
 
 const wrapper = ref<HTMLElement | null>(null);
-const focused = ref(false);
 const active = ref(-1);
+/** Hide the list after a pick until the user types again. */
+const suppress = ref(false);
 
-/** The text in the field. Typing is echoed up; picking a hit is not, or it would look like the user edited it. */
 const draft = ref(props.modelValue);
 watch(
   () => props.modelValue,
@@ -44,7 +41,6 @@ const term = computed(() =>
   [props.artist.trim(), draft.value.trim()].filter((part) => part !== "").join(" "),
 );
 
-/** Small pause so a lookup runs once the user stops typing, not once per letter. */
 const debounced = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(
@@ -60,7 +56,7 @@ watch(
   { immediate: true },
 );
 
-const canLookup = computed(() => !props.disabled && props.selected === null && debounced.value.length >= 2);
+const canLookup = computed(() => !props.disabled && debounced.value.length >= 2);
 
 const matches = useQuery({
   queryKey: computed(() => ["maintenance-orphan-discogs", debounced.value] as const),
@@ -71,23 +67,19 @@ const matches = useQuery({
 });
 
 const hits = computed(() => matches.data.value ?? []);
-const open = computed(() => focused.value && props.selected === null && hits.value.length > 0);
-
-const line = (match: MatchDto): string =>
-  [match.year === null ? null : String(match.year), match.label, match.catalogNumber, match.format]
-    .filter((part): part is string => part !== null && part !== "")
-    .join(" · ");
+const open = computed(() => !suppress.value && hits.value.length > 0);
 
 const choose = (match: MatchDto) => {
   draft.value = match.title;
   active.value = -1;
-  focused.value = false;
+  suppress.value = true;
   emit("select", match);
 };
 
 const onInput = (value: string) => {
   draft.value = value;
   active.value = -1;
+  suppress.value = false;
   emit("update:modelValue", value);
 };
 
@@ -116,7 +108,7 @@ const onKeydown = (event: KeyboardEvent) => {
       break;
     }
     case "Escape":
-      focused.value = false;
+      suppress.value = true;
       active.value = -1;
       break;
     default:
@@ -129,50 +121,65 @@ const onFocusOut = (event: FocusEvent) => {
   if (next instanceof Node && wrapper.value?.contains(next) === true) {
     return;
   }
-  focused.value = false;
+  suppress.value = true;
 };
 </script>
 
 <template>
-  <div ref="wrapper" class="link-field" @focusout="onFocusOut">
-    <UiTextField
-      :model-value="draft"
-      type="text"
-      icon="album"
-      size="sm"
-      label="Release title"
-      hide-label
-      placeholder="Release title"
-      :disabled="disabled"
-      autocomplete="off"
-      @update:model-value="onInput"
-      @focus="focused = true"
-      @keydown="onKeydown"
-    />
-    <ul v-if="open" class="matches" role="listbox" aria-label="Discogs releases">
-      <li
-        v-for="(match, index) in hits"
-        :key="match.discogs"
-        class="match"
-        role="option"
-        :aria-selected="index === active"
-        :data-active="index === active ? 'true' : undefined"
-        @mousedown.prevent="choose(match)"
-      >
-        <UiCover :url="match.thumbUrl" size="sm" />
-        <span class="main">
-          <span class="name">{{ match.artist }} — {{ match.title }}</span>
-          <span v-if="line(match)" class="meta">{{ line(match) }}</span>
-        </span>
-        <span v-if="match.format" class="format">{{ match.format }}</span>
-      </li>
-    </ul>
+  <div class="link-field" @focusout="onFocusOut">
+    <div ref="wrapper" class="field">
+      <UiTextField
+        :model-value="draft"
+        type="text"
+        icon="album"
+        size="sm"
+        label="Release title"
+        hide-label
+        placeholder="Release title"
+        :disabled="disabled"
+        autocomplete="off"
+        @update:model-value="onInput"
+        @keydown="onKeydown"
+      />
+      <ul v-if="open" class="matches" role="listbox" aria-label="Discogs releases">
+        <li v-for="(match, index) in hits" :key="match.discogs" class="match-item" role="presentation">
+          <UiChoiceCard
+            role="option"
+            :title="`${match.artist} — ${match.title}`"
+            :meta="discogsMatchLine(match) || undefined"
+            :selected="index === active || selected?.discogs === match.discogs"
+            :aria-selected="index === active"
+            @select="choose(match)"
+            @mousedown.prevent
+          >
+            <template #leading>
+              <UiCover :url="match.thumbUrl" size="sm" />
+            </template>
+          </UiChoiceCard>
+        </li>
+      </ul>
+    </div>
+    <UiChoiceCard
+      v-if="selected && !open"
+      :title="`${selected.artist} — ${selected.title}`"
+      :meta="discogsMatchLine(selected) || undefined"
+      selected
+    >
+      <template #leading>
+        <UiCover :url="selected.thumbUrl" size="sm" />
+      </template>
+    </UiChoiceCard>
   </div>
 </template>
 
 <style scoped>
-/* The field and its list travel together: the dropdown is placed against the field, not the row. */
 .link-field {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.field {
   position: relative;
   min-width: 0;
 }
@@ -183,55 +190,20 @@ const onFocusOut = (event: FocusEvent) => {
   inset-block-start: calc(100% + var(--space-2xs));
   z-index: var(--z-overlay);
   display: grid;
-  gap: var(--space-2xs);
+  gap: var(--space-xs);
   max-height: 22rem;
   margin: 0;
-  padding: var(--space-2xs);
+  padding: var(--space-xs);
   overflow-y: auto;
   border: var(--border-hairline) solid var(--color-line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background-color: var(--color-panel);
   box-shadow: var(--shadow-overlay);
+  list-style: none;
 }
 
-.match {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.match[data-active] {
-  background-color: var(--color-panel-2);
-}
-
-.main {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.name,
-.meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.name {
-  font-size: var(--font-size-callout);
-}
-
-.meta,
-.format {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-}
-
-.format {
-  white-space: nowrap;
+.match-item {
+  margin: 0;
+  padding: 0;
 }
 </style>
