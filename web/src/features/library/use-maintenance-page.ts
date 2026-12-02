@@ -129,7 +129,17 @@ export const useMaintenancePage = () => {
     settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
   };
 
-  const rows = computed(() => (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)));
+  const auditRows = computed(() =>
+    (view.value?.rows ?? []).filter((row) => !fixed.value.includes(row.path)),
+  );
+  const brokenRows = computed(() =>
+    auditRows.value.filter((row) => row.class === "missing_file" || row.class === "unreadable"),
+  );
+  const rows = computed(() =>
+    auditRows.value.filter(
+      (row) => row.class === "name_wrong" || row.class === "tag_wrong" || row.class === "no_title_tag",
+    ),
+  );
   const missingOnDisk = computed(() =>
     (view.value?.missingOnDisk ?? []).filter((row) => !filed.value.includes(row.path)),
   );
@@ -153,10 +163,17 @@ export const useMaintenancePage = () => {
   });
 
   const fixedSinceScan = computed(() => fixed.value.length + filed.value.length + deleted.value.length);
-  const issueCount = computed(() => rows.value.length + missingOnDisk.value.length + untracked.value.length);
+  const issueCount = computed(
+    () =>
+      rows.value.length +
+      brokenRows.value.length +
+      missingOnDisk.value.length +
+      untracked.value.length,
+  );
 
   const laneCounts = computed((): Record<MaintenanceLane, number> => ({
     names: rows.value.length,
+    broken: brokenRows.value.length,
     missing: missingOnDisk.value.length,
     untracked: untracked.value.length,
     extra: view.value?.extraCopies.length ?? 0,
@@ -476,6 +493,7 @@ export const useMaintenancePage = () => {
     tabItems,
     laneCounts,
     rows,
+    brokenRows,
     missingOnDisk,
     untracked,
     progress,

@@ -44,70 +44,81 @@ const page = useMaintenancePage();
       title="The scan could not run"
       :body="page.errorMessage(page.maintenance.error.value)"
     />
-    <div v-else-if="page.maintenance.isFetching.value && !page.view.value" class="scan">
-      <UiProgress label="Scanning the library" detail="Tags, folders, and bulk plan" />
-      <UiButton size="sm" :busy="page.scanStopping.value" @click="page.stopScan">Stop</UiButton>
-    </div>
-    <UiEmptyState
-      v-else-if="page.scanResult.value?.canceled"
-      icon="alert"
-      title="Scan stopped"
-      body="Nothing was saved. Scan again when you are ready."
-    />
-    <UiEmptyState
-      v-else-if="!page.view.value"
-      icon="search"
-      title="Nothing scanned yet"
-      body="Scan the filed library: row fixes, rescue paths, and the bulk tag and copy plan."
-    />
     <template v-else>
-      <div v-if="page.maintenance.isFetching.value" class="scan">
-        <UiProgress label="Scanning again" detail="Tags, folders, and bulk plan" />
+      <div
+        v-if="page.maintenance.isFetching.value"
+        class="scan-overlay"
+        role="status"
+        aria-live="polite"
+      >
+        <UiProgress
+          :label="page.view.value ? 'Scanning again' : 'Scanning the library'"
+          detail="Tags, folders, and bulk plan"
+        />
         <UiButton size="sm" :busy="page.scanStopping.value" @click="page.stopScan">Stop</UiButton>
       </div>
-      <p v-if="page.scope.value !== null" class="note" role="status">
-        Showing one release. Scan the library to check the rest.
-      </p>
 
-      <UiSummaryStrip :cells="page.summaryCells.value" />
-
-      <p v-if="page.scanResult.value?.reportPath" class="note" role="status">
-        Saved {{ page.scanResult.value.reportPath }} and {{ page.scanResult.value.jsonPath }}.
-      </p>
-
-      <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
-        {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.
-      </p>
-      <p v-if="page.actionLine.value" class="status" role="status">{{ page.actionLine.value }}</p>
-
-      <div v-if="page.progress.value" class="batch">
-        <p class="note" role="status">{{ page.progress.value }}</p>
-        <UiButton v-if="page.running.value" size="sm" @click="page.stop">Stop</UiButton>
-      </div>
-      <p v-if="page.logError.value" class="error" role="alert">
-        The files moved, but the rename log could not be written: {{ page.logError.value }}
-      </p>
-      <p v-if="page.batchError.value" class="error" role="alert">{{ page.batchError.value }}</p>
-      <p v-if="page.failure.value" class="failure" role="alert">
-        {{ page.errorMessage(page.failure.value) }}
-      </p>
-
-      <UiTabRow
-        v-if="page.resolvedLane.value"
-        :tabs="page.tabItems.value as TabItem[]"
-        :current="page.resolvedLane.value"
-        label="Maintenance"
+      <UiEmptyState
+        v-if="page.scanResult.value?.canceled && !page.view.value"
+        icon="alert"
+        title="Scan stopped"
+        body="Nothing was saved. Scan again when you are ready."
+      />
+      <UiEmptyState
+        v-else-if="!page.view.value && !page.maintenance.isFetching.value"
+        icon="search"
+        title="Nothing scanned yet"
+        body="Scan the filed library: row fixes, rescue paths, and the bulk tag and copy plan."
       />
 
-      <MaintenanceLanePanels
-        v-if="page.resolvedLane.value && page.view.value"
-        :lane="page.resolvedLane.value"
-        :page="page"
-        @rename-all="page.startRename"
-        @file-all="page.startFileAll"
-        @apply-bulk="page.applyBulk"
-        @confirm-delete="page.confirmDelete"
-      />
+      <template v-if="page.view.value">
+        <p v-if="page.scanResult.value?.canceled" class="note" role="status">
+          Last scan was stopped; showing the previous session until you scan again.
+        </p>
+        <p v-if="page.scope.value !== null" class="note" role="status">
+          Showing one release. Scan the library to check the rest.
+        </p>
+
+        <UiSummaryStrip :cells="page.summaryCells.value" />
+
+        <p v-if="page.scanResult.value?.reportPath" class="note" role="status">
+          Saved {{ page.scanResult.value.reportPath }} and {{ page.scanResult.value.jsonPath }}.
+        </p>
+
+        <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
+          {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.
+        </p>
+        <p v-if="page.actionLine.value" class="status" role="status">{{ page.actionLine.value }}</p>
+
+        <div v-if="page.progress.value" class="batch">
+          <p class="note" role="status">{{ page.progress.value }}</p>
+          <UiButton v-if="page.running.value" size="sm" @click="page.stop">Stop</UiButton>
+        </div>
+        <p v-if="page.logError.value" class="error" role="alert">
+          The files moved, but the rename log could not be written: {{ page.logError.value }}
+        </p>
+        <p v-if="page.batchError.value" class="error" role="alert">{{ page.batchError.value }}</p>
+        <p v-if="page.failure.value" class="failure" role="alert">
+          {{ page.errorMessage(page.failure.value) }}
+        </p>
+
+        <UiTabRow
+          v-if="page.resolvedLane.value"
+          :tabs="page.tabItems.value as TabItem[]"
+          :current="page.resolvedLane.value"
+          label="Maintenance"
+        />
+
+        <MaintenanceLanePanels
+          v-if="page.resolvedLane.value && page.view.value"
+          :lane="page.resolvedLane.value"
+          :page="page"
+          @rename-all="page.startRename"
+          @file-all="page.startFileAll"
+          @apply-bulk="page.applyBulk"
+          @confirm-delete="page.confirmDelete"
+        />
+      </template>
     </template>
   </section>
 </template>
@@ -118,7 +129,24 @@ const page = useMaintenancePage();
   gap: var(--space-lg);
 }
 
-.scan,
+.scan-overlay {
+  display: grid;
+  gap: var(--space-sm);
+  width: 100%;
+}
+
+.scan-overlay :deep(.progress) {
+  width: 100%;
+}
+
+.scan-overlay :deep(.rail) {
+  width: 100%;
+}
+
+.scan-overlay :deep(.flame) {
+  width: 55%;
+}
+
 .batch {
   display: flex;
   flex-wrap: wrap;

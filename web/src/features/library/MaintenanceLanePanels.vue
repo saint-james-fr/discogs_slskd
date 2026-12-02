@@ -73,11 +73,41 @@ const emit = defineEmits<{
             @click="page.tag.mutate(row)"
             >Write tag</UiButton
           >
-          <span v-else class="note">manual</span>
         </td>
       </tr>
     </tbody>
   </table>
+
+  <template v-if="lane === 'broken'">
+    <h2 id="broken-title">Broken filed paths</h2>
+    <p class="note">The store points at a path that is missing or unreadable on disk.</p>
+    <table
+      v-if="page.brokenRows.value.length > 0"
+      class="findings"
+      aria-labelledby="broken-title"
+    >
+      <thead>
+        <tr>
+          <th scope="col">Release</th>
+          <th scope="col">Pos</th>
+          <th scope="col">Store title</th>
+          <th scope="col">File</th>
+          <th scope="col">Class</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in page.brokenRows.value" :key="row.path">
+          <td>{{ row.artist }} — {{ row.album }}</td>
+          <td>{{ row.position }}</td>
+          <td>{{ row.stored }}</td>
+          <td class="file">{{ row.path }}</td>
+          <td>
+            <UiPill :tone="page.classTone(row.class)">{{ page.classLabel(row.class) }}</UiPill>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </template>
 
   <template v-if="lane === 'missing'">
     <h2 id="missing-title">Files the folder holds for missing tracks</h2>
