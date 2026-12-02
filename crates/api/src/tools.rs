@@ -155,6 +155,17 @@ pub(crate) async fn filed_for_scope<D, S, C>(
     .map_err(Into::into)
 }
 
+/// Clears a filed track whose library path is gone or unusable.
+pub async fn clear_stale_filed<D, S, C>(
+    app: &Api<D, S, C>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    app.clear_stale_filed(ReleaseId(i64::from(release)), Position(position))
+        .await
+        .map_err(|error| local_error(&error))
+}
+
 /// Renames a filed track's file to its title and repoints the store.
 pub async fn rename_track<D, S, C>(
     app: &Api<D, S, C>,

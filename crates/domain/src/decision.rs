@@ -140,6 +140,10 @@ pub enum History {
     TrackRepathed {
         position: Position,
     },
+    /// The user cleared a filed path that no longer exists on disk.
+    StaleFileCleared {
+        position: Position,
+    },
     /// The user asked for a track search now, skipping its wait (P8).
     SearchForced {
         position: Position,

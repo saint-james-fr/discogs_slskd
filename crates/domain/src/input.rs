@@ -87,6 +87,10 @@ pub enum Input {
         position: Position,
         path: String,
     },
+    /// The store still points at a path that is gone or unusable; the track goes back to missing.
+    ClearStaleFile {
+        position: Position,
+    },
     /// A file already on disk (the folder held it, the index did not) is this track: no transfer involved.
     LocalFileFiled {
         position: Position,

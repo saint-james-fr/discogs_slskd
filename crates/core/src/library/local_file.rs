@@ -114,6 +114,18 @@ impl App {
 }
 
 impl App {
+    /// Clears a filed track whose path is missing or unusable so the track is missing again.
+    pub async fn clear_stale_filed(
+        &self,
+        release: ReleaseId,
+        position: Position,
+    ) -> Result<(), LocalFileError> {
+        self.handle(release, Input::ClearStaleFile { position }, Origin::User)
+            .await
+            .map_err(|error| LocalFileError::Refused(error.to_string()))?;
+        Ok(())
+    }
+
     /// Renames a filed track's file to the title the store holds, and points the store at the new name.
     pub async fn rename_filed_track(
         &self,

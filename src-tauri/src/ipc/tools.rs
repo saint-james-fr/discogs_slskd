@@ -77,6 +77,17 @@ pub(super) async fn file_tracks(
     dss_api::tools::file_tracks(&api, rows).await
 }
 
+/// Clears a filed track whose library path is gone or unusable.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn clear_stale_filed(
+    api: State<'_, Api>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    dss_api::tools::clear_stale_filed(&api, release, position).await
+}
+
 /// Writes the release's title and track number into a filed file.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
