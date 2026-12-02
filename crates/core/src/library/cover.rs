@@ -1,8 +1,9 @@
 //! Cover art for a release's library folder: inside the audio file when the container carries a picture, and
 //! `cover.jpg` beside the audio when it cannot. Ported from the reference app's `library/cover-art.ts`.
 //!
-//! One pass is safe to run twice: a file that already carries art is left alone, an image already in the folder is
-//! reused instead of fetched, and an existing `cover.jpg` is never overwritten.
+//! One pass is safe to run twice. When the release has a Discogs image URL, that art wins over whatever came with
+//! the download (folder images or tags already in the files). Without a Discogs fetch, a local image or existing
+//! `cover.jpg` is left alone.
 #![expect(
     clippy::disallowed_methods,
     reason = "this is core::library doing the folder's own I/O: it reads and writes files and runs ffmpeg for the picture stream"
@@ -22,7 +23,6 @@ const PICTURE_CONTAINERS: &[&str] = &["flac", "mp3", "m4a", "mp4"];
 const AUDIO_EXTENSIONS: &[&str] = &[
     "flac", "mp3", "m4a", "mp4", "aiff", "aif", "wav", "ogg", "oga", "aac",
 ];
-/// An image a previous pass or the user left in the folder wins over Discogs.
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
 const COVER_FILE: &str = "cover.jpg";
 const MAX_COVER_BYTES: usize = 20 * 1024 * 1024;
@@ -127,7 +127,12 @@ fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>) -> CoverOutcome {
     let local_image = images.into_iter().next();
     // A fetched image is written once, under a name no real image uses, and removed after the pass.
     let scratch = fetched.and_then(|bytes| scratch_path(folder, bytes));
-    let image = local_image.clone().or_else(|| scratch.clone());
+    let discogs = fetched.is_some();
+    let image = if discogs {
+        scratch.clone().or(local_image.clone())
+    } else {
+        local_image.clone().or(scratch.clone())
+    };
     let Some(image) = image else {
         return CoverOutcome {
             skipped: 1,
@@ -143,7 +148,7 @@ fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>) -> CoverOutcome {
             needs_beside = true;
             continue;
         }
-        if has_picture(path) {
+        if has_picture(path) && !discogs {
             outcome.skipped += 1;
             continue;
         }
@@ -155,7 +160,7 @@ fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>) -> CoverOutcome {
             outcome.failed += 1;
         }
     }
-    if needs_beside && !has_cover_file && write_beside(folder, &image) {
+    if needs_beside && (!has_cover_file || discogs) && write_beside(folder, &image) {
         outcome.written += 1;
     }
     if let Some(path) = scratch {
@@ -264,7 +269,14 @@ mod tests {
         assert!(dir.path().join(COVER_FILE).exists());
 
         let again = ensure_in_folder(dir.path(), Some(b"other image"));
-        assert_eq!(again.written, 0, "an existing cover is left alone");
+        assert_eq!(again.written, 1, "a new Discogs fetch replaces cover.jpg");
+        assert_eq!(
+            std::fs::read(dir.path().join(COVER_FILE)).unwrap(),
+            b"other image"
+        );
+
+        let quiet = ensure_in_folder(dir.path(), None);
+        assert_eq!(quiet.written, 0, "without Discogs, cover.jpg is left alone");
         let leftovers = std::fs::read_dir(dir.path())
             .unwrap()
             .flatten()
@@ -276,5 +288,18 @@ mod tests {
             })
             .count();
         assert_eq!(leftovers, 0, "the fetched scratch image is removed");
+    }
+
+    #[test]
+    fn discogs_beats_a_stray_download_image() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("track.aiff"), b"audio").unwrap();
+        std::fs::write(dir.path().join("peer-folder.jpg"), b"wrong art").unwrap();
+        let outcome = ensure_in_folder(dir.path(), Some(b"discogs art"));
+        assert_eq!(outcome.written, 1);
+        assert_eq!(
+            std::fs::read(dir.path().join(COVER_FILE)).unwrap(),
+            b"discogs art"
+        );
     }
 }
