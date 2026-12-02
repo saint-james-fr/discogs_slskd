@@ -132,6 +132,6 @@ Single-context: root `GLOSSARY.md`; ADRs in `docs/adr/` when present. See `docs/
 
 ### Check pipeline, CI, and UI verify
 
-**CI:** `docs/agents/ci.md` (PR gate = `just check`; triage labels on issues). Local: `check-pipeline.md`, `concurrent-sessions.md`, `harness-status.md`.
+**CI:** `docs/agents/ci.md` (PR = `check-changed` legs; push `develop` = full check + corpus; triage labels on issues). Local: `check-pipeline.md`, `concurrent-sessions.md`, `harness-status.md`.
 
 When changing screens or verifying in the browser: `docs/agents/verify-ui.md` and skill `.cursor/skills/darksoulseek-verify-ui/`.

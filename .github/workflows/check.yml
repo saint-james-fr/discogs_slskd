@@ -1,55 +1,78 @@
-# Local mirror: scripts/check-ci.sh + Contract workflow (Docker).
+# Local mirror: scripts/check-ci.sh <rust|web> + Contract workflow (Docker).
 name: Check
 
 on:
   pull_request:
   push:
     branches:
-      - main
+      - develop
 
 concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: gate
+  gate:
+    name: gate (${{ matrix.side }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [rust, web]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@master
+        if: matrix.side == 'rust'
         with:
           toolchain: 1.95.0
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+        if: matrix.side == 'rust'
 
       - uses: extractions/setup-just@v3
 
       - uses: taiki-e/install-action@nextest
+        if: matrix.side == 'rust'
       - uses: taiki-e/install-action@cargo-deny
+        if: matrix.side == 'rust'
+
+      - uses: actions/cache@v4
+        if: matrix.side == 'rust'
+        id: machete-cache
+        with:
+          path: ~/.cargo/bin/cargo-machete
+          key: cargo-machete-0.9.1-${{ runner.os }}
+
       - name: cargo-machete
-        run: cargo install cargo-machete --locked
+        if: matrix.side == 'rust' && steps.machete-cache.outputs.cache-hit != 'true'
+        # 0.10+ needs unstable `path::is_empty`; pin until upstream fixes (E0658 on 1.95).
+        run: cargo install cargo-machete --version 0.9.1 --locked
 
       - uses: actions/setup-node@v4
+        if: matrix.side == 'web'
         with:
           node-version-file: .nvmrc
           cache: yarn
           cache-dependency-path: web/yarn.lock
 
       - name: Linux system deps (Tauri / export-bindings)
+        if: matrix.side == 'rust'
         run: bash scripts/ci-setup.sh
 
       - name: yarn install
+        if: matrix.side == 'web'
         working-directory: web
         run: yarn install --frozen-lockfile
 
-      - name: check + corpus + advisories
-        run: bash scripts/check-ci.sh
+      - name: check
+        run: bash scripts/check-ci.sh "${{ matrix.side }}"
 
   contract:
     name: slskd contract
