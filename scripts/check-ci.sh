@@ -18,6 +18,8 @@ if [[ "${GITHUB_EVENT_NAME:-}" == "push" ]]; then
   fi
 else
   export DSS_CHECK_SIDE="$side"
+  # PR gate: compile + clippy + contract; full nextest only on push develop (see docs/agents/ci.md).
+  export DSS_CHECK_SKIP_NEXTEST=1
   scripts/check.sh changed
   if [[ "$side" == "rust" ]]; then
     cargo deny --log-level error check advisories

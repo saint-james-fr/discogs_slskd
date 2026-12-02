@@ -9,7 +9,7 @@ One entrypoint: **`just`**. Read failures from the **step summary** (`✓` / `�
 | Every edit loop | `just check-changed` | All steps green (Cursor **stop** hook runs this too, up to 2 follow-ups) |
 | One test / area | `just test <filter>` | Fastest while chasing one failure |
 | Rust journey / bug in state machine | `cargo nextest run -p dss-core --no-tests=fail --success-output immediate <name>` | Scenario green; read timeline output |
-| Before push, release, or “ship it” | `just check` | Full gate (deny, machete, all tests, sizes, version sync) |
+| Before push, release, or “ship it” | `just check` | Full gate (deny, machete, all tests, sizes, version sync) — matches **develop** push CI |
 | Release artifact | `just verify-release` | Per `release-verification` rule |
 
 **Do not** run `just check` on every turn unless the user asks — it is minutes warm. **`just fix`** then **`just check-changed`** is the usual lint loop.
