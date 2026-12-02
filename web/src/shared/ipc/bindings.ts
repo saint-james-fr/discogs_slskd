@@ -851,6 +851,8 @@ export type PlanDto = {
 	totalBytes: number | null,
 };
 
+export type PlanTrackAvailabilityDto = "pick" | "below-floor" | "no-source";
+
 export type PortCheckDto = {
 	port: number,
 	reachable: boolean,
@@ -1102,6 +1104,8 @@ export type TrackRow = {
 	retryAttempts: number | null,
 	/**  Milliseconds since the Unix epoch. */
 	nextRetryAt: number | null,
+	/**  Gap-plan signal for wanted, missing tracks (`null` when filed or not in the plan). */
+	planAvailability: PlanTrackAvailabilityDto | null,
 };
 
 /**  How the store's tracklist compares to a fresh Discogs one. */

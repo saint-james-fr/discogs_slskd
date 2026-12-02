@@ -24,7 +24,10 @@ mod source;
 pub mod timeline;
 mod values;
 
-pub use acquire::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_gaps, plan_ranked};
+pub use acquire::{
+    GapPlan, LeftOut, LeftOutReason, PlanPick, PlanTrackAvailability, plan_gaps, plan_ranked,
+    plan_track_availability,
+};
 pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
 #[cfg(any(test, debug_assertions))]
 pub use builder::{BuildError, ReleaseBuilder};

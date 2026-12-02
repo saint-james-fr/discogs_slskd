@@ -14,6 +14,7 @@ const track = (overrides: Partial<TrackRow> = {}): TrackRow => ({
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
+  planAvailability: null,
   ...overrides,
 });
 

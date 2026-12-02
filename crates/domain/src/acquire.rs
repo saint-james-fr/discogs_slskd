@@ -63,6 +63,39 @@ pub struct GapPlan {
     pub total_bytes: u64,
 }
 
+/// How the gap plan treats one track on the release page (wanted and not filed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanTrackAvailability {
+    Pick,
+    BelowFloor,
+    NoSource,
+}
+
+/// `None` when the track is filed, not wanted, or not part of the plan.
+pub fn plan_track_availability(
+    track: &crate::release::Track,
+    plan: &GapPlan,
+) -> Option<PlanTrackAvailability> {
+    if !track.wanted || track.outcome.is_filed() {
+        return None;
+    }
+    if plan
+        .picks
+        .iter()
+        .any(|pick| pick.position == track.position)
+    {
+        return Some(PlanTrackAvailability::Pick);
+    }
+    let left = plan
+        .left_out
+        .iter()
+        .find(|left| left.position == track.position)?;
+    Some(match left.reason {
+        LeftOutReason::BelowFloor => PlanTrackAvailability::BelowFloor,
+        LeftOutReason::NoSource => PlanTrackAvailability::NoSource,
+    })
+}
+
 fn track_index(release: &Release, position: &Position) -> Result<usize, Rejected> {
     release
         .tracks

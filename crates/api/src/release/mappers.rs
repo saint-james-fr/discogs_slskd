@@ -24,7 +24,7 @@ pub(super) fn primary_action_dto(action: domain::PrimaryAction) -> PrimaryAction
     clippy::cast_precision_loss,
     reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
 )]
-pub(super) fn track_row(track: &Track) -> TrackRow {
+pub(super) fn track_row(track: &Track, plan: &domain::GapPlan) -> TrackRow {
     TrackRow {
         position: track.position.0.clone(),
         title: track.title.clone(),
@@ -40,6 +40,11 @@ pub(super) fn track_row(track: &Track) -> TrackRow {
             .retry
             .and_then(|retry| retry.next_try_at)
             .map(|at| at.0 as f64),
+        plan_availability: domain::plan_track_availability(track, plan).map(|value| match value {
+            domain::PlanTrackAvailability::Pick => PlanTrackAvailabilityDto::Pick,
+            domain::PlanTrackAvailability::BelowFloor => PlanTrackAvailabilityDto::BelowFloor,
+            domain::PlanTrackAvailability::NoSource => PlanTrackAvailabilityDto::NoSource,
+        }),
     }
 }
 
