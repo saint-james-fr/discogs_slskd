@@ -233,7 +233,40 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
   expect(rows[0]?.textContent).toContain("hunting");
   expect(rows[1]?.textContent).toContain("4 attempts");
   expect(rows[1]?.textContent).toContain('searched "broadcast", 2 found');
-  expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
+});
+
+it("shows four recent activity rows and ten more on request", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...view,
+      timeline: Array.from({ length: 25 }, (_unused, index) => ({
+        kind: "entry" as const,
+        at: 1_700_000_000_000 + index,
+        what: "hunt_started",
+        line: `event ${String(index + 1)}`,
+      })),
+    }),
+  });
+  await renderApp("/release/7");
+
+  const activity = await screen.findByRole("list", { name: "Activity" });
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(4);
+  expect(within(activity).getAllByRole("listitem")[0]?.textContent).toContain("event 1");
+
+  await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(14);
+
+  await userEvent.click(screen.getByRole("button", { name: "Show 10 more" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(24);
+
+  await userEvent.click(screen.getByRole("button", { name: "Show 1 more" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(25);
+  expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(4);
 });
 
 it("keeps a failed track's reason on the release after the Jobs list is cleared", async () => {
