@@ -6,8 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] `just check` / targeted tests per ticket area
-- [ ] `just dev-web --scratch-db --scratch-library` — all lanes, hydrate, scan overlay, plan review
+- [x] `just check` / targeted tests per ticket area
+- [x] `scripts/verify-maintenance-hub-scratch.sh` + enriched seed (all API lanes; strict dupes)
+- [ ] Browser soak: scan cancel, plan apply+stop, dup keeper UI (see `docs/agents/verify-maintenance-hub-v2.md`)
 - [ ] Mele: scan + hydrate after reload + sample fixes
-- [ ] GLOSSARY + ADR 0008 finalized in same MR
+- [x] GLOSSARY + ADR 0008 finalized in same MR
 - [ ] MR description references spec and local ticket folder
