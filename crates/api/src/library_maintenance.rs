@@ -196,7 +196,7 @@ pub async fn load_library_maintenance<D, S, C>(
 
 async fn latest_maintenance_json<D, S, C>(app: &Api<D, S, C>) -> Result<PathBuf, CommandError> {
     let reports = crate::report::list_library_reports(app).await?;
-    let mut found_scoped = None::<PathBuf>;
+    let mut saw_scoped_only = false;
     for report in reports
         .into_iter()
         .filter(|report| report.kind == "maintenance")
@@ -212,10 +212,14 @@ async fn latest_maintenance_json<D, S, C>(app: &Api<D, S, C>) -> Result<PathBuf,
         if scope.scope_release.is_none() {
             return Ok(path);
         }
-        found_scoped.get_or_insert(path);
+        saw_scoped_only = true;
     }
-    found_scoped.ok_or(CommandError::Invalid {
-        message: "no maintenance report on disk yet".into(),
+    Err(CommandError::Invalid {
+        message: if saw_scoped_only {
+            "no full-library maintenance report on disk yet".into()
+        } else {
+            "no maintenance report on disk yet".into()
+        },
     })
 }
 

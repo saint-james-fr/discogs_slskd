@@ -100,12 +100,15 @@ export const useMaintenancePage = () => {
     if (maintenance.data.value !== undefined) {
       return;
     }
-    const latest = maintenanceReports.value[0];
-    if (latest === undefined) {
+    if (maintenanceReports.value.length === 0) {
       return;
     }
-    const data = await commands.loadLibraryMaintenance(latest.json);
-    queryClient.setQueryData(["library-maintenance", null], data);
+    try {
+      const data = await commands.loadLibraryMaintenance(null);
+      queryClient.setQueryData(["library-maintenance", null], data);
+    } catch {
+      // Only release-scoped reports (or nothing loadable) — hub stays empty until a full scan.
+    }
   };
 
   watch(
