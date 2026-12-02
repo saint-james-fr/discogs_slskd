@@ -1,12 +1,11 @@
 import type { PrimaryKind } from "./release-action";
 import type { ReleaseView } from "@/shared/ipc";
 
-export type MenuActionKey = "skip" | "cancel" | "anyway" | "check" | "discogs-cover" | "repick" | "remove";
+export type MenuActionKey = "skip" | "cancel" | "anyway" | "check" | "repick" | "remove";
 
 export type MenuContext = {
   skipped: boolean;
   hasFiled: boolean;
-  hasDiscogsCover: boolean;
   scope: ReleaseView["release"]["scope"];
   activeTransferCount: number;
   belowFloorCount: number;
@@ -30,9 +29,6 @@ export const menuActionKeys = (ctx: MenuContext): MenuActionKey[] => {
   }
   if (ctx.hasFiled) {
     keys.push("check");
-  }
-  if (ctx.hasFiled && ctx.hasDiscogsCover) {
-    keys.push("discogs-cover");
   }
   if (ctx.scope === "other") {
     keys.push("repick");

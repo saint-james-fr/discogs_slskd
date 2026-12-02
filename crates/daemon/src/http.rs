@@ -536,6 +536,8 @@ commands! {
     "unskip_release" => dss_api::release::unskip_release, (release_id: u32),
     "remove_release" => dss_api::release::remove_release, (release_id: u32),
     "apply_discogs_cover_art" => dss_api::release::apply_discogs_cover_art, (release_id: u32),
+    "scan_release_artwork" => dss_api::release::scan_release_artwork, (release_id: u32),
+    "apply_on_disk_artwork_variant" => dss_api::release::apply_on_disk_artwork_variant, (release_id: u32, fingerprint: String),
     "download_best" => dss_api::release::download_best, (release_id: u32),
     "download_tracks" => dss_api::release::download_tracks, (release_id: u32, positions: Vec<String>),
     "download_picks" => dss_api::release::download_picks, (release_id: u32, picks: Vec<PickDto>, whole_release: bool),

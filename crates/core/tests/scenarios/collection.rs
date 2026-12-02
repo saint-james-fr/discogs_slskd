@@ -25,9 +25,18 @@ fn synced_release_is_listed_with_every_track_wanted_then_unticking_shows_at_once
     assert_eq!(
         w.notices(),
         [
-            Notice::ReleaseChanged(id),
-            Notice::ReleaseChanged(id),
-            Notice::ReleaseChanged(id)
+            Notice::ReleaseChanged {
+                release: id,
+                library_disk: false,
+            },
+            Notice::ReleaseChanged {
+                release: id,
+                library_disk: false,
+            },
+            Notice::ReleaseChanged {
+                release: id,
+                library_disk: false,
+            }
         ],
         "listed, tracklist fetched, unticked"
     );

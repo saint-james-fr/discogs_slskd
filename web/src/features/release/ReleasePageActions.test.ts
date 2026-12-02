@@ -9,7 +9,7 @@ import { clickMenuItem, openMenu, otherView, releaseButton, view } from "./relea
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
 
-it("applies Discogs artwork from the menu", async () => {
+it("applies Discogs artwork from the cover art panel", async () => {
   const applyDiscogsCoverArt = vi.fn(() => ({ embedded: 2, written: 0, skipped: 0, failed: 0 }));
   const filedView: ReleaseView = {
     ...view,
@@ -17,10 +17,22 @@ it("applies Discogs artwork from the menu", async () => {
     libraryFolder: "/Music/Album",
     tracks: view.tracks.map((track, index) => ({ ...track, filed: index === 0 })),
   };
-  mockApp({ getSettings: () => onboarded, getRelease: () => filedView, applyDiscogsCoverArt });
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => filedView,
+    applyDiscogsCoverArt,
+    scanReleaseArtwork: () => ({
+      variants: [],
+      scannedTracks: 0,
+      totalTracks: 1,
+      catalogCoverUrl: "https://i.discogs.com/cover.jpg",
+      settled: false,
+    }),
+  });
+  const user = userEvent.setup();
   await renderApp("/release/7");
 
-  await clickMenuItem("Use Discogs artwork");
+  await user.click(await screen.findByRole("button", { name: "Use Discogs cover" }));
 
   expect(applyDiscogsCoverArt).toHaveBeenCalledWith({ releaseId: 7 });
 });

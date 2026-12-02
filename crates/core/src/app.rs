@@ -17,7 +17,11 @@ use crate::store::{Readers, StoreError, Writer};
 /// What the UI hears about. Sent after commit, so a listener never sees a change that rolls back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
-    ReleaseChanged(ReleaseId),
+    /// `library_disk` is true when filed paths or the album folder changed (not for hunt-only updates).
+    ReleaseChanged {
+        release: ReleaseId,
+        library_disk: bool,
+    },
     /// A search for the release started or ended: its search activity reads differently. The release itself
     /// did not change.
     JobsChanged(ReleaseId),
@@ -71,7 +75,10 @@ impl Announcer {
     pub(crate) fn committed(&self, committed: Committed) {
         if committed.changed {
             // No subscriber is fine: nobody is looking.
-            drop(self.notices.send(Notice::ReleaseChanged(committed.release)));
+            drop(self.notices.send(Notice::ReleaseChanged {
+                release: committed.release,
+                library_disk: committed.library_disk,
+            }));
         }
         if committed.enqueued {
             self.wake_jobs.notify_one();

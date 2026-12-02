@@ -68,6 +68,26 @@ pub(super) async fn apply_discogs_cover_art(
     dss_api::release::apply_discogs_cover_art(&api, release_id).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn scan_release_artwork(
+    api: State<'_, Api>,
+    release_id: u32,
+) -> Result<dss_api::release::ScanReleaseArtworkDto, CommandError> {
+    dss_api::release::scan_release_artwork(&api, release_id).await
+}
+
+/// Replace every filed file's embedded art (and `cover.jpg` when needed) with one scanned on-disk variant.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn apply_on_disk_artwork_variant(
+    api: State<'_, Api>,
+    release_id: u32,
+    fingerprint: String,
+) -> Result<dss_api::release::CoverArtOutcomeDto, CommandError> {
+    dss_api::release::apply_on_disk_artwork_variant(&api, release_id, fingerprint).await
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

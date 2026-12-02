@@ -290,6 +290,13 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     }),
     downloadSuggestion: () => 1,
     paletteHits: () => [],
+    scanReleaseArtwork: () => ({
+      variants: [],
+      scannedTracks: 0,
+      totalTracks: 0,
+      catalogCoverUrl: null,
+      settled: false,
+    }),
     ...handlers,
   });
 };

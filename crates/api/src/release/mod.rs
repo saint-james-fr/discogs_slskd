@@ -469,6 +469,118 @@ pub async fn apply_discogs_cover_art<D, S, C>(
     Ok(outcome.into())
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtworkSourceDto {
+    Embedded,
+    CoverJpg,
+}
+
+impl From<dss_core::library::artwork::ArtworkSource> for ArtworkSourceDto {
+    fn from(source: dss_core::library::artwork::ArtworkSource) -> Self {
+        match source {
+            dss_core::library::artwork::ArtworkSource::Embedded => Self::Embedded,
+            dss_core::library::artwork::ArtworkSource::CoverJpg => Self::CoverJpg,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtworkVariantDto {
+    pub fingerprint: String,
+    pub thumb_base64: String,
+    pub preview_base64: String,
+    pub mime: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub sources: Vec<ArtworkSourceDto>,
+    pub positions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanReleaseArtworkDto {
+    pub variants: Vec<ArtworkVariantDto>,
+    pub scanned_tracks: u32,
+    pub total_tracks: u32,
+    pub catalog_cover_url: Option<String>,
+    /// True when on-disk art already matches the catalog — hide the compare UI.
+    pub settled: bool,
+}
+
+/// Thumbnails of cover art already on disk (embedded tags and folder `cover.jpg`).
+pub async fn scan_release_artwork<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+) -> Result<ScanReleaseArtworkDto, CommandError> {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
+
+    let id = ReleaseId(i64::from(release_id));
+    let (cover_url, thumb_url) = app
+        .read(move |conn| release::get_release(conn, id))
+        .await?
+        .map_or((None, None), |row| {
+            (row.catalog.cover_url.clone(), row.catalog.thumb_url.clone())
+        });
+    let catalog_url = cover_url.clone().or(thumb_url.clone());
+    let scan = dss_core::library::artwork::scan_release(app, id).await?;
+    let catalog_bytes = dss_core::library::cover::fetch_catalog_image(cover_url, thumb_url).await;
+    let settled = catalog_bytes
+        .as_deref()
+        .is_some_and(|bytes| dss_core::library::artwork::settled_with_catalog(&scan, bytes));
+    let variants = scan
+        .variants
+        .into_iter()
+        .map(|variant| ArtworkVariantDto {
+            fingerprint: variant.fingerprint,
+            thumb_base64: B64.encode(variant.thumb_jpeg),
+            preview_base64: B64.encode(variant.preview_jpeg),
+            mime: "image/jpeg",
+            width: 480,
+            height: 480,
+            sources: variant.sources.into_iter().map(Into::into).collect(),
+            positions: variant.positions,
+        })
+        .collect();
+    Ok(ScanReleaseArtworkDto {
+        variants,
+        scanned_tracks: scan.scanned_tracks,
+        total_tracks: scan.total_tracks,
+        catalog_cover_url: catalog_url,
+        settled,
+    })
+}
+
+/// Apply one scanned on-disk variant to every filed audio file in the release folder.
+pub async fn apply_on_disk_artwork_variant<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    fingerprint: String,
+) -> Result<CoverArtOutcomeDto, CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    let row = app.read(move |conn| release::get_release(conn, id)).await?;
+    let Some(row) = row else {
+        return Err(CommandError::Invalid {
+            message: "Release not found.".into(),
+        });
+    };
+    if row.library_folder.is_none() {
+        return Err(CommandError::Invalid {
+            message: "Nothing filed in the library yet.".into(),
+        });
+    }
+    let outcome =
+        dss_core::library::artwork::apply_variant_for_release(app, id, &fingerprint).await?;
+    if outcome.embedded == 0 && outcome.written == 0 && outcome.failed == 0 {
+        return Err(CommandError::Unavailable {
+            message: "Could not apply that artwork.".into(),
+        });
+    }
+    Ok(outcome.into())
+}
+
 /// Queue every wanted, missing track from the best ranked source.
 pub async fn download_best<D, S, C>(
     app: &Api<D, S, C>,

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 domain.workspace = true
 dss-core.workspace = true
 dss-runtime.workspace = true

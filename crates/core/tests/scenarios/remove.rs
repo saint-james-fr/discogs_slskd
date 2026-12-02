@@ -15,7 +15,13 @@ fn removing_a_release_drops_its_row_and_queued_work() {
 
     assert!(w.list().is_empty(), "the release row is gone");
     assert_eq!(w.job_count("queued"), 0, "its queued work went with it");
-    assert_eq!(w.notices().last(), Some(&Notice::ReleaseChanged(id)));
+    assert_eq!(
+        w.notices().last(),
+        Some(&Notice::ReleaseChanged {
+            release: id,
+            library_disk: false,
+        })
+    );
 }
 
 #[test]

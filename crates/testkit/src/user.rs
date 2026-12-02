@@ -193,7 +193,7 @@ impl User<'_> {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } => Some(release),
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
@@ -232,7 +232,9 @@ impl User<'_> {
             .drain_notices()
             .into_iter()
             .filter_map(|notice| match notice {
-                Notice::ReleaseChanged(release) | Notice::JobsChanged(release) => Some(release),
+                Notice::ReleaseChanged { release, .. } | Notice::JobsChanged(release) => {
+                    Some(release)
+                }
                 Notice::EngineChanged | Notice::RankingChanged | Notice::SettingsChanged => None,
             })
             .collect();

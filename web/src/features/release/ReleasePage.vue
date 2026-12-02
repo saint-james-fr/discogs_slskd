@@ -25,7 +25,9 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 import { fileQuality } from "./file-quality";
 import HistorySection from "./HistorySection.vue";
 import ReleaseHero from "./ReleaseHero.vue";
+import ReleaseArtworkPanel from "./ReleaseArtworkPanel.vue";
 import ReleaseMetrics from "./ReleaseMetrics.vue";
+import { useReleaseArtwork } from "./use-release-artwork";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
@@ -46,6 +48,21 @@ const release = useQuery({
 
 const view = computed(() => release.data.value ?? undefined);
 const engine = useQuery(engineStatusQuery);
+
+const hasFiledTracks = computed(
+  () => Boolean(view.value?.libraryFolder) || (view.value?.tracks.some((track) => track.filed) ?? false),
+);
+
+const artwork = useReleaseArtwork(
+  () => releaseId,
+  () => hasFiledTracks.value,
+);
+
+const showArtworkPanel = computed(() => hasFiledTracks.value);
+
+const artworkError = computed(() =>
+  artwork.isError.value && artwork.error.value ? errorMessage(artwork.error.value) : undefined,
+);
 
 const hunt = useMutation({ mutationFn: () => commands.huntRelease(releaseId) });
 const stopHunt = useMutation({ mutationFn: () => commands.stopHunt(releaseId) });
@@ -324,24 +341,6 @@ const checkFiles = () => {
   void router.push({ name: "library-maintenance", query: { release: String(releaseId) } });
 };
 
-const coverNote = ref<string | null>(null);
-
-const applyDiscogsCover = useMutation({
-  mutationFn: () => commands.applyDiscogsCoverArt(releaseId),
-  onSuccess: (outcome) => {
-    const parts: string[] = [];
-    if (outcome.embedded > 0) {
-      const noun = outcome.embedded === 1 ? "file" : "files";
-      parts.push(`embedded in ${String(outcome.embedded)} ${noun}`);
-    }
-    if (outcome.written > 0) {
-      parts.push("wrote cover.jpg");
-    }
-    coverNote.value =
-      parts.length > 0 ? `Discogs artwork applied · ${parts.join(" · ")}.` : "Discogs artwork applied.";
-  },
-});
-
 const remove = useMutation({ mutationFn: () => commands.removeRelease(releaseId) });
 
 const confirmRemove = () => {
@@ -431,14 +430,6 @@ const menuActionDefs: Record<MenuActionKey, Omit<ReleaseAction, "key" | "label">
   },
   anyway: { icon: "download", label: "Take anyway", run: takeAllAnyway },
   check: { icon: "check", label: "Check files", run: checkFiles },
-  "discogs-cover": {
-    icon: "album",
-    label: "Use Discogs artwork",
-    run: () => {
-      coverNote.value = null;
-      applyDiscogsCover.mutate();
-    },
-  },
   repick: { icon: "search", run: openPicker },
   remove: { icon: "x-circle", label: "Remove from the app", danger: true, run: confirmRemove },
 };
@@ -451,7 +442,6 @@ const actions = computed((): ReleaseAction[] => {
   const keys = menuActionKeys({
     skipped: skipped.value,
     hasFiled: current.tracks.some((track) => track.filed),
-    hasDiscogsCover: Boolean(current.coverUrl ?? current.release.thumbUrl),
     scope: current.release.scope,
     activeTransferCount: current.activeTransfers.length,
     belowFloorCount: belowFloorCount.value,
@@ -525,7 +515,6 @@ const errors = computed(() =>
     cancel.error.value ? errorMessage(cancel.error.value) : undefined,
     queue.error.value ? errorMessage(queue.error.value) : undefined,
     remove.error.value ? errorMessage(remove.error.value) : undefined,
-    applyDiscogsCover.error.value ? errorMessage(applyDiscogsCover.error.value) : undefined,
   ].filter((message): message is string => message !== undefined),
 );
 </script>
@@ -665,7 +654,6 @@ const errors = computed(() =>
         </ul>
         <p v-if="repickError" role="alert">{{ repickError }}</p>
         <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
-        <p v-if="coverNote" class="note" role="status">{{ coverNote }}</p>
       </div>
 
       <ReleaseTracklist
@@ -674,6 +662,16 @@ const errors = computed(() =>
         @download="downloadPick"
         @take-anyway="takeAnyway"
         @open-sources="openTrackSources"
+      />
+
+      <ReleaseArtworkPanel
+        v-if="showArtworkPanel"
+        :release-id="releaseId"
+        :scan="artwork.data.value"
+        :loading="artwork.isPending.value && artwork.data.value === undefined"
+        :refetching="artwork.isFetching.value && artwork.data.value !== undefined"
+        :error="artworkError"
+        :discogs-cover-url="view.coverUrl ?? view.release.thumbUrl ?? undefined"
       />
 
       <HistorySection
