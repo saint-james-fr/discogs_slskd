@@ -1,8 +1,6 @@
 //! Unified library maintenance: one command writes the maintenance report pair and returns row-level health.
 //!
-//! The blocking pass still runs **`build_report_from_disk`** (tag reads for the bulk plan) and
-//! **`health_scan_parts`** (audit + folder scan) in sequence — shared tag caching belongs in `dss_core`
-//! (see `library/report.rs` + `library/audit.rs`), not here.
+//! The blocking pass runs **`build_report_from_disk`** and **`dss_core::library::health_scan`** in sequence.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -15,9 +13,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 use std::fmt;
 
+use dss_core::library::health_scan::health_scan_parts;
+
 use crate::tools::{
     EnrichReportDto, HealthDto, HealthSummaryDto, delete_log_path, filed_for_scope, health_dto,
-    health_scan_parts,
 };
 use crate::{Api, CommandError};
 

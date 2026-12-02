@@ -1,16 +1,15 @@
 //! Library tools (14.3): maintenance scan payloads, per-row fixes, and tracklist tools.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
 use dss_core::collection::Discogs;
 use dss_core::library::LocalFileError;
-use dss_core::library::StdLibraryFs;
-use dss_core::library::audit::{AuditClass, audit_from_disk};
-use dss_core::library::report::missing_but_present;
-use dss_core::library::tools::{FiledTrack, album_folder, duplicates, filed_tracks, scan_folder};
+use dss_core::library::audit::AuditClass;
+use dss_core::library::health_scan::HealthScanParts;
+use dss_core::library::tools::{FiledTrack, filed_tracks};
 use dss_core::library::tracklist_check::TracklistError;
 use dss_runtime::Paths;
 use serde::{Deserialize, Serialize};
@@ -33,64 +32,6 @@ pub struct DuplicateDto {
     /// Paired only because their names carry the same title with a performer credit and their lengths agree, rather
     /// than because the library key is literally the same. The page says so, because it is the weaker claim.
     pub credited_variant: bool,
-}
-
-type HealthScanParts = (
-    dss_core::library::audit::AuditReport,
-    Vec<dss_core::library::report::MissingButPresent>,
-    Vec<(ReleaseId, PathBuf, PathBuf)>,
-    Vec<(ReleaseId, dss_core::library::tools::ExtraCopyFolder)>,
-    Vec<dss_core::library::tools::Duplicates>,
-);
-
-pub(crate) fn health_scan_parts(
-    tracks: &[FiledTrack],
-    missing: &HashMap<ReleaseId, Vec<(String, String)>>,
-) -> HealthScanParts {
-    let report = audit_from_disk(tracks);
-    let duplicate_groups = duplicates(tracks);
-    let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
-    for track in tracks {
-        by_folder
-            .entry(album_folder(track))
-            .or_default()
-            .push(track);
-    }
-    let mut missing_on_disk = Vec::new();
-    let mut untracked = Vec::new();
-    let mut extra_copies = Vec::new();
-    for (folder, known) in by_folder {
-        let Some(release) = known.first().map(|track| track.release) else {
-            continue;
-        };
-        let scan = scan_folder(&StdLibraryFs, &folder, &known);
-        let declared = missing.get(&release).cloned().unwrap_or_default();
-        let names: Vec<String> = scan
-            .untracked
-            .iter()
-            .filter_map(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect();
-        let present = missing_but_present(release, &folder, &declared, &names);
-        let matched: HashSet<PathBuf> = present.iter().map(|entry| entry.path.clone()).collect();
-        missing_on_disk.extend(present);
-        for path in scan.untracked {
-            if matched.contains(&path) {
-                continue;
-            }
-            untracked.push((release, folder.clone(), path));
-        }
-        if let Some(extra) = scan.extra_copies {
-            extra_copies.push((release, extra));
-        }
-    }
-    (
-        report,
-        missing_on_disk,
-        untracked,
-        extra_copies,
-        duplicate_groups,
-    )
 }
 
 pub(crate) fn health_dto(
