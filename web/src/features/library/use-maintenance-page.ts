@@ -906,6 +906,61 @@ export const useMaintenancePage = () => {
     }
   };
 
+  let sessionIdentity: string | undefined;
+  const resetLaneEphemeral = () => {
+    settled.value = {};
+    fixed.value = [];
+    filed.value = [];
+    deleted.value = [];
+    confirming.value = new Set();
+    droppedDupes.value = [];
+    dupeKeepers.value = {};
+    resolvedOrphans.value = [];
+    running.value = false;
+    stopRequested.value = false;
+    progress.value = undefined;
+    batchError.value = undefined;
+    logError.value = undefined;
+    scanStopping.value = false;
+    applyStopping.value = false;
+    applySettled.value = false;
+    applyNote.value = undefined;
+    applyRetag.value = true;
+    applyDelete.value = true;
+    applyClearStale.value = false;
+    droppingDupes.value = false;
+    orphanInspector.value = null;
+    dupeInspector.value = null;
+    extraInspector.value = null;
+    extraSelection.value = new Set();
+    rename.reset();
+    tag.reset();
+    clearStale.reset();
+    dropDuplicate.reset();
+    fileIt.reset();
+    remove.reset();
+    apply.reset();
+    adoptOrphan.reset();
+  };
+
+  watch(
+    () => {
+      const path = scanResult.value?.jsonPath;
+      if (path === undefined) {
+        return undefined;
+      }
+      const scopeKey = scope.value === null ? "hub" : String(scope.value);
+      return `${scopeKey}:${path}`;
+    },
+    (identity) => {
+      if (identity === undefined || identity === sessionIdentity) {
+        return;
+      }
+      sessionIdentity = identity;
+      resetLaneEphemeral();
+    },
+  );
+
   return {
     maintenance,
     reports,

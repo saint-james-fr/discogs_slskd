@@ -15,9 +15,6 @@ const page = useMaintenancePage();
 <template>
   <section class="maintenance" role="region" aria-labelledby="maintenance-title">
     <UiPageHeader title="Maintenance" title-id="maintenance-title">
-      <template #status>
-        <span class="note">Scan filed audio, fix rows, then review duplicates and extras.</span>
-      </template>
       <template #actions>
         <UiButton
           :busy="page.maintenance.isFetching.value"
