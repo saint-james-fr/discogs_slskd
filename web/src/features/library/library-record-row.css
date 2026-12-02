@@ -1,0 +1,113 @@
+/* Collection and maintenance share one row grammar: cover, record, state, action. */
+
+.library-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library-rows > li + li {
+  border-block-start: 1px solid var(--color-line);
+}
+
+.library-rows > li[data-settling="true"] {
+  opacity: var(--opacity-dimmed);
+}
+
+.library-row {
+  --cover-size: var(--size-row);
+
+  display: grid;
+  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--size-row);
+  padding-block: var(--space-xs);
+}
+
+.library-row-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cover-size);
+  height: var(--cover-size);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-panel-2);
+  color: var(--color-fg-3);
+}
+
+.rec {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.rec-title,
+.rec-meta,
+.state-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rec-meta,
+.state-detail {
+  font-size: var(--font-size-callout);
+  color: var(--color-fg-3);
+}
+
+.state {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.state-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.dot {
+  flex-shrink: 0;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-fg-3);
+}
+
+.state-line[data-tone="accent"] .dot {
+  background-color: var(--color-accent);
+}
+
+.state-line[data-tone="ok"] .dot {
+  background-color: var(--color-ok);
+}
+
+.state-line[data-tone="warn"] .dot {
+  background-color: var(--color-warn);
+}
+
+.state-line[data-tone="bad"] .dot {
+  background-color: var(--color-bad);
+}
+
+.act {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline-end: var(--space-xs);
+}
+
+.maintenance-row-leave-active {
+  transition:
+    opacity var(--duration-normal) var(--ease-out),
+    max-height var(--duration-normal) var(--ease-out);
+  overflow: hidden;
+}
+
+.maintenance-row-leave-to {
+  max-height: 0;
+  opacity: 0;
+}

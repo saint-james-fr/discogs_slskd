@@ -146,7 +146,7 @@ it("stop scan calls cancelCleanup and keeps the hydrated session", async () => {
   await waitFor(() => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
-  expect(await screen.findByRole("table", { name: /Name and tag fixes/ })).toBeTruthy();
+  expect(await screen.findByText("Old Name.flac")).toBeTruthy();
   expect(screen.getByText("Old Name.flac")).toBeTruthy();
 });
 
@@ -160,18 +160,22 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(libraryMaintenance).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Names & tags/);
-  const findings = await screen.findByRole("table", { name: /Name and tag fixes/ });
-  expect(within(findings).getByText("Name Wrong")).toBeTruthy();
-  expect(within(findings).getByText("Old Name.flac")).toBeTruthy();
+  expect(await screen.findByText("Name Wrong")).toBeTruthy();
+  expect(screen.getByText("Old Name.flac")).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
   expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
-  expect(screen.queryByText("Old Name.flac")).toBeNull();
+  expect(await screen.findByRole("status", { name: "Done" })).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.queryByText("Old Name.flac")).toBeNull();
+  });
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await userEvent.click(await screen.findByRole("button", { name: "Write tag" }));
   expect(writeTrackTags).toHaveBeenCalledWith({ release: 1, position: "A2" });
-  expect(screen.queryByRole("table", { name: /Name and tag fixes/ })).toBeNull();
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Write tag" })).toBeNull();
+  });
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await openLane(/Duplicates/);
@@ -197,7 +201,7 @@ it("scans one release when the release page links here, and widens on request", 
 
   expect(libraryMaintenance).toHaveBeenCalledWith({ release: 1 });
   await openLane(/Names & tags/);
-  expect(await screen.findByRole("table", { name: /Name and tag fixes/ })).toBeTruthy();
+  expect(await screen.findByText("Old Name.flac")).toBeTruthy();
   expect(screen.getByText(/Showing one release/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Scan the library" }));
@@ -221,7 +225,7 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Names & tags/);
-  await screen.findByRole("table", { name: /Name and tag fixes/ });
+  await screen.findByText("Old Name.flac");
   await userEvent.click(screen.getByRole("button", { name: "Rename all 1 file" }));
 
   expect(renameTracks).toHaveBeenCalledWith({
@@ -259,11 +263,12 @@ it("clears a broken filed path and removes the row without rescanning", async ()
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Broken files/);
-  expect(await screen.findByText("Ghost.flac")).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Clear reference" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Clear reference" }));
   expect(clearStaleFiled).toHaveBeenCalledWith({ release: 1, position: "A2" });
-  expect(screen.queryByText("Ghost.flac")).toBeNull();
-  expect(await screen.findByText(/Cleared filed path for Ghost/)).toBeTruthy();
+  expect(await screen.findByRole("status", { name: "Done" })).toBeTruthy();
+  await waitFor(() => {
+    expect(screen.queryByText("Ghost.flac")).toBeNull();
+  });
 });
 
 it("files a missing-on-disk file and deletes an untracked one", async () => {

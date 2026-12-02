@@ -593,7 +593,7 @@ const emptyBody = computed(() => {
                 @update:model-value="(on) => toggle(release.id, on === true)"
               />
             </span>
-            <RouterLink class="row" :to="{ name: 'release', params: { id: release.id } }">
+            <RouterLink class="row library-row" :to="{ name: 'release', params: { id: release.id } }">
               <UiCover :url="release.thumbUrl" :size="density === 'compact' ? 'sm' : 'md'" />
               <span class="rec">
                 <span class="rec-title"
@@ -638,6 +638,8 @@ const emptyBody = computed(() => {
   </section>
 </template>
 
+<style scoped src="./library-record-row.css"></style>
+
 <style scoped>
 .library {
   /* The art column's width, shared by the head and the rows so the two grids cannot drift. */
@@ -679,13 +681,9 @@ const emptyBody = computed(() => {
   flex: 1;
 }
 
-/* The row keeps today's grammar — cover, the record on two lines, the state, one action — with a checkbox in front. */
-.rows-head,
-.row {
+/* Checkbox plus the shared row grid. */
+.rows-head {
   display: grid;
-
-  /* One variable for the art column and the art itself: density changes both or neither, which is the difference
-     between "less tall" and "a different list". */
   grid-template-columns: 2rem var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
   align-items: center;
   gap: var(--space-md);
@@ -703,89 +701,18 @@ const emptyBody = computed(() => {
   align-items: center;
 }
 
-.rows li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-
 .pick {
   display: flex;
   justify-content: center;
 }
 
 .row {
-  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
-  min-height: var(--size-row);
-  padding-block: var(--space-xs);
   color: inherit;
   text-decoration: none;
 }
 
 .row:hover {
   background: var(--color-hover);
-}
-
-.rec {
-  display: grid;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.rec-title,
-.rec-meta,
-.state-detail {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rec-meta,
-.state-detail {
-  font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
-}
-
-.state {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-/* A dot in the state's tone and the phrase. The pill was saying the same thing a second time. */
-.state-line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-.dot {
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
-  border-radius: var(--radius-pill);
-  background-color: var(--color-fg-3);
-}
-
-.state-line[data-tone="accent"] .dot {
-  background-color: var(--color-accent);
-}
-
-.state-line[data-tone="ok"] .dot {
-  background-color: var(--color-ok);
-}
-
-.state-line[data-tone="warn"] .dot {
-  background-color: var(--color-warn);
-}
-
-.state-line[data-tone="bad"] .dot {
-  background-color: var(--color-bad);
-}
-
-.act {
-  display: flex;
-  justify-content: flex-end;
-  padding-inline-end: var(--space-xs);
 }
 
 .pager {

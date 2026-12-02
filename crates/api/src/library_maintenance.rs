@@ -395,20 +395,22 @@ pub async fn apply_library_maintenance<D, S, C>(
         message: format!("the pass stopped: {error}"),
     })?;
     let mut cleared = 0u32;
+    let mut stale_failures = applied.failed.clone();
     if !stale_rows.is_empty() && !canceled.load(std::sync::atomic::Ordering::Relaxed) {
         for (release, position) in stale_rows {
             if canceled.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
             }
-            app.clear_stale_filed(
-                domain::ReleaseId(i64::from(release)),
-                domain::Position(position),
-            )
-            .await
-            .map_err(|error| CommandError::Internal {
-                message: error.to_string(),
-            })?;
-            cleared += 1;
+            match app
+                .clear_stale_filed(
+                    domain::ReleaseId(i64::from(release)),
+                    domain::Position(position.clone()),
+                )
+                .await
+            {
+                Ok(()) => cleared += 1,
+                Err(error) => stale_failures.push(format!("clear stale {position}: {error}")),
+            }
         }
     }
     let deleted: Vec<_> = candidates
@@ -430,7 +432,7 @@ pub async fn apply_library_maintenance<D, S, C>(
         tagged: applied.tagged,
         deleted: applied.deleted,
         canceled: applied.canceled || canceled.load(std::sync::atomic::Ordering::Relaxed),
-        failed: applied.failed,
+        failed: stale_failures,
         cleared,
     })
 }

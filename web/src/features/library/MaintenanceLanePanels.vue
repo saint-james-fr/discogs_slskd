@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiMiniWaveform from "@/shared/ui/UiMiniWaveform.vue";
-import UiPill from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
+import LibraryRecordRow from "./LibraryRecordRow.vue";
 import MaintenanceDiscogsPick from "./MaintenanceDiscogsPick.vue";
+import MaintenanceRowDone from "./MaintenanceRowDone.vue";
 
-import { deletePlanLine, pathFileName, retagPlanLine } from "./maintenance-display";
+import {
+  deletePlanLine,
+  maintenanceAuditPresentation,
+  pathFileName,
+  retagPlanLine,
+} from "./maintenance-display";
 import { libraryAudioUrl } from "./library-audio-url";
 import MaintenanceInspectorPane from "./MaintenanceInspectorPane.vue";
 import type { MaintenanceLane } from "./maintenance-lanes";
@@ -39,90 +46,80 @@ const emit = defineEmits<{
       Rename all {{ page.files(page.nameCount.value) }}
     </UiButton>
   </div>
-  <table
+  <TransitionGroup
     v-if="lane === 'names' && page.rows.value.length > 0"
-    class="findings"
+    tag="ul"
+    class="library-rows"
+    name="maintenance-row"
     aria-labelledby="findings-title"
   >
-    <thead>
-      <tr>
-        <th scope="col">Release</th>
-        <th scope="col">Pos</th>
-        <th scope="col">Store title</th>
-        <th scope="col">Tag title</th>
-        <th scope="col">File</th>
-        <th scope="col">Class</th>
-        <th scope="col"><span class="visually-hidden">Fix</span></th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr v-for="row in page.rows.value" :key="row.path">
-        <td>{{ row.artist }} — {{ row.album }}</td>
-        <td>{{ row.position }}</td>
-        <td>{{ row.stored }}</td>
-        <td>{{ row.tagTitle ?? "—" }}</td>
-        <td class="file">{{ row.file }}</td>
-        <td>
-          <UiPill :tone="page.classTone(row.class)">{{ page.classLabel(row.class) }}</UiPill>
-        </td>
-        <td class="fix">
+    <li
+      v-for="row in page.rows.value"
+      :key="row.path"
+      :data-settling="page.isRowSettling(page.auditRowKey(row)) ? 'true' : undefined"
+    >
+      <LibraryRecordRow v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)">
+        <template #cover>
+          <UiIcon name="album" size="md" />
+        </template>
+        <template #title>{{ row.artist }} — {{ row.album }}</template>
+        <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
           <UiButton
             v-if="page.isName(row)"
             size="sm"
-            :busy="page.rename.isPending.value && page.rename.variables.value?.path === row.path"
+            :busy="page.rename.isPending.value && page.rename.variables.value?.position === row.position"
             @click="page.rename.mutate(row)"
             >Rename</UiButton
           >
           <UiButton
             v-else-if="page.isTag(row)"
             size="sm"
-            :busy="page.tag.isPending.value && page.tag.variables.value?.path === row.path"
+            :busy="page.tag.isPending.value && page.tag.variables.value?.position === row.position"
             @click="page.tag.mutate(row)"
             >Write tag</UiButton
           >
-        </td>
-      </tr>
-    </tbody>
-  </table>
+        </MaintenanceRowDone>
+      </LibraryRecordRow>
+    </li>
+  </TransitionGroup>
 
   <template v-if="lane === 'broken'">
     <h2 id="broken-title">Broken filed paths</h2>
     <p class="note">The store points at a path that is missing or unreadable on disk.</p>
-    <p v-if="page.brokenRows.value.length === 0" class="status" role="status">
+    <p v-if="page.brokenRows.value.length === 0" class="note" role="status">
       No broken filed paths in this session.
     </p>
-    <table v-if="page.brokenRows.value.length > 0" class="findings" aria-labelledby="broken-title">
-      <thead>
-        <tr>
-          <th scope="col">Release</th>
-          <th scope="col">Pos</th>
-          <th scope="col">Store title</th>
-          <th scope="col">File</th>
-          <th scope="col">Class</th>
-          <th scope="col"><span class="visually-hidden">Fix</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="row in page.brokenRows.value" :key="row.path">
-          <td>{{ row.artist }} — {{ row.album }}</td>
-          <td>{{ row.position }}</td>
-          <td>{{ row.stored }}</td>
-          <td class="file">{{ page.displayPath(row.path) }}</td>
-          <td>
-            <UiPill :tone="page.classTone(row.class)">{{ page.classLabel(row.class) }}</UiPill>
-          </td>
-          <td class="fix">
+    <TransitionGroup
+      v-if="page.brokenRows.value.length > 0"
+      tag="ul"
+      class="library-rows"
+      name="maintenance-row"
+      aria-labelledby="broken-title"
+    >
+      <li
+        v-for="row in page.brokenRows.value"
+        :key="row.path"
+        :data-settling="page.isRowSettling(page.auditRowKey(row)) ? 'true' : undefined"
+      >
+        <LibraryRecordRow v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)">
+          <template #cover>
+            <UiIcon name="alert" size="md" />
+          </template>
+          <template #title>{{ row.artist }} — {{ row.album }}</template>
+          <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
             <UiButton
               size="sm"
-              :busy="page.clearStale.isPending.value && page.clearStale.variables.value?.path === row.path"
+              :busy="
+                page.clearStale.isPending.value && page.clearStale.variables.value?.position === row.position
+              "
               @click="page.clearStale.mutate(row)"
             >
               Clear reference
             </UiButton>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+          </MaintenanceRowDone>
+        </LibraryRecordRow>
+      </li>
+    </TransitionGroup>
   </template>
 
   <template v-if="lane === 'missing'">
@@ -146,15 +143,36 @@ const emit = defineEmits<{
       Nothing to rescue in this report. Run <strong>Scan again</strong> after you add or move audio in an
       album folder.
     </p>
-    <ul v-else class="rows" aria-labelledby="missing-title">
-      <li v-for="row in page.missingOnDisk.value" :key="row.path">
-        <span>{{ row.title }}</span>
-        <span class="note">{{ row.position }} · {{ page.displayPath(row.path) }}</span>
-        <UiButton size="sm" :busy="page.filingPath.value === row.path" @click="page.fileIt.mutate(row)">
-          Link to catalog
-        </UiButton>
+    <TransitionGroup
+      v-else
+      tag="ul"
+      class="library-rows"
+      name="maintenance-row"
+      aria-labelledby="missing-title"
+    >
+      <li
+        v-for="row in page.missingOnDisk.value"
+        :key="row.path"
+        :data-settling="page.isRowSettling(page.missingRowKey(row.path)) ? 'true' : undefined"
+      >
+        <LibraryRecordRow
+          :meta="`${row.position} · ${page.displayPath(row.path)}`"
+          state-headline="Missing in catalog"
+          :state-detail="page.displayPath(row.path)"
+          state-tone="warn"
+        >
+          <template #cover>
+            <UiIcon name="music" size="md" />
+          </template>
+          <template #title>{{ row.title }}</template>
+          <MaintenanceRowDone :done="page.isRowSettling(page.missingRowKey(row.path))">
+            <UiButton size="sm" :busy="page.filingPath.value === row.path" @click="page.fileIt.mutate(row)">
+              Link to catalog
+            </UiButton>
+          </MaintenanceRowDone>
+        </LibraryRecordRow>
       </li>
-    </ul>
+    </TransitionGroup>
   </template>
 
   <template v-if="lane === 'untracked'">
@@ -163,14 +181,33 @@ const emit = defineEmits<{
       Loose audio inside album folders you already use — not tied to any track on that release. For whole
       folders with zero filed tracks, see <strong>Orphan folders</strong>. Deletions are logged for DJ tools.
     </p>
-    <ul class="rows" aria-labelledby="untracked-title">
-      <li v-for="row in page.untracked.value" :key="row.path">
-        <span class="file">{{ page.displayPath(row.path) }}</span>
-        <UiButton size="sm" :busy="page.remove.isPending.value" @click="emit('confirmDelete', row.path)"
-          >Delete</UiButton
+    <TransitionGroup tag="ul" class="library-rows" name="maintenance-row" aria-labelledby="untracked-title">
+      <li
+        v-for="row in page.untracked.value"
+        :key="row.path"
+        :data-settling="page.isRowSettling(page.untrackedRowKey(row.path)) ? 'true' : undefined"
+      >
+        <LibraryRecordRow
+          :meta="page.displayPath(row.path)"
+          state-headline="No track"
+          state-detail="File not tied to this release"
+          state-tone="warn"
         >
+          <template #cover>
+            <UiIcon name="music" size="md" />
+          </template>
+          <template #title>{{ pathFileName(row.path) }}</template>
+          <MaintenanceRowDone :done="page.isRowSettling(page.untrackedRowKey(row.path))">
+            <UiButton
+              size="sm"
+              :busy="page.remove.isPending.value && page.remove.variables.value === row.path"
+              @click="emit('confirmDelete', row.path)"
+              >Delete</UiButton
+            >
+          </MaintenanceRowDone>
+        </LibraryRecordRow>
       </li>
-    </ul>
+    </TransitionGroup>
   </template>
 
   <template v-if="lane === 'orphans' && page.view.value">
@@ -179,55 +216,79 @@ const emit = defineEmits<{
       Entire album folders on disk with no catalog track filed yet (legacy rips or imports). Unlike
       <strong>Untracked</strong>, these are whole folders — not stray files inside a release you already use.
     </p>
-    <ul class="rows" aria-labelledby="orphans-title">
-      <li v-for="folder in page.orphanFolders.value" :key="folder.folder">
-        <span class="file">{{ page.displayPath(folder.folder) }}</span>
-        <span class="note">{{ page.files(folder.paths.length) }}</span>
-        <UiButton size="sm" @click="page.openOrphanInspector(folder.folder, folder.paths)">
-          Map to Discogs
-        </UiButton>
+    <ul class="library-rows" aria-labelledby="orphans-title">
+      <li
+        v-for="folder in page.orphanFolders.value"
+        :key="folder.folder"
+        :data-settling="page.isRowSettling(page.orphanRowKey(folder.folder)) ? 'true' : undefined"
+      >
+        <LibraryRecordRow
+          :meta="page.files(folder.paths.length)"
+          state-headline="Orphan folder"
+          :state-detail="page.displayPath(folder.folder)"
+          state-tone="warn"
+        >
+          <template #cover>
+            <UiIcon name="folder" size="md" />
+          </template>
+          <template #title>{{ pathFileName(folder.folder) }}</template>
+          <MaintenanceRowDone :done="page.isRowSettling(page.orphanRowKey(folder.folder))">
+            <UiButton size="sm" @click="page.openOrphanInspector(folder.folder, folder.paths)">
+              Map to Discogs
+            </UiButton>
+          </MaintenanceRowDone>
+        </LibraryRecordRow>
       </li>
     </ul>
   </template>
 
   <template v-if="lane === 'extra' && page.view.value">
     <h2 id="extra-title">Folders holding more than the index knows</h2>
-    <ul class="rows" aria-labelledby="extra-title">
+    <ul class="library-rows" aria-labelledby="extra-title">
       <li v-for="row in page.view.value.extraCopies" :key="row.folder">
-        <span class="file">{{ page.displayPath(row.folder) }}</span>
-        <span class="note"
-          >{{ row.onDisk }} on disk · {{ row.indexed }} tracked · {{ row.untracked }} untracked</span
+        <LibraryRecordRow
+          :meta="`${row.onDisk} on disk · ${row.indexed} tracked · ${row.untracked} untracked`"
+          state-headline="Extra in folder"
+          :state-detail="page.displayPath(row.folder)"
+          state-tone="warn"
         >
-        <UiButton
-          v-if="(row.untrackedPaths?.length ?? 0) > 0"
-          size="sm"
-          @click="page.openExtraInspector(row.release, row.folder, row.untrackedPaths ?? [])"
+          <template #cover>
+            <UiIcon name="album" size="md" />
+          </template>
+          <template #title>{{ pathFileName(row.folder) }}</template>
+          <div class="act-stack">
+            <UiButton
+              v-if="(row.untrackedPaths?.length ?? 0) > 0"
+              size="sm"
+              @click="page.openExtraInspector(row.release, row.folder, row.untrackedPaths ?? [])"
+            >
+              Review files
+            </UiButton>
+            <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)">
+              Check tracklist
+            </UiButton>
+            <UiButton
+              v-if="
+                page.check.data.value !== undefined &&
+                page.check.variables.value === row.release &&
+                (!page.check.data.value.positionsMatch || !page.check.data.value.titlesMatch)
+              "
+              size="sm"
+              :busy="page.refreshTracklist.isPending.value"
+              @click="page.refreshTracklist.mutate(row.release)"
+            >
+              Refresh tracklist
+            </UiButton>
+          </div>
+        </LibraryRecordRow>
+        <p
+          v-if="page.check.data.value !== undefined && page.check.variables.value === row.release"
+          class="note extra-check"
         >
-          Review files
-        </UiButton>
-        <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)"
-          >Check tracklist</UiButton
-        >
-        <template
-          v-if="
-            page.check.data.value !== undefined &&
-            page.check.variables.value !== undefined &&
-            page.check.variables.value === row.release
-          "
-        >
-          <span class="note">
-            Store {{ page.check.data.value.stored }} · Discogs {{ page.check.data.value.discogs }}
-            <template v-if="!page.check.data.value.positionsMatch"> · positions differ</template>
-            <template v-if="!page.check.data.value.titlesMatch"> · titles differ</template>
-          </span>
-          <UiButton
-            v-if="!page.check.data.value.positionsMatch || !page.check.data.value.titlesMatch"
-            size="sm"
-            :busy="page.refreshTracklist.isPending.value"
-            @click="page.refreshTracklist.mutate(row.release)"
-            >Refresh tracklist</UiButton
-          >
-        </template>
+          Store {{ page.check.data.value.stored }} · Discogs {{ page.check.data.value.discogs }}
+          <template v-if="!page.check.data.value.positionsMatch"> · positions differ</template>
+          <template v-if="!page.check.data.value.titlesMatch"> · titles differ</template>
+        </p>
       </li>
     </ul>
     <p v-if="page.refreshTracklist.isSuccess.value" role="status">
@@ -241,14 +302,29 @@ const emit = defineEmits<{
       One track, more than one filed file. Open a group, choose the keeper with the radio control, then drop
       the rest in one step — not part of bulk apply.
     </p>
-    <ul class="rows" aria-labelledby="duplicates-title">
-      <li v-for="group in page.duplicateGroups.value" :key="`${group.release}-${group.title}`">
-        <span>{{ group.title }}</span>
-        <span class="note">
-          {{ group.copyPaths.length }} copies
-          <template v-if="group.creditedVariant"> · matched by name</template>
-        </span>
-        <UiButton size="sm" @click="page.openDupeInspector(group)">Review copies</UiButton>
+    <ul class="library-rows" aria-labelledby="duplicates-title">
+      <li
+        v-for="group in page.duplicateGroups.value"
+        :key="`${group.release}-${group.title}`"
+        :data-settling="page.isRowSettling(page.dupeGroupRowKey(group)) ? 'true' : undefined"
+      >
+        <LibraryRecordRow
+          :meta="
+            group.creditedVariant
+              ? `${String(group.copyPaths.length)} copies · matched by name`
+              : `${String(group.copyPaths.length)} copies`
+          "
+          state-headline="Duplicate track"
+          state-tone="warn"
+        >
+          <template #cover>
+            <UiIcon name="music" size="md" />
+          </template>
+          <template #title>{{ group.title }}</template>
+          <MaintenanceRowDone :done="page.isRowSettling(page.dupeGroupRowKey(group))">
+            <UiButton size="sm" @click="page.openDupeInspector(group)">Review copies</UiButton>
+          </MaintenanceRowDone>
+        </LibraryRecordRow>
       </li>
     </ul>
   </template>
@@ -256,8 +332,9 @@ const emit = defineEmits<{
   <template v-if="lane === 'plan'">
     <h2 id="plan-title">Bulk plan</h2>
     <p class="note">
-      Bulk uses only this scan’s saved report. Opt in to retags, deletions, and clearing broken references;
-      rescue, dupes, and orphan mapping stay on their lanes.
+      Bulk reads the <strong>saved scan JSON</strong> from your last library scan. It retags or deletes only
+      what that file lists; rescue, dupes, and orphans stay on their own tabs. Apply updates the catalog and
+      this session’s counts — it does not rewrite the report until you <strong>Scan again</strong>.
     </p>
     <UiSettingsGroup>
       <UiSettingsRow
@@ -302,29 +379,30 @@ const emit = defineEmits<{
         />
       </UiSettingsRow>
       <UiSettingsRow :label="page.applyLabel.value" description="Runs only the checkboxes you left on.">
-        <UiButton
-          v-if="!page.apply.isPending.value"
-          size="sm"
-          variant="danger"
-          :disabled="!page.canApplySelected.value"
-          @click="emit('applyBulk')"
-        >
-          Apply selected
-        </UiButton>
-        <UiButton v-else size="sm" :busy="page.applyStopping.value" @click="page.stopApply()">
-          Stop apply
-        </UiButton>
+        <MaintenanceRowDone :done="page.applySettled.value">
+          <UiButton
+            v-if="!page.apply.isPending.value"
+            size="sm"
+            variant="danger"
+            :disabled="!page.canApplySelected.value"
+            @click="emit('applyBulk')"
+          >
+            Apply selected
+          </UiButton>
+          <UiButton v-else size="sm" :busy="page.applyStopping.value" @click="page.stopApply()">
+            Stop apply
+          </UiButton>
+        </MaintenanceRowDone>
       </UiSettingsRow>
     </UiSettingsGroup>
+    <p v-if="page.applyNote.value" class="note" role="status">{{ page.applyNote.value }}</p>
     <p v-if="page.scanResult.value?.jsonPath" class="note">
-      Machine-readable plan:
-      <button
-        type="button"
-        class="report-link"
-        @click="page.openMaintenanceReport('json').catch(() => undefined)"
-      >
+      Saved scan (same data Apply uses):
+      <button type="button" class="report-link" @click="void page.openMaintenanceReport('json')">
         {{ page.scanResult.value.jsonPath.split("/").at(-1) }}
       </button>
+      · Human summary:
+      <button type="button" class="report-link" @click="void page.openMaintenanceReport('md')">Open</button>
     </p>
   </template>
 
@@ -334,14 +412,14 @@ const emit = defineEmits<{
     subtitle="Choose one keeper, then drop every other copy in one step."
     @close="page.closeDupeInspector()"
   >
-    <ul v-if="page.dupeInspector.value" class="inspector-list">
+    <ul v-if="page.dupeInspector.value" class="inspector-list dupe-copies">
       <li
         v-for="copy in page.dupeInspector.value.copyPaths ?? []"
         :key="copy.path"
-        class="keeper-row"
-        :class="{ 'is-keeper': page.dupeKeeper(page.dupeInspector.value) === copy.path }"
+        class="dupe-copy"
+        :class="{ 'dupe-copy-keeper': page.dupeKeeper(page.dupeInspector.value) === copy.path }"
       >
-        <label class="keeper-choice">
+        <label class="dupe-copy-radio">
           <input
             type="radio"
             class="keeper-radio"
@@ -351,12 +429,12 @@ const emit = defineEmits<{
           />
           <span class="visually-hidden">Keep {{ page.displayPath(copy.path) }}</span>
         </label>
-        <div class="inspector-main">
+        <div class="dupe-copy-wave">
           <UiMiniWaveform :src="libraryAudioUrl(copy.path)" :label="pathFileName(copy.path)" />
-          <span class="meta">
-            {{ copy.position }} · {{ page.displayPath(copy.path) }}
-            <UiPill v-if="page.dupeKeeper(page.dupeInspector.value) === copy.path" tone="ok">Keeper</UiPill>
-          </span>
+        </div>
+        <div class="dupe-copy-meta">
+          <span class="dupe-copy-path">{{ copy.position }} · {{ page.displayPath(copy.path) }}</span>
+          <UiPill v-if="page.dupeKeeper(page.dupeInspector.value) === copy.path" tone="ok">Keeper</UiPill>
         </div>
       </li>
     </ul>
@@ -368,8 +446,8 @@ const emit = defineEmits<{
         size="sm"
         variant="danger"
         :disabled="page.dupeKeeper(page.dupeInspector.value) === undefined"
-        :busy="page.dropDuplicate.isPending.value"
-        @click="page.dropOtherDuplicateCopies(page.dupeInspector.value)"
+        :busy="page.droppingDupes.value"
+        @click="void page.dropOtherDuplicateCopies(page.dupeInspector.value)"
       >
         Drop other copies
       </UiButton>
@@ -389,14 +467,18 @@ const emit = defineEmits<{
           :label="page.displayPath(path)"
           @update:model-value="(on) => page.setExtraSelected(path, on)"
         />
-        <UiButton
+        <MaintenanceRowDone
           v-if="page.missingForPath(path)"
-          size="sm"
-          :busy="page.filingPath.value === path"
-          @click="page.fileIt.mutate(page.missingForPath(path)!)"
+          :done="page.isRowSettling(page.missingRowKey(path))"
         >
-          Link to catalog
-        </UiButton>
+          <UiButton
+            size="sm"
+            :busy="page.filingPath.value === path"
+            @click="page.fileIt.mutate(page.missingForPath(path)!)"
+          >
+            Link to catalog
+          </UiButton>
+        </MaintenanceRowDone>
       </li>
     </ul>
     <template v-if="page.extraInspector.value" #footer>
@@ -471,13 +553,6 @@ const emit = defineEmits<{
   font-size: var(--font-size-callout);
 }
 
-.status {
-  margin: 0;
-  color: var(--color-ok);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-medium);
-}
-
 .report-link {
   padding: 0;
   border: 0;
@@ -497,42 +572,15 @@ const emit = defineEmits<{
   gap: var(--space-sm);
 }
 
-.findings {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--font-size-callout);
-}
-
-.findings th,
-.findings td {
-  padding: var(--space-sm) var(--space-md);
-  border-bottom: var(--border-hairline) solid var(--color-hairline);
-  text-align: left;
-  vertical-align: top;
-}
-
-.findings th {
-  color: var(--color-fg-3);
-  font-weight: var(--font-weight-medium);
-}
-
-.file {
-  word-break: break-all;
-}
-
-.rows {
-  display: grid;
-  gap: var(--space-sm);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rows li {
+.act-stack {
   display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-xs);
+}
+
+.extra-check {
+  padding: 0 var(--space-md) var(--space-sm);
 }
 
 .inspector-list {
@@ -543,7 +591,55 @@ const emit = defineEmits<{
   list-style: none;
 }
 
-.inspector-list li {
+.dupe-copies {
+  gap: var(--space-sm);
+}
+
+.dupe-copy {
+  display: grid;
+  grid-template-columns: auto minmax(6.5rem, 9rem) minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: center;
+  padding: var(--space-sm);
+  border-bottom: var(--border-hairline) solid var(--color-hairline);
+}
+
+.dupe-copy-keeper {
+  border-radius: var(--radius-md);
+  background: var(--color-selected);
+}
+
+.dupe-copy-radio {
+  display: flex;
+  align-items: center;
+  align-self: center;
+}
+
+.keeper-radio {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-accent);
+}
+
+.dupe-copy-wave {
+  min-width: 0;
+}
+
+.dupe-copy-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.dupe-copy-path {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-callout);
+  word-break: break-all;
+}
+
+.inspector-list li:not(.dupe-copy) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -551,29 +647,6 @@ const emit = defineEmits<{
   gap: var(--space-md);
   padding: var(--space-sm) 0;
   border-bottom: var(--border-hairline) solid var(--color-hairline);
-}
-
-.keeper-row {
-  align-items: flex-start;
-}
-
-.keeper-row.is-keeper {
-  background: var(--color-selected);
-  margin-inline: calc(-1 * var(--space-sm));
-  padding-inline: var(--space-sm);
-  border-radius: var(--radius-md);
-}
-
-.keeper-choice {
-  display: flex;
-  align-items: center;
-  padding-block-start: var(--space-sm);
-}
-
-.keeper-radio {
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--color-accent);
 }
 
 .scope-field {
@@ -590,30 +663,6 @@ const emit = defineEmits<{
   align-items: center;
   gap: var(--space-xs);
   font-size: var(--font-size-callout);
-}
-
-.inspector-main {
-  display: grid;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.inspector-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.meta {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-  word-break: break-all;
-}
-
-.inspector-check {
-  display: flex;
-  flex: 1;
-  min-width: 0;
 }
 
 .visually-hidden {
