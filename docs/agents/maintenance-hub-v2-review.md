@@ -8,9 +8,15 @@
 
 **Ship with conditions** — domain invariants hold (`ClearStaleFile` via `decide`, apply gated on saved JSON), `just check` green, scratch API verifier passes all lanes (including strict dupes). Remaining gaps are operational (mele smoke, one UI soak) and maintainability follow-ups, not blockers for MR unless product requires bulk clear-stale opt-in.
 
-## Must-fix before merge
+## Must-fix before merge (addressed 2026-12-02)
 
-None identified in automated gates. If mele smoke fails on hydrate or lane counts, treat that as a release blocker for server users only.
+| # | Item | Fix |
+|---|------|-----|
+| 1 | Apply retagged whole library | `retag_plans_from_report` — only paths in report `changes` |
+| 3 | Unvalidated `json_path` | `resolve_maintenance_json_path` under `data/reports/` |
+| 4 | Keeper arbitrary path | `drop_duplicate_copy` — keeper must be under library and a filed path |
+
+Still open: scoped scan as latest hydrate (#2) — defer unless release-scoped maintenance ships in v2.0.
 
 ## Nice-to-have / follow-up
 
