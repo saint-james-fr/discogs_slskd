@@ -30,8 +30,14 @@ import {
   type MaintenanceLane,
   type MaintenanceTabItem,
 } from "./maintenance-lanes";
-
-const rowKey = (row: HealthRowDto): string => `${String(row.release)}:${row.position}:${row.class}`;
+import {
+  ROW_SETTLE_MS,
+  auditRowKey,
+  dupeGroupRowKey,
+  missingRowKey,
+  orphanRowKey,
+  untrackedRowKey,
+} from "./maintenance-row-settle";
 
 const releaseFromRoute = (routeQuery: LocationQuery): number | null => {
   const raw = routeQuery.release;
@@ -92,16 +98,12 @@ export const useMaintenancePage = () => {
     (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
   );
 
-  const actionLine = ref<string>();
-
   const refresh = () => {
-    actionLine.value = undefined;
     void maintenance.refetch();
   };
 
   const scanAll = () => {
     scope.value = null;
-    actionLine.value = undefined;
     const lane = maintenanceLaneQuery(route.query) ?? "names";
     void router.replace({ name: "library-maintenance", query: queryForMaintenanceLane(lane, null) });
     void maintenance.refetch();
@@ -143,14 +145,49 @@ export const useMaintenancePage = () => {
   const fixed = ref<string[]>([]);
   const filed = ref<string[]>([]);
   const deleted = ref<string[]>([]);
+  const confirming = ref<ReadonlySet<string>>(new Set());
+
+  const settleRow = (key: string, remove: () => void) => {
+    confirming.value = new Set([...confirming.value, key]);
+    window.setTimeout(() => {
+      const next = new Set(confirming.value);
+      next.delete(key);
+      confirming.value = next;
+      remove();
+    }, ROW_SETTLE_MS);
+  };
+
+  const isRowSettling = (key: string): boolean => confirming.value.has(key);
 
   const markFixed = (row: HealthRowDto) => {
-    fixed.value = [...fixed.value, rowKey(row)];
+    fixed.value = [...fixed.value, auditRowKey(row)];
     settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
   };
 
+  const completeAuditRow = (row: HealthRowDto) => {
+    settleRow(auditRowKey(row), () => {
+      markFixed(row);
+    });
+  };
+
+  const completeMissingRow = (row: { path: string }) => {
+    settleRow(missingRowKey(row.path), () => {
+      filed.value = [...filed.value, row.path];
+    });
+  };
+
+  const completeUntrackedRow = (path: string) => {
+    settleRow(untrackedRowKey(path), () => {
+      deleted.value = [...deleted.value, path];
+    });
+  };
+
+  const completeDupeGroup = (group: DuplicateDto) => {
+    settleRow(dupeGroupRowKey(group), () => undefined);
+  };
+
   const auditRows = computed(() =>
-    (view.value?.rows ?? []).filter((row) => !fixed.value.includes(rowKey(row))),
+    (view.value?.rows ?? []).filter((row) => !fixed.value.includes(auditRowKey(row))),
   );
   const brokenRows = computed(() =>
     auditRows.value.filter((row) => row.class === "missing_file" || row.class === "unreadable"),
@@ -264,7 +301,10 @@ export const useMaintenancePage = () => {
     { immediate: true },
   );
 
+  const reportOpenError = ref<string>();
+
   const openMaintenanceReport = async (format: "md" | "json") => {
+    reportOpenError.value = undefined;
     const session = scanResult.value;
     if (session === undefined) {
       return;
@@ -275,13 +315,25 @@ export const useMaintenancePage = () => {
       await revealInFileManager(path);
       return;
     }
-    const text = await commands.readLibraryReport(id, format);
-    const type = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
-    const url = URL.createObjectURL(new Blob([text], { type }));
-    window.open(url, "_blank", "noopener");
-    window.setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 60_000);
+    try {
+      const text = await commands.readLibraryReport(id, format);
+      const type = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
+      const extension = format === "md" ? "md" : "json";
+      const url = URL.createObjectURL(new Blob([text], { type }));
+      const popup = window.open(url, "_blank", "noopener");
+      if (popup === null) {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `${id}.${extension}`;
+        anchor.rel = "noopener";
+        anchor.click();
+      }
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 60_000);
+    } catch (error) {
+      reportOpenError.value = errorMessage(error);
+    }
   };
 
   const summaryCells = computed((): SummaryCell[] => {
@@ -315,7 +367,7 @@ export const useMaintenancePage = () => {
         icon: "save",
         linkLabel: "Open summary",
         onLinkClick: () => {
-          openMaintenanceReport("md").catch(() => undefined);
+          void openMaintenanceReport("md");
         },
       });
     }
@@ -324,23 +376,20 @@ export const useMaintenancePage = () => {
 
   const rename = useMutation({
     mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
-    onSuccess: (path, row) => {
-      markFixed(row);
-      actionLine.value = `Renamed to ${path}`;
+    onSuccess: (_path, row) => {
+      completeAuditRow(row);
     },
   });
   const tag = useMutation({
     mutationFn: (row: HealthRowDto) => commands.writeTrackTags(row.release, row.position),
     onSuccess: (_result, row) => {
-      markFixed(row);
-      actionLine.value = `Wrote tags for ${row.stored} (${row.position}).`;
+      completeAuditRow(row);
     },
   });
   const clearStale = useMutation({
     mutationFn: (row: HealthRowDto) => commands.clearStaleFiled(row.release, row.position),
     onSuccess: (_result, row) => {
-      markFixed(row);
-      actionLine.value = `Cleared filed path for ${row.stored} (${row.position}). Scan again to refresh rescue and bulk counts.`;
+      completeAuditRow(row);
     },
     onError: (error, row) => {
       const text = errorMessage(error);
@@ -349,14 +398,12 @@ export const useMaintenancePage = () => {
         text.includes("no track at position") ||
         text.includes("Unknown track")
       ) {
-        markFixed(row);
-        actionLine.value = `${row.position} is no longer filed in the catalog. Scan again to refresh this report.`;
+        completeAuditRow(row);
         queueMicrotask(() => {
           clearStale.reset();
         });
         return;
       }
-      actionLine.value = `Could not clear ${row.position}: ${text}`;
     },
   });
   const dropDuplicate = useMutation({
@@ -364,7 +411,6 @@ export const useMaintenancePage = () => {
       commands.dropDuplicateCopy(args.release, args.keeperPath, args.dropPath),
     onSuccess: (_result, args) => {
       droppedDupes.value = [...droppedDupes.value, args.dropPath];
-      actionLine.value = `Dropped duplicate ${args.dropPath}`;
     },
   });
   const confirmDropDupe = (group: DuplicateDto, drop: DuplicateCopyDto) => {
@@ -381,7 +427,8 @@ export const useMaintenancePage = () => {
       dropPath: drop.path,
     });
   };
-  const dropOtherDuplicateCopies = (group: DuplicateDto) => {
+  const droppingDupes = ref(false);
+  const dropOtherDuplicateCopies = async (group: DuplicateDto) => {
     const keeper = dupeKeeper(group);
     if (keeper === undefined) {
       return;
@@ -398,36 +445,40 @@ export const useMaintenancePage = () => {
     ) {
       return;
     }
-    for (const copy of drops) {
-      dropDuplicate.mutate({
-        release: group.release,
-        keeperPath: keeper,
-        dropPath: copy.path,
-      });
+    droppingDupes.value = true;
+    try {
+      for (const copy of drops) {
+        await commands.dropDuplicateCopy(group.release, keeper, copy.path);
+        droppedDupes.value = [...droppedDupes.value, copy.path];
+      }
+      closeDupeInspector();
+      completeDupeGroup(group);
+    } catch (failure) {
+      batchError.value = errorMessage(failure);
+    } finally {
+      droppingDupes.value = false;
     }
   };
   const fileIt = useMutation({
     mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
       commands.fileLocalFile(row.release, row.position, row.path),
     onSuccess: (_result, row) => {
-      filed.value = [...filed.value, row.path];
-      actionLine.value = `Linked ${row.title} (${row.position}) in the catalog.`;
+      completeMissingRow(row);
     },
     onError: (error, row) => {
       const text = errorMessage(error);
       if (text.includes("already filed")) {
-        filed.value = [...filed.value, row.path];
-        actionLine.value = `${row.position} is already filed in the catalog. Scan again to refresh this report.`;
-        return;
+        completeMissingRow(row);
+        queueMicrotask(() => {
+          fileIt.reset();
+        });
       }
-      actionLine.value = `Could not link ${row.position}: ${text}`;
     },
   });
   const remove = useMutation({
     mutationFn: (path: string) => commands.deleteUntracked(path),
     onSuccess: (_result, path) => {
-      deleted.value = [...deleted.value, path];
-      actionLine.value = "Deleted untracked file.";
+      completeUntrackedRow(path);
     },
   });
 
@@ -517,7 +568,7 @@ export const useMaintenancePage = () => {
       targets,
       (batch) => commands.renameTracks(batch),
       (row) => {
-        markFixed(row);
+        completeAuditRow(row);
       },
     );
   };
@@ -532,7 +583,7 @@ export const useMaintenancePage = () => {
       targets,
       (batch) => commands.fileTracks(batch),
       (row) => {
-        filed.value = [...filed.value, row.path];
+        completeMissingRow(row);
       },
     );
   };
@@ -580,6 +631,8 @@ export const useMaintenancePage = () => {
     applyClearStale.value = value;
   };
   const applyStopping = ref(false);
+  const applySettled = ref(false);
+  const applyNote = ref<string>();
 
   const patchPlanRemaining = (tagged: number, deleted: number, cleared: number) => {
     const key = ["library-maintenance", scope.value] as const;
@@ -593,8 +646,13 @@ export const useMaintenancePage = () => {
       deletions: Math.max(0, current.deletions - deleted),
     });
     if (cleared > 0) {
-      for (const row of brokenRows.value) {
-        markFixed(row);
+      const broken = brokenRows.value;
+      const limit = Math.min(cleared, broken.length);
+      for (let index = 0; index < limit; index += 1) {
+        const row = broken[index];
+        if (row !== undefined) {
+          completeAuditRow(row);
+        }
       }
     }
     if (tagged > 0) {
@@ -603,7 +661,7 @@ export const useMaintenancePage = () => {
         if (left === 0) {
           break;
         }
-        markFixed(row);
+        completeAuditRow(row);
         left -= 1;
       }
     }
@@ -621,22 +679,25 @@ export const useMaintenancePage = () => {
       const deleted = applyDelete.value ? data.deleted : 0;
       const cleared = applyClearStale.value ? data.cleared : 0;
       patchPlanRemaining(tagged, deleted, cleared);
-      const parts = [
+      applySettled.value = true;
+      const bits = [
         tagged > 0 ? `retagged ${String(tagged)}` : null,
         deleted > 0 ? `deleted ${String(deleted)}` : null,
         cleared > 0 ? `cleared ${String(cleared)} broken references` : null,
       ].filter((part) => part !== null);
-      if (data.canceled) {
-        actionLine.value =
-          parts.length > 0
-            ? `Apply stopped partway (${parts.join(", ")}). Scan again to verify.`
-            : "Apply stopped before anything changed.";
-      } else if (parts.length === 0) {
-        actionLine.value =
-          "Apply finished with no changes — the report may already match disk and the catalog. Scan again to refresh.";
+      if (data.canceled && bits.length === 0) {
+        applyNote.value = "Apply stopped before anything changed.";
+      } else if (bits.length === 0) {
+        applyNote.value =
+          "Nothing on disk needed changing for the options you picked. Scan again to refresh this report.";
+      } else if (data.canceled) {
+        applyNote.value = `${bits.join(", ")}. Run Scan again when you are ready to save a new report.`;
       } else {
-        actionLine.value = `Apply done: ${parts.join(", ")}. Scan again to verify remaining items.`;
+        applyNote.value = `${bits.join(", ")}. Tab counts reflect this session; Scan again writes a fresh report.`;
       }
+      window.setTimeout(() => {
+        applySettled.value = false;
+      }, ROW_SETTLE_MS);
     },
     onSettled: () => {
       applyStopping.value = false;
@@ -763,8 +824,9 @@ export const useMaintenancePage = () => {
     mutationFn: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) =>
       commands.adoptOrphanFolder(args.folder, args.discogsRelease, args.scope),
     onSuccess: (result, args) => {
-      resolvedOrphans.value = [...resolvedOrphans.value, args.folder];
-      actionLine.value = `Filed ${String(result.filed)} tracks from folder (${String(result.skipped)} skipped).`;
+      settleRow(orphanRowKey(args.folder), () => {
+        resolvedOrphans.value = [...resolvedOrphans.value, args.folder];
+      });
       closeOrphanInspector();
       void router.push({ name: "release", params: { id: String(result.release) } });
     },
@@ -851,7 +913,6 @@ export const useMaintenancePage = () => {
     view,
     scanResult,
     maintenanceReports,
-    actionLine,
     refresh,
     scanAll,
     summaryCells,
@@ -903,8 +964,18 @@ export const useMaintenancePage = () => {
     applyStopping,
     stopApply,
     applyLabel,
+    applySettled,
     canApplySelected,
+    isRowSettling,
+    auditRowKey,
+    missingRowKey,
+    untrackedRowKey,
+    orphanRowKey,
+    dupeGroupRowKey,
+    droppingDupes,
     openMaintenanceReport,
+    reportOpenError,
+    applyNote,
     displayPath,
     libraryRoot,
     dupeInspector,

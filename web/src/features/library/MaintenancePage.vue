@@ -76,7 +76,9 @@ const page = useMaintenancePage();
         <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
           {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.
         </p>
-        <p v-if="page.actionLine.value" class="status" role="status">{{ page.actionLine.value }}</p>
+        <p v-if="page.reportOpenError.value" class="failure" role="alert">
+          {{ page.reportOpenError.value }}
+        </p>
 
         <div v-if="page.progress.value" class="batch">
           <p class="note" role="status">{{ page.progress.value }}</p>

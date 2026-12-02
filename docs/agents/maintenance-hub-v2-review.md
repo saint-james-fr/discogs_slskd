@@ -26,7 +26,8 @@
 | `crates/core/src/library/tools.rs` | Near 1k lines; orphan/extra/junk could move behind smaller modules |
 | `drop_duplicate_copy` | Side-effect path outside `release::handle` pattern used elsewhere — document or align in a later pass |
 | Hydrated JSON | Duplicate groups may omit `copyPaths` until rescan — UI tolerates; optional hydration enrichment |
-| Spec story #11 | Bulk opt-in for clear-stale not implemented — row action + API only |
+| Spec story #11 | **Done in `03213df`:** `clearStaleRefs` on bulk apply (default off) |
+| Orphan adopt | **Done in `03213df`:** `adopt_orphan_folder` + maintenance inspector (no multitrack manual pairing tests yet) |
 | Plan hydration | Double JSON parse on load — acceptable; cache plan counts on DTO if profiling matters |
 
 ## Thermo-nuclear (summary)
