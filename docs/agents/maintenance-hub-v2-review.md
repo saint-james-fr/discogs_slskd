@@ -4,6 +4,11 @@
 **Merge-base:** `722eefdb4925b84148b8bac20eb4ff86b3e1948e`  
 **Scope:** ~150 files, maintenance session + lanes + tools API + web hub
 
+## 2026-12-02 follow-up (Bugbot, `7db1358`)
+
+- **Fixed:** bulk `cleared` UI matched server count; stale clear loop continues on per-row failure.
+- **Open:** session reset on new `jsonPath`/scan (#3 in bugbot); `title_wrong`/`disagree` name lane actions; thermo re-run when model quota allows.
+
 ## Verdict
 
 **Ship with conditions** — domain invariants hold (`ClearStaleFile` via `decide`, apply gated on saved JSON), `just check` green, scratch API verifier passes all lanes (including strict dupes). Remaining gaps are operational (mele smoke, one UI soak) and maintainability follow-ups, not blockers for MR unless product requires bulk clear-stale opt-in.
