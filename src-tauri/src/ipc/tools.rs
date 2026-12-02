@@ -1,5 +1,6 @@
 //! Library tools over IPC (14.3): maintenance scan, per-row fixes, and bulk apply from a saved report.
 
+use dss_api::tools::MaintenanceApplyOptions;
 use dss_api::tools::{
     BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto, TracklistCheckDto,
 };
@@ -34,8 +35,9 @@ pub(super) async fn load_library_maintenance(
 pub(super) async fn apply_library_maintenance(
     api: State<'_, Api>,
     json_path: String,
+    options: MaintenanceApplyOptions,
 ) -> Result<EnrichReportDto, CommandError> {
-    dss_api::tools::apply_library_maintenance(&api, json_path).await
+    dss_api::tools::apply_library_maintenance(&api, json_path, options).await
 }
 
 /// Renames a filed track's file to its title and repoints the store.
@@ -86,6 +88,18 @@ pub(super) async fn clear_stale_filed(
     position: String,
 ) -> Result<(), CommandError> {
     dss_api::tools::clear_stale_filed(&api, release, position).await
+}
+
+/// Drops one duplicate copy after the user picked which path to keep.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn drop_duplicate_copy(
+    api: State<'_, Api>,
+    release: u32,
+    keeper_path: String,
+    drop_path: String,
+) -> Result<(), CommandError> {
+    dss_api::tools::drop_duplicate_copy(&api, release, keeper_path, drop_path).await
 }
 
 /// Writes the release's title and track number into a filed file.

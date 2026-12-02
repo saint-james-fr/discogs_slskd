@@ -20,8 +20,17 @@ use specta::Type;
 use crate::{Api, CommandError};
 
 pub use crate::library_maintenance::{
-    MaintenanceDto, apply_library_maintenance, library_maintenance, load_library_maintenance,
+    MaintenanceApplyOptions, MaintenanceDto, apply_library_maintenance, library_maintenance,
+    load_library_maintenance,
 };
+
+/// One filed copy inside a duplicate group.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateCopyDto {
+    pub position: String,
+    pub path: String,
+}
 
 /// One duplicate group, as the settings page lists it.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -34,6 +43,8 @@ pub struct DuplicateDto {
     /// Paired only because their names carry the same title with a performer credit and their lengths agree, rather
     /// than because the library key is literally the same. The page says so, because it is the weaker claim.
     pub credited_variant: bool,
+    #[serde(default)]
+    pub copy_paths: Vec<DuplicateCopyDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -53,7 +64,10 @@ pub(crate) fn health_dto(
         duplicate_groups,
         orphan_folders,
     ): HealthScanParts,
+    tracks: &[FiledTrack],
 ) -> HealthDto {
+    let by_file: HashMap<domain::FileId, &FiledTrack> =
+        tracks.iter().map(|track| (track.file, track)).collect();
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
     HealthDto {
         summary: HealthSummaryDto {
@@ -108,15 +122,33 @@ pub(crate) fn health_dto(
                 indexed: u32::try_from(extra.indexed).unwrap_or(u32::MAX),
                 on_disk: u32::try_from(extra.on_disk).unwrap_or(u32::MAX),
                 untracked: u32::try_from(extra.untracked).unwrap_or(u32::MAX),
+                untracked_paths: extra
+                    .untracked_paths
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect(),
             })
             .collect(),
         duplicates: duplicate_groups
             .into_iter()
-            .map(|group| DuplicateDto {
-                title: group.title,
-                release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
-                copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
-                credited_variant: group.credited_variant,
+            .map(|group| {
+                let copy_paths = group
+                    .files
+                    .iter()
+                    .filter_map(|file| {
+                        by_file.get(file).map(|track| DuplicateCopyDto {
+                            position: track.position.clone(),
+                            path: track.path.to_string_lossy().into_owned(),
+                        })
+                    })
+                    .collect();
+                DuplicateDto {
+                    title: group.title,
+                    release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
+                    copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
+                    credited_variant: group.credited_variant,
+                    copy_paths,
+                }
             })
             .collect(),
         orphan_folders: orphan_folders
@@ -153,6 +185,24 @@ pub(crate) async fn filed_for_scope<D, S, C>(
     })
     .await
     .map_err(Into::into)
+}
+
+/// Drops one duplicate copy after the user picked which path to keep.
+pub async fn drop_duplicate_copy<D, S, C>(
+    app: &Api<D, S, C>,
+    release: u32,
+    keeper_path: String,
+    drop_path: String,
+) -> Result<(), CommandError> {
+    let log = delete_log_path(&app.paths);
+    app.drop_duplicate_copy(
+        ReleaseId(i64::from(release)),
+        Path::new(&keeper_path),
+        PathBuf::from(drop_path),
+        &log,
+    )
+    .await
+    .map_err(|error| local_error(&error))
 }
 
 /// Clears a filed track whose library path is gone or unusable.
@@ -509,6 +559,8 @@ pub struct ExtraCopyDto {
     pub indexed: u32,
     pub on_disk: u32,
     pub untracked: u32,
+    #[serde(default)]
+    pub untracked_paths: Vec<String>,
 }
 
 /// Everything one health scan found.

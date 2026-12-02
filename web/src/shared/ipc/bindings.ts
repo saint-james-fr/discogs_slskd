@@ -146,7 +146,7 @@ export const commands = {
 	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
 	loadLibraryMaintenance: (jsonPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("load_library_maintenance", { jsonPath }, options),
 	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
-	applyLibraryMaintenance: (jsonPath: string, options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath }, options),
+	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptionsDto, invokeOptions?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath, options }, invokeOptions),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
@@ -164,6 +164,8 @@ export const commands = {
 	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
 	/**  Clears a filed track whose library path is gone or unusable. */
 	clearStaleFiled: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_stale_filed", { release, position }, options),
+	/**  Drops one duplicate copy after the user picked which path to keep. */
+	dropDuplicateCopy: (release: number, keeperPath: string, dropPath: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("drop_duplicate_copy", { release, keeperPath, dropPath }, options),
 	/**  Writes the release's title and track number into a filed file. */
 	writeTrackTags: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("write_track_tags", { release, position }, options),
 	/**
@@ -464,6 +466,12 @@ export type DiagnosticsView = {
 	checks: CheckDto[],
 };
 
+/**  One filed copy inside a duplicate group. */
+export type DuplicateCopyDto = {
+	position: string,
+	path: string,
+};
+
 /**  One duplicate group, as the settings page lists it. */
 export type DuplicateDto = {
 	title: string,
@@ -475,6 +483,7 @@ export type DuplicateDto = {
 	 *  than because the library key is literally the same. The page says so, because it is the weaker claim.
 	 */
 	creditedVariant: boolean,
+	copyPaths: DuplicateCopyDto[],
 };
 
 export type EngineModeDto = { kind: "bundled" } | { kind: "external"; url: string };
@@ -486,6 +495,12 @@ export type EngineStatusDto = {
 	detail: string,
 	/**  The Soulseek port peers connect to, which the user forwards on their router. */
 	listenPort: number,
+};
+
+/**  Which bulk actions from a saved report may run. */
+export type MaintenanceApplyOptionsDto = {
+	retag: boolean,
+	deleteCopies: boolean,
 };
 
 /**  What a dry run or an apply did, so the page can say it without opening the report. */
@@ -531,6 +546,7 @@ export type ExtraCopyDto = {
 	indexed: number,
 	onDisk: number,
 	untracked: number,
+	untrackedPaths: string[],
 };
 
 /**  Counts per value, each under every filter but its own. */
@@ -1241,12 +1257,13 @@ export type MockCommandHandlers = {
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
-    applyLibraryMaintenance: (args: { jsonPath: string }) => EnrichReportDto | Promise<EnrichReportDto>,
+    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptionsDto }) => EnrichReportDto | Promise<EnrichReportDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
+    dropDuplicateCopy: (args: { release: number; keeperPath: string; dropPath: string }) => null | Promise<null>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
@@ -1352,6 +1369,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
+            case "drop_duplicate_copy": return mockCommandHandler(mockHandlers.dropDuplicateCopy, "drop_duplicate_copy", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
