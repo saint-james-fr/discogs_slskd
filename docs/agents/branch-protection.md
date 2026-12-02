@@ -1,6 +1,6 @@
 # Branch protection and repo safety
 
-Repo: **saint-james-fr/discogs_slskd** (private, personal account). Default branch: **`main`**.
+Repo: **saint-james-fr/discogs_slskd** (private, personal account). Default branch: **`develop`** (integration trunk; `main` reserved for releases).
 
 ## Branch protection on `main` (required — blocked today)
 
@@ -26,7 +26,7 @@ In **Settings → Branches** (or **Rules → Rulesets**):
 4. Do not allow bypassing for admins (or document who may bypass).
 5. Restrict force-push and branch deletion.
 
-`develop` does not exist on GitHub yet; add the same rules when the trunk branch is created ([release-ci brainstorm](../brainstorms/2026-12-02-release-ci-brainstorm.md)).
+Apply the same rules to **`develop`** first (default branch). Mirror on `main` when release promotion is wired up ([release-ci brainstorm](../brainstorms/2026-12-02-release-ci-brainstorm.md)).
 
 ## Already applied via API (2026-12-03)
 
