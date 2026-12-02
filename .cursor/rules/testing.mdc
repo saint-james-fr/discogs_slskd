@@ -13,4 +13,5 @@ alwaysApply: false
 - **Journeys** — `dss_testkit::World`, scenarios in `crates/core/tests/scenarios/`; act with `w.user()`, `w.slskd.peer()`, `w.run_until_idle()`, `w.advance()`; assert `w.view`, `w.notices()`, `w.history()`.
 - **`insta`** — user-facing copy only, not full state dumps.
 - **Web** — Testing Library (roles/labels) + typed IPC mock; no real timers.
+- **Browser** — vitest first; then `just dev-audit` or scratch `just dev-web` — `docs/agents/verify-ui.md`.
 - **Debug** — `just scenario <name>` prints the release timeline.

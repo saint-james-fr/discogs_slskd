@@ -10,3 +10,5 @@ alwaysApply: false
 **Before push or release:** `just check` or `just verify-release`.
 
 Do **not** run `just check` on every agent turn unless the user asks.
+
+Details: `docs/agents/check-pipeline.md`, UI: `docs/agents/verify-ui.md`.

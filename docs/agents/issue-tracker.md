@@ -38,6 +38,13 @@ Create a GitHub issue.
 
 Read it as in **Read an issue** above.
 
+## CI and pull requests
+
+Implementation work lands as **PRs**; **Check** runs `just check` (see [`ci.md`](ci.md)). Issue labels (`ready-for-agent`, etc.) do not replace a green check.
+
+- Agent finishes a ticket → open PR → `gh pr checks` green before merge.
+- Brief acceptance criteria should name verifiable commands (`just test …`, `just check`, or UI verify paths in `verify-ui.md`).
+
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.

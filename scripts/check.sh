@@ -23,10 +23,6 @@ web=false
 if $quick; then
   grep -qE '\.rs$|Cargo\.(toml|lock)$|clippy\.toml$|deny\.toml$|rustfmt\.toml$|(^|/)\.cargo/' "$changed" && rust=true
   grep -qE '(^|/)web/' "$changed" && web=true
-  if ! $rust && ! $web; then
-    echo "✓ nothing to check"
-    exit 0
-  fi
 else
   rust=true
   web=true
@@ -61,8 +57,8 @@ bindings_fresh() {
   return "$status"
 }
 
-# Map touched paths to workspace packages (quick modes only). Prints one crate name per line.
-affected_rust_packages() {
+# Direct map: touched paths → owning crate (quick mode only).
+affected_rust_packages_direct() {
   if grep -qE '^Cargo\.(toml|lock)$|rust-toolchain\.toml$' "$changed"; then
     printf '%s\n' domain dss-core dss-api dss-daemon dss-runtime dss-testkit darksoulseek
     return
@@ -76,6 +72,47 @@ affected_rust_packages() {
   grep -qE '(^|/)src-tauri/' "$changed" && echo darksoulseek
 }
 
+# Dependents that must compile when an upstream crate changes (quick: check only, not full test matrix).
+rust_package_closure() {
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] || continue
+    printf '%s\n' "$pkg"
+    case "$pkg" in
+    domain) printf '%s\n' dss-core dss-api dss-testkit ;;
+    dss-core) printf '%s\n' dss-api dss-runtime dss-testkit ;;
+    dss-runtime) printf '%s\n' dss-api ;;
+    dss-api) printf '%s\n' dss-daemon darksoulseek ;;
+    dss-testkit) printf '%s\n' dss-core ;;
+    esac
+  done
+}
+
+affected_rust_packages() {
+  affected_rust_packages_direct | rust_package_closure | sort -u
+}
+
+collect_pkg_args() {
+  local stream="$1"
+  pkg_args=()
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] || continue
+    pkg_args+=(-p "$pkg")
+  done <"$stream"
+}
+
+ipc_surface_touched() {
+  grep -qE '(^|/)src-tauri/|(^|/)crates/api/|(^|/)web/src/shared/ipc/' "$changed"
+}
+
+if $quick && ! $rust && ! $web; then
+  if grep -qE '^VERSION$|^\.versio' "$changed"; then
+    step "version sync" scripts/check-version-sync.sh
+    exit "$failed"
+  fi
+  echo "✓ nothing to check (docs/scripts only — run \`just check\` before push if behavior changed)"
+  exit 0
+fi
+
 if $rust; then
   if ! $quick && [[ -d target ]]; then
     target_kb="$(du -sk target 2>/dev/null | awk '{print $1}')"
@@ -85,34 +122,50 @@ if $rust; then
     fi
   fi
 
-  step "rustfmt" cargo fmt --all --check
-
   if $quick; then
     pkg_args=()
-    while IFS= read -r pkg; do
-      [[ -n "$pkg" ]] || continue
-      pkg_args+=(-p "$pkg")
-    done < <(affected_rust_packages | sort -u)
+    collect_pkg_args <(affected_rust_packages_direct | sort -u)
+    if ((${#pkg_args[@]} > 0)); then
+      step "rustfmt (touched)" cargo fmt "${pkg_args[@]}" -- --check
+    else
+      step "rustfmt" cargo fmt --all --check
+    fi
+
+    pkg_args=()
+    collect_pkg_args <(affected_rust_packages | sort -u)
     if ((${#pkg_args[@]} == 0)); then
       step "cargo check" cargo check --workspace
     else
+      step "cargo check (deps)" cargo check "${pkg_args[@]}"
+    fi
+
+    pkg_args=()
+    collect_pkg_args <(affected_rust_packages_direct | sort -u)
+    if ((${#pkg_args[@]} > 0)); then
       step "clippy (touched)" cargo clippy --all-targets --all-features --message-format short --quiet \
         "${pkg_args[@]}" -- -D warnings
+    fi
+
+    pkg_args=()
+    collect_pkg_args <(affected_rust_packages_direct | sort -u)
+    if ((${#pkg_args[@]} > 0)); then
       step "nextest (touched)" cargo nextest run --no-tests=pass --status-level fail \
         --final-status-level fail --failure-output final --hide-progress-bar "${pkg_args[@]}"
-      if grep -qE '(^|/)src-tauri/' "$changed"; then
-        step "clippy (app build)" cargo clippy -p darksoulseek --all-targets \
-          --message-format short --quiet -- -D warnings
-      fi
+    fi
+
+    if grep -qE '(^|/)src-tauri/' "$changed"; then
+      step "clippy (app build)" cargo clippy -p darksoulseek --all-targets \
+        --message-format short --quiet -- -D warnings
     fi
     if grep -qE '(^|/)crates/domain/Cargo\.toml$' "$changed"; then
       step "domain has no I/O deps" scripts/check-domain-deps.sh
     fi
-    if grep -qE '(^|/)src-tauri/|(^|/)crates/api/|(^|/)web/src/shared/ipc/' "$changed"; then
+    if ipc_surface_touched; then
       step "ipc bindings fresh" bindings_fresh
       step "command routes match" scripts/check-route-parity.sh
     fi
   else
+    step "rustfmt" cargo fmt --all --check
     step "clippy" cargo clippy --workspace --all-targets --all-features --message-format short --quiet -- -D warnings
     step "clippy (app build)" cargo clippy -p darksoulseek --all-targets --message-format short --quiet -- -D warnings
     step "nextest" cargo nextest run --workspace --no-tests=pass --status-level fail --final-status-level fail --failure-output final --hide-progress-bar

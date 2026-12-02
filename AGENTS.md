@@ -9,11 +9,11 @@ Design: `docs/design-system.md`. Active plans in `docs/plans/`; brainstorms in `
 ## Commands
 
 ```bash
-just check-changed
-just check
+just check-changed   # iterate — also runs on Cursor stop hook when you have uncommitted changes
+just check           # full gate before push or release
 just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint --fix
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
-just test <filter>  # one test or a group, Rust and web
+just test <filter>  # fastest: one test or a group (Rust + web), while iterating
 just scenario <n>   # one World scenario with its release timeline
 just corpus         # the real-data corpus: matcher ground truth, filed ratchet, generated journey matrices
 just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
@@ -22,6 +22,8 @@ just scratch        # isolated app with fakes and its own data dir (from M0-U7)
 just dev-desktop [flags]  # the app, on a store and folders of its own: .dev/desktop, seeded from the live store on first run
 just dev-web     [flags]  # the browser build on 127.0.0.1:5180 with reload (Vite HMR, daemon restarts on Rust changes),
                           # .dev/web, slskd in Docker on 5030
+just dev-audit          # Vite mock-IPC UI harness — http://127.0.0.1:5273/audit.html#/<route> (no daemon)
+just dev-health-demo    # isolated maintenance library fixture (see docs/agents/verify-ui.md)
 just dev-reset   [mode]   # wipe .dev (all, or one mode's); the next run seeds from the live store again
                           # agents default to --scratch-db and --scratch-library (or `just scratch`); --real-db /
                           # --real-library only when the user asks. Also: --fresh-db, --assets, --dry-run. An unstated
@@ -55,6 +57,14 @@ Test-only APIs (`dss_core::testing`, `domain::ReleaseBuilder`) compile under `de
 share one `dss-core` artifact and incremental compilation stays safe. Never share `target/` between checkouts or
 concurrent sessions. If a compile error claims a field or an enum variant that plainly exists in source, the artifact
 is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, rather than `just clean`.
+
+## Verification (agents)
+
+**Check ladder:** [docs/agents/check-pipeline.md](docs/agents/check-pipeline.md) — `check-changed` while editing, `check` before push.
+
+**Browser / UI:** [docs/agents/verify-ui.md](docs/agents/verify-ui.md) — `check-changed` includes **vue-tsc + full web lint**; browser = agent-owned **audit** or **scratch dev-web**, or user URL only when they say server is up.
+
+**Several agents, one clone:** [docs/agents/concurrent-sessions.md](docs/agents/concurrent-sessions.md).
 
 ## Invariants
 
@@ -98,7 +108,7 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 
 - Do not touch the live app: `~/Library/Application Support/darksoulseek`, `data/app.db` if you pointed dev at it, port 3847, the user's slskd.
 - Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in the OS keychain (release desktop) or `<data>/secrets.json` at 0600 (daemon and debug builds).
-- The desktop binds nothing beyond 127.0.0.1, and its debug HTTP bridge exists only in debug builds. The daemon is the deliberate exception: its bind is documented in `deploy/README.md`, and a non-loopback bind is refused unless `--insecure` names the risk.
+- The desktop binds nothing beyond 127.0.0.1. The **daemon** serves the browser build on loopback (`just dev-web`); see `deploy/README.md` for server posture. Non-loopback daemon bind is refused unless `--insecure` names the risk.
 - Do not commit `.env`, `data/`, or CSV files.
 - **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:
   the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,
@@ -118,3 +128,9 @@ Five canonical roles mapped to GitHub labels (`needs-triage`, `needs-info`, `rea
 ### Domain docs
 
 Single-context: root `GLOSSARY.md`; ADRs in `docs/adr/` when present. See `docs/agents/domain.md`.
+
+### Check pipeline, CI, and UI verify
+
+**CI:** `docs/agents/ci.md` (PR gate = `just check`; triage labels on issues). Local: `check-pipeline.md`, `concurrent-sessions.md`, `harness-status.md`.
+
+When changing screens or verifying in the browser: `docs/agents/verify-ui.md` and skill `.cursor/skills/darksoulseek-verify-ui/`.
