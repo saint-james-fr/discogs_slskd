@@ -9,6 +9,7 @@ fi
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends \
   build-essential \
+  mold \
   ffmpeg \
   libgtk-3-dev \
   libwebkit2gtk-4.1-dev \

@@ -149,12 +149,15 @@ if $rust; then
       step "rustfmt" cargo fmt --all --check
     fi
 
-    pkg_args=()
-    collect_pkg_args <(affected_rust_packages | sort -u)
-    if ((${#pkg_args[@]} == 0)); then
-      step "cargo check" cargo check --workspace
-    else
-      step "cargo check (deps)" cargo check "${pkg_args[@]}"
+    # ponytail: clippy + nextest compile on CI; skip a separate check pass for wall time.
+    if [[ "${GITHUB_ACTIONS:-}" != "true" ]]; then
+      pkg_args=()
+      collect_pkg_args <(affected_rust_packages | sort -u)
+      if ((${#pkg_args[@]} == 0)); then
+        step "cargo check" cargo check --workspace
+      else
+        step "cargo check (deps)" cargo check "${pkg_args[@]}"
+      fi
     fi
 
     pkg_args=()
