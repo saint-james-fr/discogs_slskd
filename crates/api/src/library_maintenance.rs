@@ -259,6 +259,7 @@ pub async fn library_maintenance<D, S, C>(
             let health = health_dto(
                 delete_log,
                 health_scan_parts(&tracks, &missing, library_root.as_deref()),
+                &tracks,
             );
             Some((health, planned))
         }
@@ -294,10 +295,25 @@ pub async fn library_maintenance<D, S, C>(
     })
 }
 
+/// Which bulk actions from a saved report may run.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceApplyOptions {
+    #[serde(default = "default_apply_enabled")]
+    pub retag: bool,
+    #[serde(default = "default_apply_enabled")]
+    pub delete_copies: bool,
+}
+
+const fn default_apply_enabled() -> bool {
+    true
+}
+
 /// Applies bulk tag retags (current filed tracks) and deletes only copies listed in the report JSON.
 pub async fn apply_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: String,
+    options: MaintenanceApplyOptions,
 ) -> Result<EnrichReportDto, CommandError> {
     let tracks = app.read(filed_tracks).await?;
     let text = tokio::fs::read_to_string(&json_path)
@@ -309,18 +325,29 @@ pub async fn apply_library_maintenance<D, S, C>(
     let (releases, tag_changes, deletions) = counts_from_plan(&plan);
     let candidates = candidates_from_plan(&plan);
     let listed: HashSet<PathBuf> = candidates.iter().map(|entry| entry.path.clone()).collect();
-    let candidates_for_apply = candidates.clone();
+    let candidates_for_apply = if options.delete_copies {
+        candidates.clone()
+    } else {
+        Vec::new()
+    };
+    let canceled = app.start_cleanup();
+    let retag = options.retag;
     let applied = tokio::task::spawn_blocking(move || {
-        let plans: Vec<(&FiledTrack, Plan)> = tracks
-            .iter()
-            .map(|track| (track, plan_for(track, &album_folder(track))))
-            .collect();
+        let plans: Vec<(&FiledTrack, Plan)> = if retag {
+            tracks
+                .iter()
+                .map(|track| (track, plan_for(track, &album_folder(track))))
+                .collect()
+        } else {
+            Vec::new()
+        };
         apply_all(
             &StdLibraryFs,
             &FileTagWriter,
             &plans,
             &candidates_for_apply,
             &listed,
+            Some(canceled.as_ref()),
         )
     })
     .await
@@ -345,7 +372,7 @@ pub async fn apply_library_maintenance<D, S, C>(
         json_path,
         tagged: applied.tagged,
         deleted: applied.deleted,
-        canceled: false,
+        canceled: applied.canceled,
         failed: applied.failed,
     })
 }
@@ -353,6 +380,13 @@ pub async fn apply_library_maintenance<D, S, C>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_options_default_to_enabled() {
+        let options: MaintenanceApplyOptions = serde_json::from_str("{}").expect("defaults apply");
+        assert!(options.retag);
+        assert!(options.delete_copies);
+    }
 
     #[test]
     fn stored_maintenance_json_hydrates_dto_counts() {

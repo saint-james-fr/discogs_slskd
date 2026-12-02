@@ -180,6 +180,22 @@ const emit = defineEmits<{
         <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)"
           >Check tracklist</UiButton
         >
+        <ul v-if="row.untrackedPaths.length > 0" class="nested">
+          <li v-for="path in row.untrackedPaths" :key="path">
+            <span class="file">{{ path }}</span>
+            <UiButton
+              v-if="page.missingForPath(path)"
+              size="sm"
+              :busy="page.filingPath.value === path"
+              @click="page.fileIt.mutate(page.missingForPath(path)!)"
+            >
+              File it
+            </UiButton>
+            <UiButton size="sm" :busy="page.remove.isPending.value" @click="emit('confirmDelete', path)"
+              >Delete</UiButton
+            >
+          </li>
+        </ul>
         <template
           v-if="
             page.check.data.value !== undefined &&
@@ -210,15 +226,41 @@ const emit = defineEmits<{
   <template v-if="lane === 'dupes' && page.view.value">
     <h2 id="duplicates-title">Duplicate copies</h2>
     <p class="note">
-      One track, more than one filed file. Read-only: which copy to keep is your call, not the app's.
+      One track, more than one filed file. Pick a keeper per group, then drop each extra copy — not part of bulk
+      apply.
     </p>
     <ul class="rows" aria-labelledby="duplicates-title">
-      <li v-for="group in page.view.value.duplicates" :key="`${group.release}-${group.title}`">
+      <li v-for="group in page.duplicateGroups.value" :key="`${group.release}-${group.title}`">
         <span>{{ group.title }}</span>
         <span class="note">
-          {{ group.copies }} copies
+          {{ group.copyPaths.length }} copies
           <template v-if="group.creditedVariant"> · paired by name and length</template>
         </span>
+        <ul class="nested">
+          <li v-for="copy in group.copyPaths" :key="copy.path">
+            <span class="file">{{ copy.position }} · {{ copy.path }}</span>
+            <UiButton
+              v-if="page.dupeKeeper(group) !== copy.path"
+              size="sm"
+              @click="page.pickDupeKeeper(group, copy)"
+            >
+              Keep
+            </UiButton>
+            <UiPill v-else tone="ok">Keeper</UiPill>
+            <UiButton
+              v-if="page.dupeKeeper(group) !== undefined && page.dupeKeeper(group) !== copy.path"
+              size="sm"
+              variant="danger"
+              :busy="
+                page.dropDuplicate.isPending.value &&
+                page.dropDuplicate.variables.value?.dropPath === copy.path
+              "
+              @click="page.confirmDropDupe(group, copy)"
+            >
+              Drop
+            </UiButton>
+          </li>
+        </ul>
       </li>
     </ul>
   </template>
@@ -231,26 +273,65 @@ const emit = defineEmits<{
     </p>
     <UiSettingsGroup>
       <UiSettingsRow
+        label="Retag files"
+        :description="
+          page.scanResult.value
+            ? `Up to ${page.scanResult.value.tagChanges} tag writes from the saved plan.`
+            : 'Run a scan first.'
+        "
+      >
+        <input
+          v-model="page.applyRetag.value"
+          type="checkbox"
+          :disabled="page.running.value || page.apply.isPending.value"
+        />
+      </UiSettingsRow>
+      <UiSettingsRow
+        label="Delete listed copies"
+        :description="
+          page.scanResult.value
+            ? `${page.scanResult.value.deletions} paths named in the report JSON only.`
+            : 'Run a scan first.'
+        "
+      >
+        <input
+          v-model="page.applyDelete.value"
+          type="checkbox"
+          :disabled="page.running.value || page.apply.isPending.value"
+        />
+      </UiSettingsRow>
+      <UiSettingsRow
         :label="page.applyLabel.value"
         :description="
           page.scanResult.value
-            ? `${page.scanResult.value.tagChanges} tag changes, ${page.scanResult.value.deletions} deletions in ${page.scanResult.value.jsonPath}`
+            ? page.scanResult.value.jsonPath
             : 'Run a scan first.'
         "
       >
         <UiButton
+          v-if="!page.apply.isPending.value"
           size="sm"
           variant="danger"
           :disabled="page.laneCounts.value.plan === 0"
-          :busy="page.apply.isPending.value"
           @click="emit('applyBulk')"
         >
-          Apply bulk changes
+          Apply selected
+        </UiButton>
+        <UiButton
+          v-else
+          size="sm"
+          :busy="page.applyStopping.value"
+          @click="page.stopApply()"
+        >
+          Stop apply
         </UiButton>
       </UiSettingsRow>
     </UiSettingsGroup>
     <p v-if="page.apply.isSuccess.value" class="note" role="status">
-      Retagged {{ page.apply.data.value?.tagged }}, deleted {{ page.apply.data.value?.deleted }}.
+      <template v-if="page.apply.data.value?.canceled">Apply stopped early.</template>
+      <template v-else>
+        Retagged {{ page.apply.data.value?.tagged }}, deleted {{ page.apply.data.value?.deleted }}.
+      </template>
     </p>
   </template>
 </template>

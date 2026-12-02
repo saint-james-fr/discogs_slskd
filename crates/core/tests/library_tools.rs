@@ -441,6 +441,7 @@ fn a_folder_with_many_untracked_files_is_reported_and_still_yields_candidates() 
         .expect("thirteen untracked files cross the threshold");
     assert_eq!(extra.indexed, 6);
     assert_eq!(extra.untracked, 13);
+    assert_eq!(extra.untracked_paths.len(), 13);
     assert_eq!(
         scan.candidates.len(),
         6,
@@ -522,6 +523,7 @@ fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
+        None,
     );
 
     assert_eq!(applied.deleted, 0, "nothing was deleted");
@@ -538,6 +540,23 @@ fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
 }
 
 #[test]
+fn apply_with_no_candidates_does_not_delete() {
+    let (dir, kept, scan) = apply_fixture();
+    let listed: std::collections::HashSet<PathBuf> =
+        scan.candidates.iter().map(|c| c.path.clone()).collect();
+    let plans = [(&kept, Plan::Leave)];
+
+    let applied = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed, None);
+
+    assert_eq!(applied.deleted, 0);
+    assert!(
+        scan.candidates[0].path.exists(),
+        "the duplicate is still on disk"
+    );
+    drop(std::fs::remove_dir_all(&dir));
+}
+
+#[test]
 fn apply_deletes_exactly_the_listed_candidate() {
     let (dir, kept, scan) = apply_fixture();
     let listed: std::collections::HashSet<PathBuf> =
@@ -550,6 +569,7 @@ fn apply_deletes_exactly_the_listed_candidate() {
         &plans,
         &scan.candidates,
         &listed,
+        None,
     );
 
     assert_eq!(applied.deleted, 1);
@@ -572,6 +592,7 @@ fn apply_writes_the_tags_before_it_anything_else() {
         &plans,
         &scan.candidates,
         &std::collections::HashSet::new(),
+        None,
     );
 
     assert_eq!(
@@ -721,6 +742,7 @@ fn a_pass_leaves_every_path_exactly_as_it_was() {
         &plans,
         &[],
         &std::collections::HashSet::new(),
+        None,
     );
 
     assert!(messy.exists(), "the file is still at its old path");
@@ -743,7 +765,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     let plans = [(&track, Plan::Leave)];
     let listed = std::collections::HashSet::new();
 
-    let first = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed);
+    let first = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed, None);
     assert_eq!(first.tagged, 1, "the first pass writes the file");
     assert_eq!(first.unchanged, 0);
 
@@ -753,7 +775,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     perms.set_readonly(true);
     std::fs::set_permissions(&path, perms).unwrap();
 
-    let second = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed);
+    let second = apply_all(&StdLibraryFs, &FileTagWriter, &plans, &[], &listed, None);
 
     let mut perms = std::fs::metadata(&path).unwrap().permissions();
     #[expect(

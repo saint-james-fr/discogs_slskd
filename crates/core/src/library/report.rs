@@ -878,6 +878,7 @@ mod tests {
                     indexed: 1,
                     on_disk: 23,
                     untracked: 22,
+                    untracked_paths: Vec::new(),
                 }),
                 missing_on_disk: vec![MissingButPresent {
                     release: ReleaseId(1),

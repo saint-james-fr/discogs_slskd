@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domain::{Input, Position, ReleaseId};
+use domain::{Input, Position, ReleaseId, TrackOutcome};
 
 use crate::App;
 use crate::jobs::Origin;
@@ -221,6 +221,75 @@ impl App {
                 path: path.display().to_string(),
                 error: error.to_string(),
             })?;
+        Ok(())
+    }
+
+    /// Drops one duplicate copy: clears every filed track pointing at `drop`, then deletes that file.
+    pub async fn drop_duplicate_copy(
+        &self,
+        release: ReleaseId,
+        keeper: &Path,
+        drop: PathBuf,
+        log: &Path,
+    ) -> Result<(), LocalFileError> {
+        if keeper == drop.as_path() {
+            return Err(LocalFileError::Refused(
+                "keeper and drop paths must differ".into(),
+            ));
+        }
+        let row = self
+            .read(move |conn| load_release(conn, release))
+            .await?
+            .ok_or(LocalFileError::UnknownRelease(release))?;
+        let stale: Vec<Position> = row
+            .tracks
+            .iter()
+            .filter_map(|track| {
+                if let TrackOutcome::Filed { path, .. } = &track.outcome {
+                    if Path::new(path) == drop.as_path() {
+                        return Some(track.position.clone());
+                    }
+                }
+                None
+            })
+            .collect();
+        if stale.is_empty() {
+            return Err(LocalFileError::Referenced);
+        }
+        let folders = self
+            .read(|conn| read_settings(conn).map(|settings| settings.folders))
+            .await?
+            .ok_or(LocalFileError::NoFolders)?;
+        if !drop.starts_with(&folders.library) {
+            return Err(LocalFileError::OutsideLibrary);
+        }
+        if !drop.is_file() {
+            return Err(LocalFileError::NoFile(drop.display().to_string()));
+        }
+        for position in stale {
+            self.clear_stale_filed(release, position).await?;
+        }
+        let delete_path = drop.clone();
+        tokio::task::spawn_blocking(move || StdLibraryFs.remove_file(&delete_path))
+            .await
+            .map_err(|error| LocalFileError::Blocking(error.to_string()))?
+            .map_err(|error| LocalFileError::Tag {
+                path: drop.display().to_string(),
+                error: error.to_string(),
+            })?;
+        let now = self.clock().now().0;
+        crate::library::delete_log::append(
+            log,
+            &[crate::library::delete_log::DeleteRow {
+                at: now,
+                path: drop,
+            }],
+            0,
+        )
+        .map_err(|error| LocalFileError::Log {
+            path: log.to_path_buf(),
+            error: error.to_string(),
+        })?;
         Ok(())
     }
 

@@ -198,6 +198,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     deleteUntracked: () => null,
     renameTrack: () => "",
     clearStaleFiled: () => null,
+    dropDuplicateCopy: () => null,
     writeTrackTags: () => null,
     loadLibraryMaintenance: () => ({
       health: {

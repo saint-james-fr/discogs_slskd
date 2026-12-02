@@ -7,8 +7,11 @@ import {
   errorMessage,
   type BatchResultDto,
   type BatchRowDto,
+  type DuplicateCopyDto,
+  type DuplicateDto,
   type HealthDto,
   type HealthRowDto,
+  type MaintenanceApplyOptionsDto,
   type MaintenanceDto,
   type ReportFileDto,
 } from "@/shared/ipc";
@@ -146,6 +149,32 @@ export const useMaintenancePage = () => {
   const untracked = computed(() =>
     (view.value?.untracked ?? []).filter((row) => !deleted.value.includes(row.path)),
   );
+  const droppedDupes = ref<string[]>([]);
+  const dupeKeepers = ref<Record<string, string>>({});
+  const duplicateGroups = computed(() =>
+    (view.value?.duplicates ?? [])
+      .map((group) => ({
+        ...group,
+        copyPaths: group.copyPaths.filter((copy) => !droppedDupes.value.includes(copy.path)),
+      }))
+      .filter((group) => group.copyPaths.length > 1),
+  );
+  const missingByPath = computed(() => {
+    const map = new Map<
+      string,
+      { release: number; position: string; path: string; title: string }
+    >();
+    for (const row of view.value?.missingOnDisk ?? []) {
+      map.set(row.path, row);
+    }
+    return map;
+  });
+  const missingForPath = (path: string) => missingByPath.value.get(path);
+  const dupeKey = (group: DuplicateDto) => `${group.release}:${group.title}`;
+  const dupeKeeper = (group: DuplicateDto) => dupeKeepers.value[dupeKey(group)];
+  const pickDupeKeeper = (group: DuplicateDto, copy: DuplicateCopyDto) => {
+    dupeKeepers.value = { ...dupeKeepers.value, [dupeKey(group)]: copy.path };
+  };
 
   const summary = computed(() => {
     const base = view.value?.summary;
@@ -178,7 +207,7 @@ export const useMaintenancePage = () => {
     untracked: untracked.value.length,
     orphans: view.value?.orphanFolders.length ?? 0,
     extra: view.value?.extraCopies.length ?? 0,
-    dupes: view.value?.duplicates.length ?? 0,
+    dupes: duplicateGroups.value.length,
     plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0),
   }));
 
@@ -286,6 +315,31 @@ export const useMaintenancePage = () => {
       maybeLeaveLane("broken", brokenRows.value.length === 0);
     },
   });
+  const dropDuplicate = useMutation({
+    mutationFn: (args: { release: number; keeperPath: string; dropPath: string }) =>
+      commands.dropDuplicateCopy(args.release, args.keeperPath, args.dropPath),
+    onSuccess: (_result, args) => {
+      droppedDupes.value = [...droppedDupes.value, args.dropPath];
+      actionLine.value = `Dropped duplicate ${args.dropPath}`;
+      maybeLeaveLane("dupes", duplicateGroups.value.length === 0);
+    },
+  });
+  const confirmDropDupe = (group: DuplicateDto, drop: DuplicateCopyDto) => {
+    const keeper = dupeKeeper(group);
+    if (keeper === undefined) {
+      return;
+    }
+    if (
+      !window.confirm(`Drop this copy?\n\nKeep: ${keeper}\nDrop: ${drop.path}`)
+    ) {
+      return;
+    }
+    dropDuplicate.mutate({
+      release: group.release,
+      keeperPath: keeper,
+      dropPath: drop.path,
+    });
+  };
   const fileIt = useMutation({
     mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
       commands.fileLocalFile(row.release, row.position, row.path),
@@ -440,20 +494,43 @@ export const useMaintenancePage = () => {
     void commands.cancelCleanup();
   };
 
+  const applyRetag = ref(true);
+  const applyDelete = ref(true);
+  const applyStopping = ref(false);
+
   const apply = useMutation({
-    mutationFn: (jsonPath: string) => commands.applyLibraryMaintenance(jsonPath),
+    mutationFn: (jsonPath: string) =>
+      commands.applyLibraryMaintenance(jsonPath, {
+        retag: applyRetag.value,
+        deleteCopies: applyDelete.value,
+      } satisfies MaintenanceApplyOptionsDto),
+    onSettled: () => {
+      applyStopping.value = false;
+    },
   });
+
+  const stopApply = () => {
+    applyStopping.value = true;
+    void commands.cancelCleanup();
+  };
 
   const applyBulk = () => {
     const jsonPath = scanResult.value?.jsonPath;
     const tagChanges = scanResult.value?.tagChanges ?? 0;
     const deletions = scanResult.value?.deletions ?? 0;
-    if (jsonPath === undefined || (tagChanges === 0 && deletions === 0)) {
+    if (jsonPath === undefined) {
       return;
     }
-    const confirmed = window.confirm(
-      `Retag files that still need Discogs tags (same rules as the cleanup pass), and delete ${String(deletions)} copies listed in the saved report.\n\nApply?`,
-    );
+    const willTag = applyRetag.value && tagChanges > 0;
+    const willDelete = applyDelete.value && deletions > 0;
+    if (!willTag && !willDelete) {
+      return;
+    }
+    const parts = [
+      willTag ? `retag up to ${String(tagChanges)} files` : null,
+      willDelete ? `delete ${String(deletions)} listed copies` : null,
+    ].filter((part) => part !== null);
+    const confirmed = window.confirm(`Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`);
     if (confirmed) {
       apply.mutate(jsonPath);
     }
@@ -519,6 +596,12 @@ export const useMaintenancePage = () => {
     rename,
     tag,
     clearStale,
+    duplicateGroups,
+    dupeKeeper,
+    pickDupeKeeper,
+    confirmDropDupe,
+    dropDuplicate,
+    missingForPath,
     fileIt,
     remove,
     filingPath,
@@ -531,6 +614,10 @@ export const useMaintenancePage = () => {
     refreshTracklist,
     apply,
     applyBulk,
+    applyRetag,
+    applyDelete,
+    applyStopping,
+    stopApply,
     applyLabel,
     confirmDelete,
     errorMessage,

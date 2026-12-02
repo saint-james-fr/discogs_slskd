@@ -365,6 +365,8 @@ pub struct ExtraCopyFolder {
     pub indexed: usize,
     pub on_disk: usize,
     pub untracked: usize,
+    /// Audio files in the folder that no track row claims (same set that tripped the threshold).
+    pub untracked_paths: Vec<PathBuf>,
 }
 
 /// What one release folder's scan found.
@@ -462,6 +464,7 @@ pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> 
                 indexed: indexed.len(),
                 on_disk: names.len(),
                 untracked: audio_untracked,
+                untracked_paths: scan.untracked.clone(),
             });
         }
     }
@@ -735,6 +738,8 @@ pub struct Applied {
     /// Files that already said exactly what the patch wants, so nothing was written.
     pub unchanged: u32,
     pub deleted: u32,
+    /// The user stopped the pass before it finished.
+    pub canceled: bool,
     /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
     pub tagged_files: Vec<(PathBuf, i64)>,
     /// Failures, so one file does not stop the rest. A file that failed is still there.
@@ -775,6 +780,7 @@ pub fn apply_all<S: std::hash::BuildHasher>(
     plans: &[(&FiledTrack, Plan)],
     candidates: &[CopyCandidate],
     listed: &std::collections::HashSet<PathBuf, S>,
+    canceled: Option<&std::sync::atomic::AtomicBool>,
 ) -> Applied {
     let mut applied = Applied::default();
 
@@ -792,6 +798,11 @@ pub fn apply_all<S: std::hash::BuildHasher>(
                 handles.push(scope.spawn(move || {
                     let mut mine: Vec<TagOutcome> = Vec::new();
                     loop {
+                        if canceled
+                            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+                        {
+                            break;
+                        }
                         let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some((track, _)) = plans.get(index) else {
                             break;
@@ -867,7 +878,16 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         }
     }
 
+    if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        applied.canceled = true;
+        return applied;
+    }
+
     for candidate in candidates {
+        if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            applied.canceled = true;
+            return applied;
+        }
         if !listed.contains(&candidate.path) {
             applied.failed.push(format!(
                 "refused to delete {}: the report does not list it",
