@@ -122,6 +122,8 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 
 GitHub Issues on `saint-james-fr/discogs_slskd` via `gh`. See `docs/agents/issue-tracker.md`.
 
+**`/ticketing`** — end-to-end bug loop (issue, triage, fix, test, PR, close): skill [`.cursor/skills/ticketing/`](.cursor/skills/ticketing/).
+
 ### Triage labels
 
 Five canonical roles mapped to GitHub labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.

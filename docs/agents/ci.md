@@ -24,6 +24,10 @@ Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.y
 
 Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). When available, require **both** `gate (rust)` and `gate (web)` plus **slskd contract**.
 
+## Branch protection
+
+Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). Until then, rely on PR discipline and green **gate** + **slskd contract**.
+
 ## Not on every PR
 
 | What | When |
