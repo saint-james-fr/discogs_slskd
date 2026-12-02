@@ -31,7 +31,7 @@
 
 ## Thermo-nuclear (summary)
 
-Prior pass vs merge-base: **conditional approve**. Architecture matches ADR 0008 (report-backed session). Tests cover domain table for stale clear, library_tools for junk/orphans/duplicates, MaintenancePage vitest (6 tests) for lanes and mock IPC. No new secrets surface; daemon routes remain session-gated.
+**Conditional approve** ([review](83c81461-c634-4fc3-8a97-7bc6f079b7bd)): ship behavior, split composable + `tools.rs` before adding lanes. Top debt: god `use-maintenance-page.ts`, `tools.rs` near 1k, duplicated lane↔class map, double JSON parse on load, client ephemeral state not keyed to `jsonPath`.
 
 ## Security
 
