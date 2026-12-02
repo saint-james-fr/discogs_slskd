@@ -3,6 +3,7 @@
 //! Used by maintenance scan; DTO mapping stays in `dss-api`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::BuildHasher;
 use std::path::PathBuf;
 
 use domain::ReleaseId;
@@ -25,9 +26,9 @@ pub type HealthScanParts = (
 );
 
 /// Audit every filed track, then scan each album folder for untracked files, extra copies, and duplicates.
-pub fn health_scan_parts(
+pub fn health_scan_parts<S: BuildHasher>(
     tracks: &[FiledTrack],
-    missing: &HashMap<ReleaseId, Vec<(String, String)>>,
+    missing: &HashMap<ReleaseId, Vec<(String, String)>, S>,
 ) -> HealthScanParts {
     let report = audit_from_disk(tracks);
     let duplicate_groups = duplicates(tracks);
