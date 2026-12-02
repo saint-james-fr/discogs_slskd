@@ -624,6 +624,7 @@ commands! {
     "save_auto_scope" => dss_api::settings::save_auto_scope, (scope: AutoScopeDto),
     "finish_onboarding" => dss_api::settings::finish_onboarding, (),
     "library_maintenance" => dss_api::tools::library_maintenance, (release: Option<u32>),
+    "load_library_maintenance" => dss_api::tools::load_library_maintenance, (json_path: Option<String>),
     "apply_library_maintenance" => dss_api::tools::apply_library_maintenance, (json_path: String),
     "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
     "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),

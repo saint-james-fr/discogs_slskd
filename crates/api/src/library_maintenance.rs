@@ -3,7 +3,7 @@
 //! The blocking pass runs **`build_report_from_disk`** and **`dss_core::library::health_scan`** in sequence.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dss_core::library::tools::{FiledTrack, Plan, album_folder, apply_all, filed_tracks, plan_for};
@@ -37,6 +37,12 @@ pub struct MaintenanceDto {
 struct MaintenanceReportWrite<'a> {
     health: &'a HealthDto,
     plan: &'a dss_core::library::report::RunReport,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaintenanceReportHealth {
+    health: HealthDto,
 }
 
 #[derive(Debug, Deserialize)]
@@ -174,6 +180,52 @@ fn canceled_dto(delete_log_path: String) -> MaintenanceDto {
     }
 }
 
+/// Reads a completed maintenance report from disk (or the newest maintenance report when `json_path` is absent).
+pub async fn load_library_maintenance<D, S, C>(
+    app: &Api<D, S, C>,
+    json_path: Option<String>,
+) -> Result<MaintenanceDto, CommandError> {
+    let json = match json_path {
+        Some(path) => PathBuf::from(path),
+        None => latest_maintenance_json(&app).await?,
+    };
+    let text = tokio::fs::read_to_string(&json)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: format!("reading {}: {error}", json.display()),
+        })?;
+    let health: MaintenanceReportHealth =
+        serde_json::from_str(&text).map_err(|error| CommandError::Internal {
+            message: format!("reading health from {}: {error}", json.display()),
+        })?;
+    let plan = read_maintenance_report(&text)?;
+    let (_, tag_changes, deletions) = counts_from_plan(&plan);
+    let markdown = maintenance_markdown_path(&json);
+    Ok(MaintenanceDto {
+        health: health.health,
+        tag_changes,
+        deletions,
+        report_path: markdown.to_string_lossy().into_owned(),
+        json_path: json.to_string_lossy().into_owned(),
+        canceled: false,
+    })
+}
+
+async fn latest_maintenance_json<D, S, C>(app: &Api<D, S, C>) -> Result<PathBuf, CommandError> {
+    let reports = crate::report::list_library_reports(app).await?;
+    let latest = reports
+        .into_iter()
+        .find(|report| report.kind == "maintenance")
+        .ok_or(CommandError::Invalid {
+            message: "no maintenance report on disk yet".into(),
+        })?;
+    Ok(PathBuf::from(latest.json))
+}
+
+fn maintenance_markdown_path(json: &Path) -> PathBuf {
+    json.with_extension("md")
+}
+
 pub async fn library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     release: Option<u32>,
@@ -284,4 +336,54 @@ pub async fn apply_library_maintenance<D, S, C>(
         canceled: false,
         failed: applied.failed,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_maintenance_json_hydrates_dto_counts() {
+        let json = r#"{
+            "health": {
+                "summary": {
+                    "filed": 2,
+                    "agree": 2,
+                    "nameWrong": 0,
+                    "titleWrong": 0,
+                    "tagWrong": 0,
+                    "noTitleTag": 0,
+                    "disagree": 0,
+                    "missingFile": 0,
+                    "unreadable": 0
+                },
+                "rows": [],
+                "missingOnDisk": [],
+                "untracked": [],
+                "extraCopies": [],
+                "duplicates": [],
+                "deleteLogPath": "/tmp/deletes.tsv"
+            },
+            "plan": {
+                "releases": [
+                    {
+                        "artist": "A",
+                        "title": "B",
+                        "changes": [{}, {}],
+                        "candidates": [],
+                        "missingOnDisk": []
+                    }
+                ],
+                "filesScanned": 2,
+                "foldersScanned": 1
+            }
+        }"#;
+        let health: MaintenanceReportHealth =
+            serde_json::from_str(json).expect("health section must deserialize");
+        let plan = read_maintenance_report(json).expect("plan section must parse");
+        let (_, tag_changes, deletions) = counts_from_plan(&plan);
+        assert_eq!(health.health.summary.filed, 2);
+        assert_eq!(tag_changes, 2);
+        assert_eq!(deletions, 0);
+    }
 }

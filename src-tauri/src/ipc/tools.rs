@@ -18,6 +18,16 @@ pub(super) async fn library_maintenance(
     dss_api::tools::library_maintenance(&api, release).await
 }
 
+/// Hydrates a maintenance session from a saved report (newest on disk when the path is omitted).
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn load_library_maintenance(
+    api: State<'_, Api>,
+    json_path: Option<String>,
+) -> Result<MaintenanceDto, CommandError> {
+    dss_api::tools::load_library_maintenance(&api, json_path).await
+}
+
 /// Applies the bulk plan from a maintenance report JSON (no second scan).
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
