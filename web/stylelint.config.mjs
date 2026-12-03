@@ -54,6 +54,11 @@ export default {
     ],
     // Vue's scoped deep selectors are written `:deep(...)`; the standard rule does not know them.
     "selector-pseudo-class-no-unknown": [true, { ignorePseudoClasses: ["deep", "global", "slotted"] }],
+    // Tailwind's CSS-first directives are the design system, not unknown at-rules.
+    "at-rule-no-unknown": [
+      true,
+      { ignoreAtRules: ["theme", "utility", "custom-variant", "variant", "apply", "source", "reference"] },
+    ],
     "color-no-hex": true,
     "color-named": "never",
     "function-disallowed-list": [
@@ -79,6 +84,8 @@ export default {
         "color-no-hex": null,
         "function-disallowed-list": null,
         "custom-property-empty-line-before": null,
+        "custom-property-pattern": null,
+        "import-notation": null,
         "value-keyword-case": null,
       },
     },

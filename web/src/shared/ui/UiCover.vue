@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 import UiIcon from "./UiIcon.vue";
 
@@ -35,59 +35,39 @@ watch(
 );
 
 const usable = () => url != null && url !== "" && !broken.value;
+
+/** The size tokens drive both dimensions, so a row and its art cannot disagree about how tall they are. */
+const sizeClass = computed(() => {
+  switch (size) {
+    case "sm":
+      return "size-(--size-row-compact)";
+    case "md":
+      return "size-(--size-row)";
+    case "lg":
+      return "size-(--size-cover-lg)";
+    case "xl":
+      return "size-(--size-cover-xl)";
+    default: {
+      const unhandled: never = size;
+      return unhandled;
+    }
+  }
+});
 </script>
 
 <template>
-  <span class="cover" :data-size="size">
+  <span
+    class="cover block shrink-0 overflow-hidden rounded-sm bg-panel-2"
+    :data-size="size"
+    :class="sizeClass"
+  >
     <img v-if="usable()" :src="url ?? ''" :alt="alt" loading="lazy" decoding="async" @error="broken = true" />
-    <span v-else class="placeholder" :aria-hidden="alt === '' ? 'true' : undefined">
+    <span
+      v-else
+      class="placeholder flex h-full w-full items-center justify-center text-fg-3"
+      :aria-hidden="alt === '' ? 'true' : undefined"
+    >
       <UiIcon name="album" :size="size === 'lg' || size === 'xl' ? 'lg' : 'md'" />
     </span>
   </span>
 </template>
-
-<style scoped>
-.cover {
-  display: block;
-  flex: none;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-panel-2);
-}
-
-.cover[data-size="md"] {
-  width: var(--size-row);
-  height: var(--size-row);
-}
-
-.cover[data-size="sm"] {
-  width: var(--size-row-compact);
-  height: var(--size-row-compact);
-}
-
-.cover[data-size="lg"] {
-  width: var(--size-cover-lg);
-  height: var(--size-cover-lg);
-}
-
-.cover[data-size="xl"] {
-  width: var(--size-cover-xl);
-  height: var(--size-cover-xl);
-}
-
-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  color: var(--color-fg-3);
-}
-</style>

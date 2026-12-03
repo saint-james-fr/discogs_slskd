@@ -10,8 +10,11 @@ alwaysApply: false
 
 ## Styling (lint-enforced)
 
-- Raw values live only in `web/src/shared/ui/tokens.css`; features write layout (`display`, `grid-*`, `gap`, padding, widths).
+- The design system is the Tailwind theme in `web/src/shared/ui/tokens.css`; raw values live only there.
+- Use theme utilities (`bg-panel`, `text-body`, `p-md`, `rounded-sm`, `shadow-sm`). No arbitrary colours, type or
+  spacing; arbitrary values are layout only (`grid-cols-[…]`, min widths).
 - Compose `shared/ui` primitives; new visuals → primitive or `variant`/`size`/`tone`, not feature-local paint.
+- List pages own row column widths (`grid-cols-[…]`); the shared row owns grammar and interaction.
 - Every `var(--…)` must exist in `tokens.css` or the same component file; no `var(--x, fallback)`.
 - New token: `tokens.css` + `docs/design-system.md` table in the same commit.
 

@@ -1,21 +1,30 @@
 ---
-description: Design tokens and primitives for the web UI
+description: Design tokens, the Tailwind theme, and primitives for the web UI
 globs: web/src/**/*.vue,web/src/**/*.css
 alwaysApply: false
 ---
 
-# design tokens and primitives
+# design tokens, Tailwind theme, and primitives
 
-The reference is `docs/design-system.md`. Read its token tables before styling anything.
+The reference is `docs/design-system.md`. Read its token tables and Tailwind mapping before styling anything.
 
 - Raw values (colors, sizes, radii, shadows, weights, z-index, timings) exist only in `web/src/shared/ui/tokens.css`.
-  Stylelint fails a literal anywhere else, and bans `rgb()`, `color-mix()`, `light-dark()` and hex outside it.
+  Stylelint fails a literal in CSS. `@theme` maps those tokens to utilities, and the stock Tailwind colour, spacing,
+  type, radius and shadow namespaces are cleared first, so every utility resolves to the design system.
+- Use theme utilities: `bg-panel`, `text-fg-2`, `text-body`, `p-md`, `rounded-sm`, `shadow-sm`, `ease-out`. Never use
+  an arbitrary colour, type or spacing value (`bg-[#…]`, `text-[13px]`, `p-[10px]`). Arbitrary values are layout
+  only: `grid-cols-[…]`, `min-w-[5rem]`.
 - Every `var(--…)` must be a token from `tokens.css` or a custom property declared in the same file;
   `tokens.test.ts` fails otherwise. Never write `var(--x, fallback)` to paper over a missing token.
-- Features compose primitives from `shared/ui` and write layout only (`display`, `grid-*`, `gap`, `padding`,
-  widths). A new look is a new primitive or a new variant prop, never a feature-local restyle.
-- Variants are props (`variant`, `size`, `tone`), not classes the caller adds. Primitives use native elements
-  and have a component test for each prop and state.
-- Adding a token: `tokens.css` and the doc's table in the same commit, with its use. A value only one
-  component needs is a local custom property in that component.
-- Colors are `light-dark(light, dark)` pairs; design the dark value, don't invert the light one.
+- Features compose primitives from `shared/ui` and write layout only (`display`, `grid-*`, `gap-*`, padding,
+  widths). Column widths are page layout: a list page sets its own `grid-cols-[…]`. A new look is a new primitive or
+  a new variant prop, never a feature-local restyle.
+- Variants are props (`variant`, `size`, `tone`), not classes the caller adds. A primitive chooses its utility set
+  from the prop and keeps `data-*` on the DOM for tests and behaviour. Primitives use native elements and have a
+  component test for each prop and state.
+- New or touched primitives use theme utilities. A primitive still on scoped CSS is migrated in its own pass; do not
+  leave one component expressing paint both ways.
+- Adding a token: raw value in `tokens.css` (`:root` without a namespace, `@theme` with one) and the doc's table in
+  the same commit, with its use. A value only one component needs is a local custom property in that component.
+- Colors are `light-dark(light, dark)` pairs; design the dark value, don't invert the light one. Do not add `dark:`
+  utilities: `light-dark()` is the one dual-appearance switch.

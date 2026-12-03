@@ -4,15 +4,14 @@ import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiMiniWaveform from "@/shared/ui/UiMiniWaveform.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
-import LibraryRecordRow from "./LibraryRecordRow.vue";
 import MaintenanceDiscogsPick from "./MaintenanceDiscogsPick.vue";
 import MaintenanceRowDone from "./MaintenanceRowDone.vue";
-import "./library-record-row.css";
 
 import {
   deletePlanLine,
@@ -36,12 +35,45 @@ const emit = defineEmits<{
   applyBulk: [];
   confirmDelete: [path: string];
 }>();
+
+/**
+ * Maintenance has six kinds of lane but one row grammar. The page owns each lane's tracks: pick (some lanes), a
+ * reserved art column (the audit lanes), the record and the action. Reserving the art column even for a release
+ * without art is what keeps the head over the record instead of over the gap.
+ */
+const rowGrid = (options: { pick: boolean; cover: boolean }): string => {
+  if (options.pick && options.cover) {
+    return "grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]";
+  }
+  if (options.pick) {
+    return "grid-cols-[auto_minmax(0,1fr)_max-content]";
+  }
+  if (options.cover) {
+    return "grid-cols-[var(--size-row)_minmax(0,1fr)_max-content]";
+  }
+  return "grid-cols-[minmax(0,1fr)_max-content]";
+};
+
+const PICK_COVER_HEAD = "grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]";
+const PICK_HEAD = "grid-cols-[auto_minmax(0,1fr)_max-content]";
+const LANE_HEAD = "lane-head mb-sm grid min-h-[3.25rem] gap-2xs";
+const LIST_HEAD = "list-head flex flex-wrap items-center justify-between gap-sm";
+const ROW_HEAD = "rows-head grid items-center gap-md py-xs text-callout text-fg-3";
+const LANE_LIST =
+  "library-rows m-0 grid list-none divide-y divide-line p-0 [&>li[data-settling=true]]:opacity-(--opacity-dimmed)";
+const NOTE = "note m-0 text-callout text-fg-3";
+const REPORT_LINK =
+  "report-link cursor-pointer border-0 bg-transparent p-0 text-callout text-accent underline [font:inherit]";
+const ACT_STACK = "act-stack flex flex-col items-end gap-xs";
+const ROW_LEAVE_ACTIVE =
+  "overflow-hidden transition-[opacity,max-height] duration-(--duration-fast) ease-out";
+const ROW_LEAVE_TO = "max-h-0 opacity-0";
 </script>
 
 <template>
   <template v-if="lane === 'names'">
-    <div class="lane-head">
-      <div class="list-head">
+    <div :class="LANE_HEAD">
+      <div :class="LIST_HEAD">
         <h2 id="findings-title">Name and tag fixes</h2>
         <UiButton
           v-if="page.nameCount.value > 0"
@@ -52,7 +84,7 @@ const emit = defineEmits<{
           Rename all {{ page.files(page.nameCount.value) }}
         </UiButton>
       </div>
-      <p class="note">Rename files or write tags so disk matches Discogs. Select rows for bulk actions.</p>
+      <p :class="NOTE">Rename files or write tags so disk matches Discogs. Select rows for bulk actions.</p>
     </div>
     <UiEmptyState
       v-if="page.rows.value.length === 0"
@@ -60,8 +92,8 @@ const emit = defineEmits<{
       title="Names look good"
       body="No rename or tag fixes in this scan."
     />
-    <div v-else class="rows-head">
-      <span class="pick">
+    <div v-else :class="[ROW_HEAD, PICK_COVER_HEAD]">
+      <span class="pick flex justify-center">
         <UiCheckbox
           :model-value="page.allSelected.value"
           label="Select every row"
@@ -69,14 +101,17 @@ const emit = defineEmits<{
           @update:model-value="(on) => page.toggleAllSelected(on === true)"
         />
       </span>
+      <span class="w-(--size-row)" aria-hidden="true" />
       <span aria-hidden="true">Release</span>
       <span aria-hidden="true" />
     </div>
     <TransitionGroup
       v-if="page.rows.value.length > 0"
       tag="ul"
-      class="library-rows"
+      :class="LANE_LIST"
       name="maintenance-row"
+      :leave-active-class="ROW_LEAVE_ACTIVE"
+      :leave-to-class="ROW_LEAVE_TO"
       aria-labelledby="findings-title"
     >
       <li
@@ -84,7 +119,13 @@ const emit = defineEmits<{
         :key="row.path"
         :data-settling="page.isRowSettling(page.auditRowKey(row)) ? 'true' : undefined"
       >
-        <LibraryRecordRow compact v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)">
+        <UiListRow
+          compact
+          :artist="row.artist"
+          :title="row.album"
+          v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)"
+          :class="rowGrid({ pick: true, cover: true })"
+        >
           <template #pick>
             <UiCheckbox
               :model-value="page.isSelected(page.auditRowKey(row))"
@@ -93,35 +134,36 @@ const emit = defineEmits<{
               @update:model-value="(on) => page.toggleSelected(page.auditRowKey(row), on === true)"
             />
           </template>
-          <template v-if="page.thumbUrlFor(row.release)" #cover>
-            <UiCover :url="page.thumbUrlFor(row.release)" size="sm" />
+          <template #cover>
+            <UiCover v-if="page.thumbUrlFor(row.release)" :url="page.thumbUrlFor(row.release)" size="sm" />
           </template>
-          <template #title>{{ row.artist }} — {{ row.album }}</template>
-          <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
-            <UiButton
-              v-if="page.isName(row)"
-              size="sm"
-              :busy="page.rename.isPending.value && page.rename.variables.value?.position === row.position"
-              @click="page.rename.mutate(row)"
-              >Rename</UiButton
-            >
-            <UiButton
-              v-else-if="page.isTag(row)"
-              size="sm"
-              :busy="page.tag.isPending.value && page.tag.variables.value?.position === row.position"
-              @click="page.tag.mutate(row)"
-              >Write tag</UiButton
-            >
-          </MaintenanceRowDone>
-        </LibraryRecordRow>
+          <template #trailing>
+            <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
+              <UiButton
+                v-if="page.isName(row)"
+                size="sm"
+                :busy="page.rename.isPending.value && page.rename.variables.value?.position === row.position"
+                @click="page.rename.mutate(row)"
+                >Rename</UiButton
+              >
+              <UiButton
+                v-else-if="page.isTag(row)"
+                size="sm"
+                :busy="page.tag.isPending.value && page.tag.variables.value?.position === row.position"
+                @click="page.tag.mutate(row)"
+                >Write tag</UiButton
+              >
+            </MaintenanceRowDone>
+          </template>
+        </UiListRow>
       </li>
     </TransitionGroup>
   </template>
 
   <template v-if="lane === 'broken'">
-    <div class="lane-head">
+    <div :class="LANE_HEAD">
       <h2 id="broken-title">Broken filed paths</h2>
-      <p class="note">The store points at a path that is missing or unreadable on disk.</p>
+      <p :class="NOTE">The store points at a path that is missing or unreadable on disk.</p>
     </div>
     <UiEmptyState
       v-if="page.brokenRows.value.length === 0"
@@ -129,8 +171,8 @@ const emit = defineEmits<{
       title="No broken paths"
       body="Every filed path in this scan is readable on disk."
     />
-    <div v-if="page.brokenRows.value.length > 0" class="rows-head">
-      <span class="pick">
+    <div v-if="page.brokenRows.value.length > 0" :class="[ROW_HEAD, PICK_COVER_HEAD]">
+      <span class="pick flex justify-center">
         <UiCheckbox
           :model-value="page.allSelected.value"
           label="Select every row"
@@ -138,14 +180,17 @@ const emit = defineEmits<{
           @update:model-value="(on) => page.toggleAllSelected(on === true)"
         />
       </span>
+      <span class="w-(--size-row)" aria-hidden="true" />
       <span aria-hidden="true">Release</span>
       <span aria-hidden="true" />
     </div>
     <TransitionGroup
       v-if="page.brokenRows.value.length > 0"
       tag="ul"
-      class="library-rows"
+      :class="LANE_LIST"
       name="maintenance-row"
+      :leave-active-class="ROW_LEAVE_ACTIVE"
+      :leave-to-class="ROW_LEAVE_TO"
       aria-labelledby="broken-title"
     >
       <li
@@ -153,7 +198,13 @@ const emit = defineEmits<{
         :key="row.path"
         :data-settling="page.isRowSettling(page.auditRowKey(row)) ? 'true' : undefined"
       >
-        <LibraryRecordRow compact v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)">
+        <UiListRow
+          compact
+          :artist="row.artist"
+          :title="row.album"
+          v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)"
+          :class="rowGrid({ pick: true, cover: true })"
+        >
           <template #pick>
             <UiCheckbox
               :model-value="page.isSelected(page.auditRowKey(row))"
@@ -162,29 +213,31 @@ const emit = defineEmits<{
               @update:model-value="(on) => page.toggleSelected(page.auditRowKey(row), on === true)"
             />
           </template>
-          <template v-if="page.thumbUrlFor(row.release)" #cover>
-            <UiCover :url="page.thumbUrlFor(row.release)" size="sm" />
+          <template #cover>
+            <UiCover v-if="page.thumbUrlFor(row.release)" :url="page.thumbUrlFor(row.release)" size="sm" />
           </template>
-          <template #title>{{ row.artist }} — {{ row.album }}</template>
-          <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
-            <UiButton
-              size="sm"
-              :busy="
-                page.clearStale.isPending.value && page.clearStale.variables.value?.position === row.position
-              "
-              @click="page.clearStale.mutate(row)"
-            >
-              Clear reference
-            </UiButton>
-          </MaintenanceRowDone>
-        </LibraryRecordRow>
+          <template #trailing>
+            <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
+              <UiButton
+                size="sm"
+                :busy="
+                  page.clearStale.isPending.value &&
+                  page.clearStale.variables.value?.position === row.position
+                "
+                @click="page.clearStale.mutate(row)"
+              >
+                Clear reference
+              </UiButton>
+            </MaintenanceRowDone>
+          </template>
+        </UiListRow>
       </li>
     </TransitionGroup>
   </template>
 
   <template v-if="lane === 'missing'">
-    <div class="lane-head">
-      <div class="list-head">
+    <div :class="LANE_HEAD">
+      <div :class="LIST_HEAD">
         <h2 id="missing-title">Rescue missing tracks</h2>
         <UiButton
           v-if="page.rescuedCount.value > 1"
@@ -195,7 +248,7 @@ const emit = defineEmits<{
           File all {{ page.files(page.rescuedCount.value) }}
         </UiButton>
       </div>
-      <p class="note">
+      <p :class="NOTE">
         Audio already in the album folder for a track still marked missing in your catalog. Link it so hunts
         and transfers can see the file. Also check <strong>Extra in folder</strong> when the rescue list is
         empty.
@@ -207,8 +260,8 @@ const emit = defineEmits<{
       title="Nothing to rescue"
       body="Scan again after you add or move audio in an album folder. Check Extra in folder if files sit beside tracked tracks."
     />
-    <div v-if="page.missingOnDisk.value.length > 0" class="rows-head">
-      <span class="pick">
+    <div v-if="page.missingOnDisk.value.length > 0" :class="[ROW_HEAD, PICK_COVER_HEAD]">
+      <span class="pick flex justify-center">
         <UiCheckbox
           :model-value="page.allSelected.value"
           label="Select every row"
@@ -216,14 +269,17 @@ const emit = defineEmits<{
           @update:model-value="(on) => page.toggleAllSelected(on === true)"
         />
       </span>
+      <span class="w-(--size-row)" aria-hidden="true" />
       <span aria-hidden="true">Track</span>
       <span aria-hidden="true" />
     </div>
     <TransitionGroup
       v-if="page.missingOnDisk.value.length > 0"
       tag="ul"
-      class="library-rows"
+      :class="LANE_LIST"
       name="maintenance-row"
+      :leave-active-class="ROW_LEAVE_ACTIVE"
+      :leave-to-class="ROW_LEAVE_TO"
       aria-labelledby="missing-title"
     >
       <li
@@ -231,7 +287,12 @@ const emit = defineEmits<{
         :key="row.path"
         :data-settling="page.isRowSettling(page.missingRowKey(row.path)) ? 'true' : undefined"
       >
-        <LibraryRecordRow compact :meta="`${row.position} · ${page.displayPath(row.path)}`">
+        <UiListRow
+          compact
+          :title="row.title"
+          :meta="`${row.position} · ${page.displayPath(row.path)}`"
+          :class="rowGrid({ pick: true, cover: true })"
+        >
           <template #pick>
             <UiCheckbox
               :model-value="page.isSelected(page.missingRowKey(row.path))"
@@ -240,32 +301,33 @@ const emit = defineEmits<{
               @update:model-value="(on) => page.toggleSelected(page.missingRowKey(row.path), on === true)"
             />
           </template>
-          <template v-if="page.thumbUrlFor(row.release)" #cover>
-            <UiCover :url="page.thumbUrlFor(row.release)" size="sm" />
+          <template #cover>
+            <UiCover v-if="page.thumbUrlFor(row.release)" :url="page.thumbUrlFor(row.release)" size="sm" />
           </template>
-          <template #title>{{ row.title }}</template>
-          <MaintenanceRowDone :done="page.isRowSettling(page.missingRowKey(row.path))">
-            <UiButton
-              size="sm"
-              variant="primary"
-              :busy="page.filingPath.value === row.path"
-              @click="page.fileIt.mutate(row)"
-            >
-              Link to catalog
-            </UiButton>
-          </MaintenanceRowDone>
-        </LibraryRecordRow>
+          <template #trailing>
+            <MaintenanceRowDone :done="page.isRowSettling(page.missingRowKey(row.path))">
+              <UiButton
+                size="sm"
+                variant="primary"
+                :busy="page.filingPath.value === row.path"
+                @click="page.fileIt.mutate(row)"
+              >
+                Link to catalog
+              </UiButton>
+            </MaintenanceRowDone>
+          </template>
+        </UiListRow>
       </li>
     </TransitionGroup>
   </template>
 
   <template v-if="lane === 'untracked'">
-    <div class="lane-head">
+    <div :class="LANE_HEAD">
       <h2 id="untracked-title">Files no track points at</h2>
-      <p class="note">
+      <p :class="NOTE">
         Loose audio inside album folders you already use — not tied to any track on that release. For whole
         folders with zero filed tracks, see <strong>Orphan folders</strong>. Deletions are written to the
-        <button type="button" class="report-link" @click="void page.openPathLog('deletes')">
+        <button type="button" :class="REPORT_LINK" @click="void page.openPathLog('deletes')">
           deletion log</button
         >.
       </p>
@@ -276,8 +338,8 @@ const emit = defineEmits<{
       title="No loose files"
       body="Every audio file inside used album folders is tied to a track."
     />
-    <div v-else class="rows-head">
-      <span class="pick">
+    <div v-else :class="[ROW_HEAD, PICK_HEAD]">
+      <span class="pick flex justify-center">
         <UiCheckbox
           :model-value="page.allSelected.value"
           label="Select every row"
@@ -291,8 +353,10 @@ const emit = defineEmits<{
     <TransitionGroup
       v-if="page.untracked.value.length > 0"
       tag="ul"
-      class="library-rows"
+      :class="LANE_LIST"
       name="maintenance-row"
+      :leave-active-class="ROW_LEAVE_ACTIVE"
+      :leave-to-class="ROW_LEAVE_TO"
       aria-labelledby="untracked-title"
     >
       <li
@@ -300,7 +364,12 @@ const emit = defineEmits<{
         :key="row.path"
         :data-settling="page.isRowSettling(page.untrackedRowKey(row.path)) ? 'true' : undefined"
       >
-        <LibraryRecordRow compact :meta="page.displayPath(row.path)">
+        <UiListRow
+          compact
+          :title="pathFileName(row.path)"
+          :meta="page.displayPath(row.path)"
+          :class="rowGrid({ pick: true, cover: false })"
+        >
           <template #pick>
             <UiCheckbox
               :model-value="page.isSelected(page.untrackedRowKey(row.path))"
@@ -309,25 +378,26 @@ const emit = defineEmits<{
               @update:model-value="(on) => page.toggleSelected(page.untrackedRowKey(row.path), on === true)"
             />
           </template>
-          <template #title>{{ pathFileName(row.path) }}</template>
-          <MaintenanceRowDone :done="page.isRowSettling(page.untrackedRowKey(row.path))">
-            <UiButton
-              size="sm"
-              variant="danger"
-              :busy="page.remove.isPending.value && page.remove.variables.value === row.path"
-              @click="emit('confirmDelete', row.path)"
-              >Delete</UiButton
-            >
-          </MaintenanceRowDone>
-        </LibraryRecordRow>
+          <template #trailing>
+            <MaintenanceRowDone :done="page.isRowSettling(page.untrackedRowKey(row.path))">
+              <UiButton
+                size="sm"
+                variant="danger"
+                :busy="page.remove.isPending.value && page.remove.variables.value === row.path"
+                @click="emit('confirmDelete', row.path)"
+                >Delete</UiButton
+              >
+            </MaintenanceRowDone>
+          </template>
+        </UiListRow>
       </li>
     </TransitionGroup>
   </template>
 
   <template v-if="lane === 'orphans' && page.view.value">
-    <div class="lane-head">
+    <div :class="LANE_HEAD">
       <h2 id="orphans-title">Album folders with no filed tracks</h2>
-      <p class="note">
+      <p :class="NOTE">
         Entire album folders on disk with no catalog track filed yet (legacy rips or imports). Unlike
         <strong>Untracked</strong>, these are whole folders — not stray files inside a release you already
         use.
@@ -339,32 +409,38 @@ const emit = defineEmits<{
       title="No orphan folders"
       body="Every album folder on disk has at least one filed track."
     />
-    <ul v-else class="library-rows" aria-labelledby="orphans-title">
+    <ul v-else :class="LANE_LIST" aria-labelledby="orphans-title">
       <li
         v-for="folder in page.orphanFolders.value"
         :key="folder.folder"
         :data-settling="page.isRowSettling(page.orphanRowKey(folder.folder)) ? 'true' : undefined"
       >
-        <LibraryRecordRow compact :meta="page.displayPath(folder.folder)">
-          <template #title>{{ pathFileName(folder.folder) }}</template>
-          <MaintenanceRowDone :done="page.isRowSettling(page.orphanRowKey(folder.folder))">
-            <UiButton
-              size="sm"
-              variant="primary"
-              @click="page.openOrphanInspector(folder.folder, folder.paths)"
-            >
-              Map to Discogs
-            </UiButton>
-          </MaintenanceRowDone>
-        </LibraryRecordRow>
+        <UiListRow
+          compact
+          :title="pathFileName(folder.folder)"
+          :meta="page.displayPath(folder.folder)"
+          :class="rowGrid({ pick: false, cover: false })"
+        >
+          <template #trailing>
+            <MaintenanceRowDone :done="page.isRowSettling(page.orphanRowKey(folder.folder))">
+              <UiButton
+                size="sm"
+                variant="primary"
+                @click="page.openOrphanInspector(folder.folder, folder.paths)"
+              >
+                Map to Discogs
+              </UiButton>
+            </MaintenanceRowDone>
+          </template>
+        </UiListRow>
       </li>
     </ul>
   </template>
 
   <template v-if="lane === 'extra' && page.view.value">
-    <div class="lane-head">
+    <div :class="LANE_HEAD">
       <h2 id="extra-title">Folders holding more than the index knows</h2>
-      <p class="note">
+      <p :class="NOTE">
         More audio on disk than the catalog tracks for that album. Review files, or check the Discogs
         tracklist.
       </p>
@@ -375,42 +451,45 @@ const emit = defineEmits<{
       title="No extra copies"
       body="Folder file counts match what the catalog tracks for each album."
     />
-    <ul v-else class="library-rows" aria-labelledby="extra-title">
+    <ul v-else :class="LANE_LIST" aria-labelledby="extra-title">
       <li v-for="row in page.view.value.extraCopies" :key="row.folder">
-        <LibraryRecordRow
+        <UiListRow
           compact
+          :title="pathFileName(row.folder)"
           :meta="`${row.onDisk} on disk · ${row.indexed} tracked · ${row.untracked} untracked · ${page.displayPath(row.folder)}`"
+          :class="rowGrid({ pick: false, cover: false })"
         >
-          <template #title>{{ pathFileName(row.folder) }}</template>
-          <div class="act-stack">
-            <UiButton
-              v-if="(row.untrackedPaths?.length ?? 0) > 0"
-              size="sm"
-              variant="primary"
-              @click="page.openExtraInspector(row.release, row.folder, row.untrackedPaths ?? [])"
-            >
-              Review files
-            </UiButton>
-            <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)">
-              Check tracklist
-            </UiButton>
-            <UiButton
-              v-if="
-                page.check.data.value !== undefined &&
-                page.check.variables.value === row.release &&
-                (!page.check.data.value.positionsMatch || !page.check.data.value.titlesMatch)
-              "
-              size="sm"
-              :busy="page.refreshTracklist.isPending.value"
-              @click="page.refreshTracklist.mutate(row.release)"
-            >
-              Refresh tracklist
-            </UiButton>
-          </div>
-        </LibraryRecordRow>
+          <template #trailing>
+            <div :class="ACT_STACK">
+              <UiButton
+                v-if="(row.untrackedPaths?.length ?? 0) > 0"
+                size="sm"
+                variant="primary"
+                @click="page.openExtraInspector(row.release, row.folder, row.untrackedPaths ?? [])"
+              >
+                Review files
+              </UiButton>
+              <UiButton size="sm" :busy="page.check.isPending.value" @click="page.check.mutate(row.release)">
+                Check tracklist
+              </UiButton>
+              <UiButton
+                v-if="
+                  page.check.data.value !== undefined &&
+                  page.check.variables.value === row.release &&
+                  (!page.check.data.value.positionsMatch || !page.check.data.value.titlesMatch)
+                "
+                size="sm"
+                :busy="page.refreshTracklist.isPending.value"
+                @click="page.refreshTracklist.mutate(row.release)"
+              >
+                Refresh tracklist
+              </UiButton>
+            </div>
+          </template>
+        </UiListRow>
         <p
           v-if="page.check.data.value !== undefined && page.check.variables.value === row.release"
-          class="note extra-check"
+          :class="[NOTE, 'extra-check px-md pb-sm']"
         >
           Store {{ page.check.data.value.stored }} · Discogs {{ page.check.data.value.discogs }}
           <template v-if="!page.check.data.value.positionsMatch"> · positions differ</template>
@@ -424,9 +503,9 @@ const emit = defineEmits<{
   </template>
 
   <template v-if="lane === 'dupes' && page.view.value">
-    <div class="lane-head">
+    <div :class="LANE_HEAD">
       <h2 id="duplicates-title">Duplicate copies</h2>
-      <p class="note">
+      <p :class="NOTE">
         One track, more than one filed file. Open a group, choose the keeper, then drop the rest in one step —
         not part of bulk apply.
       </p>
@@ -437,35 +516,38 @@ const emit = defineEmits<{
       title="No duplicate copies"
       body="Each track in this scan points at a single filed file."
     />
-    <ul v-else class="library-rows" aria-labelledby="duplicates-title">
+    <ul v-else :class="LANE_LIST" aria-labelledby="duplicates-title">
       <li
         v-for="group in page.duplicateGroups.value"
         :key="`${group.release}-${group.title}`"
         :data-settling="page.isRowSettling(page.dupeGroupRowKey(group)) ? 'true' : undefined"
       >
-        <LibraryRecordRow
+        <UiListRow
           compact
+          :title="group.title"
           :meta="
             group.creditedVariant
               ? `${String(group.copyPaths.length)} copies · matched by name`
               : `${String(group.copyPaths.length)} copies`
           "
+          :class="rowGrid({ pick: false, cover: false })"
         >
-          <template #title>{{ group.title }}</template>
-          <MaintenanceRowDone :done="page.isRowSettling(page.dupeGroupRowKey(group))">
-            <UiButton size="sm" variant="primary" @click="page.openDupeInspector(group)">
-              Review copies
-            </UiButton>
-          </MaintenanceRowDone>
-        </LibraryRecordRow>
+          <template #trailing>
+            <MaintenanceRowDone :done="page.isRowSettling(page.dupeGroupRowKey(group))">
+              <UiButton size="sm" variant="primary" @click="page.openDupeInspector(group)">
+                Review copies
+              </UiButton>
+            </MaintenanceRowDone>
+          </template>
+        </UiListRow>
       </li>
     </ul>
   </template>
 
   <template v-if="lane === 'plan'">
-    <div class="lane-head">
+    <div :class="LANE_HEAD">
       <h2 id="plan-title">Bulk plan</h2>
-      <p class="note">
+      <p :class="NOTE">
         Bulk reads the <strong>saved scan JSON</strong> from your last library scan. It retags or deletes only
         what that file lists; rescue, dupes, and orphans stay on their own tabs. Apply updates the catalog and
         this session’s counts — it does not rewrite the report until you <strong>Scan again</strong>.
@@ -547,14 +629,14 @@ const emit = defineEmits<{
         :max="page.applyProgress.value?.total"
       />
     </div>
-    <p v-if="page.applyNote.value" class="note" role="status">{{ page.applyNote.value }}</p>
-    <p v-if="page.scanResult.value?.jsonPath" class="note">
+    <p v-if="page.applyNote.value" :class="NOTE" role="status">{{ page.applyNote.value }}</p>
+    <p v-if="page.scanResult.value?.jsonPath" :class="NOTE">
       Saved scan (same data Apply uses):
-      <button type="button" class="report-link" @click="void page.openMaintenanceReport('json')">
+      <button type="button" :class="REPORT_LINK" @click="void page.openMaintenanceReport('json')">
         {{ page.scanResult.value.jsonPath.split("/").at(-1) }}
       </button>
       · Human summary:
-      <button type="button" class="report-link" @click="void page.openMaintenanceReport('md')">Open</button>
+      <button type="button" :class="REPORT_LINK" @click="void page.openMaintenanceReport('md')">Open</button>
     </p>
   </template>
 
@@ -699,42 +781,8 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.note {
-  margin: 0;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-}
-
-.report-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-accent);
-  font: inherit;
-  font-size: var(--font-size-callout);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.list-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-}
-
-.act-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-xs);
-}
-
-.extra-check {
-  padding: 0 var(--space-md) var(--space-sm);
-}
-
+/* Boundary: the lanes and their rows are rebuilt on UiListRow and Tailwind utilities; what remains here is the
+   inspector / duplicate-pick UI, which is not a list row and waits for its own pass. */
 .inspector-list {
   display: grid;
   gap: var(--space-md);

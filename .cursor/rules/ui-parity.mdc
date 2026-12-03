@@ -7,7 +7,8 @@ alwaysApply: false
 # UI
 
 - 13px body, quiet chrome; accent on actionable controls only.
-- List row grammar: cover, artist/title, state, one primary action; no cardified “cleanup” layouts.
-- Primitives own CSS; features layout only (`shared/ui`, `tokens.css`).
-- `light-dark()` for every color that differs by theme.
+- List row grammar: cover (optional), artist/title, why/meta, one primary action, selection only when the list needs
+  it. Every release-shaped list uses `UiListRow`; a page owns its `grid-cols-[…]`, not the shared row.
+- Primitives own their utility set (`shared/ui`, `tokens.css`); features use theme utilities for layout only.
+- `light-dark()` for every color that differs by theme; no `dark:` variants.
 - Reference: `docs/design-system.md` and neighboring features in `web/src/features/`.

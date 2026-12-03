@@ -5,8 +5,8 @@ import { computed } from "vue";
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiReleaseRow from "@/shared/ui/UiReleaseRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
@@ -49,12 +49,15 @@ const meta = (release: ReleaseRow) => {
   const state = rowState(release);
   return [state.headline, state.detail, rowMeta(release)].filter(Boolean).join(" · ");
 };
+
+/** The shared row, with Hunt's three tracks. */
+const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
-  <section class="hunts" aria-labelledby="hunts-title" :aria-busy="releases.isPending.value">
+  <section class="hunts grid gap-lg" aria-labelledby="hunts-title" :aria-busy="releases.isPending.value">
     <UiPageHeader title="Active hunts" title-id="hunts-title" />
-    <p class="note">
+    <p class="note m-0 text-callout text-fg-3">
       Releases the app is looking for now. Never hunted and Skipped releases stay in the Library.
     </p>
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
@@ -76,41 +79,23 @@ const meta = (release: ReleaseRow) => {
           : 'Releases with a source to download will appear here.'
       "
     />
-    <ul v-else-if="page" class="rows" :aria-label="current === 'hunting' ? 'Hunting' : 'Sources found'">
+    <ul
+      v-else-if="page"
+      class="rows m-0 grid list-none divide-y divide-line p-0"
+      :aria-label="current === 'hunting' ? 'Hunting' : 'Sources found'"
+    >
       <li v-for="release in page.rows" :key="release.id">
-        <UiReleaseRow
+        <UiListRow
           :to="{ name: 'release', params: { id: release.id } }"
           :thumb-url="release.thumbUrl"
           :artist="release.artist"
           :title="release.title"
           :meta="meta(release)"
           action="Open"
-          action-plain
+          action-variant="plain"
+          :class="rowGrid"
         />
       </li>
     </ul>
   </section>
 </template>
-
-<style scoped>
-.hunts {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.note {
-  margin: 0;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-}
-
-.rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rows li + li {
-  border-block-start: 1px solid var(--color-line);
-}
-</style>
