@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { useMutation, useQuery } from "@tanstack/vue-query";
+import { computed, ref } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
@@ -11,20 +11,24 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
 import { DEFAULT_FILTERS, listRequest } from "./library-url";
-import { rowMeta, rowState } from "./row-text";
+import { isAllGreen, rowMeta, rowState } from "./row-text";
+import TrackProgressBar from "./TrackProgressBar.vue";
 
 const props = defineProps<{ status?: string }>();
 
-const HUNT_STATUSES = ["candidates_found", "hunting"] as const;
-type HuntStatus = (typeof HUNT_STATUSES)[number];
+/** Sources found, then its all-green subset, then the hunts still looking. */
+type HuntTab = "candidates_found" | "all_green" | "hunting";
 
-const isHuntStatus = (value: string | undefined): value is HuntStatus =>
-  value === "hunting" || value === "candidates_found";
+const isHuntTab = (value: string | undefined): value is HuntTab =>
+  value === "candidates_found" || value === "all_green" || value === "hunting";
 
-const current = computed((): HuntStatus => (isHuntStatus(props.status) ? props.status : "candidates_found"));
+const current = computed((): HuntTab => (isHuntTab(props.status) ? props.status : "candidates_found"));
+
+/** The API knows three statuses; "all green" is candidates found with every missing track covered above the floor. */
+const apiStatus = (tab: HuntTab) => (tab === "hunting" ? "hunting" : "candidates_found");
 
 const request = computed((): ListRequest =>
-  listRequest({ ...DEFAULT_FILTERS, status: current.value, page: 1 }),
+  listRequest({ ...DEFAULT_FILTERS, status: apiStatus(current.value), page: 1 }),
 );
 
 const releases = useQuery({
@@ -32,26 +36,92 @@ const releases = useQuery({
   queryFn: ({ queryKey }) => commands.listReleases(queryKey[2]),
 });
 
+/**
+ * The candidates list, always: it is the all-green tab's rows and the source of its count, even while another tab
+ * is open. On the two candidates tabs this is the same query key, so vue-query serves it without a second fetch.
+ */
+const candidateRequest = computed((): ListRequest =>
+  listRequest({ ...DEFAULT_FILTERS, status: "candidates_found", page: 1 }),
+);
+
+const candidates = useQuery({
+  queryKey: computed(() => releaseKeys.list(candidateRequest.value)),
+  queryFn: ({ queryKey }) => commands.listReleases(queryKey[2]),
+});
+
 const page = computed(() => releases.data.value);
 
+/** The candidates that are one click from a full download. The page lists at most 100 candidates. */
+const allGreen = computed(() => (candidates.data.value?.rows ?? []).filter(isAllGreen));
+
+const shown = computed((): ReleaseRow[] =>
+  current.value === "all_green" ? allGreen.value : (page.value?.rows ?? []),
+);
+
 const tabs = computed((): TabItem[] => {
-  const count = (status: HuntStatus) =>
+  const count = (status: "candidates_found" | "hunting") =>
     page.value?.facets.statuses.find((facet) => facet.value === status)?.count ?? 0;
-  return HUNT_STATUSES.map((status) => ({
-    key: status,
-    label: status === "hunting" ? "Hunting" : "Sources found",
-    to: { name: "hunts", params: { status } },
-    count: count(status),
+  const items: { key: HuntTab; label: string; count: number }[] = [
+    { key: "candidates_found", label: "Sources found", count: count("candidates_found") },
+    { key: "all_green", label: "All green", count: allGreen.value.length },
+    { key: "hunting", label: "Hunting", count: count("hunting") },
+  ];
+  return items.map((item) => ({
+    ...item,
+    to: { name: "hunts", params: { status: item.key } },
   }));
 });
 
-const meta = (release: ReleaseRow) => {
-  const state = rowState(release);
-  return [state.headline, state.detail, rowMeta(release)].filter(Boolean).join(" · ");
+/** Queue every missing track's best above-floor source. The all-green tab's one verb. */
+const acting = ref<number | null>(null);
+const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
+
+const download = (release: ReleaseRow) => {
+  acting.value = release.id;
+  downloadOne.mutate(release.id, { onSettled: () => (acting.value = null) });
 };
 
-/** The shared row, with Hunt's three tracks. */
-const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
+const emptyTitle = computed(() => {
+  switch (current.value) {
+    case "hunting":
+      return "Nothing is hunting";
+    case "all_green":
+      return "Nothing is all green";
+    case "candidates_found":
+      return "No sources waiting";
+    default: {
+      const unhandled: never = current.value;
+      return unhandled;
+    }
+  }
+});
+
+const emptyBody = computed(() => {
+  switch (current.value) {
+    case "hunting":
+      return "Hunt a release from the Library and it will appear here while it runs.";
+    case "all_green":
+      return "A release lands here once every wanted track has a source above your quality floor, ready to download in one click.";
+    case "candidates_found":
+      return "Releases with a source to download will appear here.";
+    default: {
+      const unhandled: never = current.value;
+      return unhandled;
+    }
+  }
+});
+
+const listLabel = computed(
+  () =>
+    ({
+      candidates_found: "Sources found",
+      all_green: "All green",
+      hunting: "Hunting",
+    })[current.value],
+);
+
+/** The shared row, with Hunt's four tracks: art, record, track bar and the action cell the row always keeps. */
+const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem]";
 </script>
 
 <template>
@@ -71,30 +141,33 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
       :body="errorMessage(releases.error.value)"
     />
     <UiSkeleton v-else-if="releases.isPending.value" shape="row" :lines="3" />
-    <UiEmptyState
-      v-else-if="page && page.rows.length === 0"
-      icon="search"
-      :title="current === 'hunting' ? 'Nothing is hunting' : 'No sources waiting'"
-      :body="
-        current === 'hunting'
-          ? 'Hunt a release from the Library and it will appear here while it runs.'
-          : 'Releases with a source to download will appear here.'
-      "
-    />
-    <ul
-      v-else-if="page"
-      class="rows m-0 grid list-none divide-y divide-line p-0"
-      :aria-label="current === 'hunting' ? 'Hunting' : 'Sources found'"
-    >
-      <li v-for="release in page.rows" :key="release.id">
+    <UiEmptyState v-else-if="shown.length === 0" icon="search" :title="emptyTitle" :body="emptyBody" />
+    <ul v-else class="rows m-0 grid list-none divide-y divide-line p-0" :aria-label="listLabel">
+      <li v-for="release in shown" :key="release.id">
         <UiListRow
           :to="{ name: 'release', params: { id: release.id } }"
           :thumb-url="release.thumbUrl"
           :artist="release.artist"
           :title="release.title"
-          :meta="meta(release)"
+          :meta="rowMeta(release)"
+          :state-headline="rowState(release).headline"
+          :state-tone="rowState(release).tone"
+          :action="current === 'all_green' ? 'Download' : undefined"
+          :action-variant="'primary'"
+          :action-disabled="acting === release.id"
+          :reveal-action="current === 'all_green'"
           :class="rowGrid"
-        />
+          @action="download(release)"
+        >
+          <template #state>
+            <TrackProgressBar :release="release" />
+            <span
+              v-if="rowState(release).detail"
+              class="state-detail block truncate text-callout text-fg-3"
+              >{{ rowState(release).detail }}</span
+            >
+          </template>
+        </UiListRow>
       </li>
     </ul>
   </section>

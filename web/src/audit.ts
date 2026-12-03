@@ -52,19 +52,34 @@ const artists = [
 const statuses = ["not_hunted", "hunting", "candidates_found", "transferring", "complete"] as const;
 
 const seededRows = (): ReleaseRow[] =>
-  artists.map(([artist, title, year], index) =>
-    row({
+  artists.map(([artist, title, year], index) => {
+    const status = statuses[index % statuses.length] ?? "not_hunted";
+    const wanted = 3 + (index % 9);
+    // Enough of each state that the bar has something to say at every status: done, ready, moving, left to find.
+    const filed = status === "complete" ? wanted : status === "not_hunted" ? 0 : 1;
+    const downloading = status === "transferring" ? Math.min(2, wanted - filed) : 0;
+    // One candidates row is all green, so the Hunt page's all-green tab and its Download verb are in the audit.
+    const candidatesAllGreen = status === "candidates_found" && index % 5 === 2;
+    const found =
+      status === "candidates_found"
+        ? Math.max(0, wanted - filed - (candidatesAllGreen ? 0 : 2))
+        : status === "hunting"
+          ? Math.max(0, wanted - filed - 3)
+          : 0;
+    const remaining = Math.max(0, wanted - filed - downloading - found);
+    return row({
       id: index + 1,
       artist: String(artist),
       title: String(title),
       year: Number(year),
       scope: index === 9 ? "wantlist" : index === 11 ? "other" : "collection",
-      status: statuses[index % statuses.length] ?? "not_hunted",
-      hunting: index % statuses.length === 1,
-      wanted: 3 + (index % 9),
-      filed: index % statuses.length === 4 ? 3 + (index % 9) : 0,
-    }),
-  );
+      status,
+      hunting: status === "hunting" || status === "candidates_found",
+      wanted,
+      filed,
+      progress: { filed, found, downloading, remaining, unwanted: 2 },
+    });
+  });
 
 /**
  * The list as the app answers it: the same rows filtered by the scope the request asks for, so a page fixed to the
@@ -305,6 +320,7 @@ const releaseView = (id: number): ReleaseView => {
       hunting: true,
       wanted: 19,
       filed: 2,
+      progress: { filed: 2, found: 15, downloading: 1, remaining: 1, unwanted: 1 },
     }),
     genres: ["Electronic", "House"],
     styles: ["Deep House", "Techno"],
@@ -328,6 +344,7 @@ const releaseView = (id: number): ReleaseView => {
         peer: "vinyl-keeper",
         state: { kind: "in_progress", bytes: 12_000_000 },
         bytesPerSecond: 2_400_000,
+        expectedSize: 31_000_000,
       },
     ],
     primary: { kind: "download", label: `Download ${String(picks.length)}` },

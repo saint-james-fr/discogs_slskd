@@ -280,6 +280,11 @@ export type ActiveTransferDto = {
 	 *  stalled reports `null` rather than a stale speed.
 	 */
 	bytesPerSecond: number | null,
+	/**
+	 *  The file size the source reported when it was picked, when that source is still kept. The page draws a
+	 *  determinate bar from it; without it the bar is indeterminate.
+	 */
+	expectedSize: number | null,
 };
 
 export type ActivityDto = {
@@ -970,6 +975,8 @@ export type ReleaseRow = {
 	search: SearchActivityDto,
 	wanted: number,
 	filed: number,
+	/**  Where this release's tracks stand, for the list's progress bar. The buckets sum to the track count. */
+	progress: TrackProgressDto,
 };
 
 /**  One release's catalog thumb for maintenance list covers. */
@@ -1179,6 +1186,20 @@ export type TrackPickDto = {
 	verified: boolean,
 };
 
+/**
+ *  One release's tracks, split into the bar's buckets. `filed` and `found` are green (done, then ready),
+ *  `downloading` is moving, `remaining` needs a hunt, `unwanted` stays empty.
+ */
+export type TrackProgressDto = {
+	filed: number,
+	/**  A missing track with a kept source above the quality floor. */
+	found: number,
+	downloading: number,
+	/**  A missing track with only a below-floor source, or with no source at all. */
+	remaining: number,
+	unwanted: number,
+};
+
 export type TrackRow = {
 	position: string,
 	title: string,
@@ -1214,7 +1235,9 @@ export type TransferStateDto = { kind: "requested" } | { kind: "queued_at_peer";
 /**  Milliseconds since the Unix epoch. */
 queued_since: number | null; 
 /**  When this file moves to the next source if nothing changes (story 6.3). */
-moves_on_at: number | null } | { kind: "in_progress"; bytes: number };
+moves_on_at: number | null } | { kind: "in_progress"; 
+/**  Bytes moved so far. A number on the wire: the webview cannot carry a 64-bit integer. */
+bytes: number | null };
 
 /**  A file on disk with no track row and no missing track it names. */
 export type UntrackedDto = {

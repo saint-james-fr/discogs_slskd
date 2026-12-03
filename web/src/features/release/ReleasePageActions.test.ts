@@ -176,7 +176,13 @@ it("offers to cancel while a download runs, and only then", async () => {
   current = {
     ...view,
     activeTransfers: [
-      { position: "A2", peer: "vinyl-keeper", state: { kind: "requested" }, bytesPerSecond: null },
+      {
+        position: "A2",
+        peer: "vinyl-keeper",
+        state: { kind: "requested" },
+        bytesPerSecond: null,
+        expectedSize: null,
+      },
     ],
     primary: { kind: "cancel", label: "Cancel downloads" },
   };

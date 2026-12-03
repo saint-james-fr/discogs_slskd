@@ -87,12 +87,22 @@ variant opts into:
 - `density="compact"` — the library's Compact density: 36px row, smaller art, no meta line.
 
 The page sets the row's tracks. Collection uses
-`grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(9rem,14rem)_8rem]` on both its head and its rows; Maintenance
-uses `grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]`. An action cell still reserves its track
+`grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem]` on both its head and its rows; Hunt
+uses the same state column without an action; Maintenance uses
+`grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]`. An action cell still reserves its track
 (`min-w-[5rem]`) so a row without a verb does not shift its neighbours. Every release list uses the same hairline
 separators and the same hover/focus-revealed action; selection and state cells stay opt-in variants of the same row.
 Library and tracklist rows keep their verb out of the resting row (`reveal-action` / row focus) so a long list reads
 as records, not buttons; keyboard focus reveals it.
+
+The Library and Hunt state cell carries the release's `TrackBar`: a rail whose segments are the tracks that are
+filed, found above the floor, downloading, and still to find. It replaces the numeric copy (`0/10 tracks`,
+`3 tracks still missing`); the status label stays, so colour is never the only signal, and a release nobody hunts
+keeps the rail empty. Hovering the row (its status or its bar) opens a three-column legend — swatch, count, short
+name — for every category the release actually has, including the unticked remainder the rail leaves empty. An
+empty rail (never hunted, skipped, no tracklist) opens nothing.
+Transfers rows use `Progress` instead: a determinate bar beside the transfer line when the source's size is known,
+indeterminate while the file waits at the peer.
 
 ### Page frame
 
@@ -103,12 +113,14 @@ Every page is one frame, so a reader learns it once:
    page), and the page's actions on the trailing edge. The title and status stay the window's drag zone.
 2. **Toolbar**: the page's own search, filters, sort and view controls, directly under the header. The page owns the
    controls; there is no second page-specific header. A filter that is set stays visibly active (a select fills with
-   the accent-soft tone), so a narrowed list never looks unfiltered.
+   the accent-soft tone), so a narrowed list never looks unfiltered. Clear filters stays in place but is disabled when
+   nothing is narrowing the list.
 3. **Content**: an inset list, a grouped settings surface, or the page's canvas.
 
 The **rail** is a native source list: 248px, a Search field that opens the ⌘K palette, the active branch open and
-idle branches collapsible (a closed branch keeps a total count), and the app's foot links. Search is
-a visible place, not only a shortcut.
+idle branches collapsible (a closed branch keeps a total count), and the app's foot links. The brand, branch glyphs
+and foot glyphs share one left edge; branch labels, branch children and foot labels share the text edge after the
+glyph. Search is a visible place, not only a shortcut.
 
 The **bottom chrome** is a stack. The transfer strip is pinned to the window foot; the bulk selection bar floats
 above it, never through it, and the main column reserves that height so the last row stays reachable.
@@ -358,7 +370,9 @@ were moved up from the later list when the doc was approved.
 | `TextField`        | Single-line text input with label                                                                   | `modelValue`, `label`, `hideLabel`, `placeholder`, `type` (`text`·`search`·`password`), `size`, `error`                                                                                        | Native `<input>` with `<label>`; `error` sets `aria-invalid` and `aria-describedby`; focus halo                                                         | `input`, `.search-field`, `.field`                                                                     |
 | `EmptyState`       | What goes here and how to start                                                                     | `title`, `body`, optional `icon`, default slot for one action                                                                                                                                  | Centered; the page hides filters and toolbars while it shows                                                                                            | `.empty-state*`, `.empty`                                                                              |
 | `Skeleton`         | Placeholder while the first fetch is pending                                                        | `lines`, `shape` (`text`·`row`)                                                                                                                                                                | `aria-hidden`; the region it fills sets `aria-busy`                                                                                                     | `.page-skeleton`, `.skel-*`                                                                            |
-| `ListRow`          | The one release-shaped list row (Needs you, Handling, Hunt, Transfers, library scopes, Maintenance) | `to`, `thumbUrl`, `artist`, `title`, `meta`, `action`, `actionVariant`, `actionDisabled`, `stateHeadline`, `stateDetail`, `stateTone`, `compact`, `density`; slots `pick`, `cover`, `trailing` | A grid with a stretched record link; the page supplies `grid-cols-[…]`; `compact` drops the state cell; `density="compact"` is the library density      | `UiReleaseRow`, `LibraryRecordRow`, the Transfers and Library inline rows, `.release-grid`, `.release` |
+| `ListRow`          | The one release-shaped list row (Needs you, Handling, Hunt, Transfers, library scopes, Maintenance) | `to`, `thumbUrl`, `artist`, `title`, `meta`, `action`, `actionVariant`, `actionDisabled`, `stateHeadline`, `stateDetail`, `stateTone`, `compact`, `density`; slots `pick`, `cover`, `meta`, `state`, `trailing` | A grid with a stretched record link; the page supplies `grid-cols-[…]`; `compact` drops the state cell; `density="compact"` is the library density; the `state` slot replaces `stateDetail` (the track bar) | `UiReleaseRow`, `LibraryRecordRow`, the Transfers and Library inline rows, `.release-grid`, `.release` |
+| `Progress`         | Determinate and indeterminate progress for a long wait                                             | `label`, `detail`, `value`, `max`, `variant` (`default`·`bar`)                                                                                                                                  | `role="progressbar"` with `aria-valuenow`/`aria-valuemax` when the total is known; `bar` is the row shape (rail only), named by the text beside it | `progress.bar`, `.progress` |
+| `TrackBar`         | A release's tracks by where they stand: filed, found above the floor, downloading, still to find     | `segments` (`tone`, `value`), `total`, `label`, `legend` (`tone`, `value`, `label`)                                                                                                             | One `role="img"` with a sentence label; the rail carries the album's untracked remainder; hovering the row opens a three-column legend (swatch, count, short name), except on an empty rail; never wider than 200px | —                                                                                                      |
 | `PageHeader`       | Page eyebrow, title, live status, description and trailing actions                                  | `title`, `titleId` (for the page's `aria-labelledby`), `eyebrow`, `description`; slots `leading`, `status`, `actions`                                                                          | `h1`; the eyebrow, title, status and description are the window's drag zone (`data-tauri-drag-region`), the actions aren't                              | `.page-header`, `.page-title`                                                                          |
 | `Toolbar`          | A row of controls above a list                                                                      | `label`; slots default and `end`                                                                                                                                                               | `role="group"` named by `label`                                                                                                                         | `.library-toolbar`, `.filter-toolbar`, `.list-head`                                                    |
 | `NavItem`          | Rail destination with icon, label, count, shortcut                                                  | `label`, `icon`, `href`, `current`, `count`, `countTone`, `shortcut` (`Meta+1` form)                                                                                                           | A link with `aria-current="page"` and `aria-keyshortcuts` from `shortcut`; the visible glyphs (`⌘1`, from `shortcut.ts`) are hidden from screen readers | `.rail-dest`, `.menu-subnav a`                                                                         |
@@ -374,7 +388,6 @@ were moved up from the later list when the doc was approved.
 | ----------------- | ---------------------------------------- | ------------------ | --------------------------------------------------- |
 | `Sheet`           | Modal dialog on a scrim (`<dialog>`)     | M2 (resolution)    | `.modal-backdrop`, `.modal-sheet`, `.confirm-sheet` |
 | `Popover`, `Menu` | Anchored floating panel and action menu  | M2 (search editor) | `.search-editor-popover`, `.command-list`           |
-| `Progress`        | Determinate and indeterminate progress   | M3 (transfers)     | `progress.bar`                                      |
 | `Toast`           | Transient confirmation                   | M3                 | `ToastHost`                                         |
 | `SelectionBar`    | Floating bar for bulk actions            | M4                 | `.selection-bar`                                    |
 | `CommandPalette`  | ⌘K palette (composes `Sheet` and `Menu`) | M5                 | `CommandPalette`                                    |

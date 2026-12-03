@@ -150,7 +150,7 @@ pub(super) fn last_search_dto(search: LastSearch) -> LastSearchDto {
 
 #[expect(
     clippy::cast_precision_loss,
-    reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
+    reason = "milliseconds since 1970 and file sizes stay exact in an f64 at this scale"
 )]
 pub(super) fn active_transfer_dto(
     transfer: &ActiveTransfer,
@@ -161,6 +161,7 @@ pub(super) fn active_transfer_dto(
         peer: transfer.peer.0.clone(),
         bytes_per_second: speed
             .map(|speed| u32::try_from(speed.bytes_per_second).unwrap_or(u32::MAX)),
+        expected_size: transfer.expected_size.map(|size| size as f64),
         state: match &transfer.state {
             TransferState::Requested => TransferStateDto::Requested,
             TransferState::QueuedAtPeer { since } => {
@@ -173,7 +174,7 @@ pub(super) fn active_transfer_dto(
                 }
             }
             TransferState::InProgress { bytes } => TransferStateDto::InProgress {
-                bytes: u32::try_from(*bytes).unwrap_or(u32::MAX),
+                bytes: *bytes as f64,
             },
             TransferState::Completed | TransferState::Failed(_) => {
                 unreachable!("active_transfers excludes completed and failed rows")

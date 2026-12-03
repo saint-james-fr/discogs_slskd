@@ -39,8 +39,9 @@ import {
   sortParam,
   STATUSES,
 } from "./library-url";
-import { rowAction, rowMeta, rowState } from "./row-text";
+import { rowAction, rowState } from "./row-text";
 import SearchSplit from "./SearchSplit.vue";
+import TrackProgressBar from "./TrackProgressBar.vue";
 
 const props = defineProps<{
   /** The scope this page is. Each is its own destination, never a filter on one list: `library` is the Collection. */
@@ -51,7 +52,7 @@ const props = defineProps<{
  * The library's five tracks: pick, art, record, state, action. The page owns them; the shared row only supplies the
  * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
  */
-const ROW_GRID = "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(9rem,14rem)_8rem]";
+const ROW_GRID = "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem]";
 
 const route = useRoute();
 const router = useRouter();
@@ -429,6 +430,10 @@ const act = (release: Row) => {
   }
 };
 
+/** Hunt and Download are the row's verb; Unskip stays quiet. */
+const actionVariant = (release: Row) =>
+  release.status === "not_hunted" || release.status === "candidates_found" ? "primary" : "default";
+
 const title = computed(() => {
   switch (props.fixedScope) {
     case "collection":
@@ -444,9 +449,8 @@ const title = computed(() => {
   }
 });
 
-const libraryIsEmpty = computed(
-  () => page.value?.total === 0 && !isFiltered({ ...filters.value, scope: null }),
-);
+const filtersActive = computed(() => isFiltered({ ...filters.value, scope: null }));
+const libraryIsEmpty = computed(() => page.value?.total === 0 && !filtersActive.value);
 const emptyTitle = computed(() => {
   switch (props.fixedScope) {
     case "collection":
@@ -569,7 +573,7 @@ const emptyBody = computed(() => {
           :options="decadeOptions"
           :active="decade !== ''"
         />
-        <UiButton v-if="isFiltered(filters) && page.total > 0" size="sm" @click="clearFilters"
+        <UiButton v-if="page.total > 0" size="sm" :disabled="!filtersActive" @click="clearFilters"
           >Clear filters</UiButton
         >
       </UiFilterRow>
@@ -591,7 +595,7 @@ const emptyBody = computed(() => {
         title="No releases match"
         body="Nothing in the library fits every filter."
       >
-        <UiButton @click="clearFilters">Clear filters</UiButton>
+        <UiButton :disabled="!filtersActive" @click="clearFilters">Clear filters</UiButton>
       </UiEmptyState>
       <template v-else>
         <UiSelectionBar :count="selected.size" @clear="clearSelection">
@@ -639,12 +643,10 @@ const emptyBody = computed(() => {
               :thumb-url="release.thumbUrl"
               :artist="release.artist"
               :title="release.title"
-              :meta="rowMeta(release)"
               :state-headline="rowState(release).headline"
-              :state-detail="rowState(release).detail"
               :state-tone="rowState(release).tone"
               :action="rowAction(release)"
-              :action-variant="release.status === 'candidates_found' ? 'primary' : 'default'"
+              :action-variant="actionVariant(release)"
               :action-disabled="acting === release.id"
               :density="density"
               reveal-action
@@ -658,6 +660,14 @@ const emptyBody = computed(() => {
                   hide-label
                   @update:model-value="(on) => toggle(release.id, on === true)"
                 />
+              </template>
+              <template #state>
+                <TrackProgressBar :release="release" />
+                <span
+                  v-if="rowState(release).detail"
+                  class="state-detail block truncate text-callout text-fg-3"
+                  >{{ rowState(release).detail }}</span
+                >
               </template>
             </UiListRow>
           </li>

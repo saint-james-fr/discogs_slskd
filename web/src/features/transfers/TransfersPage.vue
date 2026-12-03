@@ -9,9 +9,10 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
-import { transferLine } from "@/shared/transfer-text";
+import { transferLine, transferProgress } from "@/shared/transfer-text";
 
 import {
   inTab,
@@ -130,10 +131,21 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           :thumb-url="line.row.thumbUrl"
           :artist="line.row.artist"
           :title="line.row.title"
-          :meta="transferLine(line.transfer)"
           reveal-action
           :class="rowGrid"
         >
+          <template #meta>
+            <span class="flex min-w-0 items-center gap-md">
+              <span class="min-w-0 truncate">{{ transferLine(line.transfer) }}</span>
+              <UiProgress
+                variant="bar"
+                class="w-[120px] shrink-0"
+                :label="`${line.transfer.position} from ${line.transfer.peer}`"
+                :value="transferProgress(line.transfer)?.value"
+                :max="transferProgress(line.transfer)?.max"
+              />
+            </span>
+          </template>
           <template #trailing>
             <UiButton
               size="sm"
