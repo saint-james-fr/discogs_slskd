@@ -15,7 +15,12 @@ const page = useMaintenancePage();
 
 <template>
   <section class="maintenance" role="region" aria-labelledby="maintenance-title">
-    <UiPageHeader title="Maintenance" title-id="maintenance-title">
+    <UiPageHeader
+      eyebrow="Library"
+      title="Maintenance"
+      title-id="maintenance-title"
+      description="Scan the filed library and fix what it finds."
+    >
       <template #actions>
         <UiButton
           :busy="page.maintenance.isFetching.value"

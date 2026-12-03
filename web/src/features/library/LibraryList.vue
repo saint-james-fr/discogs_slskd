@@ -17,7 +17,7 @@ import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
-import UiSummaryStrip from "@/shared/ui/UiSummaryStrip.vue";
+
 import { sortOptionsForFields } from "@/shared/release-sort";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
@@ -305,6 +305,14 @@ const summary = computed((): SummaryCell[] => {
   return cells;
 });
 
+/** The same answer as the old strip, in the page header: one line, no card, no second place to look. */
+const summaryLine = computed(() => {
+  const cells = summary.value;
+  return cells.length === 0
+    ? ""
+    : cells.map((cell) => `${cell.value.toLocaleString()} ${cell.label.toLowerCase()}`).join(" · ");
+});
+
 const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntSelected(ids) });
 const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
 const huntAllArmed = ref(false);
@@ -478,10 +486,12 @@ const emptyBody = computed(() => {
     :aria-labelledby="`${title.toLowerCase()}-title`"
     :aria-busy="releases.isPending.value || releases.isPlaceholderData.value"
   >
-    <UiPageHeader :title="title" :title-id="`${title.toLowerCase()}-title`"> </UiPageHeader>
-
-    <!-- One-row answer to "where am I" before any control: the reference app's summary strip. -->
-    <UiSummaryStrip v-if="page && !libraryIsEmpty" :cells="summary" />
+    <UiPageHeader
+      eyebrow="Library"
+      :title="title"
+      :title-id="`${title.toLowerCase()}-title`"
+      :description="libraryIsEmpty ? undefined : summaryLine"
+    />
 
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
@@ -616,6 +626,7 @@ const emptyBody = computed(() => {
               :action-variant="release.status === 'candidates_found' ? 'primary' : 'default'"
               :action-disabled="acting === release.id"
               :density="density"
+              reveal-action
               :class="ROW_GRID"
               @action="act(release)"
             >

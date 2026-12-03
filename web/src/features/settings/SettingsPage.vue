@@ -75,7 +75,12 @@ const onSignOut = () => {
 
 <template>
   <section class="settings-page" aria-labelledby="settings-title" :aria-busy="settings.isPending.value">
-    <UiPageHeader title="Settings" title-id="settings-title" />
+    <UiPageHeader
+      eyebrow="App"
+      title="Settings"
+      title-id="settings-title"
+      description="Connections, library, automation and recovery."
+    />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
     <UiEmptyState
       v-else-if="!view"
@@ -149,7 +154,7 @@ const onSignOut = () => {
 
 .layout {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 44rem);
+  grid-template-columns: 12rem minmax(0, 48rem);
   align-items: start;
   gap: var(--space-2xl);
 }

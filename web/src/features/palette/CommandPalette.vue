@@ -136,6 +136,9 @@ watch(rows, () => {
             @mouseenter="active = index"
             @click="pick(hit)"
           >
+            <span class="glyph" aria-hidden="true">
+              <UiIcon :name="hit.kind === 'release' ? 'album' : 'music'" size="sm" />
+            </span>
             <span class="kind">{{ hit.kind === "release" ? "Release" : "Track" }}</span>
             <span class="lines">
               <span class="line">{{ label(hit).line }}</span>
@@ -145,6 +148,11 @@ watch(rows, () => {
         </ul>
         <p v-else-if="hits.isPending.value" class="hint">Searching…</p>
         <p v-else class="hint">Nothing matches yet.</p>
+        <div class="footer" aria-hidden="true">
+          <span><UiKbd keys="↑↓" /> Navigate</span>
+          <span><UiKbd keys="↵" /> Open</span>
+          <span><UiKbd keys="esc" /> Close</span>
+        </div>
       </div>
     </div>
   </Teleport>
@@ -156,30 +164,35 @@ watch(rows, () => {
   inset: 0;
   z-index: var(--z-overlay);
   display: flex;
+  align-items: flex-start;
   justify-content: center;
-  padding-block-start: var(--space-3xl);
+  padding-block-start: var(--space-2xl);
   background: var(--color-scrim);
+  backdrop-filter: var(--blur-vibrancy);
 }
 
 .palette {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--space-xs);
-  width: min(34rem, 90vw);
-  max-height: 60vh;
-  padding: var(--space-md);
+  width: min(38rem, 92vw);
+  max-height: 70vh;
+  padding: var(--space-sm);
+  border: var(--border-hairline) solid var(--color-hairline-strong);
   border-radius: var(--radius-md);
-  background: var(--color-panel);
+  background: var(--color-vibrancy-bar);
   box-shadow: var(--shadow-overlay);
-  overflow: auto;
-  align-content: start;
+  backdrop-filter: var(--blur-vibrancy);
+  overflow: hidden;
 }
 
 .field {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+  min-height: var(--size-control-md);
   padding: var(--space-xs) var(--space-sm);
-  border-block-end: 1px solid var(--color-line);
+  border-block-end: var(--border-hairline) solid var(--color-line);
 }
 
 .field input {
@@ -188,7 +201,7 @@ watch(rows, () => {
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: var(--font-size-title-3);
+  font-size: var(--font-size-body);
   outline: none;
 }
 
@@ -203,26 +216,50 @@ watch(rows, () => {
   margin: 0;
   padding: 0;
   list-style: none;
+  overflow-y: auto;
 }
 
 .hits li {
   display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
+  grid-template-columns: 1.25rem 4.25rem minmax(0, 1fr);
   align-items: center;
   gap: var(--space-sm);
-  min-height: var(--size-row);
+  min-height: var(--size-row-compact);
   padding-inline: var(--space-sm);
+  border-inline-start: 2px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .hits li[data-active] {
+  border-inline-start-color: var(--color-accent);
   background: var(--color-hover);
+}
+
+.glyph {
+  display: inline-flex;
+  color: var(--color-fg-3);
 }
 
 .kind {
   font-size: var(--font-size-callout);
   color: var(--color-fg-3);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  padding: var(--space-xs) var(--space-sm) 0;
+  border-block-start: var(--border-hairline) solid var(--color-line);
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
 }
 
 .lines {

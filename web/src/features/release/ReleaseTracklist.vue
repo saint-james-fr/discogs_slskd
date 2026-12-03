@@ -427,6 +427,14 @@ h2 {
   display: flex;
   justify-content: flex-end;
   padding-inline-end: var(--space-xs);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+/* The button stays in the tab order; focusing it reveals the cell it lives in. */
+.rows li:hover .row-actions,
+.rows li:focus-within .row-actions {
+  opacity: 1;
 }
 
 /* The rows scroll inside their wrapper; the heading above them stays where the page put it. */

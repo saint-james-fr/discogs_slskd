@@ -841,7 +841,47 @@ mockCommands({
   }),
   downloadSuggestion: () => 1,
   downloadPicks: () => null,
-  paletteHits: () => [],
+  paletteHits: ({ text }) => {
+    const query = text.trim().toLowerCase();
+    if (query === "") {
+      return [];
+    }
+    const hits = [
+      {
+        kind: "release" as const,
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        status: "candidates_found",
+      },
+      {
+        kind: "track" as const,
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        position: "A2",
+        track: "Microscopic",
+      },
+      {
+        kind: "track" as const,
+        release: 2,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        position: "A7",
+        track: "Black Cat (Reprise)",
+      },
+      {
+        kind: "release" as const,
+        release: 5,
+        artist: "Theo Parrish",
+        title: "Ugly Edits Vol. 3",
+        status: "complete",
+      },
+    ];
+    return hits.filter((hit) =>
+      `${hit.artist} ${hit.title} ${hit.kind === "track" ? hit.track : ""}`.toLowerCase().includes(query),
+    );
+  },
   saveAutoScope: () => onboarded,
   savePreferences: ({ preferences }) => {
     auditSettings = { ...auditSettings, preferences };

@@ -210,6 +210,18 @@ const confirmClear = () => {
 };
 
 const busy = computed(() => jobs.isFetching.value);
+
+/**
+ * A job error is a sentence and often a raw request body. Keep the sentence; fold the payload so one long JSON
+ * blob cannot turn the queue into a wall of text.
+ */
+const reasonParts = (error: string): { summary: string; detail: string | undefined } => {
+  const marker = "Request body:";
+  const at = error.indexOf(marker);
+  return at === -1
+    ? { summary: error, detail: undefined }
+    : { summary: error.slice(0, at).trim(), detail: error.slice(at + marker.length).trim() };
+};
 </script>
 
 <template>
@@ -314,8 +326,11 @@ const busy = computed(() => jobs.isFetching.value);
           </div>
           <div v-if="group.lastError" class="reason" :data-severity="group.severity">
             <span class="reason-label">Latest reason</span>
-            <!-- The whole error, wrapped: a truncated reason is not a diagnostic. -->
-            <p class="reason-text" :title="group.lastError">{{ group.lastError }}</p>
+            <p class="reason-text" :title="group.lastError">{{ reasonParts(group.lastError).summary }}</p>
+            <details v-if="reasonParts(group.lastError).detail" class="reason-detail">
+              <summary>Request details</summary>
+              <pre class="reason-payload">{{ reasonParts(group.lastError).detail }}</pre>
+            </details>
           </div>
         </li>
       </ul>
@@ -533,6 +548,33 @@ a.job-release:hover {
   line-height: var(--line-height-callout);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.reason-detail {
+  font-size: var(--font-size-caption);
+  color: var(--color-fg-2);
+}
+
+.reason-detail summary {
+  width: fit-content;
+  color: var(--color-fg-2);
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+}
+
+.reason-payload {
+  max-height: 12rem;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-sm);
+  overflow: auto;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-panel-2);
+  color: var(--color-fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .more {

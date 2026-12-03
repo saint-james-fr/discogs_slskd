@@ -204,6 +204,24 @@ it("clears failed history only after confirmation", async () => {
   }
 });
 
+it("keeps the error sentence readable and folds the raw request body behind a detail", async () => {
+  mockApp({
+    getJobs: () =>
+      view([
+        group({
+          lastError:
+            'slskd refused: the Id field must be a positive integer. Request body: {"username":"vinyl-keeper","files":[]}',
+        }),
+      ]),
+  });
+  await renderApp("/settings?section=jobs");
+
+  const jobs = await screen.findByRole("list", { name: "Jobs" });
+  expect(within(jobs).getByText("slskd refused: the Id field must be a positive integer.")).toBeTruthy();
+  expect(within(jobs).getByText("Request details")).toBeTruthy();
+  expect(jobs.textContent).toContain('"username":"vinyl-keeper"');
+});
+
 it("calls an expected hunt outcome a warning, not an error", async () => {
   mockApp({
     getJobs: () =>

@@ -160,7 +160,12 @@ const error = computed(() => {
 
 <template>
   <section class="auto" aria-labelledby="auto-title" :aria-busy="auto.isPending.value">
-    <UiPageHeader title="Auto" title-id="auto-title" />
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Auto"
+      title-id="auto-title"
+      description="Hunt and download on a schedule, or keep both manual."
+    />
     <UiEmptyState
       v-if="auto.isError.value"
       icon="alert"
@@ -173,23 +178,21 @@ const error = computed(() => {
 
       <!-- The one action that changes everything comes first: the settings below describe what it will do. -->
       <section class="panel hero" :data-on="autoOn ? 'true' : 'false'" aria-label="Automation">
-        <button
-          type="button"
-          class="master"
-          role="switch"
-          :aria-checked="autoOn"
-          :aria-label="autoOn ? 'Turn automation off' : 'Turn automation on'"
-          :aria-busy="saveStage.isPending.value"
-          :disabled="saveStage.isPending.value"
-          @click="toggleAuto"
-        >
+        <div class="auto-status">
           <span class="master-copy">
             <span class="kicker">Automation</span>
             <span class="master-state">{{ autoOn ? "On" : "Off" }}</span>
             <span class="master-line">{{ stagesLine(view) }}</span>
           </span>
-          <span class="master-track" aria-hidden="true"><span class="master-knob" /></span>
-        </button>
+          <UiSwitch
+            hide-label
+            label="Automation"
+            :aria-label="autoOn ? 'Turn automation off' : 'Turn automation on'"
+            :model-value="autoOn"
+            :disabled="saveStage.isPending.value"
+            @update:model-value="toggleAuto"
+          />
+        </div>
         <p v-if="pauseLine" class="pause" role="status">
           <UiPill tone="warn">Paused</UiPill>
           <span>{{ pauseLine }}</span>
@@ -295,46 +298,19 @@ const error = computed(() => {
 .hero {
   gap: var(--space-md);
   padding: var(--space-lg) var(--space-xl);
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
+  transition: border-color var(--duration-fast) var(--ease-out);
 }
 
 .hero[data-on="true"] {
   border-color: var(--color-accent-line);
-  background-color: var(--color-accent-soft);
 }
 
-.master {
+/* One status row, a real macOS switch: the page is a setting, not a dashboard. */
+.auto-status {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-lg);
-  width: 100%;
-  margin: 0;
-  padding: var(--space-sm) var(--space-md);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    transform var(--duration-press) var(--ease-out);
-}
-
-.master:hover {
-  background-color: var(--color-hover);
-}
-
-.master:active {
-  transform: scale(0.995);
-}
-
-.master:disabled {
-  cursor: default;
-  opacity: var(--opacity-dimmed);
 }
 
 .master-copy {
@@ -354,46 +330,15 @@ const error = computed(() => {
 
 .master-state {
   color: var(--color-fg);
-  font-size: var(--font-size-title-1);
+  font-size: var(--font-size-title-2);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-1);
+  line-height: var(--line-height-title-2);
 }
 
 .master-line {
   color: var(--color-fg-2);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
-}
-
-.master-track {
-  position: relative;
-  flex-shrink: 0;
-  width: 96px;
-  height: 54px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-panel-3);
-  box-shadow: var(--shadow-inset);
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.hero[data-on="true"] .master-track {
-  background-color: var(--color-accent-fill);
-}
-
-.master-knob {
-  position: absolute;
-  inset-block-start: 5px;
-  inset-inline-start: 5px;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-knob);
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.hero[data-on="true"] .master-knob {
-  transform: translateX(42px);
 }
 
 .pause {

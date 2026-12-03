@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import type { IconName } from "./icons";
@@ -18,21 +18,37 @@ export type NavLeaf = {
   live?: boolean;
 };
 
-defineProps<{
-  label: string;
-  icon: IconName;
-  /** Every branch is open on first render: collapsing it is a choice, so the default is not to hide anything. */
-  leaves: readonly NavLeaf[];
-  /** A page inside this branch is open, including one that is not a leaf of it (a release is in the Library). */
-  current?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    label: string;
+    icon: IconName;
+    /** Every branch is open on first render unless the shell asks otherwise; collapsing is a choice. */
+    leaves: readonly NavLeaf[];
+    /** A page inside this branch is open, including one that is not a leaf of it (a release is in the Library). */
+    current?: boolean;
+    /** Start closed when the branch is not the page's own (the shell asks this for the long Needs you lane list). */
+    defaultOpen?: boolean;
+    /** Close when the page leaves the branch, so a lane list does not keep the rail tall on every other page. */
+    autoCollapse?: boolean;
+  }>(),
+  { defaultOpen: true, autoCollapse: false },
+);
 
-/**
- * Open state is the shell's, not the branch's: the rail rebuilds the branch on every route change, and a `ref` inside
- * the branch would spring back open each time. Remembered for the session, which is all a disclosure needs.
- */
-const open = ref(true);
-watch(open, () => undefined);
+/** The page's own branch opens; a branch the user opens itself stays open until they close it or leave it. */
+const open = ref(props.defaultOpen);
+watch(
+  () => props.current,
+  (current) => {
+    if (current) {
+      open.value = true;
+    } else if (props.autoCollapse) {
+      open.value = false;
+    }
+  },
+);
+
+/** A closed branch still says how much work is inside it. */
+const totalCount = computed(() => props.leaves.reduce((sum, leaf) => sum + (leaf.count ?? 0), 0));
 </script>
 
 <template>
@@ -46,6 +62,7 @@ watch(open, () => undefined);
     >
       <span class="glyph"><UiIcon :name="icon" /></span>
       <span class="label">{{ label }}</span>
+      <UiCount v-if="!open && totalCount > 0" :value="totalCount" />
       <UiIcon class="chevron" :name="open ? 'chevron-down' : 'chevron-right'" size="sm" />
     </button>
     <!-- Links, not a list: a nav's destinations are links, and list semantics here would put a second "list" on every

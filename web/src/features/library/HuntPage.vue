@@ -56,10 +56,12 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
 
 <template>
   <section class="hunts grid gap-lg" aria-labelledby="hunts-title" :aria-busy="releases.isPending.value">
-    <UiPageHeader title="Active hunts" title-id="hunts-title" />
-    <p class="note m-0 text-callout text-fg-3">
-      Releases the app is looking for now. Never hunted and Skipped releases stay in the Library.
-    </p>
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Active hunts"
+      title-id="hunts-title"
+      description="Releases the app is looking for now. Never hunted and Skipped releases stay in the Library."
+    />
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
     <UiEmptyState
       v-if="releases.isError.value"

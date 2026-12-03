@@ -51,7 +51,12 @@ const filteredEntries = computed(() => {
 
 <template>
   <section class="help" aria-labelledby="help-title">
-    <UiPageHeader title="Help & FAQ" title-id="help-title" />
+    <UiPageHeader
+      eyebrow="Support"
+      title="Help & FAQ"
+      title-id="help-title"
+      description="How darksoulseek works, and the answers to the questions it raises."
+    />
 
     <section class="story" aria-labelledby="workflow-title">
       <h2 id="workflow-title">How darksoulseek works</h2>
