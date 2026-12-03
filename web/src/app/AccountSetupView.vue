@@ -106,6 +106,7 @@ const submit = async () => {
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background: var(--color-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 h1 {

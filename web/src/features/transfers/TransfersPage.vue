@@ -107,7 +107,12 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
 
 <template>
   <section class="transfers grid gap-lg" aria-labelledby="transfers-title" :aria-busy="loading">
-    <UiPageHeader title="Transfers" title-id="transfers-title" />
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Transfers"
+      title-id="transfers-title"
+      description="What is moving, and what is waiting at a peer."
+    />
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
     <UiSkeleton v-if="loading" shape="text" :lines="4" />
     <UiEmptyState

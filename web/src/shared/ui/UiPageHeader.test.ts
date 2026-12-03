@@ -23,3 +23,13 @@ it("renders only the title when there is no status or action", () => {
   const header = screen.getByRole("heading", { name: "Hunt" }).closest("header");
   expect(header?.children).toHaveLength(1);
 });
+
+it("puts the section above the title and the live line below it, both in the drag zone", () => {
+  render(UiPageHeader, {
+    props: { title: "Collection", eyebrow: "Library", description: "10 records · 3 never hunted" },
+  });
+
+  expect(screen.getByText("Library")).toBeTruthy();
+  expect(screen.getByText("10 records · 3 never hunted")).toBeTruthy();
+  expect(screen.getByText("10 records · 3 never hunted").hasAttribute("data-tauri-drag-region")).toBe(true);
+});

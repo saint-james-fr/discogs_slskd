@@ -8,6 +8,8 @@ import { manualState } from "@/features/manual/manual-store";
 import { engineLight } from "./engine-light";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
+import UiKbd from "@/shared/ui/UiKbd.vue";
 import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 
@@ -170,6 +172,17 @@ onBeforeUnmount(() => {
       <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
         {{ devBadge.text }}
       </p>
+      <button
+        type="button"
+        class="rail-search"
+        aria-label="Search releases and tracks"
+        aria-keyshortcuts="Meta+K"
+        @click="paletteOpen = true"
+      >
+        <UiIcon name="search" size="sm" />
+        <span class="rail-search-label">Search</span>
+        <UiKbd keys="⌘K" />
+      </button>
       <UiNavBranch
         label="Library"
         icon="library"
@@ -187,7 +200,14 @@ onBeforeUnmount(() => {
         :leaves="hunt"
         :current="['manual-search', 'transfers', 'handling', 'auto'].includes(String(route.name))"
       />
-      <UiNavBranch label="Needs you" icon="alert" :leaves="needsYou" :current="route.name === 'needs-you'" />
+      <UiNavBranch
+        label="Needs you"
+        icon="alert"
+        :leaves="needsYou"
+        :current="route.name === 'needs-you'"
+        :default-open="route.name === 'needs-you'"
+        auto-collapse
+      />
       <div class="foot">
         <RouterLink
           v-for="link in FOOT"
@@ -290,6 +310,33 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+/* Search is a place in the rail, not a hidden shortcut: the same ⌘K palette, discoverable. */
+.rail-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: var(--size-control-md);
+  padding: 0 var(--space-md);
+  border: var(--border-hairline) solid var(--color-hairline-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-panel-2);
+  color: var(--color-fg-3);
+  font: inherit;
+  font-size: var(--font-size-callout);
+  text-align: start;
+}
+
+.rail-search:hover {
+  background-color: var(--color-panel-3);
+  color: var(--color-fg-2);
+}
+
+.rail-search-label {
+  flex: 1;
+  min-width: 0;
+}
+
 /* A dev run says which store and folders it is on; the live ones turn it orange. */
 .dev-badge {
   margin: 0;
@@ -369,6 +416,8 @@ onBeforeUnmount(() => {
   gap: var(--space-lg);
   min-width: 0;
   outline: none;
-  padding: 0 var(--space-2xl) var(--space-2xl);
+
+  /* Leave the fixed bottom chrome its own room: the last row must be reachable, not under the transport strip. */
+  padding: 0 var(--space-2xl) calc(var(--space-2xl) + 2 * var(--size-control-sm));
 }
 </style>

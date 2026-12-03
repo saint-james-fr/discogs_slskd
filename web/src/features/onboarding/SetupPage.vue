@@ -81,7 +81,12 @@ const done = () => {
 
 <template>
   <main class="setup" tabindex="-1" aria-labelledby="setup-title" :aria-busy="settings.isPending.value">
-    <UiPageHeader title="Set up darksoulseek" title-id="setup-title" />
+    <UiPageHeader
+      eyebrow="Welcome"
+      title="Set up darksoulseek"
+      title-id="setup-title"
+      description="Connect the folders and accounts the app needs. Everything can be changed later in Settings."
+    />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
     <UiEmptyState
       v-else-if="!settings.data.value"

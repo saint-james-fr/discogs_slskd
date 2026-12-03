@@ -49,7 +49,7 @@
   --size-cover-xl: 14rem;
   --size-row: 52px;
   --size-row-compact: 36px;
-  --size-rail: 272px;
+  --size-rail: 248px;
   --size-drag-zone: 50px;
 
   --border-hairline: 0.5px;
@@ -159,6 +159,7 @@
   --font-sans:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI Variable Text",
     "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, "Cascadia Mono", monospace;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;

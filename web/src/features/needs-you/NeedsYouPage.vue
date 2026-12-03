@@ -120,7 +120,12 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
     aria-labelledby="needs-you-title"
     :aria-busy="needsYou.isPending.value"
   >
-    <UiPageHeader :title="info?.label ?? 'Needs you'" title-id="needs-you-title" />
+    <UiPageHeader
+      eyebrow="Needs you"
+      :title="info?.label ?? 'Needs you'"
+      title-id="needs-you-title"
+      :description="info?.why"
+    />
     <UiSkeleton v-if="needsYou.isPending.value" shape="row" :lines="3" />
     <UiEmptyState
       v-else-if="needsYou.isError.value"
@@ -155,7 +160,6 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
       <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
 
       <p v-if="actError" role="alert">{{ actError }}</p>
-      <p class="lane-why m-0 text-callout text-fg-2">{{ info.why }}</p>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
       <!-- A filter that matches nothing is not an empty lane: say which, and offer the way back. -->
       <UiEmptyState

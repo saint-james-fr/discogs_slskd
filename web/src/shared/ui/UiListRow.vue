@@ -39,6 +39,8 @@ const props = defineProps<{
   stateTone?: "neutral" | "accent" | "ok" | "warn" | "bad" | "info";
   /** Maintenance rows: drop the state cell and let the cover be optional. */
   compact?: boolean;
+  /** Keep the action out of the resting row; hover or keyboard focus reveals it. */
+  revealAction?: boolean;
   /** How tall the row reads. Compact hides the meta line and shrinks the art with the row. */
   density?: "comfortable" | "compact";
 }>();
@@ -55,18 +57,21 @@ defineSlots<{
 const stateId = useId();
 
 const classes = computed(() => [
-  "list-row relative isolate grid items-center text-body",
+  "group list-row relative isolate grid items-center text-body",
   props.density === "compact" ? "min-h-(--size-row-compact) gap-sm py-0" : "min-h-(--size-row) gap-md py-xs",
   // Only a row that goes somewhere washes under the pointer; Maintenance rows act in place.
   props.to === undefined ? "" : "hover:bg-hover",
 ]);
 
 /** The action cell keeps its width when empty so rows with and without a verb do not shift. */
-const actClass = computed(() =>
+const actClass = computed(() => [
   props.compact
     ? "act relative z-10 flex items-center justify-end gap-xs"
     : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs",
-);
+  props.revealAction
+    ? "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+    : "",
+]);
 
 /** The dot in the state cell; the label beside it still says the state, so colour is never the only signal. */
 const dotTone = computed(() => {

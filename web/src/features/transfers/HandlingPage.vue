@@ -39,7 +39,12 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
     aria-labelledby="handling-title"
     :aria-busy="handling.isPending.value"
   >
-    <UiPageHeader title="Handling" title-id="handling-title">
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Handling"
+      title-id="handling-title"
+      description="Failures the app is still retrying on its own. Stop the wait here, or open the release."
+    >
       <template v-if="rows.length > 0" #status>
         {{ rows.length }} {{ rows.length === 1 ? "track" : "tracks" }} retrying
       </template>

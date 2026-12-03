@@ -26,7 +26,9 @@ const emit = defineEmits<{
 .selection-bar {
   position: fixed;
   z-index: var(--z-dock);
-  bottom: var(--space-lg);
+
+  /* Above the transfer strip, never through it. */
+  bottom: calc(var(--space-lg) + var(--size-control-sm));
   left: calc(var(--size-rail) + (100vw - var(--size-rail)) / 2);
   display: flex;
   flex-wrap: wrap;

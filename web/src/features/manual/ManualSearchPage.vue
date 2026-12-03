@@ -276,7 +276,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="manual" aria-labelledby="manual-title">
-    <UiPageHeader title="Manual search" title-id="manual-title">
+    <UiPageHeader
+      eyebrow="Hunt"
+      title="Manual search"
+      title-id="manual-title"
+      description="Search Soulseek by artist, release or track, then take a folder."
+    >
       <template #status>
         <UiButton v-if="hasSomething" variant="plain" size="sm" @click="clearAll">Clear</UiButton>
       </template>
@@ -360,6 +365,13 @@ onBeforeUnmount(() => {
 
     <UiProgress v-if="waitingForFirstResult" :detail="peersSoFar" />
     <p v-if="state.error" class="error" role="alert">{{ state.error }}</p>
+
+    <UiEmptyState
+      v-if="state.result === null && !state.searching"
+      icon="search"
+      title="Find a folder on Soulseek"
+      body="Search by artist and release, or add a track. Result folders stay here when you leave the page."
+    />
 
     <template v-if="state.result !== null">
       <p v-if="retriedQuery" class="note" role="status">

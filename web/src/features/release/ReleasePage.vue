@@ -574,23 +574,6 @@ const errors = computed(() =>
       </p>
       <p v-for="message in errors" :key="message" class="error" role="alert">{{ message }}</p>
 
-      <ReleaseMetrics
-        :filed="library.filed"
-        :wanted="library.wanted"
-        :source-subline="sourceSubline"
-        :sources="view.candidates.length"
-        :sources-teaser="sourcesLine"
-        :best-quality="bestQuality"
-        :last-when="lastWhen"
-        :last-what="lastWhat"
-        :hunting="hunting"
-        :hunt-busy="huntTileBusy"
-        :skipped="skipped"
-        @open-sources="openReleaseSources"
-        @hunt="hunt.mutate()"
-        @stop-hunt="stopHunt.mutate()"
-      />
-
       <div v-if="picking" class="repick" aria-labelledby="repick-title">
         <h2 id="repick-title">
           {{ view.discogsUrl ? "Not the release you meant?" : "Enrich with Discogs" }}
@@ -644,29 +627,53 @@ const errors = computed(() =>
         <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
       </div>
 
-      <ReleaseTracklist
-        :view="view"
-        :downloading-track="downloadingTrack"
-        @download="downloadPick"
-        @take-anyway="takeAnyway"
-        @open-sources="openTrackSources"
-      />
+      <div class="release-body">
+        <div class="release-main">
+          <ReleaseTracklist
+            :view="view"
+            :downloading-track="downloadingTrack"
+            @download="downloadPick"
+            @take-anyway="takeAnyway"
+            @open-sources="openTrackSources"
+          />
 
-      <ReleaseArtworkPanel
-        v-if="showArtworkPanel"
-        :release-id="releaseId"
-        :scan="artwork.data.value"
-        :loading="artwork.isPending.value && artwork.data.value === undefined"
-        :refetching="artwork.isFetching.value && artwork.data.value !== undefined"
-        :error="artworkError"
-        :discogs-cover-url="view.coverUrl ?? view.release.thumbUrl ?? undefined"
-      />
+          <ReleaseArtworkPanel
+            v-if="showArtworkPanel"
+            :release-id="releaseId"
+            :scan="artwork.data.value"
+            :loading="artwork.isPending.value && artwork.data.value === undefined"
+            :refetching="artwork.isFetching.value && artwork.data.value !== undefined"
+            :error="artworkError"
+            :discogs-cover-url="view.coverUrl ?? view.release.thumbUrl ?? undefined"
+          />
+        </div>
 
-      <HistorySection
-        v-if="view.timeline.length > 0 || view.failures.length > 0"
-        :timeline="view.timeline"
-        :failures="view.failures"
-      />
+        <aside class="release-side" aria-label="Where this release stands">
+          <ReleaseMetrics
+            layout="column"
+            :filed="library.filed"
+            :wanted="library.wanted"
+            :source-subline="sourceSubline"
+            :sources="view.candidates.length"
+            :sources-teaser="sourcesLine"
+            :best-quality="bestQuality"
+            :last-when="lastWhen"
+            :last-what="lastWhat"
+            :hunting="hunting"
+            :hunt-busy="huntTileBusy"
+            :skipped="skipped"
+            @open-sources="openReleaseSources"
+            @hunt="hunt.mutate()"
+            @stop-hunt="stopHunt.mutate()"
+          />
+
+          <HistorySection
+            v-if="view.timeline.length > 0 || view.failures.length > 0"
+            :timeline="view.timeline"
+            :failures="view.failures"
+          />
+        </aside>
+      </div>
 
       <!-- Keyed by release: the pane's exclusions and overrides are working state for one release, and a route
            change keeps this component alive, so unkeyed they would follow the user to the next release's A2. -->
@@ -687,6 +694,32 @@ const errors = computed(() =>
 .release {
   display: grid;
   gap: var(--space-xl);
+}
+
+/* The record and its tracklist are the work; the side rail holds the status and the history beside them, so a reader
+   does not scroll past the tracklist to find out whether the release is covered. */
+.release-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: var(--space-xl);
+}
+
+.release-main,
+.release-side {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-xl);
+}
+
+.release-side {
+  gap: var(--space-lg);
+}
+
+@media (width <= 1120px) {
+  .release-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The page's status lines sit under the hero, inside its rhythm rather than floating over the page. */

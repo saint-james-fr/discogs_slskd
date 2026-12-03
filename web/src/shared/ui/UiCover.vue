@@ -57,7 +57,7 @@ const sizeClass = computed(() => {
 
 <template>
   <span
-    class="cover block shrink-0 overflow-hidden rounded-sm bg-panel-2"
+    class="cover block shrink-0 overflow-hidden rounded-sm bg-panel-3"
     :data-size="size"
     :class="sizeClass"
   >
