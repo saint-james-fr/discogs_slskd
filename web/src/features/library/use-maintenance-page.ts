@@ -15,7 +15,15 @@ import {
   type ReportFileDto,
   type ScopeDto,
 } from "@/shared/ipc";
-import type { SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import {
+  maintenanceOp,
+  maintenanceOpDetail,
+  maintenanceOpLabel,
+  maintenanceOpRunning,
+  markMaintenanceOpRunning,
+  resetMaintenanceOp,
+} from "./maintenance-op-store";
+import type { SummaryCell } from "@/shared/ui/summary-cell";
 import {
   maintenanceClassLabel,
   maintenanceClassTone,
@@ -108,15 +116,25 @@ export const useMaintenancePage = () => {
     (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
   );
 
+  const startScan = () => {
+    markMaintenanceOpRunning("scan");
+    void maintenance.refetch().finally(() => {
+      // Unit tests and quiet cancels never get a progress event — clear a stuck "running" overlay.
+      if (maintenanceOp.current?.op === "scan" && maintenanceOp.current.status === "running") {
+        resetMaintenanceOp();
+      }
+    });
+  };
+
   const refresh = () => {
-    void maintenance.refetch();
+    startScan();
   };
 
   const scanAll = () => {
     scope.value = null;
     const lane = maintenanceLaneQuery(route.query) ?? "names";
     void router.replace({ name: "library-maintenance", query: queryForMaintenanceLane(lane, null) });
-    void maintenance.refetch();
+    startScan();
   };
 
   const hydrateFromDisk = async () => {
@@ -147,7 +165,7 @@ export const useMaintenancePage = () => {
 
   onMounted(() => {
     if (scope.value !== null) {
-      void maintenance.refetch();
+      startScan();
     }
   });
 
@@ -299,10 +317,18 @@ export const useMaintenancePage = () => {
   const openMaintenanceReport = async (format: "md" | "json") => {
     reportOpenError.value = undefined;
     const session = scanResult.value;
-    if (session === undefined) {
+    if (session?.reportPath && session.jsonPath) {
+      reportOpenError.value = await openMaintenanceReportFile(format, session);
       return;
     }
-    reportOpenError.value = await openMaintenanceReportFile(format, session);
+    const latest = maintenanceReports.value[0];
+    if (latest === undefined) {
+      return;
+    }
+    reportOpenError.value = await openMaintenanceReportFile(format, {
+      reportPath: latest.markdown,
+      jsonPath: latest.json,
+    });
   };
 
   const summaryCells = computed((): SummaryCell[] => {
@@ -315,8 +341,9 @@ export const useMaintenancePage = () => {
       issueCount: issueCount.value,
       scanResult: scanResult.value,
       scope: scope.value,
-      openReport: () => {
-        void openMaintenanceReport("md");
+      reportCount: maintenanceReports.value.length,
+      openReport: (format) => {
+        void openMaintenanceReport(format);
       },
     });
   });
@@ -507,7 +534,28 @@ export const useMaintenancePage = () => {
   const applySettled = ref(false);
   const applyNote = ref<string>();
 
-  const patchPlanRemaining = (tagged: number, deleted: number, cleared: number) => {
+  const applyProgress = computed(() =>
+    maintenanceOp.current?.op === "apply" ? maintenanceOp.current : null,
+  );
+  const scanProgress = computed(() => (maintenanceOp.current?.op === "scan" ? maintenanceOp.current : null));
+  const applyProgressLabel = computed(() =>
+    applyProgress.value !== null ? maintenanceOpLabel.value : "Applying bulk plan",
+  );
+  const applyProgressDetail = computed(() =>
+    applyProgress.value !== null ? maintenanceOpDetail.value : undefined,
+  );
+  const scanProgressLabel = computed(() =>
+    scanProgress.value !== null
+      ? maintenanceOpLabel.value
+      : view.value
+        ? "Scanning again"
+        : "Scanning the library",
+  );
+  const scanProgressDetail = computed(() =>
+    scanProgress.value !== null ? maintenanceOpDetail.value : "Tags, folders, and bulk plan",
+  );
+
+  const patchPlanRemaining = (tagPlanDone: number, deleted: number, cleared: number) => {
     const key = ["library-maintenance", scope.value] as const;
     const current = queryClient.getQueryData<MaintenanceDto>(key);
     if (current === undefined) {
@@ -515,7 +563,7 @@ export const useMaintenancePage = () => {
     }
     queryClient.setQueryData(key, {
       ...current,
-      tagChanges: Math.max(0, current.tagChanges - tagged),
+      tagChanges: Math.max(0, current.tagChanges - tagPlanDone),
       deletions: Math.max(0, current.deletions - deleted),
     });
     if (cleared > 0) {
@@ -528,8 +576,8 @@ export const useMaintenancePage = () => {
         }
       }
     }
-    if (tagged > 0) {
-      let left = tagged;
+    if (tagPlanDone > 0) {
+      let left = tagPlanDone;
       for (const row of rows.value.filter((r) => maintenanceRowIsTag(r))) {
         if (left === 0) {
           break;
@@ -541,20 +589,30 @@ export const useMaintenancePage = () => {
   };
 
   const apply = useMutation({
-    mutationFn: (jsonPath: string) =>
-      commands.applyLibraryMaintenance(jsonPath, {
+    mutationFn: (jsonPath: string) => {
+      markMaintenanceOpRunning("apply");
+      return commands.applyLibraryMaintenance(jsonPath, {
         retag: applyRetag.value,
         deleteCopies: applyDelete.value,
         clearStaleRefs: applyClearStale.value,
-      } satisfies MaintenanceApplyOptions),
+      } satisfies MaintenanceApplyOptions);
+    },
     onSuccess: (data) => {
       const tagged = applyRetag.value ? data.tagged : 0;
       const deleted = applyDelete.value ? data.deleted : 0;
       const cleared = applyClearStale.value ? data.cleared : 0;
-      patchPlanRemaining(tagged, deleted, cleared);
+      // Retag walks the saved plan. Writes can be 0 when paths are already correct or missing —
+      // those items are still done once the pass finishes (same as clear-stale emptying the lane).
+      const plannedTags = scanResult.value?.tagChanges ?? 0;
+      const tagPlanDone = applyRetag.value && !data.canceled ? plannedTags : applyRetag.value ? tagged : 0;
+      patchPlanRemaining(tagPlanDone, deleted, cleared);
       applySettled.value = true;
       const bits = [
-        tagged > 0 ? `retagged ${String(tagged)}` : null,
+        applyRetag.value && tagPlanDone > 0
+          ? tagged > 0
+            ? `retagged ${String(tagged)}`
+            : `finished retag plan (${String(tagPlanDone)}, nothing left to write)`
+          : null,
         deleted > 0 ? `deleted ${String(deleted)}` : null,
         cleared > 0 ? `cleared ${String(cleared)} broken references` : null,
       ].filter((part) => part !== null);
@@ -574,8 +632,15 @@ export const useMaintenancePage = () => {
     },
     onSettled: () => {
       applyStopping.value = false;
+      if (maintenanceOp.current?.op === "apply" && maintenanceOp.current.status === "running") {
+        resetMaintenanceOp();
+      }
     },
   });
+
+  const applyInFlight = computed(
+    () => apply.isPending.value || (maintenanceOpRunning.value && applyProgress.value !== null),
+  );
 
   const stopApply = () => {
     applyStopping.value = true;
@@ -926,6 +991,13 @@ export const useMaintenancePage = () => {
     stopApply,
     applyLabel,
     applySettled,
+    applyProgress,
+    applyProgressLabel,
+    applyProgressDetail,
+    applyInFlight,
+    scanProgress,
+    scanProgressLabel,
+    scanProgressDetail,
     canApplySelected,
     isRowSettling,
     auditRowKey,

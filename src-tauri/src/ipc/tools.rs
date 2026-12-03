@@ -2,21 +2,55 @@
 
 use dss_api::tools::MaintenanceApplyOptions;
 use dss_api::tools::{
-    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto, TracklistCheckDto,
+    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto,
+    MaintenanceProgress as ProgressPayload, TracklistCheckDto,
 };
-use tauri::State;
+use serde::Serialize;
+use specta::Type;
+use tauri::{AppHandle, State};
+use tauri_specta::Event as _;
 
 use super::CommandError;
 use crate::ipc::Api;
+
+/// Scan or bulk-apply ticks for the Maintenance determinate progress bar.
+#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct MaintenanceProgress {
+    pub op: String,
+    pub phase: String,
+    pub done: u32,
+    pub total: u32,
+    pub status: String,
+}
+
+impl From<ProgressPayload> for MaintenanceProgress {
+    fn from(progress: ProgressPayload) -> Self {
+        Self {
+            op: progress.op,
+            phase: progress.phase,
+            done: progress.done,
+            total: progress.total,
+            status: progress.status,
+        }
+    }
+}
 
 /// One maintenance scan: health findings and bulk plan, one saved report.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub(super) async fn library_maintenance(
     api: State<'_, Api>,
+    handle: AppHandle,
     release: Option<u32>,
 ) -> Result<MaintenanceDto, CommandError> {
-    dss_api::tools::library_maintenance(&api, release).await
+    dss_api::tools::library_maintenance(&api, release, move |progress| {
+        let event = MaintenanceProgress::from(progress);
+        if let Err(failure) = event.emit(&handle) {
+            tracing::warn!(%failure, "could not send maintenance scan progress to the webview");
+        }
+    })
+    .await
 }
 
 /// Hydrates a maintenance session from a saved report (newest on disk when the path is omitted).
@@ -34,10 +68,17 @@ pub(super) async fn load_library_maintenance(
 #[specta::specta]
 pub(super) async fn apply_library_maintenance(
     api: State<'_, Api>,
+    handle: AppHandle,
     json_path: String,
     options: MaintenanceApplyOptions,
 ) -> Result<EnrichReportDto, CommandError> {
-    dss_api::tools::apply_library_maintenance(&api, json_path, options).await
+    dss_api::tools::apply_library_maintenance(&api, json_path, options, move |progress| {
+        let event = MaintenanceProgress::from(progress);
+        if let Err(failure) = event.emit(&handle) {
+            tracing::warn!(%failure, "could not send maintenance apply progress to the webview");
+        }
+    })
+    .await
 }
 
 /// Renames a filed track's file to its title and repoints the store.

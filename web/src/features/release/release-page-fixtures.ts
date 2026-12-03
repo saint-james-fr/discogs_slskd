@@ -289,10 +289,17 @@ export const trackCells = (tracklist: HTMLElement) =>
 
 /**
  * A button on the page, by name. Scoped to the main column: the rail's branch heads are buttons too, and "Hunt" is one
- * of them.
+ * of them. Tracklist row actions (per-track Hunt) are excluded so hero/metrics verbs stay unambiguous.
  */
-export const releaseButton = (name: string) =>
-  within(screen.getByRole("main")).queryByRole("button", { name });
+export const releaseButton = (name: string) => {
+  const main = screen.getByRole("main");
+  const tracklist = within(main).queryByRole("list", { name: "Tracklist" });
+  return (
+    within(main)
+      .queryAllByRole("button", { name })
+      .find((button) => tracklist === null || !tracklist.contains(button)) ?? null
+  );
+};
 
 export const otherView: ReleaseView = {
   ...view,

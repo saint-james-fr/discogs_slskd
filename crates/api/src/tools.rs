@@ -23,8 +23,8 @@ use crate::{Api, CommandError};
 use domain::DiscogsId;
 
 pub use crate::library_maintenance::{
-    MaintenanceApplyOptions, MaintenanceDto, apply_library_maintenance, library_maintenance,
-    load_library_maintenance,
+    MaintenanceApplyOptions, MaintenanceApplyProgress, MaintenanceDto, MaintenanceProgress,
+    apply_library_maintenance, library_maintenance, load_library_maintenance,
 };
 
 /// One filed copy inside a duplicate group.
@@ -67,10 +67,7 @@ pub(crate) fn health_dto(
         duplicate_groups,
         orphan_folders,
     ): HealthScanParts,
-    tracks: &[FiledTrack],
 ) -> HealthDto {
-    let by_file: HashMap<domain::FileId, &FiledTrack> =
-        tracks.iter().map(|track| (track.file, track)).collect();
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
     HealthDto {
         summary: HealthSummaryDto {
@@ -135,20 +132,18 @@ pub(crate) fn health_dto(
         duplicates: duplicate_groups
             .into_iter()
             .map(|group| {
-                let copy_paths = group
-                    .files
+                let copy_paths: Vec<DuplicateCopyDto> = group
+                    .copies
                     .iter()
-                    .filter_map(|file| {
-                        by_file.get(file).map(|track| DuplicateCopyDto {
-                            position: track.position.clone(),
-                            path: track.path.to_string_lossy().into_owned(),
-                        })
+                    .map(|copy| DuplicateCopyDto {
+                        position: copy.position.clone(),
+                        path: copy.path.to_string_lossy().into_owned(),
                     })
                     .collect();
                 DuplicateDto {
                     title: group.title,
                     release: u32::try_from(group.release.0).unwrap_or(u32::MAX),
-                    copies: u32::try_from(group.files.len()).unwrap_or(u32::MAX),
+                    copies: u32::try_from(copy_paths.len()).unwrap_or(u32::MAX),
                     credited_variant: group.credited_variant,
                     copy_paths,
                 }

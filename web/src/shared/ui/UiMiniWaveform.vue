@@ -90,7 +90,6 @@ watch(
 .bar {
   flex: 1 1 0;
   min-width: var(--border-hairline);
-  max-width: var(--space-2xs);
   border-radius: var(--border-hairline);
   background: var(--color-accent-line);
 }

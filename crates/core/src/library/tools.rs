@@ -167,16 +167,31 @@ pub fn plan_for(track: &FiledTrack, folder: &Path) -> Plan {
     }
 }
 
+/// One filed copy inside a duplicate group (path is the identity — `FileId` may collide after a legacy import).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateCopy {
+    pub file: FileId,
+    pub position: String,
+    pub path: PathBuf,
+}
+
 /// One duplicate group: files that are the same track, by the key the library uses to recognise one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Duplicates {
     /// The track and the files holding it; more than one means a copy is redundant.
     pub title: String,
     pub release: ReleaseId,
-    pub files: Vec<FileId>,
+    pub copies: Vec<DuplicateCopy>,
     /// A credited variant is the weaker claim: two spellings of one title, paired only because their lengths agree.
     /// A plain copy is the same key twice, which the filing gate already calls one track.
     pub credited_variant: bool,
+}
+
+impl Duplicates {
+    #[must_use]
+    pub fn files(&self) -> Vec<FileId> {
+        self.copies.iter().map(|copy| copy.file).collect()
+    }
 }
 
 /// Files a release holds twice for one track, in two passes over the same folder.
@@ -204,69 +219,93 @@ pub fn duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
 const SAME_PERFORMANCE_SECS: f64 = 5.0;
 
 fn exact_duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
-    let mut by_key: BTreeMap<(ReleaseId, String), Vec<FileId>> = BTreeMap::new();
-    let mut titles: BTreeMap<(ReleaseId, String), String> = BTreeMap::new();
+    let mut by_key: BTreeMap<(ReleaseId, String), Vec<&FiledTrack>> = BTreeMap::new();
     for track in tracks {
-        let key = stem_of(track);
         by_key
-            .entry((track.release, key.clone()))
+            .entry((track.release, stem_of(track)))
             .or_default()
-            .push(track.file);
-        titles
-            .entry((track.release, key))
-            .or_insert_with(|| track.title.clone());
+            .push(track);
     }
     by_key
         .into_iter()
-        .filter(|(_, files)| files.len() > 1)
-        .map(|(key, files)| Duplicates {
-            title: titles.get(&key).cloned().unwrap_or_default(),
-            release: key.0,
-            files,
-            credited_variant: false,
+        .filter_map(|((release, _), group)| {
+            // Path is identity: a legacy import can leave every row on `filed_file_id = 0`.
+            let mut seen_paths = std::collections::HashSet::new();
+            let mut title = String::new();
+            let copies: Vec<DuplicateCopy> = group
+                .into_iter()
+                .filter(|track| seen_paths.insert(track.path.as_path()))
+                .map(|track| {
+                    if title.is_empty() {
+                        title.clone_from(&track.title);
+                    }
+                    DuplicateCopy {
+                        file: track.file,
+                        position: track.position.clone(),
+                        path: track.path.clone(),
+                    }
+                })
+                .collect();
+            (copies.len() > 1).then_some(Duplicates {
+                title,
+                release,
+                copies,
+                credited_variant: false,
+            })
         })
         .collect()
 }
 
 /// The second pass: one file per (release, stem) that pass one left alone, paired with another by credited title.
 fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Duplicates> {
-    let paired: std::collections::HashSet<FileId> = taken
+    let paired: std::collections::HashSet<PathBuf> = taken
         .iter()
-        .flat_map(|group| group.files.iter().copied())
+        .flat_map(|group| group.copies.iter().map(|copy| copy.path.clone()))
         .collect();
     let loose: Vec<(&FiledTrack, String)> = tracks
         .iter()
-        .filter(|track| !paired.contains(&track.file))
+        .filter(|track| !paired.contains(&track.path))
         .map(|track| (track, stem_of(track)))
         .collect();
 
     let mut used = std::collections::HashSet::new();
     let mut groups = Vec::new();
     for (track, key) in &loose {
-        if used.contains(&track.file) {
+        if used.contains(&track.path) {
             continue;
         }
         let Some((other, other_key)) = loose.iter().find(|(other, other_key)| {
             other.release == track.release
-                && other.file != track.file
-                && !used.contains(&other.file)
+                && other.path != track.path
+                && !used.contains(&other.path)
                 && is_credited_variant(other_key, key)
                 && same_performance(track, other)
         }) else {
             continue;
         };
-        used.insert(track.file);
-        used.insert(other.file);
+        used.insert(track.path.clone());
+        used.insert(other.path.clone());
         // The plainer name is the one to keep, so it comes first, and it names the group.
         let (kept, extra) = if key.len() <= other_key.len() {
-            (track, other)
+            (*track, *other)
         } else {
-            (other, track)
+            (*other, *track)
         };
         groups.push(Duplicates {
             title: kept.title.clone(),
             release: track.release,
-            files: vec![kept.file, extra.file],
+            copies: vec![
+                DuplicateCopy {
+                    file: kept.file,
+                    position: kept.position.clone(),
+                    path: kept.path.clone(),
+                },
+                DuplicateCopy {
+                    file: extra.file,
+                    position: extra.position.clone(),
+                    path: extra.path.clone(),
+                },
+            ],
             credited_variant: true,
         });
     }
@@ -744,6 +783,21 @@ pub struct Applied {
     pub failed: Vec<String>,
 }
 
+/// Live counts while [`apply_all`] walks files — for a determinate progress bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyPhase {
+    Retag,
+    Delete,
+}
+
+/// One tick of an apply pass: `done`/`total` are within the current [`ApplyPhase`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApplyProgress {
+    pub phase: ApplyPhase,
+    pub done: u32,
+    pub total: u32,
+}
+
 /// One worker's result for one file, so the concurrent tag loop can be summed after every thread has joined.
 /// The size a later pass compares against to know the file is untouched since this app last wrote it.
 fn size_of(path: &Path) -> Option<i64> {
@@ -779,8 +833,14 @@ pub fn apply_all<S: std::hash::BuildHasher>(
     candidates: &[CopyCandidate],
     listed: &std::collections::HashSet<PathBuf, S>,
     canceled: Option<&std::sync::atomic::AtomicBool>,
+    on_progress: Option<&(dyn Fn(ApplyProgress) + Sync)>,
 ) -> Applied {
     let mut applied = Applied::default();
+    let report = |phase: ApplyPhase, done: u32, total: u32| {
+        if let Some(on_progress) = on_progress {
+            on_progress(ApplyProgress { phase, done, total });
+        }
+    };
 
     // Tags are written concurrently: each one is a read-modify-write on a network share, and doing them one at a time
     // reached two folders in an hour. Each worker owns a slice of the plan list and reports what it wrote, so the
@@ -789,10 +849,13 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         Vec::new()
     } else {
         let next = std::sync::atomic::AtomicUsize::new(0);
+        let finished = std::sync::atomic::AtomicUsize::new(0);
+        let tag_total = u32::try_from(plans.len()).unwrap_or(u32::MAX);
         std::thread::scope(|scope| {
             let mut handles = Vec::new();
             for _ in 0..crate::library::report::FILE_CONCURRENCY.min(plans.len()) {
                 let next = &next;
+                let finished = &finished;
                 handles.push(scope.spawn(move || {
                     let mut mine: Vec<TagOutcome> = Vec::new();
                     loop {
@@ -825,27 +888,34 @@ pub fn apply_all<S: std::hash::BuildHasher>(
                                 )
                                 .is_none()
                             });
-                        if already_correct {
+                        let outcome = if already_correct {
                             let size = size_of(&track.path);
-                            mine.push(TagOutcome::Unchanged {
+                            TagOutcome::Unchanged {
                                 path: track.path.clone(),
                                 size,
-                            });
-                            continue;
-                        }
-                        match tagger.apply(&track.path, &patch) {
-                            Ok(()) => {
-                                let size = size_of(&track.path);
-                                mine.push(TagOutcome::Wrote {
-                                    path: track.path.clone(),
-                                    size,
-                                });
                             }
-                            Err(error) => mine.push(TagOutcome::Failed(format!(
-                                "tag {}: {error}",
-                                track.path.display()
-                            ))),
-                        }
+                        } else {
+                            match tagger.apply(&track.path, &patch) {
+                                Ok(()) => {
+                                    let size = size_of(&track.path);
+                                    TagOutcome::Wrote {
+                                        path: track.path.clone(),
+                                        size,
+                                    }
+                                }
+                                Err(error) => TagOutcome::Failed(format!(
+                                    "tag {}: {error}",
+                                    track.path.display()
+                                )),
+                            }
+                        };
+                        mine.push(outcome);
+                        let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        report(
+                            ApplyPhase::Retag,
+                            u32::try_from(done).unwrap_or(u32::MAX),
+                            tag_total,
+                        );
                     }
                     mine
                 }));
@@ -881,7 +951,8 @@ pub fn apply_all<S: std::hash::BuildHasher>(
         return applied;
     }
 
-    for candidate in candidates {
+    let delete_total = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
+    for (index, candidate) in candidates.iter().enumerate() {
         if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
             applied.canceled = true;
             return applied;
@@ -891,6 +962,11 @@ pub fn apply_all<S: std::hash::BuildHasher>(
                 "refused to delete {}: the report does not list it",
                 candidate.path.display()
             ));
+            report(
+                ApplyPhase::Delete,
+                u32::try_from(index + 1).unwrap_or(u32::MAX),
+                delete_total,
+            );
             continue;
         }
         match fs.remove_file(&candidate.path) {
@@ -902,6 +978,11 @@ pub fn apply_all<S: std::hash::BuildHasher>(
                 .failed
                 .push(format!("delete {}: {error}", candidate.path.display())),
         }
+        report(
+            ApplyPhase::Delete,
+            u32::try_from(index + 1).unwrap_or(u32::MAX),
+            delete_total,
+        );
     }
 
     applied
