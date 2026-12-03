@@ -19,10 +19,16 @@ import { bridgeNotices } from "@/app/notices";
 import { createQueryClient } from "@/app/queries";
 import { createAppRouter } from "@/app/router";
 import { onboarded, page, row } from "@/app/testing";
-import type { CandidateDto, ReleaseRow, ReleaseView, SettingsDto, TrackRow } from "@/shared/ipc";
+import type {
+  CandidateDto,
+  MaintenanceDto,
+  ReleaseRow,
+  ReleaseView,
+  SettingsDto,
+  TrackRow,
+} from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 import "./shared/ui/tokens.css";
-import "./shared/ui/base.css";
 
 /**
  * A collection with enough shape to judge a screen by: several artists and years, three statuses, a wantlist row, and
@@ -354,6 +360,139 @@ let auditSettings: SettingsDto = {
   preferences: { ...onboarded.preferences, qualityFloor: "flac" },
 };
 
+/**
+ * One complete maintenance scan, so the audit can judge every lane — the shared row's compact variant, its pick slot,
+ * and the page-owned column grids — without a daemon or a real library.
+ */
+const maintenanceView: MaintenanceDto = {
+  health: {
+    summary: {
+      filed: 40,
+      agree: 34,
+      nameWrong: 2,
+      titleWrong: 1,
+      tagWrong: 1,
+      noTitleTag: 0,
+      disagree: 0,
+      missingFile: 1,
+      unreadable: 1,
+    },
+    rows: [
+      {
+        release: 1,
+        artist: "Broadcast",
+        album: "Tender Buttons",
+        position: "A1",
+        stored: "Paper Girl",
+        tagTitle: "Paper Girl",
+        tagTrack: "A1",
+        file: "01 Paper Girl.flac",
+        path: "/music/library/Broadcast/Tender Buttons/01 Paper Girl.flac",
+        class: "name_wrong",
+      },
+      {
+        release: 1,
+        artist: "Broadcast",
+        album: "Tender Buttons",
+        position: "A2",
+        stored: "Black Cat",
+        tagTitle: "Black Cat (Reprise)",
+        tagTrack: "A2",
+        file: "02 Black Cat.flac",
+        path: "/music/library/Broadcast/Tender Buttons/02 Black Cat.flac",
+        class: "tag_wrong",
+      },
+      {
+        release: 2,
+        artist: "Stereolab",
+        album: "Dots and Loops",
+        position: "B1",
+        stored: "Rainbo Conversation",
+        tagTitle: "Rainbo Conversation",
+        tagTrack: "B1",
+        file: "07 Rainbo Conversation.flac",
+        path: "/music/library/Stereolab/Dots and Loops/07 Rainbo Conversation.flac",
+        class: "title_wrong",
+      },
+      {
+        release: 2,
+        artist: "Stereolab",
+        album: "Dots and Loops",
+        position: "B2",
+        stored: "Refractions in the Plastic Pulse",
+        tagTitle: null,
+        tagTrack: null,
+        file: "08 Refractions in the Plastic Pulse.flac",
+        path: "/music/library/Stereolab/Dots and Loops/08 Refractions in the Plastic Pulse.flac",
+        class: "missing_file",
+      },
+      {
+        release: 3,
+        artist: "Burial",
+        album: "Untrue",
+        position: "A1",
+        stored: "Archangel",
+        tagTitle: "Archangel",
+        tagTrack: "A1",
+        file: "01 Archangel.flac",
+        path: "/music/library/Burial/Untrue/01 Archangel.flac",
+        class: "unreadable",
+      },
+    ],
+    missingOnDisk: [
+      {
+        release: 3,
+        position: "A2",
+        title: "Near Dark",
+        path: "/music/library/Burial/Untrue/02 Near Dark.flac",
+      },
+    ],
+    untracked: [
+      {
+        release: 2,
+        folder: "/music/library/Stereolab/Dots and Loops",
+        path: "/music/library/Stereolab/Dots and Loops/09 Outtake.flac",
+      },
+    ],
+    extraCopies: [
+      {
+        release: 2,
+        folder: "/music/library/Stereolab/Dots and Loops",
+        indexed: 8,
+        onDisk: 10,
+        untracked: 2,
+        untrackedPaths: ["/music/library/Stereolab/Dots and Loops/09 Outtake.flac"],
+      },
+    ],
+    duplicates: [
+      {
+        release: 3,
+        title: "Etched Headplate",
+        copies: 2,
+        creditedVariant: false,
+        copyPaths: [
+          { position: "B1", path: "/music/library/Burial/Untrue/07 Etched Headplate.flac" },
+          { position: "B1", path: "/music/library/Burial/Untrue/07 Etched Headplate (1).flac" },
+        ],
+      },
+    ],
+    orphanFolders: [
+      {
+        folder: "/music/library/Unfiled/Broadcast - Tender Buttons [rip]",
+        paths: ["/music/library/Unfiled/Broadcast - Tender Buttons [rip]/01.flac"],
+      },
+    ],
+    deleteLogPath: "/tmp/library-deletes.tsv",
+    renameLogPath: "/tmp/library-renames.tsv",
+    thumbs: [],
+  },
+  tagChanges: 2,
+  deletions: 1,
+  reportPath: "/tmp/maintenance.md",
+  jsonPath: "/tmp/maintenance.json",
+  canceled: false,
+};
+
 mockCommands({
   getSettings: () => auditSettings,
   getEngineStatus: () => ({
@@ -427,6 +566,39 @@ mockCommands({
   listLibraryReports: () => [],
   clearLibraryReports: () => 0,
   saveReportCopy: () => "",
+  readLibraryReport: () => "# Library report\n",
+  readLibraryPathLog: () => "at\tpath\n",
+  loadLibraryMaintenance: () => maintenanceView,
+  libraryMaintenance: () => maintenanceView,
+  applyLibraryMaintenance: () => ({
+    releases: 0,
+    tagChanges: 0,
+    deletions: 0,
+    reportPath: "/tmp/maintenance.md",
+    jsonPath: "/tmp/maintenance.json",
+    tagged: 0,
+    deleted: 0,
+    cleared: 0,
+    canceled: false,
+    failed: [],
+  }),
+  renameTrack: () => "",
+  writeTrackTags: () => null,
+  clearStaleFiled: () => null,
+  fileLocalFile: () => null,
+  deleteUntracked: () => null,
+  adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
+  dropDuplicateCopy: () => null,
+  checkTracklist: () => ({
+    stored: 8,
+    discogs: 8,
+    positionsMatch: true,
+    titlesMatch: true,
+    onlyInStore: [],
+    onlyOnDiscogs: [],
+  }),
+  refreshTracklist: () => null,
+  getLegacyStatus: () => ({ found: false, releases: 0, files: 0, hasEnv: false }),
   renameTracks: () => ({ done: [], failed: [], logError: null }),
   fileTracks: () => ({ done: [], failed: [], logError: null }),
   saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),

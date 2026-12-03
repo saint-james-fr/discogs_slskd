@@ -22,7 +22,9 @@ No daemon, no login:
 cd web && yarn dev
 ```
 
-→ `http://127.0.0.1:5273/audit.html#/<route>` (`web/audit.html` + `src/audit.ts`).
+→ `http://127.0.0.1:5273/audit.html#/<route>` (`web/audit.html` + `src/audit.ts`). The list routes used most:
+`#/library`, `#/needs-you`, `#/transfers`, `#/handling`, `#/hunts`. Maintenance is seeded too: open
+`#/library/maintenance?lane=names` and click **Scan the library** once, then move between lanes.
 
 ## 3. Dev web + daemon
 

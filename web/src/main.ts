@@ -10,8 +10,8 @@ import { bridgeNotices } from "./app/notices";
 import { registerPwa } from "./app/pwa";
 import { createQueryClient } from "./app/queries";
 import { createAppRouter } from "./app/router";
+// The design system's one CSS entry: Tailwind theme + utilities, then base.css in the base layer.
 import "./shared/ui/tokens.css";
-import "./shared/ui/base.css";
 
 const mountGuest = (view: Component, props: Record<string, unknown>) => {
   createApp({ render: () => h(view, props) }).mount("#app");

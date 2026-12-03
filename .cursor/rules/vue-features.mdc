@@ -12,6 +12,6 @@ alwaysApply: false
 - Only `shared/ipc` talks to Tauri; nothing imports the generated bindings directly.
 - Cache invalidation lives in one module (`notice → query keys`), typed exhaustively over `Notice["kind"]`.
 - No polling (`setInterval` is banned): the backend sends notices.
-- Styling: tokens and primitives from `shared/ui` only; feature CSS is layout only. Details in the
-  `design-tokens` rule and `docs/design-system.md`.
+- Styling: the Tailwind theme and primitives from `shared/ui`; features use theme utilities for layout and set
+  page-owned column grids. Details in the `design-tokens` rule and `docs/design-system.md`.
 - `type` not `interface`, no `enum`, exhaustive switches.

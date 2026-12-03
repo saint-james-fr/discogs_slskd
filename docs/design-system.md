@@ -1,7 +1,8 @@
 # Design system
 
 macOS-native utility: 13px body text, quiet chrome, accent only on actionable controls. **Tokens** hold every raw
-value; **primitives** in `web/src/shared/ui/` own paint; features only lay them out.
+value and become Tailwind's theme; **primitives** in `web/src/shared/ui/` choose their utility set from props;
+features use the same utilities for layout only.
 
 Before changing a screen: read the matching feature under `web/src/features/` and this document — match spacing,
 row height, and what is visible at rest. A cheaper-looking screen is a regression.
@@ -10,31 +11,85 @@ This document and `web/src/shared/ui/` are the reference.
 
 ## Rules
 
-- **Raw values live in one file.** `web/src/shared/ui/tokens.css` is the only place a color, font, spacing,
-  radius, shadow, border or stroke width, opacity, z-index or timing is written as a literal. Stylelint fails
-  anything else (`just check`), shorthands included. Layout dimensions (`width`, `height`, `inset`, grid tracks)
-  stay open: they belong to the layout that sets them.
+- **The theme is the design system.** `web/src/shared/ui/tokens.css` is the only place a color, font, spacing,
+  radius, shadow, border or stroke width, opacity, z-index or timing is written as a literal. `@theme` maps those
+  tokens to Tailwind utilities, and the stock Tailwind namespaces are cleared first: `bg-red-500`, `p-4` and the
+  stock shadows do not exist here. Stylelint still fails a literal in CSS; a feature also may not use an arbitrary
+  colour, type or spacing value (`bg-[#…]`, `text-[13px]`, `p-[10px]`). Arbitrary values are for layout only:
+  `grid-cols-[…]`, `min-w-[5rem]`. Layout dimensions (`width`, `height`, `inset`, grid tracks) belong to the layout
+  that sets them.
 - **Every `var(--…)` resolves.** `tokens.test.ts` fails a file that references a token `tokens.css` doesn't
-  declare. Today's app has ten such dangling references (`--type-title-sm`, `--radius-md`, `--danger-text`, …);
-  the five without a fallback silently do nothing. The same test fails a component that declares a custom
-  property under a token's name, and a token nothing references.
-- **Primitives own their CSS.** A feature component composes primitives and writes layout only: `display`,
-  `grid-*`, `gap`, `padding`, widths. If a feature needs a new look, that's a new primitive or a new variant.
+  declare. It also fails a component that declares a custom property under a token's name, and a token nothing
+  references — by `var()`, by a utility built from it, or by the token a theme alias renames.
+- **Primitives own their look.** A primitive in `shared/ui` chooses its utilities from its props/variants; the
+  `data-variant` / `data-size` / `data-tone` attributes stay on the DOM for tests and behaviour. A feature composes
+  primitives and writes layout only: `display`, `grid-*`, `gap-*`, padding, widths. A new look is a new primitive or
+  a new variant, not a feature-local restyle. **Column widths are page layout**: a list page sets its own
+  `grid-cols-[…]`; the shared row never bakes in a page's tracks.
 - **Element defaults live in `base.css`.** Box sizing, page font and colors, headings, links, the focus ring and
-  reduced motion. Nothing else is global: no utility classes, no shared stylesheets.
+  reduced motion. It is imported in Tailwind's `base` layer, so a utility on an element still wins. There is no other
+  global stylesheet.
 - **Both appearances are designed.** Every color that differs between appearances is a `light-dark()` pair; the
-  few that don't (`--color-on-accent`, `--color-knob`) are one value. Dark surfaces sit further apart than
-  light ones and status colors are brighter, rather than inverted.
+  few that don't (`--color-on-accent`, `--color-knob`) are one value. Dark surfaces sit further apart than light ones
+  and status colors are brighter, rather than inverted. Do not add `dark:` utilities: `light-dark()` is the one
+  dual-appearance switch.
+- **Tailwind is the vehicle, not a new palette.** Map the tokens below; do not invent a colour, radius or spacing
+  step because a utility name is convenient.
 
 ### Adding a token
 
-Add it to `tokens.css` and to the table below in the same commit, with its use. A token that exists for one
-component belongs in that component as a local custom property, not here.
+Add the raw value to `tokens.css` and to the table below in the same commit, with its use. `:root` holds values with
+no Tailwind namespace (type sizes, spacing steps, row/size dimensions, durations); `@theme` holds values that map to
+utilities. A token that exists for one component belongs in that component as a local custom property, not here.
+When a token maps to a utility, add the theme key too, so `tokens.test.ts` can see it used.
 
 Rows marked † are designed but not yet in `tokens.css`: they arrive with the first component that uses them,
 since an unused token fails the test above. The app shell (M1) brought chrome, the opaque line, the rail width and `--space-2xl`; vibrancy and
 `--color-line-strong` wait for a translucent rail; sheets, popovers and menus (M2) bring the scrim, `--radius-lg`, the larger shadows,
 the blur, the layers and the drawer motion; transfers (M3) bring `--font-mono`.
+
+## Tailwind theme
+
+`tokens.css` is the one CSS entry: it imports Tailwind's theme and utility layers, imports `base.css` into the base
+layer, then declares the tokens. `@theme static` is the design system's utility API, and it still emits the CSS
+variables, so `var(--color-panel)` and `bg-panel` are the same value.
+
+| Token family | Theme namespace | Utilities |
+|---|---|---|
+| `--color-*` | `--color-*` | `bg-panel`, `text-fg-2`, `border-hairline`, `divide-line` |
+| `--space-*` | `--spacing-*` (aliases) | `p-md`, `px-sm`, `gap-lg` |
+| `--font-size-*`, `--line-height-*` | `--text-*` + `--text-*--line-height` | `text-title-2`, `text-body`, `text-callout` |
+| `--font-weight-*` | `--font-weight-*` | `font-medium`, `font-semibold` |
+| `--radius-*` | `--radius-*` | `rounded-sm`, `rounded-pill` |
+| `--shadow-*` | `--shadow-*` | `shadow-sm`, `shadow-inset` |
+| `--ease-*` | `--ease-*` | `ease-out` |
+| `--size-*`, `--duration-*`, `--opacity-*`, `--scale-press`, `--z-*` | no namespace | `min-h-(--size-row)`, `size-(--size-control-sm)`, `duration-(--duration-fast)`, `opacity-(--opacity-dimmed)`, `scale-(--scale-press)` |
+
+Layout values stay open in utilities: `grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)]` and `min-w-[5rem]` are
+layout, set by the page that lays out. Colour, type, spacing, radius, shadow, opacity, z-index and timing always come
+from the theme. `--spacing-0` is the one explicit zero step, so `p-0`, `m-0` and `min-h-0` still resolve after the
+numeric spacing scale is cleared.
+
+### List row family
+
+Every release-shaped list uses `UiListRow` (`ListRow`): Needs you, Handling, Hunt, Transfers, Collection, Wantlist,
+Other and Maintenance. The row owns the grammar — `pick` · `cover` · record · `state` · `act` — and the cells a
+variant opts into:
+
+- `to` — the record is a stretched link, so the whole row opens the release without nesting the checkbox or the
+  action inside the anchor.
+- `pick` slot — the selection checkbox (library and audit lanes).
+- `cover` — `thumbUrl` (`null` keeps the placeholder, `undefined` omits the cell); the `cover` slot overrides content.
+- `stateHeadline` / `stateDetail` / `stateTone` — the status cell: a dot in its tone plus a label (colour is never the
+  only signal).
+- `action` / `actionVariant` / `actionDisabled`, or the `trailing` slot — one primary action, or a page's own controls.
+- `compact` — the Maintenance shape: no state cell, and the cover/pick cells are the page's choice.
+- `density="compact"` — the library's Compact density: 36px row, smaller art, no meta line.
+
+The page sets the row's tracks. Collection uses
+`grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(9rem,14rem)_8rem]` on both its head and its rows; Maintenance
+uses `grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]`. An action cell still reserves its track
+(`min-w-[5rem]`) so a row without a verb does not shift its neighbours.
 
 ## Tokens
 
@@ -232,15 +287,19 @@ dark surfaces. Today's shadows use the same black in both modes.
 | `--duration-fast` | 150ms | Hover, color changes |
 | `--duration-normal` † | 220ms | Appearing, expanding, sliding |
 | `--duration-pulse` | 1400ms | One skeleton pulse |
+| `--scale-press` | 0.97 | Press feedback; utilities write `active:scale-(--scale-press)` |
 
 `prefers-reduced-motion` collapses every transition and animation to an instant (`base.css`), so primitives don't
 each handle it.
 
 ## Primitives
 
-Each primitive is a component in `web/src/shared/ui/` that owns its CSS and has a component test for its
-props, states and roles. Variants are props, never classes a caller adds; the component exposes them as
-`data-*` attributes (`data-variant`, `data-size`, `data-tone`), which its CSS and its tests both use.
+Each primitive is a component in `web/src/shared/ui/` that owns its look (theme utilities, not a caller's classes)
+and has a component test for its props, states and roles. Variants are props, never classes a caller adds; the
+component exposes them as `data-*` attributes (`data-variant`, `data-size`, `data-tone`), which its tests and callers'
+selectors use. The component chooses the utility set from the prop, so two variants cannot fight over one property.
+`Button`, `Cover`, `Checkbox` and `ListRow` are on the theme; primitives not yet touched keep their scoped CSS until
+their own pass. Do not add a second styling path to a component you are already changing.
 Primitives use native elements (`<button>`, `<input>`, `<dialog>`) so keyboard and screen-reader behavior comes
 for free. A primitive wrapping a native control sends `class` and `style` to its root and every other attribute
 to the control (`useSplitAttrs` in `split-attrs.ts`), so `name`, `autocomplete` or `aria-*` reach the `<input>`. Component names take the `Ui` prefix (`UiButton.vue`), as Vue's style guide asks of base components;
@@ -262,7 +321,7 @@ were moved up from the later list when the doc was approved.
 | `TextField` | Single-line text input with label | `modelValue`, `label`, `hideLabel`, `placeholder`, `type` (`text`·`search`·`password`), `size`, `error` | Native `<input>` with `<label>`; `error` sets `aria-invalid` and `aria-describedby`; focus halo | `input`, `.search-field`, `.field` |
 | `EmptyState` | What goes here and how to start | `title`, `body`, optional `icon`, default slot for one action | Centered; the page hides filters and toolbars while it shows | `.empty-state*`, `.empty` |
 | `Skeleton` | Placeholder while the first fetch is pending | `lines`, `shape` (`text`·`row`) | `aria-hidden`; the region it fills sets `aria-busy` | `.page-skeleton`, `.skel-*` |
-| `ListRow` | A selectable row: leading slot, title and subtitle, trailing slot, optional details | `title`, `subtitle`, `selected`, `expandable`, `expanded`, `compact`; emits `select`, `toggle` | The title is a button with `aria-current` when selected; the disclosure has `aria-expanded` and `aria-controls` | `.release-grid`, `.release` |
+| `ListRow` | The one release-shaped list row (Needs you, Handling, Hunt, Transfers, library scopes, Maintenance) | `to`, `thumbUrl`, `artist`, `title`, `meta`, `action`, `actionVariant`, `actionDisabled`, `stateHeadline`, `stateDetail`, `stateTone`, `compact`, `density`; slots `pick`, `cover`, `trailing` | A grid with a stretched record link; the page supplies `grid-cols-[…]`; `compact` drops the state cell; `density="compact"` is the library density | `UiReleaseRow`, `LibraryRecordRow`, the Transfers and Library inline rows, `.release-grid`, `.release` |
 | `PageHeader` | Page title, live status, trailing actions | `title`, `titleId` (for the page's `aria-labelledby`); slots `status`, `actions` | `h1`; the header, title and status are the window's drag zone (`data-tauri-drag-region`), the actions aren't | `.page-header`, `.page-title` |
 | `Toolbar` | A row of controls above a list | `label`; slots default and `end` | `role="group"` named by `label` | `.library-toolbar`, `.filter-toolbar`, `.list-head` |
 | `NavItem` | Rail destination with icon, label, count, shortcut | `label`, `icon`, `href`, `current`, `count`, `countTone`, `shortcut` (`Meta+1` form) | A link with `aria-current="page"` and `aria-keyshortcuts` from `shortcut`; the visible glyphs (`⌘1`, from `shortcut.ts`) are hidden from screen readers | `.rail-dest`, `.menu-subnav a` |
@@ -290,13 +349,14 @@ page.
 
 | Today | Becomes |
 |---|---|
-| `tokens.css` | `tokens.css` (renamed tokens, one `light-dark()` per color, no aliases) |
+| `tokens.css` | `tokens.css` (the token tables + the `@theme` mapping; one `light-dark()` per color) |
 | `macos-native.css` `:root` (hairlines, surfaces, vibrancy, shadows) | `tokens.css` |
-| `styles.css` element rules (body, headings, focus, reduced motion) | `base.css` |
-| `styles.css` buttons, pills, counts, chips, empty state, skeleton, progress, inputs | The primitives above |
+| `styles.css` element rules (body, headings, focus, reduced motion) | `base.css`, imported into Tailwind's `base` layer |
+| `styles.css` buttons, pills, counts, chips, empty state, skeleton, progress, inputs | The primitives above, on theme utilities |
 | `macos-native.css` segments, search field, page header, selection bar, modal | `SegmentedControl`, `TextField`, `PageHeader`, `SelectionBar`, `Sheet` |
 | `shell.css` rail, nav, counts | `NavItem` + the app shell's layout |
-| `release-row.css` | `ListRow` + the library feature's column layout |
+| `release-row.css` | `UiListRow` + the library feature's `grid-cols-[…]` |
+| `library-record-row.css` | `UiListRow`'s `compact`/`pick`/`state` variants + the library and Maintenance column grids |
 | `library.css`, `settings.css` | The library and settings features (layout only) |
 | `responsive.css` | Dropped. One desktop layout, with the rail collapsing under a width breakpoint in the shell |
 | `drag-drop.css` | The feature that accepts drops (M5) |

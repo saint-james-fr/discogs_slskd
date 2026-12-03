@@ -1,9 +1,91 @@
-/* The only file with raw design values. Every token is documented in docs/design-system.md;
-   add a token there and here together, when the first component uses it. Colors that differ between
-   appearances are `light-dark(light, dark)` pairs. */
+/* The design system in one file: every raw value, and the Tailwind theme built from it.
+   Every token is documented in docs/design-system.md; add a token there and here together, when the first
+   component uses it. `@theme` is the only place a token becomes a utility class; `:root` holds the values
+   Tailwind has no namespace for (type sizes, spacing steps, row/size dimensions, motion durations). Colors that
+   differ between appearances are `light-dark(light, dark)` pairs. */
+
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./base.css" layer(base);
 
 :root {
   color-scheme: light dark;
+
+  /* Type: Apple's macOS scale. Body is 13px. The theme below turns these into `text-*` utilities. */
+  --font-size-title-1: 22px;
+  --font-size-title-2: 17px;
+  --font-size-title-3: 15px;
+  --font-size-body: 13px;
+  --font-size-callout: 12px;
+  --font-size-caption: 11px;
+  --line-height-title-1: 28px;
+  --line-height-title-2: 22px;
+  --line-height-title-3: 20px;
+  --line-height-body: 18px;
+  --line-height-callout: 16px;
+  --line-height-caption: 14px;
+
+  /* Spacing: a 4px grid with the 2px and 6px steps macOS controls use. The theme below turns these into
+     `p-*`, `gap-*` and the rest of Tailwind's spacing scale. */
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+
+  /* Sizes of things, not gaps between them. Utilities reach these as `size-(--size-x)` / `min-h-(--size-row)`. */
+  --size-control-sm: 24px;
+  --size-control-md: 28px;
+  --size-control-pad-x: 10px;
+  --size-icon-sm: 12px;
+  --size-icon-md: 14px;
+  --size-icon-lg: 16px;
+  --size-cover-lg: 72px;
+  --size-cover-xl: 14rem;
+  --size-row: 52px;
+  --size-row-compact: 36px;
+  --size-rail: 272px;
+  --size-drag-zone: 50px;
+
+  --border-hairline: 0.5px;
+  --stroke-icon: 1.75;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --opacity-dimmed: 0.5;
+
+  /* The press feedback every control shares; `active:scale-(--scale-press)` in the primitives. */
+  --scale-press: 0.97;
+
+  /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
+  --blur-vibrancy: blur(20px) saturate(1.4);
+
+  /* Layers, low to high: the window foot sits over page content but under the ⌘K palette. */
+  --z-dock: 10;
+  --z-overlay: 50;
+
+  /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
+  --duration-press: 100ms;
+  --duration-fast: 150ms;
+  --duration-pulse: 1400ms;
+}
+
+/* The theme is the utility API. Default namespaces are cleared first so only design-system values exist:
+   no `bg-red-500`, no `p-4`, no Tailwind shadow or radius that skipped the token tables. */
+@theme static {
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --font-weight-*: initial;
+  --tracking-*: initial;
+  --spacing-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-*: initial;
 
   /* Surfaces, back to front. Dark levels sit further apart than light ones on purpose. */
   --color-bg: light-dark(#f5f5f7, #1c1c1e);
@@ -67,22 +149,16 @@
   --color-focus-halo: color-mix(in srgb, var(--color-accent) 28%, transparent);
   --color-invalid-halo: color-mix(in srgb, var(--color-bad) 28%, transparent);
 
-  /* Type: Apple's macOS scale. Body is 13px. */
+  /* A dialog floating over the page, and the dimming behind it (the ⌘K palette). */
+  --color-scrim: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 46%));
+
+  /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
+  --color-vibrancy-bar: light-dark(rgb(255 255 255 / 72%), rgb(44 44 46 / 72%));
+
+  /* Type. `--text-*` is Tailwind's font-size namespace; each carries its line height as `--text-*--line-height`. */
   --font-sans:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI Variable Text",
     "Segoe UI", sans-serif;
-  --font-size-title-1: 22px;
-  --font-size-title-2: 17px;
-  --font-size-title-3: 15px;
-  --font-size-body: 13px;
-  --font-size-callout: 12px;
-  --font-size-caption: 11px;
-  --line-height-title-1: 28px;
-  --line-height-title-2: 22px;
-  --line-height-title-3: 20px;
-  --line-height-body: 18px;
-  --line-height-callout: 16px;
-  --line-height-caption: 14px;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -91,35 +167,30 @@
   /* Small caps labels (the rail's branch heads, a settings divider) need a touch of tracking to stay legible. */
   --tracking-caps: 0.02em;
 
-  /* Spacing: a 4px grid with the 2px and 6px steps macOS controls use. */
-  --space-2xs: 2px;
-  --space-xs: 4px;
-  --space-sm: 6px;
-  --space-md: 8px;
-  --space-lg: 12px;
-  --space-xl: 16px;
-  --space-2xl: 24px;
-  --space-3xl: 32px;
+  --text-title-1: var(--font-size-title-1);
+  --text-title-1--line-height: var(--line-height-title-1);
+  --text-title-2: var(--font-size-title-2);
+  --text-title-2--line-height: var(--line-height-title-2);
+  --text-title-3: var(--font-size-title-3);
+  --text-title-3--line-height: var(--line-height-title-3);
+  --text-body: var(--font-size-body);
+  --text-body--line-height: var(--line-height-body);
+  --text-callout: var(--font-size-callout);
+  --text-callout--line-height: var(--line-height-callout);
+  --text-caption: var(--font-size-caption);
+  --text-caption--line-height: var(--line-height-caption);
 
-  /* Sizes of things, not gaps between them. */
-  --size-control-sm: 24px;
-  --size-control-md: 28px;
-  --size-control-pad-x: 10px;
-  --size-icon-sm: 12px;
-  --size-icon-md: 14px;
-  --size-icon-lg: 16px;
-  --size-cover-lg: 72px;
-  --size-cover-xl: 14rem;
-  --size-row: 52px;
-  --size-row-compact: 36px;
-  --size-rail: 272px;
-  --size-drag-zone: 50px;
-
-  --border-hairline: 0.5px;
-  --stroke-icon: 1.75;
-  --focus-ring-width: 2px;
-  --focus-ring-offset: 2px;
-  --opacity-dimmed: 0.5;
+  /* Spacing utilities are the same 4px grid: `p-md` is 8px and `gap-lg` is 12px. The zero step is explicit so
+     `p-0`, `m-0`, `min-h-0` and friends still exist after the numeric scale is cleared. */
+  --spacing-0: 0px;
+  --spacing-2xs: var(--space-2xs);
+  --spacing-xs: var(--space-xs);
+  --spacing-sm: var(--space-sm);
+  --spacing-md: var(--space-md);
+  --spacing-lg: var(--space-lg);
+  --spacing-xl: var(--space-xl);
+  --spacing-2xl: var(--space-2xl);
+  --spacing-3xl: var(--space-3xl);
 
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -131,23 +202,9 @@
   --shadow-inset: inset 0 0.5px 1px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 20%));
   --shadow-focus: 0 0 0 3px var(--color-focus-halo);
   --shadow-invalid-focus: 0 0 0 3px var(--color-invalid-halo);
-
-  /* A dialog floating over the page, and the dimming behind it (the ⌘K palette). */
   --shadow-overlay: 0 12px 40px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 52%));
-  --color-scrim: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 46%));
 
-  /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
-  --color-vibrancy-bar: light-dark(rgb(255 255 255 / 72%), rgb(44 44 46 / 72%));
-  --blur-vibrancy: blur(20px) saturate(1.4);
-
-  /* Layers, low to high: the window foot sits over page content but under the ⌘K palette. */
-  --z-dock: 10;
-  --z-overlay: 50;
-
-  /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
+  /* Motion: these curves instead of CSS keyword easings. Use `ease-out` / `ease-in-out` utilities. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --duration-press: 100ms;
-  --duration-fast: 150ms;
-  --duration-pulse: 1400ms;
 }

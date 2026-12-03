@@ -1,5 +1,6 @@
 import { fileURLToPath, URL } from "node:url";
 
+import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 
@@ -10,7 +11,7 @@ const daemon = process.env.DSS_DAEMON_URL ?? "http://127.0.0.1:6767";
 const daemonPaths = ["/api", "/login", "/register", "/auth/status", "/events", "/healthz"];
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [tailwindcss(), vue()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

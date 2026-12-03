@@ -1,0 +1,159 @@
+<script setup lang="ts">
+import { computed, useId } from "vue";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
+
+import UiButton from "./UiButton.vue";
+import UiCover from "./UiCover.vue";
+
+/**
+ * The one release-shaped list row: optional selection, optional art, the record on two lines, the state when the list
+ * shows one, and one action. Every list that says "this release, here is why, do this" uses it — Needs you, Handling,
+ * Hunt, Transfers, the library's scopes and Maintenance — so the same release cannot wear two different shapes.
+ *
+ * The row owns structure, interaction and tokenized paint. It does **not** own column widths: a page sets its own
+ * `grid-cols-[…]` on the row, because the library's state column and Maintenance's pick/cover lanes are page layout,
+ * not part of the row's grammar. The row is always a grid, and every cell in the grammar is rendered or omitted by a
+ * prop/slot:
+ *
+ *   pick · cover · record · state · act
+ *
+ * When `to` is set the record carries a stretched link, so the whole row opens the release without nesting the
+ * checkbox or the action inside the anchor. `compact` is the Maintenance shape (no state cell, cover optional);
+ * `density="compact"` is the library's Compact density (shorter row, smaller art, no meta line).
+ */
+const props = defineProps<{
+  /** The release this row opens. Absent for a row that acts in place (Maintenance). */
+  to?: RouteLocationRaw;
+  /** `undefined` leaves the cover column out; `null` keeps the box with its disc placeholder. */
+  thumbUrl?: string | null;
+  artist?: string;
+  title: string;
+  /** The why: the state, the tracks that need a hand, the catalog line. */
+  meta?: string;
+  /** The row's one action, as a label and its handler; none for a row that is only a link. */
+  action?: string | undefined;
+  actionVariant?: "default" | "primary" | "plain";
+  actionDisabled?: boolean;
+  stateHeadline?: string;
+  stateDetail?: string | undefined;
+  stateTone?: "neutral" | "accent" | "ok" | "warn" | "bad" | "info";
+  /** Maintenance rows: drop the state cell and let the cover be optional. */
+  compact?: boolean;
+  /** How tall the row reads. Compact hides the meta line and shrinks the art with the row. */
+  density?: "comfortable" | "compact";
+}>();
+
+const emit = defineEmits<{ action: [] }>();
+
+defineSlots<{
+  pick?: () => unknown;
+  cover?: () => unknown;
+  trailing?: () => unknown;
+}>();
+
+/** The state is a sibling of the stretched link; describing the link with it keeps the status audible. */
+const stateId = useId();
+
+const classes = computed(() => [
+  "list-row relative isolate grid items-center text-body",
+  props.density === "compact" ? "min-h-(--size-row-compact) gap-sm py-0" : "min-h-(--size-row) gap-md py-xs",
+  // Only a row that goes somewhere washes under the pointer; Maintenance rows act in place.
+  props.to === undefined ? "" : "hover:bg-hover",
+]);
+
+/** The action cell keeps its width when empty so rows with and without a verb do not shift. */
+const actClass = computed(() =>
+  props.compact
+    ? "act relative z-10 flex items-center justify-end gap-xs"
+    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs",
+);
+
+/** The dot in the state cell; the label beside it still says the state, so colour is never the only signal. */
+const dotTone = computed(() => {
+  const tone = props.stateTone ?? "neutral";
+  switch (tone) {
+    case "neutral":
+      return "bg-fg-3";
+    case "accent":
+      return "bg-accent";
+    case "ok":
+      return "bg-ok";
+    case "warn":
+      return "bg-warn";
+    case "bad":
+      return "bg-bad";
+    case "info":
+      return "bg-info";
+    default: {
+      const unhandled: never = tone;
+      return unhandled;
+    }
+  }
+});
+</script>
+
+<template>
+  <div :class="classes" :data-compact="compact ? '' : undefined" :data-density="density ?? 'comfortable'">
+    <span v-if="$slots.pick" class="pick relative z-10 flex items-center justify-center">
+      <slot name="pick" />
+    </span>
+    <span v-if="$slots.cover || thumbUrl !== undefined" class="cover-cell flex items-center justify-center">
+      <slot name="cover">
+        <UiCover :url="thumbUrl" :size="density === 'compact' ? 'sm' : 'md'" />
+      </slot>
+    </span>
+    <span class="rec grid min-w-0 gap-2xs">
+      <RouterLink
+        v-if="to"
+        class="rec-link text-inherit no-underline after:absolute after:inset-0 after:content-['']"
+        :to="to"
+        :aria-describedby="!compact && stateHeadline !== undefined ? stateId : undefined"
+      >
+        <span class="rec-title block truncate">
+          <strong v-if="artist">{{ artist }}</strong><template v-if="artist && title"> — </template
+          >{{ title }}
+        </span>
+        <span v-if="meta && density !== 'compact'" class="rec-meta block truncate text-callout text-fg-3">{{
+          meta
+        }}</span>
+      </RouterLink>
+      <template v-else>
+        <span class="rec-title block truncate">
+          <strong v-if="artist">{{ artist }}</strong><template v-if="artist && title"> — </template
+          >{{ title }}
+        </span>
+        <span v-if="meta && density !== 'compact'" class="rec-meta block truncate text-callout text-fg-3">{{
+          meta
+        }}</span>
+      </template>
+    </span>
+    <span
+      v-if="!compact && stateHeadline !== undefined"
+      :id="stateId"
+      class="state grid min-w-0 justify-items-start gap-2xs"
+    >
+      <span
+        class="state-line inline-flex items-center gap-sm font-medium"
+        :data-tone="stateTone ?? 'neutral'"
+      >
+        <span class="dot size-(--size-icon-sm) shrink-0 rounded-pill" :class="dotTone" aria-hidden="true" />
+        {{ stateHeadline }}
+      </span>
+      <span v-if="stateDetail" class="state-detail block truncate text-callout text-fg-3">{{
+        stateDetail
+      }}</span>
+    </span>
+    <span :class="actClass">
+      <slot name="trailing">
+        <UiButton
+          v-if="action"
+          size="sm"
+          :variant="actionVariant ?? 'default'"
+          :disabled="actionDisabled"
+          @click.prevent.stop="emit('action')"
+          >{{ action }}</UiButton
+        >
+      </slot>
+    </span>
+  </div>
+</template>

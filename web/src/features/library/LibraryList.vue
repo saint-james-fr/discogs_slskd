@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch, watchEffect } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import { isListName, rememberListQuery } from "@/app/list-memory";
 import { releaseKeys } from "@/app/queries";
 import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
-import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
+import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
@@ -46,6 +46,12 @@ const props = defineProps<{
   /** The scope this page is. Each is its own destination, never a filter on one list: `library` is the Collection. */
   fixedScope: ScopeDto;
 }>();
+
+/**
+ * The library's five tracks: pick, art, record, state, action. The page owns them; the shared row only supplies the
+ * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
+ */
+const ROW_GRID = "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(9rem,14rem)_8rem]";
 
 const route = useRoute();
 const router = useRouter();
@@ -465,7 +471,10 @@ const emptyBody = computed(() => {
 
 <template>
   <section
-    class="library"
+    class="library grid gap-lg"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
     :aria-labelledby="`${title.toLowerCase()}-title`"
     :aria-busy="releases.isPending.value || releases.isPlaceholderData.value"
   >
@@ -491,8 +500,11 @@ const emptyBody = computed(() => {
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
       <UiTabRow :tabs="libraryTabItems" :current="currentTab" label="Library" />
-      <div v-if="currentTab === 'not_hunted' && neverHuntedCount > 0" class="hunt-all">
-        <span class="small muted"
+      <div
+        v-if="currentTab === 'not_hunted' && neverHuntedCount > 0"
+        class="hunt-all flex flex-wrap items-center gap-sm"
+      >
+        <span class="text-callout text-fg-2"
           >These releases have never been hunted. Hunting all of them starts
           {{ neverHuntedCount }} searches.</span
         >
@@ -519,7 +531,7 @@ const emptyBody = computed(() => {
         <SearchSplit
           v-model:letter="letter"
           v-model:text="text"
-          class="search"
+          class="flex-[1_1_220px]"
           letter-label="First letter"
           :letter-options="letterOptions"
         />
@@ -552,7 +564,7 @@ const emptyBody = computed(() => {
       </UiEmptyState>
       <template v-else>
         <UiSelectionBar :count="selected.size" @clear="clearSelection">
-          <span v-if="selectedHuntable.length !== selected.size" class="bulk-hint">
+          <span v-if="selectedHuntable.length !== selected.size" class="text-callout text-fg-2">
             {{ selectedHuntable.length }} to hunt
           </span>
           <UiButton
@@ -568,8 +580,11 @@ const emptyBody = computed(() => {
         <p v-if="huntResult" role="status">{{ huntResult }}</p>
         <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
-        <div class="rows-head small muted">
-          <span class="pick">
+        <div
+          class="rows-head grid items-center py-xs text-callout text-fg-3"
+          :class="[ROW_GRID, density === 'compact' ? 'gap-sm' : 'gap-md']"
+        >
+          <span class="pick flex justify-center">
             <UiCheckbox
               :model-value="allOnPageSelected"
               label="Select every release on this page"
@@ -582,48 +597,44 @@ const emptyBody = computed(() => {
           <span class="state" aria-hidden="true">State</span>
           <span class="act" aria-hidden="true" />
         </div>
-        <ul class="rows" :data-density="density" :aria-labelledby="`${title.toLowerCase()}-title`">
+        <ul
+          class="rows m-0 grid list-none p-0"
+          :data-density="density"
+          :aria-labelledby="`${title.toLowerCase()}-title`"
+        >
           <li v-for="release in page.rows" :key="release.id">
-            <span class="pick">
-              <UiCheckbox
-                :model-value="isSelected(release.id)"
-                :label="`Select ${release.artist} — ${release.title}`"
-                hide-label
-                @update:model-value="(on) => toggle(release.id, on === true)"
-              />
-            </span>
-            <RouterLink class="row library-row" :to="{ name: 'release', params: { id: release.id } }">
-              <UiCover :url="release.thumbUrl" :size="density === 'compact' ? 'sm' : 'md'" />
-              <span class="rec">
-                <span class="rec-title"
-                  ><strong>{{ release.artist }}</strong> — {{ release.title }}</span
-                >
-                <span class="rec-meta">{{ rowMeta(release) }}</span>
-              </span>
-              <!-- The state is said once: a dot in its tone, the phrase, and the evidence line under it. -->
-              <span class="state">
-                <span class="state-line" :data-tone="rowState(release).tone">
-                  <span class="dot" aria-hidden="true" />
-                  {{ rowState(release).headline }}
-                </span>
-                <span v-if="rowState(release).detail" class="state-detail">{{
-                  rowState(release).detail
-                }}</span>
-              </span>
-              <span class="act">
-                <UiButton
-                  v-if="rowAction(release)"
-                  size="sm"
-                  :variant="release.status === 'candidates_found' ? 'primary' : 'default'"
-                  :disabled="acting === release.id"
-                  @click.prevent.stop="act(release)"
-                  >{{ rowAction(release) }}</UiButton
-                >
-              </span>
-            </RouterLink>
+            <UiListRow
+              :to="{ name: 'release', params: { id: release.id } }"
+              :thumb-url="release.thumbUrl"
+              :artist="release.artist"
+              :title="release.title"
+              :meta="rowMeta(release)"
+              :state-headline="rowState(release).headline"
+              :state-detail="rowState(release).detail"
+              :state-tone="rowState(release).tone"
+              :action="rowAction(release)"
+              :action-variant="release.status === 'candidates_found' ? 'primary' : 'default'"
+              :action-disabled="acting === release.id"
+              :density="density"
+              :class="ROW_GRID"
+              @action="act(release)"
+            >
+              <template #pick>
+                <UiCheckbox
+                  :model-value="isSelected(release.id)"
+                  :label="`Select ${release.artist} — ${release.title}`"
+                  hide-label
+                  @update:model-value="(on) => toggle(release.id, on === true)"
+                />
+              </template>
+            </UiListRow>
           </li>
         </ul>
-        <nav v-if="filters.page > 1 || range.total > PAGE_SIZE" class="pager" aria-label="Pages">
+        <nav
+          v-if="filters.page > 1 || range.total > PAGE_SIZE"
+          class="pager flex items-center justify-center gap-md"
+          aria-label="Pages"
+        >
           <UiButton size="sm" :disabled="filters.page <= 1" @click="goToPage(filters.page - 1)"
             >Previous</UiButton
           >
@@ -636,88 +647,3 @@ const emptyBody = computed(() => {
     </template>
   </section>
 </template>
-
-<style scoped src="./library-record-row.css"></style>
-
-<style scoped>
-.library {
-  /* The art column's width, shared by the head and the rows so the two grids cannot drift. */
-  --cover-size: var(--size-row);
-
-  display: grid;
-  gap: var(--space-lg);
-}
-
-/* Compact shortens the rows and the art together: a 52px square in a 36px row would make the row 52px tall, which is
-   the density change undone by its own image. */
-.library:has(.rows[data-density="compact"]) {
-  --cover-size: var(--size-row-compact);
-}
-
-/* The search and the A–Z jump are one control taking the line's spare width, so the filters stay on the same row.
-   The cap is what left the line short of the container's right edge: the search grows until the chips end where the
-   order line ends. */
-.search {
-  flex: 1 1 220px;
-}
-
-.bulk-hint {
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-}
-
-/* Checkbox plus the shared row grid. */
-.rows-head {
-  display: grid;
-  grid-template-columns: 2rem var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rows li {
-  display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
-  align-items: center;
-}
-
-.pick {
-  display: flex;
-  justify-content: center;
-}
-
-.row {
-  color: inherit;
-  text-decoration: none;
-}
-
-.row:hover {
-  background: var(--color-hover);
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-}
-
-/* Row 4.5: the compact density shortens the row and drops the second line. The row grammar — cover, release, state,
-   action — is unchanged, which is the point: density is not a different list. The art goes through `--cover-size`,
-   already set on `.library`, so it shrinks with the row rather than overflowing into the next one. */
-.rows[data-density="compact"] .row {
-  grid-template-columns: var(--cover-size) minmax(0, 1fr) minmax(9rem, 14rem) 8rem;
-  min-height: var(--size-row-compact);
-  padding-block: 0;
-  gap: var(--space-sm);
-}
-
-.rows[data-density="compact"] .rec-meta {
-  display: none;
-}
-</style>
