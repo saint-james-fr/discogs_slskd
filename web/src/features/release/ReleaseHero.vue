@@ -78,50 +78,49 @@ const open = ref(false);
       <ul v-if="meta.length > 0" class="meta" aria-label="Release details">
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
-
-      <div class="actions" @keydown.esc="open = false">
-        <div class="action-cluster">
-          <UiButton
-            v-if="primary.kind !== 'none'"
-            class="primary-action"
-            variant="primary"
-            size="md"
-            :icon="primaryIcon"
-            :busy="primaryBusy"
-            @click="emit('primary')"
-          >
-            {{ primary.label }}
-          </UiButton>
-          <div class="more" :class="{ 'is-open': open }">
-            <UiIconButton
-              icon="menu"
-              variant="default"
-              :label="open ? 'Close actions' : 'More actions'"
-              :aria-expanded="open"
-              aria-haspopup="menu"
-              @click="open = !open"
-            />
-            <div v-if="open" class="scrim" @click="open = false" />
-            <menu v-if="open" class="menu">
-              <template v-for="(action, index) in menu" :key="action.key">
-                <hr v-if="action.danger && index > 0" class="menu-sep" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="menu-item"
-                  :class="{ 'menu-item-danger': action.danger }"
-                  @click="
-                    action.run();
-                    open = false;
-                    emit('close');
-                  "
-                >
-                  <UiIcon class="menu-icon" :name="action.icon" size="sm" aria-hidden="true" />
-                  <span class="menu-label">{{ action.label }}</span>
-                </button>
-              </template>
-            </menu>
-          </div>
+    </div>
+    <div class="actions" @keydown.esc="open = false">
+      <div class="action-cluster">
+        <UiButton
+          v-if="primary.kind !== 'none'"
+          class="primary-action"
+          variant="primary"
+          size="md"
+          :icon="primaryIcon"
+          :busy="primaryBusy"
+          @click="emit('primary')"
+        >
+          {{ primary.label }}
+        </UiButton>
+        <div class="more" :class="{ 'is-open': open }">
+          <UiIconButton
+            icon="menu"
+            variant="default"
+            :label="open ? 'Close actions' : 'More actions'"
+            :aria-expanded="open"
+            aria-haspopup="menu"
+            @click="open = !open"
+          />
+          <div v-if="open" class="scrim" @click="open = false" />
+          <menu v-if="open" class="menu">
+            <template v-for="(action, index) in menu" :key="action.key">
+              <hr v-if="action.danger && index > 0" class="menu-sep" />
+              <button
+                type="button"
+                role="menuitem"
+                class="menu-item"
+                :class="{ 'menu-item-danger': action.danger }"
+                @click="
+                  action.run();
+                  open = false;
+                  emit('close');
+                "
+              >
+                <UiIcon class="menu-icon" :name="action.icon" size="sm" aria-hidden="true" />
+                <span class="menu-label">{{ action.label }}</span>
+              </button>
+            </template>
+          </menu>
         </div>
       </div>
     </div>
@@ -131,7 +130,7 @@ const open = ref(false);
 <style scoped>
 .hero {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: var(--space-xl);
   padding: var(--space-lg) var(--space-xl);
@@ -215,7 +214,7 @@ const open = ref(false);
 }
 
 .actions {
-  margin-block-start: var(--space-xs);
+  place-self: start end;
 }
 
 .action-cluster {
@@ -260,8 +259,8 @@ const open = ref(false);
 .menu {
   position: absolute;
   z-index: calc(var(--z-overlay) + 1);
-  inset-block-start: 0;
-  inset-inline-start: calc(100% + var(--space-xs));
+  inset-block-start: calc(100% + var(--space-xs));
+  inset-inline-end: 0;
   display: grid;
   gap: var(--space-2xs);
   inline-size: max-content;

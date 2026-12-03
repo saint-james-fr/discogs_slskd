@@ -113,9 +113,10 @@ a visible place, not only a shortcut.
 The **bottom chrome** is a stack. The transfer strip is pinned to the window foot; the bulk selection bar floats
 above it, never through it, and the main column reserves that height so the last row stays reachable.
 
-The **release page** keeps its single-column order — hero, metrics, tracklist, cover art, activity — with the
-tracklist's per-row actions revealed on hover or keyboard focus. The row is the action; a button that only repeats
-the row's destination is not shipped.
+The **release page** keeps its single-column order — hero, metrics, tracklist, cover art, activity. The primary
+action and overflow menu sit at the hero's top right; the hunt tile leads the metrics and Sources is second. Tracklist
+row actions reveal on hover or keyboard focus. The row is the action; a button that only repeats the row's
+destination is not shipped.
 
 `Settings` and `Auto` use the same frame with grouped native surfaces instead of floating cards; `Manual search`
 spends its empty state on how to search rather than a blank page. The Auto scope filter and window save themselves
