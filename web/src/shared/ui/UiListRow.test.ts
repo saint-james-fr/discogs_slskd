@@ -78,6 +78,30 @@ it("carries the state cell as a variant, with a tone on the dot and the label al
   expect(screen.getByRole("link").getAttribute("aria-describedby")).toBe(state?.id);
 });
 
+it("lets a page put its own line under the state, replacing the detail copy", () => {
+  const { container } = render(UiListRow, {
+    props: {
+      to: { name: "release", params: { id: 7 } },
+      thumbUrl: null,
+      artist: "Broadcast",
+      title: "Tender Buttons",
+      stateHeadline: "Hunting",
+      stateDetail: "3 tracks still missing",
+      meta: "Wantlist",
+    },
+    slots: {
+      meta: '<span class="transfer-line">A2 from vinyl-keeper</span>',
+      state: '<span class="track-bar">bar</span>',
+    },
+    global: { plugins: [router] },
+  });
+
+  expect(screen.getByText("Hunting")).toBeTruthy();
+  expect(screen.queryByText("3 tracks still missing")).toBeNull();
+  expect(container.querySelector(".state .track-bar")).toBeTruthy();
+  expect(container.querySelector(".rec-meta .transfer-line")).toBeTruthy();
+});
+
 it("is the Maintenance shape with compact: no state cell, and the pick/cover cells are the caller's", () => {
   const { container } = render(UiListRow, {
     props: { title: "Loose.mp3", meta: "Music/Ivy/Unfiled.mp3", compact: true, stateHeadline: "ignored" },

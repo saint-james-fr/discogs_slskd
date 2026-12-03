@@ -1,4 +1,6 @@
+use crate::peer::PeerFilters;
 use crate::release::Release;
+use crate::search::{RankRules, RankedSource, rank_sources};
 
 /// Per-release counts the list and the release page are labeled from. The store computes the same numbers
 /// with one `GROUP BY`; `Rollup::of` is the reference it is tested against.
@@ -88,6 +90,78 @@ impl Rollup {
     }
 }
 
+/// Where each track of a release stands, for the list's progress bar. Every track lands in exactly one bucket, in
+/// the order the bar paints them: `filed` (in the library), `found` (a source clears the floor), `downloading` (a
+/// transfer is live), `remaining` (only a below-floor source, or nothing), `unwanted` (unticked).
+///
+/// `filed` and `found` are both good news and share the green family; the bar only paints what the hunt is doing,
+/// so a release nobody hunts has no `found` and no `remaining` even when its tracks are wanted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TrackProgress {
+    pub filed: u32,
+    /// A wanted, missing track with a kept source that clears the quality floor.
+    pub found: u32,
+    /// A wanted, missing track with a live transfer: requested, queued at the peer, or moving.
+    pub downloading: u32,
+    /// A wanted, missing track with only a below-floor source, or with no source at all.
+    pub remaining: u32,
+    pub unwanted: u32,
+}
+
+impl TrackProgress {
+    /// The exact partition, from the same ranked sources the release page shows.
+    #[must_use]
+    pub fn of(release: &Release, ranked: &[RankedSource<'_>]) -> Self {
+        let mut progress = Self::default();
+        for (index, track) in release.tracks.iter().enumerate() {
+            if track.outcome.is_filed() {
+                progress.filed += 1;
+            } else if release
+                .transfers
+                .iter()
+                .any(|transfer| transfer.state.is_active() && transfer.track == track.position)
+            {
+                progress.downloading += 1;
+            } else if !track.wanted {
+                progress.unwanted += 1;
+            } else if ranked.iter().any(|source| {
+                !source.below_floor && source.tracks.get(index).is_some_and(Option::is_some)
+            }) {
+                progress.found += 1;
+            } else {
+                progress.remaining += 1;
+            }
+        }
+        progress
+    }
+
+    /// The partition the stored rollup supports: no source is ranked, so `found` stays empty and whatever is
+    /// missing is `remaining`. The list uses this only for releases with no kept source to rank.
+    #[must_use]
+    pub fn from_rollup(rollup: Rollup) -> Self {
+        let filed = rollup.filed.min(rollup.tracks);
+        let downloading = rollup.active_transfers.min(rollup.wanted_missing);
+        let remaining = rollup.wanted_missing.saturating_sub(downloading);
+        Self {
+            filed,
+            found: 0,
+            downloading,
+            remaining,
+            unwanted: rollup
+                .tracks
+                .saturating_sub(filed)
+                .saturating_sub(downloading)
+                .saturating_sub(remaining),
+        }
+    }
+
+    /// The exact partition for one release under the user's current floor and peer filters.
+    #[must_use]
+    pub fn ranked(release: &Release, rules: RankRules, peers: &PeerFilters) -> Self {
+        Self::of(release, &rank_sources(release, rules, peers))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +215,76 @@ mod tests {
         for (builder, expected) in cases {
             assert_eq!(Rollup::of(&builder.build().unwrap()).status(), expected);
         }
+    }
+
+    fn progress(builder: ReleaseBuilder) -> TrackProgress {
+        let release = builder.build().unwrap();
+        TrackProgress::ranked(&release, RankRules::DEFAULT, &PeerFilters::default())
+    }
+
+    #[test]
+    fn progress_puts_every_track_in_one_bucket() {
+        // A1 filed, A2 unticked, A3 moving, A4 covered above the floor, A5 with no source at all.
+        assert_eq!(
+            progress(
+                ReleaseBuilder::new(ReleaseId(1))
+                    .tracks(&["A1", "A2", "A3", "A4", "A5"])
+                    .filed("A1", FileId(1))
+                    .unwanted("A2")
+                    .transfer("t", "A3", "bob", TransferState::InProgress { bytes: 1 })
+                    .source("peer", &["A4"])
+            ),
+            TrackProgress {
+                filed: 1,
+                found: 1,
+                downloading: 1,
+                remaining: 1,
+                unwanted: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn a_below_floor_source_leaves_the_track_remaining() {
+        let below = RankRules {
+            floor: Some(crate::quality::QualityTier::Flac),
+            ..RankRules::DEFAULT
+        };
+        let mut release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1", "A2"])
+            .source("peer", &["A1", "A2"])
+            .build()
+            .unwrap();
+        // The builder's source is FLAC, so lower the file to MP3 to put it under the floor.
+        for file in &mut release.sources[0].files {
+            file.extension = "mp3".into();
+            file.bit_rate = Some(128);
+            file.path = file.path.replace(".flac", ".mp3");
+        }
+        assert_eq!(
+            TrackProgress::ranked(&release, below, &PeerFilters::default()).remaining,
+            2
+        );
+    }
+
+    #[test]
+    fn the_stored_rollup_fallback_never_invents_a_found_track() {
+        assert_eq!(
+            TrackProgress::from_rollup(Rollup {
+                tracks: 5,
+                wanted: 4,
+                filed: 1,
+                wanted_missing: 3,
+                active_transfers: 1,
+                ..Rollup::default()
+            }),
+            TrackProgress {
+                filed: 1,
+                found: 0,
+                downloading: 1,
+                remaining: 2,
+                unwanted: 1,
+            }
+        );
     }
 }

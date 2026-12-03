@@ -50,6 +50,10 @@ const emit = defineEmits<{ action: [] }>();
 defineSlots<{
   pick?: () => unknown;
   cover?: () => unknown;
+  /** The record's second line, when it is more than the `meta` string (a transfer's progress, for one). */
+  meta?: () => unknown;
+  /** What sits under the state headline: the track bar, when the page has one. Replaces `stateDetail`. */
+  state?: () => unknown;
   trailing?: () => unknown;
 }>();
 
@@ -120,35 +124,44 @@ const dotTone = computed(() => {
           <strong v-if="artist">{{ artist }}</strong><template v-if="artist && title"> — </template
           >{{ title }}
         </span>
-        <span v-if="meta && density !== 'compact'" class="rec-meta block truncate text-callout text-fg-3">{{
-          meta
-        }}</span>
+        <span
+          v-if="(meta || $slots.meta) && density !== 'compact'"
+          class="rec-meta block truncate text-callout text-fg-3"
+        >
+          <slot name="meta">{{ meta }}</slot>
+        </span>
       </RouterLink>
       <template v-else>
         <span class="rec-title block truncate">
           <strong v-if="artist">{{ artist }}</strong><template v-if="artist && title"> — </template
           >{{ title }}
         </span>
-        <span v-if="meta && density !== 'compact'" class="rec-meta block truncate text-callout text-fg-3">{{
-          meta
-        }}</span>
+        <span
+          v-if="(meta || $slots.meta) && density !== 'compact'"
+          class="rec-meta block truncate text-callout text-fg-3"
+        >
+          <slot name="meta">{{ meta }}</slot>
+        </span>
       </template>
     </span>
     <span
-      v-if="!compact && stateHeadline !== undefined"
+      v-if="!compact && (stateHeadline !== undefined || $slots.state)"
       :id="stateId"
       class="state grid min-w-0 justify-items-start gap-2xs"
     >
       <span
+        v-if="stateHeadline !== undefined"
         class="state-line inline-flex items-center gap-sm font-medium"
         :data-tone="stateTone ?? 'neutral'"
       >
         <span class="dot size-(--size-icon-sm) shrink-0 rounded-pill" :class="dotTone" aria-hidden="true" />
         {{ stateHeadline }}
       </span>
-      <span v-if="stateDetail" class="state-detail block truncate text-callout text-fg-3">{{
-        stateDetail
-      }}</span>
+      <slot name="state">
+        <span v-if="stateDetail" class="state-detail block truncate text-callout text-fg-3">{{
+          stateDetail
+        }}</span>
+      </slot>
     </span>
     <span :class="actClass">
       <slot name="trailing">
@@ -164,3 +177,14 @@ const dotTone = computed(() => {
     </span>
   </div>
 </template>
+
+<style scoped>
+/* The row is the hover target, not the 6px rail: hovering anywhere on a release reveals its track legend, so the
+   status and the bar are one place to aim at. The short delay keeps a fast pass down the list quiet. The deeper
+   selector outranks the bar primitive's own hover rule regardless of style injection order. */
+.list-row:hover :deep(.track-bar-wrap > .legend) {
+  opacity: 1;
+  translate: 0 0;
+  transition-delay: var(--duration-fast);
+}
+</style>

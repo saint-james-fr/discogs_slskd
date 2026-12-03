@@ -251,6 +251,9 @@ pub struct ActiveTransferDto {
     /// Row 6.1: bytes per second over the newest interval, `null` until a second sample exists. A transfer that has
     /// stalled reports `null` rather than a stale speed.
     pub bytes_per_second: Option<u32>,
+    /// The file size the source reported when it was picked, when that source is still kept. The page draws a
+    /// determinate bar from it; without it the bar is indeterminate.
+    pub expected_size: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -264,7 +267,8 @@ pub enum TransferStateDto {
         moves_on_at: f64,
     },
     InProgress {
-        bytes: u32,
+        /// Bytes moved so far. A number on the wire: the webview cannot carry a 64-bit integer.
+        bytes: f64,
     },
 }
 

@@ -54,7 +54,7 @@ pub use release::{
     TrackOutcome, Transfer, TransferState,
 };
 pub use retry::{TrackRetry, ladder as retry_ladder};
-pub use rollup::{ReleaseStatus, Rollup};
+pub use rollup::{ReleaseStatus, Rollup, TrackProgress};
 pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};
 pub use source::{

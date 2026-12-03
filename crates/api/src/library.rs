@@ -1,6 +1,6 @@
 //! The library list.
 
-use domain::{ReleaseStatus, Scope};
+use domain::{ReleaseStatus, Scope, TrackProgress};
 use dss_core::release::{
     self, AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, ReleaseSummary, SearchActivity,
     SortKey,
@@ -25,6 +25,22 @@ pub struct ReleaseRow {
     pub search: SearchActivityDto,
     pub wanted: u32,
     pub filed: u32,
+    /// Where this release's tracks stand, for the list's progress bar. The buckets sum to the track count.
+    pub progress: TrackProgressDto,
+}
+
+/// One release's tracks, split into the bar's buckets. `filed` and `found` are green (done, then ready),
+/// `downloading` is moving, `remaining` needs a hunt, `unwanted` stays empty.
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackProgressDto {
+    pub filed: u32,
+    /// A missing track with a kept source above the quality floor.
+    pub found: u32,
+    pub downloading: u32,
+    /// A missing track with only a below-floor source, or with no source at all.
+    pub remaining: u32,
+    pub unwanted: u32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -245,7 +261,18 @@ pub fn release_row(summary: &ReleaseSummary) -> Result<ReleaseRow, CommandError>
         search: search_dto(summary.search),
         wanted: summary.rollup.wanted,
         filed: summary.rollup.filed,
+        progress: progress_dto(summary.progress),
     })
+}
+
+const fn progress_dto(progress: TrackProgress) -> TrackProgressDto {
+    TrackProgressDto {
+        filed: progress.filed,
+        found: progress.found,
+        downloading: progress.downloading,
+        remaining: progress.remaining,
+        unwanted: progress.unwanted,
+    }
 }
 
 const fn scope_dto(scope: Scope) -> ScopeDto {

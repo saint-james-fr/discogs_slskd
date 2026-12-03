@@ -14,6 +14,7 @@ const queuedTransfer: ActiveTransferDto = {
     moves_on_at: 1_700_000_300_000,
   },
   bytesPerSecond: null,
+  expectedSize: 9_600_000,
 };
 
 const downloadingTransfer: ActiveTransferDto = {
@@ -21,6 +22,7 @@ const downloadingTransfer: ActiveTransferDto = {
   peer: "flac-b",
   state: { kind: "in_progress", bytes: 4_000_000 },
   bytesPerSecond: 1_200_000,
+  expectedSize: 9_600_000,
 };
 
 const releaseView = (id: number, transfers: ActiveTransferDto[] = [queuedTransfer]): ReleaseView => ({
@@ -55,6 +57,10 @@ it("lists the files moving first", async () => {
 
   expect(await screen.findByRole("heading", { level: 1, name: "Transfers" })).toBeTruthy();
   expect(await screen.findByText(/2 from flac-b/)).toBeTruthy();
+  // The row's text says what is moving; the bar beside it says how far.
+  const progress = await screen.findByRole("progressbar", { name: "2 from flac-b" });
+  expect(progress.getAttribute("aria-valuenow")).toBe("4000000");
+  expect(progress.getAttribute("aria-valuemax")).toBe("9600000");
   vi.useRealTimers();
 });
 

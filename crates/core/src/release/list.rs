@@ -2,11 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use domain::{Position, ReleaseId, ReleaseStatus, Scope};
+use domain::{Position, ReleaseId, ReleaseStatus, Scope, TrackProgress};
 use rusqlite::{Connection, ToSql};
 
 use super::columns::{from_i64, scope_from_sql, scope_to_sql, status_from_sql, status_to_sql};
+use super::store::load_release;
 use super::summary::{ReleaseSummary, SUMMARY_COLUMNS, summary_from_row};
+use crate::peers::{read_peer_filters, store_now};
+use crate::settings::read_ranking;
 use crate::store::StoreError;
 
 /// Rows per page beyond which a request is cut down.
@@ -178,7 +181,36 @@ fn page(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseSummary>, Sto
     while let Some(row) = rows.next()? {
         summaries.push(summary_from_row(row)?);
     }
+    enrich_progress(conn, &mut summaries)?;
     Ok(summaries)
+}
+
+/// The exact per-track partition, for the rows the bar can paint and a source can be ranked for. A row with no kept
+/// source, or one nobody hunts, already carries the rollup's answer: ranking it would load a release to learn nothing
+/// the stored counts don't say.
+fn enrich_progress(conn: &Connection, rows: &mut [ReleaseSummary]) -> Result<(), StoreError> {
+    if !rows.iter().any(rankable) {
+        return Ok(());
+    }
+    let now = store_now(conn)?;
+    let rules = read_ranking(conn)?;
+    let peers = read_peer_filters(conn, now)?;
+    for row in rows.iter_mut().filter(|row| rankable(row)) {
+        let Some(release) = load_release(conn, row.id)? else {
+            continue;
+        };
+        row.progress = TrackProgress::ranked(&release, rules, &peers);
+    }
+    Ok(())
+}
+
+/// A hunted release with sources: the only shape whose bar distinguishes found tracks from remaining ones.
+fn rankable(row: &ReleaseSummary) -> bool {
+    row.rollup.sources > 0
+        && matches!(
+            row.rollup.status(),
+            ReleaseStatus::CandidatesFound | ReleaseStatus::Hunting | ReleaseStatus::Transferring
+        )
 }
 
 /// Every release under the filters (paging aside) whose wanted tracks are missing and nobody hunts: what "hunt

@@ -282,6 +282,7 @@ it("queues the plan's picks from the release page", async () => {
         peer: "vinyl-keeper",
         state: { kind: "requested" },
         bytesPerSecond: null,
+        expectedSize: null,
       },
     ],
   };

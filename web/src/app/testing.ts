@@ -91,6 +91,7 @@ export const row = (overrides: Partial<ReleaseRow> = {}): ReleaseRow => ({
   search: "idle",
   wanted: 3,
   filed: 0,
+  progress: { filed: 0, found: 0, downloading: 0, remaining: 3, unwanted: 0 },
   ...overrides,
 });
 

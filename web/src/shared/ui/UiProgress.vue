@@ -10,6 +10,7 @@ const {
   detail,
   value,
   max,
+  variant = "default",
 } = defineProps<{
   label?: string;
   /** What is known so far (peers answered, file counts, …). */
@@ -18,6 +19,8 @@ const {
   value?: number | undefined;
   /** Total units when the total is known. */
   max?: number | undefined;
+  /** `bar` is the row shape: the rail alone, labelled by the text beside it. */
+  variant?: "default" | "bar";
 }>();
 
 const isDeterminate = (): boolean =>
@@ -34,6 +37,7 @@ const percent = (): number => {
 <template>
   <div
     class="progress"
+    :data-variant="variant"
     role="progressbar"
     :aria-label="label"
     :aria-valuemin="isDeterminate() ? 0 : undefined"
@@ -48,7 +52,7 @@ const percent = (): number => {
         :style="isDeterminate() ? { width: `${String(percent())}%` } : undefined"
       />
     </span>
-    <span class="label">
+    <span v-if="variant === 'default'" class="label">
       <UiIcon name="flame" size="sm" />
       {{ label }}{{ isDeterminate() ? "" : "…" }}
       <span v-if="detail" class="detail">· {{ detail }}</span>
@@ -60,6 +64,12 @@ const percent = (): number => {
 .progress {
   display: grid;
   gap: var(--space-xs);
+}
+
+/* Row shape: just the rail, on one line with the text that names it. */
+.progress[data-variant="bar"] {
+  display: block;
+  min-width: 0;
 }
 
 .rail {
