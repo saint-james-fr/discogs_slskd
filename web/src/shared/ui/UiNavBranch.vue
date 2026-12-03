@@ -137,7 +137,9 @@ const totalCount = computed(() => props.leaves.reduce((sum, leaf) => sum + (leaf
   display: grid;
   gap: var(--space-2xs);
   margin: 0;
-  padding: 0;
+
+  /* The branch label starts after its glyph; children line up with that text, not the glyph. */
+  padding: 0 0 0 calc(var(--space-md) + var(--space-lg));
   list-style: none;
 }
 
