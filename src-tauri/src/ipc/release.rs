@@ -133,6 +133,29 @@ pub(super) async fn search_track_now(
     dss_api::release::search_track_now(&api, release_id, position).await
 }
 
+/// Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn set_track_wanted(
+    api: State<'_, Api>,
+    release_id: u32,
+    position: String,
+    wanted: bool,
+) -> Result<(), CommandError> {
+    dss_api::release::set_track_wanted(&api, release_id, position, wanted).await
+}
+
+/// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn hunt_track(
+    api: State<'_, Api>,
+    release_id: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    dss_api::release::hunt_track(&api, release_id, position).await
+}
+
 /// Cancel the release's running downloads (story 6.2): the tracks go back to missing, and slskd stops them.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

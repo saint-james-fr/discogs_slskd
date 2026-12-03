@@ -16,7 +16,8 @@ import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
-import UiSummaryStrip, { type SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import type { SummaryCell } from "@/shared/ui/summary-cell";
+import UiSummaryStrip from "@/shared/ui/UiSummaryStrip.vue";
 import { sortOptionsForFields } from "@/shared/release-sort";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";

@@ -5,6 +5,7 @@ import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiMiniWaveform from "@/shared/ui/UiMiniWaveform.vue";
+import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
@@ -480,7 +481,7 @@ const emit = defineEmits<{
         <input
           type="checkbox"
           :checked="page.applyRetag.value"
-          :disabled="page.running.value || page.apply.isPending.value"
+          :disabled="page.running.value || page.applyInFlight.value"
           @change="page.setApplyRetag(($event.target as HTMLInputElement).checked)"
         />
       </UiSettingsRow>
@@ -493,7 +494,7 @@ const emit = defineEmits<{
         <input
           type="checkbox"
           :checked="page.applyDelete.value"
-          :disabled="page.running.value || page.apply.isPending.value"
+          :disabled="page.running.value || page.applyInFlight.value"
           @change="page.setApplyDelete(($event.target as HTMLInputElement).checked)"
         />
       </UiSettingsRow>
@@ -508,14 +509,14 @@ const emit = defineEmits<{
         <input
           type="checkbox"
           :checked="page.applyClearStale.value"
-          :disabled="page.running.value || page.apply.isPending.value || page.bulkStaleClears.value === 0"
+          :disabled="page.running.value || page.applyInFlight.value || page.bulkStaleClears.value === 0"
           @change="page.setApplyClearStale(($event.target as HTMLInputElement).checked)"
         />
       </UiSettingsRow>
       <UiSettingsRow :label="page.applyLabel.value" description="Runs only the checkboxes you left on.">
         <MaintenanceRowDone :done="page.applySettled.value">
           <UiButton
-            v-if="!page.apply.isPending.value"
+            v-if="!page.applyInFlight.value"
             size="sm"
             variant="danger"
             :disabled="!page.canApplySelected.value"
@@ -529,6 +530,23 @@ const emit = defineEmits<{
         </MaintenanceRowDone>
       </UiSettingsRow>
     </UiSettingsGroup>
+    <div
+      v-if="
+        page.applyInFlight.value ||
+        page.applyProgress.value?.status === 'done' ||
+        page.applyProgress.value?.status === 'canceled'
+      "
+      class="apply-progress"
+      role="status"
+      aria-live="polite"
+    >
+      <UiProgress
+        :label="page.applyProgressLabel.value"
+        :detail="page.applyProgressDetail.value"
+        :value="page.applyProgress.value?.done"
+        :max="page.applyProgress.value?.total"
+      />
+    </div>
     <p v-if="page.applyNote.value" class="note" role="status">{{ page.applyNote.value }}</p>
     <p v-if="page.scanResult.value?.jsonPath" class="note">
       Saved scan (same data Apply uses):
@@ -813,5 +831,16 @@ const emit = defineEmits<{
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.apply-progress {
+  display: grid;
+  gap: var(--space-sm);
+  width: 100%;
+}
+
+.apply-progress :deep(.progress),
+.apply-progress :deep(.rail) {
+  width: 100%;
 }
 </style>

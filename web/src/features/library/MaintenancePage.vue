@@ -40,10 +40,17 @@ const page = useMaintenancePage();
       :body="page.errorMessage(page.maintenance.error.value)"
     />
     <template v-else>
-      <div v-if="page.maintenance.isFetching.value" class="scan-overlay" role="status" aria-live="polite">
+      <div
+        v-if="page.maintenance.isFetching.value || page.scanProgress.value?.status === 'running'"
+        class="scan-overlay"
+        role="status"
+        aria-live="polite"
+      >
         <UiProgress
-          :label="page.view.value ? 'Scanning again' : 'Scanning the library'"
-          detail="Tags, folders, and bulk plan"
+          :label="page.scanProgressLabel.value"
+          :detail="page.scanProgressDetail.value"
+          :value="page.scanProgress.value?.done"
+          :max="page.scanProgress.value?.total"
         />
         <UiButton size="sm" :busy="page.scanStopping.value" @click="page.stopScan">Stop</UiButton>
       </div>

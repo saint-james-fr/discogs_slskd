@@ -66,6 +66,8 @@ pub fn builder() -> Builder<Wry> {
             release::download_tracks,
             release::download_picks,
             release::search_track_now,
+            release::set_track_wanted,
+            release::hunt_track,
             release::hunt_matching,
             release::hunt_selected,
             needs_you::get_needs_you,
@@ -136,7 +138,11 @@ pub fn builder() -> Builder<Wry> {
             legacy::get_legacy_status,
             legacy::import_legacy,
         ])
-        .events(collect_events![Notice, manual::LookupProgress])
+        .events(collect_events![
+            Notice,
+            manual::LookupProgress,
+            tools::MaintenanceProgress
+        ])
         .disable_serde_phases()
         .mocks()
 }

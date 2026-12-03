@@ -1,5 +1,5 @@
 import type { MaintenanceDto } from "@/shared/ipc";
-import type { SummaryCell } from "@/shared/ui/UiSummaryStrip.vue";
+import type { SummaryCell } from "@/shared/ui/summary-cell";
 
 import { queryForMaintenanceLane } from "./maintenance-lanes";
 
@@ -41,7 +41,8 @@ export const buildMaintenanceSummaryCells = (args: {
   issueCount: number;
   scanResult: MaintenanceDto | undefined;
   scope: number | null;
-  openReport: () => void;
+  reportCount: number;
+  openReport: (format: "md" | "json") => void;
 }): SummaryCell[] => {
   const cells: SummaryCell[] = [
     {
@@ -61,16 +62,26 @@ export const buildMaintenanceSummaryCells = (args: {
       to: { name: "library-maintenance", query: queryForMaintenanceLane("plan", args.scope) },
     });
   }
-  const session = args.scanResult;
-  if (session?.reportPath && session.jsonPath) {
+  if (args.reportCount > 0) {
     cells.push({
       label: "Report",
-      value: 1,
+      value: args.reportCount,
       icon: "save",
-      linkLabel: "Open summary",
-      onLinkClick: () => {
-        args.openReport();
-      },
+      to: { name: "settings", query: { section: "tools" } },
+      links: [
+        {
+          label: ".md",
+          onClick: () => {
+            args.openReport("md");
+          },
+        },
+        {
+          label: ".json",
+          onClick: () => {
+            args.openReport("json");
+          },
+        },
+      ],
     });
   }
   return cells;

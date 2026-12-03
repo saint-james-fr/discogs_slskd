@@ -123,6 +123,19 @@ const search = (position: string) => {
   });
 };
 
+const huntTrack = useMutation({
+  mutationFn: (position: string) => commands.huntTrack(view.release.id, position),
+});
+const huntingTrack = ref<string | null>(null);
+const huntUnwanted = (position: string) => {
+  huntingTrack.value = position;
+  huntTrack.mutate(position, {
+    onSettled: () => {
+      huntingTrack.value = null;
+    },
+  });
+};
+
 /** The line under the name: how long it is, and what the hunt or the retry ladder is doing. */
 const subtitle = (track: TrackRow) => {
   const parts: string[] = [];
@@ -213,7 +226,16 @@ const duration = (track: TrackRow) => {
             </span>
             <span class="row-actions">
               <UiButton
-                v-if="picks.has(track.position) && track.wanted && !track.filed"
+                v-if="!track.wanted"
+                size="sm"
+                icon="search"
+                :busy="huntingTrack === track.position"
+                @click="huntUnwanted(track.position)"
+              >
+                Hunt
+              </UiButton>
+              <UiButton
+                v-else-if="picks.has(track.position) && !track.filed"
                 size="sm"
                 icon="download"
                 :busy="downloadingTrack === track.position"
@@ -222,7 +244,7 @@ const duration = (track: TrackRow) => {
                 Download
               </UiButton>
               <UiButton
-                v-else-if="availability(track) === 'below-floor' && track.wanted && !track.filed"
+                v-else-if="availability(track) === 'below-floor' && !track.filed"
                 size="sm"
                 :busy="downloadingTrack === track.position"
                 @click="takeAnyway(track)"
@@ -245,6 +267,7 @@ const duration = (track: TrackRow) => {
       </div>
     </template>
     <p v-if="searchNow.error.value" role="alert">{{ errorMessage(searchNow.error.value) }}</p>
+    <p v-if="huntTrack.error.value" role="alert">{{ errorMessage(huntTrack.error.value) }}</p>
   </section>
 </template>
 

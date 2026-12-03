@@ -548,6 +548,8 @@ pub fn import_into(writer: &mut Connection, legacy: &Connection) -> Result<Impor
         let (tracks, unreadable) = tracks_for(release);
         imported.unreadable_files = imported.unreadable_files.saturating_add(unreadable);
         // The old app moved files into one folder per release, in tracklist order, so the nth file is the nth track.
+        // It never had a file id — assign unique ones here so every filed row is addressable on its own.
+        let mut next_file = crate::release::store::next_file_id(&tx)?.0;
         built.tracks = tracks
             .iter()
             .enumerate()
@@ -555,9 +557,13 @@ pub fn import_into(writer: &mut Connection, legacy: &Connection) -> Result<Impor
                 let path = filed_by_position(release, index);
                 let outcome = path.filter(|_| legacy_says_downloaded(release)).map_or(
                     domain::TrackOutcome::Missing,
-                    |path| domain::TrackOutcome::Filed {
-                        file: domain::FileId(0),
-                        path: path.clone(),
+                    |path| {
+                        let file = domain::FileId(next_file);
+                        next_file = next_file.saturating_add(1);
+                        domain::TrackOutcome::Filed {
+                            file,
+                            path: path.clone(),
+                        }
                     },
                 );
                 if track.guessed {
@@ -632,6 +638,8 @@ pub fn replay_tracklists(
         }
         let mut built = before.clone();
         built.catalog = legacy_catalog(release);
+        // Same as import: the old app had no file id. Fresh unique ids keep every filed row distinguishable.
+        let mut next_file = crate::release::store::next_file_id(&tx)?.0;
         built.tracks = release
             .tracklist
             .iter()
@@ -643,9 +651,13 @@ pub fn replay_tracklists(
                 wanted: true,
                 outcome: filed_by_position(release, index).map_or(
                     domain::TrackOutcome::Missing,
-                    |path| domain::TrackOutcome::Filed {
-                        file: domain::FileId(0),
-                        path: path.clone(),
+                    |path| {
+                        let file = domain::FileId(next_file);
+                        next_file = next_file.saturating_add(1);
+                        domain::TrackOutcome::Filed {
+                            file,
+                            path: path.clone(),
+                        }
                     },
                 ),
                 query_memory: None,

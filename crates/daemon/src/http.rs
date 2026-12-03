@@ -138,6 +138,11 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
     let protected = generated_routes()
         .route("/api/get_app_info", post(app_info))
         .route("/api/lookup_soulseek", post(lookup))
+        .route("/api/library_maintenance", post(library_maintenance))
+        .route(
+            "/api/apply_library_maintenance",
+            post(apply_library_maintenance),
+        )
         .route("/api/logout", post(logout))
         .route("/api/change_credentials", post(change_credentials))
         .route("/events", get(events))
@@ -555,6 +560,54 @@ async fn lookup(
     Ok(Json(out))
 }
 
+/// One library maintenance scan. Progress ticks go out as `maintenance-progress` on the SSE stream.
+async fn library_maintenance(
+    State(ctx): State<Ctx>,
+    body: axum::body::Bytes,
+) -> Result<Json<dss_api::tools::MaintenanceDto>, ApiError> {
+    let body = decode(&body)?;
+    let events = ctx.events.clone();
+    let out =
+        dss_api::tools::library_maintenance(&ctx.api, take(&body, "release")?, move |progress| {
+            if let Ok(data) = serde_json::to_value(progress) {
+                events
+                    .send(events::Streamed {
+                        name: "maintenance-progress",
+                        data,
+                    })
+                    .ok();
+            }
+        })
+        .await?;
+    Ok(Json(out))
+}
+
+/// Bulk apply from a saved maintenance report. Progress ticks go out as `maintenance-progress` on the SSE stream.
+async fn apply_library_maintenance(
+    State(ctx): State<Ctx>,
+    body: axum::body::Bytes,
+) -> Result<Json<dss_api::tools::EnrichReportDto>, ApiError> {
+    let body = decode(&body)?;
+    let events = ctx.events.clone();
+    let out = dss_api::tools::apply_library_maintenance(
+        &ctx.api,
+        take(&body, "json_path")?,
+        take(&body, "options")?,
+        move |progress| {
+            if let Ok(data) = serde_json::to_value(progress) {
+                events
+                    .send(events::Streamed {
+                        name: "maintenance-progress",
+                        data,
+                    })
+                    .ok();
+            }
+        },
+    )
+    .await?;
+    Ok(Json(out))
+}
+
 /// The cleanup stop is synchronous: it flips a flag, so the running pass sees it at its next file.
 async fn cancel_cleanup(api: &DaemonApi) -> Result<(), CommandError> {
     dss_api::tools::cancel_cleanup(api);
@@ -642,6 +695,8 @@ commands! {
     "download_tracks" => dss_api::release::download_tracks, (release_id: u32, positions: Vec<String>),
     "download_picks" => dss_api::release::download_picks, (release_id: u32, picks: Vec<PickDto>, whole_release: bool),
     "search_track_now" => dss_api::release::search_track_now, (release_id: u32, position: String),
+    "set_track_wanted" => dss_api::release::set_track_wanted, (release_id: u32, position: String, wanted: bool),
+    "hunt_track" => dss_api::release::hunt_track, (release_id: u32, position: String),
     "cancel_transfers" => dss_api::release::cancel_transfers, (release_id: u32),
     "cancel_transfer" => dss_api::release::cancel_transfer, (release_id: u32, position: String),
     "get_handling" => dss_api::release::get_handling, (),
@@ -662,9 +717,7 @@ commands! {
     "save_preferences" => dss_api::settings::save_preferences, (preferences: PreferencesDto),
     "save_auto_scope" => dss_api::settings::save_auto_scope, (scope: AutoScopeDto),
     "finish_onboarding" => dss_api::settings::finish_onboarding, (),
-    "library_maintenance" => dss_api::tools::library_maintenance, (release: Option<u32>),
     "load_library_maintenance" => dss_api::tools::load_library_maintenance, (json_path: Option<String>),
-    "apply_library_maintenance" => dss_api::tools::apply_library_maintenance, (json_path: String, options: dss_api::library_maintenance::MaintenanceApplyOptions),
     "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
     "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),
     "file_tracks" => dss_api::tools::file_tracks, (rows: Vec<BatchRowDto>),

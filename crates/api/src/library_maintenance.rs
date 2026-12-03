@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dss_core::library::tools::{FiledTrack, Plan, album_folder, apply_all, filed_tracks, plan_for};
+use dss_core::library::tools::{
+    ApplyPhase, ApplyProgress, FiledTrack, Plan, album_folder, apply_all, filed_tracks, plan_for,
+};
 use dss_core::library::{FileTagWriter, StdLibraryFs};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -288,6 +290,7 @@ fn maintenance_markdown_path(json: &Path) -> PathBuf {
 pub async fn library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     release: Option<u32>,
+    progress: impl Fn(MaintenanceProgress) + Send + Sync + 'static,
 ) -> Result<MaintenanceDto, CommandError> {
     let delete_log = delete_log_path(&app.paths).to_string_lossy().into_owned();
     let (tracks, missing) = filed_for_scope(app, release).await?;
@@ -298,26 +301,51 @@ pub async fn library_maintenance<D, S, C>(
         .as_ref()
         .map(|folders| PathBuf::from(&folders.library));
     let canceled = app.start_cleanup();
+    let total = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
+    let progress = Arc::new(progress);
+    progress(MaintenanceProgress {
+        op: "scan".into(),
+        phase: "tags".into(),
+        done: 0,
+        total,
+        status: "running".into(),
+    });
     let result = tokio::task::spawn_blocking({
         let canceled = Arc::clone(&canceled);
         let delete_log = delete_log.clone();
         let library_root = library_root.clone();
+        let progress = Arc::clone(&progress);
         move || {
             let planned = dss_core::library::report::build_report_from_disk(
                 &StdLibraryFs,
                 &tracks,
                 &missing,
                 || canceled.load(std::sync::atomic::Ordering::Relaxed),
+                Some(&|done, total| {
+                    progress(MaintenanceProgress {
+                        op: "scan".into(),
+                        phase: "tags".into(),
+                        done,
+                        total,
+                        status: "running".into(),
+                    });
+                }),
             );
             if canceled.load(std::sync::atomic::Ordering::Relaxed) || planned.is_none() {
                 return None;
             }
             let planned = planned.unwrap_or_default();
+            progress(MaintenanceProgress {
+                op: "scan".into(),
+                phase: "health".into(),
+                done: total,
+                total,
+                status: "running".into(),
+            });
             let library_root = library_root.clone();
             let health = health_dto(
                 delete_log,
                 health_scan_parts(&tracks, &missing, library_root.as_deref()),
-                &tracks,
             );
             Some((health, planned))
         }
@@ -327,6 +355,13 @@ pub async fn library_maintenance<D, S, C>(
         message: format!("the library scan stopped: {error}"),
     })?;
     let Some((health, planned)) = result else {
+        progress(MaintenanceProgress {
+            op: "scan".into(),
+            phase: "canceled".into(),
+            done: 0,
+            total,
+            status: "canceled".into(),
+        });
         return Ok(canceled_dto(
             delete_log_path(&app.paths).to_string_lossy().into_owned(),
             rename_log_path(&app.paths).to_string_lossy().into_owned(),
@@ -346,6 +381,13 @@ pub async fn library_maintenance<D, S, C>(
     })?;
     let written =
         crate::report::write_report_pair(&app.paths, "maintenance", at, markdown, json).await?;
+    progress(MaintenanceProgress {
+        op: "scan".into(),
+        phase: "done".into(),
+        done: total,
+        total,
+        status: "done".into(),
+    });
     Ok(MaintenanceDto {
         health,
         tag_changes,
@@ -367,6 +409,25 @@ pub struct MaintenanceApplyOptions {
     #[serde(default)]
     pub clear_stale_refs: bool,
 }
+
+/// Live Maintenance progress (scan or bulk apply) for a determinate bar that survives leaving the page.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceProgress {
+    /// `scan` or `apply`.
+    pub op: String,
+    /// Phase within the op (`tags`, `retag`, `delete`, `clear_stale`, …).
+    pub phase: String,
+    /// Units finished across the whole op.
+    pub done: u32,
+    /// Units planned for this op.
+    pub total: u32,
+    /// `running`, `done`, or `canceled`.
+    pub status: String,
+}
+
+/// Legacy name kept for IPC call sites mid-refactor.
+pub type MaintenanceApplyProgress = MaintenanceProgress;
 
 const fn default_apply_enabled() -> bool {
     true
@@ -396,6 +457,7 @@ pub async fn apply_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: String,
     options: MaintenanceApplyOptions,
+    progress: impl Fn(MaintenanceApplyProgress) + Send + Sync + 'static,
 ) -> Result<EnrichReportDto, CommandError> {
     let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
     let tracks = app.read(filed_tracks).await?;
@@ -431,7 +493,47 @@ pub async fn apply_library_maintenance<D, S, C>(
     };
     let retag = options.retag;
     let plans_for_apply = retag_plans_from_report(&tracks, &plan);
+    let tag_n = if retag {
+        u32::try_from(plans_for_apply.len()).unwrap_or(u32::MAX)
+    } else {
+        0
+    };
+    let del_n = u32::try_from(candidates_for_apply.len()).unwrap_or(u32::MAX);
+    let clear_n = u32::try_from(stale_rows.len()).unwrap_or(u32::MAX);
+    let total = tag_n.saturating_add(del_n).saturating_add(clear_n);
+    let progress = Arc::new(progress);
+    let emit = {
+        let progress = Arc::clone(&progress);
+        move |phase: &str, done: u32, status: &str| {
+            progress(MaintenanceProgress {
+                op: "apply".into(),
+                phase: phase.to_owned(),
+                done: done.min(total),
+                total,
+                status: status.to_owned(),
+            });
+        }
+    };
+    if total > 0 {
+        emit("retag", 0, "running");
+    }
     let cancel_flag = Arc::clone(&canceled);
+    let emit_blocking = {
+        let progress = Arc::clone(&progress);
+        move |tick: ApplyProgress| {
+            let (phase, done) = match tick.phase {
+                ApplyPhase::Retag => ("retag", tick.done),
+                ApplyPhase::Delete => ("delete", tag_n.saturating_add(tick.done)),
+            };
+            progress(MaintenanceProgress {
+                op: "apply".into(),
+                phase: phase.to_owned(),
+                done: done.min(total),
+                total,
+                status: "running".into(),
+            });
+        }
+    };
     let applied = tokio::task::spawn_blocking(move || {
         let plans: Vec<(&FiledTrack, Plan)> = if retag {
             plans_for_apply
@@ -448,6 +550,7 @@ pub async fn apply_library_maintenance<D, S, C>(
             &candidates_for_apply,
             &listed,
             Some(cancel_flag.as_ref()),
+            Some(&emit_blocking),
         )
     })
     .await
@@ -457,7 +560,8 @@ pub async fn apply_library_maintenance<D, S, C>(
     let mut cleared = 0u32;
     let mut stale_failures = applied.failed.clone();
     if !stale_rows.is_empty() && !canceled.load(std::sync::atomic::Ordering::Relaxed) {
-        for (release, position) in stale_rows {
+        let clear_base = tag_n.saturating_add(del_n);
+        for (index, (release, position)) in stale_rows.into_iter().enumerate() {
             if canceled.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
             }
@@ -471,6 +575,11 @@ pub async fn apply_library_maintenance<D, S, C>(
                 Ok(()) => cleared += 1,
                 Err(error) => stale_failures.push(format!("clear stale {position}: {error}")),
             }
+            emit(
+                "clear_stale",
+                clear_base.saturating_add(u32::try_from(index + 1).unwrap_or(u32::MAX)),
+                "running",
+            );
         }
     }
     let deleted: Vec<_> = candidates
@@ -498,6 +607,12 @@ pub async fn apply_library_maintenance<D, S, C>(
         .map_err(|error| CommandError::Internal {
             message: error.to_string(),
         })?;
+    let was_canceled = applied.canceled || canceled.load(std::sync::atomic::Ordering::Relaxed);
+    emit(
+        if was_canceled { "canceled" } else { "done" },
+        total,
+        if was_canceled { "canceled" } else { "done" },
+    );
     Ok(EnrichReportDto {
         releases,
         tag_changes,
@@ -506,7 +621,7 @@ pub async fn apply_library_maintenance<D, S, C>(
         json_path: json_path.to_string_lossy().into_owned(),
         tagged: applied.tagged,
         deleted: applied.deleted,
-        canceled: applied.canceled || canceled.load(std::sync::atomic::Ordering::Relaxed),
+        canceled: was_canceled,
         failed: stale_failures,
         cleared,
     })

@@ -70,7 +70,7 @@ const ensureStream = () => {
     return;
   }
   stream = new EventSource("/events");
-  for (const name of ["notice", "lookup-progress"]) {
+  for (const name of ["notice", "lookup-progress", "maintenance-progress"]) {
     stream.addEventListener(name, (raw) => {
       const payload = JSON.parse((raw as MessageEvent<string>).data) as unknown;
       for (const handler of handlers.get(name) ?? []) {

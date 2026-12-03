@@ -11,9 +11,13 @@ import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
 
+import { ensureMaintenanceOpListener } from "@/features/library/maintenance-op-store";
+
 import { listLink } from "./list-memory";
 import { appInfoQuery, engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
+
+ensureMaintenanceOpListener();
 
 const route = useRoute();
 const router = useRouter();

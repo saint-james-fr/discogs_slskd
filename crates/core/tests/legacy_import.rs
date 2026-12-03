@@ -230,8 +230,12 @@ fn a_file_the_old_app_filed_keeps_its_path() {
 
     let tracks = h.tracks_of_first();
     match &tracks[0].outcome {
-        domain::TrackOutcome::Filed { path, .. } => {
+        domain::TrackOutcome::Filed { file, path } => {
             assert_eq!(path, "/lib/Broadcast - Tender Buttons/01 Paper Girl.flac");
+            assert_ne!(
+                file.0, 0,
+                "legacy import assigns a real file id — 0 collapses every copy in the UI"
+            );
         }
         domain::TrackOutcome::Missing => panic!("the file is on disk; the track must say so"),
     }

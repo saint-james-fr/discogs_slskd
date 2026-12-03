@@ -2,7 +2,7 @@
 
 mod job;
 
-use domain::{Input, ReleaseId};
+use domain::{Input, Position, ReleaseId};
 
 pub use self::job::SearchTuning;
 pub(crate) use self::job::run_search;
@@ -59,5 +59,28 @@ impl App {
             }
         }
         self.handle(id, Input::HuntRelease, Origin::User).await
+    }
+
+    /// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.
+    pub async fn hunt_track(&self, id: ReleaseId, position: Position) -> Result<(), HandleError> {
+        self.handle(
+            id,
+            Input::SetTrackWanted {
+                position: position.clone(),
+                wanted: true,
+            },
+            Origin::User,
+        )
+        .await?;
+        let release = self.read(move |conn| load_release(conn, id)).await?;
+        let Some(release) = release else {
+            return Err(HandleError::UnknownRelease(id));
+        };
+        if release.is_hunting() {
+            self.handle(id, Input::SearchTrackNow { position }, Origin::User)
+                .await
+        } else {
+            self.handle(id, Input::HuntRelease, Origin::User).await
+        }
     }
 }

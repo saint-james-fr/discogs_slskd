@@ -40,6 +40,10 @@ export const commands = {
 	 *  bypasses the automation window.
 	 */
 	searchTrackNow: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("search_track_now", { releaseId, position }, options),
+	/**  Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release. */
+	setTrackWanted: (releaseId: number, position: string, wanted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_track_wanted", { releaseId, position, wanted }, options),
+	/**  Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting. */
+	huntTrack: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hunt_track", { releaseId, position }, options),
 	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
 	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	/**
@@ -253,6 +257,7 @@ export const commands = {
 /** Events */
 export const events = {
 	lookupProgress: makeEvent<LookupProgress, LookupProgress>("lookup-progress"),
+	maintenanceProgress: makeEvent<MaintenanceProgress, MaintenanceProgress>("maintenance-progress"),
 	notice: makeEvent<Notice, Notice>("notice"),
 };
 
@@ -823,6 +828,15 @@ export type MaintenanceDto = {
 	canceled: boolean,
 };
 
+/**  Scan or bulk-apply ticks for the Maintenance determinate progress bar. */
+export type MaintenanceProgress = {
+	op: string,
+	phase: string,
+	done: number,
+	total: number,
+	status: string,
+};
+
 /**  One Discogs search hit, as the manual search page lists it. */
 export type MatchDto = {
 	/**  Discogs release ids are small enough for u32 (Specta refuses i64 in DTOs). */
@@ -1253,6 +1267,8 @@ export type MockCommandHandlers = {
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     downloadPicks: (args: { releaseId: number; picks: PickDto[]; wholeRelease: boolean }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
+    setTrackWanted: (args: { releaseId: number; position: string; wanted: boolean }) => null | Promise<null>,
+    huntTrack: (args: { releaseId: number; position: string }) => null | Promise<null>,
     huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
@@ -1362,6 +1378,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "download_picks": return mockCommandHandler(mockHandlers.downloadPicks, "download_picks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
+            case "set_track_wanted": return mockCommandHandler(mockHandlers.setTrackWanted, "set_track_wanted", args);
+            case "hunt_track": return mockCommandHandler(mockHandlers.huntTrack, "hunt_track", args);
             case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);

@@ -112,6 +112,17 @@ it("shows the catalog entry and the tracklist with each track's state", async ()
     ["A2", "Corporeal", "FLAC 16/44", "Not in library"],
     ["B1", "Interlude", "—", "Not wanted"],
   ]);
+  expect(within(tracklist).getByRole("button", { name: "Hunt" })).toBeTruthy();
+});
+
+it("hunts an unticked track from the tracklist (want + hunt)", async () => {
+  const huntTrack = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, getRelease: () => plannedView, huntTrack });
+  await renderApp("/release/7");
+
+  const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  await userEvent.click(within(tracklist).getByRole("button", { name: "Hunt" }));
+  expect(huntTrack).toHaveBeenCalledWith({ releaseId: 7, position: "B1" });
 });
 
 it("says what a missing track's hunt and retry are doing, and offers Search now", async () => {

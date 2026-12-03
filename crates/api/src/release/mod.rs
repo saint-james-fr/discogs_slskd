@@ -650,6 +650,38 @@ pub async fn search_track_now<D, S, C>(
         .await?)
 }
 
+/// Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release.
+pub async fn set_track_wanted<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    position: String,
+    wanted: bool,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .handle(
+            id,
+            Input::SetTrackWanted {
+                position: Position::from(position.as_str()),
+                wanted,
+            },
+            Origin::User,
+        )
+        .await?)
+}
+
+/// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.
+pub async fn hunt_track<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    Ok(app
+        .hunt_track(id, Position::from(position.as_str()))
+        .await?)
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HandlingRow {

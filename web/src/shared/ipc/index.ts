@@ -18,6 +18,7 @@ export type {
   HealthDto,
   HealthRowDto,
   MaintenanceApplyOptions,
+  MaintenanceProgress,
   JobFailureDto,
   JobGroupDto,
   JobsView,
