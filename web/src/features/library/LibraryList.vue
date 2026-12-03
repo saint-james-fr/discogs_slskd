@@ -545,9 +545,30 @@ const emptyBody = computed(() => {
           letter-label="First letter"
           :letter-options="letterOptions"
         />
-        <UiSelect v-model="genre" label="Genre" hide-label size="sm" :options="genreOptions" />
-        <UiSelect v-model="style" label="Style" hide-label size="sm" :options="styleOptions" />
-        <UiSelect v-model="decade" label="Decade" hide-label size="sm" :options="decadeOptions" />
+        <UiSelect
+          v-model="genre"
+          label="Genre"
+          hide-label
+          size="sm"
+          :options="genreOptions"
+          :active="genre !== ''"
+        />
+        <UiSelect
+          v-model="style"
+          label="Style"
+          hide-label
+          size="sm"
+          :options="styleOptions"
+          :active="style !== ''"
+        />
+        <UiSelect
+          v-model="decade"
+          label="Decade"
+          hide-label
+          size="sm"
+          :options="decadeOptions"
+          :active="decade !== ''"
+        />
         <UiButton v-if="isFiltered(filters) && page.total > 0" size="sm" @click="clearFilters"
           >Clear filters</UiButton
         >
@@ -591,7 +612,7 @@ const emptyBody = computed(() => {
         <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
         <div
-          class="rows-head grid items-center py-xs text-callout text-fg-3"
+          class="rows-head grid items-center border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"
           :class="[ROW_GRID, density === 'compact' ? 'gap-sm' : 'gap-md']"
         >
           <span class="pick flex justify-center">
@@ -608,7 +629,7 @@ const emptyBody = computed(() => {
           <span class="act" aria-hidden="true" />
         </div>
         <ul
-          class="rows m-0 grid list-none p-0"
+          class="rows m-0 grid list-none divide-y divide-line p-0"
           :data-density="density"
           :aria-labelledby="`${title.toLowerCase()}-title`"
         >

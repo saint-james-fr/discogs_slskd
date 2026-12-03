@@ -183,6 +183,7 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
         :model-value="draft.status ?? ''"
         label="Status"
         :options="statusOptions"
+        :active="draft.status !== null"
         @update:model-value="(value) => (draft = { ...draft, status: value || null })"
       />
       <UiMultiSelect
@@ -203,12 +204,14 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
         :model-value="decadeValue(draft.decade, draft.unknownDecade)"
         label="Decade"
         :options="decadeOptions"
+        :active="decadeValue(draft.decade, draft.unknownDecade) !== ''"
         @update:model-value="setDecade"
       />
       <UiSelect
         :model-value="draft.letter ?? ''"
         label="First letter"
         :options="letterOptions"
+        :active="draft.letter !== null"
         @update:model-value="(value) => (draft = { ...draft, letter: value || null })"
       />
       <UiTextField

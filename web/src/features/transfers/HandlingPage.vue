@@ -72,6 +72,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           :title="row.title"
           :meta="`${row.track} · ${handlingLine(row)}`"
           action="Try now"
+          reveal-action
           :class="rowGrid"
           @action="retryOne.mutate(row.release)"
         />

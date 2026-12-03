@@ -360,6 +360,9 @@ let auditSettings: SettingsDto = {
   preferences: { ...onboarded.preferences, qualityFloor: "flac" },
 };
 
+/** The Auto page autosaves, so the audit has to remember the window it was given, not replay a fixed one. */
+let auditAutoSchedule = { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] };
+
 /**
  * One complete maintenance scan, so the audit can judge every lane — the shared row's compact variant, its pick slot,
  * and the page-owned column grids — without a daemon or a real library.
@@ -535,7 +538,7 @@ mockCommands({
     transferOn: false,
     includeWantlist: false,
     paused: null,
-    schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
+    schedule: { ...auditAutoSchedule, days: [...auditAutoSchedule.days] },
     hunts: 12,
     downloads: 4,
   }),
@@ -887,15 +890,18 @@ mockCommands({
     auditSettings = { ...auditSettings, preferences };
     return auditSettings;
   },
-  saveSchedule: () => ({
-    searchOn: true,
-    transferOn: false,
-    includeWantlist: false,
-    paused: null,
-    schedule: { startMinute: 0, endMinute: 0, days: [true, true, true, true, true, true, true] },
-    hunts: 12,
-    downloads: 4,
-  }),
+  saveSchedule: ({ schedule }) => {
+    auditAutoSchedule = { ...schedule, days: [...schedule.days] };
+    return {
+      searchOn: true,
+      transferOn: false,
+      includeWantlist: false,
+      paused: null,
+      schedule: { ...auditAutoSchedule, days: [...auditAutoSchedule.days] },
+      hunts: 12,
+      downloads: 4,
+    };
+  },
   cancelTransfers: () => null,
 });
 

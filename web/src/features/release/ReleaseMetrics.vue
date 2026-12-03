@@ -16,8 +16,6 @@ const props = defineProps<{
   huntBusy: boolean;
   /** Skipped releases do not offer background hunt from the row. */
   skipped: boolean;
-  /** `row` under the hero; `column` in the release page's side rail. */
-  layout?: "row" | "column";
 }>();
 
 const emit = defineEmits<{
@@ -53,7 +51,6 @@ const sourcesSub = computed(() => {
   <div
     class="metrics"
     :class="{ 'metrics-four': skipped || wanted === 0 }"
-    :data-layout="layout ?? 'row'"
     aria-label="Where this release stands"
   >
     <article class="metric">
@@ -248,50 +245,9 @@ const sourcesSub = computed(() => {
   line-height: var(--line-height-title-3);
 }
 
-/* The release page's side rail: one grouped surface, each metric a row, not five small cards. */
-.metrics[data-layout="column"] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  overflow: hidden;
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
-}
-
-.metrics[data-layout="column"] .metric {
-  padding: var(--space-md) var(--space-lg);
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-}
-
-.metrics[data-layout="column"] .metric + .metric {
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.metrics[data-layout="column"] .metric-sources {
-  background-color: var(--color-accent-soft);
-}
-
-.metrics[data-layout="column"] .metric-hunt {
-  flex-direction: row;
-  justify-content: flex-start;
-  gap: var(--space-sm);
-  text-align: start;
-}
-
-.metrics[data-layout="column"] .metric-hunt .value {
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-}
-
 @media (width <= 900px) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .metrics[data-layout="column"] {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

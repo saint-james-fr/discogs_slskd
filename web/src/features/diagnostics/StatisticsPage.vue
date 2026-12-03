@@ -358,6 +358,7 @@ const scopes = computed(() =>
 .hero {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  align-items: stretch;
   gap: var(--space-md);
   margin: 0;
   padding: 0;
@@ -399,11 +400,15 @@ const scopes = computed(() =>
 .chart-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: stretch;
   gap: var(--space-lg);
-  align-items: start;
 }
 
 .chart-panel {
+  height: 100%;
+
+  /* One dashboard tile height (layout), so every row bottoms out on the same line. */
+  min-height: 376px;
   padding: var(--space-lg);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);

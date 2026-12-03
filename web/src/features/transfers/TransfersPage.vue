@@ -131,6 +131,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           :artist="line.row.artist"
           :title="line.row.title"
           :meta="transferLine(line.transfer)"
+          reveal-action
           :class="rowGrid"
         >
           <template #trailing>

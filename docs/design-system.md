@@ -89,9 +89,10 @@ variant opts into:
 The page sets the row's tracks. Collection uses
 `grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(9rem,14rem)_8rem]` on both its head and its rows; Maintenance
 uses `grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]`. An action cell still reserves its track
-(`min-w-[5rem]`) so a row without a verb does not shift its neighbours. Library and tracklist rows keep their verb out
-of the resting row (`reveal-action` / row focus) so a long list reads as records, not buttons; keyboard focus reveals
-it.
+(`min-w-[5rem]`) so a row without a verb does not shift its neighbours. Every release list uses the same hairline
+separators and the same hover/focus-revealed action; selection and state cells stay opt-in variants of the same row.
+Library and tracklist rows keep their verb out of the resting row (`reveal-action` / row focus) so a long list reads
+as records, not buttons; keyboard focus reveals it.
 
 ### Page frame
 
@@ -101,7 +102,8 @@ Every page is one frame, so a reader learns it once:
    `title`, an optional live `status`, a one-line `description` (the live count or the sentence that explains the
    page), and the page's actions on the trailing edge. The title and status stay the window's drag zone.
 2. **Toolbar**: the page's own search, filters, sort and view controls, directly under the header. The page owns the
-   controls; there is no second page-specific header.
+   controls; there is no second page-specific header. A filter that is set stays visibly active (a select fills with
+   the accent-soft tone), so a narrowed list never looks unfiltered.
 3. **Content**: an inset list, a grouped settings surface, or the page's canvas.
 
 The **rail** is a native source list: 248px, a Search field that opens the ⌘K palette, the active branch open and
@@ -111,12 +113,13 @@ a visible place, not only a shortcut.
 The **bottom chrome** is a stack. The transfer strip is pinned to the window foot; the bulk selection bar floats
 above it, never through it, and the main column reserves that height so the last row stays reachable.
 
-The **release page** uses a two-column frame at wide sizes: the record, tracklist and cover art in the main column;
-`In library`, `Sources`, quality, last search, hunt and the activity timeline in a 320px side rail. Below 1120px it
-stacks.
+The **release page** keeps its single-column order — hero, metrics, tracklist, cover art, activity — with the
+tracklist's per-row actions revealed on hover or keyboard focus. The row is the action; a button that only repeats
+the row's destination is not shipped.
 
 `Settings` and `Auto` use the same frame with grouped native surfaces instead of floating cards; `Manual search`
-spends its empty state on how to search rather than a blank page.
+spends its empty state on how to search rather than a blank page. The Auto window saves itself after a short pause
+(and on leaving the page); there is no Save button.
 
 ### Page header
 

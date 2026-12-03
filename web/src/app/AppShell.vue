@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: var(--size-drag-zone);
+  min-height: 32px;
   margin-block-end: var(--space-2xs);
   padding-inline: var(--space-sm);
   border-radius: var(--radius-sm);

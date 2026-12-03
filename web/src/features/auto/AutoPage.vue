@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type ScheduleDto } from "@/shared/ipc";
@@ -68,7 +68,7 @@ const toggleAuto = () => {
   saveStage.mutate({ autoSearch: next, autoTransfer: next });
 };
 
-/** The window editor works on a copy until saved, so a half-edited window never changes behaviour. */
+/** The window editor works on a copy while it edits, then saves it after a short pause. */
 const draft = ref<ScheduleDto | null>(null);
 
 watch(
@@ -96,6 +96,7 @@ const range = computed({
       startMinute: next.start,
       endMinute: next.end === 24 * 60 ? 0 : next.end,
     };
+    queueSave();
   },
 });
 
@@ -120,15 +121,35 @@ const dirty = computed(() => {
   );
 });
 
-const saveDraft = () => {
-  if (draft.value !== null) {
-    saveSchedule.mutate(draft.value);
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** There is no Save button: a change settles, then the window saves itself. */
+function queueSave() {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
   }
-};
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined;
+    if (dirty.value && draft.value !== null) {
+      saveSchedule.mutate({ ...draft.value, days: [...draft.value.days] });
+    }
+  }, 350);
+}
+
+onBeforeUnmount(() => {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+  }
+  // Leaving the page is not a reason to lose the last edit.
+  if (dirty.value && draft.value !== null) {
+    saveSchedule.mutate({ ...draft.value, days: [...draft.value.days] });
+  }
+});
 
 const fullDay = () => {
   if (draft.value !== null) {
     draft.value = { ...draft.value, startMinute: 0, endMinute: 0 };
+    queueSave();
   }
 };
 
@@ -137,6 +158,7 @@ const toggleDay = (index: number) => {
     const days = [...draft.value.days];
     days[index] = !days[index];
     draft.value = { ...draft.value, days };
+    queueSave();
   }
 };
 
@@ -262,16 +284,9 @@ const error = computed(() => {
                 {{ day }}
               </button>
             </div>
-            <UiButton
-              class="window-save"
-              variant="primary"
-              size="sm"
-              :disabled="!dirty"
-              :busy="saveSchedule.isPending.value"
-              @click="saveDraft"
-            >
-              Save window
-            </UiButton>
+            <p class="auto-save" role="status">
+              {{ dirty || saveSchedule.isPending.value ? "Saving…" : "Saved automatically" }}
+            </p>
           </div>
         </section>
       </div>
@@ -288,6 +303,7 @@ const error = computed(() => {
 
 .panel {
   display: grid;
+  align-content: start;
   gap: var(--space-md);
   padding: var(--space-xl);
   border: var(--border-hairline) solid var(--color-line);
@@ -354,8 +370,15 @@ const error = computed(() => {
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
-  align-items: start;
+  align-items: stretch;
   gap: var(--space-lg);
+}
+
+.auto-save {
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
 }
 
 .panel-head {
