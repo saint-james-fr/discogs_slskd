@@ -5,7 +5,7 @@ import type { DuplicateDto, HealthRowDto } from "@/shared/ipc";
 import type { MaintenanceLane } from "./maintenance-lanes";
 import { auditRowKey, missingRowKey, untrackedRowKey } from "./maintenance-row-settle";
 
-export const selectableKeysForLane = (args: {
+const selectableKeysForLane = (args: {
   lane: MaintenanceLane | null;
   nameRows: HealthRowDto[];
   brokenRows: HealthRowDto[];
