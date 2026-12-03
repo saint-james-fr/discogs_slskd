@@ -118,7 +118,7 @@ export const page = (rows: ReleaseRow[], total = rows.length): LibraryPage => ({
   facets: facetCounts(rows, total),
 });
 
-export const engineReady: EngineStatusDto = {
+const engineReady: EngineStatusDto = {
   ready: true,
   severity: "ok",
   detail: "Soulseek is connected and signed in.",

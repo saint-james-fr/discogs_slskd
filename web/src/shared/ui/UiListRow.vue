@@ -58,7 +58,9 @@ const stateId = useId();
 
 const classes = computed(() => [
   "group list-row relative isolate grid items-center text-body",
-  props.density === "compact" ? "min-h-(--size-row-compact) gap-sm py-0" : "min-h-(--size-row) gap-md py-xs",
+  props.density === "compact"
+    ? "min-h-(--size-row-compact) gap-sm py-2xs"
+    : "min-h-(--size-row) gap-md py-xs",
   // Only a row that goes somewhere washes under the pointer; Maintenance rows act in place.
   props.to === undefined ? "" : "hover:bg-hover",
 ]);

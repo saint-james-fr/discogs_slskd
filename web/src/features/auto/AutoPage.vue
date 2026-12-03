@@ -285,9 +285,6 @@ const error = computed(() => {
                 {{ day }}
               </button>
             </div>
-            <p class="auto-save" role="status">
-              {{ dirty || saveSchedule.isPending.value ? "Saving…" : "Saved automatically" }}
-            </p>
           </div>
         </section>
       </div>
@@ -373,13 +370,6 @@ const error = computed(() => {
   grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
   align-items: stretch;
   gap: var(--space-lg);
-}
-
-.auto-save {
-  margin: 0;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
 }
 
 .panel-head {

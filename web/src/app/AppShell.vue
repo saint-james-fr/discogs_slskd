@@ -5,7 +5,6 @@ import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } fr
 
 import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
 import { manualState } from "@/features/manual/manual-store";
-import { engineLight } from "./engine-light";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
@@ -16,7 +15,7 @@ import UiNavItem from "@/shared/ui/UiNavItem.vue";
 import { ensureMaintenanceOpListener } from "@/features/library/maintenance-op-store";
 
 import { listLink } from "./list-memory";
-import { appInfoQuery, engineStatusQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
+import { appInfoQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
 
 ensureMaintenanceOpListener();
@@ -127,11 +126,6 @@ const needsYou = computed((): NavLeaf[] => {
   }));
 });
 
-const engine = useQuery(engineStatusQuery);
-
-/** The engine is a light, not a destination: green connected, orange starting, red not working. */
-const light = computed(() => engineLight(engine.data.value, engine.isError.value));
-
 /** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
 const paletteOpen = ref(false);
 
@@ -225,25 +219,6 @@ onBeforeUnmount(() => {
           />
         </RouterLink>
       </div>
-      <!-- The engine is a light, not a page: it says connected / starting / offline, and opens the settings where
-           the engine, its account and its fixes live. -->
-      <RouterLink
-        v-slot="{ href, navigate }"
-        :to="{ name: 'settings', query: { section: 'soulseek' } }"
-        custom
-      >
-        <a
-          class="engine"
-          :href="href"
-          :title="light.title"
-          :aria-label="`Soulseek engine: ${light.word}`"
-          @click="navigate"
-        >
-          <span class="engine-dot" :data-state="light.state" aria-hidden="true" />
-          <span class="engine-name">Soulseek</span>
-          <span class="engine-word">{{ light.word }}</span>
-        </a>
-      </RouterLink>
     </nav>
     <main class="content" tabindex="-1">
       <RouterView />
@@ -260,7 +235,7 @@ onBeforeUnmount(() => {
   min-height: 100vh;
 }
 
-/* Stays in view while the page scrolls, so the Soulseek status at its foot is always visible. */
+/* Stays in view while the page scrolls. */
 .rail {
   position: sticky;
   inset-block-start: 0;
@@ -281,8 +256,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--space-sm);
   min-height: 32px;
-  margin-block-end: var(--space-2xs);
-  padding-inline: var(--space-sm);
+  margin-block: var(--space-sm) var(--space-2xs);
+  padding-inline: var(--space-md);
   border-radius: var(--radius-sm);
   color: var(--color-fg);
   text-decoration: none;
@@ -354,52 +329,6 @@ onBeforeUnmount(() => {
   border-color: var(--color-quality-below-line);
   background-color: var(--color-quality-below-soft);
   color: var(--color-quality-below);
-}
-
-/* The engine's light: a dot and a word, the reason in the title, the fixes one click away in Settings. */
-.engine {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: var(--size-control-sm);
-  padding-inline: var(--space-md);
-  border-radius: var(--radius-sm);
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-  text-decoration: none;
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.engine:hover {
-  background-color: var(--color-hover);
-}
-
-.engine-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-fg-3);
-}
-
-.engine-dot[data-state="ok"] {
-  background-color: var(--color-ok);
-}
-
-.engine-dot[data-state="warn"] {
-  background-color: var(--color-warn);
-}
-
-.engine-dot[data-state="bad"] {
-  background-color: var(--color-bad);
-}
-
-.engine-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .foot {

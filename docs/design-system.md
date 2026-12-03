@@ -107,7 +107,7 @@ Every page is one frame, so a reader learns it once:
 3. **Content**: an inset list, a grouped settings surface, or the page's canvas.
 
 The **rail** is a native source list: 248px, a Search field that opens the ⌘K palette, the active branch open and
-idle branches collapsible (a closed branch keeps a total count), the app's foot links, and the engine light. Search is
+idle branches collapsible (a closed branch keeps a total count), and the app's foot links. Search is
 a visible place, not only a shortcut.
 
 The **bottom chrome** is a stack. The transfer strip is pinned to the window foot; the bulk selection bar floats

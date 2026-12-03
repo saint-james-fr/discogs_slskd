@@ -262,9 +262,6 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
         @update:model-value="(value) => (draft = { ...draft, text: value || null })"
       />
     </div>
-    <p class="auto-save" role="status">
-      {{ dirty || save.isPending.value ? "Saving…" : "Saved automatically" }}
-    </p>
     <p v-if="error" role="alert">{{ error }}</p>
   </div>
 </template>
@@ -287,13 +284,6 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-md);
-}
-
-.auto-save {
-  margin: 0;
-  color: var(--color-fg-3);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
 }
 
 @media (width <= 900px) {
