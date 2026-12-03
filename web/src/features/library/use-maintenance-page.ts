@@ -58,7 +58,8 @@ import {
   startFileAllMissing,
   startRenameAllNames,
 } from "./maintenance-page-selected-actions";
-import { dupeGroupKey, selectableKeysForLane } from "./maintenance-page-selection";
+import { createSelectionState, dupeGroupKey } from "./maintenance-page-selection";
+import { createMaintenanceRows } from "./maintenance-row-progress";
 import { adjustSummaryForSettled, buildMaintenanceSummaryCells } from "./maintenance-page-summary";
 import {
   ROW_SETTLE_MS,
@@ -169,65 +170,24 @@ export const useMaintenancePage = () => {
     }
   });
 
-  const settled = ref<Record<string, number>>({});
-  const fixed = ref<string[]>([]);
-  const filed = ref<string[]>([]);
-  const deleted = ref<string[]>([]);
-  const confirming = ref<ReadonlySet<string>>(new Set());
+  const {
+    settled,
+    fixed,
+    filed,
+    deleted,
+    brokenRows,
+    rows,
+    missingOnDisk,
+    untracked,
+    settleRow,
+    isRowSettling,
+    completeAuditRow,
+    completeMissingRow,
+    completeUntrackedRow,
+    completeDupeGroup,
+    reset: resetRows,
+  } = createMaintenanceRows(view);
 
-  const settleRow = (key: string, remove: () => void) => {
-    confirming.value = new Set([...confirming.value, key]);
-    window.setTimeout(() => {
-      const next = new Set(confirming.value);
-      next.delete(key);
-      confirming.value = next;
-      remove();
-    }, ROW_SETTLE_MS);
-  };
-
-  const isRowSettling = (key: string): boolean => confirming.value.has(key);
-
-  const markFixed = (row: HealthRowDto) => {
-    fixed.value = [...fixed.value, auditRowKey(row)];
-    settled.value = { ...settled.value, [row.class]: (settled.value[row.class] ?? 0) + 1 };
-  };
-
-  const completeAuditRow = (row: HealthRowDto) => {
-    settleRow(auditRowKey(row), () => {
-      markFixed(row);
-    });
-  };
-
-  const completeMissingRow = (row: { path: string }) => {
-    settleRow(missingRowKey(row.path), () => {
-      filed.value = [...filed.value, row.path];
-    });
-  };
-
-  const completeUntrackedRow = (path: string) => {
-    settleRow(untrackedRowKey(path), () => {
-      deleted.value = [...deleted.value, path];
-    });
-  };
-
-  const completeDupeGroup = (group: DuplicateDto) => {
-    settleRow(dupeGroupRowKey(group), () => undefined);
-  };
-
-  const auditRows = computed(() =>
-    (view.value?.rows ?? []).filter((row) => !fixed.value.includes(auditRowKey(row))),
-  );
-  const brokenRows = computed(() =>
-    auditRows.value.filter((row) => row.class === "missing_file" || row.class === "unreadable"),
-  );
-  const nameLaneClasses = new Set(["name_wrong", "tag_wrong", "no_title_tag", "title_wrong", "disagree"]);
-  const rows = computed(() => auditRows.value.filter((row) => nameLaneClasses.has(row.class)));
-  const missingOnDisk = computed(() =>
-    (view.value?.missingOnDisk ?? []).filter((row) => !filed.value.includes(row.path)),
-  );
-  const untracked = computed(() =>
-    (view.value?.untracked ?? []).filter((row) => !deleted.value.includes(row.path)),
-  );
   const droppedDupes = ref<string[]>([]);
   const dupeKeepers = ref<Record<string, string>>({});
   const duplicateGroups = computed(() =>
@@ -809,38 +769,21 @@ export const useMaintenancePage = () => {
     }
   };
 
-  const selected = ref<Set<string>>(new Set());
-  watch(resolvedLane, () => {
-    selected.value = new Set();
+  const {
+    selected,
+    isSelected,
+    toggleSelected,
+    selectableKeys,
+    allSelected,
+    toggleAllSelected,
+    clearSelection,
+  } = createSelectionState({
+    lane: resolvedLane,
+    nameRows: rows,
+    brokenRows,
+    missingPaths: missingOnDisk,
+    untrackedPaths: untracked,
   });
-  const isSelected = (key: string) => selected.value.has(key);
-  const toggleSelected = (key: string, on: boolean) => {
-    const next = new Set(selected.value);
-    if (on) {
-      next.add(key);
-    } else {
-      next.delete(key);
-    }
-    selected.value = next;
-  };
-  const selectableKeys = computed((): string[] =>
-    selectableKeysForLane({
-      lane: resolvedLane.value,
-      nameRows: rows.value,
-      brokenRows: brokenRows.value,
-      missingPaths: missingOnDisk.value,
-      untrackedPaths: untracked.value,
-    }),
-  );
-  const allSelected = computed(
-    () => selectableKeys.value.length > 0 && selectableKeys.value.every((key) => selected.value.has(key)),
-  );
-  const toggleAllSelected = (on: boolean) => {
-    selected.value = on ? new Set(selectableKeys.value) : new Set();
-  };
-  const clearSelection = () => {
-    selected.value = new Set();
-  };
 
   const thumbUrlFor = (release: number): string | null => {
     const entry = view.value?.thumbs?.find((thumb) => thumb.release === release);
@@ -895,11 +838,7 @@ export const useMaintenancePage = () => {
   };
 
   const resetLaneEphemeral = () => {
-    settled.value = {};
-    fixed.value = [];
-    filed.value = [];
-    deleted.value = [];
-    confirming.value = new Set();
+    resetRows();
     droppedDupes.value = [];
     dupeKeepers.value = {};
     resolvedOrphans.value = [];
