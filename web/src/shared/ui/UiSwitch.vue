@@ -7,6 +7,8 @@ defineProps<{
   /** Keeps the label for screen readers when a surrounding settings row already shows it. */
   hideLabel?: boolean;
   disabled?: boolean;
+  /** `lg` is the page-level master switch; `md` is the setting-row switch. */
+  size?: "md" | "lg";
 }>();
 
 defineOptions({ inheritAttrs: false });
@@ -17,7 +19,12 @@ const { root, control } = useSplitAttrs();
 </script>
 
 <template>
-  <label class="switch" :data-disabled="disabled ? 'true' : undefined" v-bind="root">
+  <label
+    class="switch"
+    :data-size="size ?? 'md'"
+    :data-disabled="disabled ? 'true' : undefined"
+    v-bind="root"
+  >
     <UiVisuallyHidden v-if="hideLabel">{{ label }}</UiVisuallyHidden>
     <span v-else>{{ label }}</span>
     <input
@@ -78,11 +85,22 @@ const { root, control } = useSplitAttrs();
   background-color: var(--color-accent);
 }
 
+/* The page-level master switch is deliberately the old large control; a setting row keeps the small one. */
+.switch[data-size="lg"] {
+  --track-width: 96px;
+  --track-height: 54px;
+  --knob-inset: 5px;
+}
+
 .track:checked::before {
   inset-inline-start: calc(var(--track-width) - var(--knob-size) - var(--knob-inset));
 }
 
 .track:disabled {
   opacity: var(--opacity-dimmed);
+}
+
+.switch[data-size="lg"] .track:checked {
+  background-color: var(--color-accent-fill);
 }
 </style>

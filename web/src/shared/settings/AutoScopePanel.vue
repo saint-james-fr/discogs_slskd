@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type AutoScopeDto, type DecadeDto, type StatusDto } from "@/shared/ipc";
 import { releaseStatus } from "@/shared/release-status";
-import UiButton from "@/shared/ui/UiButton.vue";
 import UiMultiSelect, { type MultiSelectOption } from "@/shared/ui/UiMultiSelect.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -64,8 +63,8 @@ const empty = (): AutoScopeDto => ({
   text: null,
 });
 
-/** The editor works on a copy until Save, so a half-typed filter never changes what a pass may start. The fields
- * are always on screen; hiding them behind an "Edit" click made the page look like it had no filters at all. */
+/** The editor works on a copy while it edits, then saves itself after a short pause. The fields are always on
+ * screen; hiding them behind an "Edit" click made the page look like it had no filters at all. */
 const draft = ref<AutoScopeDto>(empty());
 
 const copy = (value: AutoScopeDto | null): AutoScopeDto =>
@@ -87,6 +86,48 @@ const save = useMutation({
     void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
     void client.invalidateQueries({ queryKey: autoQuery.queryKey });
   },
+});
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** There is no Save button: a filter change settles, then the scope saves itself. */
+function queueSave() {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+  }
+  saveTimer = setTimeout(() => {
+    saveTimer = undefined;
+    if (dirty.value) {
+      save.mutate({
+        ...draft.value,
+        genres: [...draft.value.genres],
+        styles: [...draft.value.styles],
+      });
+    }
+  }, 350);
+}
+
+watch(
+  draft,
+  () => {
+    if (dirty.value) {
+      queueSave();
+    }
+  },
+  { deep: true },
+);
+
+onBeforeUnmount(() => {
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+  }
+  if (dirty.value) {
+    save.mutate({
+      ...draft.value,
+      genres: [...draft.value.genres],
+      styles: [...draft.value.styles],
+    });
+  }
 });
 
 const genreOptions = computed((): MultiSelectOption[] =>
@@ -221,16 +262,9 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
         @update:model-value="(value) => (draft = { ...draft, text: value || null })"
       />
     </div>
-    <div class="actions">
-      <UiButton
-        variant="primary"
-        size="sm"
-        :busy="save.isPending.value"
-        :disabled="!dirty"
-        @click="save.mutate(draft)"
-        >Save filter</UiButton
-      >
-    </div>
+    <p class="auto-save" role="status">
+      {{ dirty || save.isPending.value ? "Saving…" : "Saved automatically" }}
+    </p>
     <p v-if="error" role="alert">{{ error }}</p>
   </div>
 </template>
@@ -255,11 +289,11 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
   gap: var(--space-md);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-sm);
+.auto-save {
+  margin: 0;
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
 }
 
 @media (width <= 900px) {

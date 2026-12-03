@@ -885,7 +885,10 @@ mockCommands({
       `${hit.artist} ${hit.title} ${hit.kind === "track" ? hit.track : ""}`.toLowerCase().includes(query),
     );
   },
-  saveAutoScope: () => onboarded,
+  saveAutoScope: ({ scope }) => {
+    auditSettings = { ...auditSettings, autoScope: scope };
+    return auditSettings;
+  },
   savePreferences: ({ preferences }) => {
     auditSettings = { ...auditSettings, preferences };
     return auditSettings;
