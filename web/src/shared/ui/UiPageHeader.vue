@@ -52,6 +52,7 @@ defineSlots<{
   display: grid;
   min-width: 0;
   gap: var(--space-2xs);
+  padding-block-start: var(--space-sm);
 }
 
 .eyebrow {

@@ -6,6 +6,8 @@
  */
 import { useId } from "vue";
 
+import UiIcon from "@/shared/ui/UiIcon.vue";
+
 const { letterOptions } = defineProps<{
   letterOptions: readonly { value: string; label: string }[];
   /** Names the jump box for the accessible name of the pair: "First letter". */
@@ -21,11 +23,21 @@ const textId = useId();
 
 <template>
   <div class="search-split" role="group" :aria-label="letterLabel">
-    <select :id="letterId" v-model="letter" class="letter" :aria-label="letterLabel" :title="letterLabel">
-      <option v-for="option in letterOptions" :key="option.value" :value="option.value">
-        {{ option.value === "" ? "All" : option.label }}
-      </option>
-    </select>
+    <span class="letter-wrap">
+      <select
+        :id="letterId"
+        v-model="letter"
+        class="letter"
+        :data-active="letter !== '' ? 'true' : undefined"
+        :aria-label="letterLabel"
+        :title="letterLabel"
+      >
+        <option v-for="option in letterOptions" :key="option.value" :value="option.value">
+          {{ option.value === "" ? "All" : option.label }}
+        </option>
+      </select>
+      <UiIcon class="letter-chevron" name="chevron-down" size="sm" aria-hidden="true" />
+    </span>
     <input
       :id="textId"
       v-model="text"
@@ -60,11 +72,19 @@ const textId = useId();
 }
 
 /* A divider, not a border: the box is one control and the seam between its halves should read as one. */
-.letter {
+.letter-wrap {
+  position: relative;
+  display: flex;
   flex: 0 0 auto;
+}
+
+.letter {
   width: 3.75rem;
   min-height: 0;
-  padding-inline: var(--space-sm);
+  padding-inline: var(--space-sm) calc(var(--space-sm) + var(--size-icon-sm) + var(--space-2xs));
+
+  /* No native arrow: it is the part that overflows a fixed-width segment. */
+  appearance: none;
   border: 0;
   border-inline-end: var(--border-hairline) solid var(--color-hairline);
   border-radius: 0;
@@ -73,6 +93,20 @@ const textId = useId();
   font: inherit;
   font-size: var(--font-size-callout);
   outline: none;
+}
+
+.letter-chevron {
+  position: absolute;
+  inset-inline-end: var(--space-xs);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--color-fg-3);
+  pointer-events: none;
+}
+
+.letter[data-active] {
+  background-color: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
 }
 
 .text {

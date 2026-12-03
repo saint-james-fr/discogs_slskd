@@ -426,7 +426,7 @@ h2 {
 .row-actions {
   display: flex;
   justify-content: flex-end;
-  padding-inline-end: var(--space-xs);
+  padding-inline-end: var(--space-md);
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-out);
 }

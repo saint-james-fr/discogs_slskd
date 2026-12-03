@@ -93,8 +93,6 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           :artist="release.artist"
           :title="release.title"
           :meta="meta(release)"
-          action="Open"
-          action-variant="plain"
           :class="rowGrid"
         />
       </li>

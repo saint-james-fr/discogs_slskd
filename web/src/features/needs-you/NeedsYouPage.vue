@@ -178,6 +178,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
             :artist="row.artist"
             :title="row.title"
             :meta="trackLine(row, current)"
+            reveal-action
             :class="rowGrid"
           >
             <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>

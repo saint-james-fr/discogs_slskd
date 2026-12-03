@@ -66,8 +66,8 @@ const classes = computed(() => [
 /** The action cell keeps its width when empty so rows with and without a verb do not shift. */
 const actClass = computed(() => [
   props.compact
-    ? "act relative z-10 flex items-center justify-end gap-xs"
-    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs",
+    ? "act relative z-10 flex items-center justify-end gap-xs pe-md"
+    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs pe-md",
   props.revealAction
     ? "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
     : "",
