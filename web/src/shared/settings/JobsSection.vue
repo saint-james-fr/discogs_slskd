@@ -46,6 +46,7 @@ const clear = useMutation({
 
 const filter = ref<JobFilter>("all");
 const query = ref("");
+const filtersActive = computed(() => filter.value !== "all" || query.value.trim() !== "");
 const limit = ref(PAGE);
 
 const view = computed(() => jobs.data.value);
@@ -295,7 +296,7 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
       title="Nothing matches these filters"
       body="No job fits the state and search you picked."
     >
-      <UiButton size="sm" @click="clearFilters">Clear filters</UiButton>
+      <UiButton size="sm" :disabled="!filtersActive" @click="clearFilters">Clear filters</UiButton>
     </UiEmptyState>
 
     <template v-else>
