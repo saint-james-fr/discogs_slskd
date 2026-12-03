@@ -118,8 +118,8 @@ tracklist's per-row actions revealed on hover or keyboard focus. The row is the 
 the row's destination is not shipped.
 
 `Settings` and `Auto` use the same frame with grouped native surfaces instead of floating cards; `Manual search`
-spends its empty state on how to search rather than a blank page. The Auto window saves itself after a short pause
-(and on leaving the page); there is no Save button.
+spends its empty state on how to search rather than a blank page. The Auto scope filter and window save themselves
+after a short pause (and on leaving the page); there is no Save button.
 
 ### Page header
 

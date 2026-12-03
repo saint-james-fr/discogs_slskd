@@ -208,6 +208,7 @@ const error = computed(() => {
           </span>
           <UiSwitch
             hide-label
+            size="lg"
             label="Automation"
             :aria-label="autoOn ? 'Turn automation off' : 'Turn automation on'"
             :model-value="autoOn"
