@@ -53,6 +53,21 @@ const sourcesSub = computed(() => {
     :class="{ 'metrics-four': skipped || wanted === 0 }"
     aria-label="Where this release stands"
   >
+    <button
+      v-if="!skipped && wanted > 0"
+      type="button"
+      class="metric metric-hunt"
+      :class="{ 'is-hunting': hunting }"
+      :disabled="huntBusy"
+      :aria-busy="huntBusy"
+      :aria-label="hunting ? 'Stop hunting' : 'Start hunting'"
+      @click="onHuntTile"
+    >
+      <span class="hunt-icon" aria-hidden="true">
+        <UiIcon :name="hunting ? 'pause' : 'play'" size="md" />
+      </span>
+      <p class="value">{{ hunting ? "Hunting" : "Hunt" }}</p>
+    </button>
     <article class="metric">
       <p class="label">In library</p>
       <p class="value">
@@ -92,22 +107,6 @@ const sourcesSub = computed(() => {
       <p class="value">{{ lastWhen ?? "Never" }}</p>
       <p v-if="lastWhat" class="sub">{{ lastWhat }}</p>
     </article>
-
-    <button
-      v-if="!skipped && wanted > 0"
-      type="button"
-      class="metric metric-hunt"
-      :class="{ 'is-hunting': hunting }"
-      :disabled="huntBusy"
-      :aria-busy="huntBusy"
-      :aria-label="hunting ? 'Stop hunting' : 'Start hunting'"
-      @click="onHuntTile"
-    >
-      <span class="hunt-icon" aria-hidden="true">
-        <UiIcon :name="hunting ? 'pause' : 'play'" size="md" />
-      </span>
-      <p class="value">{{ hunting ? "Hunting" : "Hunt" }}</p>
-    </button>
   </div>
 </template>
 
@@ -235,14 +234,28 @@ const sourcesSub = computed(() => {
   background-color: var(--color-panel-2);
 }
 
+.metric-hunt .value {
+  font-size: var(--font-size-title-3);
+  line-height: var(--line-height-title-3);
+}
+
+/* A hunt that is running is the page's live action: it reads like the Sources tile at rest, not a quiet tile. */
+.metric-hunt.is-hunting {
+  border-color: var(--color-accent-line);
+  background-color: var(--color-accent-soft);
+}
+
 .metric-hunt.is-hunting .hunt-icon {
   color: var(--color-accent-fill);
   border-color: var(--color-accent-line);
 }
 
-.metric-hunt .value {
-  font-size: var(--font-size-title-3);
-  line-height: var(--line-height-title-3);
+.metric-hunt.is-hunting .value {
+  color: var(--color-on-accent-soft);
+}
+
+.metric-hunt.is-hunting:hover:not(:disabled) {
+  background-color: var(--color-accent-soft);
 }
 
 @media (width <= 900px) {

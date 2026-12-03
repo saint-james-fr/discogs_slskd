@@ -137,7 +137,7 @@ const totalCount = computed(() => props.leaves.reduce((sum, leaf) => sum + (leaf
   display: grid;
   gap: var(--space-2xs);
   margin: 0;
-  padding: 0 0 0 var(--space-lg);
+  padding: 0;
   list-style: none;
 }
 

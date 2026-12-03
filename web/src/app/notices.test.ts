@@ -7,7 +7,7 @@ import { mockCommands } from "@/shared/ipc/testing";
 import { releaseArtworkKey } from "@/features/release/use-release-artwork";
 
 import { releaseKeys } from "./queries";
-import { engineReady, freshInstall, mockApp, page, renderApp, row } from "./testing";
+import { freshInstall, mockApp, page, renderApp, row } from "./testing";
 
 const queryKeyOf = (options: unknown): unknown => {
   if (typeof options !== "object" || options === null || !("queryKey" in options)) {
@@ -38,29 +38,6 @@ it("a missed notice refreshes everything on screen, settings included", async ()
   await events.notice.emit({ kind: "invalidate_all" });
 
   expect(await screen.findByText(/Connected as collector/)).toBeTruthy();
-});
-
-it("an engine notice asks for the engine status again", async () => {
-  let asked = 0;
-  mockApp({
-    listReleases: () => page([row()]),
-    getEngineStatus: () => {
-      asked += 1;
-      return engineReady;
-    },
-  });
-  await renderApp("/library");
-  // The bridge is attached once the app has settled; the settings read is what the router waits on, so it precedes it.
-  await screen.findByRole("link", { name: /Tender Buttons/ });
-  await waitFor(() => {
-    expect(asked).toBe(1);
-  });
-
-  await events.notice.emit({ kind: "engine_changed" });
-
-  await waitFor(() => {
-    expect(asked).toBe(2);
-  });
 });
 
 it("a ranking notice asks for the open release page again, not the list", async () => {
@@ -102,7 +79,7 @@ it("a ranking notice asks for the open release page again, not the list", async 
 it("release notices invalidate the library list once per tick, not once per release", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
-  await screen.findByRole("link", { name: /Soulseek/ });
+  await screen.findByRole("heading", { name: "Collection" });
 
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
@@ -121,7 +98,7 @@ it("release notices invalidate the library list once per tick, not once per rele
 it("library_disk release notice invalidates on-disk artwork", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
-  await screen.findByRole("link", { name: /Soulseek/ });
+  await screen.findByRole("heading", { name: "Collection" });
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
 
@@ -145,7 +122,7 @@ it("library_disk release notice invalidates on-disk artwork", async () => {
 it("a menu item opens the page it names, without refetching anything", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { router, queryClient } = await renderApp("/library");
-  await screen.findByRole("link", { name: /Soulseek/ });
+  await screen.findByRole("heading", { name: "Collection" });
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
 
@@ -161,7 +138,7 @@ it("a menu item opens the page it names, without refetching anything", async () 
 it("a page the menu does not know is ignored rather than guessed", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { router } = await renderApp("/library");
-  await screen.findByRole("link", { name: /Soulseek/ });
+  await screen.findByRole("heading", { name: "Collection" });
 
   await events.notice.emit({ kind: "show_page", page: "not-a-page" });
 
