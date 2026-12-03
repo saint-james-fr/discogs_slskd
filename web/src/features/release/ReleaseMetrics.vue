@@ -68,6 +68,20 @@ const sourcesSub = computed(() => {
       </span>
       <p class="value">{{ hunting ? "Hunting" : "Hunt" }}</p>
     </button>
+    <button
+      type="button"
+      class="metric metric-action metric-sources"
+      aria-label="Open sources"
+      @click="emit('openSources')"
+    >
+      <p class="label">
+        <UiIcon class="label-icon" name="list" size="sm" aria-hidden="true" />
+        Sources
+      </p>
+      <p class="value">{{ sources }}</p>
+      <p class="sub">{{ sourcesSub }}</p>
+    </button>
+
     <article class="metric">
       <p class="label">In library</p>
       <p class="value">
@@ -82,20 +96,6 @@ const sourcesSub = computed(() => {
         <span class="fill" :style="{ width: `${filedPercent}%` }" />
       </div>
     </article>
-
-    <button
-      type="button"
-      class="metric metric-action metric-sources"
-      aria-label="Open sources"
-      @click="emit('openSources')"
-    >
-      <p class="label">
-        <UiIcon class="label-icon" name="list" size="sm" aria-hidden="true" />
-        Sources
-      </p>
-      <p class="value">{{ sources }}</p>
-      <p class="sub">{{ sourcesSub }}</p>
-    </button>
 
     <article class="metric">
       <p class="label">Best quality</p>
