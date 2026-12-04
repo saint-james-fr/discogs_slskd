@@ -215,3 +215,56 @@ async fn a_request_job_still_queued_keeps_its_transfer_patient() {
         "no source is rejected for a request that is still queued"
     );
 }
+
+/// One HTTP request per transfer, awaited in sequence, made a tick with hundreds of transfers take seconds. The
+/// monitor polls them together instead; this is the regression test for the overlap.
+#[tokio::test]
+async fn transfer_polls_overlap_instead_of_running_one_at_a_time() {
+    use std::time::Duration;
+
+    const TRANSFERS: i64 = 32;
+    let (writer, _thread) = Writer::spawn(open_in_memory().unwrap()).unwrap();
+    let clock = Arc::new(ManualClock::new(Timestamp(0)));
+    let app = App::new(
+        writer,
+        Arc::clone(&clock) as Arc<dyn dss_core::clock::Clock>,
+        Arc::new(MemorySecrets::default()),
+    );
+    with_connection(&app, |conn| {
+        for id in 1..=TRANSFERS {
+            let transfer = format!("{id}:1");
+            let release = ReleaseBuilder::new(ReleaseId(id))
+                .tracks(&["1"])
+                .transfer(
+                    &transfer,
+                    "1",
+                    "peer",
+                    TransferState::InProgress { bytes: 1 },
+                )
+                .source("peer", &["1"])
+                .build()
+                .unwrap();
+            save_release(conn, None, &release).unwrap();
+        }
+    })
+    .await;
+
+    let slskd = FakeSlskd::default();
+    slskd.set_transfer_polls_to_complete(10);
+    slskd.set_poll_pause(Duration::from_millis(50));
+    for id in 1..=TRANSFERS {
+        slskd.register_deferred(
+            &TransferId(format!("{id}:1")),
+            &"peer".into(),
+            "Music\\peer\\a.flac",
+        );
+    }
+
+    tick(&app, &slskd, Origin::Background).await.unwrap();
+
+    assert!(
+        slskd.max_polls_in_flight() > 1,
+        "the monitor awaited one poll at a time (max in flight: {})",
+        slskd.max_polls_in_flight()
+    );
+}

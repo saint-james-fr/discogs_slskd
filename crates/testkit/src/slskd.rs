@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use domain::search::{PeerAnswer, SharedFile, fold};
 use domain::{FailureReason, PeerName, Timestamp, TransferId, TransferState};
@@ -230,6 +231,10 @@ struct FakeSlskdState {
     /// after the complete flag.
     response_lag: u32,
     transfer_polls_to_complete: u32,
+    /// How long one transfer poll takes, so a test can prove the monitor overlaps them.
+    poll_pause: Duration,
+    polls_in_flight: usize,
+    max_polls_in_flight: usize,
     downloads: HashMap<TransferId, FakeDownload>,
 }
 
@@ -293,6 +298,9 @@ impl Default for FakeSlskd {
                 expose_responses: false,
                 response_lag: 0,
                 transfer_polls_to_complete: 2,
+                poll_pause: Duration::ZERO,
+                polls_in_flight: 0,
+                max_polls_in_flight: 0,
                 downloads: HashMap::new(),
             }),
             sink: Mutex::new(None),
@@ -442,6 +450,16 @@ impl FakeSlskd {
 
     pub fn set_transfer_polls_to_complete(&self, polls: u32) {
         self.state().transfer_polls_to_complete = polls.max(1);
+    }
+
+    /// Makes every transfer poll take `pause`, so a test can tell an overlapped poll wave from a sequential one.
+    pub fn set_poll_pause(&self, pause: Duration) {
+        self.state().poll_pause = pause;
+    }
+
+    /// The most transfer polls slskd ever had in flight at once.
+    pub fn max_polls_in_flight(&self) -> usize {
+        self.state().max_polls_in_flight
     }
 
     /// Registers a download slskd will report on without a `request_download` call (monitor unit tests).
@@ -729,11 +747,26 @@ impl Slskd for FakeSlskd {
         Ok(TransferState::Completed)
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "test fake: the pause is what lets a test see whether polls overlap"
+    )]
     async fn poll_transfer(
         &self,
         transfer: &TransferId,
     ) -> Result<Option<TransferState>, SlskdError> {
-        let mut state = self.begin(format!("poll transfer {}", transfer.0))?;
+        let pause = {
+            let mut state = self.begin(format!("poll transfer {}", transfer.0))?;
+            state.polls_in_flight = state.polls_in_flight.saturating_add(1);
+            state.max_polls_in_flight = state.max_polls_in_flight.max(state.polls_in_flight);
+            state.poll_pause
+        };
+        // The lock is released across the wait: holding it would serialize the polls this pause exists to measure.
+        if !pause.is_zero() {
+            tokio::time::sleep(pause).await;
+        }
+        let mut state = self.state();
+        state.polls_in_flight = state.polls_in_flight.saturating_sub(1);
         let polls_to_complete = state.transfer_polls_to_complete;
         let stay_requested = state.transfers_stay_requested;
         let Some(download) = state.downloads.get_mut(transfer) else {
