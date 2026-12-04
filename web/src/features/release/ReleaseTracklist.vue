@@ -14,6 +14,8 @@ import { useQualityBands } from "@/app/queries";
 import QualityBadge from "@/shared/QualityBadge.vue";
 import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiMenuButton from "@/shared/ui/UiMenuButton.vue";
+import type { MenuItem } from "@/shared/ui/menu";
 import UiPill from "@/shared/ui/UiPill.vue";
 
 import { trackDetail, trackState } from "./candidate-text";
@@ -30,6 +32,9 @@ const emit = defineEmits<{
   download: [pick: TrackPickDto];
   takeAnyway: [picks: PickDto[]];
   openSources: [index: number, position: string];
+  deleteFromLibrary: [track: TrackRow];
+  removeTrack: [track: TrackRow];
+  manualSearch: [track: TrackRow];
 }>();
 
 const { bandFor } = useQualityBands();
@@ -157,6 +162,53 @@ const duration = (track: TrackRow) => {
   const seconds = String(track.durationSeconds % 60).padStart(2, "0");
   return `${String(minutes)}:${seconds}`;
 };
+
+/** The row whose menu is open keeps its actions visible even while focus is in the teleported panel. */
+const openMenuFor = ref<string | null>(null);
+const menuOpened = (position: string, isOpen: boolean) => {
+  if (isOpen) {
+    openMenuFor.value = position;
+  } else if (openMenuFor.value === position) {
+    openMenuFor.value = null;
+  }
+};
+
+/** The row's secondary verbs: the file, the row, or a search this app cannot run automatically. */
+const rowMenu = (track: TrackRow): MenuItem[] => {
+  const items: MenuItem[] = [{ key: "manual-search", label: "Manual search", icon: "search" }];
+  if (track.filed) {
+    items.push({
+      key: "delete-library",
+      label: "Delete from library",
+      icon: "trash",
+      danger: true,
+    });
+  }
+  items.push({
+    key: "remove-track",
+    label: "Remove track",
+    icon: "x-circle",
+    danger: true,
+    disabled: view.activeTransfers.some((transfer) => transfer.position === track.position),
+  });
+  return items;
+};
+
+const chooseMenu = (track: TrackRow, key: string) => {
+  switch (key) {
+    case "manual-search":
+      emit("manualSearch", track);
+      break;
+    case "delete-library":
+      emit("deleteFromLibrary", track);
+      break;
+    case "remove-track":
+      emit("removeTrack", track);
+      break;
+    default:
+      break;
+  }
+};
 </script>
 
 <template>
@@ -185,7 +237,11 @@ const duration = (track: TrackRow) => {
           <li
             v-for="(track, index) in view.tracks"
             :key="track.position"
-            :class="{ 'is-filed': track.filed, 'is-unwanted': !track.wanted }"
+            :class="{
+              'is-filed': track.filed,
+              'is-unwanted': !track.wanted,
+              'is-menu-open': openMenuFor === track.position,
+            }"
           >
             <span class="position muted">{{ track.position }}</span>
             <span class="title" :title="track.title">
@@ -261,6 +317,12 @@ const duration = (track: TrackRow) => {
               >
                 Search now
               </UiButton>
+              <UiMenuButton
+                :label="`More actions for ${track.title}`"
+                :items="rowMenu(track)"
+                @select="(key: string) => chooseMenu(track, key)"
+                @open="(isOpen: boolean) => menuOpened(track.position, isOpen)"
+              />
             </span>
           </li>
         </ul>
@@ -425,7 +487,10 @@ h2 {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--space-xs);
   padding-inline-end: var(--space-md);
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-out);
@@ -433,7 +498,8 @@ h2 {
 
 /* The button stays in the tab order; focusing it reveals the cell it lives in. */
 .rows li:hover .row-actions,
-.rows li:focus-within .row-actions {
+.rows li:focus-within .row-actions,
+.rows li.is-menu-open .row-actions {
   opacity: 1;
 }
 

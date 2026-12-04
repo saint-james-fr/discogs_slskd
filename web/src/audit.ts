@@ -102,6 +102,7 @@ const track = (position: string, title: string, overrides: Partial<TrackRow> = {
   durationSeconds: 200,
   wanted: true,
   filed: false,
+  filedPath: null,
   huntMisses: null,
   nextSearchAt: null,
   retryAttempts: null,
@@ -607,6 +608,9 @@ mockCommands({
   clearStaleFiled: () => null,
   fileLocalFile: () => null,
   deleteUntracked: () => null,
+  deleteFiledTrack: () => null,
+  removeTrack: () => null,
+  deleteReleaseFiles: () => 1,
   adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
   dropDuplicateCopy: () => null,
   checkTracklist: () => ({

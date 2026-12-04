@@ -346,3 +346,129 @@ it("removes a release only after the user confirms, then returns to the list", a
     confirm.mockRestore();
   }
 });
+
+/** The track row's own menu: primary action stays visible, the rest live behind the ellipsis. */
+const clickRowMenuItem = async (title: string, item: string) => {
+  await userEvent.click(await screen.findByRole("button", { name: `More actions for ${title}` }));
+  await userEvent.click(screen.getByRole("menuitem", { name: item }));
+};
+
+it("deletes one filed row from the library after confirming", async () => {
+  const deleteFiledTrack = vi.fn(() => null);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteFiledTrack });
+    await renderApp("/release/7");
+
+    await clickRowMenuItem("Michael A Grammar", "Delete from library");
+    expect(deleteFiledTrack).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await clickRowMenuItem("Michael A Grammar", "Delete from library");
+    await waitFor(() => {
+      expect(deleteFiledTrack).toHaveBeenCalledWith({ release: 7, position: "A1" });
+    });
+    expect(await screen.findByText("Deleted from the library · path logged.")).toBeTruthy();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("hides delete from library on a row with no file", async () => {
+  mockApp({ getSettings: () => onboarded, getRelease: () => view });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "More actions for Corporeal" }));
+
+  expect(screen.queryByRole("menuitem", { name: "Delete from library" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Remove track" })).toBeTruthy();
+});
+
+it("removes a row from the release after confirming", async () => {
+  const removeTrack = vi.fn(() => null);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, removeTrack });
+    await renderApp("/release/7");
+
+    await clickRowMenuItem("Interlude", "Remove track");
+
+    await waitFor(() => {
+      expect(removeTrack).toHaveBeenCalledWith({ release: 7, position: "B1" });
+    });
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("sends a row to manual search with its artist and title, and starts it", async () => {
+  const lookupSoulseek = vi.fn(() => ({
+    searchId: 1,
+    query: "",
+    catalog: null,
+    suggestions: [],
+    hidden: 0,
+    peers: 0,
+    files: 0,
+  }));
+  mockApp({ getSettings: () => onboarded, getRelease: () => view, lookupSoulseek });
+  const { router } = await renderApp("/release/7");
+
+  await clickRowMenuItem("Corporeal", "Manual search");
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.name).toBe("manual-search");
+    expect(lookupSoulseek).toHaveBeenCalledWith({
+      requestId: expect.any(String) as string,
+      artist: "Broadcast",
+      title: "",
+      track: "Corporeal",
+      discogsRelease: null,
+    });
+  });
+});
+
+it("deletes every filed file of a release from the hero menu", async () => {
+  const deleteReleaseFiles = vi.fn(() => 1);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteReleaseFiles });
+    await renderApp("/release/7");
+
+    await clickMenuItem("Delete files from library");
+
+    await waitFor(() => {
+      expect(deleteReleaseFiles).toHaveBeenCalledWith({ release: 7 });
+    });
+    expect(await screen.findByText("Deleted 1 file from the library · paths logged.")).toBeTruthy();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("sends the whole release to manual search", async () => {
+  const lookupSoulseek = vi.fn(() => ({
+    searchId: 1,
+    query: "",
+    catalog: null,
+    suggestions: [],
+    hidden: 0,
+    peers: 0,
+    files: 0,
+  }));
+  mockApp({ getSettings: () => onboarded, getRelease: () => view, lookupSoulseek });
+  const { router } = await renderApp("/release/7");
+
+  await clickMenuItem("Manual search");
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.name).toBe("manual-search");
+    expect(lookupSoulseek).toHaveBeenCalledWith({
+      requestId: expect.any(String) as string,
+      artist: "Broadcast",
+      title: "Tender Buttons",
+      track: "",
+      discogsRelease: null,
+    });
+  });
+});

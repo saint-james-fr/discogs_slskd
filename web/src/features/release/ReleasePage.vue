@@ -15,6 +15,7 @@ import {
   type MatchDto,
   type PickDto,
   type TrackPickDto,
+  type TrackRow,
 } from "@/shared/ipc";
 import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -365,6 +366,97 @@ const confirmRemove = () => {
   }
 };
 
+/** File deletion changes both this page and the library list; one refetch keeps them together. */
+const refetchAfterFiles = async () => {
+  await release.refetch();
+  await client.invalidateQueries({ queryKey: releaseKeys.lists() });
+};
+
+const deleteNote = ref<string | null>(null);
+
+const deleteFiledTrack = useMutation({
+  mutationFn: (position: string) => commands.deleteFiledTrack(releaseId, position),
+  onSuccess: async () => {
+    deleteNote.value = "Deleted from the library · path logged.";
+    await refetchAfterFiles();
+  },
+});
+
+const confirmDeleteFiledTrack = (track: TrackRow) => {
+  const path = track.filedPath ?? "the filed copy";
+  const confirmed = window.confirm(
+    `Delete “${track.title}” from the library?\n\n${path}\n\n` +
+      "The file is deleted and appended to library-deletes.tsv. The track stays on the release, missing.",
+  );
+  if (confirmed) {
+    deleteFiledTrack.mutate(track.position);
+  }
+};
+
+const removeRow = useMutation({
+  mutationFn: (position: string) => commands.removeTrack(releaseId, position),
+  onSuccess: async () => {
+    deleteNote.value = "Track removed from the release.";
+    await refetchAfterFiles();
+  },
+});
+
+const confirmRemoveRow = (track: TrackRow) => {
+  const file = track.filedPath ? `\n\nIts file is deleted and logged:\n${track.filedPath}` : "";
+  const confirmed = window.confirm(
+    `Remove “${track.title}” from this release?${file}\n\n` +
+      "The tracklist will no longer list it. A Discogs tracklist refresh can add it back if Discogs lists it.",
+  );
+  if (confirmed) {
+    removeRow.mutate(track.position);
+  }
+};
+
+const deleteFiles = useMutation({
+  mutationFn: () => commands.deleteReleaseFiles(releaseId),
+  onSuccess: async (deleted) => {
+    deleteNote.value = `Deleted ${String(deleted)} ${deleted === 1 ? "file" : "files"} from the library · paths logged.`;
+    await refetchAfterFiles();
+  },
+});
+
+const confirmDeleteFiles = () => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  const filed = current.tracks.filter((track) => track.filed).length;
+  const confirmed = window.confirm(
+    `Delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}” from the library?\n\n` +
+      "The files are deleted and appended to library-deletes.tsv. The tracks stay on the release, missing.",
+  );
+  if (confirmed) {
+    deleteFiles.mutate();
+  }
+};
+
+const searchTrack = (track: TrackRow) => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  void router.push({
+    name: "manual-search",
+    query: { artist: current.release.artist, track: track.title, run: "1" },
+  });
+};
+
+const searchRelease = () => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  void router.push({
+    name: "manual-search",
+    query: { artist: current.release.artist, title: current.release.title, run: "1" },
+  });
+};
+
 const details = computed(() => {
   const current = view.value;
   if (!current) {
@@ -433,7 +525,14 @@ const menuActionDefs: Record<MenuActionKey, Omit<ReleaseAction, "key" | "label">
   },
   anyway: { icon: "download", label: "Take anyway", run: takeAllAnyway },
   check: { icon: "check", label: "Check files", run: checkFiles },
+  manual: { icon: "search", label: "Manual search", run: searchRelease },
   repick: { icon: "search", run: openPicker },
+  "delete-files": {
+    icon: "trash",
+    label: "Delete files from library",
+    danger: true,
+    run: confirmDeleteFiles,
+  },
   remove: { icon: "x-circle", label: "Remove from the app", danger: true, run: confirmRemove },
 };
 
@@ -518,6 +617,9 @@ const errors = computed(() =>
     cancel.error.value ? errorMessage(cancel.error.value) : undefined,
     queue.error.value ? errorMessage(queue.error.value) : undefined,
     remove.error.value ? errorMessage(remove.error.value) : undefined,
+    deleteFiledTrack.error.value ? errorMessage(deleteFiledTrack.error.value) : undefined,
+    removeRow.error.value ? errorMessage(removeRow.error.value) : undefined,
+    deleteFiles.error.value ? errorMessage(deleteFiles.error.value) : undefined,
   ].filter((message): message is string => message !== undefined),
 );
 </script>
@@ -644,12 +746,17 @@ const errors = computed(() =>
         <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
       </div>
 
+      <p v-if="deleteNote" class="note" role="status">{{ deleteNote }}</p>
+
       <ReleaseTracklist
         :view="view"
         :downloading-track="downloadingTrack"
         @download="downloadPick"
         @take-anyway="takeAnyway"
         @open-sources="openTrackSources"
+        @delete-from-library="confirmDeleteFiledTrack"
+        @remove-track="confirmRemoveRow"
+        @manual-search="searchTrack"
       />
 
       <ReleaseArtworkPanel
