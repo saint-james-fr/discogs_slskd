@@ -638,6 +638,7 @@ pub(crate) fn transfer_observed(
     };
     let mut next = release.clone();
     let mut jobs = Vec::new();
+    let mut withdraw = Vec::new();
     let mut history = Vec::new();
     let mut peer_signals = Vec::new();
 
@@ -735,6 +736,15 @@ pub(crate) fn transfer_observed(
         } else {
             recorded
         };
+        // A failover reuses the transfer id, so a filing job queued for an earlier source may still be waiting with
+        // that source's path. Replace it: the dedupe key is the transfer, and leaving the old job in place would
+        // swallow this completion and file nothing.
+        withdraw.push(JobPayload::FileTrack {
+            release: release.id,
+            transfer: transfer_id.clone(),
+            position: position.clone(),
+            remote_path: String::new(),
+        });
         jobs.push(JobPayload::FileTrack {
             release: release.id,
             transfer: transfer_id.clone(),
@@ -752,7 +762,7 @@ pub(crate) fn transfer_observed(
     Ok(Decision {
         release: next,
         jobs,
-        withdraw: Vec::new(),
+        withdraw,
         peer_signals,
         history,
     })

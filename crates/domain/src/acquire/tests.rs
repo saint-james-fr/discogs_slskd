@@ -817,6 +817,15 @@ fn a_completed_transfer_files_from_the_path_it_recorded() {
         panic!("expected a filing job");
     };
     assert_eq!(filed, &path, "the path recorded at request time is used");
+    assert!(
+        decision.withdraw.contains(&JobPayload::FileTrack {
+            release: ReleaseId(1),
+            transfer: TransferId("1:1".into()),
+            position: Position("1".into()),
+            remote_path: String::new(),
+        }),
+        "a filing job queued for an earlier source is replaced, not left to swallow this completion"
+    );
 }
 
 #[test]
