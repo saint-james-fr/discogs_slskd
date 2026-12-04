@@ -111,6 +111,28 @@ fn cherry_pick_skips_unselected_wanted_tracks() {
 }
 
 #[test]
+fn a_partial_download_still_asks_for_the_cover() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&tender_buttons());
+
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    let ran = w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.wanted_missing, 2);
+    assert!(
+        ran.iter()
+            .any(|job| matches!(job, JobPayload::CoverArt { .. })),
+        "the folder asks for its cover while the album is still incomplete: a missing track must not leave it \
+         artless"
+    );
+}
+
+#[test]
 fn stalled_track_moves_to_next_source() {
     let mut w = World::new();
     w.slskd()

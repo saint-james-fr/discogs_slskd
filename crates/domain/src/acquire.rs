@@ -918,7 +918,10 @@ fn filed(
     if next.library_folder.is_none() {
         next.library_folder = Some(album_folder.to_owned());
     }
-    let jobs = if next.wanted_missing().next().is_none() && next.library_folder.is_some() {
+    // The folder just gained a file and can carry its cover now. Waiting for the last wanted track left an album
+    // stuck behind one missing track without art indefinitely; a folder pass is idempotent, so it runs on every
+    // filing and covers each file as it lands. A job, not a write here: the cover fetches an image and runs ffmpeg.
+    let jobs = if next.library_folder.is_some() {
         vec![JobPayload::CoverArt {
             release: release.id,
         }]
@@ -976,9 +979,9 @@ pub(crate) fn track_filed(
         next.library_folder = Some(album_folder.to_owned());
     }
 
-    // The last track just landed: the folder can now carry its cover. A job, not a write here, because the cover
-    // fetches an image and runs ffmpeg.
-    let jobs = if next.wanted_missing().next().is_none() && next.library_folder.is_some() {
+    // The folder can carry its cover as soon as it holds this file: no waiting for the album to complete, or one
+    // stalled track leaves the folder artless for as long as the retry takes. The pass is idempotent.
+    let jobs = if next.library_folder.is_some() {
         vec![JobPayload::CoverArt {
             release: release.id,
         }]
