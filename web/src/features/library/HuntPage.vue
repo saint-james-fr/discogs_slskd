@@ -121,7 +121,8 @@ const listLabel = computed(
 );
 
 /** The shared row, with Hunt's four tracks: art, record, track bar and the action cell the row always keeps. */
-const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem]";
+const rowGrid =
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
 </script>
 
 <template>

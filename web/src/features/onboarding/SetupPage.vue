@@ -176,7 +176,8 @@ const done = () => {
   gap: var(--space-2xl);
   max-width: 640px;
   margin-inline: auto;
-  padding: 0 var(--space-2xl) var(--space-2xl);
+  padding: env(safe-area-inset-top) var(--space-2xl) calc(var(--space-2xl) + env(safe-area-inset-bottom));
+  min-height: 100dvh;
 }
 
 .section {

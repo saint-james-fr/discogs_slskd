@@ -258,7 +258,7 @@ const sourcesSub = computed(() => {
   background-color: var(--color-accent-soft);
 }
 
-@media (width <= 900px) {
+@media (width < 56.25rem) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

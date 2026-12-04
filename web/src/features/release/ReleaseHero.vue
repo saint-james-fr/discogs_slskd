@@ -224,9 +224,65 @@ const choose = (key: string) => {
   min-height: var(--size-control-md);
 }
 
-@media (width <= 700px) {
+/* Narrow: the classic mobile release header — full-width square artwork, then everything else beneath it. The card
+   keeps the art edge-to-edge (clipped by its own radius); the text and actions get the padding instead. */
+@media (width < 56.25rem) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-md);
+    padding: 0 0 var(--space-md);
+  }
+
+  /* Full-bleed art: its top corners take the card's radius, the bottom stays square where the details begin. The hero
+     itself must not clip, because the overflow menu hangs below the action row. */
+  .hero > .cover {
+    inline-size: 100%;
+    block-size: auto;
+    aspect-ratio: 1;
+    border-start-start-radius: var(--radius-md);
+    border-start-end-radius: var(--radius-md);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .body,
+  .actions {
+    padding-inline: var(--space-md);
+  }
+
+  /* The detail chips wrap rather than forcing the body column wider than the phone. */
+  .meta li {
+    white-space: normal;
+  }
+
+  .title {
+    font-size: var(--font-size-title-2);
+    line-height: var(--line-height-title-2);
+  }
+
+  .title-link {
+    inline-size: var(--size-tap);
+    block-size: var(--size-tap);
+  }
+
+  .actions {
+    grid-column: 1;
+    place-self: stretch;
+  }
+
+  .action-cluster {
+    inline-size: 100%;
+    justify-content: flex-end;
+    gap: var(--space-lg);
+  }
+
+  /* The primary action takes the room: a wide Download beside the 44px overflow button. */
+  .action-cluster :deep(.primary-action) {
+    flex: 1 1 auto;
+  }
+
+  .action-cluster :deep(.primary-action.button) {
+    height: var(--size-tap);
   }
 }
 </style>

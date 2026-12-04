@@ -515,7 +515,9 @@ const maintenanceView: MaintenanceDto = {
 };
 
 mockCommands({
-  getSettings: () => auditSettings,
+  // `#/setup?audit-onboarding=1` renders onboarding after it is done, so the setup screen can be audited too.
+  getSettings: () =>
+    location.hash.includes("audit-onboarding") ? { ...auditSettings, onboardingDone: false } : auditSettings,
   getEngineStatus: () => ({
     ready: true,
     severity: "ok",
@@ -854,15 +856,51 @@ mockCommands({
     ],
   }),
   searchDiscogs: () => [],
-  lookupSoulseek: () => ({
-    searchId: 1,
-    query: "",
-    catalog: null,
-    suggestions: [],
-    hidden: 0,
-    peers: 0,
-    files: 0,
-  }),
+  // Two folders for one search, so the results list has a row to judge: one complete, one partial.
+  lookupSoulseek: ({ artist, title }) => {
+    const named = `${artist} ${title}`.trim() || "broadcast tender buttons";
+    const tracks = TENDER_TITLES.slice(0, 14).map((track, index) => ({
+      position: `A${String(index + 1)}`,
+      title: track,
+      durationSeconds: 200,
+    }));
+    return {
+      searchId: 1,
+      query: named,
+      catalog: null,
+      suggestions: [
+        {
+          rank: 1,
+          peer: "vinyl-keeper",
+          directory: "Music\\Broadcast\\Tender Buttons",
+          name: "Tender Buttons",
+          tier: "flac" as const,
+          check: "clean" as const,
+          files: 14,
+          flaggedFiles: 0,
+          covered: null,
+          coverage: [],
+          tracks,
+        },
+        {
+          rank: 2,
+          peer: "mp3-complete",
+          directory: "Music\\Broadcast\\Tender Buttons [mp3]",
+          name: "Tender Buttons [mp3]",
+          tier: "mp3_320" as const,
+          check: "unverified" as const,
+          files: 20,
+          flaggedFiles: 0,
+          covered: null,
+          coverage: [],
+          tracks,
+        },
+      ],
+      hidden: 0,
+      peers: 3,
+      files: 34,
+    };
+  },
   downloadSuggestion: () => 1,
   downloadPicks: () => null,
   paletteHits: ({ text }) => {

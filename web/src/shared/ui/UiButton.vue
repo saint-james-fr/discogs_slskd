@@ -64,6 +64,8 @@ const sizeClass = computed(() => {
 
 const classes = computed(() => [
   "button inline-flex items-center justify-center gap-sm whitespace-nowrap rounded-sm border-[length:var(--border-hairline)] border-transparent font-medium transition-[scale,background-color] duration-(--duration-fast) ease-out active:scale-(--scale-press) disabled:opacity-(--opacity-dimmed) data-[busy]:cursor-progress",
+  // A phone has no cursor: every real button becomes a 44px target, while a plain text link stays a link.
+  variant === "plain" ? "" : "max-shell:min-h-(--size-tap)",
   variantClass.value,
   sizeClass.value,
 ]);

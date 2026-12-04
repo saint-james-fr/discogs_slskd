@@ -51,6 +51,7 @@
   --size-row-compact: 36px;
   --size-rail: 248px;
   --size-drag-zone: 50px;
+  --size-tap: 44px;
 
   --border-hairline: 0.5px;
   --stroke-icon: 1.75;
@@ -71,7 +72,9 @@
   /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
   --duration-press: 100ms;
   --duration-fast: 150ms;
+  --duration-normal: 220ms;
   --duration-pulse: 1400ms;
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* The theme is the utility API. Default namespaces are cleared first so only design-system values exist:
@@ -196,7 +199,13 @@
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
+  --radius-lg: 10px;
   --radius-pill: 999px;
+
+  /* The one shell breakpoint. Below it the rail is a drawer, panes become sheets, and rows stack: the narrow
+     layout is a second mode, not a shrunken one. `--breakpoint-*` is Tailwind's namespace: it makes the
+     `max-shell:` variant (`max-shell:hidden`, `max-shell:grid-cols-[…]`). */
+  --breakpoint-shell: 56.25rem;
 
   /* Elevation: a 0.5px ring for the edge, then soft spread, darker in dark mode. */
   --shadow-sm: 0 0 0 0.5px var(--color-hairline), 0 1px 2px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 24%));
@@ -204,6 +213,7 @@
   --shadow-focus: 0 0 0 3px var(--color-focus-halo);
   --shadow-invalid-focus: 0 0 0 3px var(--color-invalid-halo);
   --shadow-overlay: 0 12px 40px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 52%));
+  --shadow-lg: 0 0 0 0.5px var(--color-hairline), 0 16px 48px light-dark(rgb(0 0 0 / 22%), rgb(0 0 0 / 58%));
 
   /* Motion: these curves instead of CSS keyword easings. Use `ease-out` / `ease-in-out` utilities. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

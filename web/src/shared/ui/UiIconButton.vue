@@ -73,4 +73,13 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
 .icon-button[data-variant="danger"] {
   color: var(--color-bad);
 }
+
+/* A finger, not a cursor: square 44px targets at phone widths. */
+@media (width < 56.25rem) {
+  .icon-button,
+  .icon-button[data-size="sm"] {
+    width: var(--size-tap);
+    height: var(--size-tap);
+  }
+}
 </style>

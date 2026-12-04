@@ -286,13 +286,7 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
   gap: var(--space-md);
 }
 
-@media (width <= 900px) {
-  .fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (width <= 640px) {
+@media (width < 56.25rem) {
   .fields {
     grid-template-columns: 1fr;
   }

@@ -26,10 +26,12 @@ const emit = defineEmits<{
 .selection-bar {
   position: fixed;
   z-index: var(--z-dock);
+  inset-inline: var(--size-rail) 0;
 
   /* Above the transfer strip, never through it. */
-  bottom: calc(var(--space-lg) + var(--size-control-sm));
-  left: calc(var(--size-rail) + (100vw - var(--size-rail)) / 2);
+  inset-block-end: calc(var(--space-lg) + var(--size-control-sm));
+  width: fit-content;
+  margin-inline: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -41,7 +43,18 @@ const emit = defineEmits<{
   background-color: var(--color-vibrancy-bar);
   box-shadow: var(--shadow-sm);
   backdrop-filter: var(--blur-vibrancy);
-  transform: translateX(-50%);
+}
+
+/* Narrow: a full-width bar docked above the transfer strip, both clear of the safe area. */
+@media (width < 56.25rem) {
+  .selection-bar {
+    inset-inline: var(--space-md);
+    inset-block-end: calc(var(--size-tap) + var(--space-md) + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    margin-inline: 0;
+    padding: var(--space-sm) var(--space-md) calc(var(--space-sm) + env(safe-area-inset-bottom));
+  }
 }
 
 .count {

@@ -31,4 +31,22 @@ defineProps<{
 .filters > * {
   flex: 0 0 auto;
 }
+
+/* Narrow: the row wraps instead of scrolling sideways, and the search takes the full first line. Touch scrolling a
+   toolbar hides half the filters behind a gesture nobody can see. */
+@media (width < 56.25rem) {
+  .filters {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: var(--space-sm);
+  }
+
+  .filters > * {
+    min-width: 0;
+  }
+
+  .filters > :first-child {
+    flex: 1 1 100%;
+  }
+}
 </style>

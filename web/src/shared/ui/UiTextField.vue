@@ -132,4 +132,12 @@ const errorId = `${id}-error`;
   color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
+
+/* Phone widths: a field is at least a finger tall, small variant included. */
+@media (width < 56.25rem) {
+  .input,
+  .field[data-size="sm"] .input {
+    min-height: var(--size-tap);
+  }
+}
 </style>

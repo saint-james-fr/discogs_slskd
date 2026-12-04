@@ -119,4 +119,11 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
   color: var(--color-fg);
   font-weight: var(--font-weight-medium);
 }
+
+@media (width < 56.25rem) {
+  .segment {
+    min-height: calc(var(--size-tap) - 2 * var(--space-2xs));
+    padding-inline: var(--space-lg);
+  }
+}
 </style>

@@ -355,6 +355,7 @@ const chooseMenu = (track: TrackRow, key: string) => {
 .tracklist {
   display: grid;
   gap: var(--space-md);
+  container-type: inline-size;
 }
 
 h2 {
@@ -520,11 +521,63 @@ h2 {
   overflow-x: auto;
 }
 
-/* A half-screen window cannot show six columns; the table scrolls rather than crushing them. */
-@media (width <= 1100px) {
+/* The six-column table scrolls inside the room the page gives it rather than crushing the columns. */
+@container (width < 44rem) {
   .tracklist-head,
   .rows li {
     min-width: 44rem;
+  }
+}
+
+/* Phone widths: the table becomes two lines per track — name and state, then quality and the row's action — instead of
+   scrolling a six-column table sideways. The header labels only name columns, so they go. */
+@media (width < 56.25rem) {
+  .tracklist-head {
+    display: none;
+  }
+
+  .tracklist-scroll {
+    overflow-x: visible;
+  }
+
+  .rows li {
+    grid-template-areas:
+      "position title state"
+      "position quality actions";
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--size-tap);
+    gap: var(--space-2xs) var(--space-sm);
+    padding-block: var(--space-sm);
+  }
+
+  .position {
+    grid-area: position;
+    align-self: start;
+  }
+
+  .title {
+    grid-area: title;
+    align-self: end;
+  }
+
+  .quality {
+    grid-area: quality;
+    align-self: start;
+  }
+
+  .state {
+    grid-area: state;
+    place-self: end end;
+  }
+
+  /* Touch has no hover: the row's verb is always on screen, not waiting for a pointer. */
+  .row-actions {
+    grid-area: actions;
+    align-self: start;
+    padding-inline-end: 0;
+    opacity: 1;
   }
 }
 </style>

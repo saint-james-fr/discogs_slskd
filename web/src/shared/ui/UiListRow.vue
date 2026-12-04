@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, useId, useSlots } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import UiButton from "./UiButton.vue";
@@ -41,6 +41,8 @@ const props = defineProps<{
   compact?: boolean;
   /** Keep the action out of the resting row; hover or keyboard focus reveals it. */
   revealAction?: boolean;
+  /** Narrow rows: put the action under the record instead of beside it. For rows with more than one verb. */
+  stackAction?: boolean;
   /** How tall the row reads. Compact hides the meta line and shrinks the art with the row. */
   density?: "comfortable" | "compact";
 }>();
@@ -59,6 +61,7 @@ defineSlots<{
 
 /** The state is a sibling of the stretched link; describing the link with it keeps the status audible. */
 const stateId = useId();
+const slots = useSlots();
 
 const classes = computed(() => [
   "group list-row relative isolate grid items-center text-body",
@@ -73,11 +76,31 @@ const classes = computed(() => [
 const actClass = computed(() => [
   props.compact
     ? "act relative z-10 flex items-center justify-end gap-xs pe-md"
-    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs pe-md",
+    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs pe-md max-shell:min-w-0",
   props.revealAction
-    ? "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+    ? "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-shell:opacity-100"
     : "",
+  props.stackAction ? actStackClass.value : "",
 ]);
+
+/**
+ * Narrow rows keep the grammar (pick · cover · record · state · act) but stack the state under the record: at phone
+ * widths a 12.5rem state column would leave the record a few characters wide. The page owns the narrow tracks; the
+ * row only says which cell moves, so a list with a pick cell and one without both land under the record.
+ */
+const stateClass = computed(() => [
+  "state grid min-w-0 justify-items-start gap-2xs",
+  slots.pick === undefined
+    ? "max-shell:col-start-2 max-shell:row-start-2"
+    : "max-shell:col-start-3 max-shell:row-start-2",
+]);
+
+/** A row with several verbs stacks them under the record at phone widths: three buttons beside a title leave none. */
+const actStackClass = computed(() =>
+  slots.pick === undefined
+    ? "max-shell:col-start-2 max-shell:row-start-2 max-shell:justify-start"
+    : "max-shell:col-start-3 max-shell:row-start-3 max-shell:justify-start",
+);
 
 /** The dot in the state cell; the label beside it still says the state, so colour is never the only signal. */
 const dotTone = computed(() => {
@@ -113,10 +136,10 @@ const dotTone = computed(() => {
         <UiCover :url="thumbUrl" :size="density === 'compact' ? 'sm' : 'md'" />
       </slot>
     </span>
-    <span class="rec grid min-w-0 gap-2xs">
+    <span class="rec grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2xs">
       <RouterLink
         v-if="to"
-        class="rec-link text-inherit no-underline after:absolute after:inset-0 after:content-['']"
+        class="rec-link min-w-0 text-inherit no-underline after:absolute after:inset-0 after:content-['']"
         :to="to"
         :aria-describedby="!compact && stateHeadline !== undefined ? stateId : undefined"
       >
@@ -144,11 +167,7 @@ const dotTone = computed(() => {
         </span>
       </template>
     </span>
-    <span
-      v-if="!compact && (stateHeadline !== undefined || $slots.state)"
-      :id="stateId"
-      class="state grid min-w-0 justify-items-start gap-2xs"
-    >
+    <span v-if="!compact && (stateHeadline !== undefined || $slots.state)" :id="stateId" :class="stateClass">
       <span
         v-if="stateHeadline !== undefined"
         class="state-line inline-flex items-center gap-sm font-medium"

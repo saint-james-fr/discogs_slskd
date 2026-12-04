@@ -452,3 +452,46 @@
   align-items: center;
   gap: var(--space-sm);
 }
+
+/* Phone widths: the side pane becomes a bottom sheet — full width, rounded top, same scrim and drawer motion as the
+   navigation drawer. Its foot stays above the safe area, and the file rows drop their widest metadata columns. */
+@media (width < 56.25rem) {
+  .pane-layer {
+    align-items: flex-end;
+  }
+
+  .pane {
+    inline-size: 100%;
+    max-inline-size: none;
+    block-size: min(86dvh, 100%);
+    padding: var(--space-md) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom));
+    border-inline-start: 0;
+    border-block-start: var(--border-hairline) solid var(--color-line);
+    border-start-start-radius: var(--radius-lg);
+    border-start-end-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .sources-pane-enter-active .pane,
+  .sources-pane-leave-active .pane {
+    transition: transform var(--duration-normal) var(--ease-drawer);
+  }
+
+  .sources-pane-enter-from .pane,
+  .sources-pane-leave-to .pane {
+    transform: translateY(100%);
+  }
+
+  .pane-foot {
+    padding-block-end: var(--space-xs);
+  }
+
+  /* The sheet is already narrow: each file keeps its name, quality and verdict, and drops the bitrate/size columns. */
+  .files li {
+    grid-template-columns: var(--size-icon-md) 2.5rem minmax(0, 1fr) auto;
+  }
+
+  .files li > :nth-child(5) {
+    display: none;
+  }
+}
