@@ -6,12 +6,17 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
  * whatever opened it. While open, Escape closes and Tab wraps inside the rail, so the page behind the scrim stays out
  * of the keyboard's reach.
  *
+ * `narrow` is the same `--breakpoint-shell` test the layout uses, so the shell can decide what the drawer contains
+ * (the narrow accordion) from the same fact the CSS renders it with.
+ *
  * The drawer only exists below `--breakpoint-shell`. Growing the window past it closes the drawer without focus
  * (the opener is hidden at desktop width), which also releases the page scroll lock.
  */
 export const useShellDrawer = () => {
   const open = ref(false);
   const rail = ref<HTMLElement | null>(null);
+  const narrow = ref(false);
+  let media: MediaQueryList | undefined;
   let opener: HTMLElement | null = null;
 
   const focusables = () =>
@@ -44,24 +49,42 @@ export const useShellDrawer = () => {
   };
 
   /** Below the shell breakpoint; the value comes from the token so JS and CSS cannot disagree. */
-  const narrow = () => {
+  const query = () => {
     if (typeof window.matchMedia !== "function") {
-      return true;
+      return null;
     }
     const value = getComputedStyle(document.documentElement).getPropertyValue("--breakpoint-shell").trim();
-    return window.matchMedia(`(width < ${value || "56.25rem"})`).matches;
+    return window.matchMedia(`(width < ${value || "56.25rem"})`);
+  };
+
+  const onMedia = (event: MediaQueryListEvent) => {
+    narrow.value = event.matches;
+    if (!narrow.value) {
+      closeWithoutFocus();
+    }
   };
 
   const onResize = () => {
-    if (!narrow()) {
+    const match = query();
+    if (match) {
+      narrow.value = match.matches;
+    }
+    // A resize is the fallback for a webview without `change` events on its media query.
+    if (!narrow.value) {
       closeWithoutFocus();
     }
   };
 
   onMounted(() => {
+    media = query() ?? undefined;
+    if (media) {
+      narrow.value = media.matches;
+      media.addEventListener("change", onMedia);
+    }
     window.addEventListener("resize", onResize);
   });
   onBeforeUnmount(() => {
+    media?.removeEventListener("change", onMedia);
     window.removeEventListener("resize", onResize);
   });
 
@@ -93,5 +116,5 @@ export const useShellDrawer = () => {
     return true;
   };
 
-  return { open, rail, openDrawer, close, closeWithoutFocus, onKeydown };
+  return { open, rail, narrow, openDrawer, close, closeWithoutFocus, onKeydown };
 };

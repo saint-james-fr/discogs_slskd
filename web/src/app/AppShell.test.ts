@@ -1,9 +1,13 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { manualState, resetManualState } from "@/features/manual/manual-store";
 import { mockApp, page, renderApp, row } from "./testing";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 it("opens the library with ⌘1 by physical key, so it works on AZERTY too, and ignores key repeat", async () => {
   mockApp({ listReleases: () => page([row()]), getRelease: () => null });
@@ -98,6 +102,42 @@ it("opens the narrow navigation drawer, closes it on Escape and on a route chang
   await waitFor(() => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
+});
+
+it("folds the narrow drawer to the page's branch, one accordion branch at a time", async () => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
+  );
+  mockApp({ listReleases: () => page([row()]) });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+  const rail = screen.getByRole("navigation", { name: "Main" });
+  const head = (name: string) => within(rail).getByRole("button", { name: new RegExp(`^${name}`) });
+
+  // The page's own branch is open; the idle ones are folded, so the drawer fits a phone.
+  expect(head("Library").getAttribute("aria-expanded")).toBe("true");
+  expect(head("Hunt").getAttribute("aria-expanded")).toBe("false");
+  expect(head("Needs you").getAttribute("aria-expanded")).toBe("false");
+  expect(within(rail).queryByRole("link", { name: /Active hunts/ })).toBeNull();
+
+  // Opening a second branch closes the first: the drawer never grows to fit two leaf lists at once.
+  await userEvent.click(head("Hunt"));
+  expect(head("Hunt").getAttribute("aria-expanded")).toBe("true");
+  expect(head("Library").getAttribute("aria-expanded")).toBe("false");
+  expect(within(rail).getByRole("link", { name: /Active hunts/ })).toBeTruthy();
+  expect(within(rail).queryByRole("link", { name: /^Collection/ })).toBeNull();
+
+  // The foot travels with the drawer, not after the leaves.
+  expect(within(rail).getByRole("link", { name: "Statistics" })).toBeTruthy();
+  expect(within(rail).getByRole("link", { name: "Help" })).toBeTruthy();
+  expect(within(rail).getByRole("link", { name: "Settings" })).toBeTruthy();
 });
 
 it("closes the drawer when the window grows past the shell breakpoint, releasing the page scroll lock", async () => {
