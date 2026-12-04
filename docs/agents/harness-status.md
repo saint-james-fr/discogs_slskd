@@ -5,6 +5,7 @@ Source brainstorm: [2026-11-17-tooling-and-agent-harness-brainstorm.md](../brain
 | Item | Status |
 |------|--------|
 | `just check` / `check-changed` / `fix` / `test` / `scenario` | **Shipped** — see [check-pipeline.md](check-pipeline.md) |
+| Worktree harness — `just worktree list/add/remove` | **Shipped** — see [concurrent-sessions.md](concurrent-sessions.md) |
 | Cursor `format.sh`, `stop` → `check-changed` | **Shipped** |
 | Scoped `.cursor/rules`, `AGENTS.md` | **Shipped** |
 | Tauri `scratch` feature + peer `:5279` | **Shipped** — one-off in AGENTS.md, not a `just` recipe |
