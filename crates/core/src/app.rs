@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -42,6 +43,11 @@ const NOTICE_BUFFER: usize = 1_024;
 /// How long a Needs you scan serves the badge and the page before one background scan replaces it.
 const NEEDS_YOU_TTL_MS: i64 = 2_000;
 
+/// Background refreshes are incremental; this bounds how long a change nothing announces — a peer's non-sharer
+/// memory expiring, or a skip recorded against it on another release, both of which re-rank sources — can stay
+/// unseen. One full scan a minute is still far cheaper than one every two seconds.
+const NEEDS_YOU_FULL_SCAN_MS: i64 = 60_000;
+
 /// The running core: everything commands, queries and jobs share.
 #[derive(Debug, Clone)]
 pub struct App {
@@ -75,12 +81,25 @@ pub struct App {
     needs_you_refreshing: Arc<AtomicBool>,
     /// Serializes the very first scan, before there is a snapshot to serve.
     needs_you_first: Arc<tokio::sync::Mutex<()>>,
+    /// What the next refresh must recompute, marked after commits and job changes and drained by the scan.
+    needs_you_dirty: Arc<Mutex<NeedsYouDirty>>,
 }
 
 #[derive(Debug, Default)]
 struct NeedsYouCache {
     snapshot: Option<Arc<NeedsYouSnapshot>>,
     fresh_until: Option<Timestamp>,
+    /// When the snapshot was last computed from the whole library, so the incremental refreshes can be bounded.
+    full_scan_at: Option<Timestamp>,
+}
+
+/// The releases the next Needs you refresh reloads. Everything else is reused from the previous snapshot, which is
+/// what keeps a 10k+ library's scan off the request path.
+#[derive(Debug, Default)]
+struct NeedsYouDirty {
+    releases: HashSet<ReleaseId>,
+    /// A new floor or tier order re-ranks every release, so no entry can be reused.
+    full: bool,
 }
 
 /// Sends what a commit changed. Cheap to clone into a writer closure; both sends are synchronous and never block.
@@ -88,11 +107,13 @@ struct NeedsYouCache {
 pub(crate) struct Announcer {
     notices: broadcast::Sender<Notice>,
     wake_jobs: Arc<Notify>,
+    needs_you_dirty: Arc<Mutex<NeedsYouDirty>>,
 }
 
 impl Announcer {
     pub(crate) fn committed(&self, committed: Committed) {
         if committed.changed {
+            self.mark_needs_you(committed.release);
             // No subscriber is fine: nobody is looking.
             drop(self.notices.send(Notice::ReleaseChanged {
                 release: committed.release,
@@ -110,6 +131,7 @@ impl Announcer {
     }
 
     pub(crate) fn ranking_changed(&self) {
+        self.mark_needs_you_all();
         drop(self.notices.send(Notice::RankingChanged));
     }
 
@@ -117,9 +139,26 @@ impl Announcer {
         drop(self.notices.send(Notice::SettingsChanged));
     }
 
-    /// After a claim or a finish committed.
+    /// After a claim or a finish committed. A failed search job is a lane's only record, so the release is reloaded
+    /// even when the release row itself did not change.
     pub(crate) fn jobs_changed(&self, release: ReleaseId) {
+        self.mark_needs_you(release);
         drop(self.notices.send(Notice::JobsChanged(release)));
+    }
+
+    fn mark_needs_you(&self, release: ReleaseId) {
+        self.needs_you_dirty
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .releases
+            .insert(release);
+    }
+
+    fn mark_needs_you_all(&self) {
+        self.needs_you_dirty
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .full = true;
     }
 
     pub(crate) async fn job_enqueued(&self) {
@@ -131,6 +170,7 @@ impl App {
     /// Reads go through the writer until `with_readers` is called (an in-memory database has no second
     /// connection to read from).
     pub fn new(writer: Writer, clock: Arc<dyn Clock>, secrets: Arc<dyn SecretStore>) -> Self {
+        let needs_you_dirty = Arc::new(Mutex::new(NeedsYouDirty::default()));
         Self {
             writer,
             readers: None,
@@ -139,6 +179,7 @@ impl App {
             announcer: Announcer {
                 notices: broadcast::Sender::new(NOTICE_BUFFER),
                 wake_jobs: Arc::new(Notify::new()),
+                needs_you_dirty: Arc::clone(&needs_you_dirty),
             },
             engine: watch::Sender::new(EngineState::Starting),
             engine_settings: watch::Sender::new(0),
@@ -150,6 +191,7 @@ impl App {
             needs_you: Arc::new(Mutex::new(NeedsYouCache::default())),
             needs_you_refreshing: Arc::new(AtomicBool::new(false)),
             needs_you_first: Arc::new(tokio::sync::Mutex::new(())),
+            needs_you_dirty,
         }
     }
 
@@ -217,7 +259,7 @@ impl App {
             return Ok(snapshot);
         }
         let snapshot = Arc::new(self.read(crate::release::needs_you_snapshot).await?);
-        self.store_needs_you(Arc::clone(&snapshot));
+        self.store_needs_you(Arc::clone(&snapshot), true);
         Ok(snapshot)
     }
 
@@ -229,15 +271,48 @@ impl App {
             .clone()
     }
 
-    fn store_needs_you(&self, snapshot: Arc<NeedsYouSnapshot>) {
+    fn store_needs_you(&self, snapshot: Arc<NeedsYouSnapshot>, full: bool) {
         let mut cache = self
             .needs_you
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         cache.snapshot = Some(snapshot);
-        cache.fresh_until = Some(Timestamp(
-            self.clock.now().0.saturating_add(NEEDS_YOU_TTL_MS),
-        ));
+        let now = self.clock.now();
+        cache.fresh_until = Some(Timestamp(now.0.saturating_add(NEEDS_YOU_TTL_MS)));
+        if full {
+            cache.full_scan_at = Some(now);
+        }
+    }
+
+    /// Takes what the next scan must recompute. Notices that land while the scan runs are left for the next one.
+    fn take_needs_you_dirty(&self) -> (HashSet<ReleaseId>, bool) {
+        let mut dirty = self
+            .needs_you_dirty
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        (
+            std::mem::take(&mut dirty.releases),
+            std::mem::take(&mut dirty.full),
+        )
+    }
+
+    /// A scan that failed leaves its releases dirty, so the next refresh tries them again instead of serving a
+    /// snapshot that silently forgot them.
+    fn restore_needs_you_dirty(&self, releases: HashSet<ReleaseId>, full: bool) {
+        let mut dirty = self
+            .needs_you_dirty
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        dirty.releases.extend(releases);
+        dirty.full |= full;
+    }
+
+    fn needs_you_full_scan_due(&self, now: Timestamp) -> bool {
+        self.needs_you
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .full_scan_at
+            .is_none_or(|at| now.0 >= at.0.saturating_add(NEEDS_YOU_FULL_SCAN_MS))
     }
 
     /// Replaces the snapshot in the background. A caller always gets the previous one, so a slow scan never waits
@@ -253,9 +328,26 @@ impl App {
         let app = self.clone();
         tokio::spawn(async move {
             let _done = RefreshDone(Arc::clone(&app.needs_you_refreshing));
-            match app.read(crate::release::needs_you_snapshot).await {
-                Ok(snapshot) => app.store_needs_you(Arc::new(snapshot)),
+            let previous = app.cached_needs_you();
+            let (dirty, marked_full) = app.take_needs_you_dirty();
+            let full =
+                marked_full || previous.is_none() || app.needs_you_full_scan_due(app.clock.now());
+            let scan_previous = previous.clone();
+            let scan_dirty = dirty.clone();
+            let scan = app
+                .read(move |conn| {
+                    crate::release::needs_you_update(
+                        conn,
+                        scan_previous.as_deref(),
+                        &scan_dirty,
+                        full,
+                    )
+                })
+                .await;
+            match scan {
+                Ok(snapshot) => app.store_needs_you(Arc::new(snapshot), full),
                 Err(error) => {
+                    app.restore_needs_you_dirty(dirty, marked_full);
                     tracing::warn!(%error, "refreshing the Needs you snapshot failed");
                 }
             }

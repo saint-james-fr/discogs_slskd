@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-use domain::search::rank_sources;
+use domain::PeerFilters;
+use domain::search::{RankRules, rank_sources};
 use domain::{
     FailureReason, Lane, LaneEntry, ReleaseId, TrackHunt, TrackRetry, badge_count, lanes,
 };
@@ -86,17 +87,20 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
         )?
         .collect::<Result<_, _>>()?;
 
-    // A search that could not run leaves a failed job, and that is the only record that says so: the release's
-    // `last_search` says nothing about a search that never finished.
-    let search_failed: HashSet<ReleaseId> = conn
-        .prepare_cached(
-            "SELECT DISTINCT release_id FROM jobs
-             WHERE release_id IS NOT NULL AND slot_group = 'search' AND state = 'failed'",
-        )?
-        .query_map([], |row| Ok(ReleaseId(row.get(0)?)))?
-        .collect::<Result<_, _>>()?;
-    // One load per batch, not one per release and not the whole library at once: the scan can cover a large
-    // share of a library, and the page only keeps the releases that actually ask for something.
+    let search_failed = failed_searches(conn)?;
+    entries_for(conn, &ids, ranking, &peers, &search_failed)
+}
+
+/// The loader behind both the full scan and an incremental refresh: one query per table per batch, never one per
+/// release. The ids' order is the page's when they come from the full scan's `ORDER BY`; an incremental refresh
+/// sorts the merged answer afterwards instead.
+fn entries_for(
+    conn: &Connection,
+    ids: &[ReleaseId],
+    ranking: RankRules,
+    peers: &PeerFilters,
+    search_failed: &HashSet<ReleaseId>,
+) -> Result<Vec<NeedsYouEntry>, StoreError> {
     let mut entries = Vec::new();
     for batch in ids.chunks(LOAD_BATCH) {
         let releases = load_releases_batch(conn, batch)?;
@@ -104,7 +108,7 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
             let Some(release) = releases.get(id) else {
                 continue;
             };
-            let ranked = rank_sources(release, ranking, &peers);
+            let ranked = rank_sources(release, ranking, peers);
             let release_lanes = lanes(release, &ranked, search_failed.contains(id));
             if release_lanes.is_empty() {
                 continue;
@@ -122,12 +126,69 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
     Ok(entries)
 }
 
+/// The releases whose last search left a failed job: the one fact a release cannot carry, and the only record that a
+/// search that never finished leaves. `last_search` means the search ran, which is information, not a stopped one.
+fn failed_searches(conn: &Connection) -> Result<HashSet<ReleaseId>, StoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT DISTINCT release_id FROM jobs
+             WHERE release_id IS NOT NULL AND slot_group = 'search' AND state = 'failed'",
+        )?
+        .query_map([], |row| Ok(ReleaseId(row.get(0)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
 /// One computed Needs you view: the badge and the entries, from the same scan. The app caches this for a moment so
 /// that every release notice does not recompute a library-sized answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub entries: Vec<NeedsYouEntry>,
     pub badge: u32,
+}
+
+/// Recomputes only the releases the app says changed, and merges them into `previous`.
+///
+/// The snapshot is refreshed every two seconds; loading and ranking the whole library each time is exactly the cost
+/// the cache exists to keep off the request path, and it does not shrink for a 10k+ library. Every commit and job
+/// change marks its release, so an untouched entry is reused as it is. `full` (or no previous snapshot) rescans
+/// everything, which also bounds how long a change nothing announces — a peer's non-sharer memory expiring — can
+/// stay unseen.
+pub(crate) fn update(
+    conn: &Connection,
+    previous: Option<&Snapshot>,
+    dirty: &HashSet<ReleaseId>,
+    full: bool,
+) -> Result<Snapshot, StoreError> {
+    let Some(previous) = previous.filter(|_| !full) else {
+        return snapshot(conn);
+    };
+    if dirty.is_empty() {
+        return Ok(previous.clone());
+    }
+    let now = store_now(conn)?;
+    let ranking = read_ranking(conn)?;
+    let peers = read_peer_filters(conn, now)?;
+    let mut entries: Vec<NeedsYouEntry> = previous
+        .entries
+        .iter()
+        .filter(|entry| !dirty.contains(&entry.release))
+        .cloned()
+        .collect();
+    let mut dirty: Vec<ReleaseId> = dirty.iter().copied().collect();
+    dirty.sort_unstable_by_key(|release| release.0);
+    let search_failed = failed_searches(conn)?;
+    entries.extend(entries_for(conn, &dirty, ranking, &peers, &search_failed)?);
+    // The full scan's SQL orders by `artist COLLATE NOCASE, title COLLATE NOCASE, id`; NOCASE folds ASCII only,
+    // which is what `to_ascii_lowercase` does too.
+    entries.sort_by_cached_key(|entry| {
+        (
+            entry.artist.to_ascii_lowercase(),
+            entry.title.to_ascii_lowercase(),
+            entry.release.0,
+        )
+    });
+    let badge = counts(&entries).badge;
+    Ok(Snapshot { entries, badge })
 }
 
 /// The entries and the badge in one scan. `needs_you` plus `counts`, for the cache.
@@ -156,5 +217,107 @@ pub fn counts(entries: &[NeedsYouEntry]) -> NeedsYouCounts {
         unverified: of(Lane::Unverified),
         not_found_yet: of(Lane::NotFoundYet),
         badge: badge_count(&all),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use domain::{FileId, ReleaseBuilder, ReleaseId};
+    use rusqlite::Connection;
+
+    use super::*;
+    use crate::release::store::load_release;
+    use crate::store::open_in_memory;
+
+    fn save(conn: &mut Connection, release: &domain::Release) {
+        let before = load_release(conn, release.id).unwrap();
+        let tx = conn.transaction().unwrap();
+        super::super::store::save_release(&tx, before.as_ref(), release).unwrap();
+        tx.commit().unwrap();
+    }
+
+    /// One of two tracks filed: an incomplete album, so the release is in a lane.
+    fn partly_filed(id: i64) -> domain::Release {
+        ReleaseBuilder::new(ReleaseId(id))
+            .tracks(&["A1", "A2"])
+            .filed("A1", FileId(1))
+            .build()
+            .unwrap()
+    }
+
+    fn whole(id: i64) -> domain::Release {
+        ReleaseBuilder::new(ReleaseId(id))
+            .tracks(&["A1", "A2"])
+            .filed("A1", FileId(1))
+            .filed("A2", FileId(2))
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn an_incremental_refresh_recomputes_only_the_dirty_releases() {
+        let mut conn = open_in_memory().unwrap();
+        save(&mut conn, &partly_filed(1));
+        save(&mut conn, &partly_filed(2));
+        let previous = snapshot(&conn).unwrap();
+        assert_eq!(previous.entries.len(), 2);
+        assert_eq!(previous.badge, 2);
+
+        // Release 2 becomes whole; release 1 is untouched.
+        save(&mut conn, &whole(2));
+
+        // Only release 1 was named, so release 2's entry is carried over rather than reloaded: a stale answer is
+        // exactly what proves the scan did not walk the library.
+        let stale = update(
+            &conn,
+            Some(&previous),
+            &HashSet::from([ReleaseId(1)]),
+            false,
+        )
+        .unwrap();
+        assert!(
+            stale
+                .entries
+                .iter()
+                .any(|entry| entry.release == ReleaseId(2))
+        );
+
+        // Naming release 2 drops it, and the full scan agrees with the merged one.
+        let merged = update(
+            &conn,
+            Some(&previous),
+            &HashSet::from([ReleaseId(2)]),
+            false,
+        )
+        .unwrap();
+        assert!(
+            !merged
+                .entries
+                .iter()
+                .any(|entry| entry.release == ReleaseId(2))
+        );
+        assert_eq!(merged.badge, 1);
+        assert_eq!(snapshot(&conn).unwrap().entries.len(), 1);
+    }
+
+    #[test]
+    fn a_full_refresh_rescans_the_store() {
+        let mut conn = open_in_memory().unwrap();
+        save(&mut conn, &partly_filed(1));
+        let previous = snapshot(&conn).unwrap();
+        save(&mut conn, &whole(1));
+
+        // Nothing announced the change, so the incremental path keeps its old answer…
+        let incremental = update(&conn, Some(&previous), &HashSet::new(), false).unwrap();
+        assert_eq!(incremental.entries.len(), 1);
+
+        // …and the periodic full scan is what bounds that staleness.
+        let full = update(&conn, Some(&previous), &HashSet::new(), true).unwrap();
+        assert!(
+            full.entries.is_empty(),
+            "the full scan sees the whole store"
+        );
     }
 }

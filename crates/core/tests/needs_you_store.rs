@@ -150,3 +150,42 @@ fn a_drifted_rollup_does_not_hide_a_lane() {
         "the prefilter reads tracks, not the stored rollup"
     );
 }
+
+/// The failed-search half of the prefilter runs for every candidate release and again for the stopped-search set.
+/// Both shapes must stay an index lookup rather than a walk over every job ever recorded.
+#[test]
+fn the_failed_search_prefilter_uses_its_partial_index() {
+    let conn = open_in_memory().unwrap();
+    let plan = |sql: &str| -> Vec<String> {
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let correlated = plan(
+        "EXPLAIN QUERY PLAN
+         SELECT id FROM releases r
+         WHERE EXISTS (SELECT 1 FROM jobs j
+                       WHERE j.release_id = r.id
+                         AND j.slot_group = 'search' AND j.state = 'failed')",
+    );
+    assert!(
+        correlated
+            .iter()
+            .any(|step| step.contains("jobs_failed_searches_by_release")),
+        "the per-release failed-search probe should use the partial index: {correlated:?}"
+    );
+    let stopped = plan(
+        "EXPLAIN QUERY PLAN
+         SELECT DISTINCT release_id FROM jobs
+         WHERE release_id IS NOT NULL AND slot_group = 'search' AND state = 'failed'",
+    );
+    assert!(
+        stopped
+            .iter()
+            .any(|step| step.contains("jobs_failed_searches_by_release")),
+        "the stopped-search set should use the partial index: {stopped:?}"
+    );
+}
