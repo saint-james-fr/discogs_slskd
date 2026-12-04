@@ -8,6 +8,7 @@ use domain::{FailureReason, Input, PeerName, Timestamp, TransferId, TransferStat
 
 use crate::App;
 use crate::jobs::Origin;
+use crate::jobs::queue::pending_request_transfers;
 use crate::release::store::{ActiveTransferRow, list_active_transfers};
 use crate::settings::read_settings;
 use crate::slskd::Slskd;
@@ -91,6 +92,9 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             | TransferState::Failed(_) => None,
         })
         .collect();
+    // A transfer requested by a job that has not run yet is not "missing": the request is still queued behind
+    // a burst or a slow enqueue, and failing it over would skip the source the user picked.
+    let awaiting_request = app.read(pending_request_transfers).await?;
     let wait_ms = app
         .read(read_settings)
         .await?
@@ -104,8 +108,13 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
         let key: TransferKey = (row.id.clone(), row.peer.clone());
         active.insert(key.clone());
         let seen = memory(app).seen_at(&key, now);
-        // A request that never becomes a queue place is stuck; fail over rather than wait on it.
-        if matches!(row.state, TransferState::Requested) && now >= seen.plus(REQUEST_GIVE_UP) {
+        // A request that never becomes a queue place is stuck; fail over rather than wait on it. A request job
+        // that is still queued or running owns the wait: before it runs, slskd cannot know the transfer at all.
+        let awaiting = awaiting_request.contains(&key);
+        if matches!(row.state, TransferState::Requested)
+            && !awaiting
+            && now >= seen.plus(REQUEST_GIVE_UP)
+        {
             if give_up(app, slskd, &row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
             }
@@ -157,6 +166,11 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             }
             // slskd does not know this transfer. After a restart of either side that is permanent, and the store
             // would otherwise show "Requesting" forever; a few ticks of grace cover a batch being written.
+            Ok(None) if awaiting => {
+                // slskd has not been asked yet. The grace exists for a batch being written, not for a request job
+                // that has not been claimed.
+                memory(app).clear_missing(&key);
+            }
             Ok(None) => {
                 let misses = memory(app).note_missing(&key);
                 if now >= seen.plus(MISSING_GRACE) && misses >= MISSING_POLLS_BEFORE_LOST {

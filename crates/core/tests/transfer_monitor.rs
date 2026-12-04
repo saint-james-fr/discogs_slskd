@@ -169,3 +169,49 @@ async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
             .is_some_and(|source| source.rejected_at.is_some())
     );
 }
+
+#[tokio::test]
+async fn a_request_job_still_queued_keeps_its_transfer_patient() {
+    use domain::{JobPayload, PeerName};
+    use dss_core::testing::enqueue;
+
+    let (app, clock, slskd) = world(requested_from_one_peer()).await;
+    // The click queued the request; a busy transfer group has not claimed it yet.
+    with_connection(&app, |conn| {
+        enqueue(
+            conn,
+            &JobPayload::RequestTransfers {
+                release: ReleaseId(1),
+                transfer: TransferId("1:1".into()),
+                peer: PeerName("peer-a".into()),
+                remote_path: "Music\\peer-a\\Album\\01 Track 1.flac".into(),
+                size: 1,
+            },
+            Origin::User,
+            Timestamp(0),
+        )
+        .unwrap();
+    })
+    .await;
+
+    // Past the missing grace, past the 90-second requested limit: the request is still queued, so nothing is lost.
+    for _ in 0..4 {
+        tick(&app, slskd.as_ref(), Origin::Background)
+            .await
+            .unwrap();
+        clock.advance(std::time::Duration::from_secs(31));
+    }
+
+    let release = view(&app).await;
+    assert_eq!(
+        release.transfers[0].peer.0, "peer-a",
+        "a transfer whose request job has not run yet is not lost"
+    );
+    assert!(
+        release
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none()),
+        "no source is rejected for a request that is still queued"
+    );
+}
