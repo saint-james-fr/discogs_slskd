@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId};
 use dss_core::library::{
-    LibraryFs, NoopTagWriter, file_into_library_for_transfer, patch_for_track,
+    LibraryError, LibraryFs, NoopTagWriter, file_into_library_for_transfer, patch_for_track,
 };
 use dss_core::settings::Folders;
 use dss_testkit::{FakeLibraryFs, FakeTagger};
@@ -288,5 +288,89 @@ fn a_finished_download_is_found_in_its_staging_folder() {
     assert_eq!(
         target,
         PathBuf::from("/music/library/Broadcast - Tender Buttons/Paper Girl.flac")
+    );
+}
+
+#[test]
+fn a_file_that_landed_under_a_failover_name_is_filed_from_its_staging_folder() {
+    let library = Arc::new(FakeLibraryFs::new());
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Broadcast".into(),
+            title: "Tender Buttons".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Paper Girl")
+        .build()
+        .unwrap();
+
+    // A failover reused the transfer id; slskd stored the file the later source actually holds.
+    let staged = folders()
+        .downloads
+        .join("rebuild-1--1")
+        .join("Fred Everything - Paper Girl (Astro Remix).mp3");
+    library
+        .write_bytes(&staged, b"the bytes that arrived")
+        .expect("the completed file landed in the transfer's staging folder");
+
+    let target = file_into_library_for_transfer(
+        library.as_ref(),
+        &NoopTagWriter,
+        &folders(),
+        &release,
+        ReleaseId(1),
+        &TransferId("1:1".into()),
+        &Position("1".into()),
+        "Music\\peer\\01 Paper Girl.flac",
+        false,
+        &HashSet::new(),
+    )
+    .expect("the file that landed is filed");
+
+    assert_eq!(
+        target,
+        PathBuf::from("/music/library/Broadcast - Tender Buttons/Paper Girl.mp3"),
+        "the path and extension come from the file that landed, not the stale request"
+    );
+}
+
+#[test]
+fn several_unmatched_files_in_staging_are_not_guessed_at() {
+    let library = Arc::new(FakeLibraryFs::new());
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Broadcast".into(),
+            title: "Tender Buttons".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Paper Girl")
+        .build()
+        .unwrap();
+    let staged = folders().downloads.join("rebuild-1--1");
+    library
+        .write_bytes(&staged.join("one.mp3"), b"one")
+        .expect("first file");
+    library
+        .write_bytes(&staged.join("two.mp3"), b"two")
+        .expect("second file");
+
+    let outcome = file_into_library_for_transfer(
+        library.as_ref(),
+        &NoopTagWriter,
+        &folders(),
+        &release,
+        ReleaseId(1),
+        &TransferId("1:1".into()),
+        &Position("1".into()),
+        "Music\\peer\\01 Paper Girl.flac",
+        false,
+        &HashSet::new(),
+    );
+
+    assert!(
+        matches!(outcome, Err(LibraryError::DownloadMissing)),
+        "an ambiguous staging folder is refused rather than guessed: {outcome:?}"
     );
 }
