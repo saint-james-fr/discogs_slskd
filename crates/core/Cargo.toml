@@ -26,6 +26,10 @@ tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
 tracing.workspace = true
 
+# The bundled slskd's Windows watchdog: a kill-on-close job object (no shell, no process groups).
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
+
 [dev-dependencies]
 dss-testkit.workspace = true
 insta.workspace = true
