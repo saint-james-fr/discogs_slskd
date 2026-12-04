@@ -7,6 +7,8 @@
 import { nextTick, ref, watch } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
+import { useScrollEdges } from "./scroll-edges";
+
 export type TabItem = {
   key: string;
   label: string;
@@ -28,6 +30,7 @@ const props = defineProps<{
  * edge — which is what happens on a phone to any lane past the third.
  */
 const strip = ref<HTMLElement | null>(null);
+const edges = useScrollEdges(strip);
 
 watch(
   () => props.current,
@@ -41,13 +44,21 @@ watch(
     const offset =
       active.getBoundingClientRect().left - element.getBoundingClientRect().left + element.scrollLeft;
     element.scrollLeft = offset - (element.clientWidth - active.clientWidth) / 2;
+    edges.update();
   },
   { immediate: true },
 );
 </script>
 
 <template>
-  <nav ref="strip" class="tabs" :aria-label="label">
+  <nav
+    ref="strip"
+    class="tabs"
+    :aria-label="label"
+    :data-scroll-start="edges.start.value ? '' : undefined"
+    :data-scroll-end="edges.end.value ? '' : undefined"
+    @scroll.passive="edges.update"
+  >
     <RouterLink
       v-for="tab in tabs"
       :key="tab.key"
@@ -105,11 +116,30 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 
-/* Narrow: the row still scrolls sideways, and each tab is a full-height target. */
+/* Narrow: the row still scrolls sideways, and each tab is a full-height target. A faded edge says the strip
+   continues, so a half-visible chip reads as scrollable rather than broken. */
 @media (width < 56.25rem) {
   .tab {
     min-height: var(--size-tap);
     padding-inline: var(--space-md);
+  }
+
+  .tabs[data-scroll-start] {
+    mask-image: linear-gradient(to right, transparent, currentcolor var(--space-lg));
+  }
+
+  .tabs[data-scroll-end] {
+    mask-image: linear-gradient(to left, transparent, currentcolor var(--space-lg));
+  }
+
+  .tabs[data-scroll-start][data-scroll-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      currentcolor var(--space-lg),
+      currentcolor calc(100% - var(--space-lg)),
+      transparent
+    );
   }
 }
 </style>

@@ -61,7 +61,16 @@ const sizeClass = computed(() => {
     :data-size="size"
     :class="sizeClass"
   >
-    <img v-if="usable()" :src="url ?? ''" :alt="alt" loading="lazy" decoding="async" @error="broken = true" />
+    <!-- Fill the box: an unsized <img> draws at its natural size and the box clips it to one corner. -->
+    <img
+      v-if="usable()"
+      class="h-full w-full object-cover"
+      :src="url ?? ''"
+      :alt="alt"
+      loading="lazy"
+      decoding="async"
+      @error="broken = true"
+    />
     <span
       v-else
       class="placeholder flex h-full w-full items-center justify-center text-fg-3"

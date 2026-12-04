@@ -117,7 +117,14 @@ const busy = computed(
         <div v-else class="confirm">
           <p>Clear {{ view.hunts }} hunts now?</p>
           <UiButton variant="danger" size="sm" :busy="busy" @click="clearHunts.mutate()">Yes, clear</UiButton>
-          <UiButton variant="plain" size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+          <UiButton
+            variant="plain"
+            size="sm"
+            class="max-shell:min-h-(--size-tap)"
+            :disabled="busy"
+            @click="confirming = null"
+            >Back</UiButton
+          >
         </div>
       </UiSettingsRow>
 
@@ -146,7 +153,14 @@ const busy = computed(
           <UiButton variant="danger" size="sm" :busy="busy" @click="cancelDownloads.mutate()">
             Yes, cancel
           </UiButton>
-          <UiButton variant="plain" size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+          <UiButton
+            variant="plain"
+            size="sm"
+            class="max-shell:min-h-(--size-tap)"
+            :disabled="busy"
+            @click="confirming = null"
+            >Back</UiButton
+          >
         </div>
       </UiSettingsRow>
 
@@ -173,7 +187,14 @@ const busy = computed(
           <UiButton variant="danger" size="sm" :busy="busy" @click="stopAutomation.mutate()">
             Yes, stop
           </UiButton>
-          <UiButton variant="plain" size="sm" :disabled="busy" @click="confirming = null">Back</UiButton>
+          <UiButton
+            variant="plain"
+            size="sm"
+            class="max-shell:min-h-(--size-tap)"
+            :disabled="busy"
+            @click="confirming = null"
+            >Back</UiButton
+          >
         </div>
       </UiSettingsRow>
     </UiSettingsGroup>

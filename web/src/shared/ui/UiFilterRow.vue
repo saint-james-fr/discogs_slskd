@@ -45,6 +45,12 @@ defineProps<{
     min-width: 0;
   }
 
+  /* Real facet names are long: fields share the line evenly instead of one wide option wrapping the rest. The select
+     clips a long chosen value, which is the same thing it does on desktop when the window is narrow. */
+  .filters > :deep(div:not(:first-child)) {
+    flex: 1 1 0;
+  }
+
   .filters > :first-child {
     flex: 1 1 100%;
   }
