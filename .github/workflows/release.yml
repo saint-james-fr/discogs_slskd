@@ -328,12 +328,13 @@ jobs:
           merge-multiple: true
 
       - name: assemble release assets
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
-          ls -lh release
+          # upload-artifact keeps each desktop bundle under dmg/ nsis/ msi/; flatten before publishing.
+          mkdir -p assets
+          find release -type f -exec cp {} assets/ \;
+          (cd assets && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+          ls -lh assets
 
       - name: create or update the release
         env:
@@ -354,8 +355,8 @@ jobs:
             edit+=(--prerelease)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
+            gh release upload "$TAG" assets/* --clobber
             gh release edit "$TAG" "${edit[@]}"
           else
-            gh release create "$TAG" release/* --verify-tag "${edit[@]}"
+            gh release create "$TAG" assets/* --verify-tag "${edit[@]}"
           fi
