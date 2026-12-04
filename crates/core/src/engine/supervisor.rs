@@ -4,9 +4,7 @@
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-#[cfg(unix)]
 use reqwest::Url;
-#[cfg(unix)]
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -15,11 +13,9 @@ use domain::Timestamp;
 use super::client::{Connect, EngineSlskd};
 use super::plan::{EnginePlan, Host};
 use super::state::EngineState;
-#[cfg(unix)]
 use super::{SidecarSpec, SidecarStatus, supervise};
 use crate::app::App;
 use crate::slskd::Slskd;
-#[cfg(unix)]
 use crate::slskd::SlskdApiKey;
 
 /// How often a running slskd is asked whether it is still logged in.
@@ -166,7 +162,6 @@ fn startup_grace() -> Duration {
 }
 
 /// The sidecar under `supervise`; its API is watched like an external slskd while it is up.
-#[cfg(unix)]
 async fn run_bundled<C: Connect>(
     app: &App,
     spec: SidecarSpec,
@@ -221,18 +216,4 @@ async fn run_bundled<C: Connect>(
         () = follow => {}
     }
     app.set_engine_state(EngineState::Stopped);
-}
-
-#[cfg(not(unix))]
-async fn run_bundled<C: Connect>(
-    app: &App,
-    _spec: super::SidecarSpec,
-    _connect: &C,
-    _client: &EngineSlskd<C::Client>,
-    stop: &CancellationToken,
-) {
-    app.set_engine_state(EngineState::Unreachable {
-        reason: "the bundled slskd does not run on this platform yet".to_owned(),
-    });
-    stop.cancelled().await;
 }

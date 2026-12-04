@@ -4,9 +4,7 @@
 mod client;
 mod plan;
 mod port_check;
-#[cfg(unix)]
 mod probe;
-#[cfg(unix)]
 mod sidecar;
 mod spec;
 mod state;
@@ -14,9 +12,7 @@ mod supervisor;
 
 use std::time::Duration;
 
-#[cfg(unix)]
 use tokio::sync::watch;
-#[cfg(unix)]
 use tokio_util::sync::CancellationToken;
 
 pub use reqwest::Url;
@@ -25,22 +21,17 @@ pub use self::client::{Connect, EngineSlskd, HttpConnect};
 pub use self::plan::{EnginePlan, Host};
 pub(crate) use self::plan::{EngineSecrets, plan};
 pub use self::port_check::{PortCheck, PortProbe, PortProbeError};
-#[cfg(unix)]
 pub use self::sidecar::{STOP_GRACE, Sidecar, SidecarError};
 pub use self::spec::{
     BUNDLED_PORTS, LISTEN_PORT, Ports, SidecarSpec, SoulseekAccount, refused_folders,
 };
 pub use self::state::{EngineState, Missing, Severity, StatusLine};
 pub use self::supervisor::{run_engine, run_plan, set_startup_grace};
-#[cfg(unix)]
 use crate::clock::Clock;
 
-#[cfg(unix)]
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
-#[cfg(unix)]
 const MAX_BACKOFF: Duration = Duration::from_mins(1);
 /// A run this long counts as healthy, so the next crash starts the backoff over.
-#[cfg(unix)]
 const STABLE_RUN: Duration = Duration::from_mins(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +53,6 @@ pub enum SidecarProblem {
     Stopped(String),
 }
 
-#[cfg(unix)]
 impl From<SidecarError> for SidecarProblem {
     fn from(error: SidecarError) -> Self {
         match error {
@@ -102,7 +92,6 @@ impl From<&SidecarStatus> for EngineState {
 }
 
 /// Keeps slskd running until `stop` is cancelled, restarting it with backoff when it exits or fails to start.
-#[cfg(unix)]
 pub async fn supervise(
     spec: SidecarSpec,
     clock: &dyn Clock,

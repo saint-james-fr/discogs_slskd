@@ -17,7 +17,9 @@ use std::time::Duration;
 use tokio::process::{Child, Command};
 
 use super::probe::Probe;
-use super::spec::{SidecarSpec, path_text};
+use super::spec::SidecarSpec;
+#[cfg(unix)]
+use super::spec::path_text;
 use crate::clock::Clock;
 
 /// How long slskd gets to flush its database after SIGTERM before it is killed.
@@ -163,8 +165,6 @@ impl Sidecar {
     /// handle — on stop, on a crash, on force quit — is what stops the process tree.
     #[cfg(windows)]
     fn spawn(spec: &SidecarSpec) -> Result<Self, SidecarError> {
-        use std::os::windows::io::AsRawHandle as _;
-
         let (log, log_err) = log_files(spec)?;
         #[expect(
             clippy::disallowed_methods,
@@ -187,11 +187,16 @@ impl Sidecar {
             child.start_kill().ok();
             SidecarError::Spawn(io::Error::other(error.to_string()))
         })?;
-        job.assign_process(child.as_raw_handle() as isize)
-            .map_err(|error| {
-                child.start_kill().ok();
-                SidecarError::Spawn(io::Error::other(error.to_string()))
-            })?;
+        let Some(handle) = child.raw_handle() else {
+            child.start_kill().ok();
+            return Err(SidecarError::Spawn(io::Error::other(
+                "the slskd process handle is gone",
+            )));
+        };
+        job.assign_process(handle as isize).map_err(|error| {
+            child.start_kill().ok();
+            SidecarError::Spawn(io::Error::other(error.to_string()))
+        })?;
 
         let pid_file = spec.pid_file();
         if let Some(pid) = child.id() {
