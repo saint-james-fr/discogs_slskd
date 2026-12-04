@@ -186,16 +186,19 @@ const router = useRouter();
 
 /** The last link this page applied, so re-rendering cannot start the same search twice. */
 const appliedLink = ref("");
+let pendingRun: (() => void) | undefined;
 
 /**
  * A release row's Manual search arrives as `?artist=…&track=…&run=1`: fill the three fields, reset the previous
  * answer, start the search when asked, then drop the query so Back or reload does not replay it.
  */
-const applyDeepLink = () => {
+const applyDeepLink = (startRun = true) => {
   const link = deepLinkFromQuery(route.query);
   if (link === null) {
     return;
   }
+  // Always strip the query, even when this exact link was already applied: a reload must not replay it.
+  void router.replace({ name: "manual-search" });
   const key = JSON.stringify([link.fields, link.run]);
   if (appliedLink.value === key) {
     return;
@@ -214,9 +217,12 @@ const applyDeepLink = () => {
   state.downloads = {};
   state.peers = 0;
   if (link.run) {
-    void run();
+    if (startRun) {
+      void run();
+    } else {
+      pendingRun = () => void run();
+    }
   }
-  void router.replace({ name: "manual-search" });
 };
 
 const run = async () => {
@@ -285,7 +291,8 @@ let stopListening: (() => void) | undefined;
 let unmounted = false;
 
 onMounted(async () => {
-  applyDeepLink();
+  // Seed the fields immediately; only the search itself waits for the progress listener below.
+  applyDeepLink(false);
   const unlisten = await events.lookupProgress.listen(({ payload }) => {
     if (payload.requestId !== state.requestId) {
       return;
@@ -303,9 +310,12 @@ onMounted(async () => {
   });
   if (unmounted) {
     unlisten();
-  } else {
-    stopListening = unlisten;
+    return;
   }
+  stopListening = unlisten;
+  // Start the linked search only after progress events are being heard.
+  pendingRun?.();
+  pendingRun = undefined;
 });
 
 watch(

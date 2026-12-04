@@ -373,20 +373,33 @@ const refetchAfterFiles = async () => {
 };
 
 const deleteNote = ref<string | null>(null);
+watch(
+  () => releaseId,
+  () => {
+    deleteNote.value = null;
+  },
+);
 
 const deleteFiledTrack = useMutation({
   mutationFn: (position: string) => commands.deleteFiledTrack(releaseId, position),
+  onMutate: () => {
+    deleteNote.value = null;
+  },
   onSuccess: async () => {
-    deleteNote.value = "Deleted from the library · path logged.";
+    deleteNote.value = "Deleted the filed file · path logged.";
     await refetchAfterFiles();
   },
+  onError: refetchAfterFiles,
 });
 
 const confirmDeleteFiledTrack = (track: TrackRow) => {
   const path = track.filedPath ?? "the filed copy";
+  const hunting = view.value?.release.hunting
+    ? "\n\nThis release is hunting; it will download the track again."
+    : "";
   const confirmed = window.confirm(
-    `Delete “${track.title}” from the library?\n\n${path}\n\n` +
-      "The file is deleted and appended to library-deletes.tsv. The track stays on the release, missing.",
+    `Permanently delete “${track.title}” from the library?\n\n${path}\n\n` +
+      `The file is unlinked and appended to library-deletes.tsv; there is no undo. The track stays on the release, missing.${hunting}`,
   );
   if (confirmed) {
     deleteFiledTrack.mutate(track.position);
@@ -395,10 +408,14 @@ const confirmDeleteFiledTrack = (track: TrackRow) => {
 
 const removeRow = useMutation({
   mutationFn: (position: string) => commands.removeTrack(releaseId, position),
+  onMutate: () => {
+    deleteNote.value = null;
+  },
   onSuccess: async () => {
     deleteNote.value = "Track removed from the release.";
     await refetchAfterFiles();
   },
+  onError: refetchAfterFiles,
 });
 
 const confirmRemoveRow = (track: TrackRow) => {
@@ -414,10 +431,14 @@ const confirmRemoveRow = (track: TrackRow) => {
 
 const deleteFiles = useMutation({
   mutationFn: () => commands.deleteReleaseFiles(releaseId),
+  onMutate: () => {
+    deleteNote.value = null;
+  },
   onSuccess: async (deleted) => {
-    deleteNote.value = `Deleted ${String(deleted)} ${deleted === 1 ? "file" : "files"} from the library · paths logged.`;
+    deleteNote.value = `Deleted ${String(deleted)} ${deleted === 1 ? "file" : "files"} · paths logged.`;
     await refetchAfterFiles();
   },
+  onError: refetchAfterFiles,
 });
 
 const confirmDeleteFiles = () => {
@@ -425,10 +446,21 @@ const confirmDeleteFiles = () => {
   if (!current) {
     return;
   }
-  const filed = current.tracks.filter((track) => track.filed).length;
+  const filedTracks = current.tracks.filter((track) => track.filed);
+  const filed = filedTracks.length;
+  const first = filedTracks.find((track) => track.filedPath !== null)?.filedPath ?? undefined;
+  const folder =
+    current.libraryFolder ??
+    (first === undefined
+      ? "the release's library folder"
+      : first.slice(0, Math.max(first.lastIndexOf("/"), first.lastIndexOf("\\"))) || first);
+  const hunting = current.release.hunting
+    ? "\n\nThis release is hunting; it will download the tracks again."
+    : "";
   const confirmed = window.confirm(
-    `Delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}” from the library?\n\n` +
-      "The files are deleted and appended to library-deletes.tsv. The tracks stay on the release, missing.",
+    `Permanently delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}”?\n\n` +
+      `Folder: ${folder}\n\nThe files are unlinked and appended to library-deletes.tsv; there is no undo. ` +
+      `The tracks stay on the release, missing.${hunting}`,
   );
   if (confirmed) {
     deleteFiles.mutate();
@@ -529,7 +561,7 @@ const menuActionDefs: Record<MenuActionKey, Omit<ReleaseAction, "key" | "label">
   repick: { icon: "search", run: openPicker },
   "delete-files": {
     icon: "trash",
-    label: "Delete files from library",
+    label: "Delete library files",
     danger: true,
     run: confirmDeleteFiles,
   },

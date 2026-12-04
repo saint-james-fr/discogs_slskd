@@ -179,18 +179,23 @@ const rowMenu = (track: TrackRow): MenuItem[] => {
   if (track.filed) {
     items.push({
       key: "delete-library",
-      label: "Delete from library",
+      label: "Delete file from library",
       icon: "trash",
       danger: true,
     });
   }
-  items.push({
+  const downloading = view.activeTransfers.some((transfer) => transfer.position === track.position);
+  const remove: MenuItem = {
     key: "remove-track",
     label: "Remove track",
     icon: "x-circle",
     danger: true,
-    disabled: view.activeTransfers.some((transfer) => transfer.position === track.position),
-  });
+    disabled: downloading,
+  };
+  if (downloading) {
+    remove.hint = "Cancel the download first";
+  }
+  items.push(remove);
   return items;
 };
 
@@ -318,7 +323,7 @@ const chooseMenu = (track: TrackRow, key: string) => {
                 Search now
               </UiButton>
               <UiMenuButton
-                :label="`More actions for ${track.title}`"
+                :label="`More actions for ${track.position} — ${track.title}`"
                 :items="rowMenu(track)"
                 @select="(key: string) => chooseMenu(track, key)"
                 @open="(isOpen: boolean) => menuOpened(track.position, isOpen)"
@@ -362,7 +367,7 @@ h2 {
 .tracklist-head,
 .rows li {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) 8rem 10rem 8rem;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 8rem 10rem 11rem;
   align-items: center;
   gap: var(--space-md);
 }
@@ -501,6 +506,13 @@ h2 {
 .rows li:focus-within .row-actions,
 .rows li.is-menu-open .row-actions {
   opacity: 1;
+}
+
+/* Touch has no hover, so the row's verbs (including the … menu) stay on screen. */
+@media (width < 56.25rem) {
+  .row-actions {
+    opacity: 1;
+  }
 }
 
 /* The rows scroll inside their wrapper; the heading above them stays where the page put it. */
