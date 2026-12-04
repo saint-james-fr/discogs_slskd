@@ -244,7 +244,7 @@ impl World {
             format!("kept Discogs release {} as release {}", discogs.0, id.0),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(id, committed);
+        self.check_notices(id, committed, false);
         self.run_until_idle();
         id
     }
@@ -275,7 +275,7 @@ impl World {
             ),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(release, committed);
+        self.check_notices(release, committed, false);
         result
     }
 }

@@ -1,7 +1,9 @@
 //! Release page DTO mappers (architecture review #8.3).
 
 use domain::search::SourceCheck;
-use domain::{DEFAULT_QUEUE_WAIT_MS, FoundBy, LastSearch, Track, TransferState, moves_on_at};
+use domain::{
+    DEFAULT_QUEUE_WAIT_MS, FoundBy, LastSearch, Track, TrackOutcome, TransferState, moves_on_at,
+};
 use dss_core::release::{ActiveTransfer, Candidate};
 
 use super::super::settings::quality_tier_dto;
@@ -37,6 +39,10 @@ pub(super) fn track_row(track: &Track, plan: &domain::GapPlan) -> TrackRow {
             .map(|duration| u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)),
         wanted: track.wanted,
         filed: track.outcome.is_filed(),
+        filed_path: match &track.outcome {
+            TrackOutcome::Filed { path, .. } => Some(path.clone()),
+            TrackOutcome::Missing => None,
+        },
         hunt_misses: track.hunt.map(|hunt| hunt.misses),
         next_search_at: track.hunt.map(|hunt| hunt.next_try_at.0 as f64),
         retry_attempts: track.retry.map(|retry| retry.attempts),
@@ -220,6 +226,7 @@ const fn entry_kind(entry: &domain::History) -> &'static str {
         domain::History::TrackFiled { .. } => "track_filed",
         domain::History::TrackRepathed { .. } => "track_repathed",
         domain::History::StaleFileCleared { .. } => "stale_file_cleared",
+        domain::History::TrackRemoved { .. } => "track_removed",
         domain::History::SearchForced { .. } => "search_forced",
         domain::History::RetriesExhausted { .. } => "retries_exhausted",
         domain::History::TransferFailed { .. } => "transfer_failed",
@@ -266,6 +273,7 @@ fn describe(entry: &domain::History) -> String {
         domain::History::StaleFileCleared { position } => {
             format!("cleared stale path for {position:?}")
         }
+        domain::History::TrackRemoved { position } => format!("removed {position:?}"),
         domain::History::SearchForced { position } => format!("searched {position:?} now"),
         domain::History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
         domain::History::TransfersCancelled => "downloads cancelled".to_owned(),

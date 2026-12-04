@@ -176,6 +176,38 @@ pub(super) async fn delete_untracked(
     dss_api::tools::delete_untracked(&api, path).await
 }
 
+/// Deletes one filed track's file, appends it to the delete log, and returns the track to missing.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn delete_filed_track(
+    api: State<'_, Api>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    dss_api::tools::delete_filed_track(&api, release, position).await
+}
+
+/// Removes a row from a release, deleting and logging its file when the row is filed.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn remove_track(
+    api: State<'_, Api>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    dss_api::tools::remove_track(&api, release, position).await
+}
+
+/// Deletes every filed file of a release, logging each path. Returns how many files were removed.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn delete_release_files(
+    api: State<'_, Api>,
+    release: u32,
+) -> Result<u32, CommandError> {
+    dss_api::tools::delete_release_files(&api, release).await
+}
+
 /// Append-only delete/rename TSV for Rekordbox and other external libraries.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

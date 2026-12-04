@@ -262,6 +262,11 @@ fn describe(entry: &History) -> (Area, Level, String) {
             Level::Info,
             format!("Cleared stale filed path for track {}", position.0),
         ),
+        History::TrackRemoved { position } => (
+            Area::Library,
+            Level::Info,
+            format!("Removed track {} from the release", position.0),
+        ),
         History::HuntStarted => (Area::Search, Level::Info, "Started hunting".to_owned()),
         History::HuntEnded => (Area::Search, Level::Info, "Nothing left to hunt".to_owned()),
         History::HuntStopped => (

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -294,7 +295,7 @@ impl World {
             format!("listed {name:?} as release {}", id.0),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(id, committed);
+        self.check_notices(id, committed, false);
         self.run_until_idle();
         id
     }
@@ -311,6 +312,38 @@ impl World {
         origin: Origin,
     ) -> Result<(), HandleError> {
         let label = format!("{input:?} on release {}", release.0);
+        let library_disk = match &input {
+            Input::LocalFileFiled { .. }
+            | Input::TrackFiled { .. }
+            | Input::TrackRepathed { .. }
+            | Input::ClearStaleFile { .. } => true,
+            Input::RemoveTrack { position } => self
+                .view(release)
+                .tracks
+                .iter()
+                .any(|track| &track.position == position && track.outcome.is_filed()),
+            Input::ReleaseListed(_)
+            | Input::ReleaseFetched(_)
+            | Input::TracklistReplaced(_)
+            | Input::SetTrackWanted { .. }
+            | Input::HuntRelease
+            | Input::SkipRelease
+            | Input::UnskipRelease
+            | Input::StopHunt
+            | Input::SearchFinished(_)
+            | Input::SearchTrackNow { .. }
+            | Input::ManualRelease(_)
+            | Input::DiscogsMetadata(_)
+            | Input::PickedFolder(_)
+            | Input::RetriesExhausted { .. }
+            | Input::DownloadBest
+            | Input::DownloadBestAnyway
+            | Input::CancelTransfers
+            | Input::CancelTransfer { .. }
+            | Input::DownloadTracks { .. }
+            | Input::DownloadPicks { .. }
+            | Input::TransferObserved { .. } => false,
+        };
         let before = self.history_rows();
         let result = self
             .runtime
@@ -325,7 +358,7 @@ impl World {
             format!("{label} → {outcome}"),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(release, committed);
+        self.check_notices(release, committed, library_disk);
         result
     }
 
@@ -442,6 +475,11 @@ impl World {
     }
 
     /// The scenario clock's current instant.
+    /// Runs one async call against this world's app on its own runtime. User actions are sync; file work is async.
+    pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+        self.runtime.block_on(future)
+    }
+
     pub fn now(&self) -> Timestamp {
         self.clock.now()
     }
@@ -795,12 +833,17 @@ impl World {
         sent
     }
 
-    pub(crate) fn check_notices(&mut self, release: ReleaseId, committed: bool) {
+    pub(crate) fn check_notices(
+        &mut self,
+        release: ReleaseId,
+        committed: bool,
+        library_disk: bool,
+    ) {
         let sent = self.drain_notices();
         let expected = if committed {
             vec![Notice::ReleaseChanged {
                 release,
-                library_disk: false,
+                library_disk,
             }]
         } else {
             Vec::new()

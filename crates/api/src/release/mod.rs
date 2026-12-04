@@ -105,6 +105,8 @@ pub struct TrackRow {
     pub duration_seconds: Option<u32>,
     pub wanted: bool,
     pub filed: bool,
+    /// The library file, when the row is filed: the delete confirm and the log name the same path.
+    pub filed_path: Option<String>,
     /// Track searches so far that found nothing, and when the next one runs (P8). Absent outside the loop.
     pub hunt_misses: Option<u32>,
     /// Milliseconds since the Unix epoch.

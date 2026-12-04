@@ -397,6 +397,41 @@ pub async fn delete_untracked<D, S, C>(
         .map_err(|error| local_error(&error))
 }
 
+/// Deletes one filed track's file, appends it to the delete log, and returns the track to missing.
+pub async fn delete_filed_track<D, S, C>(
+    app: &Api<D, S, C>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    let log = delete_log_path(&app.paths);
+    app.delete_filed_track(ReleaseId(i64::from(release)), Position(position), &log)
+        .await
+        .map_err(|error| local_error(&error))
+}
+
+/// Removes a row from a release. A filed row's file is deleted and logged first.
+pub async fn remove_track<D, S, C>(
+    app: &Api<D, S, C>,
+    release: u32,
+    position: String,
+) -> Result<(), CommandError> {
+    let log = delete_log_path(&app.paths);
+    app.remove_track(ReleaseId(i64::from(release)), Position(position), &log)
+        .await
+        .map_err(|error| local_error(&error))
+}
+
+/// Deletes every filed file of a release, logging each path. Returns how many files were removed.
+pub async fn delete_release_files<D, S, C>(
+    app: &Api<D, S, C>,
+    release: u32,
+) -> Result<u32, CommandError> {
+    let log = delete_log_path(&app.paths);
+    app.delete_release_files(ReleaseId(i64::from(release)), &log)
+        .await
+        .map_err(|error| local_error(&error))
+}
+
 /// Fetches the linked Discogs pressing, so the health page can compare or refresh its tracklist.
 async fn fetch_discogs<D: Discogs>(
     app: &App,
