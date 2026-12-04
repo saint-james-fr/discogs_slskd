@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { releaseKeys } from "@/app/queries";
+import { events, type LibraryPage } from "@/shared/ipc";
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
 
 it("lists the three hunt states", async () => {
@@ -121,17 +123,78 @@ it("acknowledges a download before the command answers, and puts the row back wh
     listReleases: () => candidates,
     downloadBest: () => answer,
   });
-  await renderApp("/hunts/all_green");
+  const { queryClient } = await renderApp("/hunts/all_green");
 
   const button = await screen.findByRole("button", { name: "Download" });
   await userEvent.click(button);
 
-  // The click lands in the cache: the row is Downloading and gone from All green before the command answers.
-  expect(screen.queryByRole("link", { name: /Tender Buttons/ })).toBeNull();
-  expect(await screen.findByRole("heading", { name: "Nothing is all green" })).toBeTruthy();
+  // The click lands in the cache before the command answers: Downloading, no action, still where the user clicked.
+  const cached = queryClient
+    .getQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() })
+    .flatMap(([, list]) => list?.rows ?? [])
+    .find((entry) => entry.id === 1);
+  expect(cached?.status).toBe("transferring");
+  expect(cached?.progress).toEqual({
+    filed: 1,
+    found: 0,
+    downloading: 4,
+    remaining: 0,
+    unwanted: 0,
+  });
+  expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+  expect(screen.getByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
+  const rowElement = screen.getByRole("link", { name: /Tender Buttons/ }).closest("li");
+  expect(rowElement?.querySelector(".state-line")?.textContent).toContain("Downloading");
 
   fail(new Error("No source is holding that album any more."));
 
   expect(await screen.findByText(/Could not download Broadcast — Tender Buttons/)).toBeTruthy();
-  expect(await screen.findByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
+});
+
+it("keeps the optimistic row when a list read started before the click lands after it", async () => {
+  let finishRead: (value: LibraryPage) => void = () => undefined;
+  const staleRead = new Promise<LibraryPage>((resolve) => {
+    finishRead = resolve;
+  });
+  const candidates = page([
+    row({
+      id: 1,
+      title: "Tender Buttons",
+      status: "candidates_found",
+      progress: { filed: 1, found: 4, downloading: 0, remaining: 0, unwanted: 0 },
+    }),
+  ]);
+  let candidateReads = 0;
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => {
+      if (request.limit === 0) {
+        return page([], 0);
+      }
+      candidateReads += 1;
+      return candidateReads === 1 ? candidates : staleRead;
+    },
+    downloadBest: () => null,
+  });
+  const { queryClient } = await renderApp("/hunts/all_green");
+  await screen.findByRole("button", { name: "Download" });
+
+  // A notice starts a list read; the user clicks while that read is in flight.
+  await events.notice.emit({ kind: "release_changed", release: 1 });
+  await waitFor(() => {
+    expect(candidateReads).toBe(2);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Download" }));
+
+  // The pre-click read lands with the old page. It must not put the Download button back.
+  finishRead(candidates);
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+  });
+  const cached = queryClient
+    .getQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() })
+    .flatMap(([, list]) => list?.rows ?? [])
+    .find((entry) => entry.id === 1);
+  expect(cached?.status).toBe("transferring");
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
@@ -11,7 +11,7 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
 import { DEFAULT_FILTERS, listRequest } from "./library-url";
-import { queueOptimistically } from "./optimistic-download";
+import { queueOptimistically, rollBackRow } from "./optimistic-download";
 import { isAllGreen, rowMeta, rowState } from "./row-text";
 import TrackProgressBar from "./TrackProgressBar.vue";
 
@@ -55,8 +55,33 @@ const page = computed(() => releases.data.value);
 /** The candidates that are one click from a full download. The page lists at most 100 candidates. */
 const allGreen = computed(() => (candidates.data.value?.rows ?? []).filter(isAllGreen));
 
-const shown = computed((): ReleaseRow[] =>
-  current.value === "all_green" ? allGreen.value : (page.value?.rows ?? []),
+/** Releases clicked but not yet confirmed by a server page: kept visible so the list does not move under the pointer. */
+const queued = ref(new Set<number>());
+
+/**
+ * What the tab lists. A queued row stops being all green at once, but stays in place (with no action) until a
+ * server page no longer contains it, so a second click at the same spot cannot hit the next release.
+ */
+const shown = computed((): ReleaseRow[] => {
+  if (current.value !== "all_green") {
+    return page.value?.rows ?? [];
+  }
+  const rows = candidates.data.value?.rows ?? [];
+  return rows.filter((row) => isAllGreen(row) || queued.value.has(row.id));
+});
+
+// The server is the truth: a queued row is forgotten once the page no longer holds it, or holds it back in a state
+// the optimistic write did not claim.
+watch(
+  () => candidates.data.value,
+  (candidate) => {
+    for (const id of [...queued.value]) {
+      const row = candidate?.rows.find((entry) => entry.id === id);
+      if (!row || row.status !== "transferring") {
+        queued.value.delete(id);
+      }
+    }
+  },
 );
 
 const tabs = computed((): TabItem[] => {
@@ -78,13 +103,21 @@ const client = useQueryClient();
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
 const downloadError = ref<string | null>(null);
 
+// A refusal belongs to the list it happened on, not to the next tab the user opens.
+watch(current, () => {
+  downloadError.value = null;
+});
+
 const download = (release: ReleaseRow) => {
   downloadError.value = null;
+  queued.value.add(release.id);
   // The row turns Downloading in this frame: the command commits that same state before it answers.
-  queueOptimistically(client, release.id);
+  const snapshot = queueOptimistically(client, release.id);
   downloadOne.mutate(release.id, {
     onError: (error) => {
-      // A refusal changes nothing on the backend, so ask for the truth instead of guessing at a rollback.
+      // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+      queued.value.delete(release.id);
+      rollBackRow(client, snapshot, release.id);
       void client.invalidateQueries({ queryKey: releaseKeys.lists() });
       downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
     },
@@ -143,6 +176,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_
       description="Releases the app is looking for now. Never hunted and Skipped releases stay in the Library."
     />
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
+    <p v-if="downloadError" class="text-callout text-bad" role="alert">{{ downloadError }}</p>
     <UiEmptyState
       v-if="releases.isError.value"
       icon="alert"
@@ -162,7 +196,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_
           :meta="rowMeta(release)"
           :state-headline="rowState(release).headline"
           :state-tone="rowState(release).tone"
-          :action="current === 'all_green' ? 'Download' : undefined"
+          :action="current === 'all_green' && !queued.has(release.id) ? 'Download' : undefined"
           :action-variant="'primary'"
           :reveal-action="current === 'all_green'"
           :class="rowGrid"
@@ -179,6 +213,5 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_
         </UiListRow>
       </li>
     </ul>
-    <p v-if="downloadError" class="error" role="alert">{{ downloadError }}</p>
   </section>
 </template>
