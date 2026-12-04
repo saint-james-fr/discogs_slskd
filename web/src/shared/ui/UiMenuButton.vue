@@ -2,7 +2,7 @@
 /**
  * The `…` control and its action panel. Teleported and fixed-positioned because the rows that open it live inside a
  * horizontally scrolling table; an absolutely positioned panel would be clipped. Under `max-shell` the same panel is
- * a bottom sheet, so the grammar does not change with the screen.
+ * a bottom sheet at the shell breakpoint, so the grammar does not change with the screen.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 
@@ -16,6 +16,7 @@ defineProps<{
   label: string;
   items: readonly MenuItem[];
   icon?: IconName;
+  variant?: "default" | "danger" | "plain";
 }>();
 
 const emit = defineEmits<{ select: [key: string]; open: [value: boolean] }>();
@@ -26,6 +27,7 @@ const panel = ref<HTMLElement | null>(null);
 const menuId = useId();
 const narrow = ref(false);
 const position = ref({ top: 0, left: 0 });
+let previousOverflow: string | undefined;
 
 const panelStyle = computed(() =>
   narrow.value ? {} : { top: `${String(position.value.top)}px`, left: `${String(position.value.left)}px` },
@@ -67,7 +69,7 @@ const setOpen = async (next: boolean) => {
     measure();
     focusFirst();
   } else {
-    anchor.value?.querySelector<HTMLButtonElement>("button")?.focus();
+    anchor.value?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
   }
 };
 
@@ -88,14 +90,24 @@ const onKeydown = (event: KeyboardEvent) => {
     void setOpen(false);
     return;
   }
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+  if (event.key === "Tab") {
+    // Leaving the menu (or the sheet) closes it; focus then moves past the trigger naturally.
+    void setOpen(false);
     return;
   }
-  event.preventDefault();
   const buttons = [...(panel.value?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
   if (buttons.length === 0) {
     return;
   }
+  if (event.key === "Home" || event.key === "End") {
+    event.preventDefault();
+    buttons[event.key === "Home" ? 0 : buttons.length - 1]?.focus();
+    return;
+  }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+    return;
+  }
+  event.preventDefault();
   const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
   const step = event.key === "ArrowDown" ? 1 : -1;
   const next = (current + step + buttons.length) % buttons.length;
@@ -122,8 +134,19 @@ const trackScroll = (on: boolean) => {
   }
 };
 
-watch(open, (isOpen) => {
+const lockBody = (on: boolean) => {
+  if (on) {
+    previousOverflow ??= document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  } else if (previousOverflow !== undefined) {
+    document.body.style.overflow = previousOverflow;
+    previousOverflow = undefined;
+  }
+};
+
+watch([open, narrow], ([isOpen, isNarrow]) => {
   trackScroll(isOpen);
+  lockBody(isOpen && isNarrow);
 });
 
 const onMedia = (event: MediaQueryListEvent) => {
@@ -140,6 +163,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   trackScroll(false);
+  lockBody(false);
   media?.removeEventListener("change", onMedia);
 });
 </script>
@@ -149,6 +173,7 @@ onBeforeUnmount(() => {
     <UiIconButton
       :icon="icon ?? 'menu'"
       :label="label"
+      :variant="variant ?? 'plain'"
       :aria-expanded="open"
       aria-haspopup="menu"
       :aria-controls="open ? menuId : undefined"
@@ -157,7 +182,7 @@ onBeforeUnmount(() => {
   </span>
   <Teleport to="body">
     <template v-if="open">
-      <div class="scrim" @pointerdown.stop="void setOpen(false)" />
+      <div class="scrim" aria-hidden="true" @click.stop="void setOpen(false)" />
       <div
         :id="menuId"
         ref="panel"
@@ -176,6 +201,8 @@ onBeforeUnmount(() => {
             class="item"
             :class="{ danger: item.danger }"
             :disabled="item.disabled"
+            :title="item.hint"
+            :aria-label="item.hint ? `${item.label} — ${item.hint}` : undefined"
             @click="choose(item)"
           >
             <UiIcon :name="item.icon" size="sm" class="item-icon" aria-hidden="true" />
@@ -286,13 +313,23 @@ onBeforeUnmount(() => {
     max-inline-size: none;
     max-block-size: min(70vh, 34rem);
     padding: var(--space-sm) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    box-shadow: var(--shadow-lg);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    box-shadow: var(--shadow-overlay);
     animation: sheet-in var(--duration-fast) var(--ease-out);
   }
 
   .item {
-    min-block-size: var(--size-tap);
+    min-block-size: 44px;
+  }
+
+  .scrim {
+    background-color: var(--color-scrim);
+  }
+
+  /* Touch has no hover: the trigger is a finger target even before the mobile shell owns row sizing. */
+  .anchor :deep(.icon-button) {
+    inline-size: 44px;
+    block-size: 44px;
   }
 
   @keyframes sheet-in {

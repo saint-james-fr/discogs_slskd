@@ -7,4 +7,6 @@ export type MenuItem = {
   icon: IconName;
   danger?: boolean;
   disabled?: boolean;
+  /** Why a disabled item cannot run, shown as its title and read with its name. */
+  hint?: string;
 };

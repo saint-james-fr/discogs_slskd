@@ -42,6 +42,29 @@ it("opens a labelled menu from its icon button", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+it("focuses the first item and closes on an outside click", async () => {
+  renderMenu();
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Paper Girl" }));
+
+  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Manual search" }));
+
+  await userEvent.click(document.querySelector(".scrim") as HTMLElement);
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+it("closes on Tab so focus cannot land behind the scrim", async () => {
+  renderMenu();
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Paper Girl" }));
+
+  await userEvent.keyboard("{Tab}");
+
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
 it("closes on Escape and returns focus to the trigger", async () => {
   renderMenu();
   const trigger = screen.getByRole("button", { name: "More actions for Paper Girl" });
@@ -55,7 +78,7 @@ it("closes on Escape and returns focus to the trigger", async () => {
   expect(document.activeElement).toBe(trigger);
 });
 
-it("does not emit for a disabled item", async () => {
+it("does not emit for a disabled item and names why", async () => {
   const onSelect = vi.fn();
   renderMenu(onSelect);
   await userEvent.click(screen.getByRole("button", { name: "More actions for Paper Girl" }));

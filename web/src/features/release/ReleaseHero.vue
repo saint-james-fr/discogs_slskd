@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed } from "vue";
 
 import type { ReleaseView } from "@/shared/ipc";
 import type { IconName } from "@/shared/ui/icons";
+import type { MenuItem } from "@/shared/ui/menu";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
-import UiIconButton from "@/shared/ui/UiIconButton.vue";
+import UiMenuButton from "@/shared/ui/UiMenuButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
 import type { PrimaryAction } from "./release-action";
@@ -19,7 +20,7 @@ type HeroAction = {
   run: () => void;
 };
 
-defineProps<{
+const props = defineProps<{
   view: ReleaseView;
   state: { label: string; tone: PillTone };
   meta: readonly string[];
@@ -35,7 +36,24 @@ defineProps<{
 
 const emit = defineEmits<{ primary: []; openDiscogs: []; openLibrary: []; close: [] }>();
 
-const open = ref(false);
+const menuItems = computed<MenuItem[]>(() =>
+  props.menu.map(({ key, label, icon, danger }) => {
+    const item: MenuItem = { key, label, icon };
+    if (danger === true) {
+      item.danger = true;
+    }
+    return item;
+  }),
+);
+
+const choose = (key: string) => {
+  const action = props.menu.find((each) => each.key === key);
+  if (action === undefined) {
+    return;
+  }
+  action.run();
+  emit("close");
+};
 </script>
 
 <template>
@@ -79,7 +97,7 @@ const open = ref(false);
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
     </div>
-    <div class="actions" @keydown.esc="open = false">
+    <div class="actions">
       <div class="action-cluster">
         <UiButton
           v-if="primary.kind !== 'none'"
@@ -92,36 +110,7 @@ const open = ref(false);
         >
           {{ primary.label }}
         </UiButton>
-        <div class="more" :class="{ 'is-open': open }">
-          <UiIconButton
-            icon="menu"
-            variant="default"
-            :label="open ? 'Close actions' : 'More actions'"
-            :aria-expanded="open"
-            aria-haspopup="menu"
-            @click="open = !open"
-          />
-          <div v-if="open" class="scrim" @click="open = false" />
-          <menu v-if="open" class="menu">
-            <template v-for="(action, index) in menu" :key="action.key">
-              <hr v-if="action.danger && index > 0" class="menu-sep" />
-              <button
-                type="button"
-                role="menuitem"
-                class="menu-item"
-                :class="{ 'menu-item-danger': action.danger }"
-                @click="
-                  action.run();
-                  open = false;
-                  emit('close');
-                "
-              >
-                <UiIcon class="menu-icon" :name="action.icon" size="sm" aria-hidden="true" />
-                <span class="menu-label">{{ action.label }}</span>
-              </button>
-            </template>
-          </menu>
-        </div>
+        <UiMenuButton label="More actions" variant="default" :items="menuItems" @select="choose" />
       </div>
     </div>
   </article>
@@ -233,95 +222,6 @@ const open = ref(false);
   box-sizing: border-box;
   height: var(--size-control-md);
   min-height: var(--size-control-md);
-}
-
-.more {
-  position: relative;
-  flex: none;
-}
-
-.more.is-open :deep(.icon-button) {
-  border-color: var(--color-accent-line);
-  background-color: var(--color-panel-2);
-  box-shadow: var(--shadow-focus);
-}
-
-.more.is-open :deep(.icon-button:focus-visible) {
-  outline: none;
-}
-
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
-}
-
-.menu {
-  position: absolute;
-  z-index: calc(var(--z-overlay) + 1);
-  inset-block-start: calc(100% + var(--space-xs));
-  inset-inline-end: 0;
-  display: grid;
-  gap: var(--space-2xs);
-  inline-size: max-content;
-  min-inline-size: 11rem;
-  max-inline-size: min(18rem, 50vw);
-  margin: 0;
-  padding: var(--space-xs);
-  border: var(--border-hairline) solid var(--color-hairline);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel);
-  box-shadow: var(--shadow-overlay);
-}
-
-.menu-sep {
-  margin: var(--space-2xs) 0;
-  border: 0;
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  inline-size: 100%;
-  min-block-size: var(--size-control-sm);
-  margin: 0;
-  padding: var(--space-xs) var(--space-sm);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: var(--color-fg);
-  font: inherit;
-  font-size: var(--font-size-body);
-  line-height: var(--line-height-body);
-  text-align: start;
-  cursor: pointer;
-}
-
-.menu-item:hover {
-  background-color: var(--color-hover);
-}
-
-.menu-item-danger {
-  color: var(--color-bad);
-}
-
-.menu-item-danger:hover {
-  background-color: var(--color-bad-soft);
-}
-
-.menu-icon {
-  flex: none;
-  color: var(--color-fg-2);
-}
-
-.menu-item-danger .menu-icon {
-  color: var(--color-bad);
-}
-
-.menu-label {
-  min-width: 0;
 }
 
 @media (width <= 700px) {

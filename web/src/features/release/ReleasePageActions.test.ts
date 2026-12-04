@@ -348,8 +348,10 @@ it("removes a release only after the user confirms, then returns to the list", a
 });
 
 /** The track row's own menu: primary action stays visible, the rest live behind the ellipsis. */
-const clickRowMenuItem = async (title: string, item: string) => {
-  await userEvent.click(await screen.findByRole("button", { name: `More actions for ${title}` }));
+const clickRowMenuItem = async (position: string, title: string, item: string) => {
+  await userEvent.click(
+    await screen.findByRole("button", { name: `More actions for ${position} — ${title}` }),
+  );
   await userEvent.click(screen.getByRole("menuitem", { name: item }));
 };
 
@@ -360,27 +362,85 @@ it("deletes one filed row from the library after confirming", async () => {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteFiledTrack });
     await renderApp("/release/7");
 
-    await clickRowMenuItem("Michael A Grammar", "Delete from library");
+    await clickRowMenuItem("A1", "Michael A Grammar", "Delete file from library");
     expect(deleteFiledTrack).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
-    await clickRowMenuItem("Michael A Grammar", "Delete from library");
+    await clickRowMenuItem("A1", "Michael A Grammar", "Delete file from library");
     await waitFor(() => {
       expect(deleteFiledTrack).toHaveBeenCalledWith({ release: 7, position: "A1" });
     });
-    expect(await screen.findByText("Deleted from the library · path logged.")).toBeTruthy();
+    expect(await screen.findByText("Deleted the filed file · path logged.")).toBeTruthy();
   } finally {
     confirm.mockRestore();
   }
 });
 
-it("hides delete from library on a row with no file", async () => {
+it("names the filed path when removing a row that has a file", async () => {
+  const removeTrack = vi.fn(() => null);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, removeTrack });
+    await renderApp("/release/7");
+
+    await clickRowMenuItem("A1", "Michael A Grammar", "Remove track");
+
+    expect(confirm.mock.calls[0]?.[0]).toContain("/Music/Broadcast - Tender Buttons/A1.flac");
+    await waitFor(() => {
+      expect(removeTrack).toHaveBeenCalledWith({ release: 7, position: "A1" });
+    });
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("disables remove track while the position has a live transfer", async () => {
+  const downloading: ReleaseView = {
+    ...view,
+    activeTransfers: [
+      {
+        position: "A2",
+        peer: "vinyl-keeper",
+        state: { kind: "in_progress", bytes: 1000 },
+        bytesPerSecond: 500,
+        expectedSize: 20_000_000,
+      },
+    ],
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => downloading });
+  await renderApp("/release/7");
+
+  await userEvent.click(await screen.findByRole("button", { name: "More actions for A2 — Corporeal" }));
+  const remove = screen.getByRole("menuitem", { name: /Remove track/ });
+
+  expect((remove as HTMLButtonElement).disabled).toBe(true);
+  expect(remove.getAttribute("title")).toBe("Cancel the download first");
+});
+
+it("shows the folder and the count in the global delete confirm", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view });
+    await renderApp("/release/7");
+
+    await clickMenuItem("Delete library files");
+
+    const copy = confirm.mock.calls[0]?.[0] ?? "";
+    expect(copy).toContain("Permanently delete 1 file");
+    expect(copy).toContain("Folder: /Music/Broadcast - Tender Buttons");
+    expect(copy).toContain("there is no undo");
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("hides delete file from library on a row with no file", async () => {
   mockApp({ getSettings: () => onboarded, getRelease: () => view });
   await renderApp("/release/7");
 
-  await userEvent.click(await screen.findByRole("button", { name: "More actions for Corporeal" }));
+  await userEvent.click(await screen.findByRole("button", { name: "More actions for A2 — Corporeal" }));
 
-  expect(screen.queryByRole("menuitem", { name: "Delete from library" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Delete file from library" })).toBeNull();
   expect(screen.getByRole("menuitem", { name: "Remove track" })).toBeTruthy();
 });
 
@@ -391,7 +451,7 @@ it("removes a row from the release after confirming", async () => {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, removeTrack });
     await renderApp("/release/7");
 
-    await clickRowMenuItem("Interlude", "Remove track");
+    await clickRowMenuItem("B1", "Interlude", "Remove track");
 
     await waitFor(() => {
       expect(removeTrack).toHaveBeenCalledWith({ release: 7, position: "B1" });
@@ -414,7 +474,7 @@ it("sends a row to manual search with its artist and title, and starts it", asyn
   mockApp({ getSettings: () => onboarded, getRelease: () => view, lookupSoulseek });
   const { router } = await renderApp("/release/7");
 
-  await clickRowMenuItem("Corporeal", "Manual search");
+  await clickRowMenuItem("A2", "Corporeal", "Manual search");
 
   await waitFor(() => {
     expect(router.currentRoute.value.name).toBe("manual-search");
@@ -435,12 +495,12 @@ it("deletes every filed file of a release from the hero menu", async () => {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteReleaseFiles });
     await renderApp("/release/7");
 
-    await clickMenuItem("Delete files from library");
+    await clickMenuItem("Delete library files");
 
     await waitFor(() => {
       expect(deleteReleaseFiles).toHaveBeenCalledWith({ release: 7 });
     });
-    expect(await screen.findByText("Deleted 1 file from the library · paths logged.")).toBeTruthy();
+    expect(await screen.findByText("Deleted 1 file · paths logged.")).toBeTruthy();
   } finally {
     confirm.mockRestore();
   }
