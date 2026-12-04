@@ -21,7 +21,7 @@ pub use needs_you::{
     needs_you, snapshot as needs_you_snapshot,
 };
 pub use palette::{Hit, palette};
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "testing"))]
 pub use summary::list_summaries;
 pub use summary::{
     ActiveTransfer, Candidate, HistoryEntry, ReleaseDetail, ReleaseSummary, SearchActivity,

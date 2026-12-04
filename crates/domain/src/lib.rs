@@ -2,7 +2,7 @@
 
 mod acquire;
 pub mod auto_plan;
-#[cfg(any(test, debug_assertions))]
+#[cfg(any(test, debug_assertions, feature = "testing"))]
 mod builder;
 mod decide;
 mod decision;
@@ -29,7 +29,7 @@ pub use acquire::{
     plan_track_availability,
 };
 pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
-#[cfg(any(test, debug_assertions))]
+#[cfg(any(test, debug_assertions, feature = "testing"))]
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{

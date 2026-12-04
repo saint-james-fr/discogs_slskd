@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# `ReleaseBuilder` for release-mode benches and other test binaries: `cfg(test)` and `debug_assertions` are both off
+# there, so the benches ask for this instead. Never enabled by a shipped build.
+testing = []
+
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
