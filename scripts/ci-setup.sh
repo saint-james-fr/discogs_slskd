@@ -19,10 +19,10 @@ sudo apt-get install -y -qq --no-install-recommends \
   libssl-dev \
   pkg-config
 
-# export-bindings / clippy build the Tauri crate; bundle resources must exist (macOS sidecar in tauri.conf).
+# export-bindings / clippy build the Tauri crate; bundle resources must exist (the staged sidecar in tauri.conf).
 root="$(cd "$(dirname "$0")/.." && pwd)"
-mkdir -p "$root/dist/slskd-darwin-arm64"
-if [[ ! -x "$root/dist/slskd-darwin-arm64/slskd" ]]; then
-  printf '#!/bin/sh\nexit 0\n' >"$root/dist/slskd-darwin-arm64/slskd"
-  chmod +x "$root/dist/slskd-darwin-arm64/slskd"
+mkdir -p "$root/dist/sidecar"
+if [[ ! -x "$root/dist/sidecar/slskd" ]]; then
+  printf '#!/bin/sh\nexit 0\n' >"$root/dist/sidecar/slskd"
+  chmod +x "$root/dist/sidecar/slskd"
 fi

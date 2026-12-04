@@ -34,6 +34,10 @@ dev-reset mode="all":
 bindings:
     cargo run -q -p darksoulseek --bin export-bindings -- web/src/shared/ipc/bindings.ts
 
+# Stage the pinned slskd where tauri.conf.json bundles it (host target by default; pass a Rust triple for CI).
+sidecar target="":
+    scripts/stage-sidecar.sh {{ target }}
+
 sync-version:
     scripts/sync-version.sh
 

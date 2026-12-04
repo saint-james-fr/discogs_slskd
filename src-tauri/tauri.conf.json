@@ -37,7 +37,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../dist/slskd-darwin-arm64": "slskd"
+      "../dist/sidecar": "slskd"
     },
     "macOS": {
       "minimumSystemVersion": "11.0"
