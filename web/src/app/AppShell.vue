@@ -128,6 +128,68 @@ const needsYou = computed((): NavLeaf[] => {
   }));
 });
 
+/** The three rail branches, by the id the accordion uses. */
+type BranchId = "library" | "hunt" | "needs-you";
+
+const BRANCHES: readonly BranchId[] = ["library", "hunt", "needs-you"];
+
+/** Which branch owns each page, including pages that are not a leaf of it (a release is in the Library). */
+const branchOf = computed((): BranchId | null => {
+  const name = String(route.name);
+  if (["library", "wantlist", "other", "release", "library-maintenance"].includes(name)) {
+    return "library";
+  }
+  if (["hunts", "manual-search", "transfers", "handling", "auto"].includes(name)) {
+    return "hunt";
+  }
+  return name === "needs-you" ? "needs-you" : null;
+});
+
+const {
+  open: navOpen,
+  rail,
+  narrow,
+  openDrawer,
+  close: closeNav,
+  closeWithoutFocus: closeNavWithoutFocus,
+  onKeydown: onDrawerKeydown,
+} = useShellDrawer();
+
+/**
+ * What the rail shows. The desktop rail keeps every branch open and lets each one close on its own; the narrow
+ * drawer is an accordion — the page's own branch open, the others folded — because all three branches at touch size
+ * are taller than a phone. One state for both, so a resize across the breakpoint cannot leave the drawer taller than
+ * the viewport it just became.
+ */
+const openBranches = ref(new Set<BranchId>(BRANCHES));
+const isBranchOpen = (branch: BranchId) => openBranches.value.has(branch);
+
+watch(narrow, (isNarrow) => {
+  openBranches.value = isNarrow ? new Set(branchOf.value ? [branchOf.value] : []) : new Set(BRANCHES);
+});
+
+watch(branchOf, (branch) => {
+  if (narrow.value) {
+    openBranches.value = new Set(branch ? [branch] : []);
+  } else if (branch && !openBranches.value.has(branch)) {
+    // The desktop rail reopens the branch a page belongs to, as it always did.
+    openBranches.value = new Set([...openBranches.value, branch]);
+  }
+});
+
+const toggleBranch = (branch: BranchId) => {
+  const next = new Set(openBranches.value);
+  if (next.has(branch)) {
+    next.delete(branch);
+  } else {
+    if (narrow.value) {
+      next.clear();
+    }
+    next.add(branch);
+  }
+  openBranches.value = next;
+};
+
 /**
  * The narrow layout's title: the rail's own words, so the bar above the page and the destination in the drawer never
  * disagree. A release is the one page named by its content, not by a section.
@@ -150,15 +212,6 @@ const SECTION: Readonly<Record<string, string>> = {
 };
 
 const section = computed(() => SECTION[String(route.name)] ?? "darksoulseek");
-
-const {
-  open: navOpen,
-  rail,
-  openDrawer,
-  close: closeNav,
-  closeWithoutFocus: closeNavWithoutFocus,
-  onKeydown: onDrawerKeydown,
-} = useShellDrawer();
 
 /** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
 const paletteOpen = ref(false);
@@ -253,31 +306,32 @@ onBeforeUnmount(() => {
         <span class="rail-search-label">Search</span>
         <UiKbd keys="⌘K" />
       </button>
-      <UiNavBranch
-        label="Library"
-        icon="library"
-        :leaves="library"
-        :current="
-          route.name === 'library' ||
-          route.name === 'wantlist' ||
-          route.name === 'other' ||
-          route.name === 'release'
-        "
-      />
-      <UiNavBranch
-        label="Hunt"
-        icon="download"
-        :leaves="hunt"
-        :current="['manual-search', 'transfers', 'handling', 'auto'].includes(String(route.name))"
-      />
-      <UiNavBranch
-        label="Needs you"
-        icon="alert"
-        :leaves="needsYou"
-        :current="route.name === 'needs-you'"
-        :default-open="route.name === 'needs-you'"
-        auto-collapse
-      />
+      <div class="rail-nav">
+        <UiNavBranch
+          label="Library"
+          icon="library"
+          :leaves="library"
+          :current="branchOf === 'library'"
+          :expanded="isBranchOpen('library')"
+          @toggle="toggleBranch('library')"
+        />
+        <UiNavBranch
+          label="Hunt"
+          icon="download"
+          :leaves="hunt"
+          :current="branchOf === 'hunt'"
+          :expanded="isBranchOpen('hunt')"
+          @toggle="toggleBranch('hunt')"
+        />
+        <UiNavBranch
+          label="Needs you"
+          icon="alert"
+          :leaves="needsYou"
+          :current="branchOf === 'needs-you'"
+          :expanded="isBranchOpen('needs-you')"
+          @toggle="toggleBranch('needs-you')"
+        />
+      </div>
       <div class="foot">
         <RouterLink
           v-for="link in FOOT"
@@ -341,6 +395,14 @@ onBeforeUnmount(() => {
   border-inline-end: var(--border-hairline) solid var(--color-line);
   background-color: var(--color-chrome);
   overflow-y: auto;
+}
+
+/* The branches are one region: the desktop rail scrolls as a whole; the narrow drawer scrolls only here, so the
+   header and the foot never leave the screen. */
+.rail-nav {
+  display: grid;
+  gap: var(--space-md);
+  align-content: start;
 }
 
 .brand {
@@ -500,6 +562,9 @@ onBeforeUnmount(() => {
     transition:
       transform var(--duration-normal) var(--ease-drawer),
       visibility 0s linear var(--duration-normal);
+
+    /* The drawer is the viewport: its contents fit inside it, and only the branch list scrolls. */
+    overflow: hidden;
   }
 
   .rail[data-open] {
@@ -533,6 +598,40 @@ onBeforeUnmount(() => {
   /* No keyboard on a phone: the shortcut hint is desktop noise in the drawer. */
   .rail-search :deep(.kbd) {
     display: none;
+  }
+
+  /* The one scroller in the drawer. It only moves when the open branch's own leaves are taller than a short screen
+     (the eight Needs you lanes at 568px); the header and the foot stay put. */
+  .rail-nav {
+    flex: 1;
+    min-block-size: 0;
+    margin-inline: calc(-1 * var(--space-xs));
+    padding-inline: var(--space-xs);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Three across, icon over label: the foot is what a thumb reaches for, and three stacked rows were the height
+     that pushed Settings below the fold. */
+  .foot {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-block-start: 0;
+    padding-block-start: var(--space-sm);
+  }
+
+  .foot :deep(.nav-item) {
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-2xs);
+    min-height: var(--size-tap);
+    padding: var(--space-2xs) var(--space-xs);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
+    text-align: center;
+  }
+
+  .foot :deep(.nav-item .label) {
+    flex: none;
   }
 
   .content {
