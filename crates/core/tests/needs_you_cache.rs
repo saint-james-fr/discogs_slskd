@@ -1,6 +1,10 @@
 //! The Needs you snapshot: one scan serves the badge and the page for a moment instead of recomputing a
 //! library-sized answer on every release notice.
 #![expect(clippy::unwrap_used, reason = "test fixture")]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the snapshot refresh runs on a spawned task; these tests poll it with a bounded real-time wait"
+)]
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -75,8 +79,10 @@ fn a_stale_snapshot_serves_while_one_background_scan_replaces_it() {
         "an expired snapshot is served while the refresh runs"
     );
 
-    // Let the spawned scan run; it reads through the store's writer and swaps the snapshot in.
-    for _ in 0..200 {
+    // Let the spawned scan run; it reads through the store's writer and swaps the snapshot in. The sleep is real
+    // time on purpose: on a loaded CI runner 200 async yields can finish before the writer thread has answered.
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(10));
         rt.block_on(tokio::task::yield_now());
         let next = rt.block_on(w.app().needs_you()).unwrap();
         if !Arc::ptr_eq(&first, &next) {
@@ -107,7 +113,8 @@ fn a_release_added_after_the_snapshot_joins_the_next_refresh() {
     w.run_until_idle();
 
     w.advance(Duration::from_secs(3));
-    for _ in 0..200 {
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(10));
         rt.block_on(tokio::task::yield_now());
         let next = rt.block_on(w.app().needs_you()).unwrap();
         if next.entries.len() == 2 {
