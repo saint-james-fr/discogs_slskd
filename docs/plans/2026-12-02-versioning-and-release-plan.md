@@ -46,7 +46,9 @@ Release CI is `/.github/workflows/release.yml` (tag `v*` publishes; dispatch reh
 
 1. **`just verify-release`**
 2. Merge **`develop` → `main`**.
-3. **Versio** `release` on `main` (updates `VERSION`, syncs, commits, tags **`v2.0.0`**) and push the tag.
+3. Tag **`v2.0.0`** on `main` and push it. Versio's computed next version is only `1.1.0` from
+   `rebuild-v0.5.2`, while `VERSION` is deliberately `2.0.0`, so `versio release` reports "no change" and does not
+   tag. The first major tag is manual; 2.0.1+ is Versio's once `prev_tag` names `v2.0.0`.
 4. **Release** workflow builds macOS arm64/x64, Windows x64, the daemon and the server image, then publishes.
 5. Set **`.versio.yaml` `prev_tag`** to **`v2.0.0`** after the tag exists (for 2.0.1+), and merge `main` back into `develop`.
 6. Release notes live in **`.github/release-notes/v2.0.0.md`**.

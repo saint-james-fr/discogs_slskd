@@ -55,7 +55,9 @@ tag exists. Unsigned in v1; release notes say how to open the macOS/Windows buil
 
 1. `just verify-release` locally.
 2. Merge `develop` → `main` PR after green Check.
-3. `versio release` on `main` (or tag `v2.0.0` by hand if Versio has nothing to bump) and push the tag.
+3. Tag `v2.0.0` on `main` and push it. Versio dry-run computes only `1.1.0` from the commits since
+   `rebuild-v0.5.2`, while `VERSION` deliberately says `2.0.0`; it therefore reports "no change" and does not tag.
+   The first major release is a manual tag; after `v2.0.0` exists, Versio owns 2.0.1+ from that `prev_tag`.
 4. Watch **Release**; confirm all assets and `SHA256SUMS.txt`.
 5. Move `.versio.yaml` `prev_tag` to `v2.0.0`, merge `main` back into `develop`.
 
