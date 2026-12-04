@@ -136,4 +136,12 @@ const id = useId();
   min-height: var(--size-control-sm);
   font-size: var(--font-size-callout);
 }
+
+/* Phone widths: a native select is a full-height target, small variant included. */
+@media (width < 56.25rem) {
+  .select,
+  .field[data-size="sm"] .select {
+    min-height: var(--size-tap);
+  }
+}
 </style>

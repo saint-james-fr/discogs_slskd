@@ -616,7 +616,7 @@ a.job-release:hover {
   color: var(--color-link);
 }
 
-@media (width <= 720px) {
+@media (width < 56.25rem) {
   .job-time {
     margin-inline-start: 0;
   }

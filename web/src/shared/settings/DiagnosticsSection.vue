@@ -257,4 +257,32 @@ const repairError = computed(() => {
   color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
+
+/* Narrow: pill and name on one line, the detail under them, and the repair verb on its own finger-sized row. */
+@media (width < 56.25rem) {
+  .list-wrap {
+    max-height: none;
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .check-line {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-2xs) var(--space-sm);
+  }
+
+  .check-detail {
+    grid-column: 1 / -1;
+  }
+
+  .check-line > .button {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-block-start: var(--space-xs);
+  }
+
+  .check-hint {
+    margin-inline-start: 0;
+  }
+}
 </style>

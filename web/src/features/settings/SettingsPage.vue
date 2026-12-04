@@ -206,4 +206,38 @@ const onSignOut = () => {
   gap: var(--space-2xl);
   min-width: 0;
 }
+
+/* Narrow: the section subnav becomes a scrolling row above the panel, so the panel keeps the full width. */
+@media (width < 56.25rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+
+  .subnav {
+    position: static;
+    display: flex;
+    gap: var(--space-2xs);
+    overflow-x: auto;
+    padding-block-end: var(--space-2xs);
+    border-block-end: var(--border-hairline) solid var(--color-line);
+    scrollbar-width: none;
+  }
+
+  .subnav-item {
+    flex: 0 0 auto;
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
+    white-space: nowrap;
+  }
+
+  .subnav-divider {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    margin: 0;
+    padding: 0 var(--space-sm);
+    border: 0;
+  }
+}
 </style>

@@ -47,6 +47,7 @@ const namespaces = [
   "tracking",
   "leading",
   "ease",
+  "breakpoint",
 ] as const;
 
 const utilityPrefixes: Record<(typeof namespaces)[number], readonly string[]> = {
@@ -128,6 +129,8 @@ const utilityPrefixes: Record<(typeof namespaces)[number], readonly string[]> = 
   "drop-shadow": ["drop-shadow"],
   "text-shadow": ["text-shadow"],
   ease: ["ease"],
+  // A breakpoint is used as a variant (`max-shell:hidden`), not as a utility class.
+  breakpoint: ["max", "min"],
 };
 
 /** A theme token is used when a utility class built from it appears in the source: `bg-accent-fill`, `gap-md`. */

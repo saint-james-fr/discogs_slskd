@@ -476,13 +476,13 @@ const error = computed(() => {
   justify-self: start;
 }
 
-@media (width <= 900px) {
+@media (width < 56.25rem) {
   .grid {
     grid-template-columns: 1fr;
   }
 }
 
-@media (width <= 640px) {
+@media (width < 56.25rem) {
   .hero {
     padding: var(--space-md) var(--space-lg);
   }

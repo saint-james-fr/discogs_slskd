@@ -19,6 +19,11 @@ body {
   margin: 0;
 }
 
+/* The narrow navigation drawer is modal: the page behind its scrim must not scroll under the finger. */
+body:has(.shell[data-nav-open]) {
+  overflow: hidden;
+}
+
 h1,
 h2,
 h3 {

@@ -202,4 +202,12 @@ const totalCount = computed(() => props.leaves.reduce((sum, leaf) => sum + (leaf
     animation: none;
   }
 }
+
+/* Touch: the branch head and every leaf are full row targets in the drawer. */
+@media (width < 56.25rem) {
+  .head,
+  .leaf {
+    min-height: var(--size-tap);
+  }
+}
 </style>

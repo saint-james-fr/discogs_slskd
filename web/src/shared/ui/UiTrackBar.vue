@@ -157,4 +157,37 @@ const width = (value: number): string => (props.total > 0 ? `${String((value / p
   font-weight: var(--font-weight-medium);
   text-align: end;
 }
+
+/* Touch has no hover: below the shell breakpoint the legend sits inline under the rail, so the counts a desktop reader
+   gets by hovering are still on the row. */
+@media (width < 56.25rem) {
+  .track-bar-wrap {
+    display: grid;
+    gap: var(--space-2xs);
+    max-inline-size: none;
+  }
+
+  .track-bar {
+    max-inline-size: 200px;
+  }
+
+  .legend {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs) var(--space-sm);
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+    translate: none;
+    white-space: normal;
+  }
+
+  .legend-row {
+    display: inline-flex;
+    gap: var(--space-2xs);
+  }
+}
 </style>

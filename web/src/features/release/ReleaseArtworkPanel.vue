@@ -313,6 +313,7 @@ const clearHover = () => {
 
 <style scoped>
 .artwork {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-md);
   padding: var(--space-lg);
@@ -434,7 +435,8 @@ h2 {
   grid-row: 4;
 }
 
-@media (width <= 44rem) {
+/* The two lanes sit inside the page, after the rail: ask the panel how much room it has, not the window. */
+@container (width < 44rem) {
   .lanes {
     grid-template-columns: 1fr;
     grid-template-rows: repeat(8, auto);

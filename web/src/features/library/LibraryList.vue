@@ -52,7 +52,8 @@ const props = defineProps<{
  * The library's five tracks: pick, art, record, state, action. The page owns them; the shared row only supplies the
  * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
  */
-const ROW_GRID = "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem]";
+const ROW_GRID =
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--cover-size)_minmax(0,1fr)_auto]";
 
 const route = useRoute();
 const router = useRouter();
@@ -629,8 +630,8 @@ const emptyBody = computed(() => {
           </span>
           <span class="cover" aria-hidden="true" />
           <span class="rec" aria-hidden="true">Release</span>
-          <span class="state" aria-hidden="true">State</span>
-          <span class="act" aria-hidden="true" />
+          <span class="state max-shell:hidden" aria-hidden="true">State</span>
+          <span class="act max-shell:hidden" aria-hidden="true" />
         </div>
         <ul
           class="rows m-0 grid list-none divide-y divide-line p-0"

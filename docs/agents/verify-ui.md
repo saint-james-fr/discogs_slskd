@@ -24,7 +24,14 @@ cd web && yarn dev
 
 → `http://127.0.0.1:5273/audit.html#/<route>` (`web/audit.html` + `src/audit.ts`). The list routes used most:
 `#/library`, `#/needs-you`, `#/transfers`, `#/handling`, `#/hunts`. Maintenance is seeded too: open
-`#/library/maintenance?lane=names` and click **Scan the library** once, then move between lanes.
+`#/library/maintenance?lane=names` and click **Scan the library** once, then move between lanes (the laneless
+fixtures include `?lane=dupes` for the inspector sheet). `#/setup?audit-onboarding=1` renders onboarding after it is
+done, so the setup screen can be audited without resetting the harness.
+
+**Narrow layout:** the shell switch is `--breakpoint-shell` (56.25rem / 900px). Emulate a phone at **375×812** and
+**390×844** (and 320 once) with touch on; check the rail is a drawer, the header still reaches Search, the transfer
+strip and selection bar stack, and no route scrolls sideways. At **1280px** the rail, hover-revealed row actions and
+trailing-edge panes must be unchanged.
 
 ## 3. Dev web + daemon
 

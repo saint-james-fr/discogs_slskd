@@ -45,8 +45,9 @@ When a token maps to a utility, add the theme key too, so `tokens.test.ts` can s
 
 Rows marked † are designed but not yet in `tokens.css`: they arrive with the first component that uses them,
 since an unused token fails the test above. The app shell (M1) brought chrome, the opaque line, the rail width and `--space-2xl`; vibrancy and
-`--color-line-strong` wait for a translucent rail; sheets, popovers and menus (M2) bring the scrim, `--radius-lg`, the larger shadows,
-the blur, the layers and the drawer motion.
+`--color-line-strong` wait for a translucent rail. The narrow layout brought the drawer and bottom-sheet motion
+(`--radius-lg`, `--shadow-lg`, `--ease-drawer`, `--duration-normal`), the tap size and the shell breakpoint; popovers and menus
+(M2) still bring `--shadow-md` and the layers.
 
 ## Tailwind theme
 
@@ -133,6 +134,31 @@ destination is not shipped.
 `Settings` and `Auto` use the same frame with grouped native surfaces instead of floating cards; `Manual search`
 spends its empty state on how to search rather than a blank page. The Auto scope filter and window save themselves
 after a short pause (and on leaving the page); there is no Save button.
+
+### Narrow layout
+
+The browser daemon is usable on phones, so the shell has a second layout mode rather than a shrunken desktop. One
+breakpoint decides it: `--breakpoint-shell` (56.25rem / 900px), reached in Tailwind as the `max-shell:` variant. At or
+above it, nothing below applies: the rail is in the flow, row actions reveal on hover, and a sources pane docks at the
+trailing edge. Below it:
+
+- **Navigation** is the same rail, off-canvas from the start edge behind a scrim. The header's menu button opens it;
+  Escape, a scrim tap and every route change close it, and Tab wraps inside it while it is open. The top bar keeps a
+  Search control that opens the ⌘K palette without a keyboard.
+- **Secondary panes** (Sources, the Maintenance inspector) are bottom sheets: full width, `--radius-lg` top corners,
+  the same scrim and `--ease-drawer` motion as the drawer, `--shadow-lg`. Their footer actions sit above
+  `env(safe-area-inset-bottom)`; the body scrolls inside the sheet.
+- **Page header** actions drop to their own row and wrap instead of squeezing the title.
+- **List rows** keep the grammar, but the state cell moves under the record (the page keeps a four-track narrow
+  `grid-cols-[…]`), and `revealAction` rows show their verb at rest: touch has no hover to reveal it.
+- **Track bar** legend renders inline under the rail, so the counts a pointer reveals are on the row.
+- **Bottom chrome** stacks: the transfer strip spans the window, the selection bar floats above it, both padded by
+  the safe-area insets. The page content reserves their height.
+- **Touch targets** are `--size-tap` (44px) through the primitives: buttons, icon buttons, nav items, tabs, fields,
+  selects and segments.
+
+Content belonging to neither width uses a container query instead of a window width: the release tracklist scrolls its
+six columns when its own box is narrower than 44rem, and the artwork lanes go one-column when the panel is narrower.
 
 ### Page header
 
@@ -288,9 +314,16 @@ elsewhere it rounds to 8 or 12. Today's 14px rounds to 12 or 16.
 | `--size-row-compact`   | 36px  | List row in compact density               | —                 |
 | `--size-rail`          | 248px | Rail width                                | `--rail`          |
 | `--size-drag-zone`     | 50px  | Window drag area at the top               | `--shell-drag-h`  |
+| `--size-tap`           | 44px  | Touch target: controls under the breakpoint | —                |
 
 Today's list column widths (`--col-*`) are layout, so they move to the list feature that uses them. Today's
-coarse-pointer overrides (32/36px controls on touch screens) are dropped: this is a desktop app.
+coarse-pointer overrides (32/36px controls on touch screens) are replaced by `--size-tap` under the shell breakpoint.
+
+### Breakpoints
+
+| Token                | Value           | Use                                                                                                                                                                                            |
+| -------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--breakpoint-shell` | 56.25rem (900px) | The one layout switch. The Tailwind theme key makes the `max-shell:` variant; below it the rail is a drawer, secondary panes are bottom sheets, and list rows stack. Nothing else may choose a width. |
 
 ### Strokes and opacity
 
@@ -307,11 +340,11 @@ coarse-pointer overrides (32/36px controls on touch screens) are dropped: this i
 | `--radius-xs`            | 4px                         | Counts, keyboard hints, small badges    | literal 4px, 3px, 2px             |
 | `--radius-sm`            | 6px                         | Buttons, fields, segments, rail items   | `--r-sm`                          |
 | `--radius-md`            | 8px                         | Cards, popovers, list containers        | `--r-md`                          |
-| `--radius-lg` †          | 10px                        | Sheets                                  | `--r-lg`                          |
+| `--radius-lg`            | 10px                        | Sheets                                  | `--r-lg`                          |
 | `--radius-pill`          | 999px                       | Pills                                   | literal 999px                     |
 | `--shadow-sm`            | ring + 1px soft             | Selected segment, primary button, cards | `--shadow-sm`                     |
 | `--shadow-md` †          | ring + 4px/16px             | Popovers, menus                         | `--shadow-md`, `--shadow-popover` |
-| `--shadow-lg` †          | ring + 8px/30px             | Sheets, toasts                          | `--shadow-lg`                     |
+| `--shadow-lg`            | ring + 16px/48px            | Sheets, the navigation drawer           | `--shadow-lg`                     |
 | `--shadow-inset`         | inset 0.5px                 | Recessed fields, segment track          | literal                           |
 | `--shadow-focus`         | 3px `--color-focus-halo`    | Text field focus halo                   | literal                           |
 | `--shadow-invalid-focus` | 3px `--color-invalid-halo`  | Focus halo on a field with an error     | literal                           |
@@ -331,10 +364,10 @@ dark surfaces. Today's shadows use the same black in both modes.
 | --------------------- | --------------------------------- | -------------------------------------------------------------- |
 | `--ease-out`          | `cubic-bezier(0.23, 1, 0.32, 1)`  | Things appearing: popovers, toasts, rows expanding             |
 | `--ease-in-out`       | `cubic-bezier(0.77, 0, 0.175, 1)` | Things moving on screen                                        |
-| `--ease-drawer` †     | `cubic-bezier(0.32, 0.72, 0, 1)`  | Sheets and side panels                                         |
+| `--ease-drawer`       | `cubic-bezier(0.32, 0.72, 0, 1)`  | Sheets and the navigation drawer                               |
 | `--duration-press`    | 100ms                             | Press feedback (`scale(0.97)`)                                 |
 | `--duration-fast`     | 150ms                             | Hover, color changes                                           |
-| `--duration-normal` † | 220ms                             | Appearing, expanding, sliding                                  |
+| `--duration-normal`   | 220ms                             | Appearing, expanding, sliding                                  |
 | `--duration-pulse`    | 1400ms                            | One skeleton pulse                                             |
 | `--scale-press`       | 0.97                              | Press feedback; utilities write `active:scale-(--scale-press)` |
 
@@ -409,6 +442,6 @@ page.
 | `release-row.css`                                                                   | `UiListRow` + the library feature's `grid-cols-[…]`                                         |
 | `library-record-row.css`                                                            | `UiListRow`'s `compact`/`pick`/`state` variants + the library and Maintenance column grids  |
 | `library.css`, `settings.css`                                                       | The library and settings features (layout only)                                             |
-| `responsive.css`                                                                    | Dropped. One desktop layout, with the rail collapsing under a width breakpoint in the shell |
+| `responsive.css`                                                                    | Dropped. The shell's narrow layout (off-canvas rail, stacked rows and sheets) under `--breakpoint-shell` |
 | `drag-drop.css`                                                                     | The feature that accepts drops (M5)                                                         |
 | `.muted`, `.visually-hidden`, `.notice`, `.error`                                   | `--color-fg-2` in place; `VisuallyHidden`; `EmptyState` or inline field errors              |

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
@@ -8,6 +8,7 @@ import { manualState } from "@/features/manual/manual-store";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
+import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiKbd from "@/shared/ui/UiKbd.vue";
 import UiNavBranch, { type NavLeaf } from "@/shared/ui/UiNavBranch.vue";
 import UiNavItem from "@/shared/ui/UiNavItem.vue";
@@ -126,10 +127,104 @@ const needsYou = computed((): NavLeaf[] => {
   }));
 });
 
+/**
+ * The narrow layout's title: the rail's own words, so the bar above the page and the destination in the drawer never
+ * disagree. A release is the one page named by its content, not by a section.
+ */
+const SECTION: Readonly<Record<string, string>> = {
+  library: "Collection",
+  wantlist: "Wantlist",
+  other: "Other",
+  "library-maintenance": "Maintenance",
+  release: "Release",
+  hunts: "Active hunts",
+  "manual-search": "Search",
+  transfers: "Transfers",
+  handling: "Handling",
+  auto: "Auto",
+  "needs-you": "Needs you",
+  statistics: "Statistics",
+  help: "Help",
+  settings: "Settings",
+};
+
+const section = computed(() => SECTION[String(route.name)] ?? "darksoulseek");
+
+/**
+ * The narrow layout's navigation: off-canvas from the start edge, behind a scrim, closed on Escape, on a scrim tap and
+ * on every route change. Desktop never sees it — the rail is in the flow and the toggle is hidden — so the open state
+ * is only meaningful below the shell breakpoint.
+ */
+const navOpen = ref(false);
+const rail = ref<HTMLElement | null>(null);
+let navOpener: HTMLElement | null = null;
+
+/** Visible, tabbable controls in the drawer; the first takes focus so the trap starts inside it. */
+const drawerFocusables = () =>
+  Array.from(
+    rail.value?.querySelectorAll<HTMLElement>(
+      "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])",
+    ) ?? [],
+  ).filter((element) => element.offsetParent !== null);
+
+const openNav = async () => {
+  navOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  navOpen.value = true;
+  await nextTick();
+  drawerFocusables()[0]?.focus();
+};
+
+const closeNav = () => {
+  if (!navOpen.value) {
+    return;
+  }
+  navOpen.value = false;
+  navOpener?.focus();
+  navOpener = null;
+};
+
+/** The palette is a sheet of its own: the drawer closes first, so the two layers never share a screen. */
+const openSearch = () => {
+  navOpen.value = false;
+  navOpener = null;
+  paletteOpen.value = true;
+};
+
 /** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
 const paletteOpen = ref(false);
 
+/** Leaving a page closes the drawer without pulling focus back into the page it just left, and the palette with it. */
+watch(
+  () => route.fullPath,
+  () => {
+    navOpen.value = false;
+    navOpener = null;
+    paletteOpen.value = false;
+  },
+);
+
 const onKeydown = (event: KeyboardEvent) => {
+  if (navOpen.value && event.key === "Escape") {
+    event.preventDefault();
+    closeNav();
+    return;
+  }
+  // A drawer is modal while it is open: Tab wraps inside it instead of walking into the page behind the scrim.
+  if (navOpen.value && event.key === "Tab") {
+    const items = drawerFocusables();
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (first !== undefined && last !== undefined) {
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    return;
+  }
   // `code`, not `key`: K is the same physical key on every layout.
   if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === "KeyK") {
     event.preventDefault();
@@ -157,12 +252,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shell">
-    <nav class="rail" aria-label="Main" data-tauri-drag-region>
-      <RouterLink class="brand" :to="listLink('library')" aria-label="darksoulseek — Collection">
-        <img class="brand-logo" src="/logo.png" alt="" width="28" height="28" />
-        <span class="brand-name">darksoulseek</span>
-      </RouterLink>
+  <div class="shell" :data-nav-open="navOpen ? '' : undefined">
+    <!-- Narrow layout only: the rail is off-canvas, so its two jobs (search and navigation) live here. -->
+    <header class="topbar" data-tauri-drag-region>
+      <UiIconButton
+        icon="menu"
+        label="Open navigation"
+        aria-controls="main-nav"
+        :aria-expanded="navOpen ? 'true' : 'false'"
+        @click="void openNav()"
+      />
+      <span class="topbar-title" data-tauri-drag-region>{{ section }}</span>
+      <UiIconButton icon="search" label="Search releases and tracks" @click="openSearch" />
+    </header>
+    <div v-if="navOpen" class="nav-scrim" aria-hidden="true" @click="closeNav" />
+    <nav
+      id="main-nav"
+      ref="rail"
+      class="rail"
+      aria-label="Main"
+      data-tauri-drag-region
+      :data-open="navOpen ? '' : undefined"
+    >
+      <div class="rail-head">
+        <RouterLink class="brand" :to="listLink('library')" aria-label="darksoulseek — Collection">
+          <img class="brand-logo" src="/logo.png" alt="" width="28" height="28" />
+          <span class="brand-name">darksoulseek</span>
+        </RouterLink>
+        <UiIconButton class="rail-close" icon="x" label="Close navigation" @click="closeNav" />
+      </div>
       <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
         {{ devBadge.text }}
       </p>
@@ -171,7 +289,7 @@ onBeforeUnmount(() => {
         class="rail-search"
         aria-label="Search releases and tracks"
         aria-keyshortcuts="Meta+K"
-        @click="paletteOpen = true"
+        @click="openSearch"
       >
         <UiIcon name="search" size="sm" />
         <span class="rail-search-label">Search</span>
@@ -233,6 +351,22 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: var(--size-rail) minmax(0, 1fr);
   min-height: 100vh;
+}
+
+/* Narrow layout only; the rail carries both jobs at desktop. */
+.topbar,
+.nav-scrim {
+  display: none;
+}
+
+.rail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.rail-close {
+  display: none;
 }
 
 /* Stays in view while the page scrolls. */
@@ -348,5 +482,104 @@ onBeforeUnmount(() => {
 
   /* Leave the fixed bottom chrome its own room: the last row must be reachable, not under the transport strip. */
   padding: 0 var(--space-2xl) calc(var(--space-2xl) + 2 * var(--size-control-sm));
+}
+
+/* Below the one shell breakpoint: no rail beside the page, an off-canvas drawer, and a top bar that still reaches
+   Search without a keyboard. The desktop rules above stay exactly as they are; this is a second layout mode. */
+@media (width < 56.25rem) {
+  .shell {
+    display: block;
+    min-height: 100dvh;
+  }
+
+  .topbar {
+    position: sticky;
+    z-index: var(--z-dock);
+    inset-block-start: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    min-height: calc(var(--size-drag-zone) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--space-md) 0;
+    border-block-end: var(--border-hairline) solid var(--color-line);
+    background-color: var(--color-chrome);
+  }
+
+  .topbar-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-title-3);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-title-3);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nav-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: block;
+    background-color: var(--color-scrim);
+    backdrop-filter: var(--blur-vibrancy);
+  }
+
+  .rail {
+    position: fixed;
+    z-index: var(--z-overlay);
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: min(var(--size-rail), 86vw);
+    block-size: 100dvh;
+    padding: env(safe-area-inset-top) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom));
+    border-inline-end: var(--border-hairline) solid var(--color-line);
+    background-color: var(--color-chrome);
+    box-shadow: var(--shadow-lg);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform var(--duration-normal) var(--ease-drawer),
+      visibility 0s linear var(--duration-normal);
+  }
+
+  .rail[data-open] {
+    visibility: visible;
+    transform: none;
+    transition:
+      transform var(--duration-normal) var(--ease-drawer),
+      visibility 0s;
+  }
+
+  /* Search, close and every destination are finger-sized in the drawer. */
+  .rail-close {
+    display: inline-flex;
+    margin-inline-start: auto;
+  }
+
+  .brand {
+    min-height: var(--size-tap);
+    padding-inline: var(--space-sm);
+  }
+
+  .brand-logo {
+    inline-size: 24px;
+    block-size: 24px;
+  }
+
+  .rail-search {
+    min-height: var(--size-tap);
+  }
+
+  /* No keyboard on a phone: the shortcut hint is desktop noise in the drawer. */
+  .rail-search :deep(.kbd) {
+    display: none;
+  }
+
+  .content {
+    gap: var(--space-md);
+    padding: 0 var(--space-lg) calc(var(--space-3xl) + 2 * var(--size-tap) + env(safe-area-inset-bottom));
+  }
 }
 </style>

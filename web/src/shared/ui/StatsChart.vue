@@ -254,4 +254,9 @@ watch(
   width: 100%;
   min-width: 0;
 }
+
+/* Chart.js writes an inline pixel width; the canvas must still yield to a narrower card than that. */
+.stats-chart canvas {
+  max-width: 100%;
+}
 </style>
