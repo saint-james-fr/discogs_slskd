@@ -146,6 +146,12 @@ export const commands = {
 	fileTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("file_tracks", { rows }, options),
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
+	/**  Deletes one filed track's file, appends it to the delete log, and returns the track to missing. */
+	deleteFiledTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_filed_track", { release, position }, options),
+	/**  Removes a row from a release, deleting and logging its file when the row is filed. */
+	removeTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_track", { release, position }, options),
+	/**  Deletes every filed file of a release, logging each path. Returns how many files were removed. */
+	deleteReleaseFiles: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("delete_release_files", { release }, options),
 	/**  Append-only delete/rename TSV for Rekordbox and other external libraries. */
 	readLibraryPathLog: (kind: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("read_library_path_log", { kind }, options),
 	/**  One maintenance scan: health findings and bulk plan, one saved report. */
@@ -1206,6 +1212,8 @@ export type TrackRow = {
 	durationSeconds: number | null,
 	wanted: boolean,
 	filed: boolean,
+	/**  The library file, when the row is filed: the delete confirm and the log name the same path. */
+	filedPath: string | null,
 	/**  Track searches so far that found nothing, and when the next one runs (P8). Absent outside the loop. */
 	huntMisses: number | null,
 	/**  Milliseconds since the Unix epoch. */
@@ -1318,6 +1326,9 @@ export type MockCommandHandlers = {
     fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
+    deleteFiledTrack: (args: { release: number; position: string }) => null | Promise<null>,
+    removeTrack: (args: { release: number; position: string }) => null | Promise<null>,
+    deleteReleaseFiles: (args: { release: number }) => number | Promise<number>,
     readLibraryPathLog: (args: { kind: string }) => string | Promise<string>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
@@ -1429,6 +1440,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
+            case "delete_filed_track": return mockCommandHandler(mockHandlers.deleteFiledTrack, "delete_filed_track", args);
+            case "remove_track": return mockCommandHandler(mockHandlers.removeTrack, "remove_track", args);
+            case "delete_release_files": return mockCommandHandler(mockHandlers.deleteReleaseFiles, "delete_release_files", args);
             case "read_library_path_log": return mockCommandHandler(mockHandlers.readLibraryPathLog, "read_library_path_log", args);
             case "library_maintenance": return mockCommandHandler(mockHandlers.libraryMaintenance, "library_maintenance", args);
             case "load_library_maintenance": return mockCommandHandler(mockHandlers.loadLibraryMaintenance, "load_library_maintenance", args);

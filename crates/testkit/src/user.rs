@@ -166,7 +166,7 @@ impl User<'_> {
         );
         let after = world.history_by_release();
         let committed = after.get(&release) != before.get(&release);
-        world.check_notices(release, committed);
+        world.check_notices(release, committed, false);
         result
     }
 
