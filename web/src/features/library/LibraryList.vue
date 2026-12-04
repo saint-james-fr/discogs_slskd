@@ -39,7 +39,7 @@ import {
   sortParam,
   STATUSES,
 } from "./library-url";
-import { queueOptimistically } from "./optimistic-download";
+import { queueOptimistically, rollBackRow } from "./optimistic-download";
 import { rowAction, rowState } from "./row-text";
 import SearchSplit from "./SearchSplit.vue";
 import TrackProgressBar from "./TrackProgressBar.vue";
@@ -412,17 +412,20 @@ const act = (release: Row) => {
       acting.value = release.id;
       huntOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
-    case "candidates_found":
+    case "candidates_found": {
       downloadError.value = null;
       // The row turns Downloading in this frame: the command commits that same state before it answers.
-      queueOptimistically(client, release.id);
+      const snapshot = queueOptimistically(client, release.id);
       downloadOne.mutate(release.id, {
         onError: (error) => {
+          // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+          rollBackRow(client, snapshot, release.id);
           void client.invalidateQueries({ queryKey: releaseKeys.lists() });
           downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
         },
       });
       break;
+    }
     // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
       acting.value = release.id;
@@ -508,6 +511,7 @@ const emptyBody = computed(() => {
       :description="libraryIsEmpty ? undefined : summaryLine"
     />
 
+    <p v-if="downloadError" class="text-callout text-bad" role="alert">{{ downloadError }}</p>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
       v-else-if="releases.isError.value"
@@ -551,8 +555,6 @@ const emptyBody = computed(() => {
       <p v-else-if="huntMatching.isSuccess.value" role="status">
         Started {{ huntMatching.data.value ?? 0 }} hunts.
       </p>
-      <p v-if="downloadError" class="error" role="alert">{{ downloadError }}</p>
-
       <UiFilterRow label="Collection filters">
         <SearchSplit
           v-model:letter="letter"

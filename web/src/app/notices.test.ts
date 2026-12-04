@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/vue";
 import { expect, it, vi } from "vitest";
 
-import { events, type SettingsDto } from "@/shared/ipc";
+import { events, type ListRequest, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
 import { releaseArtworkKey } from "@/features/release/use-release-artwork";
@@ -23,11 +23,6 @@ const listInvalidateFilter = (options: unknown): boolean => {
   return (
     Array.isArray(queryKey) && queryKey.length === 2 && queryKey[0] === "releases" && queryKey[1] === "list"
   );
-};
-
-const releaseInvalidateFilter = (options: unknown): boolean => {
-  const queryKey = queryKeyOf(options);
-  return Array.isArray(queryKey) && queryKey[0] === "releases";
 };
 
 it("a missed notice refreshes everything on screen, settings included", async () => {
@@ -93,12 +88,41 @@ it("a burst of release notices costs one refresh, not one per release", async ()
   await waitFor(() => {
     const listInvalidations = invalidate.mock.calls.filter(([options]) => listInvalidateFilter(options));
     expect(listInvalidations).toHaveLength(1);
-    const needsYouInvalidations = invalidate.mock.calls.filter(
-      ([options]) => keyIdOf(options) === JSON.stringify(["needs-you"]),
-    );
-    expect(needsYouInvalidations).toHaveLength(1);
   });
-  expect(invalidate.mock.calls.filter(([options]) => releaseInvalidateFilter(options)).length).toBe(4);
+
+  const keys = invalidate.mock.calls.map(([options]) => keyIdOf(options));
+  for (const key of [
+    ["releases", "list"],
+    ["releases", "detail"],
+    ["needs-you"],
+    ["jobs"],
+    ["handling"],
+    ["transfers", "details"],
+  ]) {
+    expect(
+      keys.filter((seen) => seen === JSON.stringify(key)),
+      JSON.stringify(key),
+    ).toHaveLength(1);
+  }
+});
+
+it("refreshes the transfer dock with the list a release notice invalidates", async () => {
+  const requests: ListRequest[] = [];
+  mockApp({
+    listReleases: ({ request }) => {
+      requests.push(request);
+      return page([row()]);
+    },
+  });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+  requests.length = 0;
+
+  await events.notice.emit({ kind: "release_changed", release: 1 });
+
+  await waitFor(() => {
+    expect(requests.some((request) => request.limit === 0 && request.status === "transferring")).toBe(true);
+  });
 });
 
 it("a lost notice refreshes everything at once instead of waiting for the window", async () => {
