@@ -24,6 +24,10 @@ use crate::clock::Clock;
 
 /// How long slskd gets to flush its database after SIGTERM before it is killed.
 pub const STOP_GRACE: Duration = Duration::from_secs(10);
+#[cfg(windows)]
+/// A single-file .NET app can spend a while unpacking on a cold machine.
+const START_TIMEOUT: Duration = Duration::from_mins(1);
+#[cfg(not(windows))]
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(unix)]
 const REAP_TIMEOUT: Duration = Duration::from_secs(5);
