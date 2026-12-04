@@ -1,12 +1,8 @@
 //! The real slskd under the Windows job object. Ignored: the release workflow stages `dist/sidecar/slskd.exe`
 //! and runs this once per ship; `just check` never starts a real engine.
 #![cfg(all(test, windows))]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "this suite watches the real sidecar and hands it folders"
-)]
 
-use std::net::{TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -34,11 +30,8 @@ fn free_port() -> u16 {
 }
 
 fn port_open(port: u16) -> bool {
-    TcpStream::connect_timeout(
-        &format!("127.0.0.1:{port}").parse().unwrap(),
-        Duration::from_millis(250),
-    )
-    .is_ok()
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok()
 }
 
 fn spec(dir: &Path) -> SidecarSpec {
