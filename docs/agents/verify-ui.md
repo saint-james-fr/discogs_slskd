@@ -35,7 +35,8 @@ just dev-web --scratch-db --scratch-library   # throwaway — agents
 # just dev-web                              # default: `.dev/web` sandbox (persistent, still not live install)
 ```
 
-→ `http://127.0.0.1:5180/` (daemon `6767`). Override `VITE_PORT` / `PORT` if ports clash (multi-agent).
+→ `http://127.0.0.1:5180/` (daemon `6767`, slskd `5030`/`50300`). Override `PORT` / `VITE_PORT` / `SLSKD_PORT` /
+`SLSKD_WEB_PORT` if ports clash (one set per worktree — [concurrent-sessions.md](concurrent-sessions.md)).
 
 ## Production data is not available to dev
 

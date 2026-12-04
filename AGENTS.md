@@ -70,7 +70,7 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 
 **Browser / UI:** [docs/agents/verify-ui.md](docs/agents/verify-ui.md) — `check-changed` includes **vue-tsc + full web lint**; browser = agent-owned **audit** or **scratch dev-web**, or user URL only when they say server is up.
 
-**Several agents, one clone:** [docs/agents/concurrent-sessions.md](docs/agents/concurrent-sessions.md).
+**Several agents:** worktrees first — one branch and one `target/` per agent: [docs/agents/concurrent-sessions.md](docs/agents/concurrent-sessions.md).
 
 ## Invariants
 

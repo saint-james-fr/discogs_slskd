@@ -18,6 +18,10 @@ test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
     cd web && yarn -s vitest run --passWithNoTests {{ filter }}
 
+# Worktrees: one branch per concurrent agent, each with its own target/ (docs/agents/concurrent-sessions.md).
+worktree *args:
+    scripts/worktree.sh {{ args }}
+
 dev-desktop *args:
     scripts/dev.sh desktop {{ args }}
 
