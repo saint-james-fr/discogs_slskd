@@ -6,7 +6,8 @@
  * showing — the lookup is stored by the backend, not replayed. Leaving the page and coming back keeps the results
  * (`manual-store.ts` owns them), which is the difference between a search and a form.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import {
   commands,
@@ -30,7 +31,7 @@ import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
 import DiscogsLinkField from "./DiscogsLinkField.vue";
 import ManualResultRow from "./ManualResultRow.vue";
-import { canSearch, catalogLine, matchLine, wordsOf } from "./manual-search";
+import { canSearch, catalogLine, deepLinkFromQuery, matchLine, wordsOf } from "./manual-search";
 import { manualState } from "./manual-store";
 
 const state = manualState;
@@ -180,6 +181,44 @@ const newRequest = (): string =>
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+const route = useRoute();
+const router = useRouter();
+
+/** The last link this page applied, so re-rendering cannot start the same search twice. */
+const appliedLink = ref("");
+
+/**
+ * A release row's Manual search arrives as `?artist=…&track=…&run=1`: fill the three fields, reset the previous
+ * answer, start the search when asked, then drop the query so Back or reload does not replay it.
+ */
+const applyDeepLink = () => {
+  const link = deepLinkFromQuery(route.query);
+  if (link === null) {
+    return;
+  }
+  const key = JSON.stringify([link.fields, link.run]);
+  if (appliedLink.value === key) {
+    return;
+  }
+  appliedLink.value = key;
+  state.requestId = "";
+  state.searching = false;
+  state.fields.artist = link.fields.artist;
+  state.fields.title = link.fields.title;
+  state.fields.track = link.fields.track;
+  state.linked = null;
+  state.result = null;
+  state.error = "";
+  state.statusLine = "";
+  state.expanded = null;
+  state.downloads = {};
+  state.peers = 0;
+  if (link.run) {
+    void run();
+  }
+  void router.replace({ name: "manual-search" });
+};
+
 const run = async () => {
   if (!canSearch(fields) || state.searching) {
     return;
@@ -246,6 +285,7 @@ let stopListening: (() => void) | undefined;
 let unmounted = false;
 
 onMounted(async () => {
+  applyDeepLink();
   const unlisten = await events.lookupProgress.listen(({ payload }) => {
     if (payload.requestId !== state.requestId) {
       return;
@@ -267,6 +307,15 @@ onMounted(async () => {
     stopListening = unlisten;
   }
 });
+
+watch(
+  () => route.query,
+  () => {
+    if (route.name === "manual-search") {
+      applyDeepLink();
+    }
+  },
+);
 
 onBeforeUnmount(() => {
   unmounted = true;

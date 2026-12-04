@@ -18,8 +18,12 @@ it("offers skip unless the release is skipped", () => {
 });
 
 it("puts cancel in the menu only when it is not already primary", () => {
-  expect(menuActionKeys(ctx({ activeTransferCount: 1 }))).toEqual(["skip", "cancel", "remove"]);
-  expect(menuActionKeys(ctx({ activeTransferCount: 1, primaryKind: "cancel" }))).toEqual(["skip", "remove"]);
+  expect(menuActionKeys(ctx({ activeTransferCount: 1 }))).toEqual(["skip", "cancel", "manual", "remove"]);
+  expect(menuActionKeys(ctx({ activeTransferCount: 1, primaryKind: "cancel" }))).toEqual([
+    "skip",
+    "manual",
+    "remove",
+  ]);
 });
 
 it("puts take anyway in the menu when below floor and primary is not take-away", () => {

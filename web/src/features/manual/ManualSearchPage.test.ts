@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/vue";
+import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -402,4 +402,33 @@ it("shows the reason a folder was refused, not a bare failure", async () => {
 
   const note = await within(results).findByRole("alert");
   expect(note.textContent).toContain("the length is more than 5 s off");
+});
+
+it("runs a row's manual search on arrival and drops the query", async () => {
+  const lookupSoulseek = vi.fn(() => lookup());
+  mockApp({ lookupSoulseek });
+  const { router } = await renderApp("/search?artist=Broadcast&track=Paper%20Girl&run=1");
+
+  await waitFor(() => {
+    expect(lookupSoulseek).toHaveBeenCalledWith({
+      requestId: expect.any(String) as string,
+      artist: "Broadcast",
+      title: "",
+      track: "Paper Girl",
+      discogsRelease: null,
+    });
+  });
+  await waitFor(() => {
+    expect(router.currentRoute.value.fullPath).toBe("/search");
+  });
+});
+
+it("fills the fields from a link without running unless asked", async () => {
+  const lookupSoulseek = vi.fn(() => lookup());
+  mockApp({ lookupSoulseek });
+  await renderApp("/search?artist=Broadcast&track=Paper%20Girl");
+
+  const artist = await screen.findByRole<HTMLInputElement>("textbox", { name: "Artist" });
+  expect(artist.value).toBe("Broadcast");
+  expect(lookupSoulseek).not.toHaveBeenCalled();
 });

@@ -10,6 +10,7 @@ const track = (overrides: Partial<TrackRow> = {}): TrackRow => ({
   durationSeconds: null,
   wanted: true,
   filed: false,
+  filedPath: null,
   huntMisses: null,
   nextSearchAt: null,
   retryAttempts: null,
