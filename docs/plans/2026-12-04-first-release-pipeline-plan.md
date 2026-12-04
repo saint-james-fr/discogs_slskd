@@ -34,8 +34,9 @@ those; a Windows build would have installed but never started its bundled engine
 ## Bundle assembly
 
 `scripts/fetch-slskd.sh` now verifies with `openssl` and extracts with `unzip` **or** bsdtar (`tar -xf`), so it runs
-in Git Bash. `scripts/stage-sidecar.sh <triple>` puts the pinned binary at `dist/sidecar/slskd[.exe]`, the single path
-`src-tauri/tauri.conf.json` bundles. `src-tauri/tauri.windows.conf.json` overrides the bundle targets to `nsis` + `msi`
+in Git Bash. `scripts/stage-sidecar.sh <triple>` puts the pinned slskd distribution — `slskd[.exe]`, `wwwroot/`, `config/`,
+`etc/` — at `dist/sidecar/`, the single path `src-tauri/tauri.conf.json` bundles. Shipping only the executable is
+not enough: slskd resolves `wwwroot` next to its binary and refuses to start without it. `src-tauri/tauri.windows.conf.json` overrides the bundle targets to `nsis` + `msi`
 (the base config's `app`/`dmg` targets are macOS-only).
 
 ## Workflow shape (`release.yml`)

@@ -17,8 +17,11 @@ esac
 
 "$root/scripts/fetch-slskd.sh" "$target"
 
+# slskd resolves wwwroot/ next to its binary (ContentPath), so the whole distribution is the sidecar,
+# not just the executable. mac and Windows builds failed to start without it.
 rm -rf "$root/dist/sidecar"
 mkdir -p "$root/dist/sidecar"
-cp "$root/dist/slskd-$target/$exe" "$root/dist/sidecar/$exe"
+cp -R "$root/dist/slskd-$target/." "$root/dist/sidecar/"
+rm -f "$root/dist/sidecar/.version"
 chmod +x "$root/dist/sidecar/$exe" 2>/dev/null || true
-echo "staged $target sidecar at dist/sidecar/$exe"
+echo "staged $target sidecar at dist/sidecar/$exe (with wwwroot)"
