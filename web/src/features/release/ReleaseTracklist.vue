@@ -316,6 +316,7 @@ const chooseMenu = (track: TrackRow, key: string) => {
                 v-else-if="canSearchNow(track)"
                 variant="plain"
                 size="sm"
+                class="max-shell:min-h-(--size-tap)"
                 icon="search"
                 :busy="searching === track.position"
                 @click="search(track.position)"

@@ -664,7 +664,12 @@ const errors = computed(() =>
     :aria-busy="release.isPending.value"
   >
     <div class="back">
-      <UiButton variant="plain" size="sm" icon="chevron-left" @click="backToLibrary"
+      <UiButton
+        variant="plain"
+        size="sm"
+        icon="chevron-left"
+        class="max-shell:min-h-(--size-tap)"
+        @click="backToLibrary"
         >Back to Library</UiButton
       >
     </div>

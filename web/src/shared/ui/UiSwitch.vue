@@ -55,6 +55,13 @@ const { root, control } = useSplitAttrs();
   color: var(--color-fg-3);
 }
 
+/* Touch: the row is the target, the switch keeps its small visual size. */
+@media (width < 56.25rem) {
+  .switch {
+    min-height: var(--size-tap);
+  }
+}
+
 .track {
   position: relative;
   flex-shrink: 0;

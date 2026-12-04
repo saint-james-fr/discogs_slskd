@@ -191,7 +191,13 @@ const rowGrid =
                 <UiButton v-if="current === 'not_found_yet'" size="sm" @click.prevent.stop="act(row, 'stop')"
                   >Stop</UiButton
                 >
-                <UiButton variant="plain" size="sm" @click.prevent.stop="act(row, 'skip')">Skip</UiButton>
+                <UiButton
+                  variant="plain"
+                  size="sm"
+                  class="max-shell:min-h-(--size-tap)"
+                  @click.prevent.stop="act(row, 'skip')"
+                  >Skip</UiButton
+                >
               </span>
             </template>
           </UiListRow>

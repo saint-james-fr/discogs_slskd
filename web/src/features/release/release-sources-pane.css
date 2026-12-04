@@ -486,6 +486,16 @@
     padding-block-end: var(--space-xs);
   }
 
+  /* The matrix keeps its 28px columns; the dot fills the column and is a finger tall. */
+  .cell {
+    inline-size: 1.75rem;
+    block-size: var(--size-tap);
+  }
+
+  .source-toggle {
+    min-block-size: var(--size-tap);
+  }
+
   /* The sheet is already narrow: each file keeps its name, quality and verdict, and drops the bitrate/size columns. */
   .files li {
     grid-template-columns: var(--size-icon-md) 2.5rem minmax(0, 1fr) auto;
