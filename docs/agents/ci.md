@@ -49,7 +49,7 @@ The desktop pipeline mirrors local release day:
 ```bash
 just verify-release
 just sidecar aarch64-apple-darwin        # or x86_64-apple-darwin / x86_64-pc-windows-msvc
-web/node_modules/.bin/tauri build --bundles dmg
+web/node_modules/.bin/tauri build --bundles app dmg
 node scripts/verify-packaged-boot.ts target/release/bundle/macos/darksoulseek.app
 ```
 
