@@ -577,7 +577,13 @@ const folderBytes = (candidate: CandidateDto) =>
           <footer class="pane-foot">
             <p class="footer-line">{{ footerLine }}</p>
             <div class="foot-actions">
-              <UiButton variant="plain" size="sm" :disabled="!customised" @click="reset">
+              <UiButton
+                variant="plain"
+                size="sm"
+                class="max-shell:min-h-(--size-tap)"
+                :disabled="!customised"
+                @click="reset"
+              >
                 Reset to best
               </UiButton>
               <UiButton

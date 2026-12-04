@@ -120,11 +120,14 @@ const onRowClick = (event: MouseEvent) => {
           size="sm"
           variant="primary"
           icon="download"
+          class="max-shell:min-w-(--size-tap) max-shell:px-0"
+          title="Download this folder"
           :busy="starting || searching"
           :disabled="searching"
           @click.stop="emit('download', null)"
         >
-          {{ starting ? "Starting" : "Download" }}
+          <!-- Narrow shows the icon alone; the label stays for screen readers (and keeps the button's name stable). -->
+          <span class="max-shell:sr-only">{{ starting ? "Starting" : "Download" }}</span>
         </UiButton>
       </span>
     </div>
@@ -236,6 +239,7 @@ const onRowClick = (event: MouseEvent) => {
 
 .action {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 

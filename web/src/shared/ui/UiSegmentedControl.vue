@@ -122,7 +122,7 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
 
 @media (width < 56.25rem) {
   .segment {
-    min-height: calc(var(--size-tap) - 2 * var(--space-2xs));
+    min-height: var(--size-tap);
     padding-inline: var(--space-lg);
   }
 }

@@ -111,7 +111,7 @@ it("shows the answer as a folder with its format and a Download, not an internal
   const results = await screen.findByRole("list", { name: "Soulseek results" });
   expect(within(results).getByText("Tender Buttons")).toBeTruthy();
   expect(within(results).getByText("FLAC")).toBeTruthy();
-  expect(within(results).getByRole("button", { name: "Download" })).toBeTruthy();
+  expect(within(results).getByRole("button", { name: /^Download/ })).toBeTruthy();
 
   // The vocabulary and the noise the report called out.
   expect(within(results).queryByRole("button", { name: "This one" })).toBeNull();
@@ -204,11 +204,11 @@ it("downloads a whole folder and lets another start while the first is still sta
   if (firstRow === undefined || secondRow === undefined) {
     throw new Error("expected two folder rows");
   }
-  await userEvent.click(within(firstRow).getByRole("button", { name: "Download" }));
+  await userEvent.click(within(firstRow).getByRole("button", { name: /^Download/ }));
 
   expect(within(firstRow).getByRole("button", { name: "Starting" })).toBeTruthy();
   // The first click must not lock the page: a second folder is still downloadable.
-  const next = within(secondRow).getByRole("button", { name: "Download" });
+  const next = within(secondRow).getByRole("button", { name: /^Download/ });
   expect(next.hasAttribute("disabled")).toBe(false);
   await userEvent.click(next);
   expect(downloadSuggestion).toHaveBeenCalledTimes(2);
@@ -398,7 +398,7 @@ it("shows the reason a folder was refused, not a bare failure", async () => {
   await search();
 
   const results = await screen.findByRole("list", { name: "Soulseek results" });
-  await userEvent.click(within(results).getByRole("button", { name: "Download" }));
+  await userEvent.click(within(results).getByRole("button", { name: /^Download/ }));
 
   const note = await within(results).findByRole("alert");
   expect(note.textContent).toContain("the length is more than 5 s off");

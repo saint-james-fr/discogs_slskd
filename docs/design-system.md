@@ -148,7 +148,9 @@ trailing edge. Below it:
 - **Secondary panes** (Sources, the Maintenance inspector) are bottom sheets: full width, `--radius-lg` top corners,
   the same scrim and `--ease-drawer` motion as the drawer, `--shadow-lg`. Their footer actions sit above
   `env(safe-area-inset-bottom)`; the body scrolls inside the sheet.
-- **Page header** actions drop to their own row and wrap instead of squeezing the title.
+- **Page header** actions drop to their own row and wrap instead of squeezing the title. The release header goes
+  further: its artwork is a full-width square at the top of the card, with the artist, title, details and a wide primary
+  action below it — the phone version of the hero, not a shrunken three-column one.
 - **List rows** keep the grammar, but the state cell moves under the record (the page keeps a four-track narrow
   `grid-cols-[…]`), and `revealAction` rows show their verb at rest: touch has no hover to reveal it.
 - **Track bar** keeps its slim rail under the state label; the legend a pointer reveals on desktop is shown while the
