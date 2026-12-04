@@ -22,9 +22,20 @@
 #
 # Downloads and filed files always land in the dev folders or a temp folder. The production store is read once,
 # read-only, only to seed a copy on first run; it is never written.
+#
+# Soulseek: dev may use any account except the live one. Put DSS_DEV_SOULSEEK_USER and DSS_DEV_SOULSEEK_PASS in a
+# gitignored .dev.env to use a dev account; without them slskd starts disconnected. The live account is refused, and
+# a seeded dev store has its Soulseek username and password stripped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="$PWD"
+
+# A gitignored .dev.env can hold DSS_DEV_SOULSEEK_USER/PASS (and any other dev-only setting). It is deliberately not
+# exported: the values stay in this script instead of leaking into the daemon and the app.
+if [[ -f "$repo/.dev.env" ]]; then
+    # shellcheck source=/dev/null
+    . "$repo/.dev.env"
+fi
 
 usage() {
     sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -205,6 +216,71 @@ except FileNotFoundError:
 PY
 }
 
+# Writes a dev Soulseek account into the store and its secrets file, the two places both dev modes read.
+write_soulseek_account() {
+    python3 - "$1" "$2" "$3" "$4" <<'PY'
+import json, os, sqlite3, sys, tempfile
+
+db, secrets, username, password = sys.argv[1:5]
+with sqlite3.connect(db) as con:
+    con.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('soulseek.username', ?)",
+        (username,),
+    )
+try:
+    with open(secrets) as file:
+        data = json.load(file)
+except FileNotFoundError:
+    data = {}
+data["soulseek-password"] = password
+fd, path = tempfile.mkstemp(dir=os.path.dirname(secrets) or ".")
+with os.fdopen(fd, "w") as file:
+    json.dump(data, file)
+os.chmod(path, 0o600)
+os.replace(path, secrets)
+PY
+}
+
+# Copies the live secrets a dev store still needs (Discogs, the external engine key) but never the Soulseek password.
+copy_dev_secrets() {
+    python3 - "$1" "$2" <<'PY'
+import json, os, sys, tempfile
+
+source, dest = sys.argv[1:3]
+with open(source) as file:
+    data = json.load(file)
+data.pop("soulseek-password", None)
+fd, path = tempfile.mkstemp(dir=os.path.dirname(dest) or ".")
+with os.fdopen(fd, "w") as file:
+    json.dump(data, file)
+os.chmod(path, 0o600)
+os.replace(path, dest)
+PY
+}
+
+# Removes a live Soulseek account from a dev store, leaving every other secret alone.
+scrub_soulseek_account() {
+    python3 - "$1" "$2" <<'PY'
+import json, os, sqlite3, sys, tempfile
+
+db, secrets = sys.argv[1:3]
+with sqlite3.connect(db) as con:
+    con.execute("DELETE FROM settings WHERE key = 'soulseek.username'")
+try:
+    with open(secrets) as file:
+        data = json.load(file)
+except FileNotFoundError:
+    data = {}
+if "soulseek-password" in data:
+    del data["soulseek-password"]
+    fd, path = tempfile.mkstemp(dir=os.path.dirname(secrets) or ".")
+    with os.fdopen(fd, "w") as file:
+        json.dump(data, file)
+    os.chmod(path, 0o600)
+    os.replace(path, secrets)
+PY
+}
+
 show_plan() {
     local store_note="" library_note=""
     case "$db" in
@@ -228,6 +304,9 @@ show_plan() {
         say "ports    daemon $PORT · vite $VITE_PORT · slskd $SLSKD_PORT · slskd-web $SLSKD_WEB_PORT"
         say "engine   container $container"
     fi
+    if [[ -n "${soulseek_note:-}" ]]; then
+        say "soulseek $soulseek_note"
+    fi
 }
 
 # Read by `get_app_info`: the shell badges a dev run and names its store and library.
@@ -248,10 +327,10 @@ if [[ "$db" == fresh ]]; then
     mkdir -p "$data"
     cargo build -q -p dss-daemon
     "$daemon" migrate --data-dir "$data" >/dev/null
-    # The store is empty; the credentials are not. A fresh run still signs in to Discogs and Soulseek.
+    # The store is empty; the Discogs token and engine key are not. Soulseek is deliberately not copied: dev uses
+    # its own account (DSS_DEV_SOULSEEK_USER/PASS) or starts disconnected.
     if [[ -f "$live/secrets.json" ]]; then
-        cp "$live/secrets.json" "$data/secrets.json"
-        chmod 600 "$data/secrets.json"
+        copy_dev_secrets "$live/secrets.json" "$data/secrets.json"
     fi
 fi
 if [[ "$db" == dev || "$db" == scratch ]]; then
@@ -260,12 +339,49 @@ if [[ "$db" == dev || "$db" == scratch ]]; then
         say "seeding the store from $live"
         sqlite3 "$live/app.db" "VACUUM INTO '$data/app.db'"
         if [[ -f "$live/secrets.json" ]]; then
-            cp "$live/secrets.json" "$data/secrets.json"
-            chmod 600 "$data/secrets.json"
+            copy_dev_secrets "$live/secrets.json" "$data/secrets.json"
         fi
     fi
 fi
 point_folders "$data/app.db" "$library_dir" "$downloads" "$incomplete"
+
+# Dev may sign slskd in with any Soulseek account except the live one. One account cannot be signed in twice: the
+# second login kicks the first, and slskd deliberately does not retry after a kick. This is the guard that keeps a
+# local dev run from taking the deployed stack down (and vice versa).
+live_account="$(sqlite3 "$live/app.db" "select value from settings where key='soulseek.username'" 2>/dev/null || true)"
+live_password="$(secret "$live/secrets.json" soulseek-password)"
+dev_account="${DSS_DEV_SOULSEEK_USER:-}"
+dev_password="${DSS_DEV_SOULSEEK_PASS:-}"
+soulseek_note=""
+
+if [[ -n "$dev_account" || -n "$dev_password" ]]; then
+    [[ -n "$dev_account" && -n "$dev_password" ]] ||
+        die "set both DSS_DEV_SOULSEEK_USER and DSS_DEV_SOULSEEK_PASS (or neither)"
+    [[ "$dev_account" != "$live_account" ]] ||
+        die "refusing to run dev as the live Soulseek account ($live_account); use any other account"
+    [[ -z "$live_password" || "$dev_password" != "$live_password" ]] ||
+        die "refusing to run dev with the live Soulseek password; use another account"
+    write_soulseek_account "$data/app.db" "$data/secrets.json" "$dev_account" "$dev_password"
+    soulseek_note="dev account $dev_account"
+else
+    dev_account="$(sqlite3 "$data/app.db" "select value from settings where key='soulseek.username'" 2>/dev/null || true)"
+    dev_password="$(secret "$data/secrets.json" soulseek-password)"
+    if [[ -n "$live_account" ]]; then
+        if [[ "$dev_account" == "$live_account" ]] ||
+            { [[ -n "$live_password" ]] && [[ "$dev_password" == "$live_password" ]]; }; then
+            scrub_soulseek_account "$data/app.db" "$data/secrets.json"
+            dev_account=""
+            dev_password=""
+            say "Soulseek: removed the live account from this dev store"
+        fi
+    fi
+    if [[ -n "$dev_account" && -n "$dev_password" ]]; then
+        soulseek_note="dev account $dev_account"
+    else
+        soulseek_note="none — engine starts disconnected (set DSS_DEV_SOULSEEK_USER/PASS in .dev.env)"
+    fi
+fi
+say "Soulseek: $soulseek_note"
 
 # Everything this run starts is stopped again, whichever mode it was: the web side's tasks, the container, and a
 # scratch folder (KEEP=1 keeps it for debugging).
@@ -355,21 +471,18 @@ if [[ ! -f "$data/password" ]]; then
     printf '%s\n' "$PASSWORD" | "$daemon" passwd --data-dir "$data" --username "$USERNAME" >/dev/null
 fi
 
-account="$(sqlite3 "$data/app.db" "select value from settings where key='soulseek.username'")"
-if [[ -z "$account" && "$db" == fresh ]]; then
-    # A fresh store has no account yet; the engine still signs in with the live one, or nothing could search.
-    account="$(sqlite3 "$live/app.db" "select value from settings where key='soulseek.username'")"
-    say "the fresh store has no Soulseek account; slskd signs in with the live one ($account)"
-fi
-[[ -n "$account" ]] || die "the store has no Soulseek username to sign slskd in with"
-password="$(secret "$data/secrets.json" soulseek-password)"
-[[ -n "$password" ]] || die "the store has no Soulseek password; connect Soulseek in the app once (or seed from a live store that has one)"
 key="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 
-say "starting slskd with the store's account ($account)"
+engine_auth=()
+if [[ -n "$dev_account" && -n "$dev_password" ]]; then
+    engine_auth=(-e SLSKD_SLSK_USERNAME="$dev_account" -e SLSKD_SLSK_PASSWORD="$dev_password")
+    say "starting slskd with the dev Soulseek account ($dev_account)"
+else
+    engine_auth=(-e SLSKD_FLAGS_NO_CONNECT=true)
+    say "starting slskd disconnected: no dev Soulseek account"
+fi
 docker run -d --name "$container" \
-    -e SLSKD_SLSK_USERNAME="$account" \
-    -e SLSKD_SLSK_PASSWORD="$password" \
+    "${engine_auth[@]}" \
     -e SLSKD_API_KEY="$key" \
     -e SLSKD_DOWNLOADS_DIR=/downloads \
     -e SLSKD_INCOMPLETE_DIR=/incomplete \
