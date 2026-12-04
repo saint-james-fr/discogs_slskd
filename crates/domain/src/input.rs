@@ -91,6 +91,10 @@ pub enum Input {
     ClearStaleFile {
         position: Position,
     },
+    /// The user removed this row from the release. The caller owns any file work; the row simply leaves the tracklist.
+    RemoveTrack {
+        position: Position,
+    },
     /// A file already on disk (the folder held it, the index did not) is this track: no transfer involved.
     LocalFileFiled {
         position: Position,

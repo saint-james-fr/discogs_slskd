@@ -40,6 +40,7 @@ impl AttemptKind {
             | History::TracklistFetched { .. }
             | History::CatalogChanged
             | History::TrackWantedChanged { .. }
+            | History::TrackRemoved { .. }
             | History::HuntStarted
             | History::HuntEnded
             | History::HuntStopped
@@ -169,6 +170,7 @@ fn line_of(entry: &History) -> String {
                 if *wanted { "wanted" } else { "unticked" }
             )
         }
+        History::TrackRemoved { position } => format!("removed {position:?}"),
         History::HuntStarted => "hunting".to_owned(),
         History::HuntEnded => "hunt ended".to_owned(),
         History::HuntStopped => "hunt stopped".to_owned(),

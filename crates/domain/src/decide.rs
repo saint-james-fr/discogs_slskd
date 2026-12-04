@@ -60,6 +60,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         } => local_file_filed(release, &position, file, &album_folder, &path),
         Input::TrackRepathed { position, path } => track_repathed(release, &position, &path),
         Input::ClearStaleFile { position } => clear_stale_file(release, &position),
+        Input::RemoveTrack { position } => remove_track(release, &position),
     }?;
     let decision = end_hunt_when_nothing_is_missing(decision);
     debug_assert_eq!(decision.release.check_invariants(), Ok(()));
@@ -87,6 +88,37 @@ fn end_hunt_when_nothing_is_missing(mut decision: Decision) -> Decision {
         decision.history.push(History::HuntEnded);
     }
     decision
+}
+
+/// The user removed a row from the release. A live transfer refuses: cancelling is its own action, and dropping the
+/// row underneath a running transfer would leave a job reporting on a track nobody lists.
+fn remove_track(release: &Release, position: &Position) -> Result<Decision, Rejected> {
+    if release.track(position).is_none() {
+        return Err(Rejected::UnknownTrack(position.clone()));
+    }
+    if release.active_transfers_for(position).next().is_some() {
+        return Err(Rejected::TrackTransferring(position.clone()));
+    }
+    let mut next = release.clone();
+    next.tracks.retain(|track| &track.position != position);
+    next.transfers
+        .retain(|transfer| &transfer.track != position);
+    next.sources.retain(
+        |source| !matches!(&source.found_by, FoundBy::TrackSearch(found) if found == position),
+    );
+    Ok(Decision {
+        release: next,
+        jobs: Vec::new(),
+        // A track search already queued would report on a row nobody lists any more.
+        withdraw: vec![JobPayload::TrackSearch {
+            release: release.id,
+            track: position.clone(),
+        }],
+        peer_signals: Vec::new(),
+        history: vec![History::TrackRemoved {
+            position: position.clone(),
+        }],
+    })
 }
 
 fn check_discogs(release: &Release, incoming: DiscogsId) -> Result<(), Rejected> {
