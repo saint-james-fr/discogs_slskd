@@ -7,12 +7,14 @@ cd "$(dirname "$0")/.."
 rust=false
 web=false
 ipc=false
+setup=false
 
 if [[ "${GITHUB_EVENT_NAME:-}" == "push" ]]; then
   rust=true
   web=true
   ipc=true
-  printf 'rust=%s\nweb=%s\nipc=%s\n' true true true
+  setup=true
+  printf 'rust=%s\nweb=%s\nipc=%s\nsetup=%s\n' true true true true
   exit 0
 fi
 
@@ -35,5 +37,8 @@ fi
 grep -qE '\.rs$|Cargo\.(toml|lock)$|clippy\.toml$|deny\.toml$|rustfmt\.toml$|(^|/)\.cargo/' "$changed" && rust=true
 grep -qE '(^|/)web/' "$changed" && web=true
 grep -qE '(^|/)src-tauri/|(^|/)crates/api/|(^|/)web/src/shared/ipc/' "$changed" && ipc=true
+# A workspace manifest change puts the Tauri crate in `check-changed`'s package set; its build script needs
+# the bundle resources `ci-setup.sh` fakes on Linux.
+if $ipc || grep -qE '^Cargo\.(toml|lock)$' "$changed"; then setup=true; fi
 
-printf 'rust=%s\nweb=%s\nipc=%s\n' "$rust" "$web" "$ipc"
+printf 'rust=%s\nweb=%s\nipc=%s\nsetup=%s\n' "$rust" "$web" "$ipc" "$setup"
