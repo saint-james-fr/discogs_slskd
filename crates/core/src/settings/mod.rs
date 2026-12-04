@@ -202,6 +202,9 @@ pub enum SettingsError {
     SoulseekMissing,
     #[error("a Soulseek username is required")]
     UsernameRequired,
+    /// A dev run exports the deployed account; typing it into the dev app must not sign the deployed stack out.
+    #[error("this is the deployed Soulseek account; use another account in dev")]
+    DevLiveAccount,
     #[error("a Soulseek password is required")]
     PasswordRequired,
     /// Saving another account signs the running one out; the user confirms first.
