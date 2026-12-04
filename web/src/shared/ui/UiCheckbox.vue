@@ -18,7 +18,7 @@ const { root, control } = useSplitAttrs();
 
 <template>
   <label
-    class="checkbox inline-flex items-center gap-sm data-[disabled]:text-fg-3"
+    class="checkbox inline-flex items-center gap-sm data-[disabled]:text-fg-3 max-shell:min-h-(--size-tap) max-shell:min-w-(--size-tap) max-shell:justify-center"
     :data-disabled="disabled ? 'true' : undefined"
     v-bind="root"
   >

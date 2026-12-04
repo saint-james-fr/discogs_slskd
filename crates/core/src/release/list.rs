@@ -6,7 +6,7 @@ use domain::{Position, ReleaseId, ReleaseStatus, Scope, TrackProgress};
 use rusqlite::{Connection, ToSql};
 
 use super::columns::{from_i64, scope_from_sql, scope_to_sql, status_from_sql, status_to_sql};
-use super::store::load_release;
+use super::store::load_releases;
 use super::summary::{ReleaseSummary, SUMMARY_COLUMNS, summary_from_row};
 use crate::peers::{read_peer_filters, store_now};
 use crate::settings::read_ranking;
@@ -195,11 +195,17 @@ fn enrich_progress(conn: &Connection, rows: &mut [ReleaseSummary]) -> Result<(),
     let now = store_now(conn)?;
     let rules = read_ranking(conn)?;
     let peers = read_peer_filters(conn, now)?;
+    let ids: Vec<ReleaseId> = rows
+        .iter()
+        .filter(|row| rankable(row))
+        .map(|row| row.id)
+        .collect();
+    let releases = load_releases(conn, &ids)?;
     for row in rows.iter_mut().filter(|row| rankable(row)) {
-        let Some(release) = load_release(conn, row.id)? else {
+        let Some(release) = releases.get(&row.id) else {
             continue;
         };
-        row.progress = TrackProgress::ranked(&release, rules, &peers);
+        row.progress = TrackProgress::ranked(release, rules, &peers);
     }
     Ok(())
 }
@@ -308,7 +314,7 @@ pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retry
 
 /// Releases the auto stages see: the filter's rows (paging aside), with the status and scope `plan` decides on.
 #[cfg_attr(
-    not(debug_assertions),
+    not(any(debug_assertions, feature = "testing")),
     expect(
         unreachable_pub,
         reason = "pub so `dss_core::testing` can re-export it"

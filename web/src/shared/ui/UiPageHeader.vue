@@ -95,4 +95,24 @@ h1 {
   margin-inline-start: auto;
   align-self: center;
 }
+
+/* Narrow: the actions drop to their own line and wrap, instead of squeezing the title or clipping off-screen. */
+@media (width < 56.25rem) {
+  .page-header {
+    flex-wrap: wrap;
+    gap: var(--space-sm) var(--space-md);
+    padding-block-start: var(--space-xs);
+  }
+
+  .titles {
+    flex: 1 1 12rem;
+  }
+
+  .actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-self: auto;
+    margin-inline-start: 0;
+  }
+}
 </style>

@@ -93,8 +93,9 @@ const submit = async () => {
 .setup {
   display: grid;
   place-items: center;
-  min-height: 100vh;
-  padding: var(--space-xl);
+  min-height: 100dvh;
+  padding: calc(var(--space-xl) + env(safe-area-inset-top)) var(--space-xl)
+    calc(var(--space-xl) + env(safe-area-inset-bottom));
   background: var(--color-bg);
 }
 

@@ -157,4 +157,16 @@ const width = (value: number): string => (props.total > 0 ? `${String((value / p
   font-weight: var(--font-weight-medium);
   text-align: end;
 }
+
+/* Narrow: the rail is a slim line under the state, and the legend stays the overlay it is on desktop — held (the
+   row's :active) or focused, rather than a permanent third line that doubled every row's height. */
+@media (width < 56.25rem) {
+  .track-bar-wrap {
+    max-inline-size: none;
+  }
+
+  .track-bar {
+    block-size: 4px;
+  }
+}
 </style>

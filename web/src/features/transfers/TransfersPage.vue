@@ -135,11 +135,11 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           :class="rowGrid"
         >
           <template #meta>
-            <span class="flex min-w-0 items-center gap-md">
+            <span class="flex min-w-0 items-center gap-md max-shell:flex-wrap">
               <span class="min-w-0 truncate">{{ transferLine(line.transfer) }}</span>
               <UiProgress
                 variant="bar"
-                class="w-[120px] shrink-0"
+                class="w-[120px] shrink-0 max-shell:w-full"
                 :label="`${line.transfer.position} from ${line.transfer.peer}`"
                 :value="transferProgress(line.transfer)?.value"
                 :max="transferProgress(line.transfer)?.max"
@@ -150,6 +150,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
             <UiButton
               size="sm"
               variant="plain"
+              class="max-shell:min-h-(--size-tap)"
               :disabled="cancel.isPending.value"
               @click.prevent.stop="cancel.mutate(line)"
               >Cancel</UiButton

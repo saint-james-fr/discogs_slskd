@@ -410,4 +410,24 @@ const onKeydown = (event: KeyboardEvent) => {
 .clear:hover {
   text-decoration: underline;
 }
+
+@media (width < 56.25rem) {
+  .control,
+  .field[data-size="sm"] .control {
+    min-height: var(--size-tap);
+  }
+
+  .popover {
+    max-height: min(50dvh, 18rem);
+  }
+
+  .option {
+    min-height: var(--size-tap);
+    padding: var(--space-sm) var(--space-md);
+  }
+
+  .footer .clear {
+    min-height: var(--size-tap);
+  }
+}
 </style>

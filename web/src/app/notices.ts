@@ -8,6 +8,7 @@ import { releaseArtworkKey } from "@/features/release/use-release-artwork";
 import {
   autoQuery,
   engineStatusQuery,
+  handlingQuery,
   jobsQuery,
   needsYouQuery,
   releaseKeys,
@@ -29,16 +30,23 @@ const menuDestination = (page: string): { name: string } | undefined => {
   }
 };
 
+/** The Transfers page's per-file detail read, keyed under a prefix so one release notice can refresh it. */
+const transfersDetails = ["transfers", "details"] as const;
+
 /** The one place a backend notice becomes stale queries. A new notice kind doesn't compile until handled. */
 const invalidatedBy = (notice: Notice): QueryKey[] => {
   switch (notice.kind) {
     case "release_changed": {
-      // A release's state change is what makes a Needs you lane appear or clear. The queue is claimed and
-      // finished alongside release changes, so its page reads the same notice instead of polling.
+      // A release's state change is what makes a Needs you lane appear or clear, and what moves a transfer or a
+      // retry. The detail keys are invalidated as a prefix rather than one id at a time: a library-wide sync can
+      // announce thousands of releases, and the open page is the only detail query that refetches.
       const keys: QueryKey[] = [
-        releaseKeys.detail(notice.release),
+        releaseKeys.lists(),
+        releaseKeys.details(),
         needsYouQuery.queryKey,
         jobsQuery.queryKey,
+        handlingQuery.queryKey,
+        transfersDetails,
       ];
       if (notice.library_disk) {
         keys.push(releaseArtworkKey(notice.release));
@@ -66,25 +74,81 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
   }
 };
 
-/** Listens for notices for the app's lifetime. Returns the unlisten function. */
-export const bridgeNotices = (client: QueryClient, router?: Router) => {
-  let listScheduled = false;
+/** At most one refresh per window while notices keep arriving. */
+const SETTLE_MS = 200;
+/** The badges that rescan a library: refreshed at most this often, however many notices a burst makes. */
+const SLOW_MS = 1_000;
 
-  const scheduleListInvalidation = () => {
-    if (listScheduled) {
+const keyId = (key: QueryKey): string => JSON.stringify(key);
+
+/** Keys whose read is library-sized, so a burst cannot make the rail pay for them at the fast window. */
+const slowKeys = new Set([keyId(needsYouQuery.queryKey), keyId(handlingQuery.queryKey)]);
+
+/**
+ * Listens for notices for the app's lifetime. Returns the unlisten function.
+ *
+ * A download burst emits a release change per queued file, and every change touches Needs you, the list and the
+ * queue. Refetching each one saturates the read pool, so a burst coalesces into one refresh per window; the page's
+ * own optimistic update covers the gap. A single notice (a click, a menu action) flushes on the next tick, so an
+ * isolated action does not pay the window. A lost notice still invalidates everything immediately.
+ */
+export const bridgeNotices = (client: QueryClient, router?: Router) => {
+  let pending: Pending = { keys: new Map(), everything: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastFlushAt = 0;
+  let slowPending: Pending = { keys: new Map(), everything: false };
+  let slowTimer: ReturnType<typeof setTimeout> | undefined;
+  let slowLastFlushAt = 0;
+
+  const flush = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    const { keys, everything } = pending;
+    pending = { keys: new Map(), everything: false };
+    lastFlushAt = Date.now();
+    if (everything) {
+      void client.invalidateQueries({ queryKey: [] });
       return;
     }
-    listScheduled = true;
-    setTimeout(() => {
-      listScheduled = false;
-      void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-    }, 0);
+    for (const queryKey of keys.values()) {
+      void client.invalidateQueries({ queryKey });
+    }
   };
 
-  return events.notice.listen(({ payload }) => {
-    if (payload.kind === "release_changed") {
-      scheduleListInvalidation();
+  const schedule = (queryKey: QueryKey) => {
+    pending.keys.set(keyId(queryKey), queryKey);
+    // A timer already owns the next refresh; later notices join it instead of pushing it back (a trailing timer
+    // that every notice resets would never fire during a download).
+    if (timer !== undefined) {
+      return;
     }
+    timer = setTimeout(flush, Math.max(0, SETTLE_MS - (Date.now() - lastFlushAt)));
+  };
+
+  const flushSlow = () => {
+    if (slowTimer !== undefined) {
+      clearTimeout(slowTimer);
+      slowTimer = undefined;
+    }
+    const keys = slowPending.keys;
+    slowPending = { keys: new Map(), everything: false };
+    slowLastFlushAt = Date.now();
+    for (const queryKey of keys.values()) {
+      void client.invalidateQueries({ queryKey });
+    }
+  };
+
+  const scheduleSlow = (queryKey: QueryKey) => {
+    slowPending.keys.set(keyId(queryKey), queryKey);
+    if (slowTimer !== undefined) {
+      return;
+    }
+    slowTimer = setTimeout(flushSlow, Math.max(0, SLOW_MS - (Date.now() - slowLastFlushAt)));
+  };
+
+  const listening = events.notice.listen(({ payload }) => {
     if (payload.kind === "show_page") {
       const destination = menuDestination(payload.page);
       if (destination && router) {
@@ -92,8 +156,44 @@ export const bridgeNotices = (client: QueryClient, router?: Router) => {
       }
       return;
     }
+    if (payload.kind === "invalidate_all") {
+      // Everything at once, and no window afterwards: the pending keys are subsumed by the full invalidation.
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (slowTimer !== undefined) {
+        clearTimeout(slowTimer);
+        slowTimer = undefined;
+      }
+      pending = { keys: new Map(), everything: false };
+      slowPending = { keys: new Map(), everything: false };
+      lastFlushAt = Date.now();
+      slowLastFlushAt = lastFlushAt;
+      void client.invalidateQueries({ queryKey: [] });
+      return;
+    }
     for (const queryKey of invalidatedBy(payload)) {
-      void client.invalidateQueries({ queryKey });
+      if (slowKeys.has(keyId(queryKey))) {
+        scheduleSlow(queryKey);
+      } else {
+        schedule(queryKey);
+      }
     }
   });
+
+  return listening.then((unlisten) => () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (slowTimer !== undefined) {
+      clearTimeout(slowTimer);
+      slowTimer = undefined;
+    }
+    unlisten();
+  });
 };
+
+/** What a window of notices left to refresh: the keys, or "everything" after a lost notice. */
+type Pending = { keys: Map<string, QueryKey>; everything: boolean };

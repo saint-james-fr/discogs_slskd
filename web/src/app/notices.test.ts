@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/vue";
 import { expect, it, vi } from "vitest";
 
-import { events, type SettingsDto } from "@/shared/ipc";
+import { events, type ListRequest, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
 import { releaseArtworkKey } from "@/features/release/use-release-artwork";
@@ -16,16 +16,13 @@ const queryKeyOf = (options: unknown): unknown => {
   return Reflect.get(options, "queryKey");
 };
 
+const keyIdOf = (options: unknown): string => JSON.stringify(queryKeyOf(options));
+
 const listInvalidateFilter = (options: unknown): boolean => {
   const queryKey = queryKeyOf(options);
   return (
     Array.isArray(queryKey) && queryKey.length === 2 && queryKey[0] === "releases" && queryKey[1] === "list"
   );
-};
-
-const releaseInvalidateFilter = (options: unknown): boolean => {
-  const queryKey = queryKeyOf(options);
-  return Array.isArray(queryKey) && queryKey[0] === "releases";
 };
 
 it("a missed notice refreshes everything on screen, settings included", async () => {
@@ -76,7 +73,7 @@ it("a ranking notice asks for the open release page again, not the list", async 
   expect(listReads).toBe(listReadsAfterLoad);
 });
 
-it("release notices invalidate the library list once per tick, not once per release", async () => {
+it("a burst of release notices costs one refresh, not one per release", async () => {
   mockApp({ listReleases: () => page([row()]) });
   const { queryClient } = await renderApp("/library");
   await screen.findByRole("heading", { name: "Collection" });
@@ -84,15 +81,61 @@ it("release notices invalidate the library list once per tick, not once per rele
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   invalidate.mockClear();
 
-  await events.notice.emit({ kind: "release_changed", release: 1 });
-  await events.notice.emit({ kind: "release_changed", release: 2 });
-  await events.notice.emit({ kind: "release_changed", release: 3 });
+  for (const release of [1, 2, 3]) {
+    await events.notice.emit({ kind: "release_changed", release });
+  }
 
   await waitFor(() => {
     const listInvalidations = invalidate.mock.calls.filter(([options]) => listInvalidateFilter(options));
     expect(listInvalidations).toHaveLength(1);
   });
-  expect(invalidate.mock.calls.filter(([options]) => releaseInvalidateFilter(options)).length).toBe(4);
+
+  const keys = invalidate.mock.calls.map(([options]) => keyIdOf(options));
+  for (const key of [
+    ["releases", "list"],
+    ["releases", "detail"],
+    ["needs-you"],
+    ["jobs"],
+    ["handling"],
+    ["transfers", "details"],
+  ]) {
+    expect(
+      keys.filter((seen) => seen === JSON.stringify(key)),
+      JSON.stringify(key),
+    ).toHaveLength(1);
+  }
+});
+
+it("refreshes the transfer dock with the list a release notice invalidates", async () => {
+  const requests: ListRequest[] = [];
+  mockApp({
+    listReleases: ({ request }) => {
+      requests.push(request);
+      return page([row()]);
+    },
+  });
+  await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+  requests.length = 0;
+
+  await events.notice.emit({ kind: "release_changed", release: 1 });
+
+  await waitFor(() => {
+    expect(requests.some((request) => request.limit === 0 && request.status === "transferring")).toBe(true);
+  });
+});
+
+it("a lost notice refreshes everything at once instead of waiting for the window", async () => {
+  mockApp({ listReleases: () => page([row()]) });
+  const { queryClient } = await renderApp("/library");
+  await screen.findByRole("heading", { name: "Collection" });
+
+  const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+  invalidate.mockClear();
+
+  await events.notice.emit({ kind: "invalidate_all" });
+
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
 });
 
 it("library_disk release notice invalidates on-disk artwork", async () => {

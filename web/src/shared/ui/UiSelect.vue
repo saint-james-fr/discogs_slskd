@@ -77,6 +77,7 @@ const id = useId();
 .control {
   position: relative;
   display: grid;
+  min-width: 0;
 }
 
 .leading {
@@ -98,6 +99,8 @@ const id = useId();
 }
 
 .select {
+  inline-size: 100%;
+  min-inline-size: 0;
   min-height: var(--size-control-md);
   padding-block: 0;
 
@@ -135,5 +138,13 @@ const id = useId();
 .field[data-size="sm"] .select {
   min-height: var(--size-control-sm);
   font-size: var(--font-size-callout);
+}
+
+/* Phone widths: a native select is a full-height target, small variant included. */
+@media (width < 56.25rem) {
+  .select,
+  .field[data-size="sm"] .select {
+    min-height: var(--size-tap);
+  }
 }
 </style>

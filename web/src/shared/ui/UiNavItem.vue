@@ -60,4 +60,11 @@ defineProps<{
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+@media (width < 56.25rem) {
+  .nav-item {
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
+  }
+}
 </style>

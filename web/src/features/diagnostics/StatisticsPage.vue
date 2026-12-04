@@ -407,6 +407,9 @@ const scopes = computed(() =>
 .chart-panel {
   height: 100%;
 
+  /* A canvas has a 300px intrinsic width; the card must be allowed to be narrower than it. */
+  min-width: 0;
+
   /* One dashboard tile height (layout), so every row bottoms out on the same line. */
   min-height: 376px;
   padding: var(--space-lg);

@@ -265,6 +265,17 @@ onBeforeUnmount(stop);
   transition: none;
 }
 
+@media (width < 56.25rem) {
+  .rail {
+    height: var(--size-tap);
+  }
+
+  .handle {
+    width: var(--size-tap);
+    height: var(--size-tap);
+  }
+}
+
 .ticks {
   display: flex;
   justify-content: space-between;

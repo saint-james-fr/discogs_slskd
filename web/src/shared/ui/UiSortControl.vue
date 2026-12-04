@@ -62,4 +62,22 @@ const model = defineModel<T>({ required: true });
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
 }
+
+/* Narrow: the order control wraps; the density segments drop under it instead of pushing the page sideways. */
+@media (width < 56.25rem) {
+  .order {
+    flex-wrap: wrap;
+    row-gap: var(--space-sm);
+  }
+
+  .order :deep(.field) {
+    flex: 1 1 9rem;
+    min-width: 0;
+  }
+
+  /* The select carries the accessible label; the visible "Sort by" line only costs a row at this width. */
+  .label {
+    display: none;
+  }
+}
 </style>

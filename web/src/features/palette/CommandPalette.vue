@@ -279,4 +279,28 @@ watch(rows, () => {
   font-size: var(--font-size-callout);
   color: var(--color-fg-3);
 }
+
+/* Phone widths: the palette keeps its rows finger-sized and drops the keyboard footer, which a touch reader cannot
+   use; Escape still closes it. */
+@media (width < 56.25rem) {
+  .scrim {
+    padding-block-start: calc(var(--space-md) + env(safe-area-inset-top));
+  }
+
+  .palette {
+    max-height: 80dvh;
+  }
+
+  .field {
+    min-height: var(--size-tap);
+  }
+
+  .hits li {
+    min-height: var(--size-tap);
+  }
+
+  .footer {
+    display: none;
+  }
+}
 </style>

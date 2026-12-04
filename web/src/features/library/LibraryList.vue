@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -39,6 +39,7 @@ import {
   sortParam,
   STATUSES,
 } from "./library-url";
+import { queueOptimistically, rollBackRow } from "./optimistic-download";
 import { rowAction, rowState } from "./row-text";
 import SearchSplit from "./SearchSplit.vue";
 import TrackProgressBar from "./TrackProgressBar.vue";
@@ -52,7 +53,8 @@ const props = defineProps<{
  * The library's five tracks: pick, art, record, state, action. The page owns them; the shared row only supplies the
  * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
  */
-const ROW_GRID = "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem]";
+const ROW_GRID =
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_auto]";
 
 const route = useRoute();
 const router = useRouter();
@@ -396,32 +398,49 @@ const huntResult = computed(() => {
 });
 
 /** The row's one action, sent as the command for its status. */
+const client = useQueryClient();
 const acting = ref<number | null>(null);
+const downloadError = ref<string | null>(null);
+
+// A refusal belongs to the list it happened on, not to the filters the user opens next.
+watch(filters, () => {
+  downloadError.value = null;
+});
 
 const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
 const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
 
 const act = (release: Row) => {
-  acting.value = release.id;
-  const done = { onSettled: () => (acting.value = null) };
   switch (release.status) {
     case "not_hunted":
-      huntOne.mutate(release.id, done);
+      acting.value = release.id;
+      huntOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
-    case "candidates_found":
-      downloadOne.mutate(release.id, done);
+    case "candidates_found": {
+      downloadError.value = null;
+      // The row turns Downloading in this frame: the command commits that same state before it answers.
+      const snapshot = queueOptimistically(client, release.id);
+      downloadOne.mutate(release.id, {
+        onError: (error) => {
+          // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+          rollBackRow(client, snapshot, release.id);
+          void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+          downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
+        },
+      });
       break;
+    }
     // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
-      unskipOne.mutate(release.id, done);
+      acting.value = release.id;
+      unskipOne.mutate(release.id, { onSettled: () => (acting.value = null) });
       break;
     // A row with no action is not clickable; nothing to send.
     case "hunting":
     case "complete":
     case "no_tracks":
     case "transferring":
-      acting.value = null;
       break;
     default: {
       const unhandled: never = release.status;
@@ -497,6 +516,7 @@ const emptyBody = computed(() => {
       :description="libraryIsEmpty ? undefined : summaryLine"
     />
 
+    <p v-if="downloadError" class="text-callout text-bad" role="alert">{{ downloadError }}</p>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiEmptyState
       v-else-if="releases.isError.value"
@@ -540,7 +560,6 @@ const emptyBody = computed(() => {
       <p v-else-if="huntMatching.isSuccess.value" role="status">
         Started {{ huntMatching.data.value ?? 0 }} hunts.
       </p>
-
       <UiFilterRow label="Collection filters">
         <SearchSplit
           v-model:letter="letter"
@@ -573,7 +592,12 @@ const emptyBody = computed(() => {
           :options="decadeOptions"
           :active="decade !== ''"
         />
-        <UiButton v-if="page.total > 0" size="sm" :disabled="!filtersActive" @click="clearFilters"
+        <UiButton
+          v-if="page.total > 0"
+          size="sm"
+          :disabled="!filtersActive"
+          class="max-shell:disabled:hidden"
+          @click="clearFilters"
           >Clear filters</UiButton
         >
       </UiFilterRow>
@@ -629,8 +653,8 @@ const emptyBody = computed(() => {
           </span>
           <span class="cover" aria-hidden="true" />
           <span class="rec" aria-hidden="true">Release</span>
-          <span class="state" aria-hidden="true">State</span>
-          <span class="act" aria-hidden="true" />
+          <span class="state max-shell:hidden" aria-hidden="true">State</span>
+          <span class="act max-shell:hidden" aria-hidden="true" />
         </div>
         <ul
           class="rows m-0 grid list-none divide-y divide-line p-0"

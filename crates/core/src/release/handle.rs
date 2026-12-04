@@ -56,7 +56,7 @@ impl App {
 
     /// A release on a Discogs collection or wantlist page: merged through `decide`, starting from
     /// `Release::empty` the first time. Tests only; the app lists through the sync job.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "testing"))]
     pub async fn list_release(
         &self,
         listed: ListedRelease,

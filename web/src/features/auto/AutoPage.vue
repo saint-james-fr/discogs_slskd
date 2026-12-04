@@ -268,7 +268,9 @@ const error = computed(() => {
           </div>
           <div class="window-head">
             <p class="window-line">{{ draft ? windowLine(draft) : "" }}</p>
-            <UiButton variant="plain" size="sm" @click="fullDay">Full day</UiButton>
+            <UiButton variant="plain" size="sm" class="max-shell:min-h-(--size-tap)" @click="fullDay"
+              >Full day</UiButton
+            >
           </div>
           <div v-if="draft" class="window-editor">
             <ScheduleRange v-model="range" />
@@ -476,13 +478,18 @@ const error = computed(() => {
   justify-self: start;
 }
 
-@media (width <= 900px) {
+@media (width < 56.25rem) {
   .grid {
     grid-template-columns: 1fr;
   }
+
+  .day {
+    min-height: var(--size-tap);
+    min-inline-size: var(--size-tap);
+  }
 }
 
-@media (width <= 640px) {
+@media (width < 56.25rem) {
   .hero {
     padding: var(--space-md) var(--space-lg);
   }

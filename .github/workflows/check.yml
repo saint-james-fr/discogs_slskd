@@ -36,6 +36,7 @@ jobs:
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "ipc=$ipc" >> "$GITHUB_OUTPUT"
+          echo "setup=$setup" >> "$GITHUB_OUTPUT"
 
       - uses: dtolnay/rust-toolchain@master
         if: matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
@@ -81,7 +82,7 @@ jobs:
       - name: Linux system deps (Tauri / export-bindings)
         if: >-
           matrix.side == 'rust' && (github.event_name == 'push' || steps.paths.outputs.rust == 'true')
-          && (github.event_name == 'push' || steps.paths.outputs.ipc == 'true')
+          && (github.event_name == 'push' || steps.paths.outputs.setup == 'true')
         run: bash scripts/ci-setup.sh
 
       - name: yarn install

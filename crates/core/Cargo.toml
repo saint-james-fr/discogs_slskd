@@ -5,10 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Opens `dss_core::testing` to release-mode benches (`just verify-release`). Off for every shipped build.
+testing = ["domain/testing"]
+
 [dependencies]
 domain.workspace = true
 fs2 = "0.4"
 getrandom = "0.3"
+futures-util.workspace = true
 lofty.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 rusqlite.workspace = true

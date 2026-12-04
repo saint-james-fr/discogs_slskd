@@ -47,6 +47,7 @@ const namespaces = [
   "tracking",
   "leading",
   "ease",
+  "breakpoint",
 ] as const;
 
 const utilityPrefixes: Record<(typeof namespaces)[number], readonly string[]> = {
@@ -128,6 +129,8 @@ const utilityPrefixes: Record<(typeof namespaces)[number], readonly string[]> = 
   "drop-shadow": ["drop-shadow"],
   "text-shadow": ["text-shadow"],
   ease: ["ease"],
+  // A breakpoint is used as a variant (`max-shell:hidden`), not as a utility class.
+  breakpoint: ["max", "min"],
 };
 
 /** A theme token is used when a utility class built from it appears in the source: `bg-accent-fill`, `gap-md`. */
@@ -184,6 +187,16 @@ describe("design tokens", () => {
     expect(painted).toEqual([]);
     // `light-dark()` is the one dual-appearance switch; a `dark:` utility would fork the theme.
     expect(classAttributes.filter((classes) => /\bdark:/.test(classes))).toEqual([]);
+  });
+
+  it("uses the one shell breakpoint for every width media query", () => {
+    // `--breakpoint-shell` is the single layout switch; a stray 900px or 640px would fork the narrow mode.
+    const widths = styled
+      .flatMap((path) =>
+        Array.from(read(path).matchAll(/@media \(width\s*[<>=]+\s*([^)]+)\)/g), (match) => match[1]?.trim()),
+      )
+      .filter((value): value is string => value !== undefined);
+    expect([...new Set(widths)]).toEqual(["56.25rem"]);
   });
 
   it("are all used somewhere: by var(), by a utility, or by the token they rename", () => {

@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { releaseKeys } from "@/app/queries";
+import { events, type LibraryPage } from "@/shared/ipc";
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
 
 it("lists the three hunt states", async () => {
@@ -101,4 +103,98 @@ it("puts the all-green candidates under the second tab, one hover-click from a d
   // The row's Download appears on hover; the button is the end-of-row verb.
   await userEvent.click(screen.getByRole("button", { name: "Download" }));
   expect(downloadBest).toHaveBeenCalledWith({ releaseId: 1 });
+});
+
+it("acknowledges a download before the command answers, and puts the row back when it fails", async () => {
+  let fail: (error: unknown) => void = () => undefined;
+  const answer = new Promise<null>((_, reject) => {
+    fail = reject;
+  });
+  const candidates = page([
+    row({
+      id: 1,
+      title: "Tender Buttons",
+      status: "candidates_found",
+      progress: { filed: 1, found: 4, downloading: 0, remaining: 0, unwanted: 0 },
+    }),
+  ]);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => candidates,
+    downloadBest: () => answer,
+  });
+  const { queryClient } = await renderApp("/hunts/all_green");
+
+  const button = await screen.findByRole("button", { name: "Download" });
+  await userEvent.click(button);
+
+  // The click lands in the cache before the command answers: Downloading, no action, still where the user clicked.
+  const cached = queryClient
+    .getQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() })
+    .flatMap(([, list]) => list?.rows ?? [])
+    .find((entry) => entry.id === 1);
+  expect(cached?.status).toBe("transferring");
+  expect(cached?.progress).toEqual({
+    filed: 1,
+    found: 0,
+    downloading: 4,
+    remaining: 0,
+    unwanted: 0,
+  });
+  expect(screen.getByRole("button", { name: "Download" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
+  const rowElement = screen.getByRole("link", { name: /Tender Buttons/ }).closest("li");
+  expect(rowElement?.querySelector(".state-line")?.textContent).toContain("Downloading");
+
+  fail(new Error("No source is holding that album any more."));
+
+  expect(await screen.findByText(/Could not download Broadcast — Tender Buttons/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
+});
+
+it("keeps the optimistic row when a list read started before the click lands after it", async () => {
+  let finishRead: (value: LibraryPage) => void = () => undefined;
+  const staleRead = new Promise<LibraryPage>((resolve) => {
+    finishRead = resolve;
+  });
+  const candidates = page([
+    row({
+      id: 1,
+      title: "Tender Buttons",
+      status: "candidates_found",
+      progress: { filed: 1, found: 4, downloading: 0, remaining: 0, unwanted: 0 },
+    }),
+  ]);
+  let candidateReads = 0;
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: ({ request }) => {
+      if (request.limit === 0) {
+        return page([], 0);
+      }
+      candidateReads += 1;
+      return candidateReads === 1 ? candidates : staleRead;
+    },
+    downloadBest: () => null,
+  });
+  const { queryClient } = await renderApp("/hunts/all_green");
+  await screen.findByRole("button", { name: "Download" });
+
+  // A notice starts a list read; the user clicks while that read is in flight.
+  await events.notice.emit({ kind: "release_changed", release: 1 });
+  await waitFor(() => {
+    expect(candidateReads).toBe(2);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Download" }));
+
+  // The pre-click read lands with the old page. It must not put the Download button back.
+  finishRead(candidates);
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Download" })).toHaveProperty("disabled", true);
+  });
+  const cached = queryClient
+    .getQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() })
+    .flatMap(([, list]) => list?.rows ?? [])
+    .find((entry) => entry.id === 1);
+  expect(cached?.status).toBe("transferring");
 });

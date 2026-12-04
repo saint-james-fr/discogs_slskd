@@ -19,3 +19,6 @@ node_modules/
 .slskd-runtime
 /release/
 .deploy.env
+
+# Per-agent worktrees
+.worktrees/

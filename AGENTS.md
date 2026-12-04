@@ -51,7 +51,7 @@ cargo run -q -p dss-core --example job_watch -- "$HOME/Library/Application Suppo
 scripts/check-release-symbols.sh                       # also run by verify-release
 scripts/check-corpus.sh                              # fixture ratchet (also CI + verify-release)
 cargo nextest run -p dss-core --no-tests=fail --success-output immediate <scenario>  # World timeline
-cargo test -q -p dss-core --release --test claim_query claiming_stays_fast       # release benches (see verify-release)
+cargo test -q -p dss-core --release --features testing --test claim_query claiming_stays_fast  # release benches
 ```
 
 Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
@@ -59,8 +59,9 @@ Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 `target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
 `opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.
 
-Test-only APIs (`dss_core::testing`, `domain::ReleaseBuilder`) compile under `debug_assertions` so dev builds
-share one `dss-core` artifact and incremental compilation stays safe. Never share `target/` between checkouts or
+Test-only APIs (`dss_core::testing`, `domain::ReleaseBuilder`) compile under `debug_assertions`, or under the
+`testing` cargo feature for release-mode benches, so dev builds share one `dss-core` artifact and incremental
+compilation stays safe. Shipped builds never enable that feature. Never share `target/` between checkouts or
 concurrent sessions. If a compile error claims a field or an enum variant that plainly exists in source, the artifact
 is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 
@@ -84,7 +85,8 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 - **No wall-clock time and no sleeps** outside `core::clock` and the job runner (clippy enforces it).
 - **Tests arrange state through behavior** (`World`, builders), never with SQL, except store and legacy tests.
   Those reach the store and queue through `dss_core::testing` and `domain`'s `ReleaseBuilder`, both behind
-  `debug_assertions` (dev/test builds only). Nothing else in `dss-core` is public for tests' sake.
+  `debug_assertions` or the `testing` feature (dev/test builds and release-mode benches only). Nothing else in
+  `dss-core` is public for tests' sake.
 
 ## Where things go
 

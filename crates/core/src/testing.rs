@@ -1,5 +1,5 @@
-//! Doors into the store for tests only (`debug_assertions`). Production code changes state through
-//! `App::handle` alone; these let tests set up and inspect rows directly.
+//! Doors into the store for tests only (`debug_assertions`, or the `testing` feature for release-mode benches).
+//! Production code changes state through `App::handle` alone; these let tests set up and inspect rows directly.
 
 use rusqlite::Connection;
 
@@ -9,7 +9,7 @@ pub use crate::jobs::queue::{
     claim, clear_failed, enqueue, finish, release, renew, requeue_expired,
 };
 pub use crate::release::list::auto_scoped as auto_scope;
-pub use crate::release::store::{load_release, save_release};
+pub use crate::release::store::{load_release, load_releases, save_release};
 
 /// Runs `f` on the app's write connection.
 pub async fn with_connection<T, F>(app: &App, f: F) -> T

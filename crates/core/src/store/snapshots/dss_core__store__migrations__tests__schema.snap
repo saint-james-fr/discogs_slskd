@@ -10,6 +10,9 @@ CREATE UNIQUE INDEX jobs_dedupe ON jobs (dedupe_key) WHERE dedupe_key IS NOT NUL
 
 CREATE INDEX jobs_failed_by_attempt ON jobs (last_attempt_at) WHERE state = 'failed';
 
+CREATE INDEX jobs_failed_searches_by_release ON jobs (release_id)
+    WHERE slot_group = 'search' AND state = 'failed';
+
 CREATE INDEX jobs_running_by_group ON jobs (slot_group) WHERE state = 'running';
 
 CREATE INDEX jobs_running_by_lease ON jobs (lease_until) WHERE state = 'running';

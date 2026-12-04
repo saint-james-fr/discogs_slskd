@@ -1,6 +1,6 @@
 //! Needs you: what asks for a person, and nothing that the app is still handling (stories 11.1, 11.2, 12.2).
 
-use dss_core::release::{NeedsYouEntry, needs_you, needs_you_counts};
+use dss_core::release::NeedsYouEntry;
 use serde::Serialize;
 use specta::Type;
 
@@ -44,19 +44,19 @@ impl NeedsYouRow {
         clippy::cast_precision_loss,
         reason = "milliseconds since 1970 stay exact in an f64 until the year 287396"
     )]
-    fn of(entry: NeedsYouEntry) -> Self {
+    fn of(entry: &NeedsYouEntry) -> Self {
         Self {
             release: u32::try_from(entry.release.0).unwrap_or(u32::MAX),
-            artist: entry.artist,
-            title: entry.title,
-            thumb_url: entry.thumb_url,
+            artist: entry.artist.clone(),
+            title: entry.title.clone(),
+            thumb_url: entry.thumb_url.clone(),
             last_searched_at: entry.last_searched_at.map(|at| at.0 as f64),
             lanes: entry
                 .lanes
-                .into_iter()
+                .iter()
                 .map(|lane| LaneDto {
                     lane: lane_name(lane.lane),
-                    track: lane.track.map(|position| position.0),
+                    track: lane.track.as_ref().map(|position| position.0.clone()),
                 })
                 .collect(),
         }
@@ -79,10 +79,9 @@ const fn lane_name(lane: domain::Lane) -> &'static str {
 
 /// Everything that asks for a person.
 pub async fn get_needs_you<D, S, C>(api: &Api<D, S, C>) -> Result<NeedsYouView, CommandError> {
-    let entries = api.app.read(needs_you).await?;
-    let counted = needs_you_counts(&entries);
+    let snapshot = api.app.needs_you().await?;
     Ok(NeedsYouView {
-        rows: entries.into_iter().map(NeedsYouRow::of).collect(),
-        badge: counted.badge,
+        rows: snapshot.entries.iter().map(NeedsYouRow::of).collect(),
+        badge: snapshot.badge,
     })
 }

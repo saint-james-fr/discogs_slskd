@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { signOut } from "@/app/auth";
@@ -19,6 +19,7 @@ import QualitySection from "@/shared/settings/QualitySection.vue";
 import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import { useScrollEdges } from "@/shared/ui/scroll-edges";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 const route = useRoute();
@@ -71,6 +72,30 @@ const show = (key: SectionKey) => {
 const onSignOut = () => {
   void signOut();
 };
+
+/**
+ * The section subnav is a horizontal strip on a phone; a deep link to a section near its end must bring that section
+ * into view, and the strip fades the edge that continues rather than cutting a chip mid-word.
+ */
+const subnav = ref<HTMLElement | null>(null);
+const { start: subnavStart, end: subnavEnd, update: updateSubnav } = useScrollEdges(subnav);
+
+watch(
+  open,
+  async () => {
+    await nextTick();
+    const strip = subnav.value;
+    const active = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!strip || !active) {
+      return;
+    }
+    const offset =
+      active.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+    strip.scrollLeft = offset - (strip.clientWidth - active.clientWidth) / 2;
+    updateSubnav();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -90,7 +115,14 @@ const onSignOut = () => {
       body="The app's store did not answer."
     />
     <div v-else class="layout">
-      <nav class="subnav" aria-label="Settings sections">
+      <nav
+        ref="subnav"
+        class="subnav"
+        aria-label="Settings sections"
+        :data-scroll-start="subnavStart ? '' : undefined"
+        :data-scroll-end="subnavEnd ? '' : undefined"
+        @scroll.passive="updateSubnav"
+      >
         <button
           v-for="section in SECTIONS"
           :key="section.key"
@@ -205,5 +237,39 @@ const onSignOut = () => {
   display: grid;
   gap: var(--space-2xl);
   min-width: 0;
+}
+
+/* Narrow: the section subnav becomes a scrolling row above the panel, so the panel keeps the full width. */
+@media (width < 56.25rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+
+  .subnav {
+    position: static;
+    display: flex;
+    gap: var(--space-2xs);
+    overflow-x: auto;
+    padding-block-end: var(--space-2xs);
+    border-block-end: var(--border-hairline) solid var(--color-line);
+    scrollbar-width: none;
+  }
+
+  .subnav-item {
+    flex: 0 0 auto;
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
+    white-space: nowrap;
+  }
+
+  .subnav-divider {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    margin: 0;
+    padding: 0 var(--space-sm);
+    border: 0;
+  }
 }
 </style>

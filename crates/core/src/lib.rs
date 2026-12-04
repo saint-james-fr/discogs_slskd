@@ -26,7 +26,7 @@ pub mod settings;
 pub mod slskd;
 pub mod stats;
 pub mod store;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "testing"))]
 pub mod testing;
 pub mod transfer;
 pub mod volumes;

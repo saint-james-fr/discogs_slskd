@@ -4,7 +4,10 @@
  * marked. Lanes, transfer states and statuses are all this shape, so they are all this primitive — a page should not
  * grow its own tabs, which is how two screens ended up counting in two different places.
  */
+import { nextTick, ref, watch } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
+
+import { useScrollEdges } from "./scroll-edges";
 
 export type TabItem = {
   key: string;
@@ -15,16 +18,46 @@ export type TabItem = {
   disabled?: boolean;
 };
 
-defineProps<{
+const props = defineProps<{
   tabs: readonly TabItem[];
   /** The tab the address is on; `null` while the page has not decided yet. */
   current: string | null;
   label: string;
 }>();
+
+/**
+ * A tab row scrolls sideways when it must; the open tab is brought into view instead of being the one that fell off the
+ * edge — which is what happens on a phone to any lane past the third.
+ */
+const strip = ref<HTMLElement | null>(null);
+const { start: scrollStart, end: scrollEnd, update: updateScroll } = useScrollEdges(strip);
+
+const revealActive = async () => {
+  await nextTick();
+  const element = strip.value;
+  const active = element?.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!element || !active) {
+    return;
+  }
+  const offset =
+    active.getBoundingClientRect().left - element.getBoundingClientRect().left + element.scrollLeft;
+  element.scrollLeft = offset - (element.clientWidth - active.clientWidth) / 2;
+  updateScroll();
+};
+
+// A count arriving after the data loads can move the open tab; keep it in view whenever the row's width changes.
+watch(() => [props.current, props.tabs.map((tab) => tab.count).join("|")], revealActive, { immediate: true });
 </script>
 
 <template>
-  <nav class="tabs" :aria-label="label">
+  <nav
+    ref="strip"
+    class="tabs"
+    :aria-label="label"
+    :data-scroll-start="scrollStart ? '' : undefined"
+    :data-scroll-end="scrollEnd ? '' : undefined"
+    @scroll.passive="updateScroll"
+  >
     <RouterLink
       v-for="tab in tabs"
       :key="tab.key"
@@ -80,5 +113,14 @@ defineProps<{
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
   font-variant-numeric: tabular-nums;
+}
+
+/* Narrow: the row still scrolls sideways, and each tab is a full-height target. A faded edge says the strip
+   continues, so a half-visible chip reads as scrollable rather than broken. */
+@media (width < 56.25rem) {
+  .tab {
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
+  }
 }
 </style>

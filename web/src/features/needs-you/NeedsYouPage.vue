@@ -110,8 +110,9 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
   }
 };
 
-/** The shared row, with Needs you's three tracks. */
-const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
+/** The shared row, with Needs you's three tracks. A lane with several actions puts them under the record on a phone. */
+const rowGrid =
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row)_minmax(0,1fr)]";
 </script>
 
 <template>
@@ -179,17 +180,24 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
             :title="row.title"
             :meta="trackLine(row, current)"
             reveal-action
+            stack-action
             :class="rowGrid"
           >
             <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>
-              <span class="flex gap-xs">
+              <span class="flex gap-xs max-shell:gap-lg">
                 <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"
                   >Hunt again</UiButton
                 >
                 <UiButton v-if="current === 'not_found_yet'" size="sm" @click.prevent.stop="act(row, 'stop')"
                   >Stop</UiButton
                 >
-                <UiButton variant="plain" size="sm" @click.prevent.stop="act(row, 'skip')">Skip</UiButton>
+                <UiButton
+                  variant="plain"
+                  size="sm"
+                  class="max-shell:min-h-(--size-tap)"
+                  @click.prevent.stop="act(row, 'skip')"
+                  >Skip</UiButton
+                >
               </span>
             </template>
           </UiListRow>

@@ -354,13 +354,7 @@ const filteredEntries = computed(() => {
   text-decoration-color: currentcolor;
 }
 
-@media (width <= 900px) {
-  .steps {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (width <= 560px) {
+@media (width < 56.25rem) {
   .steps {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -368,6 +362,11 @@ const filteredEntries = computed(() => {
   .faq-head {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .topic-chip {
+    min-height: var(--size-tap);
+    padding-inline: var(--space-md);
   }
 
   .search-input {
