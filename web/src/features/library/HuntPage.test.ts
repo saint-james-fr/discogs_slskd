@@ -141,7 +141,7 @@ it("acknowledges a download before the command answers, and puts the row back wh
     remaining: 0,
     unwanted: 0,
   });
-  expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Download" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("link", { name: /Tender Buttons/ })).toBeTruthy();
   const rowElement = screen.getByRole("link", { name: /Tender Buttons/ }).closest("li");
   expect(rowElement?.querySelector(".state-line")?.textContent).toContain("Downloading");
@@ -190,7 +190,7 @@ it("keeps the optimistic row when a list read started before the click lands aft
   // The pre-click read lands with the old page. It must not put the Download button back.
   finishRead(candidates);
   await waitFor(() => {
-    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download" })).toHaveProperty("disabled", true);
   });
   const cached = queryClient
     .getQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() })

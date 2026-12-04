@@ -402,6 +402,11 @@ const client = useQueryClient();
 const acting = ref<number | null>(null);
 const downloadError = ref<string | null>(null);
 
+// A refusal belongs to the list it happened on, not to the filters the user opens next.
+watch(filters, () => {
+  downloadError.value = null;
+});
+
 const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
 const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
 const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
