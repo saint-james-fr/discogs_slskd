@@ -382,6 +382,8 @@ else
     fi
 fi
 say "Soulseek: $soulseek_note"
+# The app refuses to save this account while a dev run is active: the deployed stack owns it.
+export DSS_LIVE_SOULSEEK_USER="$live_account"
 
 # Everything this run starts is stopped again, whichever mode it was: the web side's tasks, the container, and a
 # scratch folder (KEEP=1 keeps it for debugging).

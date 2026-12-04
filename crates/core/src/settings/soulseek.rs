@@ -26,6 +26,9 @@ impl App {
         if username.is_empty() {
             return Err(SettingsError::UsernameRequired);
         }
+        if live_account_in_dev(&username) {
+            return Err(SettingsError::DevLiveAccount);
+        }
         let current = self.read(read_settings).await?.soulseek_username;
         if let Some(current) = current.as_ref().filter(|current| **current != username)
             && !confirm_swap
@@ -108,6 +111,25 @@ impl App {
             .await?;
         Ok(plan(&settings, secrets, host))
     }
+}
+
+/// Whether dev is being asked to sign in with the account the deployed stack uses.
+///
+/// `scripts/dev.sh` sets both variables for a dev run: `DSS_DEV_STATUS` marks the run, and
+/// `DSS_LIVE_SOULSEEK_USER` is the deployed account, so a dev app cannot take the deployed slskd offline by
+/// typing that account into Settings. The variables are absent outside the dev workflow.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a dev run marks itself and its deployed account through the environment; this check writes nothing"
+)]
+fn live_account_in_dev(username: &str) -> bool {
+    if std::env::var_os("DSS_DEV_STATUS").is_none() {
+        return false;
+    }
+    std::env::var("DSS_LIVE_SOULSEEK_USER").is_ok_and(|live| {
+        let live = live.trim();
+        !live.is_empty() && username.eq_ignore_ascii_case(live)
+    })
 }
 
 fn engine_url(text: &str) -> Result<Url, SettingsError> {
